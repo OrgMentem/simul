@@ -116,6 +116,7 @@ type Roster = {
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
 	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
+	answered_out: { [string]: { pane: number, at: number } }, -- a final answer's action id -> its folded card (`fold_answered`)
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
@@ -1187,6 +1188,16 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
 	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
+	-- A final answer's card stays folded while its record waits for the
+	-- window's ack (a form's Submit takes up to Actions.FORM_S); 30 s at most.
+	local now_s = os.time()
+	for id, out in roster.answered_out do
+		if now_s - out.at > 30 then
+			roster.answered_out[id] = nil
+		elseif roster.leaving_at[out.pane] ~= nil then
+			roster.leaving_at[out.pane] = now
+		end
+	end
 	-- A card being dismissed or closed stays collapsed until the list moves it
 	-- on; once it has left the lane it left from (a dismissal: needs you), or
 	-- the act was refused or LEAVING_MS went by, it shows again.
@@ -1553,6 +1564,21 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 		end
 		if record.act == "answer" then
+			-- A final answer's folded card: `done` keeps it folded until the
+			-- list moves the agent on (LEAVING_MS more); a refusal brings it
+			-- back, with the notice below.
+			local out = roster.answered_out[id]
+			if out ~= nil then
+				roster.answered_out[id] = nil
+				if status == "done" then
+					if roster.leaving_at[out.pane] ~= nil then
+						roster.leaving_at[out.pane] = tern.now() :: number
+						require("./lib/fx").render_later(roster, LEAVING_MS + 50)
+					end
+				else
+					roster.leaving_at[out.pane], roster.leaving_from[out.pane] = nil, nil
+				end
+			end
 			-- The card marks the answer as gone through until the list shows the
 			-- next question or step; a refusal frees the card again and says why.
 			local answers = ui.answers
@@ -3160,6 +3186,52 @@ local function sheet_cancel(roster: Roster)
 	close_sheet(roster)
 end
 
+-- The card folds out of its lane at once (`is-leaving`, as a dismissal's
+-- does) and stays folded until the list moves the agent on, LEAVING_MS
+-- passes, or the act is refused. Returns the card an open card hands on to:
+-- its lane's nearest card that is not leaving too (nil closes the card).
+local function fold_out(roster: Roster, agent: C.Agent): number?
+	local ui = roster.ui
+	local pane = agent.pane
+	roster.leaving_at[pane] = tern.now() :: number
+	roster.leaving_from[pane] = agent.lane
+	-- The card shows again if the list still holds it when the mark ends.
+	require("./lib/fx").render_later(roster, LEAVING_MS + 50)
+	local order = roster.order[agent.lane]
+	if ui.open ~= pane or ui.view ~= "agents" or ui.open_in_projects == true or order == nil then
+		return nil
+	end
+	local rest: { number } = {}
+	for _, other in order do
+		if roster.leaving_at[other] == nil then
+			table.insert(rest, other)
+		end
+	end
+	local hand_to = nearest(order, pane, rest)
+	if hand_to == nil then
+		ui.open = nil
+	end
+	return hand_to
+end
+
+-- A final answer (a form's Submit, the Review's Submit, the only question's
+-- pick or checks) is taken at once: the needs-you card folds out and the open
+-- card hands on, as a close does, while the record goes to omp (user,
+-- 2026-11-14: "eagerly accept the final send ... i want radar to feel
+-- snappy"). It stays folded until the ack (`answered_out`); a refusal brings
+-- it back with the notice.
+local function fold_answered(roster: Roster, agent: C.Agent, id: string)
+	if agent.lane ~= "needs" or agent.crew ~= nil or roster.leaving_at[agent.pane] ~= nil then
+		return
+	end
+	Lanes.release(roster.ui)
+	roster.answered_out[id] = { pane = agent.pane, at = os.time() }
+	local hand_to = fold_out(roster, agent)
+	if hand_to ~= nil then
+		select_pane(roster, hand_to, "start")
+	end
+end
+
 -- The confirm button (⏎ on a confirmation, ⌘⏎ in the new-agent sheet): a
 -- confirmation on Cancel closes with no action; a confirmed sheet asks the
 -- window for exactly one action and closes. A close with an undo
@@ -3218,25 +3290,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		end
 		local closed = find_agent(roster.list, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
-			roster.leaving_at[pane] = tern.now() :: number
-			roster.leaving_from[pane] = closed.lane
-			-- The card shows again if the list still holds it when the mark ends.
-			require("./lib/fx").render_later(roster, LEAVING_MS + 50)
-			local order = roster.order[closed.lane]
-			if ui.open == pane and ui.view == "agents" and ui.open_in_projects ~= true and order ~= nil then
-				-- Cards already leaving (another close or a dismissal on its
-				-- way) are no successor.
-				local rest: { number } = {}
-				for _, other in order do
-					if roster.leaving_at[other] == nil then
-						table.insert(rest, other)
-					end
-				end
-				hand_to = nearest(order, pane, rest)
-				if hand_to == nil then
-					ui.open = nil
-				end
-			end
+			hand_to = fold_out(roster, closed)
 		end
 	elseif outcome.act == "start" then
 		-- The sheet stays open until the window answers: `done` closes it, a
@@ -3290,6 +3344,7 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, done = false, at = os.time() }
+	fold_answered(roster, agent, record.id)
 end
 
 -- One change to the card's answers (lib/form_answers.luau `apply`), shown at
@@ -3588,6 +3643,11 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	roster.ui.answers = answers
 	local shown = agent.dialog or dialog
 	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time() }
+	-- The Review's Submit, or the pick or checks of an ask's only question.
+	local only = live.step == "question" and (live.of or 1) <= 1
+	if payload.submit == true or (only and (type(payload.pick) == "number" or payload.picks ~= nil)) then
+		fold_answered(roster, agent, record.id)
+	end
 	return true
 end
 
@@ -5365,6 +5425,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		outbox = {},
 		out_dirty = false,
 		closing = {},
+		answered_out = {},
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,

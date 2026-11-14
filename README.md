@@ -1346,7 +1346,12 @@ The glimpse uses Tern's own chrome, including its translucent background.
   shows the next question, or the agent works again. The window reads the
   pane's dialog again right after the answer went (0.87.3), and tells the
   roster at once when it stored the list or the acks (0.89.0), so the next
-  question shows in well under a second, not at the next poll.
+  question shows in well under a second, not at the next poll. A final answer
+  (a form's Submit, the review's **submit**, or the pick or checks of an ask's
+  only question) does not wait (0.116.0): the needs-you card folds out at once
+  and the open card hands on to the next one, as a close does. It stays
+  folded while the window brings the answer to omp; a refusal brings it back
+  with the notice.
   - *An omp HTML form answers in one go* (0.108.0): the card reads the whole
     form from the ask call in the transcript (its `html`, `lib/form.luau`
     parses it as omp does) and keeps the answers itself
@@ -2586,6 +2591,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.116.0
+
+- **A final answer is taken at once** (user, 2026-11-14: "eagerly accept
+  the final send ... i want radar to feel snappy"). A form's Submit, the
+  review's **submit**, and the pick or checks of an ask's only question fold
+  the needs-you card out at once, and an open card hands on to the lane's
+  next card, as a close does (`fold_out`, now shared with close). Before, the
+  card stayed with Submit on its way until omp's ack and the next list. It
+  stays folded while the record waits for its ack (`answered_out`, at most
+  30 s), then until the list moves the agent on; a refusal brings it back
+  with the "not answered" notice. Answers that lead to another question
+  (a tab, Next, a pick with more questions) and your own answer's text
+  keep the old flow: the card cannot tell that they end the ask. Sandbox:
+  `busy6`'s review submit and the `form` fixture's Submit each folded the
+  card within 0.4 s and opened the next needs-you card. Not tried: a slow or
+  refused answer from a real omp.
 
 ## Changes in 0.115.0
 

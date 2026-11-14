@@ -202,7 +202,7 @@ function F.native(ctx: any, ev: any, run: (string, string?, number?, any?) -> ()
 	if NativeEdit.apply(Search.buffer(ctx.ui).text, ev, true) == nil then return true end
 	local text = ev.text or ""
 	if text == "" and ev.from == ev.to then
-		focus(nil)
+		return true -- Leave Tern's selection intact for the next replacement.
 	elseif text == " " then
 		run("fc-activate", nil, nil, nil)
 	elseif text == "e" then

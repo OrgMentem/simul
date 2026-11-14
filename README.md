@@ -2222,6 +2222,9 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    Plain `e` switches All/follow at rest and in the panel; in search it types.
    Panel arrows, space, Return, Escape and Tab never reach a card or editor.
    Other text closes the panel and edits search, as prototype `D.key` does.
+   Native selection replacements follow the same rule: space activates,
+   `e` toggles All/follow, and other text closes the panel before it edits find.
+   Native events from other fields cannot change a field behind the panel.
 
 The controls own only panel open/cursor/info state in `ui`.
 The roster owns every override transition, including Choose initialization.

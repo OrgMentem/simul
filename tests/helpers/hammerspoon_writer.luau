@@ -102,6 +102,26 @@ return function(source)
 	f.a = nil; M.focus_sample(state, f.api, true)
 	f.file = external; f.a = H.assertions("mode.a"); M.focus_sample(state, f.api, true)
 	eq(f.file, external, "recovery: another writer after our clear still wins")
+	-- A reload can clear the old owned file before any successful observation.
+	f, state = fixture(M.focus_text(value, 1)), {}
+	f.a = nil
+	eq(M.focus_sample(state, f.api, false), "retry", "first recovery: initial failure retries")
+	M.focus_sample(state, f.api, true)
+	eq(f.writes, 1, "first recovery: confirmed failure clears old owned file")
+	eq(state.last, nil, "first recovery: no successful observation before clear")
+	f.file = external; f.a = H.assertions("mode.a")
+	M.focus_sample(state, f.api, false)
+	eq(f.writes, 1, "first recovery: external replacement prevents restore")
+	eq(f.file, external, "first recovery: external bytes stay unchanged")
+	M.focus_sample(state, f.api, false)
+	eq(f.writes, 1, "first recovery: unchanged source still leaves external file")
+	f.a = H.assertions("mode.b"); M.focus_sample(state, f.api, false)
+	eq(f.writes, 2, "first recovery: actual source change writes")
+	f, state = fixture(M.focus_text(value, 1)), {}
+	f.a = nil; M.focus_sample(state, f.api, true)
+	f.a = H.assertions("mode.a"); M.focus_sample(state, f.api, false)
+	eq(f.writes, 2, "first recovery: untouched own clear can restore")
+	eq(J.decode(f.file).mode, "Atlas", "first recovery: restores the source name")
 	-- 3(a): each nested slot has an individual wrong-type-versus-absent check.
 	local slots = {
 		{ "assertions root", "a", {} }, { "assertions data", "a", { "data" } },

@@ -33,6 +33,7 @@ guards = [
     ('console text table', 'M.log.i(M.text[status])', 'M.log.i("hard-coded line")', 'gate no file: closed line'),
     ('last good observation', '    state.failure = failure', '    state.failure = failure\n    state.last = nil', 'recovery: unchanged source keeps another writer'),
     ('restore only own clear', 'if not existing or raw.by ~= FOCUS_BY or M.focus_text(existing, 0) ~= cleared then return false end', 'if not existing then return false end', 'recovery: another writer after our clear still wins'),
+    ('first recovery ownership', 'if cleared and (same or first) then', 'if same then', 'first recovery: external replacement prevents restore'),
     ('identifier mapping', 'else result.mode = mode.name end', 'else result.mode = id end', 'parser: active identifier maps to name'),
     ('sorted names', '  table.sort(result.modes)', '  -- no name ordering', 'parser: six names sorted'),
     ('object type', 'local function object(value)\n  if type(value) ~= "table" then return nil end', 'local function object(value)\n  -- accept non-tables', 'parser type guard'),

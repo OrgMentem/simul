@@ -362,7 +362,7 @@ function M.focus_observe(state, value, api)
   end
   local cleared = state.cleared
   state.cleared = nil
-  if same then
+  if cleared and (same or first) then
     if not existing or raw.by ~= FOCUS_BY or M.focus_text(existing, 0) ~= cleared then return false end
     if signature == cleared then return false end
   elseif first and existing and M.focus_text(existing, 0) == M.focus_text(value, 0) then

@@ -2585,6 +2585,7 @@ A reload first compares the existing file, ignoring `at` and `by`.
 After that, another writer's value stays until macOS changes.
 A source failure keeps the last good observation.
 Recovery restores only a file this hook cleared and still owns.
+This includes a failed first look after a reload.
 A closed gate leaves the file untouched.
 
 #### Use another tool

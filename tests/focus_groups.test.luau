@@ -82,7 +82,7 @@ local function fixture(view)
 			focus_folders = if roster.focus_folders then roster.focus_folders.folders else nil,
 			focus_registry = if roster.focus_folders then roster.focus_folders.reg else nil }
 	end
-	return { list = list, ui = ui, settings = settings, layers = layers, past = past, context = context }
+	return { list = list, roster = roster, ui = ui, settings = settings, layers = layers, past = past, context = context }
 end
 local function tree(ctx)
 	return U.div("ar-app", { U.div("ar-app", { U.div("ar-body", { Projects.render(ctx) }, "body") }, "app") }, "main")
@@ -153,6 +153,16 @@ local function inspect(label, ctx)
 	for _, entry in Projects.order(ctx) do check(label .. ": reveal resolves", Fake.path(root, entry.path) ~= nil) end
 	return root, repos
 end
+
+local overridden = fixture({"dev"})
+overridden.context()
+overridden.roster.focus_override = {domains={"oss"}}
+local chosen_tree = inspect("Choose oss",overridden.context())
+check("Choose group ignores file view",placement(chosen_tree,"shared")=="oss")
+overridden.roster.focus_override = {all=true}
+local all_tree = inspect("All override",overridden.context())
+check("All group restores first registry domain",placement(all_tree,"shared")=="dev")
+check("All group restores no-domain project",placement(all_tree,"scratch")=="no domain")
 
 local all = fixture(nil)
 local ctx = all.context()

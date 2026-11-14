@@ -423,9 +423,7 @@ local function sync_settings(roster: Roster, now: number): boolean
 	end
 	roster.settings, roster.settings_sig = effective, sig
 	if effective.domain_focus ~= true and (roster.focus_view ~= nil or roster.focus_override ~= nil) then
-		roster.focus_override, roster.focus_view = nil, nil
-		(roster :: any).focus_counts = nil
-		Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), false)
+		Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), false);
 		(roster :: any).focus_order = true
 	end
 	return true

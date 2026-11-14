@@ -477,7 +477,7 @@ function Cases.override_surfaces(R)
 		local ctx=R.ctx(r)
 		local n=if kind=="follow" then 2 elseif kind=="all" then 11 else 9
 		local needs=if kind=="all" then 4 else 2
-		check(kind.." list and title",#ctx.list.agents==n and H.block.title(r)=="Agent Radar ("..n..")")
+		check(kind.." list and title",#ctx.list.agents==n and H.block.title(r)=="Agent Radar ("..needs..")")
 		check(kind.." lane counts",Top.counts(ctx.list).needs==needs)
 		check(kind.." other-window note",string.find(Fake.text(Top.note(ctx)),if kind=="all" then "2 need" else "1 need",1,true)~=nil)
 		check(kind.." other-window hold row",string.find(Row.view_rows(ctx)[1].label,if kind=="all" then "2 need" else "1 need",1,true)~=nil)
@@ -487,7 +487,8 @@ function Cases.override_surfaces(R)
 		local lane_text=Fake.text(Lanes.render(ctx))
 		check(kind.." drawn lists",(string.find(lane_text,"Publish the release",1,true)~=nil)==(kind~="follow"))
 		r.ui.view="projects"; r.ui.layers={repos=true}; ctx=R.ctx(r)
-		local tree=Projects.render(ctx)
+		local U=require("../../lib/ui")
+		local tree=U.div("ar-app",{U.div("ar-app",{U.div("ar-body",{Projects.render(ctx)},"body")},"app")},"main")
 		local text=Fake.text(tree)
 		check(kind.." groups",(string.find(text,"pim",1,true)~=nil)==(kind~="follow") and (string.find(text,"dev",1,true)~=nil)==(kind~="choose"))
 		for _,entry in Projects.order(ctx) do
@@ -523,11 +524,16 @@ function Cases.override_surfaces(R)
 		R.perform(r,"jump","102",nil,nil)
 		check(kind.." roster jump uses roster view",#H.opened==(if kind=="follow" then 0 else 1))
 		check(kind.." jumps never change override",r.focus_override==override)
+		local quiet=copy(list)
+		for _,a in quiet.agents do a.lane="idle"; a.own_lane=nil end
+		quiet.facts.counts={needs=0,working=0,idle=11,fleet=0}
+		R.adopt(r,quiet,os.time()); r.ui.view="agents"; ctx=R.ctx(r)
+		check(kind.." all-clear follows roster counts",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="all clear" end)~=nil)
 		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-domain","dev",nil,nil)
 		r.ui.open=nil; r.ui.cursor={}; r.ui.lane="needs"
 		ctx=R.ctx(r)
 		check(kind.." empty Choose all-clear counts",Top.counts(ctx.list).needs==0 and #ctx.list.agents==0)
-		check(kind.." empty Choose all-clear drawing",string.find(Fake.text(Lanes.render(ctx)),"all clear",1,true)~=nil)
+		check(kind.." empty Choose drawing",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="no agents running" end)~=nil)
 	end
 	Past.set({}); Layers.reset()
 end

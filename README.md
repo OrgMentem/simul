@@ -681,7 +681,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - The line shows only the chips that are on and only when something is
     open. Folding a card hides it but keeps its git facts.
   - **repos** adds a card to the masonry for git repos with no project card,
-    one level under every base (settings › Bases), else the old **New
+    one level under every area’s projects folder (settings › Areas), else the old **New
     projects folder** setting, else each folder of `AGENT_RADAR_ROOTS`, else
     the home folder. Newest commit
     first, each line has the name, git facts, last commit age and a plus.
@@ -1438,7 +1438,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
-    | Experimental: focus (`domain_focus`) | off |
+    | show areas (experimental) (`domain_focus`) | off |
     | mark what a reply asks (needs the classifier; see **What a reply asks, marked on it**) | on |
     | classifier model: GLM 5.3, GLM 5.3 Flash, `@smol` or off (see **Why an agent needs you**) | GLM 5.3 (`mistral/zai-glm-5-3`) |
     | Return key | Auto |
@@ -1840,14 +1840,14 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | views | `/` | search |
 | views | `,` | settings |
 | views | `?` | keys |
-| focus on, open find field | `⇥` | open the lens panel on its lens |
-| focus on, at rest or in the panel | `e` | switch All and follow; in find with the panel closed, type `e` |
-| focus panel | `↑` `↓` | walk the lens, domains, no domain and Edit mapping |
-| focus panel | `←` `→` | change the lens from any row |
-| focus panel | `space` | activate the row and stay |
-| focus panel | `⏎` | activate the row and close |
-| focus panel | `⇥` `esc` | close and return to find |
-| focus panel | other text, including `?` | close and type into find; the dock's keys button still opens help |
+| show areas on, open find field | `⇥` | open the areas panel on its options |
+| show areas on, at rest or in the panel | `e` | switch "all" and "follow Focus"; in find with the panel closed, type `e` |
+| areas panel | `↑` `↓` | walk the options, areas, "no area" and "edit mapping" |
+| areas panel | `←` `→` | change the options from any row |
+| areas panel | `space` | activate the row and stay |
+| areas panel | `⏎` | activate the row and close |
+| areas panel | `⇥` `esc` | close and return to find |
+| areas panel | other text, including `?` | close and type into find; the dock's keys button still opens help |
 | agents | `h` `l` | lane (also ← →) |
 | agents | `j` `k` | card (also ↑ ↓) |
 | agents | `;` `'` | previous / next member of the open crew |
@@ -2162,39 +2162,50 @@ the fixture. Not proven: the Edit widgets flow itself (the sandbox places the
 widget with `tern-sandbox --widgets`), real agents (only the fixture fed it),
 and the iPhone, whose shell draws no widget bar.
 
-## Domain focus
+## Shown areas and Focus
 
-Settings › General has **Experimental: focus** (`domain_focus`), off by default.
-With it on, the focus view hides agents and projects.
-The bases rule stands alone: `"base": false` removes a domain from new-project
+Settings › General has **show areas (experimental)** (`domain_focus`), off by default.
+With it on, Radar shows areas: follow Focus, all, or choose.
+The projects-folder rule stands alone: `"projects_folder": false` removes an area from new-project
 places, `+ folder` targets and repos roots, with either switch value.
-When no domain gives a base, both the new-project step and the repos layer
-use the older roots, as they do with an empty registry.
+When no area gives a projects folder, both the new-project step and the repos layer
+use the older roots, as they do with an empty areas file.
+
+Radar and `agent-areas` share the areas file at
+`${XDG_CONFIG_HOME:-~/.config}/agent-areas/areas.json`; its lock is that path plus `.lock`.
+The focus file is `${XDG_STATE_HOME:-~/.local/state}/agent-areas/focus.json`.
+Both use `areas`. The areas file calls restricted definitions `restricted`;
+each area uses `allow` and `deny`, and top-level deny definitions use `deny`.
+An area's first path is its projects folder unless `projects_folder` is false.
+The old paths and keys have no aliases. The obsolete `neutral` key has no meaning.
+Use `agent-areas which --json` to inspect an area's membership and rules.
+Radar never writes the focus file or changes Apple's Focus.
+
 
 The decisions for brief 2b1a also live in `lib/focus.luau`:
 
-1. Each real or fixture poll reads the focus immediately before `agents = list`.
+1. Each real or fixture poll reads the focus file immediately before `agents = list`.
    No safe point separates the snapshot from that assignment.
    Actions during a yielded poll also see that matching pair.
-   `WModel.build` carries `focus` on the list and `domains` on each agent row.
+   `WModel.build` carries `focus` on the list and `areas` on each agent row.
    Other publishes and exports reuse that snapshot, including pane-focus changes and dismissals.
    The switch-off call order stays unchanged.
    An off poll clears the snapshot before it commits its agents.
    The keys appear with the first poll after the switch goes on, within one poll.
-   Until that poll, exports and lists carry no focus data.
+   Until that poll, exports and lists carry no area or Focus data.
 2. Each window reads for itself. Normally the values can differ for one
-   3-second poll. A registry change can add its 1.5-second cache interval.
+   3-second poll. An areas-file change can add its 1.5-second cache interval.
    Paused or sleeping windows have no finite bound.
-   The lease holder writes its snapshot; merged agents keep their window's domains.
-3. The host needs no focus. It writes a stale export without a focus key.
-   Its repos roots need only the independent `base: false` rule.
+   The lease holder writes its snapshot; merged agents keep their window's areas.
+3. The host needs no Focus data. It writes a stale export without a `focus` key.
+   Its repos roots need only the independent `projects_folder: false` rule.
 4. The window computes `D.which` only with the switch on.
    Its cache uses the cwd and the main-checkout anchor from `project_of`.
-   A registry change clears the cache. Quiet polls and renders call no `D.which`.
-   Polls compare the cached file text without serializing the registry.
-   Remote agents have no domains: registry paths name folders on this Mac.
+   An areas-file change clears the cache. Quiet polls and renders call no `D.which`.
+   Polls compare the cached file text without serializing the areas file.
+   Remote agents have no areas: areas file paths name folders on this Mac.
 5. Live schema 2 adds `focus: {mode: string|null, view: [names]|null}`.
-   A null view means everything. Each queue row adds `domains: [names]`,
+   A null view means everything. Each queue row adds `areas: [names]`,
    deepest first, with `[]` for no match.
    Off and `live: false` add no keys. The keys control writes, not a timer.
    The existing minute heartbeat stays; neither external reader changes.
@@ -2205,14 +2216,14 @@ and `AGENT_RADAR_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
 and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the
 manual focus-file command. Radar itself never writes that file.
 
-### Focus controls decisions (brief 2b2c)
+### Area controls decisions (brief 2b2c)
 
 The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
 
-1. Unmapped modes and direct names with no known domain show everything.
-   At rest the scope is absent. Open search shows the mode badge and name,
-   or a neutral Focus badge for direct names, with a muted `warn` and no count.
-   The follow lens repeats that mark; all domain rows show in view.
+1. Unmapped Focus names and direct names with no known area show everything.
+   At rest the scope is absent. Open search shows the Focus badge and name,
+   or the direct area names with a neutral badge, a muted `warn` and no count.
+   The "follow Focus" option repeats that mark; all area rows show.
    Only `info` explains the reason.
 2. The phone scope drops its name when the hidden-needs count shows.
    The badge keeps the identity without squeezing the field.
@@ -2227,88 +2238,88 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    Card text must not show through its rows, even with window glass.
 4. Sheets and project pages keep priority. The open panel owns its keys
    before search. Tab opens it only from search, never from a card or reply.
-   Plain `e` switches All/follow at rest and in the panel; in search it types.
+   Plain `e` switches "all"/"follow Focus" at rest and in the panel; in search it types.
    Panel arrows, space, Return, Escape and Tab never reach a card or editor.
    Other text closes the panel and edits search, as prototype `D.key` does.
    Native selection replacements follow the same rule: space activates,
-   `e` toggles All/follow, and other text closes the panel before it edits find.
+   `e` toggles "all"/"follow Focus", and other text closes the panel before it edits find.
    Native events from other fields cannot change a field behind the panel.
 
 The controls own only panel open/cursor/info state in `ui`.
-The roster owns every override transition, including Choose initialization.
+The roster owns every override transition, including "choose" initialization.
 
-The lens adds `focus-choose` to 2b2b's roster actions because design D's
-arrows pass through All. All remembers the previous set in `focus_override`.
-Choose restores that set, including an empty set; without one, it selects
-every registry domain. No domain never joins it. A mode change, direct-focus
-change, follow, switch off or reload clears both the override and its memory.
+The panel adds `focus-choose` to 2b2b's roster actions because design D's
+arrows pass through "all". "all" remembers the previous set in `focus_override`.
+"choose" restores that set, including an empty set; without one, it selects
+every area in the areas file. "no area" never joins it. A Focus change or a change
+to the focus file's areas, "follow Focus", switch off or reload clears both the override and its memory.
 
-### First use without focus files
+### First use without an areas file or focus file
 
-1. Turn on **Experimental: focus** in settings › General.
-   With no registry or focus file, every agent stays visible.
+1. Turn on **show areas (experimental)** in settings › General.
+   With no areas file or focus file, every agent stays visible.
    The scope stays absent until you open find.
-2. Open find, then tap its **All** scope or press Tab.
-   The panel has **All**, **Choose**, `info` and **Edit mapping**.
-   It has no domain rows. A dim **no domain** row appears if agents or
-   projects exist. Its tap switches All and follow.
-3. Open settings › Bases and save your first change.
-   Bases writes the registry with your bases. Returning to the panel now
-   shows those domain rows. Choose lets you set this roster's view by hand.
-   No named mode appears until a focus writer supplies one; brief 2b3
-   adds that writer. Radar never changes the Mac's mode.
-4. Open the projects view (`2`). Domain names label the groups that have
+2. Open find, then tap its **"all"** scope or press Tab.
+   The panel has **"all"**, **"choose"**, `info` and **edit mapping**.
+   It has no area rows. A dim **no area** row appears if agents or
+   projects exist. Its tap switches "all" and "follow Focus".
+3. Open settings › Areas and save your first change.
+   Areas writes the areas file with your areas. Returning to the panel now
+   shows those area rows. With "choose" you pick this roster's areas by hand.
+   No named Focus appears until a focus file supplies one; brief 2b3
+   adds its writer. Radar never changes the Mac's Focus.
+4. Open the projects view (`2`). Area names label the groups that have
    cards, beside them on wide panes and above them on narrow panes.
-   Unmatched cards appear under **no domain**.
-5. To restore the flat projects view while keeping focus, change
+   Unmatched cards appear under **no area**.
+5. To restore the flat projects view while still showing selected areas, change
    `Projects.GROUP_BY_DOMAIN = true` to `Projects.GROUP_BY_DOMAIN = false`
    in `lib/v_projects.luau`.
    This removes the groups, headers, separators and gutter, restores the
-   flat order and repos card, and keeps focus filtering and its controls.
+   flat order and repos card, and keeps the area filtering and controls.
 
 On the phone the panel spans the block above the foot row. Its rows,
-lens parts, info, footer, scrim and gaps keep the find field active.
+options, info, footer, scrim and gaps keep the find field active.
 The list scrolls when the keyboard or landscape height leaves less room.
 Only a physical iPhone can prove its software keyboard, native selection,
 touch timing, safe areas and performance; the sandbox checks layout and
 event dispatch with the phone shell.
 
-### Roster focus decisions (brief 2b2b)
+### Shown areas in a roster (brief 2b2b)
 
 The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
 
 1. **Each roster owns its override.** `roster.focus_override` holds nil for
-   follow, `{all = true}`, or `{domains = {...}}` for Choose.
+   "follow Focus", `{all = true}`, or `{domains = {...}}` for "choose".
    Its Mac and phone views share that record; other rosters do not.
-   A reload rebuilds the records and returns to follow.
+   A reload rebuilds the records and returns to "follow Focus".
    The override lives only in memory, never in `ui`, kv or a file.
    `Search.refresh` resolves `roster.focus_view` before any projection.
-   Every roster consumer uses this value; All returns `roster.list` itself.
-2. **The file's focus identity ends an override.** A changed `mode`,
-   including none, or a changed direct `domains` list returns to follow.
+   Every roster consumer uses this value; "all" returns `roster.list` itself.
+2. **The focus file's identity ends an override.** A changed `mode`,
+   including none, or a changed direct `areas` list returns to "follow Focus".
    Direct names retain file order and unknown names for this comparison.
-   Registry mapping changes do not end Choose while the person edits the matrix.
-   Metadata and looks do not end it. Follow ends it explicitly.
-   Switching off clears the override and counts; switching on starts at follow.
-3. **A domain toggle starts from the view shown.** From plain All, it starts
-   with every registry domain and then applies the toggle.
-   Choose never includes “no domain”, so those agents leave the view.
-   An empty Choose set shows nothing; it must not bring every agent back.
+   Areas file mapping changes do not end "choose" while the person edits the matrix.
+   Metadata and looks do not end it. "follow Focus" ends it explicitly.
+   Switching off clears the override and counts; switching on starts at "follow Focus".
+3. **A area toggle starts from the view shown.** From plain "all", it starts
+   with every areas file area and then applies the toggle.
+   "choose" never includes “no area”, so those agents leave the view.
+   An empty "choose" set shows nothing; it must not bring every agent back.
 4. **The roster counts its own raw list.** With `all_windows`, this is the
    merged list, with one agent per pane. Each hidden need counts once,
-   under its first out-of-view domain in registry order, else “no domain”.
+   under its first out-of-view area in areas file order, else “no area”.
    The rows add up to the total. Engagement does not change these counts.
    The export's `elsewhere` still counts the lease holder's own hidden needs
    under the file's view.
-5. **An unresolved file focus shows everything.** The resolved roster view
+5. **A file that names no known area shows everything.** The resolved roster view
    keeps `how` (`unmapped`, or `domains`), the file record and unknown names.
    This data lets the later panel distinguish the two cases.
    Poll metadata must retain direct names; the resolved file view cannot
-   distinguish two lists that name only unknown domains.
+   distinguish two lists that name only unknown areas.
 
 Roster navigation uses the roster's view. Window jumps and the outside head
 chord keep the file's view. No jump changes an override.
-The scope and lens panel call `focus-follow`, `focus-all`,
+The scope and areas panel call `focus-follow`, `focus-all`,
 `focus-domain=<name>`, `focus-toggle-all` and `focus-choose`.
 They preserve the engaged editor and never write the focus file.
 `roster.focus_counts` holds `hidden`, `need`, `hidden_agents`, `needs_agents`,
@@ -2316,31 +2327,31 @@ ordered `domains` rows and `no_domain`. Each row holds its project tiles,
 agent count, need count, hidden count, hidden need count and `once_need`.
 Only `once_need` adds across rows; membership counts can overlap.
 The view context carries these counts and the resolved view for the panel.
-It also carries `focus_others`: All needs raw domain rows to rebuild other-window
+It also carries `focus_others`: "all" needs raw area rows to rebuild other-window
 totals without changing `roster.list` or the window's published summary.
 
-Fixture tests cover follow, All and Choose on every roster surface, two rosters,
+Fixture tests cover "follow Focus", "all" and "choose" on every roster surface, two rosters,
 override lifetime, raw identity, file-write counters, merged counts and engaged input.
-Window-entry tests keep All active in a roster while they check the export,
+Window-entry tests keep "all" active in a roster while they check the export,
 widget, lease, chrome, notices, sound calls and outside jumps.
 No physical iPhone, live focus writer, real sound output or runtime timing is
 proved by these tests. Brief 2b2b added no controls, styles or window-half code.
 
-### Focus reach decisions (brief 2b1b)
+### Area visibility decisions (brief 2b1b)
 
 The header of [`lib/focus.luau`](lib/focus.luau) contains the full
 80-row consumer table. Its line references name commit `66887ce`; each row
 also names its function. The table covers both halves and the external readers.
 
 1. **One match rule.** `Contracts.in_view` matches every item when the view
-   is nil, otherwise any shared domain. A focused view excludes items with
-   no domains, including remote agents. Rosters keep their raw list and
-   derive a focus-only list before search. Every drawn list, count, notice,
+   is nil, otherwise any shared area. A limited view excludes items with
+   no areas, including remote agents. Rosters keep their raw list and
+   derive a list of agents in the shown areas before search. Every drawn list, count, notice,
    queue and jump takes the view; agent accounting keeps the raw list.
-   Domains for places, background agents, past folders and repo cards use
-   caches keyed by registry text and folder anchors, never a render lookup.
-   The Bases registry editor keeps the raw project set for its counts,
-   pattern checks and agent prompt, so focus cannot change registry writes.
+   Areas for places, background agents, past folders and repo cards use
+   caches keyed by areas file text and folder anchors, never a render lookup.
+   The Areas editor keeps the raw project set for its counts,
+   pattern checks and agent prompt, so shown areas cannot change areas-file writes.
 2. **The lease counts the visible queue.** `n` counts needs in view;
    `listed` still counts all agents in the window's own sessions.
    The existing `merged_at`/`merged_until` fence and raw merged transport stay.
@@ -2348,14 +2359,14 @@ also names its function. The table covers both halves and the external readers.
 3. **Search accepts the view.** `Search.refresh` resolves `roster.focus_view`
    before it projects the list, past sessions and layers.
    Outside rosters, consumers reuse `F.current`.
-4. **Focus hides state without deleting it.** Selection stays in `ui.cursor`;
+4. **Hiding areas preserves state.** Selection stays in `ui.cursor`;
    drafts stay in `ui.drafts`; form choices stay in `roster.forms`,
    `ui.checks` and `ui.answers`; close records stay in `roster.close_undo`;
    open cards stay in `ui.open`, `open_in_projects` and `folded`;
    first-tap state stays in `roster.tap`, `ui.editing` and `answer_input`.
    An engaged editor, form or agent sheet stays drawn outside the view until
    the person leaves it. Its keys continue to reach the same target.
-   After escape, send, close or a tap elsewhere, the focus hides it.
+   After escape, send, close or a tap elsewhere, Radar hides it.
    Other hidden targets keep their state without drawing.
    The previous view draws these records again.
    Search still closes a card that search excludes.
@@ -2370,33 +2381,33 @@ It counts only the lease holder's own hidden agents that need the person,
 not hidden agents in every window or background session. `radar.queue_key`
 includes that count. Off and stale exports add no key; neither reader changes.
 
-### Focus structure decisions (brief 2b2a)
+### Areas and Focus structure decisions (brief 2b2a)
 
 The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
 
 1. **Roster-owned looks.** The matrix and badges read `list.focus.known` and
    `list.focus.looks`, never a file during render. Before the first enabled
-   poll, registry mode names show neutral compass badges. The next list adds
+   poll, Focus names from the areas file show neutral compass badges. The next list adds
    the looks. `known_present` distinguishes an empty modes array from no array.
-2. **Columns in source order.** First come the file's modes, then its current
-   mode if missing, then registry modes in first-appearance order. A registry
+2. **Columns in source order.** First come the focus file's Focus names, then its current
+   Focus if missing, then Focus names from the areas file in first-appearance order. An areas-file
    name absent from a present modes array has a dim fallback badge and alert
    mark. Only `info` explains the mark. No array means no stale-name mark.
-3. **Empty states.** Without a focus file, use registry mode names. Without
-   mode names, keep domain rows with no columns, one short state line and
-   `info`. Without a registry, use Bases' pending-file state. Pending seed
-   domains do not become real registry rows.
+3. **Empty states.** Without a focus file, use Focus names from the areas file. Without
+   Focus names, keep area rows with no columns, one short status line and
+   `info`. Without an areas file, use the Areas page's pending-file state. Pending seed
+   areas do not become real areas file rows.
 4. **The moon exception to C13.** Apple's Do Not Disturb identity stays inside
    a filled tinted badge. Radar's snooze stays a bare outline moon. Compare
-   the pair in one sandbox shot; a mode badge never means snooze.
-5. **One group per card.** Use the first matching registry domain in
-   `roster.focus_view`, or all domains when its domains are nil. Past-only project
+   the pair in one sandbox shot; a Focus badge never means snooze.
+5. **One group per card.** Use the first matching area in the areas file in
+   `roster.focus_view`, or all areas when its `domains` field is nil. Past-only project
    cards use their folders. Each group lists its own repos after its project
-   cards. Unmatched cards belong to “no domain”. Empty groups have no header.
+   cards. Unmatched cards belong to “no area”. Empty groups have no header.
    An engaged out-of-view card remains drawn until it releases the keyboard.
 
 The General row turns the feature on. Off means no page 4, scope, panel,
-badge or domain header; `4` does nothing. Groups use the roster's resolved view.
+badge or area header; `4` does nothing. Groups use the roster's resolved view.
 
 **CSS budget before implementation:** 228,471 loaded bytes; the gate is
 253,952 bytes. Brief 2b2b reserves **12,171 stripped bytes**: prototype
@@ -2410,11 +2421,11 @@ The finished structure loads **235,317 bytes**: **6,846** more than the baseline
 It leaves **18,635 bytes** under the gate: the full **12,171-byte** reserve for
 2b2b plus **6,464 bytes** for other changes.
 
-Settings › Focus writes only the chosen domain's `modes` through the registry
-writer. Hand-owned registries remain read only. Settings › Bases explains a
-pattern domain that stays for its other keys behind `info`. Its reason uses
+Settings › Focus writes only the chosen area's `modes` through the areas file
+writer. Hand-owned areas files remain read only. Settings › Areas explains a
+pattern area that stays for its other keys behind `info`. Its reason uses
 `editors.agent-radar["pattern-kept:<domain>"]`; rename moves it, remove clears
-it, undo restores it, and a base change or matching pattern clears it.
+it, undo restores it, and a projects folder change or matching pattern clears it.
 
 ## The bar item and the hotkey
 

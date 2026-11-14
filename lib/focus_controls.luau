@@ -82,7 +82,7 @@ local function info(view: any): string
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " maps to no domain. Every agent shows."
 		elseif F.unresolved(view) then "The focus names no known domain. Every agent shows."
 		elseif not follow_present(view) then "No mode is set. All shows every agent, including those in no domain."
-		else "The checks show the domains in this roster's view." end
+		else "The checks show the domains in this roster's view."
 	return reason .. " Choose sets this roster's view by hand. Your choice ends when the mode or direct focus changes, you return to following, you turn focus off, or Radar reloads. No domain is never part of Choose. Add bases in settings › Bases to create domain rows."
 end
 
@@ -133,6 +133,7 @@ function F.panel(ctx: any): any?
 	if ui.focus_info then table.insert(body, U.text("ar-fc-note", info(view), "info")) end
 	for _, node in rows do table.insert(body, node) end
 	return U.el("div", { key = "focus-panel", class = "ar-fc-panel", attrs = { role = "dialog", ["aria-label"] = "focus" } }, {
+		U.div("ar-keep-back", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "keep-stay"),
 		top,
 		U.keep_scroll("ar-fc-list", body, "list", true),
 		control("foot", "ar-fc-foot" .. (if cur == #rows + 1 then " is-cur" else ""), "settings › Focus", "fc-map", {

@@ -329,6 +329,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	elseif not open and active then
 		table.insert(kids, U.ibutton("x", "x", "clear the search (esc)", "search-clear", "ar-row-x"))
 	end
+	table.insert(kids, FocusControls.panel(ctx))
 	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil then " has-focus" else ""), kids, "find")
 end
 

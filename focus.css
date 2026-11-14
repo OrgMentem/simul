@@ -87,3 +87,69 @@
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }
+
+/* The lens panel. Opaque modal RGB prevents card text bleeding through glass.
+   A single scroller includes info and row gaps; its back-field keeps typing. */
+.ar-app.has-focus-panel { position: relative; }
+.ar-app.has-focus-panel > .ar-row { z-index: 30; }
+.ar-app .ar-fc-scrim.ar-fc-scrim { position: absolute; inset: 0; z-index: 20; display: block; background: none; }
+.ar-fc-panel { position: absolute; z-index: 40; top: calc(100% + 8px); left: 0; display: flex; flex-direction: column; width: max(100%, 360px); max-width: 440px; max-height: 520px; box-sizing: border-box; padding: 8px; border-radius: 18px; background: rgb(from var(--modal-bg) r g b / 100%); box-shadow: 0 18px 42px -14px rgb(from var(--t1) r g b / 25%); color: var(--t1); font-family: var(--sans); overflow: hidden; animation: ar-fc-open 180ms ease-out; }
+.ar-fc-top { display: flex; flex: none; align-items: center; gap: 4px; padding-bottom: 6px; }
+.ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
+.ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+.ar-fc-label { overflow: hidden; text-overflow: ellipsis; }
+.ar-fc-hidden { display: flex; flex: none; align-items: center; gap: 3px; color: var(--t3); font: 400 12px/1 var(--sans); }
+.ar-app .ar-fc-hidden .sf-icon { width: 12px; height: 12px; }
+.ar-app .ar-fc-info.ar-fc-info { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--ar-ri); color: var(--t3); }
+.ar-fc-seg.is-on, .ar-fc-info.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-fc-panel button:hover { background: var(--sf-shade); }
+.ar-fc-panel .is-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ar-fc-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--t3) transparent; }
+.ar-fc-list > .ar-keep-inner { min-height: 12px; }
+.ar-app .ar-fc-row.ar-fc-row, .ar-app .ar-fc-foot.ar-fc-foot { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--ar-ri); color: var(--t1); font: 400 14px/1 var(--sans); text-align: left; }
+.ar-fc-row + .ar-fc-row { border-top: 1px solid var(--l1); }
+.ar-fc-domain { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-fc-check { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--accent); }
+.ar-fc-row.is-none .ar-fc-domain, .ar-fc-row.is-none .ar-fc-check { color: var(--t3); }
+.ar-fc-row:not(.is-on) .ar-fc-stack { opacity: 0.5; }
+.ar-fc-stack { display: flex; flex: none; align-items: center; padding-left: 5px; }
+.ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--ar-rt); box-shadow: 0 0 0 1px rgb(from var(--modal-bg) r g b / 100%); }
+.ar-fc-tile .ar-ptile { width: 22px; height: 22px; font: 600 11px/1 var(--sans); }
+.ar-fc-more { margin-left: 5px; color: var(--t3); font: 400 12px/1 var(--sans); }
+.ar-fc-count { flex: none; min-width: 16px; color: var(--ar-warn-t); font: 600 12px/1 var(--sans); text-align: right; }
+.ar-app .ar-fc-foot.ar-fc-foot { margin-top: 4px; border-top: 1px solid var(--l2); color: var(--t2); font-size: 13px; }
+.ar-fc-note { display: block; padding: 8px 10px 12px; color: var(--t2); font: 400 13px/1.4 var(--sans); }
+.ar-fc-tile.is-c1 { --fc-tile: var(--ar-c1); }
+.ar-fc-tile.is-c2 { --fc-tile: var(--ar-c2); }
+.ar-fc-tile.is-c3 { --fc-tile: var(--ar-c3); }
+.ar-fc-tile.is-c4 { --fc-tile: var(--ar-c4); }
+.ar-fc-tile.is-c5 { --fc-tile: var(--ar-c5); }
+.ar-fc-tile.is-c6 { --fc-tile: var(--ar-c6); }
+.ar-fc-tile.is-c7 { --fc-tile: var(--ar-c7); }
+.ar-fc-tile.is-c8 { --fc-tile: var(--ar-c8); }
+.ar-fc-tile .ar-ptile:not(.is-logo) { background: rgb(from var(--fc-tile) r g b / 32%); }
+.ar-fc-panel > .ar-keep-back { display: block; }
+.ar-fc-panel > :not(.ar-keep-back) { position: relative; z-index: 1; pointer-events: none; }
+.ar-fc-panel button, .ar-fc-panel .sf-editor { pointer-events: auto; }
+@keyframes ar-fc-open { from { opacity: 0; transform: translateY(-6px); } }
+/* Touch: anchor to the app, not the 58px foot row. Percent height is the
+   actual block, so keyboard and phone chrome cannot push the sheet outside. */
+@media (max-width: 640px) {
+	.ar-app.has-focus-panel > .ar-row, .ar-app .ar-row-find.has-focus.is-open { position: static; }
+	.ar-fc-panel { top: auto; bottom: 64px; left: 6px; right: 6px; width: calc(100% - 12px); max-width: none; max-height: calc(100% - 76px); }
+	.ar-fc-lens, .ar-app .ar-fc-info.ar-fc-info { height: 44px; }
+	.ar-app .ar-fc-info.ar-fc-info { width: 44px; }
+	.ar-app .ar-fc-row.ar-fc-row, .ar-app .ar-fc-foot.ar-fc-foot { min-height: 44px; }
+	.ar-app .ar-fc-scrim.ar-fc-scrim { background: rgb(from var(--page) r g b / 45%); }
+}
+@media (max-height: 500px) {
+	.ar-app.has-focus-panel > .ar-row, .ar-app .ar-row-find.has-focus.is-open { position: static; }
+	.ar-fc-panel { top: auto; bottom: 64px; left: 6px; right: 6px; width: calc(100% - 12px); max-width: none; max-height: calc(100% - 76px); }
+	.ar-fc-lens, .ar-app .ar-fc-info.ar-fc-info { height: 44px; }
+	.ar-app .ar-fc-info.ar-fc-info { width: 44px; }
+	.ar-app .ar-fc-row.ar-fc-row, .ar-app .ar-fc-foot.ar-fc-foot { min-height: 44px; }
+	.ar-app .ar-fc-scrim.ar-fc-scrim { background: rgb(from var(--page) r g b / 45%); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-fc-panel { animation: none; }
+}

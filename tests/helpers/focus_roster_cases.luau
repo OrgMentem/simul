@@ -450,6 +450,10 @@ function Cases.override_actions(R)
 	act("focus-all")
 	check("All retains editor and draft",r.ui.editing==102 and r.ui.drafts["102"]==draft and draft.buf.text=="held")
 	act("focus-follow")
+	r.ui.focus_panel = false
+	for _, key in {"e", "j"} do H.block.key(r,{name=key,text=key},H.cx) end
+	check("closed focus panel leaves engaged editor its keys",r.ui.editing==102 and contains(R.ctx(r).list,102)
+		and r.focus_override==nil and draft.buf.text=="heldej")
 	H.block.key(r,{name="escape"},H.cx)
 	check("escape after override releases target",not contains(R.ctx(r).list,102) and r.ui.editing==nil)
 	act("focus-all")

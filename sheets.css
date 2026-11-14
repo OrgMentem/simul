@@ -849,7 +849,7 @@
 	}
 }
 
-/* Bases (lib/bases.luau). */
+/* Areas (lib/areas_editor.luau). */
 .ar-bx-f { flex: 1 1 0; min-width: 0; }
 .ar-bx-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
 .ar-bx-f.is-mono * { font-family: var(--mono); }

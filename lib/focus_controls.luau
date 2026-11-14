@@ -128,7 +128,7 @@ function F.panel(ctx: any): any?
 		table.insert(rows, control("r" .. tostring(index), "ar-fc-row" .. (if data.in_view then " is-on" else "") .. (if none then " is-none" else "") .. (if cur == index then " is-cur" else ""), name,
 			if none then "focus-toggle-all" else "focus-area=" .. name, {
 				U.div("ar-fc-check", if data.in_view then { U.icon("check") } else {}, "check"),
-				U.text("ar-fc-domain", name, "name"), stack(data.projects, ctx.logos),
+				U.text("ar-fc-area", name, "name"), stack(data.projects, ctx.logos),
 				U.text("ar-fc-count", if data.once_need > 0 then tostring(data.once_need) else "", "count"),
 			}, data.in_view))
 	end
@@ -142,7 +142,7 @@ function F.panel(ctx: any): any?
 		top,
 		U.keep_scroll("ar-fc-list", body, "list", true),
 		control("foot", "ar-fc-foot" .. (if cur == #rows + 1 then " is-cur" else ""), "settings › Focus", "fc-map", {
-			U.icon("sliders"), U.text("ar-fc-domain", "edit mapping", "label"), U.icon("arrow-right"),
+			U.icon("sliders"), U.text("ar-fc-area", "edit mapping", "label"), U.icon("arrow-right"),
 		}),
 	})
 end

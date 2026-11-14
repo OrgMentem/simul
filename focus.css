@@ -15,7 +15,7 @@
 .ar-fbadge .sf-icon { width: 60%; height: 60%; color: inherit; }
 .ar-fbadge.is-missing { opacity: 0.55; }
 
-/* Matrix: plain domain names stay fixed while the mode columns scroll.
+/* Matrix: plain area names stay fixed while the mode columns scroll.
    The 44px cell is the hit target; only its 20px rounded square is filled. */
 .ar-focus-settings { font-family: var(--sans); color: var(--t1); }
 .ar-fmap-status { display: block; font: 400 12px/1.4 var(--sans); color: var(--t3); }
@@ -109,9 +109,9 @@
 .ar-fc-list > .ar-keep-inner { min-height: 12px; }
 .ar-app .ar-fc-row.ar-fc-row, .ar-app .ar-fc-foot.ar-fc-foot { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--ar-ri); color: var(--t1); font: 400 14px/1 var(--sans); text-align: left; }
 .ar-fc-row + .ar-fc-row { border-top: 1px solid var(--l1); }
-.ar-fc-domain { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-fc-area { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-fc-check { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--accent); }
-.ar-fc-row.is-none .ar-fc-domain, .ar-fc-row.is-none .ar-fc-check { color: var(--t3); }
+.ar-fc-row.is-none .ar-fc-area, .ar-fc-row.is-none .ar-fc-check { color: var(--t3); }
 .ar-fc-row:not(.is-on) .ar-fc-stack { opacity: 0.5; }
 .ar-fc-stack { display: flex; flex: none; align-items: center; padding-left: 5px; }
 .ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--ar-rt); box-shadow: 0 0 0 1px rgb(from var(--pop-bg) r g b / 100%); }

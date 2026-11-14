@@ -1459,7 +1459,7 @@ end
 -- The repos layer ---------------------------------------------------------------------------
 
 -- Every base domain's folders, `~` expanded, colon-separated (tools/layers.sh).
--- An all-no-base registry returns "", not nil: older roots must not undo it.
+-- With no base folders, return nil so the host uses the older roots, as the new-project step does.
 function B.layer_roots(project_root: string?, roots: string?): string?
 	local view = Store.view(get_io(), Store.seed_entries(project_root, roots, B.home()), B.home())
 	local out: { string } = {}
@@ -1474,7 +1474,7 @@ function B.layer_roots(project_root: string?, roots: string?): string?
 			end
 		end
 	end
-	return if #out > 0 or #view.reg.domains > 0 then table.concat(out, ":") else nil
+	return if #out > 0 then table.concat(out, ":") else nil
 end
 
 return B

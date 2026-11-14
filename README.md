@@ -2148,6 +2148,8 @@ and the iPhone, whose shell draws no widget bar.
 It has no settings row. It hides no agent and changes no screen.
 The bases rule stands alone: `"base": false` removes a domain from new-project
 places, `+ folder` targets and repos roots, with either switch value.
+When no domain gives a base, both the new-project step and the repos layer
+use the older roots, as they do with an empty registry.
 
 The decisions for brief 2b1a also live in `lib/focus.luau`:
 
@@ -2388,7 +2390,7 @@ The switch-off export keeps its previous place in the poll.
 No new top-level local enters `window.luau`; no stylesheet changes.
 The normal read interval is 3 seconds; suspended windows have no time bound.
 The isolated checks do not prove real remote-host behavior, an iPhone run,
-or a bound while Tern suspends a window. This version awaits review and release.
+or a bound while Tern suspends a window.
 
 ## Changes in 0.108.1
 
@@ -6305,6 +6307,12 @@ The CSS files of the manifest `styles` (`base.css`, `top.css`, `lanes.css`,
 every card itself, not with Tern's `agent` widget.
 
 ## Limits
+
+- If no domain gives a base, Radar uses the person's older root setting:
+  `project_root` or `AGENT_RADAR_ROOTS`, else `~`.
+  That setting can name the same folder as a `base: false` domain.
+  This is an accepted edge: Radar takes the path from the person's setting,
+  not from the domain's first path.
 
 - The rail and the palettes (0.73.0) were checked in a Tern 0.9.12 sandbox on
   the `palette` fixture (16 cards in the needs lane): shots at wide 1280 × 860

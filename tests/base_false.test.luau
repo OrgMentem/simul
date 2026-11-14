@@ -34,5 +34,8 @@ for _, on in {false, true} do
 end
 raw = '{"version":1,"domains":[{"name":"oss","paths":["~/repos/one"],"base":false}],"editors":{"agent-radar":{"seeded":1}}}'
 Store.forget()
-assert(B.layer_roots("~/repos/one", nil) == "", "all non-base domains cannot fall back to the excluded root")
-print("ok   all-no-base registry overrides legacy roots with an empty list")
+assert(B.layer_roots("~/repos/one", nil) == nil, "all non-base domains use the same older-root fallback as the new-project step")
+raw = '{"version":1,"domains":[],"editors":{"agent-radar":{"seeded":1}}}'
+Store.forget()
+assert(B.layer_roots("~/repos/one", nil) == nil, "zero-domain fallback stays unchanged")
+print("ok   all-no-base and zero-domain registries both use the older roots")

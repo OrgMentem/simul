@@ -1751,32 +1751,8 @@ end
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
 -- user, and a file that is not `live` has none. Nulls and the empty array are
 -- explicit, as the file's readers expect.
-local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number, active: number?)
-	local file = radar.attention_file(queue, live, now, active)
-	local out: { [string]: any } = {
-		schema = file.schema,
-		live = file.live,
-		at = file.at,
-		queue = tern.json.null,
-		active = if file.active ~= nil then file.active else tern.json.null,
-	}
-	if file.queue ~= nil then
-		local items = tern.json.array()
-		for _, entry in file.queue do
-			table.insert(items, {
-				pane = entry.pane,
-				project = entry.project,
-				title = if entry.title ~= nil then entry.title else tern.json.null,
-				state = entry.state,
-				deadline = if entry.deadline ~= nil then entry.deadline else tern.json.null,
-				ttl = if entry.ttl ~= nil then entry.ttl else tern.json.null,
-				since = entry.since,
-				seen = entry.seen,
-			})
-		end
-		out.queue = items
-	end
-	channel.send(dir, out)
+local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?)
+	channel.send(dir, radar.attention_json(radar.attention_file(queue, live, now, active, focus), tern.json))
 end
 
 -- One step of the export, from a poll or a focus change. Only the window that
@@ -1804,7 +1780,9 @@ local function export_step(now: number, focused: number?)
 		return
 	end
 	local dir = publish.dir()
-	local queue = radar.queue_entries(agents, now)
+	local snapshot = if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.current else nil
+	local focus = if snapshot ~= nil then snapshot.focus else nil
+	local queue = radar.queue_entries(agents, now, if snapshot ~= nil then snapshot.domains else nil)
 	local step = radar.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then
 		exporting, exported_key = false, nil
@@ -1830,7 +1808,7 @@ local function export_step(now: number, focused: number?)
 	if not settings.export then return end
 	exporting = true
 	local active = radar.active(queue, focused)
-	local key = radar.queue_key(queue, active)
+	local key = radar.queue_key(queue, active, focus)
 	if dir ~= exported_dir then
 		exported_key = nil
 	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
@@ -1838,7 +1816,7 @@ local function export_step(now: number, focused: number?)
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
-		write_export(dir, queue, true, now, active)
+		write_export(dir, queue, true, now, active, focus)
 	end
 end
 

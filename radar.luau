@@ -1676,9 +1676,10 @@ export type Entry = {
 	-- The user has seen it since it began to wait or finished its turn
 	-- (`radar.seen`): the bar dims its marker.
 	seen: boolean,
+	domains: { string }?,
 }
 
-export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number? }
+export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number?, focus: Contracts.Focus? }
 
 -- The pane of `focused` when it is in `queue`, else nil: the agent the bar
 -- outlines.
@@ -1693,7 +1694,7 @@ end
 
 -- The queue at `now` as the file carries it. The project falls back to the
 -- agent's name when its directory is unknown.
-function radar.queue_entries(agents: { Agent }, now: number): { Entry }
+function radar.queue_entries(agents: { Agent }, now: number, domains: { [number]: { string } }?): { Entry }
 	local out: { Entry } = {}
 	for _, agent in radar.attention(agents, now) do
 		local state = cache.state(agent.cache, now)
@@ -1707,6 +1708,7 @@ function radar.queue_entries(agents: { Agent }, now: number): { Entry }
 			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
 			since = agent.since,
 			seen = radar.seen(agent),
+			domains = if domains ~= nil then domains[agent.pane] or {} else nil,
 		})
 	end
 	return out
@@ -1729,12 +1731,14 @@ end
 -- What identifies an export for the bar: the file is written again only when
 -- this changes, never as time passes (the bar computes colors from the
 -- deadlines).
-function radar.queue_key(queue: { Entry }, active: number?): string
+function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Focus?): string
 	local parts = table.create(#queue)
 	for i, entry in queue do
 		parts[i] = entry_key(entry)
+		if focus ~= nil then parts[i] ..= "|domains:" .. table.concat(entry.domains or {}, ",") end
 	end
 	local text = if #queue == 0 then "-" else table.concat(parts, ";")
+	if focus ~= nil then text ..= "|focus:" .. Contracts.focus_key(focus) end
 	return if active ~= nil then string.format("%s@%d", text, active) else text
 end
 
@@ -1746,14 +1750,24 @@ function radar.file_key(raw: any): string?
 		return nil
 	end
 	local active = if type(raw.active) == "number" then raw.active else nil
+	local focus = if raw.focus ~= nil then Contracts.read_focus(raw.focus) else nil
 	local queue = raw.queue
 	if type(queue) ~= "table" then
-		return radar.queue_key({}, active)
+		return radar.queue_key({}, active, focus)
 	end
 	local out: { Entry } = {}
 	for _, entry in queue do
 		if type(entry) ~= "table" or type(entry.pane) ~= "number" or type(entry.project) ~= "string" or type(entry.state) ~= "string" or type(entry.since) ~= "number" then
 			return nil
+		end
+		local domains: { string }? = nil
+		if focus ~= nil then
+			domains = {}
+			if type(entry.domains) == "table" then
+				for _, name in ipairs(entry.domains) do
+					if type(name) == "string" then table.insert(domains :: { string }, name) end
+				end
+			end
 		end
 		table.insert(out, {
 			pane = entry.pane,
@@ -1764,21 +1778,55 @@ function radar.file_key(raw: any): string?
 			ttl = if type(entry.ttl) == "number" then entry.ttl else nil,
 			since = entry.since,
 			seen = entry.seen == true,
+			domains = domains,
 		})
 	end
-	return radar.queue_key(out, active)
+	return radar.queue_key(out, active, focus)
 end
 
 -- The file's content: stale (`live` false, no queue, no active agent) when
 -- `live` is false.
-function radar.attention_file(queue: { Entry }, live: boolean, now: number, active: number?): Attention
+function radar.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?): Attention
 	return {
 		schema = radar.EXPORT_SCHEMA,
 		live = live,
 		at = now,
 		queue = if live then queue else nil,
 		active = if live then active else nil,
+		focus = if live then focus else nil,
 	}
+end
+
+-- The exact wire shape, shared with the injected poll tests. The host's
+-- stale writer still needs only attention_file; this adds explicit JSON nulls.
+function radar.attention_json(file: Attention, json: any): any
+	local out: { [string]: any } = {
+		schema = file.schema, live = file.live, at = file.at,
+		queue = json.null, active = if file.active ~= nil then file.active else json.null,
+	}
+	if file.queue ~= nil then
+		local items = json.array()
+		for _, entry in file.queue do
+			local row = {
+				pane = entry.pane, project = entry.project,
+				title = if entry.title ~= nil then entry.title else json.null,
+				state = entry.state,
+				deadline = if entry.deadline ~= nil then entry.deadline else json.null,
+				ttl = if entry.ttl ~= nil then entry.ttl else json.null,
+				since = entry.since, seen = entry.seen,
+			}
+			if file.focus ~= nil then row.domains = json.array(table.clone(entry.domains or {})) end
+			table.insert(items, row)
+		end
+		out.queue = items
+	end
+	if file.live and file.focus ~= nil then
+		out.focus = {
+			mode = if file.focus.mode ~= nil then file.focus.mode else json.null,
+			view = if file.focus.view ~= nil then json.array(table.clone(file.focus.view)) else json.null,
+		}
+	end
+	return out
 end
 
 -- The export lease: only the window that holds it writes `attention.json`, and

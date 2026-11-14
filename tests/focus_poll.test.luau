@@ -6,6 +6,7 @@ local Store = require("../lib/domains_file")
 local radar = require("../radar")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")
+local json = { null = newproxy(), array = function(t) return t or {} end }
 local home = "/Users/u"
 local registry = '{"version":1,"domains":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"base":false,"modes":["Work"]}]}'
 local reads, calls, clock = 0, 0, 0
@@ -54,6 +55,21 @@ assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.
 assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
 assert(table.concat(F.current.domains[1], ",") == "oss,dev", "linked worktree uses its main checkout")
 local first = build(true)
+-- The poll exports before publishing. A file change between those consumers
+-- must not trigger a second read or give the roster another value.
+local snapshot = F.current
+local queue = radar.queue_entries(agents, 100, snapshot.domains)
+local exported = radar.attention_json(radar.attention_file(queue, true, 100, nil, snapshot.focus), json)
+local saved_text = focus_text
+focus_text = '{"version":1,"mode":"Personal"}'
+local same_poll = build(true)
+assert(same_poll.focus == snapshot.focus and exported.focus.mode == same_poll.focus.mode)
+assert(table.concat(exported.focus.view, ",") == table.concat(same_poll.focus.view, ","))
+assert(table.concat(exported.queue[1].domains, ",") == table.concat(snapshot.domains[exported.queue[1].pane], ","))
+assert(focus_reads == 1)
+focus_text = saved_text
+assert(radar.file_key(exported) == radar.queue_key(queue, nil, snapshot.focus))
+assert(radar.attention_file(queue, false, 100, nil, snapshot.focus).focus == nil)
 local key = W.key(first)
 local decoded = Model.read(first)
 assert(table.concat(decoded.agents[1].domains, ",") == "oss,dev")

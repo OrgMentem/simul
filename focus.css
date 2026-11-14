@@ -31,7 +31,7 @@
 .ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 82px; border-radius: var(--ar-ri); }
 .ar-fmap-col.is-current { background: rgb(from var(--ar-ft) r g b / 9%); }
 .ar-fmap-head { display: flex; flex-direction: column; align-items: center; gap: 5px; box-sizing: border-box; padding-top: 10px; }
-.ar-fmap-mode { max-width: 100%; height: 45px; padding: 0 4px; color: var(--t2); font: 500 12px/15px var(--sans); text-align: center; overflow: hidden; }
+.ar-fmap-mode { max-width: 100%; height: 45px; padding: 0 4px; color: var(--t2); font: 500 12px/15px var(--sans); text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .ar-fmap-marks { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; color: var(--t3); }
 .ar-fmap-marks .sf-icon, .ar-fmap-check .sf-icon { width: 14px; height: 14px; }
 .ar-fmap-col .ar-fmap-cell.ar-fmap-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; }

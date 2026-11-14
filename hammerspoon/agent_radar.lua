@@ -274,6 +274,76 @@ function M.focus_snapshot(raw)
   return result
 end
 
+function M.focus_path(getenv)
+  local dir = getenv("XDG_STATE_HOME")
+  if not dir or dir == "" then
+    local home = getenv("HOME")
+    if not home or home == "" then return nil end
+    dir = home .. "/.local/state"
+  end
+  return dir .. "/agent-domains/focus.json"
+end
+
+-- fs is the small native file API, also supplied by the tests.
+function M.focus_atomic(path, text, fs)
+  local folder = assert(path:match("^(.*)/[^/]+$"), "focus path has no folder")
+  local prefix = folder:sub(1, 1) == "/" and "/" or ""
+  for part in folder:gmatch("[^/]+") do
+    prefix = prefix .. part
+    if fs.mode(prefix) ~= "directory" then assert(fs.mkdir(prefix)) end
+    prefix = prefix .. "/"
+  end
+  local temp = folder .. "/.focus-" .. fs.uuid() .. ".tmp"
+  local file
+  local ok, err = pcall(function()
+    file = assert(fs.open(temp, "w"))
+    assert(file:write(text))
+    assert(file:close())
+    file = nil
+    assert(fs.rename(temp, path))
+  end)
+  if not ok then
+    if file then pcall(function() file:close() end) end
+    pcall(fs.remove, temp)
+    error(err, 0)
+  end
+end
+
+-- last is what macOS said, not what we last wrote. Another writer owns its
+-- value until macOS changes. Metadata never makes an unchanged value differ.
+function M.focus_observe(state, value, api)
+  local signature = (value.error or "") .. "\n" .. M.focus_text(value, 0)
+  if state.last == signature then return false end
+  local first = state.last == nil
+  state.last = signature
+  if state.reason ~= value.error then
+    state.reason = value.error
+    if value.error then api.log("focus: cannot name mode; " .. value.error) end
+  end
+  local raw = object(decode(api.read(api.path), api.decode))
+  local existing = M.focus_snapshot(raw)
+  if value.error then
+    if not existing or not existing.mode or raw.by ~= FOCUS_BY then return false end
+    value = {
+      modes = value.modes or existing.modes,
+      looks = value.looks or existing.looks,
+    }
+  elseif first and existing and M.focus_text(existing, 0) == M.focus_text(value, 0) then
+    return false
+  end
+  api.write(api.path, M.focus_text(value, api.now()))
+  return true
+end
+
+-- A failed read/parse/name lookup is not a new focus until the delayed retry.
+-- The lifecycle owns that timer; this function never creates hidden resources.
+function M.focus_sample(state, api, confirmed)
+  local value = M.focus_parse_text(api.read(api.assertions), api.read(api.configurations), api.decode)
+  if value.error and not confirmed then return "retry" end
+  api.status(value.unreadable == true)
+  return M.focus_observe(state, value, api)
+end
+
 -- Module-level, never chunk locals: Hammerspoon stops hotkeys and timers via
 -- __gc, so anything held only by a local can go dead silently.
 M.hotkey = nil

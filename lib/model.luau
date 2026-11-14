@@ -55,6 +55,17 @@ local function tbl(v: any): { [any]: any }?
 	return nil
 end
 
+local function read_domains(v: any): { string }?
+	if type(v) ~= "table" then return nil end
+	local out: { string } = {}
+	for _, name in ipairs(v) do
+		if type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") then
+			table.insert(out, name)
+		end
+	end
+	return out
+end
+
 local LANES: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
 local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
 local KINDS: { [string]: boolean } = {
@@ -379,6 +390,7 @@ local function read_agent(v: any): C.Agent?
 		title = title,
 		project = project,
 		home = str(t.home),
+		domains = if t.domains ~= nil then read_domains(t.domains) else nil,
 		cwd = cwd,
 		session = num(t.session),
 		model = str(t.model),

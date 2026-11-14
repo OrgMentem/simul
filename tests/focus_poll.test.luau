@@ -1,0 +1,73 @@
+--!nonstrict
+-- The real poll's domain/focus step, with injected files, then its consumers.
+local F = require("../lib/focus")
+local D = require("../lib/domains")
+local Store = require("../lib/domains_file")
+local radar = require("../radar")
+local W = require("../lib/wmodel")
+local Model = require("../lib/model")
+local home = "/Users/u"
+local registry = '{"version":1,"domains":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"base":false,"modes":["Work"]}]}'
+local reads, calls, clock = 0, 0, 0
+local io = {
+	getenv = function(k) return ({HOME=home, XDG_CONFIG_HOME="/tmp/focus-test/config", XDG_STATE_HOME="/tmp/focus-test/state", AGENT_RADAR_FIXTURE="1"})[k] end,
+	fs = { exists = function() return true end, read = function(path)
+		assert(path == "/tmp/focus-test/config/agent-domains/domains.json", path)
+		reads += 1
+		return registry
+	end },
+	now = function() return clock end,
+}
+local which = D.which
+D.which = function(...)
+	calls += 1
+	return which(...)
+end
+local agents, locals = {}, {}
+for n = 1, 30 do
+	agents[n] = {pane=n, cwd=home .. "/@dev/p" .. n, name="Agent " .. n, project="p" .. n, state="waiting_input", since=10, alert=true, focused=false}
+	locals[n] = true
+end
+local wt = home .. "/.omp/wt/rumen-fix"
+local project, main = radar.repo(wt, function(dir) return dir == wt end, function(dir)
+	return if dir == wt then "gitdir: " .. home .. "/@dev/rumen/.git/worktrees/rumen-fix\n" else nil
+end)
+assert(project == "rumen" and main == home .. "/@dev/rumen")
+agents[1].cwd, agents[1].home = wt, main
+local function build(on)
+	radar.place(agents, 100)
+	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, domains=if on then F.current.domains else nil})
+end
+F.poll(false, agents, io, locals)
+assert(reads == 0 and calls == 0 and F.current == nil)
+assert(build(false).agents[1].domains == nil)
+F.poll(true, agents, io, locals)
+assert(calls == 30, "first poll: 30 distinct anchors")
+assert(table.concat(F.current.domains[1], ",") == "oss,dev", "linked worktree uses its main checkout")
+local first = build(true)
+local key = W.key(first)
+local decoded = Model.read(first)
+assert(table.concat(decoded.agents[1].domains, ",") == "oss,dev")
+clock += 3000
+F.poll(true, agents, io, locals)
+assert(calls == 30, "quiet poll: zero which calls")
+assert(W.key(build(true)) == key)
+Model.projects(decoded, 100)
+assert(calls == 30, "render model: zero which calls")
+locals[2] = nil
+F.poll(true, agents, io, locals)
+assert(#F.current.domains[2] == 0, "remote path cannot match this Mac's registry")
+clock += 3000
+registry = '{"version":1,"domains":[]}'
+F.poll(true, agents, io, locals)
+assert(calls == 59 and #F.current.domains[1] == 0, "registry change clears all local anchor results")
+local remote = table.clone(first)
+remote.window = "other"
+remote.agents = {table.clone(first.agents[1])}
+remote.agents[1].pane = 99
+local merged = W.merge(build(true), {remote}, 100)
+for _, a in merged.agents do
+	if a.pane == 99 then assert(table.concat(a.domains, ",") == "oss,dev") end
+end
+D.which = which
+print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")

@@ -38,6 +38,7 @@ export type Input = {
 	-- The agents in the sessions of closed windows (the host half's look),
 	-- in their roster order; the list carries at most LIMIT.background.
 	background: { C.Background }?,
+	domains: { [number]: { string } }?,
 }
 
 local LIMIT = C.LIMIT
@@ -440,6 +441,7 @@ function WModel.build(input: Input): C.List
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 		}
+		if input.domains ~= nil then row.domains = input.domains[agent.pane] or {} end
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The final message's whole length, from the feed (quick actions' `long`).
 		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
@@ -560,6 +562,7 @@ function WModel.key(list: C.List): string
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 		}
+		if agent.domains ~= nil then table.insert(parts, "domains:" .. table.concat(agent.domains, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then
 			table.insert(parts, reason.kind)

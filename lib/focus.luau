@@ -28,3 +28,51 @@
 -- temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a sketchybar stub first on PATH.
 -- Radar never writes focus.json. prototype/focus/run owns manual fixture
 -- writes. The default path performs no focus IO or domain computation.
+
+local D = require("./domains")
+local J = require("./ojson")
+local Store = require("./domains_file")
+local F = {}
+
+F.current = nil :: any
+local registry_key: string? = nil
+local which_cache: { [string]: { string } } = {}
+local runtime_io: any = nil
+
+-- The only production entry point that computes domains. Tests inject IO;
+-- the runtime creates it only on the first enabled poll, never on a render.
+function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: boolean }?)
+	if not on then return end
+	if io == nil then
+		if runtime_io == nil then runtime_io = Store.io() end
+		io = runtime_io
+	end
+	local home = io.getenv("HOME") or ""
+	local reg = Store.view(io, {}, home).reg
+	local key = if reg.tree ~= nil then J.encode(reg.tree) else ""
+	if key ~= registry_key then
+		registry_key = key
+		which_cache = {}
+	end
+	local domains: { [number]: { string } } = {}
+	local used: { [string]: { string } } = {}
+	for _, agent in agents do
+		if locals ~= nil and locals[agent.pane] ~= true then
+			domains[agent.pane] = {}
+		else
+			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
+			local hit = which_cache[anchor]
+			if hit == nil then
+				local anchors = { agent.cwd or "" }
+				if agent.home ~= nil then table.insert(anchors, agent.home) end
+				hit = D.which(anchors, reg, home).domains
+			end
+			domains[agent.pane] = hit
+			used[anchor] = hit
+		end
+	end
+	which_cache = used
+	F.current = { domains = domains }
+end
+
+return F

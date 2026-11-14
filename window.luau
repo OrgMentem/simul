@@ -462,6 +462,7 @@ local Cross: {
 	-- every call (about 0.07 ms awake, four times that in App Nap), and the
 	-- poll's safe points and drivers ask for it many times a second.
 	Slice: any,
+	Focus: any, -- lazy: an enabled poll loads lib/focus once
 	-- Counts the calls of `publish_rosters` and the changes to what it reads
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
@@ -781,6 +782,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		places = places,
 		dialogs = dialogs,
 		background = background,
+		domains = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.domains else nil,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1895,6 +1897,10 @@ local function poll_fixture(cx: WindowCx)
 		error(failure, 0)
 	end
 	last_error = nil
+	if settings.domain_focus then
+		Cross.Focus = Cross.Focus or require("./lib/focus")
+		Cross.Focus.poll(true, agents)
+	end
 	publish_rosters(cx)
 	if tern.kv.get("fixture_stall") == true then
 		-- A stall of the app while this hook runs: Tern turns the hook off.
@@ -2128,6 +2134,10 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "states")
 	if part() then
 		now = os.time()
+	end
+	if settings.domain_focus then
+		Cross.Focus = Cross.Focus or require("./lib/focus")
+		Cross.Focus.poll(true, agents, nil, locals)
 	end
 	export(now, cx.session:focused())
 	Perf.mark(perf, "export")

@@ -679,6 +679,7 @@ export type Agent = {
 	project: string, -- "" when unknown
 	cwd: string,
 	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
+	domains: { string }?, -- enabled window poll only; deepest first
 	session: number?,
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text

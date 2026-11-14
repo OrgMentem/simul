@@ -105,6 +105,7 @@ type Roster = {
 	list: C.List?,
 	filtered: Search.Result?,
 	focus_override: { all: boolean?, domains: { string }? }?, -- memory only, never saved
+	focus_counts: any?, -- lib/focus_counts panel data, absent while off
 	focus_view: C.RosterFocus?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
 	started: boolean, -- the first list was handled
@@ -533,6 +534,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		raw_list = roster.list,
 		focus_view = roster.focus_view,
 		focus_others = (roster :: any).focus_others,
+		focus_counts = roster.focus_counts,
 		focus_folders = if focus ~= nil then focus.folders else nil,
 		focus_registry = if focus ~= nil then focus.reg else nil,
 		probes = roster.probes,

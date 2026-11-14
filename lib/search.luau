@@ -7,6 +7,7 @@ local TextEdit = require("./textedit")
 
 local Search = {}
 Search.Focus = require("./focus_view")
+Search.Counts = require("./focus_counts")
 -- The search's one field is the row's (lib/v_row.luau): the Mac's header
 -- and the phone's foot row are the same nodes since 0.93.0.
 Search.ROW = "main.app.row.find.field.editor"
@@ -132,6 +133,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_others = if view ~= nil then roster.focus_scope.facts.others else Search.Focus.others(list.facts.others, view)
 	roster.focus_past = Search.Focus.past(past, folders, view, ui)
 	roster.focus_layers = Search.Focus.layers(layers, folders, view)
+	roster.focus_counts = Search.Counts.build(roster, now)
 	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now)
 end
 

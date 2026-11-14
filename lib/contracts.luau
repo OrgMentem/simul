@@ -1689,6 +1689,7 @@ export type ViewCtx = {
 	focus_registry: any?, -- the roster's cached domains Reg; avoids a contracts/domains cycle
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
+	focus_counts: any?, -- lib/focus_counts.State; no contracts/model cycle
 	matched_projects: { [string]: { Agent } }?, -- nil means no search filter
 	ui: Ui,
 	settings: Settings,

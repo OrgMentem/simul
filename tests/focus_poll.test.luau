@@ -185,5 +185,15 @@ for _, case in {
 	assert(Model.read(build(true)).focus.known_present == case[2], "roster preserves array presence")
 end
 print("ok   known modes presence: empty, populated, absent, malformed and unsupported version")
+focus_text = '{"version":1,"mode":"Work","domains":["missing","dev","missing","other"]}'
+F.poll(true, agents, io, locals)
+local direct = Model.read(build(true)).focus
+assert(table.concat(direct.direct, ",") == "missing,dev,missing,other")
+assert(table.concat(direct.unknown, ",") == "missing,other")
+local wire = export_on()
+assert(wire.focus.direct == nil and wire.focus.unknown == nil and wire.focus.how == nil)
+local fields = 0; for _ in wire.focus do fields += 1 end
+assert(fields == 2, "export focus remains exactly mode and view")
+print("ok   poll retains direct identity and unknown names only in roster transport")
 D.which = which
 print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")

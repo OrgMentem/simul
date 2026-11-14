@@ -4435,7 +4435,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				close_search(roster, true)
 			end
 			refilter(roster)
-			if ui.view == "agents" and not Search.Focus.hidden(roster.list, back) then
+			if ui.view == "agents" then
 				select_pane(roster, back, "start")
 			end
 		end

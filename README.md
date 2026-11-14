@@ -2188,7 +2188,7 @@ manual focus-file command. Radar itself never writes that file.
 ### Focus reach decisions (brief 2b1b)
 
 The header of [`lib/focus.luau`](lib/focus.luau) contains the full
-75-row consumer table. Its line references name commit `66887ce`; each row
+80-row consumer table. Its line references name commit `66887ce`; each row
 also names its function. The table covers both halves and the external readers.
 
 1. **One match rule.** `Contracts.in_view` matches every item when the view

@@ -33,7 +33,7 @@
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
 -- function names remain the anchors when implementation moves the lines.
--- Q1. Consumer inventory (75 rows). "View" means focus first, search second
+-- Q1. Consumer inventory (80 rows). "View" means focus first, search second
 -- where search already applies. "Raw" means no focus filtering of the work.
 -- | # | Consumer (file:line) | Input | Reason |
 -- | 1 | Search.derive, lib/search.luau:61 | view | Search cannot find hidden items. |
@@ -111,6 +111,11 @@
 -- | 73 | publish.channel, window.luau:193; publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
 -- | 74 | Hammerspoon read_state/go, hammerspoon/agent_radar.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
 -- | 75 | SketchyBar jq, sketchybar/plugins/agent_radar.sh:121 | view | Existing reader consumes the filtered export unchanged. |
+-- | 76 | Crew.sync/crew_active, roster.luau:508,808,1250 | view | Active input follows the projected crew, not a hidden raw member. |
+-- | 77 | card_path crew resolution, roster.luau:675,684 | view | Editor and reveal paths name the card that actually draws. |
+-- | 78 | on_focus reply/dialog/clear fields, roster.luau:4924,5072,5114,5129,5142 | view | A tap edits or clears only the member whose field draws. |
+-- | 79 | select_pane/crew-step/crew-pick, roster.luau:741,4285,4292 | view | Crew navigation cannot select a hidden member. |
+-- | 80 | crew clear/ask actions, roster.luau:3250,3474,3546,4168,4265 | view | Recompute active crew input from the drawn members after an action. |
 --
 -- Q2. lease_step n is the visible queue length; listed is raw. The merged
 -- freshness fence (merged_at/merged_until) gates shared-roster reads only.

@@ -505,9 +505,9 @@ local function leave_new(roster: Roster)
 end
 
 local function ctx_of(roster: Roster): C.ViewCtx
-	Route.Crew.sync(roster.ui, roster.list)
 	local now = os.time()
 	local list = Search.current(roster, now)
+	Route.Crew.sync(roster.ui, list)
 	if (roster :: any).focus_order then
 		(roster :: any).focus_order = nil
 		roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else list)
@@ -679,6 +679,8 @@ end
 -- the agents view, its line in the projects view. Model.editor_suffix names
 -- its reply or dialog field; editor and send are children of that wrapper.
 local function card_path(roster: Roster, agent: C.Agent): string
+	local list = Search.current(roster, os.time())
+	agent = find_agent(list, agent.pane) or agent
 	if roster.ui.view == "projects" then
 		for _, entry in Projects.order(ctx_of(roster)) do
 			if entry.pane == agent.pane then
@@ -687,7 +689,7 @@ local function card_path(roster: Roster, agent: C.Agent): string
 		end
 	end
 	if roster.ui.view == "agents" and agent.crew ~= nil then
-		local crew = Route.Crew.find(roster.list, agent.crew)
+		local crew = Route.Crew.find(list, agent.crew)
 		if crew ~= nil then return C.path_card(crew.lane, crew.root) end
 	end
 	return C.path_card(agent.lane, agent.pane)
@@ -738,13 +740,14 @@ end
 -- card's stack rolls it (lib/carousel.luau).
 local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
+	local list = Search.current(roster, os.time())
 	-- A card whose close waits for its undo time, selected on purpose, is
 	-- taken back first (lib/close_undo.luau claim).
 	require("./lib/close_undo").claim(roster, pane)
 	if ui.view == "agents" then
-		local agent = find_agent(roster.list, pane)
+		local agent = find_agent(list, pane)
 		if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then
-			Route.Crew.choose(ui, roster.list, agent.crew, pane)
+			Route.Crew.choose(ui, list, agent.crew, pane)
 			queue_frame(roster, reveal_paths(roster), nil, "start")
 			return
 		end
@@ -802,7 +805,7 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 		end
 		return
 	else
-		local agent = find_agent(roster.list, pane)
+		local agent = find_agent(list, pane)
 		if agent == nil then
 			return
 		end
@@ -811,7 +814,7 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, "start")
 	end
 	ui.open, ui.open_in_projects = pane, nil
-	Route.Crew.sync(ui, roster.list)
+	Route.Crew.sync(ui, list)
 	if ui.editing ~= nil and ui.editing ~= pane then
 		leave_editor(roster)
 	end
@@ -1261,7 +1264,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	-- Notes on their way stand in with the options until omp shows them.
 	require("./lib/saving").sync(ui, list, find_agent, now)
-	Route.Crew.sync(ui, roster.list)
+	Route.Crew.sync(ui, Search.current(roster, now))
 	local before, lane_was = ui.cursor[ui.lane], ui.lane
 	if not roster.started then
 		roster.started = true
@@ -2691,6 +2694,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ui.page = nil
 		local direct = value ~= nil and value ~= ""
 		local ctx = ctx_of(roster)
+		ctx.past = (roster :: any).focus_past or Past.view(ctx.now)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
@@ -3261,7 +3265,7 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	if record == nil then
 		return
 	end
-	Route.Crew.clear(roster.ui, roster.list, agent.pane)
+	Route.Crew.clear(roster.ui, Search.current(roster, os.time()), agent.pane)
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, done = false, at = os.time() }
@@ -3485,7 +3489,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			end
 		end
 	end
-	Route.Crew.clear(ui, roster.list, pane)
+	Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
 	if ui.choosing == pane then
 		ui.choosing = nil
 	end
@@ -3557,7 +3561,7 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	-- keeps showing it: lib/saving.luau).
 	require("./lib/saving").drop(roster.ui, roster.list, find_agent, agent.pane, true)
 	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil then
-		Route.Crew.clear(roster.ui, roster.list, agent.pane)
+		Route.Crew.clear(roster.ui, Search.current(roster, os.time()), agent.pane)
 	end
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
@@ -4180,7 +4184,7 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 		if mode ~= nil then return end -- a crew card is not snoozed
 		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then
 			Lanes.release(roster.ui)
-			Route.Crew.clear(roster.ui, roster.list, pane)
+			Route.Crew.clear(roster.ui, Search.current(roster, os.time()), pane)
 		end
 		return
 	end
@@ -4277,7 +4281,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- line into the field; "write" gives the field the keys.
 		local pane = tonumber(string.match(value or "", "^(%d+)") or "")
 		-- As the card draws it: a crew root with its own reason.
-		local agent = if pane ~= nil then Route.Crew.agent(roster.list, pane) else nil
+		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
 		if agent ~= nil then
 			local Asks = require("./lib/asks")
 			local draft = Reply.draft(ui, agent, os.time())
@@ -4297,14 +4301,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "crew-pick" or act == "crew-step" then
 		local root, pane = string.match(value or "", "^(%d+):(%d+)$")
-		local crew = Route.Crew.find(roster.list, tonumber(root) or ui.open)
+		local list = Search.current(roster, os.time())
+		local crew = Route.Crew.find(list, tonumber(root) or ui.open)
 		if crew ~= nil then
 			local pick = tonumber(pane)
 			if act == "crew-step" then
 				local at = table.find(crew.members, Route.Crew.picked(ui, crew)) or 1
 				pick = crew.members[(at - 1 + (n or 1)) % #crew.members + 1]
 			end
-			if pick ~= nil and Route.Crew.choose(ui, roster.list, crew.root, pick) then
+			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
 				leave_editor(roster)
 				queue_frame(roster, reveal_paths(roster), nil, "start")
 			end
@@ -5067,6 +5072,7 @@ local function on_focus(roster: Roster, id: string)
 		open_sheet(roster, "new", cwd)
 		return
 	end
+	local list = Search.current(roster, os.time())
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
 	-- `ask`, a form's under its field's group; Model.editor_suffix).
 	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(%w+)%.editor$")
@@ -5084,10 +5090,10 @@ local function on_focus(roster: Roster, id: string)
 	if dialog_pane ~= nil then
 		local pane = tonumber(dialog_pane) :: number
 		if ui.view == "agents" then
-			local crew = Route.Crew.find(roster.list, pane)
+			local crew = Route.Crew.find(list, pane)
 			if crew ~= nil then pane = Route.Crew.picked(ui, crew); dialog_pane = tostring(pane) end
 		end
-		local agent = find_agent(roster.list, pane)
+		local agent = find_agent(list, pane)
 		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
 		if agent == nil then
 			return
@@ -5126,12 +5132,12 @@ local function on_focus(roster: Roster, id: string)
 	-- gives the focus back to the reply while you were typing there.
 	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$"))
 	if cleared ~= nil and ui.view == "agents" then
-		local crew = Route.Crew.find(roster.list, cleared)
+		local crew = Route.Crew.find(list, cleared)
 		if crew ~= nil then cleared = Route.Crew.picked(ui, crew) end
 	end
 	if cleared ~= nil then
 		perform(roster, "clear", tostring(cleared), nil, nil)
-		local agent = find_agent(roster.list, cleared)
+		local agent = find_agent(list, cleared)
 		if agent ~= nil and ui.editing == cleared then
 			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
 		else
@@ -5141,20 +5147,20 @@ local function on_focus(roster: Roster, id: string)
 	end
 	local pane = tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
 	if pane ~= nil and ui.view == "agents" then
-		local crew = Route.Crew.find(roster.list, pane)
+		local crew = Route.Crew.find(list, pane)
 		if crew ~= nil then pane = Route.Crew.picked(ui, crew) end
 	end
 	if pane == nil or ui.editing == pane then
 		return -- not an editor of ours, or Tern echoing the focus we sent
 	end
-	local agent = find_agent(roster.list, pane)
+	local agent = find_agent(list, pane)
 	if agent == nil or not Model.takes_text(ui, agent) then
 		return
 	end
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
 	elseif agent.crew ~= nil then
-		Route.Crew.choose(ui, roster.list, agent.crew, pane)
+		Route.Crew.choose(ui, list, agent.crew, pane)
 	else
 		ui.lane = agent.lane
 		ui.cursor[agent.lane] = pane

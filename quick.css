@@ -11,19 +11,23 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.has-corner { position: relative; overflow: visible; }
 
 /* The ask button ends the row on a phone, in place of the folded ask tray's
-   own row (lib/v_quick.luau; user, 2026-11-14). A tap folds the tray open;
-   its badge counts the open requests, in the marks' orange. Wider screens
-   keep the tray's row and never show it. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-asks { display: none; position: relative; overflow: visible; flex: none; align-self: center; margin: 3px 10px 0 0; }
+   own row (lib/v_quick.luau; user, 2026-11-14). It is drawn as the quick
+   buttons are (`ar-quick`), with a ? icon. A tap folds the tray open; its
+   badge, on the corner where the buttons carry their chips, counts the
+   requests not answered yet (optional ones too) in the marks' orange, and
+   leaves once all are answered. Wider screens keep the tray's row and never
+   show it. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: none; position: relative; overflow: visible; flex: none; margin: 9px 12px 6px 0; }
+.ar-qa-asks .sf-icon { width: 16px; height: 16px; }
 .ar-qa-asks-n {
-	position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+	position: absolute; top: -8px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
 	border-radius: 8px; font: 600 10.5px/16px var(--mono); text-align: center; color: #161616; background: var(--ar-warn);
 }
 /* Tern's CSS has no min-width media feature: hide the row of the ask button
    alone everywhere, then show it again on a phone. */
 .ar-quicks.ar-qa-row.is-asks-only { display: none; }
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-asks { display: inline-flex; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: inline-flex; }
 	.ar-mk-tray.is-folded.is-badged { display: none; }
 	.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
 	.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }

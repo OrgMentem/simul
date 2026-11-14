@@ -93,12 +93,12 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 		local label = if asks == 1 then "1 question open" else asks .. " questions open"
 		table.insert(kids, U.el("button", {
 			key = "asks",
-			class = "ar-ibtn ar-qa-asks",
+			class = "ar-quick ar-qa-asks",
 			title = label,
 			attrs = { ["aria-label"] = label },
 			actions = { click = "ask-fold=" .. agent.pane },
 		}, {
-			U.icon("list-checks"),
+			U.icon("help"),
 			if asks > 0 then U.text("ar-qa-asks-n", tostring(asks), "n") else nil,
 		}))
 	end

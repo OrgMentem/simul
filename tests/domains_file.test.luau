@@ -373,6 +373,119 @@ do
 	check("modes: a non-list becomes a list on add", J.encode(J.get(D.find(tree, "pim"), "modes")) == J.encode(J.arr({ "Work" })))
 end
 
+-- A retained pattern domain loses its `from` mark, but not the reason it
+-- stayed. Radar owns that fact in its editor metadata, never on the domain.
+do
+	Store.reset()
+	local w = world(ENV)
+	w.io.fs.list = function() return {} end
+	w.files[REG] = J.encode(J.decode([[{"version":1,"owner":"tools","domains":[
+		{"name":"mapped","paths":["~/mapped"],"from":"pattern","modes":["Work"],"unknown":{"z":1,"a":2}},
+		{"name":"folders","paths":["~/folders","~/extra"],"from":"pattern"},
+		{"name":"plain","paths":["~/plain"],"from":"pattern"},
+		{"name":"manual","paths":["~/manual"],"modes":["Work"]},
+		{"name":"matched","paths":["~/matched"],"from":"pattern","grants":["g"]},
+		{"name":"invalid-path","paths":[],"from":"pattern","limits":["l"]},
+		{"name":"Bad Name","paths":["~/bad"],"from":"pattern","unknown":true}
+	],"editors":{"other":{"z":1},"agent-radar":{"seeded":1,"other":"keep"}}}]]))
+	local mapped = J.copy(D.find(J.decode(w.files[REG]), "mapped"))
+	J.del(mapped, "from")
+	local ok = write(w, {}, function(t)
+		D.sync_pattern(t, { "~/matched" }, HOME)
+		return nil
+	end)
+	local tree = J.decode(w.files[REG])
+	check("retained: other keys and extra folders get persistent reasons", ok == true
+		and D.editor_value(tree, "pattern-kept:mapped") == true and D.editor_value(tree, "pattern-kept:folders") == true)
+	check("retained: only the domain marker changes", J.encode(D.find(tree, "mapped")) == J.encode(mapped))
+	check("retained: unrelated editor keys survive", D.editor_value(tree, "other") == "keep" and J.number(J.get(J.get(J.get(tree, "editors"), "other"), "z")) == 1)
+	check("retained: an unmatched plain domain goes without a reason", D.find(tree, "plain") == nil and D.editor_value(tree, "pattern-kept:plain") == nil)
+	check("retained: matching and manual domains have no reason", D.editor_value(tree, "pattern-kept:matched") == nil
+		and J.get(D.find(tree, "matched"), "from") == "pattern" and D.editor_value(tree, "pattern-kept:manual") == nil)
+	check("retained: no valid base still keeps other keys", D.editor_value(tree, "pattern-kept:invalid-path") == true)
+	check("retained: invalid names get no editor reason", D.editor_value(tree, "pattern-kept:Bad Name") == nil)
+	write(w, {}, function(t) D.sync_pattern(t, { "~/matched" }, HOME); return nil end)
+	tree = J.decode(w.files[REG])
+	check("retained: another expansion keeps the reason after the marker is gone", D.editor_value(tree, "pattern-kept:mapped") == true)
+
+	local B = require("../lib/bases")
+	local U = require("../lib/ui")
+	local Fake = require("./helpers/fake_ui")
+	U.use(Fake.ui)
+	B.use(w.io)
+	local ctx = { ui = {}, settings = { actions = {} }, now = 0 }
+	local function page()
+		return U.div("", B.settings_page(ctx), "body")
+	end
+	local list = page()
+	local row = Fake.by_key(list, "row-1011")
+	local info = Fake.by_key(row, "retained")
+	check("retained: Bases row has one info icon after reading the file", info ~= nil and #Fake.all(row, function(n) return n.k == "icon" and n.p.name == "info" end) == 1)
+	check("retained: reason is only behind info, not visible prose", info ~= nil
+		and string.find(info.p.title, "other keys or folders", 1, true) ~= nil
+		and string.find(Fake.text(row), "no longer matches", 1, true) == nil)
+	check("retained: a manual row has no info reason", Fake.by_key(Fake.by_key(list, "row-1013"), "retained") == nil)
+	B.act(ctx, nil, "bx-del", "1", function() return false end)
+	check("retained: removing a domain removes its reason", D.editor_value(J.decode(w.files[REG]), "pattern-kept:mapped") == nil)
+	B.act(ctx, nil, "bx-undo", nil, function() return false end)
+	check("retained: undo restores the domain and its reason", D.find(J.decode(w.files[REG]), "mapped") ~= nil
+		and D.editor_value(J.decode(w.files[REG]), "pattern-kept:mapped") == true)
+	write(w, {}, function(t) D.set_editor(t, "mode", "pattern"); return nil end)
+	local pattern = page()
+	local retained = Fake.by_key(pattern, "retained-mapped")
+	check("retained: pattern mode shows a plain domain row with info", retained ~= nil and Fake.by_key(retained, "retained") ~= nil
+		and Fake.text(retained) == "mapped" and #Fake.by_class(retained, "ar-chip") == 0)
+	check("retained: pattern summary does not repeat retained domains", string.find(Fake.text(Fake.by_key(pattern, "others")), "mapped", 1, true) == nil)
+	w.files[REG] = string.gsub(w.files[REG], '"owner": "tools"', '"owner": "hand"')
+	Store.forget()
+	check("retained: read-only Bases keeps the info reason", Fake.by_key(Fake.by_key(page(), "row-1011"), "retained") ~= nil)
+	w.files[REG] = string.gsub(w.files[REG], '"owner": "hand"', '"owner": "tools"')
+	write(w, {}, function(t)
+		D.set_editor(t, "mode", "list")
+		D.set_editor(t, "pattern-kept:manual", false)
+		return D.rename(t, "mapped", "renamed")
+	end)
+	tree = J.decode(w.files[REG])
+	check("retained: rename moves the editor reason", D.editor_value(tree, "pattern-kept:mapped") == nil and D.editor_value(tree, "pattern-kept:renamed") == true)
+	check("retained: false metadata is not a reason", Fake.by_key(Fake.by_key(page(), "row-1013"), "retained") == nil)
+	write(w, {}, function(t)
+		D.sync_pattern(t, { "~/mapped", "~/matched" }, HOME)
+		return nil
+	end)
+	tree = J.decode(w.files[REG])
+	check("retained: matching again clears the reason without reclaiming ownership", D.editor_value(tree, "pattern-kept:renamed") == nil
+		and J.get(D.find(tree, "renamed"), "from") == nil)
+	check("retained: matching another domain leaves unmatched reasons intact", D.editor_value(tree, "pattern-kept:folders") == true and D.editor_value(tree, "pattern-kept:invalid-path") == true)
+	write(w, {}, function(t) return D.set_base(t, "folders", "~/new-folder", HOME) end)
+	check("retained: a manual base change clears the old reason", D.editor_value(J.decode(w.files[REG]), "pattern-kept:folders") == nil)
+	B.act(ctx, nil, "bx-del", "1", function() return false end)
+	B.act(ctx, nil, "bx-undo", nil, function() return false end)
+	check("retained: undo of an ordinary domain adds no reason", D.find(J.decode(w.files[REG]), "renamed") ~= nil
+		and D.editor_value(J.decode(w.files[REG]), "pattern-kept:renamed") == nil)
+	B.act(ctx, nil, "bx-del", "5", function() return false end)
+	write(w, {}, function(t) return (select(2, D.add(t, "~/replacement", HOME, "invalid-path"))) end)
+	B.act(ctx, nil, "bx-undo", nil, function() return false end)
+	tree = J.decode(w.files[REG])
+	check("retained: refused undo does not give the replacement a reason", J.get(D.find(tree, "invalid-path"), "paths").items[1] == "~/replacement"
+		and D.editor_value(tree, "pattern-kept:invalid-path") == nil)
+end
+
+do
+	local tree = J.decode([[{"version":1,"owner":"tools","domains":[
+		{"name":"a","paths":["~/a"],"from":"pattern"},
+		{"name":"b","paths":["~/b"]},
+		{"name":"c","paths":["~/c"]}
+	]}]])
+	D.sync_pattern(tree, { "~/a" }, HOME)
+	check("retained: a matched domain with no reason adds no metadata", J.get(tree, "editors") == nil)
+	D.rename(tree, "b", "bee")
+	check("retained: an ordinary rename adds no metadata", J.get(tree, "editors") == nil)
+	D.set_base(tree, "bee", "~/new", HOME)
+	check("retained: an ordinary base change adds no metadata", J.get(tree, "editors") == nil)
+	D.remove(tree, "c")
+	check("retained: an ordinary removal adds no metadata", J.get(tree, "editors") == nil)
+end
+
 if failures > 0 then
 	print(failures .. " failed")
 end

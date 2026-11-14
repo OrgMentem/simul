@@ -589,6 +589,9 @@ function D.remove(tree: any, name: string): (any, number?)
 		return nil, nil
 	end
 	table.remove(domain_nodes(tree), i)
+	if D.editor_value(tree, "pattern-kept:" .. name) ~= nil then
+		D.set_editor(tree, "pattern-kept:" .. name, nil)
+	end
 	return node, i
 end
 
@@ -620,6 +623,11 @@ function D.rename(tree: any, old: string, new: string): string?
 	end
 	J.set(node, "name", new)
 	J.del(node, "from")
+	local retained = D.editor_value(tree, "pattern-kept:" .. old)
+	if retained ~= nil then
+		D.set_editor(tree, "pattern-kept:" .. old, nil)
+		D.set_editor(tree, "pattern-kept:" .. new, retained)
+	end
 	return nil
 end
 
@@ -641,6 +649,9 @@ function D.set_base(tree: any, name: string, path: string, home: string): string
 	else
 		paths.items[1] = path
 	end
+	if D.editor_value(tree, "pattern-kept:" .. name) ~= nil then
+		D.set_editor(tree, "pattern-kept:" .. name, nil)
+	end
 	return nil
 end
 
@@ -661,9 +672,9 @@ end
 
 -- A pattern's folders into the registry: each folder that is no domain's
 -- base becomes a domain marked `"from": "pattern"`; a domain the pattern
--- made earlier whose folder it no longer matches goes, unless it holds keys
--- of another tool (then only its mark goes, and it stays). Domains it did not
--- make are not touched. Returns the names added, removed and kept.
+-- made earlier whose folder it no longer matches goes, unless it holds other
+-- keys or folders (then only its mark goes, and it stays). Record that reason
+-- in editors.agent-radar, not in the domain. Returns added, removed and kept.
 function D.sync_pattern(tree: any, folders: { string }, home: string): ({ string }, { string }, { string })
 	local want: { [string]: boolean } = {}
 	for _, f in folders do
@@ -678,6 +689,11 @@ function D.sync_pattern(tree: any, folders: { string }, home: string): ({ string
 	while i <= #items do
 		local node = items[i]
 		local base = first_path(node, home)
+		local name = J.get(node, "name")
+		local note = if D.valid_name(name) then "pattern-kept:" .. name else nil
+		if note ~= nil and base ~= nil and want[base] and D.editor_value(tree, note) ~= nil then
+			D.set_editor(tree, note, nil)
+		end
 		if J.get(node, "from") == "pattern" and (base == nil or not want[base]) then
 			local own = true
 			for _, key in node.keys do
@@ -691,6 +707,9 @@ function D.sync_pattern(tree: any, folders: { string }, home: string): ({ string
 				continue
 			end
 			J.del(node, "from")
+			if note ~= nil then
+				D.set_editor(tree, note, true)
+			end
 			table.insert(kept, J.get(node, "name"))
 		end
 		i += 1

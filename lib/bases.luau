@@ -17,9 +17,9 @@
 --              folder (lib/walk.luau), checked and previewed; ⏎ writes the
 --              folders it matches as domains marked `"from": "pattern"`
 --   and in both modes "ask your agent" (lib/bases_agent.luau).
--- The pattern, its description, the mode and the domain used last are
--- Radar's own keys in the registry (`editors.agent-radar`). A registry that
--- is not Radar's to write (`"owner": "hand"`, another version, not JSON)
+-- The pattern, its description, retained-domain reasons, the mode and the
+-- domain used last are Radar's own keys in the registry (`editors.agent-radar`).
+-- A registry that is not Radar's to write (`"owner": "hand"`, another version, not JSON)
 -- shows read only, with why. With no domains at all (no registry and no
 -- older folder to seed), the step stays as it was (one folder).
 --
@@ -1041,9 +1041,10 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 		if d ~= nil then
 			local name = d.name
 			B.write(ctx, ROW.list, function(tree: any): string?
+				local retained = D.editor_value(tree, "pattern-kept:" .. name)
 				local node, at = D.remove(tree, name)
 				if node ~= nil then
-					S.removed = { node = node, at = at, name = name }
+					S.removed = { node = node, at = at, name = name, retained = retained }
 				end
 				return nil
 			end)
@@ -1053,7 +1054,11 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 		if removed ~= nil then
 			S.removed = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
-				return D.insert(tree, J.copy(removed.node), removed.at)
+				local why = D.insert(tree, J.copy(removed.node), removed.at)
+				if why == nil and removed.retained ~= nil then
+					D.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
+				end
+				return why
 			end)
 		end
 	elseif act == "bx-restore" then
@@ -1264,6 +1269,10 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 	table.insert(body, U.el("div", { key = "row-" .. ROW.ask, class = "ar-set ar-bx-set ar-bx-rule" }, { U.div("ar-set-b ar-bx-col", ask, "r") }))
 end
 
+local function retained_info(): any
+	return U.ibutton("retained", "info", "The pattern no longer matches this domain. It stays to keep its other keys or folders.", nil)
+end
+
 local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local S = B.S
 	local writable = view.writable
@@ -1320,6 +1329,9 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(left, err)
 		end
 		local side: { any } = {}
+		if D.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
+			table.insert(side, retained_info())
+		end
 		if def ~= nil and def.name == d.name then
 			table.insert(side, U.chip(if view.last == d.name then "last used" else "default", nil, "d"))
 		end
@@ -1421,7 +1433,12 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	end
 	local others: { string } = {}
 	for _, d in view.reg.domains do
-		if d.from ~= "pattern" then
+		if D.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
+			table.insert(left, U.div("ar-set-r", {
+				U.text("ar-set-l", d.name, "name"),
+				retained_info(),
+			}, "retained-" .. d.name))
+		elseif d.from ~= "pattern" then
 			table.insert(others, d.name)
 		end
 	end

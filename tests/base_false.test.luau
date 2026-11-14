@@ -1,0 +1,38 @@
+--!nonstrict
+local B = require("../lib/bases")
+local Store = require("../lib/domains_file")
+local U = require("../lib/ui")
+local Fake = require("./helpers/fake_ui")
+local radar = require("../radar")
+U.use(Fake.ui)
+local raw = '{"version":1,"owner":"tools","domains":[{"name":"oss","paths":["~/repos/one","~/repos/two"],"base":false},{"name":"dev","paths":["~/dev"]}],"editors":{"agent-radar":{"seeded":1,"last":"oss"}}}'
+local writes = 0
+B.use({
+	getenv=function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/base-false"})[k] end,
+	fs={exists=function() return true end, read=function() return raw end, write=function() writes += 1 end},
+	now=function() return 0 end,
+})
+for _, on in {false, true} do
+	Store.forget()
+	local ctx = {ui={}, settings=radar.settings({domain_focus=on}), now=100}
+	local sheet = {filter={text="App", cursor=3}}
+	B.begin(ctx.ui)
+	B.state(ctx.ui).sel = "oss"
+	local bases = B.bases(B.view(ctx))
+	assert(#bases == 1 and bases[1].name == "dev", "no non-base choice")
+	local page = B.making(ctx, sheet)
+	assert(Fake.by_key(page, "b2") == nil and Fake.by_key(page, "b1") ~= nil, "no oss pill")
+	assert(not string.find(Fake.text(page), "oss", 1, true), "no non-base in new-project step")
+	assert(B.resolve(ctx, sheet).cwd == "~/dev/app", "stale selected/last non-base is not a target")
+	local how, root = B.finish(ctx, sheet)
+	assert(how == "message" and root == "~/dev", "new folder target is a base")
+	B.state(ctx.ui).adding = true
+	sheet.filter.text = "~/repos/one"
+	assert(B.finish(ctx, sheet) == "nudge" and writes == 0, "+ folder cannot select the no-base domain")
+	assert(B.layer_roots(nil, nil) == "/Users/u/dev", "both non-base paths leave repos roots")
+	print("ok   base:false pill, folder target, repos roots; domain_focus=" .. tostring(on))
+end
+raw = '{"version":1,"domains":[{"name":"oss","paths":["~/repos/one"],"base":false}],"editors":{"agent-radar":{"seeded":1}}}'
+Store.forget()
+assert(B.layer_roots("~/repos/one", nil) == "", "all non-base domains cannot fall back to the excluded root")
+print("ok   all-no-base registry overrides legacy roots with an empty list")

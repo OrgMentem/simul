@@ -368,8 +368,7 @@ function B.bases(view: Store.View): { D.Domain }
 	local out: { D.Domain } = {}
 	local home = B.home()
 	for _, d in view.reg.domains do
-		local base = base_of(d)
-		local n = if base ~= nil then norm(base) else nil
+		local n = D.base(d, home)
 		if n ~= nil and n ~= home and n ~= "/" then
 			table.insert(out, d)
 		end
@@ -462,6 +461,10 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 		end
 		local path = r.adding :: string
 		local have = D.find_base(view.reg.tree or D.fresh(), path, B.home())
+		if have ~= nil and J.get(have, "base") == false then
+			S.error = { row = ROW.add, why = "this domain has no base" }
+			return "nudge", nil
+		end
 		if have ~= nil then
 			S.sel = J.get(have, "name")
 		else
@@ -1455,13 +1458,14 @@ end
 
 -- The repos layer ---------------------------------------------------------------------------
 
--- Every domain's folders, `~` expanded, colon-separated (tools/layers.sh),
--- or nil when there are none (the layer reads its older roots then).
+-- Every base domain's folders, `~` expanded, colon-separated (tools/layers.sh).
+-- An all-no-base registry returns "", not nil: older roots must not undo it.
 function B.layer_roots(project_root: string?, roots: string?): string?
 	local view = Store.view(get_io(), Store.seed_entries(project_root, roots, B.home()), B.home())
 	local out: { string } = {}
 	local seen: { [string]: boolean } = {}
 	for _, d in view.reg.domains do
+		if d.nobase then continue end
 		for _, p in d.paths do
 			local n = norm(p)
 			if n ~= nil and n ~= "/" and not seen[n] then
@@ -1470,7 +1474,7 @@ function B.layer_roots(project_root: string?, roots: string?): string?
 			end
 		end
 	end
-	return if #out > 0 then table.concat(out, ":") else nil
+	return if #out > 0 or #view.reg.domains > 0 then table.concat(out, ":") else nil
 end
 
 return B

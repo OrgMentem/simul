@@ -1738,28 +1738,26 @@
 .ar-ask > .ar-card-note {
 	padding: 0 2px;
 }
-/* The review: each question's name and its answer. A long name (a form's
-   question text) wraps, and its answer goes under it; with `flex: none` it
-   kept one line and squeezed the answer to a column of letters (user,
-   2026-11-14, phone). */
-.ar-ask-ans {
+/* The review: each question's name, its answer under it. A column, not a
+   wrapping row: a form's question name can be a whole paragraph, and the
+   row kept it on one line and squeezed the answer to a column of letters on
+   the user's iPhone (2026-11-14, twice). New class names, so a phone that still
+   holds the old rules draws plain stacked text. */
+.ar-ask-row {
 	display: flex;
-	flex-wrap: wrap;
-	column-gap: 10px;
-	row-gap: 2px;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 2px;
 	min-width: 0;
 	padding: 2px 0;
 }
-.ar-ask-k {
-	flex: 0 1 auto;
-	min-width: 64px;
-	max-width: 100%;
+.ar-ask-q {
+	min-width: 0;
 	font-size: 12px;
 	color: var(--ar-fg2);
 	overflow-wrap: anywhere;
 }
-.ar-ask-v {
-	flex: 1 1 8em;
+.ar-ask-a {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }

@@ -709,7 +709,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		local fix = live.notice ~= nil and string.find(live.notice, "a fix", 1, true) ~= nil
 		table.insert(head, U.text(if fix then "ar-card-text ar-reason-i" else "ar-card-text", live.notice or "the answers", "question"))
 		for i, row in live.answers or {} do
-			table.insert(rows, U.div("ar-ask-ans", { U.text("ar-ask-k", row.k, "k"), U.text("ar-ask-v", row.v, "v") }, "r" .. i))
+			table.insert(rows, U.div("ar-ask-row", { U.text("ar-ask-q", row.k, "k"), U.text("ar-ask-a", row.v, "v") }, "r" .. i))
 		end
 		local go = go_button(ctx, agent, live.submit or "submit", answer)
 		table.insert(rows, nav_row(ctx, agent, live, answer, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go))

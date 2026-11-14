@@ -2511,6 +2511,19 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.114.2
+
+- **The Review's rows stack, with new class names** (user, 2026-11-14: "the
+  review screen didnt wrap and was still broken", iPhone, after 0.114.1). Each
+  row is now a column: the question, then its answer under it
+  (`.ar-ask-row`, `.ar-ask-q`, `.ar-ask-a`; the old wrapping row
+  `.ar-ask-ans` is gone). The layout no longer depends on how a renderer
+  wraps a flex row, and a phone that still holds older styles matches none
+  of the old rules. Sandbox in Tern's phone client (`ctl phone on`,
+  390 × 844) with a real omp form: both long questions wrapped, "Soup" and
+  "Tea" under them, back and submit side by side. 0.114.1's check ran in the
+  Mac renderer only.
+
 ## Changes in 0.114.1
 
 - **The Review on a phone shows long questions** (user, 2026-11-14, a

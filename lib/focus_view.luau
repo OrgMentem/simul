@@ -1,6 +1,35 @@
 --!strict
 -- Roster projection. Stored lists, drafts and timers remain raw. The caller
 -- prepares folder domains on data changes; rendering only reads the cache.
+--
+-- Focus override decisions (brief 2b2b).
+-- 1. Roster.focus_override is memory-only: nil follows, {all=true} shows all,
+--    {domains={...}} chooses. Mac and phone share one record; another roster
+--    has its own. Reload rebuilds the records and returns to follow. Nothing
+--    writes the override to ui, kv, the focus file, or a window half.
+--    Search.refresh resolves Roster.focus_view before ANY projection. It holds
+--    kind, domains (nil means all), file, how, and unknown names separately
+--    from the raw list. All returns that exact list, without copying it.
+-- 2. A changed mode name (including none), or a changed direct domains list,
+--    ends the override. Registry mode-map edits do not: Choose must survive
+--    editing the matrix. Direct names use the file's order, including unknown
+--    names; metadata and looks do not change identity. Off clears everything;
+--    on starts at follow. Follow explicitly ends the override.
+-- 3. A domain toggle starts from the current view; plain All starts from every
+--    registry domain, then applies the toggle. No-domain agents leave Choose.
+--    An empty Choose set shows nothing, not All: unchecking the last domain
+--    must not bring every agent back. No domain is never a selectable domain.
+-- 4. Counts use this roster's raw list, including all_windows' pane-deduped
+--    merged list. Each hidden need counts once under its first out-of-view
+--    registry domain, else no domain. Engagement keeps drawing its target but
+--    does not change domain membership or counts. Export elsewhere stays the
+--    lease holder's own hidden needs under the file's view.
+-- 5. An unmapped mode and a direct list with no known names both show all.
+--    The resolved view keeps the file, how ("unmapped" or "domains"), and the
+--    unknown direct names for the later panel. Unknown names need poll metadata:
+--    the resolved file view alone cannot distinguish two unknown direct lists.
+-- Jumps within a roster read its resolved view; window/head jumps keep the
+-- file's view. No jump changes the override. No controls or CSS in this brief.
 local C = require("./contracts")
 local D = require("./domains")
 local Links = require("./links")

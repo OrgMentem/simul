@@ -2185,6 +2185,43 @@ and `AGENT_RADAR_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
 and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the
 manual focus-file command. Radar itself never writes that file.
 
+### Roster focus decisions (brief 2b2b)
+
+The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
+
+1. **Each roster owns its override.** `roster.focus_override` holds nil for
+   follow, `{all = true}`, or `{domains = {...}}` for Choose.
+   Its Mac and phone views share that record; other rosters do not.
+   A reload rebuilds the records and returns to follow.
+   The override lives only in memory, never in `ui`, kv or a file.
+   `Search.refresh` resolves `roster.focus_view` before any projection.
+   Every roster consumer uses this value; All returns `roster.list` itself.
+2. **The file's focus identity ends an override.** A changed `mode`,
+   including none, or a changed direct `domains` list returns to follow.
+   Direct names retain file order and unknown names for this comparison.
+   Registry mapping changes do not end Choose while the person edits the matrix.
+   Metadata and looks do not end it. Follow ends it explicitly.
+   Switching off clears the override and counts; switching on starts at follow.
+3. **A domain toggle starts from the view shown.** From plain All, it starts
+   with every registry domain and then applies the toggle.
+   Choose never includes “no domain”, so those agents leave the view.
+   An empty Choose set shows nothing; it must not bring every agent back.
+4. **The roster counts its own raw list.** With `all_windows`, this is the
+   merged list, with one agent per pane. Each hidden need counts once,
+   under its first out-of-view domain in registry order, else “no domain”.
+   The rows add up to the total. Engagement does not change these counts.
+   The export's `elsewhere` still counts the lease holder's own hidden needs
+   under the file's view.
+5. **An unresolved file focus shows everything.** The resolved roster view
+   keeps `how` (`unmapped`, or `domains`), the file record and unknown names.
+   This data lets the later panel distinguish the two cases.
+   Poll metadata must retain direct names; the resolved file view cannot
+   distinguish two lists that name only unknown domains.
+
+Roster navigation uses the roster's view. Window jumps and the outside head
+chord keep the file's view. No jump changes an override.
+No control sets the override yet; roster actions and tests do.
+
 ### Focus reach decisions (brief 2b1b)
 
 The header of [`lib/focus.luau`](lib/focus.luau) contains the full

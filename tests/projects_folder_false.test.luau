@@ -8,7 +8,7 @@ U.use(Fake.ui)
 local raw = '{"version":1,"owner":"tools","areas":[{"name":"oss","paths":["~/repos/one","~/repos/two"],"projects_folder":false},{"name":"dev","paths":["~/dev"]}],"editors":{"agent-radar":{"seeded":1,"last":"oss"}}}'
 local writes = 0
 B.use({
-	getenv=function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/base-false"})[k] end,
+	getenv=function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/projects-folder-false"})[k] end,
 	fs={exists=function() return true end, read=function() return raw end, write=function() writes += 1 end},
 	now=function() return 0 end,
 })

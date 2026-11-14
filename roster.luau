@@ -514,9 +514,12 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	end
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
+	local focus = if roster.settings.domain_focus == true then (roster :: any).focus_folders else nil
 	return {
 		list = list,
 		raw_list = roster.list,
+		focus_folders = if focus ~= nil then focus.folders else nil,
+		focus_registry = if focus ~= nil then focus.reg else nil,
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
@@ -3044,6 +3047,8 @@ local function sheet_change(roster: Roster)
 				queue_frame(roster, nil, "main.app")
 			end
 			return
+		elseif Sheets.page(sheet) == 4 then
+			return
 		end
 		local setting = Sheets.SETTINGS[sheet.sel]
 		if setting ~= nil then
@@ -4212,6 +4217,13 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "focus-map" or act == "focus-info" then
+		if roster.settings.domain_focus == true then
+			require("./lib/bases").bind(roster)
+			require("./lib/focus_ui").act(ctx_of(roster), act, value)
+		end
+		return
+	end
 	if string.sub(act, 1, 3) == "bx-" then
 		-- Settings › Bases and the new-project step's bases (lib/bases.luau).
 		local Bases = require("./lib/bases")
@@ -4448,15 +4460,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "settings-page" or string.match(act, "^settings%-page%-%d$") ~= nil then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then
+			local requested = tonumber(value) or tonumber(string.match(act, "(%d)$"))
+			if requested == 4 and roster.settings.domain_focus ~= true then return end
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
 			require("./lib/bases").state(ui).field = nil
-			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
+			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.pages(ctx_of(roster)) + 1)
 			Sheets.select_page(ctx_of(roster), page)
 			-- The Replies page opens at its top: its first line and what a card
 			-- shows in each state sit over the first action (lib/v_quick.luau).
-			local top = if Sheets.page(sheet) == 2 then "layer.scrim.sheet.content.body.inner.note" else C.path_sheet_row(sheet.sel, sheet.kind)
+			local top = if Sheets.page(sheet) == 2 then "layer.scrim.sheet.content.body.inner.note"
+				elseif Sheets.page(sheet) == 4 then "layer.scrim.sheet.content.body"
+				else C.path_sheet_row(sheet.sel, sheet.kind)
 			queue_frame(roster, { top, "layer.scrim.sheet.content.tabs" }, "main.app", "start")
 		end
 	elseif act == "settings-reset" then

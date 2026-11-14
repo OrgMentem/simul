@@ -84,6 +84,11 @@ end
 -- Bases (0.98.0) is settings › Bases: the folders new projects go in, kept as
 -- the domains of the agent-domains registry (lib/bases.luau draws it).
 Sheets.PAGES = { "General", "Replies", "Bases" }
+local FOCUS_PAGES = { "General", "Replies", "Bases", "Focus" }
+
+function Sheets.pages(ctx: C.ViewCtx): { string }
+	return if ctx.settings.domain_focus == true then FOCUS_PAGES else Sheets.PAGES
+end
 
 function Sheets.page(sheet: C.Sheet): number
 	return Route.extra(sheet).page or 1
@@ -93,15 +98,16 @@ function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
 	local sheet = ctx.ui.sheet
 	local page = if sheet ~= nil then Sheets.page(sheet) else 1
 	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.last_row(#(ctx.settings.actions or {})) end
-	-- Bases has no row cursor: its controls take taps and its fields the typing.
-	if page == 3 then return Bases.FIRST, Bases.FIRST end
+	-- Bases and Focus have no row cursor: their controls take taps.
+	if page == 3 or page == 4 then return Bases.FIRST, Bases.FIRST end
 	return 1, #Sheets.SETTINGS
 end
 
 function Sheets.select_page(ctx: C.ViewCtx, page: number)
 	local sheet = ctx.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" then return end
-	Route.extra(sheet).page = (page - 1) % #Sheets.PAGES + 1
+	if page == 4 and ctx.settings.domain_focus ~= true then return end
+	Route.extra(sheet).page = (page - 1) % #Sheets.pages(ctx) + 1
 	sheet.sel = Sheets.page_bounds(ctx)
 end
 
@@ -277,6 +283,10 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		for _, node in Bases.settings_page(ctx) do
 			table.insert(body, node)
 		end
+	elseif page == 4 and ctx.settings.domain_focus == true then
+		for _, node in require("./focus_ui").settings_page(ctx) do
+			table.insert(body, node)
+		end
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
@@ -293,12 +303,13 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		then "⏎ saves · ⇥ next field · esc stops editing"
 		elseif bases_field then "⏎ saves · esc stops editing"
 		elseif page == 3 then "a tap edits a line · esc closes"
+		elseif page == 4 then "esc closes"
 		else "↑↓ choose · ⏎ changes · esc closes"
 	table.insert(buttons, 1, U.text("ar-sheet-note", note, "note"))
 	local tabs = {}
-	for i, title in Sheets.PAGES do
+	for i, title in Sheets.pages(ctx) do
 		local children = {}
-		local caps = row_for("settings-page-" .. i, "sheet:settings-pages")
+		local caps = row_for("settings-page-" .. i, if i == 4 then "sheet:settings-focus" else "sheet:settings-pages")
 		if caps ~= nil then table.insert(children, U.keycap(caps)) end
 		table.insert(children, U.text("ar-btn-l", title))
 		table.insert(tabs, U.el("button", {
@@ -310,7 +321,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local side = if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then "bottom" else "right"
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then 0.85 else "lg",
-		head = "settings", icon = "sliders", meta = "shared by every window; a change applies within a few seconds",
+		head = "settings", icon = "sliders", meta = if page == 4 then nil else "shared by every window; a change applies within a few seconds",
 		foot = "layer.scrim.sheet.foot",
 	}, {
 		U.div("ar-pref-content", {
@@ -332,6 +343,7 @@ local function keys_sheet(ctx: C.ViewCtx): any
 	local body: { any } = {}
 	local last: string? = nil
 	for index, row in Keys do
+		if row.when == "sheet:settings-focus" and ctx.settings.domain_focus ~= true then continue end
 		if row.scope ~= last then
 			last = row.scope
 			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or row.scope, "g-" .. index))

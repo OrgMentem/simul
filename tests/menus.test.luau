@@ -424,7 +424,7 @@ do
 	local bases = Sheets.render(sctx)
 	check("Bases: no row cursor, and with no registry it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(bases), "read only", 1, true) ~= nil)
 	Sheets.select_page(sctx, 4)
-	check("a fourth page wraps to General", Sheets.page(sctx.ui.sheet) == 1)
+	check("a hidden fourth page leaves Bases unchanged", Sheets.page(sctx.ui.sheet) == 3)
 end
 
 if failures > 0 then

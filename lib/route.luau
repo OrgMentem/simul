@@ -104,6 +104,7 @@ export type State = {
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
 	settings_page: number?,
+	domain_focus: boolean?,
 	editing: boolean,
 	page: boolean, -- a project's page is open (lib/v_page.luau)
 	page_edit: boolean, -- its logo path is being edited
@@ -349,6 +350,7 @@ function Route.state(ctx: C.ViewCtx): State
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		settings_page = if sheet ~= nil and sheet.kind == "settings" then Route.extra(sheet).page or 1 else nil,
+		domain_focus = ctx.settings.domain_focus == true,
 		editing = editing,
 		page = ui.page ~= nil,
 		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
@@ -487,6 +489,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.sheet == "settings" and state.field == "quick"
 	elseif kind == "settings-pages" then
 		return state.sheet == "settings" and state.field == nil
+	elseif kind == "settings-focus" then
+		return state.sheet == "settings" and state.field == nil and state.domain_focus == true
 	elseif kind == "settings-choice" then
 		return state.sheet == "settings" and state.field == nil and (state.settings_page or 1) == 1
 	end
@@ -535,6 +539,9 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 		local include = false
 		if sheet ~= nil then
 			include = row.when ~= nil and string.sub(row.when, 1, 6) == "sheet:"
+			if sheet == "settings" and state.settings_page == 4 then
+				include = include and (row.act == "sheet-cancel" or string.sub(row.act or "", 1, 13) == "settings-page")
+			end
 		elseif state.page then
 			-- An open page takes the view's place: its own keys alone (the
 			-- logo path's field has its own while it is edited).
@@ -703,19 +710,22 @@ function Route.sheet_key(state: State, key: any): Command?
 		end
 		if is_plain and name == "tab" then
 			return { act = "settings-page", n = if key.shift == true then -1 else 1 }
-		elseif key.alt == true and not key.ctrl and not key.meta and (name == "up" or name == "down") then
+		elseif state.settings_page ~= 4 and key.alt == true and not key.ctrl and not key.meta and (name == "up" or name == "down") then
 			-- ⌥↑ ⌥↓: the quick action at the cursor moves one place (lib/v_quick.luau).
 			return { act = "quick-move", n = if name == "up" then -1 else 1 }
 		elseif is_plain and (k == "1" or k == "2" or k == "3") then
 			return { act = "settings-page", value = k }
-		elseif is_plain and name == "backspace" then
+		elseif is_plain and k == "4" then
+			return if state.domain_focus == true then { act = "settings-page", value = k } else nil
+		elseif state.settings_page ~= 4 and is_plain and name == "backspace" then
 			return { act = "settings-reset" }
-		elseif is_plain and (name == "space" or k == " ") then
+		elseif state.settings_page ~= 4 and is_plain and (name == "space" or k == " ") then
 			return { act = "sheet-change" }
 		end
 		if is_plain and k == "," then
 			return { act = "sheet-cancel" }
 		end
+		if state.settings_page == 4 then return if is_plain then none() else nil end
 		if is_plain and (state.settings_page or 1) == 1 and (name == "left" or name == "right" or k == "h" or k == "l") then
 			return { act = "setting-step", n = if name == "left" or k == "h" then -1 else 1 }
 		end

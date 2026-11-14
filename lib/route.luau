@@ -109,6 +109,7 @@ export type State = {
 	page: boolean, -- a project's page is open (lib/v_page.luau)
 	page_edit: boolean, -- its logo path is being edited
 	search: boolean?,
+	focus_panel: boolean?,
 	new_step: number?,
 	new_filter: boolean?, -- the project filter contains text
 	new_naming: boolean?, -- step 1's search is the name of a new project
@@ -355,6 +356,7 @@ function Route.state(ctx: C.ViewCtx): State
 		page = ui.page ~= nil,
 		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
 		search = ui.search_open == true,
+		focus_panel = ui.focus_panel == true,
 		new_step = if extra ~= nil then extra.step or 1 else nil,
 		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
 		new_naming = extra ~= nil and extra.naming == true,
@@ -397,6 +399,15 @@ end
 function Route.holds(state: State, when: string?): boolean
 	if when == nil or when == "always" then
 		return true
+	elseif when == "focus-panel" then
+		return state.domain_focus == true and state.search == true and state.focus_panel == true
+			and state.sheet == nil and not state.page
+	elseif when == "focus-open" then
+		return state.domain_focus == true and state.search == true and state.focus_panel ~= true
+			and state.sheet == nil and not state.page and not state.asking
+	elseif when == "focus-toggle" then
+		return Route.holds(state, "focus-panel") or (state.domain_focus == true
+			and state.sheet == nil and not state.page and not state.editing and not state.search and not state.asking)
 	elseif when == "crew" then
 		return state.crew == true and state.open
 	elseif when == "page" then
@@ -546,13 +557,15 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 			-- An open page takes the view's place: its own keys alone (the
 			-- logo path's field has its own while it is edited).
 			include = scope == "page"
+		elseif Route.holds(state, "focus-panel") then
+			include = scope == "focus"
 		elseif state.editing then
-			include = scope == "editor"
+			include = scope == "editor" or scope == "focus"
 		elseif state.asking then
 			-- The cursor's keys, and the dialog's ⌃n and ⌥⏎.
 			include = scope == "answer" or (scope == "cards" and string.sub(row.when or "", 1, 6) == "dialog")
 		else
-			include = scope == "views" or scope == "cards" or scope == state.view
+			include = scope == "views" or scope == "cards" or scope == state.view or scope == "focus"
 				or (scope == "editor" and row.act == "send" and state.can_send)
 		end
 		if include and Route.holds(state, row.when) then
@@ -967,6 +980,29 @@ function Route.key(state: State, key: any): Command?
 	if state.page then
 		return page_key(state, key)
 	end
+	-- The panel owns every key before search, including chords that would
+	-- otherwise scroll, answer or send to a card.
+	if Route.holds(state, "focus-panel") then
+		local name = key.name
+		if name == "tab" or is_escape(key) then return { act = "fc-close" } end
+		if plain(key) then
+			if name == "up" or name == "down" then
+				return { act = "fc-move", n = if name == "down" then 1 else -1 }
+			elseif name == "left" or name == "right" then
+				return { act = "fc-lens", n = if name == "right" then 1 else -1 }
+			elseif name == "enter" then
+				return { act = "fc-activate", value = "close" }
+			elseif name == "space" or key.text == " " then
+				return { act = "fc-activate" }
+			elseif (key.text or name) == "e" then
+				return { act = "focus-toggle-all" }
+			end
+		end
+		return { act = "fc-type", key = key }
+	end
+	if Route.holds(state, "focus-open") and key.name == "tab" and plain(key) then
+		return { act = "fc-open" }
+	end
 	if state.editing then
 		return editor_key(state, key)
 	end
@@ -1008,6 +1044,9 @@ function Route.key(state: State, key: any): Command?
 		if command ~= nil then
 			return command
 		end
+	end
+	if Route.holds(state, "focus-toggle") and plain(key) and (key.text or key.name) == "e" then
+		return { act = "focus-toggle-all" }
 	end
 	return view_key(state, key)
 end

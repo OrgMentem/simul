@@ -58,11 +58,23 @@ local HIGH: { [string]: boolean } = {
 local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean): any
 	local label = if save then "save" else short(row.label)
 	local children: { any } = {}
+	if row.scope == "focus" and row.act == nil then
+		local act = if row.keys[1] == "↑" then "fc-move" else "fc-lens"
+		for n, cap in row.keys do
+			local single = table.clone(row)
+			single.keys = { cap }
+			table.insert(children, U.el("button", {
+				class = "ar-hint is-tap", actions = { click = act .. "=" .. (if n == 1 then "-1" else "1") },
+			}, { U.keycap(single) }))
+		end
+		table.insert(children, U.text("ar-hint-t", label))
+		return U.div("ar-hint", children, "h" .. index)
+	end
 	if caps then
 		table.insert(children, U.keycap(row))
 	end
 	table.insert(children, U.text("ar-hint-t", label))
-	local low = if row.scope == "new agent sheet" or (row.act ~= nil and HIGH[row.act]) then "" else " is-low"
+	local low = if row.scope == "focus" or row.scope == "new agent sheet" or (row.act ~= nil and HIGH[row.act]) then "" else " is-low"
 	if row.act ~= nil then
 		return U.el("button", { class = "ar-hint is-tap" .. low, key = "h" .. index, actions = { click = row.act } }, children)
 	end
@@ -78,6 +90,16 @@ function Dock.render(ctx: C.ViewCtx): any
 			local caps = not (row.act == "send" and not state.editing)
 			local save = row.act == "sheet-change" and state.field == "quick"
 			table.insert(hints, hint(row, index, caps, save))
+		end
+	end
+	if Route.holds(state, "focus-panel") then
+		-- `?` types into search from the panel. Keep help reachable by click,
+		-- without advertising a keyboard binding the panel does not have.
+		for index, row in Keys do
+			if row.act == "sheet-keys" then
+				table.insert(hints, hint(row, index, false, false))
+				break
+			end
 		end
 	end
 	local notice = live_notice(ctx)

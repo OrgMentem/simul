@@ -338,6 +338,12 @@ end
 -- The shared settings, from `tern.kv`.
 local function load_shared()
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
+	if fixture.enabled then
+		value = if ok and type(value) == "table" then table.clone(value) else {}
+		if value.domain_focus == nil then value.domain_focus = tern.getenv("AGENT_RADAR_DOMAIN_FOCUS") == "1" end
+		if value.export == nil then value.export = tern.getenv("AGENT_RADAR_FIXTURE_EXPORT") == "1" end
+		ok = true
+	end
 	settings = radar.settings(if ok then value else nil)
 	actions = Contracts.read_actions(if ok then value else nil)
 	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
@@ -4210,6 +4216,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		show_idle = settings.show_idle,
 		sound = settings.sound,
 		export = settings.export,
+		domain_focus = settings.domain_focus,
 		stack = settings.stack,
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,

@@ -1105,6 +1105,7 @@ export type Settings = {
 	show_idle: boolean,
 	sound: boolean,
 	export: boolean,
+	domain_focus: boolean?,
 	-- Idle above fleet in one column on a wide window (user, 2026-11-04: "the
 	-- option to double-stack idle and fleet in a single column"); lanes.css.
 	stack: boolean,

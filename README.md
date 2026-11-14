@@ -2222,6 +2222,23 @@ Roster navigation uses the roster's view. Window jumps and the outside head
 chord keep the file's view. No jump changes an override.
 No control sets the override yet; roster actions and tests do.
 
+The unbound actions are `focus-follow`, `focus-all`, `focus-domain=<name>`
+and `focus-toggle-all`. They preserve the engaged editor and never write files.
+`roster.focus_counts` holds `hidden`, `need`, `hidden_agents`, `needs_agents`,
+ordered `domains` rows and `no_domain`. Each row holds its project tiles,
+agent count, need count, hidden count, hidden need count and `once_need`.
+Only `once_need` adds across rows; membership counts can overlap.
+The view context carries these counts and the resolved view for the later panel.
+It also carries `focus_others`: All needs raw domain rows to rebuild other-window
+totals without changing `roster.list` or the window's published summary.
+
+Fixture tests cover follow, All and Choose on every roster surface, two rosters,
+override lifetime, raw identity, file-write counters, merged counts and engaged input.
+Window-entry tests keep All active in a roster while they check the export,
+widget, lease, chrome, notices, sound calls and outside jumps.
+No physical iPhone, live focus writer, real sound output or runtime timing is
+proved by these tests. This release adds no controls, styles or window-half code.
+
 ### Focus reach decisions (brief 2b1b)
 
 The header of [`lib/focus.luau`](lib/focus.luau) contains the full
@@ -2490,6 +2507,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.112.0
+
+Agent Radar 0.112.0: roster-local focus views and counts behind the hidden switch.
+
+- Each roster can follow the file, show All, or Choose domains through unbound actions.
+  One resolved view supplies its lists, search, groups, defaults, counts and navigation.
+  All returns the raw list itself, including agents that the file hides.
+- Overrides live only in the roster's memory. A mode or direct-domain change,
+  follow, switch-off or reload ends them. Registry mapping edits do not.
+  Empty Choose shows no domains; All also shows agents in no domain.
+- Panel data counts each hidden need once, including merged windows.
+  Project tiles and a “no domain” row remain available while their agents hide.
+  Engaged editors keep their target until the person leaves.
+- Everything outside a roster keeps the file's view.
+  The export still uses `focus {mode, view}` and `elsewhere`.
+  The focus file, raw list and raw focus record never receive an override.
+- The switch remains hidden and off by default. This release adds no control
+  or CSS and makes no change to the window half.
 
 ## Changes in 0.111.0
 

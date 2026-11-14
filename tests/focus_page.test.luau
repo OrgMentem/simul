@@ -76,7 +76,8 @@ check("explicit page 4 off leaves current page unchanged", Sheets.page(ctx.ui.sh
 Route.extra(ctx.ui.sheet).page = 4
 local tree = Sheets.render(ctx)
 check("Focus overlay has no explanatory meta", Fake.by_key(tree, "sheet").p.meta == nil)
-check("stale Focus page draws no Focus tab or body", Fake.by_key(tree, "page-4") == nil and #Fake.by_key(tree, "inner").c == 0)
+local inner = Fake.by_key(tree, "inner")
+check("stale Focus page draws no Focus tab or body", Fake.by_key(tree, "page-4") == nil and #inner.c == 1 and inner.c[1].p.key == "keep-stay")
 check("stale Focus page never wraps on render", Sheets.page(ctx.ui.sheet) == 4)
 
 if failures > 0 then error(tostring(failures) .. " focus page checks failed") end

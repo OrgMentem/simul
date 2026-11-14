@@ -319,6 +319,10 @@ end
 -- through Contracts.read_logos, and a project page's colours, pins and primary
 -- folders through Contracts.read_colors, read_pins and read_primary.
 local function read_settings(raw: any): C.Settings
+	if fixture.enabled then
+		raw = if type(raw) == "table" then table.clone(raw) else {}
+		if raw.domain_focus == nil then raw.domain_focus = tern.getenv("AGENT_RADAR_DOMAIN_FOCUS") == "1" end
+	end
 	local base = radar.settings(raw)
 	return {
 		toast_waiting = base.toast_waiting,

@@ -2272,7 +2272,7 @@ to the focus file's areas, "follow Focus", switch off or reload clears both the 
    cards, beside them on wide panes and above them on narrow panes.
    Unmatched cards appear under **no area**.
 5. To restore the flat projects view while still showing selected areas, change
-   `Projects.GROUP_BY_DOMAIN = true` to `Projects.GROUP_BY_DOMAIN = false`
+   `Projects.GROUP_BY_AREA = true` to `Projects.GROUP_BY_AREA = false`
    in `lib/v_projects.luau`.
    This removes the groups, headers, separators and gutter, restores the
    flat order and repos card, and keeps the area filtering and controls.
@@ -2289,7 +2289,7 @@ event dispatch with the phone shell.
 The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
 
 1. **Each roster owns its override.** `roster.focus_override` holds nil for
-   "follow Focus", `{all = true}`, or `{domains = {...}}` for "choose".
+   "follow Focus", `{all = true}`, or `{areas = {...}}` for "choose".
    Its Mac and phone views share that record; other rosters do not.
    A reload rebuilds the records and returns to "follow Focus".
    The override lives only in memory, never in `ui`, kv or a file.
@@ -2323,7 +2323,7 @@ The scope and areas panel call `focus-follow`, `focus-all`,
 `focus-area=<name>`, `focus-toggle-all` and `focus-choose`.
 They preserve the engaged editor and never write the focus file.
 `roster.focus_counts` holds `hidden`, `need`, `hidden_agents`, `needs_agents`,
-ordered `domains` rows and `no_domain`. Each row holds its project tiles,
+ordered `areas` rows and `no_area`. Each row holds its project tiles,
 agent count, need count, hidden count, hidden need count and `once_need`.
 Only `once_need` adds across rows; membership counts can overlap.
 The view context carries these counts and the resolved view for the panel.
@@ -2401,7 +2401,7 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    a filled tinted badge. Radar's snooze stays a bare outline moon. Compare
    the pair in one sandbox shot; a Focus badge never means snooze.
 5. **One group per card.** Use the first matching area in the areas file in
-   `roster.focus_view`, or all areas when its `domains` field is nil. Past-only project
+   `roster.focus_view`, or all areas when its `areas` field is nil. Past-only project
    cards use their folders. Each group lists its own repos after its project
    cards. Unmatched cards belong to “no area”. Empty groups have no header.
    An engaged out-of-view card remains drawn until it releases the keyboard.
@@ -2424,7 +2424,7 @@ It leaves **18,635 bytes** under the gate: the full **12,171-byte** reserve for
 Settings › Focus writes only the chosen area's `modes` through the areas file
 writer. Hand-owned areas files remain read only. Settings › Areas explains a
 pattern area that stays for its other keys behind `info`. Its reason uses
-`editors.agent-radar["pattern-kept:<domain>"]`; rename moves it, remove clears
+`editors.agent-radar["pattern-kept:<area>"]`; rename moves it, remove clears
 it, undo restores it, and a projects folder change or matching pattern clears it.
 
 ## The bar item and the hotkey
@@ -2842,6 +2842,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.118.1
+
+- **The names inside the code follow TERMS.md.** The modules, identifiers,
+  comments, tests and CSS use “area”, “projects folder” and “areas file”.
+  The editor lives in `lib/areas_editor.luau`; the shared reader and writer
+  live in `lib/areas.luau` and `lib/areas_file.luau`.
+  Nothing a person sees changes. Stored names and public names stay the same.
 
 ## Changes in 0.118.0
 

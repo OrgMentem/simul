@@ -18,6 +18,46 @@
 -- forward and posts the plugin chord for the message. kanata restarts drop
 -- the connection; a timer connects again.
 
+-- Focus hook decisions (brief 2b3, 2026-11-14; also in README).
+-- 1. Read Assertions.data[1].storeAssertionRecords and map each identifier
+--    through ModeConfigurations.data[1].modeConfigurations. Greatest numeric
+--    assertionStartDateTimestamp wins; missing dates sort last, ties keep
+--    array order. This is a deterministic policy, not a proved Apple rule.
+--    Automators post 8 / drewkerr's script infer scheduled focus from clock
+--    ranges; they do not establish actual activation, manual overrides,
+--    weekdays, location or automation. Do not infer a mode from triggers.
+--    Manual, iPhone, scheduled/place/automation and overlapping assertions
+--    still need a live device check. Sources:
+--    https://talk.automators.fm/t/get-current-focus-mode-via-script/12423/8
+--    https://gist.github.com/drewkerr/0f2b61ce34e2b9e3ce0ec6a92ab05c18
+--    https://github.com/eugenehp/macos-focus/blob/main/src/macos/database.rs
+--    (documents the numeric Apple-epoch start date, not precedence).
+-- 2. Watch the DB folder; also read/compare every 60 s while enabled.
+--    hs.pathwatcher currently requests 0.4 s event latency. Allow about 1 s
+--    after a delivered event, or 60 s fallback, plus 0.5 s for one retry.
+--    Quiet cost: two source reads per 60 s, no writes. Sleep/load/sync have
+--    no finite bound. https://www.hammerspoon.org/docs/hs.pathwatcher.html
+-- 3. Auto requires schema 2, live true, table focus, numeric fresh at.
+--    Watch the export folder and check attention.json every 5 s, including
+--    before each source read/retry. On/off: event delivery or <=5 s fallback
+--    after export changes; staleness: <=5 s after stale_after (180 s).
+--    Closed: no macOS reads, source watcher, source timer, retry or writes.
+--    The export watcher/timer read only attention.json; false starts neither.
+-- 4. Log only state changes: "focus: gate closed"; "focus: gate open; macOS
+--    files readable"; "focus: gate open; macOS files unreadable; check
+--    Hammerspoon Full Disk Access". A separate case line names parse/shape,
+--    missing name or unknown identifier. Clear only our own named file, once;
+--    preserve its known modes/looks when the list is unreadable. Radar then
+--    shows All; another writer's file stays unchanged.
+-- 5. Pure functions and the whole source run under Luau with injected
+--    decoder/hs/io/os. tests/run.sh includes a real Lua 5.4 parse using
+--    uv run --no-project --with lupa python (lupa.lua54); missing tools fail
+--    loudly. One file, common Lua/Luau syntax, no new top-level effects.
+-- 6. Wrong types count as absent, including every nested value. A source
+--    failure gets one retry after 0.5 s before clearing; events cannot shorten
+--    that delay. Names sort lexically; duplicate names use the lowest
+--    configuration identifier's look. JSON escaping is ours, UTF-8 unchanged.
+
 local M = {}
 
 local hyper = { "ctrl", "alt", "cmd" }

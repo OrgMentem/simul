@@ -2524,6 +2524,66 @@ is left the host half writes `"live":false` so the bar hides.
   | `n` | `agent:dismiss` | Dismiss this agent, go to the next |
   | `m` | `agent:roster` | The roster |
 
+### Hammerspoon focus hook decisions (brief 2b3)
+
+The matching note is in `hammerspoon/agent_radar.lua`.
+
+1. **Source.** Read `Assertions.json` at
+   `data[1].storeAssertionRecords[*].assertionDetails.assertionDetailsModeIdentifier`.
+   Map identifiers through `ModeConfigurations.json` at
+   `data[1].modeConfigurations[id].mode.name`.
+   The greatest numeric `assertionStartDateTimestamp` wins.
+   Missing dates sort last; ties keep array order.
+   This is our deterministic policy, not a proved Apple precedence rule.
+   [Automators post 8](https://talk.automators.fm/t/get-current-focus-mode-via-script/12423/8)
+   and [its author's script](https://gist.github.com/drewkerr/0f2b61ce34e2b9e3ce0ec6a92ab05c18)
+   infer scheduled focus from clock ranges.
+   They do not check weekdays, manual overrides, location, or actual activation.
+   Therefore the hook does not infer a mode from `triggers`.
+   [macos-focus's source](https://github.com/eugenehp/macos-focus/blob/main/src/macos/database.rs)
+   documents numeric Apple-epoch start dates and scheduled assertions.
+   It does not establish precedence for two records.
+   Manual changes, iPhone sync, schedules, places, automations and overlapping
+   assertions still need checks on the user's devices.
+2. **Changes.** Watch `~/Library/DoNotDisturb/DB/` and read/compare every 60 seconds
+   while the gate is open.
+   [Hammerspoon's watcher](https://www.hammerspoon.org/docs/hs.pathwatcher.html)
+   [currently requests 0.4-second latency](https://github.com/Hammerspoon/hammerspoon/blob/master/extensions/pathwatcher/libpathwatcher.m).
+   Expect about one second after a delivered event, or a 60-second fallback.
+   One failed read adds a 0.5-second retry.
+   While nothing changes, the safety timer reads two files per minute and writes nothing.
+   Device sync, sleep and a busy event loop have no finite bound.
+3. **Gate.** `"auto"` requires schema 2, `live == true`, a table `focus`, and a
+   numeric `at` no older than `stale_after` (180 seconds).
+   Watch the export's folder and read `attention.json` every five seconds.
+   Check it again before every source read and retry.
+   After the export changes, opening or closing takes event delivery or at most
+   five seconds through the safety check.
+   Staleness closes within five seconds after the 180-second limit.
+   Radar first needs to publish its switch change (normally one three-second poll).
+   A closed gate keeps no macOS watcher, source timer or retry, reads no macOS file,
+   and writes nothing. The export watcher and gate timer read only `attention.json`.
+   `false` starts neither; `true` ignores the export.
+4. **Permission.** Print each state only when it changes:
+   `focus: gate closed`;
+   `focus: gate open; macOS files readable`;
+   `focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access`.
+   A separate line names a parse/shape error, an unknown identifier or a missing name.
+   When the hook cannot name the mode, it clears only its own named focus file, once.
+   If it cannot read the list, it keeps the file's modes and looks.
+   Radar then shows All. Another writer's file stays unchanged.
+5. **Tests.** Pure functions and the whole module run under Luau with fake
+   `hs`, `io`, `os` and an injected JSON decoder.
+   `tests/run.sh` also parses the final source in real Lua 5.4 through
+   `uv run --no-project --with lupa python` (`lupa.lua54`).
+   Missing `uv` or lupa fails loudly.
+   The module stays one file and uses syntax common to Lua 5.4 and Luau.
+6. **Other versions and partial writes.** Every wrong type counts as absent,
+   including nested values. A failed source read gets one retry after 0.5 seconds.
+   Nothing clears before that retry; intervening events cannot shorten the delay.
+   Mode names sort lexically. Duplicate names use the lowest configuration
+   identifier's look. The module escapes JSON itself and passes UTF-8 through.
+
 ## Install
 
 Needs Tern 0.9.7 or later on macOS or Linux (the classifier passes its request on

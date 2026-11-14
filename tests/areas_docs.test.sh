@@ -1,11 +1,9 @@
 #!/bin/bash
-# Current public names change; released change notes stay byte-for-byte history.
+# Current public names, independent of release-note history and git depth.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 - <<'PY'
 from pathlib import Path
-import re
-import subprocess
 readme = Path('README.md').read_text()
 current = readme.split('## Changes in ', 1)[0]
 for new, old in [
@@ -38,7 +36,4 @@ product = Path('PRODUCT.md').read_text()
 assert 'every area’s projects folder' in product and 'An area is a name for a set of folders' in product
 assert 'agent-domains registry' not in product and 'settings › Bases' not in product
 print('ok product: shared areas and projects folders')
-original = subprocess.check_output(['git', 'show', '8639e71:README.md'], text=True)
-assert readme.split('## Changes in ', 1)[1] == original.split('## Changes in ', 1)[1]
-print('ok released change notes stay unchanged')
 PY

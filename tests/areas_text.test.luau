@@ -44,6 +44,20 @@ changed(general, "find gets a panel with follow Focus, all and choose; the proje
 changed(general, "Active card", "active card\n")
 changed(general, "Areas", "Bases")
 assert(B.PAGE=="Areas" and B.PAGE~="Bases","Areas editor page name")
+label(Fake.by_key(general,"page-3"),"Areas","Bases")
+ctx.settings.domain_focus=false
+label(Fake.by_key(Sheets.render(ctx),"page-3"),"Areas","Bases")
+ctx.ui.sheet={kind="keys"}
+local disabled_help=Sheets.render(ctx)
+local checked_page_key=false
+for index,row in Keys do
+ if row.act=="settings-page-3" then
+  label(Fake.by_key(disabled_help,"k-"..index),"Areas","Bases")
+  checked_page_key=true
+ end
+end
+assert(checked_page_key,"rendered settings-page-3 key label")
+ctx.settings.domain_focus=true
 ctx.ui.sheet={kind="keys"}
 local help = Sheets.render(ctx)
 changed(help, "the keys that work on your active card or open sheet are marked now", "your current focus")
@@ -93,6 +107,10 @@ ctx.ui={sheet={kind="settings",page=3},cursor={},drafts={}}
 ctx.list={agents={},places={{name="loose",cwd="/loose"}}};ctx.raw_list=ctx.list
 local function page() return U.div("",B.settings_page(ctx),"root") end
 local areas=page()
+local areas_intro=Fake.by_class(areas,"ar-qa-head-t")[1]
+label(areas_intro,"a new project goes in an area’s projects folder: the one you used last unless you pick another. The areas file also serves omp and your scripts; the repos layer reads every area with a projects folder",
+ "a new project goes in a base: the one you used last unless you pick another. The bases are the domains of a file omp and your scripts read too; the repos layer reads every base")
+for _,old in {"goes in a base","The bases are the domains","reads every base"} do assert(not string.find(areas_intro.p.text,old,1,true),"old Areas intro clause: "..old) end
 for _,pair in {{"a new project goes in an area’s projects folder", "a new project goes in a base"},{"the areas are","the bases are"},{"omp: allow private · deny safe","limits safe"},{"remove the area (the folder stays)","remove the domain"},{"＋ add an area: ~/… or /…","add a base folder"},{"known projects in no area (","known projects in no base"},{"The pattern no longer matches this area.","matches this domain"},{"the areas file: "..path,"the registry:"}} do changed(areas,pair[1],pair[2]) end
 assert(J.get(J.get(B.view(ctx).reg.tree,"restricted"),"private")~=nil,"restricted definitions survive the read")
 local sheet={kind="new",step=1,naming=true,filter={text="app",cursor=3},form={cwd="",prompt={text="",cursor=0}}}
@@ -189,7 +207,10 @@ end
 -- Focus matrix status, info, read-only and missing-file text.
 ctx.ui.sheet={kind="settings",page=4,focus_info=true};ctx.list.focus={mode="Work",known={"Work"},known_present=true}
 local function matrix() return U.div("",Matrix.settings_page(ctx),"root") end
-changed(matrix(),"A check maps a Focus to an area.","maps a mode to a domain")
+local matrix_note=Fake.by_class(matrix(),"ar-fmap-note")[1]
+label(matrix_note,"A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything. A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted.",
+ "A check maps a mode to a domain. The active mode has a tint wash. An eye means that mode shows everything.")
+for _,old in {"maps a mode to a domain","The active mode","An eye means that mode","registry mode"} do assert(not string.find(matrix_note.p.text,old,1,true),"old Focus info clause: "..old) end
 changed(matrix(),"names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted.","registry mode")
 J.set(tree,"owner","hand");content=J.encode(tree);Store.forget()
 changed(matrix(),'Edit the areas file yourself, or give it "owner": "tools"',"Edit the registry")

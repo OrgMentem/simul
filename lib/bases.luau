@@ -406,15 +406,19 @@ function B.begin(ui: any, ctx: C.ViewCtx?)
 	if ctx ~= nil and ctx.settings.domain_focus then
 		local focus = ctx.list and ctx.list.focus
 		local names = focus and focus.view
-		if names ~= nil and #names == 1 then
-			local d = find(B.bases(B.view(ctx)), names[1])
-			if d ~= nil then S.sel = d.name end
+		local view = B.view(ctx)
+		local bases = B.bases(view)
+		local focused: D.Domain? = nil
+		if names ~= nil then
+			for _, domain in bases do
+				if table.find(names, domain.name) ~= nil then
+					if focused ~= nil then focused = nil; break end
+					focused = domain
+				end
+			end
 		end
-		if S.sel == nil then
-			local view = B.view(ctx)
-			local d = default(view, B.bases(view))
-			if d ~= nil then S.sel = d.name end
-		end
+		local chosen = focused or default(view, bases)
+		if chosen ~= nil then S.sel = chosen.name end
 	end
 end
 

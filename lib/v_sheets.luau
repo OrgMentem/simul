@@ -249,14 +249,17 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			local current = C.read_choice(field.name, values[field.name])
 			local segments: { any } = {}
 			for _, option in options do
-				table.insert(segments, U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
+				local button = U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
 					class = "ar-choice" .. (if current == option[1] then " is-primary" else ""),
-				}))
+				})
+				-- "(default)" sits under the chosen button itself, only when the
+				-- chosen one is the default: under the group it read as naming
+				-- the last button (user, 2026-11-16).
+				table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == options[1][1]
+					then { button, U.text("ar-set-d", "(default)", "d") }
+					else { button }))
 			end
-			local seg = U.div("ar-choice-segments", segments, "segments")
-			table.insert(right, U.div("ar-set-sw", if current == options[1][1]
-				then { seg, U.text("ar-set-d", "(default)", "d") }
-				else { seg }))
+			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 		else
 			-- The switch sits at the right edge; at its default a quiet marker
 			-- names it so, as on the choices (the unkeyed wrapper keeps the

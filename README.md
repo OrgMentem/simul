@@ -1440,7 +1440,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     toggles a switch, steps a choice or edits text. Only the choices take
     `←→` or `h/l`; switches do not change on those keys.
     A row at its default shows a quiet **(default)** line under its switch,
-    choices or model field; a changed row shows nothing. Backspace restores
+    under the chosen button of a choice, or under the model field; a changed
+    row shows nothing. Backspace restores
     the selected row's default when no field is open.
     Switch clicks and keyboard changes save through the same shared settings
     path. **save** or Enter saves a field; Escape first cancels its edit,

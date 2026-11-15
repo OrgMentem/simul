@@ -141,6 +141,8 @@
 	/* A value column: the switch or choices at the right edge, "(default)" under it. */
 	& .ar-set-r .ar-set-sw { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 	& .ar-set-d { color: var(--t3); font-size: 10.5px; opacity: 0.8; white-space: nowrap; }
+	& .ar-sheet-layer .ar-choice-segments { align-items: flex-start; }
+	& .ar-choice-segments .ar-set-sw { align-items: center; }
 }
 
 .ar-sheet-h {

@@ -229,12 +229,6 @@ end
 
 -- Settings ------------------------------------------------------------------------------
 
-local function reset_button(changed: boolean, row: number): any?
-	return if changed then U.el("button", {
-		key = "reset", class = "ar-btn ar-set-reset", actions = { click = "settings-reset=" .. row },
-	}, { U.icon("revert"), U.text("ar-btn-l", "Reset") }) else nil
-end
-
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local values: any = ctx.settings
@@ -259,13 +253,14 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 					class = "ar-choice" .. (if current == option[1] then " is-primary" else ""),
 				}))
 			end
-			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
-			if current ~= options[1][1] then
-				table.insert(right, reset_button(true, i))
-			end
+			local seg = U.div("ar-choice-segments", segments, "segments")
+			table.insert(right, U.div("ar-set-sw", if current == options[1][1]
+				then { seg, U.text("ar-set-d", "(default)", "d") }
+				else { seg }))
 		else
 			-- The switch sits at the right edge; at its default a quiet marker
-			-- names it so (the unkeyed wrapper keeps the switch's event path).
+			-- names it so, as on the choices (the unkeyed wrapper keeps the
+			-- switch's event path). Backspace restores a row's default.
 			local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
 			table.insert(right, U.div("ar-set-sw", if on == field.default
 				then { toggle, U.text("ar-set-d", "(default)", "d") }

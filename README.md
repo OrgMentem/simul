@@ -1439,10 +1439,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
     toggles a switch, steps a choice or edits text. Only the choices take
     `←→` or `h/l`; switches do not change on those keys.
-    A switch at its default shows a quiet **(default)** line under it; a
-    changed switch shows nothing. Choice rows keep **Reset**. Backspace
-    restores the selected row's default when no field is open. Reset clears a
-    logo path.
+    A row at its default shows a quiet **(default)** line under its switch,
+    choices or model field; a changed row shows nothing. Backspace restores
+    the selected row's default when no field is open.
     Switch clicks and keyboard changes save through the same shared settings
     path. **save** or Enter saves a field; Escape first cancels its edit,
     then closes the sheet. **Close** and a scrim click close it directly.
@@ -1959,8 +1958,8 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 
 **Return key** is one segmented settings row. **Auto** is the default;
 **Send** sends on Return everywhere, and **New line** inserts a line everywhere.
-Use ↑↓ to select the row, ⏎ or ←→ to change it, and Backspace or **Reset**
-to restore Auto. Shift-Return always adds a line, and Command-Return always sends.
+Use ↑↓ to select the row, ⏎ or ←→ to change it, and Backspace to restore
+Auto. Shift-Return always adds a line, and Command-Return always sends.
 The field hints, dock and keys sheet resolve the bindings from `lib/keys.luau`.
 Auto uses pane size: fewer than 65 columns or 25 rows counts as touch.
 A small Mac pane therefore counts as touch too; the setting overrides that guess.

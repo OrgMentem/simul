@@ -418,10 +418,8 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	if e ~= nil and e.bad then
 		table.insert(right, U.text("ar-mp-bad", "a role is @name and a model is provider/id, with no spaces", "bad"))
 	end
-	if current ~= DEFAULT then
-		table.insert(right, U.el("button", {
-			key = "reset", class = "ar-btn ar-set-reset", actions = { click = "settings-reset=" .. i },
-		}, { U.icon("revert"), U.text("ar-btn-l", "Reset") }))
+	if current == DEFAULT then
+		table.insert(right, U.text("ar-set-d", "(default)", "d"))
 	end
 	local list: any = nil
 	if e ~= nil then

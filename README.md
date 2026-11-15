@@ -2847,6 +2847,13 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.122.2
+
+- **The Focus badge's glyph is centred.** `base.css` draws every roster icon
+  SVG at 14 px, so in the 10 px icon box of a Focus badge the glyph hung 2 px
+  low and right (user, 2026-11-15: "focus icon not centered"). The badge now
+  sizes its SVG to its box; a sandbox tree shows box and SVG at the same rect.
+
 ## Changes in 0.122.1
 
 - **Agents in no area always show.** A Focus that maps to areas, and

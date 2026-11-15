@@ -1,0 +1,88 @@
+# Agent Radar
+
+Agent Radar shows the omp agents in Tern and what each one needs from you. This
+glossary names the agents' relations to each other and to you.
+
+## Agents and their origin
+
+**You**:
+The person at the roster. An agent with no recorded parent reports to you.
+_Avoid_: user, owner, operator
+
+**Spawn**:
+One agent opening a new pane with an omp agent in it. A spawn is the only way
+an agent gets a parent.
+_Avoid_: start, launch, create (a turn starts; an agent is spawned)
+
+**Parent**:
+The agent that spawned another agent. An agent has at most one parent, and it
+keeps that parent while it lives.
+_Avoid_: root, creator, spawner
+
+**Child**:
+An agent that another agent spawned. Every worker is a child; a child that
+reports to you is not a worker.
+_Avoid_: spawn (as a noun), sub-agent, member
+
+**Subagent**:
+An omp agent that runs within another agent's pane rather than in a pane of
+its own. It has no separate Radar card.
+_Avoid_: child, worker
+
+## Who an agent answers to
+
+**Reports to**:
+The person or parent agent to whom an agent sends its results and requests for
+help. A request that only you can answer stays yours.
+_Avoid_: report line, owner, supervisor
+
+**Lead**:
+A parent with at least one child that reports to it.
+_Avoid_: root, coordinator, supervisor, orchestrator
+
+**Worker**:
+A child that reports to its parent.
+_Avoid_: member, helper, subordinate
+
+**Crew**:
+A lead that reports to you, together with every agent below it through
+reports-to relations. An agent belongs to at most one crew; messages and agent
+waits never make or end one.
+_Avoid_: group, team, cluster
+
+**Loose child**:
+A live child whose parent has closed, or has finished with it, while nobody
+has landed or closed it.
+_Avoid_: loose crew, orphan, leftover, stale crew
+
+## Between agents
+
+**Message**:
+Text that one agent sends to another agent. Each message either expects a
+reply or does not.
+_Avoid_: ask/tell (as message kinds), handoff (omp's `/handoff` compacts an
+agent's context), one-shot
+
+**Sender**:
+The agent that sends a particular message.
+_Avoid_: from, origin
+
+**Turn sender**:
+The agent whose message began another agent's current turn.
+_Avoid_: started by, from
+
+**Agent wait**:
+A pause in one agent's work until another agent supplies a reply or an action.
+_Avoid_: dependency, link, bind, wait (Radar's request group of that name asks
+you to wait)
+
+## Cleanup
+
+**Land**:
+Complete an agent's assigned work and deliver it in the agreed place. Landing
+does not close the agent's pane.
+_Avoid_: finish, wrap up, ship, mark as done
+
+**Close**:
+End an agent's pane.
+_Avoid_: kill, dismiss, remove

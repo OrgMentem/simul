@@ -236,7 +236,9 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
-local settings: C.Settings = { sound = false, export = false, stack = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
+-- stack stays at its default: the reset check reads the second row (sound is
+-- the first, changed to true below), and a changed second row would break it.
+local settings: C.Settings = { sound = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
 settings.domain_focus = false
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }

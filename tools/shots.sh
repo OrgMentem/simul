@@ -451,7 +451,7 @@ if [ "${1:-}" = settings ]; then
 	t key escape
 	t key backspace
 	t key 1
-	for _ in 1 2 3 4 5 6 7 8; do t key down; done
+	for _ in 1 2 3 4 5 6 7; do t key down; done
 	t click '.ar-choice-segments .ar-choice:nth-child(2)'
 	check_shot settings-return-choice
 	t key backspace
@@ -503,7 +503,7 @@ if [[ "${1:-}" = return-key* ]]; then
 		t key escape
 		t key escape
 		t key ,
-		for _ in 1 2 3 4 5 6 7 8; do t key down; done
+		for _ in 1 2 3 4 5 6 7; do t key down; done
 		shot "return-key-settings-$label"
 		t key escape
 		for field in reply answer note project new; do
@@ -789,13 +789,14 @@ scenario quiet
 shot quiet
 scenario baseline
 t key ,
-for _ in 1 2 3 4 5; do t key down; done
-t key enter
+sleep 0.5 # The sheet's open transition swallows an input sent at once.
+# The stack row is the second settings row; its switch, not the row cursor.
+t click '.ar-set:nth-child(2) .sf-switch'
 t key escape
 shot agents-unstacked
 t key ,
-for _ in 1 2 3 4 5; do t key down; done
-t key enter
+sleep 0.5
+t click '.ar-set:nth-child(2) .sf-switch'
 t key escape
 sleep 1
 
@@ -1073,9 +1074,10 @@ t theme dark
 t key 1
 scenario windows
 t key ,
-for _ in 1 2 3 4 5 6; do t key down; done
+sleep 0.5
 shot settings-windows-off
-t key enter
+# The all-windows row is the third settings row.
+t click '.ar-set:nth-child(3) .sf-switch'
 sleep 2
 shot settings-windows-on
 t key escape
@@ -1098,13 +1100,14 @@ t key escape
 t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot carousel-wide
 t key ,
-for _ in 1 2 3 4 5 6 7; do t key down; done
-t key enter
+sleep 0.5
+# The quiet-carousel row is the fourth settings row.
+t click '.ar-set:nth-child(4) .sf-switch'
 t key escape
 shot carousel-quiet
 t key ,
-for _ in 1 2 3 4 5 6 7; do t key down; done
-t key enter
+sleep 0.5
+t click '.ar-set:nth-child(4) .sf-switch'
 t key escape
 scenario baseline
 t key escape

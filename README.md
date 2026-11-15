@@ -1433,7 +1433,6 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | Setting | Default |
     | --- | --- |
     | sound when an agent needs you | off |
-    | write `attention.json` for the SketchyBar item and the hotkey | off |
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
@@ -1788,8 +1787,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   through this window's queue), and the bar item (it follows the window with
   the longest queue, as before).
 - **SketchyBar item and global hotkey:** see
-  [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
-  export setting on.
+  [The bar item and the hotkey](#the-bar-item-and-the-hotkey). The export is
+  always on.
 - **Errors:** if reading the agents fails, one error toast says
   `Agent Radar refresh failed` with the cause under it, when the failure
   starts. The retries every three seconds stay silent until a read works again, and a
@@ -2432,9 +2431,8 @@ it, undo restores it, and a projects folder change or matching pattern clears it
 
 ## The bar item and the hotkey
 
-Turn on **Write attention.json for the SketchyBar item and the hotkey** in the
-settings. One window (the one that holds a lease in `tern.kv`; the others stay
-quiet) then writes
+One window (the one that holds a lease in `tern.kv`; the others stay quiet)
+always writes
 `${XDG_STATE_HOME:-~/.local/state}/agent-radar/attention.json` (kv `export_dir`
 overrides it), schema 2:
 
@@ -2537,8 +2535,8 @@ Set `radar.config.focus` before `radar.start()`:
 
 | Value | Behaviour |
 | --- | --- |
-| `"auto"` (default) | Follow the fresh, live export's `focus` key. Both the export and **show areas (experimental)** must be on. |
-| `true` | Read macOS without the export, for a person who keeps the export off. |
+| `"auto"` (default) | Follow the fresh, live export's `focus` key. The export is always on; **show areas (experimental)** must be on. |
+| `true` | Read macOS without waiting for the export's `focus` key. |
 | `false` | Do not read macOS, start focus watchers or timers, or write the focus file. Use this with another writer. |
 
 The original kanata reconnect timer still runs with `false`.
@@ -2675,7 +2673,6 @@ After the hook supplies Focus names, settings › Focus maps each Focus to the a
    The console should show `Focus: gate closed`.
    If the export folder does not exist, the waiting line above appears first.
    Hyper+A, the URL and the kanata layer should work as before.
-2. In Radar settings, turn on **Write attention.json for the SketchyBar item and the hotkey**.
    Turn on **show areas (experimental)** in General.
    Expect the readable or unreadable line above.
    Normally the export takes one three-second poll and the watcher reacts in about one second.
@@ -2704,7 +2701,6 @@ After the hook supplies Focus names, settings › Focus maps each Focus to the a
    Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
    No further macOS read or focus write should occur.
    If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.
-   Then turn the export off if you do not need the SketchyBar item or the hotkey's exported queue.
    To stop even the gate timer and export watcher, set `radar.config.focus = false` before `radar.start()` and reload Hammerspoon.
    The jump bindings still work. The areas file and focus file stay on disk.
 
@@ -2865,9 +2861,8 @@ now runs Tern 0.9.12 and draws the chip too.
       (the path for each install form is there).
    2. In System Settings › Privacy & Security › Full Disk Access, turn on
       Hammerspoon. Without it the module cannot read which Focus is on.
-   3. In Radar's settings › General, turn on **write attention.json for the
-      SketchyBar item and the hotkey** and **show areas (experimental)**. The
-      module writes the focus file only while both are on.
+   3. In Radar's settings › General, turn on **show areas (experimental)**.
+      The module writes the focus file only while it is on.
    4. Reload Hammerspoon. Its console should print
       `Focus: gate open; macOS files readable`, and
       `~/.local/state/agent-areas/focus.json` should list your Focus names.
@@ -2889,6 +2884,17 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.127.0
+
+- **The export is always on.** The setting **write attention.json for the
+  SketchyBar item and the hotkey** is gone: one window always writes
+  `attention.json` (the lease holder, as before), so the bar item and the
+  Hammerspoon hotkey work with no setup step. A stored `export` value is
+  ignored, and the next settings write drops it. The file is written only
+  when the queue changes, plus the one-a-minute heartbeat, so an install
+  without SketchyBar or Hammerspoon only gains the file in
+  `~/.local/state/agent-radar`. To stop the Hammerspoon side, disable its
+  module or set `radar.config.focus = false`.
 
 ## Changes in 0.126.1
 

@@ -341,7 +341,6 @@ local function load_shared()
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
 		if value.domain_focus == nil then value.domain_focus = tern.getenv("AGENT_RADAR_DOMAIN_FOCUS") == "1" end
-		if value.export == nil then value.export = tern.getenv("AGENT_RADAR_FIXTURE_EXPORT") == "1" end
 		ok = true
 	end
 	settings = radar.settings(if ok then value else nil)
@@ -1782,10 +1781,9 @@ end
 -- Export
 
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
--- user, and a file that is not `live` has none. Nulls and the empty array are
--- explicit, as the file's readers expect.
-local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
-	channel.send(dir, radar.attention_json(radar.attention_file(queue, live, now, active, focus, elsewhere), tern.json))
+-- user. Nulls and the empty array are explicit, as the file's readers expect.
+local function write_export(dir: string, queue: { radar.Entry }, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
+	channel.send(dir, radar.attention_json(radar.attention_file(queue, true, now, active, focus, elsewhere), tern.json))
 end
 
 -- One step of the export, from a poll or a focus change. Only the window that
@@ -1801,17 +1799,6 @@ end
 -- the host half wrote in the moment between two windows.
 local function export_step(now: number, focused: number?)
 	local held = radar.lease(tern.kv.get(LEASE_KEY))
-	if not settings.export and exporting then
-		write_export(exported_dir, {}, false, now)
-		exporting, exported_key = false, nil
-	end
-	-- The merged-view election also runs with the external bar switched off.
-	if not settings.export and not settings.all_windows then
-		if held ~= nil and held.owner == OWNER then
-			require("./lib/kv").shared(tern, LEASE_KEY, nil)
-		end
-		return
-	end
 	local dir = publish.dir()
 	local snapshot = if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.current else nil
 	local focus = if snapshot ~= nil then snapshot.focus else nil
@@ -1845,7 +1832,6 @@ local function export_step(now: number, focused: number?)
 			exported_key = nil
 		end
 	end
-	if not settings.export then return end
 	exporting = true
 	local active = radar.active(queue, focused)
 	local key = radar.queue_key(queue, active, focus, elsewhere)
@@ -1856,7 +1842,7 @@ local function export_step(now: number, focused: number?)
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
-		write_export(dir, queue, true, now, active, focus, elsewhere)
+		write_export(dir, queue, now, active, focus, elsewhere)
 	end
 end
 
@@ -4257,7 +4243,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 	end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, {
 		sound = settings.sound,
-		export = settings.export,
 		domain_focus = settings.domain_focus,
 		stack = settings.stack,
 		all_windows = settings.all_windows,

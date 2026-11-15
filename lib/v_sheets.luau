@@ -33,7 +33,6 @@ export type Setting = { name: string, label: string, hint: string, default: bool
 -- writes them); the labels and hints live here with the sheet.
 Sheets.SETTINGS = {
 	{ name = "sound", label = "sound when an agent needs you", hint = "plays when an agent starts waiting or ends a turn that Tern did not announce: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
-	{ name = "export", label = "write attention.json for the SketchyBar item and the hotkey", hint = "one window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it", default = false },
 	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
 	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
 	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },

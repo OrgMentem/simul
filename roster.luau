@@ -330,7 +330,6 @@ local function read_settings(raw: any): C.Settings
 	local base = radar.settings(raw)
 	return {
 		sound = base.sound,
-		export = base.export,
 		domain_focus = base.domain_focus,
 		stack = base.stack,
 		all_windows = base.all_windows,
@@ -373,7 +372,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
+		tostring(s.sound), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
 		tostring(s.domain_focus),
 		tostring(s.return_key),
 		tostring(s.classify_model),

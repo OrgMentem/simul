@@ -982,8 +982,6 @@ export type Settings = {
 	-- Play a system sound when an agent starts waiting or ends a turn that
 	-- Tern did not announce.
 	sound: boolean,
-	-- Write `attention.json` for the SketchyBar item and the hotkey.
-	export: boolean,
 	-- Hidden focus data experiment; no filtering or settings row.
 	domain_focus: boolean,
 	-- Idle above fleet in one column on a wide window (on by default, 0.38.1).
@@ -1023,7 +1021,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { sound = false, export = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { sound = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1036,9 +1034,6 @@ function radar.settings(raw: any): Settings
 	out.active_card = Contracts.read_choice("active_card", raw.active_card)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
-	end
-	if type(raw.export) == "boolean" then
-		out.export = raw.export
 	end
 	if type(raw.domain_focus) == "boolean" then
 		out.domain_focus = raw.domain_focus
@@ -1067,8 +1062,6 @@ function radar.toggle(settings: Settings, name: string): Settings
 	local out = table.clone(settings)
 	if name == "sound" then
 		out.sound = not settings.sound
-	elseif name == "export" then
-		out.export = not settings.export
 	elseif name == "domain_focus" then
 		out.domain_focus = not settings.domain_focus
 	elseif name == "stack" then

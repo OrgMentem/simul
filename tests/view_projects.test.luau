@@ -30,7 +30,6 @@ local NOW: number = sample.now
 
 local SETTINGS: C.Settings = {
 	sound = true,
-	export = true,
 	stack = false, all_windows = false, quiet = false,
 	actions = C.default_actions(),
 }

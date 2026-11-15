@@ -1229,7 +1229,6 @@ export type QuickAction = { label: string, prompt: string, when: { When }, mode:
 
 export type Settings = {
 	sound: boolean,
-	export: boolean,
 	domain_focus: boolean?,
 	-- Idle above fleet in one column on a wide window (user, 2026-11-04: "the
 	-- option to double-stack idle and fleet in a single column"); lanes.css.

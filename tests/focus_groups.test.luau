@@ -70,7 +70,7 @@ local function fixture(view)
 	}, git = {}, rumen = {}, forge = {}, have = {} }
 	local roster = { list = list, ui = ui }
 	local settings = { domain_focus = true,
-		sound = false, export = false, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
+		sound = false, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
 	local function context()
 		Search.refresh(roster, past, layers, NOW, true)
 		local filtered = roster.filtered

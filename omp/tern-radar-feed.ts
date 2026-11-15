@@ -97,6 +97,7 @@ interface FeedCtx {
 		getEntries?(): unknown;
 	};
 	isIdle?(): boolean;
+	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getAsyncJobSnapshot?(): unknown;
 	setTimeout?(callback: () => void, ms: number): unknown;
@@ -191,20 +192,22 @@ let spawnedAs: Lineage | null = (() => {
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
-// Whom a session reports to now: your leave or join choice in Agent Radar's
-// kv (`reports_v1.<session>`, next to Tern's daemon socket) when it is newer
-// than the lineage, else the lineage.
-function reportsTo(lineage: Lineage, session: string): "parent" | "user" {
+// Whom a session reports to now, and the parent's requests a leave cancelled
+// (`Links.edge_key`, kept after a join): your leave or join choice in Agent
+// Radar's kv (`reports_v1.<session>`, next to Tern's daemon socket) when it
+// is newer than the lineage, else the lineage.
+function reportsTo(lineage: Lineage, session: string): { to: "parent" | "user"; cancelled: string[] } {
 	const socket = process.env.TERN_PANE_SOCKET;
-	if (!socket) return lineage.reports_to;
+	if (!socket) return { to: lineage.reports_to, cancelled: [] };
 	try {
 		const kv = obj(JSON.parse(fs.readFileSync(path.join(path.dirname(socket), "plugin-data", "agent-radar", "kv.json"), "utf8")));
 		const row = obj(kv?.[`reports_v1.${session}`]);
 		if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
-			return row.reports_to;
+			const cancelled = Array.isArray(row.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
+			return { to: row.reports_to, cancelled };
 		}
 	} catch {}
-	return lineage.reports_to;
+	return { to: lineage.reports_to, cancelled: [] };
 }
 // The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
 function sessionOfFile(file: string): string | undefined {
@@ -223,7 +226,7 @@ function openWorkers(session: string): Array<{ session: string; state: string }>
 			const child = str(value?.session_id);
 			const pid = num(value?.pid);
 			if (lineage === null || child === null || child === session || lineage.parent_session !== session) continue;
-			if (pid === null || !pidAlive(pid) || reportsTo(lineage, child) !== "parent") continue;
+			if (pid === null || !pidAlive(pid) || reportsTo(lineage, child).to !== "parent") continue;
 			out.push({ session: child, state: str(value?.state) ?? "idle" });
 		} catch {}
 	}
@@ -2368,40 +2371,59 @@ export default function ternRadarFeed(pi: FeedApi) {
 	// The report (CONTEXT.md: report): a worker's turn that its parent started
 	// and that sent the parent nothing goes to the parent as its last message,
 	// a handoff that answers the parent's request. A turn you started reports
-	// to you (its card), and a leave makes every turn yours.
-	const reported = new Set<string>();
+	// to you (its card), and a leave makes every turn yours. The sender must
+	// still be the parent's session in the pane it wrote from (a pane that now
+	// runs another session sends none), a request your leave cancelled gets no
+	// answer, and work omp still holds (a queued message, a new turn) waits.
+	const reportedTurns = new Set<string>();
 	const sendReport = async (f: Feed, ctx: FeedCtx | undefined) => {
 		try {
 			const lineage = f.lineage;
 			const env = f.promptEnv;
 			const last = f.last;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
+			const busy = () => f.closed || f.agentActive || ctx?.hasPendingMessages?.() === true || f.promptEnv?.id !== env?.id;
 			if (sendHandoff === undefined || lineage === null || env === undefined || last === null || session === null) return;
-			if (last.stop !== "stop" || last.raw.trim() === "" || reported.has(env.id)) return;
-			if (reportsTo(lineage, session) !== "parent") return;
-			const parent = (await inspect(true)).find(pane => isOmp(pane) && sessionOfFile(pane.omp_session_file) === lineage.parent_session);
-			const to = num(parent?.pane);
-			if (to === null || (env.from_pane !== to && env.from_pane !== lineage.parent_pane)) return;
-			if (f.hands.some(hand => hand.to === to)) return;
-			reported.add(env.id);
+			if (last.stop !== "stop" || last.raw.trim() === "" || reportedTurns.has(env.id) || busy()) return;
+			const choice = reportsTo(lineage, session);
+			if (choice.to !== "parent" || choice.cancelled.includes(`id:${env.id}`)) return;
+			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
+			if (sender === undefined || !isOmp(sender) || sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return;
+			if (busy() || f.hands.some(hand => hand.to === env.from_pane)) return;
+			reportedTurns.add(env.id);
 			const cut = clip(last.raw, LIMIT.report);
 			const text = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${process.env.TERN_PANE}]`;
-			const sent = obj(await sendHandoff({ to: String(to), text, expects_reply: false,
+			const sent = obj(await sendHandoff({ to: String(env.from_pane), text, expects_reply: false,
 				...(env.expects_reply ? { reply_to: env.id } : {}) }));
-			if (!f.closed) {
+			// The turn it reports on, not one that began while it was delivered.
+			if (!f.closed && f.promptEnv?.id === env.id) {
 				f.recordHand(sent?.details, nowS());
 				f.dirty();
 			}
 		} catch (err) { report(pi, "worker report", err); }
 	};
 
-	// The reminder (CONTEXT.md: cleanup duty): before a prompt from you, a lead
-	// with open workers gets one note naming them, and decides whether the new
-	// prompt continues their task. Another agent's message brings none.
+	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a
+	// lead with open workers gets one note naming them, and decides whether
+	// the new prompt continues their task. Another agent's message (an
+	// envelope, also typed into the pane) and omp's own prompts (a compaction's
+	// continuation, never typed) bring none. `typed` holds what you submitted
+	// and its turn has not started yet (a queued message waits there).
+	const typed: string[] = [];
+	pi.on("input", (event, ctx) => {
+		const text = str(obj(event)?.text)?.trim() ?? "";
+		if (bind(ctx) !== "main" || text === "" || text.startsWith("/")) return undefined;
+		typed.push(text);
+		if (typed.length > 8) typed.shift();
+		return undefined;
+	});
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			if (bind(ctx) !== "main") return undefined;
 			const prompt = str(obj(event)?.prompt) ?? "";
+			const at = typed.findIndex(text => prompt.includes(text.slice(0, 80)));
+			if (at < 0) return undefined;
+			typed.splice(0, at + 1);
 			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
 			if (session === null) return undefined;

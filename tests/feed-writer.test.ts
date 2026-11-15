@@ -573,20 +573,45 @@ try {
 	message("assistant", [{ type: "text", text: "Mine now." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await turns();
+	// After a join, a request the leave cancelled still gets no answer.
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
+		JSON.stringify({ "reports_v1.fixture": { reports_to: "parent", at: spawnedLineage.at + 9, cancelled: ["id:ask4"] } }));
+	message("user", "[handoff id: ask4; from: 16; title: LEAD; reply: yes; re: -]\nCancelled.");
+	message("assistant", [{ type: "text", text: "Late answer." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	// A message from a pane that runs another session now (pane 9), and a
+	// turn with work queued after it, send none either.
+	message("user", "[handoff id: ask5; from: 9; title: LEAD; reply: yes; re: -]\nFrom the old pane.");
+	message("assistant", [{ type: "text", text: "Not for LEAD." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	message("user", "[handoff id: ask6; from: 16; title: LEAD; reply: yes; re: -]\nQueued behind.");
+	message("assistant", [{ type: "text", text: "Half done." }], { stopReason: "stop" });
+	handlers.get("agent_end")!({}, { ...ctx, hasPendingMessages: () => true });
+	await turns();
 	assert.equal(pastes("16", mark).length, 0);
-	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, or a leave");
+	assert.equal(pastes("9", mark).length, 0);
+	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
 	// The reminder: before a prompt from you, a lead with live workers gets a
 	// note naming them; another agent's message gets none.
 	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"), "{}");
 	fs.writeFileSync(path.join(dir, "w1-session.json"), JSON.stringify({ session_id: "w1-session", pid: process.pid, state: "idle",
 		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw1", at: 1 } }));
 	const remind = handlers.get("before_agent_start")!;
+	const typed = handlers.get("input")!;
+	assert.equal(await remind({ type: "before_agent_start", prompt: "Continue where you left off." }, ctx), undefined, "omp's own prompt brings none");
+	typed({ type: "input", text: "Draft the changelog.", source: "interactive" }, ctx);
 	const note = record(record(await remind({ type: "before_agent_start", prompt: "Draft the changelog." }, ctx)).message);
 	assert.equal(note.customType, "tern-radar-workers");
 	assert.match(String(note.content), /^Radar: W1 \(pane 17, idle\) from your earlier task is still open\. If this prompt is new work, land or close it first\./);
-	assert.equal(await remind({ type: "before_agent_start", prompt: "[handoff id: x; from: 16; title: LEAD; reply: no; re: -]\nhi" }, ctx), undefined);
+	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft the changelog." }, ctx), undefined, "one note per typed prompt");
+	const handed = "[handoff id: x; from: 16; title: LEAD; reply: no; re: -]\nhi";
+	typed({ type: "input", text: handed, source: "interactive" }, ctx);
+	assert.equal(await remind({ type: "before_agent_start", prompt: handed }, ctx), undefined);
 	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
 		JSON.stringify({ "reports_v1.w1-session": { reports_to: "user", at: 9 } }));
+	typed({ type: "input", text: "Draft it.", source: "interactive" }, ctx);
 	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft it." }, ctx), undefined, "a worker you moved out is not the lead's");
 	fs.rmSync(path.join(dir, "w1-session.json"));
 	fs.rmSync(socketDir, { recursive: true, force: true });

@@ -1047,6 +1047,7 @@ export type Draft = {
 	flights: { Flight }?,
 	recalling: string?, -- the queued send a recall is on its way for (not saved)
 	failed_at: number?, -- epoch s the send last failed, for the failure glyph's one shake (not saved)
+	sent_at: number?, -- epoch s the send was last taken, for the arrow's or chip's one send flourish (not saved)
 	quick: number?, -- the quick reply slot of the send in flight or just sent, nil for typed text (not saved)
 }
 -- One queued send (Draft.flights): its action id, the field text it had

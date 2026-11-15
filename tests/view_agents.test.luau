@@ -535,11 +535,12 @@ do
 	end
 	-- A plain send shows on the field's arrow, with no line: it pulses on its
 	-- way and flies off once sent; a mode or a detail keeps its line.
-	local function arrow_of(state: string, text: string, mode: string?, detail: string?): (any, any)
+	local function arrow_of(state: string, text: string, mode: string?, detail: string?, sent_at: number?): (any, any)
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
 		fill(d2, text)
 		d2.state, d2.mode, d2.detail = state, mode, detail
+		d2.sent_at = sent_at or (if state == "sent" then NOW else nil)
 		local reply = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply")
 		return Fake.by_key(reply, "send"), Fake.by_key(reply, "state")
 	end
@@ -568,6 +569,9 @@ do
 	end
 	local gone, sent_line = arrow_of("sent", "")
 	check("a sent reply's arrow flies off the emptied field, with no line and no act", sent_line == nil and gone ~= nil and Fake.has_class(gone, "is-sent") and Fake.act(gone) == nil)
+	-- Stepping onto a card draws its reply area again: an old send flies nothing.
+	local stale = arrow_of("sent", "", nil, nil, NOW - 60)
+	check("an old sent reply's arrow does not fly off again", stale == nil)
 	local _, held = arrow_of("confirming", "continue", "steer")
 	check("a send omp holds for a mode shows a clock and the short word, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "next step")
 	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
@@ -575,10 +579,11 @@ do
 	-- A quick reply shows on its chip: it pulses on its way and flashes once
 	-- sent, with no line and no arrow flying off the field. While the field
 	-- has the keys (the chips are hidden), the send keeps its line.
-	local function quick_of(state: string, editing: number?): (any, any, any)
+	local function quick_of(state: string, editing: number?, sent_at: number?): (any, any, any)
 		local c2 = ctx_of({ open = 101, editing = editing })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
 		d2.state, d2.quick, d2.sent_text = state, 2, "No, do not do that. Tell me in two sentences what you would do instead."
+		d2.sent_at = sent_at or (if state == "sent" then NOW else nil)
 		local card = card_of(app_of(c2), by_pane(c2.list, 101))
 		return Fake.by_key(Fake.by_key(card, "quick") or {}, "q2"), Fake.by_key(card, "state"), Fake.by_key(Fake.by_key(card, "reply"), "send")
 	end
@@ -586,6 +591,8 @@ do
 	check("a quick reply on its way pulses its chip, with no line", chip ~= nil and Fake.has_class(chip, "is-flying") and line == nil and arrow == nil)
 	chip, line, arrow = quick_of("sent")
 	check("a sent quick reply flashes its chip, and no arrow flies off the empty field", chip ~= nil and Fake.has_class(chip, "is-sent") and line == nil and arrow == nil)
+	chip = quick_of("sent", nil, NOW - 60)
+	check("an old sent quick reply does not flash its chip again", chip ~= nil and not Fake.has_class(chip, "is-sent"))
 	chip, line = quick_of("confirming", 101)
 	check("a quick reply sent from the field with the keys breathes the send glyph in a line", chip == nil and line ~= nil and glyph_of(line) == "send" and Fake.text(line) == "")
 	local typed_arrow, typed_line = arrow_of("sent", "next")

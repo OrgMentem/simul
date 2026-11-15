@@ -311,6 +311,11 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			TextEdit.set(draft.buf, "")
 			draft.buf.images = nil
 		end
+		-- The arrow's or chip's flourish plays only while the send is new
+		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
+		if draft.state ~= "sent" then
+			draft.sent_at = os.time()
+		end
 		-- A slash command's outcome says what it did (lib/commands.luau).
 		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
 	elseif status == "not_delivered" then

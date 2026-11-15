@@ -1211,9 +1211,11 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		if Model.steers(agent) then
 			table.insert(kids, stop_icon(agent, "ar-reply-stop"))
 		end
-		if draft.state == "sent" and typed_send and quiet_send(draft) then
+		if draft.state == "sent" and typed_send and quiet_send(draft) and U.fresh(ctx.now, draft.sent_at) then
 			-- The emptied field's arrow flies off once (same key, so the node
 			-- that pulsed is the one that leaves) and stays gone until you type.
+			-- Only while the send is new: stepping between cards draws the
+			-- reply area again, which would replay the flight.
 			table.insert(kids, U.ibutton("send", "send", "sent", nil, "ar-reply-send is-sent"))
 		end
 	end
@@ -1337,7 +1339,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if ctx.ui.editing ~= agent.pane then
 		-- The quick actions whose states hold (lib/v_quick.luau).
 		local draft = ctx.ui.drafts[tostring(agent.pane)]
-		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) then draft.quick else nil
+		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
 		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, asks)
 	end
 	local tray = VAsks.tray(ctx, agent, quick ~= nil and asks ~= nil)

@@ -2847,6 +2847,19 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.123.0
+
+- **Crew changes show in both streams.** When you make a worker leave its
+  crew, or join one, the worker and its lead each get one line in their omp
+  stream, for example "Radar: W1 (pane 17) left your crew and reports to the
+  user now. Your open requests to it are cancelled; do not wait for its
+  result." The worker learns that it no longer sends the lead its result. The
+  lead learns that it should stop waiting for that result. An idle omp shows
+  the line at once and starts no turn. A working omp gets it at its next step.
+  Restart an omp to load this.
+- A spawned omp gets the lead's `TERN_RADAR_FEED_DIR`, so a sandbox's child
+  writes its feed into the sandbox's feed folder.
+
 ## Changes in 0.122.2
 
 - **The Focus badge's glyph is centred.** `base.css` draws every roster icon

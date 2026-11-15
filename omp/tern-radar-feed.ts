@@ -22,6 +22,8 @@ const WRITER = "tern-radar-feed";
 const FLUSH_MS = 250;
 const HEARTBEAT_S = 60;
 const SWEEP_DELAY_MS = 5000;
+// How often an omp looks whether Agent Radar's kv file changed (crew notices).
+const CREW_POLL_MS = 2000;
 const FEED_DIR = process.env.TERN_RADAR_FEED_DIR || path.join(os.homedir(), ".omp", "run", "tern-radar");
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
 // with max_bytes 65536.
@@ -120,6 +122,7 @@ interface FeedApi {
 	getSessionName?(): string | undefined;
 	getCommands?(): unknown;
 	appendEntry?(customType: string, data?: unknown): void;
+	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
 	logger?: { warn?(message: string, data?: unknown): void };
 	pi?: { VERSION?: unknown };
 }
@@ -192,31 +195,37 @@ let spawnedAs: Lineage | null = (() => {
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
+// Agent Radar's kv rows (next to Tern's daemon socket), or undefined outside
+// Tern or when the file is missing or unreadable.
+function kvPath(): string | undefined {
+	const socket = process.env.TERN_PANE_SOCKET;
+	return socket ? path.join(path.dirname(socket), "plugin-data", "agent-radar", "kv.json") : undefined;
+}
+function readKv(): Obj | undefined {
+	const file = kvPath();
+	if (file === undefined) return undefined;
+	try { return obj(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { return undefined; }
+}
 // Whom a session reports to now, and the parent's requests a leave cancelled
 // (`Links.edge_key`, kept after a join): your leave or join choice in Agent
-// Radar's kv (`reports_v1.<session>`, next to Tern's daemon socket) when it
-// is newer than the lineage, else the lineage.
-function reportsTo(lineage: Lineage, session: string): { to: "parent" | "user"; cancelled: string[] } {
-	const socket = process.env.TERN_PANE_SOCKET;
-	if (!socket) return { to: lineage.reports_to, cancelled: [] };
-	try {
-		const kv = obj(JSON.parse(fs.readFileSync(path.join(path.dirname(socket), "plugin-data", "agent-radar", "kv.json"), "utf8")));
-		const row = obj(kv?.[`reports_v1.${session}`]);
-		if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
-			const cancelled = Array.isArray(row.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
-			return { to: row.reports_to, cancelled };
-		}
-	} catch {}
+// Radar's kv (`reports_v1.<session>`) when it is newer than the lineage, else
+// the lineage.
+function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
+	const row = obj(kv?.[`reports_v1.${session}`]);
+	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
+		const cancelled = Array.isArray(row.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
+		return { to: row.reports_to, cancelled };
+	}
 	return { to: lineage.reports_to, cancelled: [] };
 }
 // The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
 function sessionOfFile(file: string): string | undefined {
 	return /_([A-Za-z0-9-]+)\.jsonl$/.exec(file)?.[1];
 }
-// The workers that report to `session` now, from the live feeds: their
-// sessions and states.
-function openWorkers(session: string): Array<{ session: string; state: string }> {
-	const out: Array<{ session: string; state: string }> = [];
+// The live children of `session` (spawned by it, pid alive), from the feeds:
+// their sessions, lineages and states.
+function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
+	const out: Array<{ session: string; lineage: Lineage; state: string }> = [];
 	let names: string[] = [];
 	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json")); } catch { return out; }
 	for (const name of names) {
@@ -226,11 +235,21 @@ function openWorkers(session: string): Array<{ session: string; state: string }>
 			const child = str(value?.session_id);
 			const pid = num(value?.pid);
 			if (lineage === null || child === null || child === session || lineage.parent_session !== session) continue;
-			if (pid === null || !pidAlive(pid) || reportsTo(lineage, child).to !== "parent") continue;
-			out.push({ session: child, state: str(value?.state) ?? "idle" });
+			if (pid === null || !pidAlive(pid)) continue;
+			out.push({ session: child, lineage, state: str(value?.state) ?? "idle" });
 		} catch {}
 	}
 	return out;
+}
+// The workers that report to `session` now.
+function openWorkers(session: string): Array<{ session: string; state: string }> {
+	const kv = readKv();
+	return liveChildren(session).filter(child => reportsTo(child.lineage, child.session, kv).to === "parent");
+}
+// A pane's name in a note: NAME of a "NAME: task" title, else the title.
+function paneName(pane: Obj): string {
+	const title = str(pane.title) ?? "";
+	return /([A-Z0-9_-]+): /.exec(title)?.[1] ?? clip(title, 40);
 }
 const ENVELOPE = /^\[handoff id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
 // Child sessions share this module: one paste/Enter transaction per target.
@@ -954,6 +973,7 @@ class Feed {
 	#timer: unknown = undefined;
 	#heartbeat: unknown = undefined;
 	#jobTimer: unknown = undefined;
+	#watchTimer: unknown = undefined;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
@@ -1052,6 +1072,11 @@ class Feed {
 			this.ctx.setTimeout?.(() => void sweep(), SWEEP_DELAY_MS);
 		}
 		this.dirty();
+	}
+
+	// A repeating check that stops with this feed.
+	watch(callback: () => void, ms: number): void {
+		this.#watchTimer = this.ctx.setInterval?.(callback, ms);
 	}
 
 	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
@@ -1687,7 +1712,7 @@ class Feed {
 
 	close(): void {
 		this.closed = true;
-		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer]) {
+		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer, this.#watchTimer]) {
 			if (timer === undefined) continue;
 			try {
 				this.ctx.clearTimer?.(timer);
@@ -1696,6 +1721,7 @@ class Feed {
 		this.#timer = undefined;
 		this.#heartbeat = undefined;
 		this.#jobTimer = undefined;
+		this.#watchTimer = undefined;
 		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
 		this.#writtenPath = undefined;
 	}
@@ -2186,8 +2212,11 @@ export default function ternRadarFeed(pi: FeedApi) {
 					? `\nYou report to pane ${from}. When the task is done, send your result with handoff(to="${from}", reply_to="${id}", text=...).`
 					: "";
 				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
+				// A test feed folder (a sandbox's) goes with the child, so its feed
+				// lands where the lead and that sandbox's Radar read.
+				const feedDir = process.env.TERN_RADAR_FEED_DIR ? [`TERN_RADAR_FEED_DIR=${process.env.TERN_RADAR_FEED_DIR}`] : [];
 				const out = await run([...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []), "--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`,
-					"omp", ...(params.model !== undefined ? ["--model", params.model] : []), `${envelope}${instruction}\n${prompt}`], signal);
+					...feedDir, "omp", ...(params.model !== undefined ? ["--model", params.model] : []), `${envelope}${instruction}\n${prompt}`], signal);
 				const pane = num(obj(JSON.parse(out))?.block);
 				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);
 				inspected = undefined;
@@ -2254,6 +2283,8 @@ export default function ternRadarFeed(pi: FeedApi) {
 		feed.agentActive = ctx.isIdle?.() === false;
 		feed.setState();
 		feed.start();
+		const watched = feed;
+		feed.watch(() => void crewNotices(watched), CREW_POLL_MS);
 		return role;
 	};
 
@@ -2403,6 +2434,63 @@ export default function ternRadarFeed(pi: FeedApi) {
 		} catch (err) { report(pi, "worker report", err); }
 	};
 
+	// Crew notices (CONTEXT.md: leave crew, join crew): when you move a worker
+	// out of its lead's crew or back in, the worker and its lead (each while
+	// it runs) read it in their streams. An omp looks again whenever Agent
+	// Radar's kv file changes: a worker at its own choice, a lead at its live
+	// children's. The first look in a session only takes note, so a restart
+	// repeats nothing; a child first seen later starts from its lineage. A
+	// busy omp gets the note at its next step (an aside, which also ends a
+	// `wait`); an idle one shows it at once and starts no turn.
+	type To = "parent" | "user";
+	let crew: { session: string; mtime: number; self?: To; kids: Map<string, To> } | undefined;
+	const crewNotices = async (f: Feed) => {
+		try {
+			const file = kvPath();
+			const session = str(f.ctx.sessionManager?.getSessionId?.());
+			if (f.closed || file === undefined || session === null || pi.sendMessage === undefined) return;
+			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+			const first = crew === undefined || crew.session !== session;
+			if (!first && crew?.mtime === mtime) return;
+			const seen = first || crew === undefined ? (crew = { session, mtime, kids: new Map() }) : crew;
+			seen.mtime = mtime;
+			const kv = readKv();
+			const changed: Array<{ worker: string; lead: string; to: To }> = [];
+			if (f.lineage !== null) {
+				const now = reportsTo(f.lineage, session, kv).to;
+				if (now !== (seen.self ?? (first ? now : f.lineage.reports_to))) changed.push({ worker: session, lead: f.lineage.parent_session, to: now });
+				seen.self = now;
+			}
+			for (const child of liveChildren(session)) {
+				const now = reportsTo(child.lineage, child.session, kv).to;
+				if (now !== (seen.kids.get(child.session) ?? (first ? now : child.lineage.reports_to))) changed.push({ worker: child.session, lead: session, to: now });
+				seen.kids.set(child.session, now);
+			}
+			if (changed.length === 0) return;
+			const panes = await inspect(true);
+			for (const { worker, lead, to } of changed) {
+				const self = worker === session;
+				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === (self ? lead : worker));
+				let content: string;
+				if (self) {
+					const name = pane === undefined ? "your lead" : paneName(pane);
+					const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
+					content = to === "user"
+						? `Radar: you left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
+						: `Radar: you joined ${crewOf} and report to ${name} now. Send it your results with handoff.`;
+				} else {
+					const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
+					content = to === "user"
+						? `Radar: ${name} left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.`
+						: `Radar: ${name} joined your crew and reports to you now.`;
+				}
+				if (f.closed) return;
+				pi.sendMessage({ customType: "tern-radar-crew", content, display: true },
+					f.ctx.isIdle?.() === false ? { deliverAs: "aside" } : { triggerTurn: false });
+			}
+		} catch (err) { report(pi, "crew notices", err); }
+	};
+
 	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a
 	// lead with open workers gets one note naming them, and decides whether
 	// the new prompt continues their task. Another agent's message (an
@@ -2436,9 +2524,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			for (const worker of workers) {
 				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
 				if (pane === undefined) continue;
-				const title = str(pane.title) ?? "";
-				const name = /([A-Z0-9_-]+): /.exec(title)?.[1] ?? clip(title, 40);
-				named.push(`${name} (pane ${String(pane.pane)}, ${worker.state})`);
+				named.push(`${paneName(pane)} (pane ${String(pane.pane)}, ${worker.state})`);
 			}
 			if (named.length === 0) return undefined;
 			const one = named.length === 1;

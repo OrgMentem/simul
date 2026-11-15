@@ -109,6 +109,7 @@ try {
 	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string; keep_open?: boolean };
 	let spawn: { execute: (id: string, params: SpawnParams, signal?: AbortSignal, update?: unknown, context?: typeof ctx) => Promise<unknown> } | undefined;
 	const appended: Array<{ customType: string; data: unknown }> = [];
+	const customs: Array<{ message: { customType: string; content: string; display: boolean }; options: unknown }> = [];
 	const schema = { optional() { return this; }, default(_value: boolean | string) { return this; } };
 	const executed: string[][] = [];
 	let inspectFails = false;
@@ -134,6 +135,7 @@ try {
 			else if (tool.name === "spawn") spawn = tool;
 			else assert.fail(`unexpected tool ${tool.name}`);
 		},
+		sendMessage(message, options) { customs.push({ message, options }); },
 		appendEntry(customType, data) {
 			appended.push({ customType, data });
 			persist({ type: "custom", customType, data } as Entry);
@@ -510,9 +512,10 @@ try {
 	const lineage = record(JSON.parse(argv[7].replace(/^TERN_RADAR_SPAWN=/, "")));
 	const spawnDetails = record(spawned.details);
 	assert.deepEqual(lineage, { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: spawnDetails.id, at: lineage.at });
-	assert.equal(argv[8], "omp");
-	assert.match(argv[9], new RegExp(`^\\[handoff id: ${spawnDetails.id}; from: 7; title: Sender \\[世界; reply: yes; re: -\\]\\nYou report to pane 7\\.`));
-	assert.ok(argv[9].endsWith("\nCheck the package"));
+	assert.equal(argv[8], `TERN_RADAR_FEED_DIR=${dir}`, "a test feed folder goes with the child");
+	assert.equal(argv[9], "omp");
+	assert.match(argv[10], new RegExp(`^\\[handoff id: ${spawnDetails.id}; from: 7; title: Sender \\[世界; reply: yes; re: -\\]\\nYou report to pane 7\\.`));
+	assert.ok(argv[10].endsWith("\nCheck the package"));
 	assert.deepEqual({ ...spawnDetails, id: undefined }, { id: undefined, to: 21, expects_reply: true, spawn: true, reports_to: "parent" });
 	start = executed.length;
 	await spawn.execute("s2", { prompt: "Draft it", reports_to: "user", place: "right", model: "sonnet", keep_open: true }, undefined, undefined, spawnCtx);
@@ -619,11 +622,52 @@ try {
 		JSON.stringify({ "reports_v1.w1-session": { reports_to: "user", at: 9 } }));
 	typed({ type: "input", text: "Draft it.", source: "interactive" }, ctx);
 	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft it." }, ctx), undefined, "a worker you moved out is not the lead's");
+	console.log("ok   reminder: a prompt from you to a lead with live workers names them; an agent's message or a moved worker does not");
+	// Crew notices: the first look only takes note; then each leave or join
+	// of this worker (it reports to LEAD) or of its own worker W1 shows once
+	// in its stream, at once when idle, as an aside while it works.
+	let stamp = 1_800_000_000;
+	const kvRows = (rows: Record<string, unknown>) => {
+		const file = path.join(socketDir, "plugin-data", "agent-radar", "kv.json");
+		fs.writeFileSync(file, JSON.stringify(rows));
+		stamp += 1;
+		fs.utimesSync(file, stamp, stamp);
+	};
+	const look = async () => {
+		for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+		await turns();
+	};
+	const notes = () => customs.splice(0).map(({ message, options }) => ({ type: message.customType, content: message.content, options }));
+	await look();
+	assert.deepEqual(notes(), [], "the first look only takes note");
+	kvRows({ "reports_v1.w1-session": { reports_to: "user", at: 9 }, "reports_v1.fixture": { reports_to: "user", at: 2000 } });
+	await look();
+	await look();
+	assert.deepEqual(notes(), [{ type: "tern-radar-crew", options: { triggerTurn: false },
+		content: "Radar: you left LEAD's crew (pane 16) and report to the user now. Send LEAD no result; its open requests to you are cancelled." }]);
+	ctx.isIdle = () => false;
+	kvRows({ "reports_v1.w1-session": { reports_to: "parent", at: 10 }, "reports_v1.fixture": { reports_to: "user", at: 2000 } });
+	await look();
+	ctx.isIdle = () => true;
+	assert.deepEqual(notes(), [{ type: "tern-radar-crew", options: { deliverAs: "aside" },
+		content: "Radar: W1 (pane 17) joined your crew and reports to you now." }]);
+	// A worker first seen after the first look starts from its lineage; one
+	// with no pane is "A worker".
+	fs.writeFileSync(path.join(dir, "w2-session.json"), JSON.stringify({ session_id: "w2-session", pid: process.pid, state: "working",
+		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw2", at: 20 } }));
+	kvRows({ "reports_v1.w1-session": { reports_to: "parent", at: 10 }, "reports_v1.fixture": { reports_to: "parent", at: 2001 },
+		"reports_v1.w2-session": { reports_to: "user", at: 21 } });
+	await look();
+	assert.deepEqual(notes().map(note => note.content), [
+		"Radar: you joined LEAD's crew (pane 16) and report to LEAD now. Send it your results with handoff.",
+		"Radar: A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.",
+	]);
+	fs.rmSync(path.join(dir, "w2-session.json"));
+	console.log("ok   crew notices: a leave or a join shows once to the worker and to its lead; the first look and an unchanged file show none");
 	fs.rmSync(path.join(dir, "w1-session.json"));
 	fs.rmSync(socketDir, { recursive: true, force: true });
 	if (previousSocket === undefined) delete process.env.TERN_PANE_SOCKET;
 	else process.env.TERN_PANE_SOCKET = previousSocket;
-	console.log("ok   reminder: a prompt from you to a lead with live workers names them; an agent's message or a moved worker does not");
 	const reviewFailures: string[] = [];
 	const regression = async (name: string, test: () => Promise<void>) => {
 		try { await test(); console.log(`ok   regression: ${name}`); }

@@ -67,13 +67,13 @@ A worker starting to report to you instead of its lead, because you gave it
 work outside the lead's task. A prompt from you alone does not make a worker
 leave its crew. The lead's open messages to the worker are cancelled; a later
 reply from the worker goes to you, and joining the crew again does not reopen
-them.
+them. The worker and its lead each get a notice in their stream.
 _Avoid_: take over, co-opt, adopt, claim, detach
 
 **Join crew**:
 A child that reports to you starting to report to its parent, which then
 becomes its lead. Any child can join: one that left a crew, or one spawned to
-report to you.
+report to you. The child and its new lead each get a notice in their stream.
 _Avoid_: give back, hand back, hand over (close to omp's `/handoff`), attach, assign
 
 ## Between agents

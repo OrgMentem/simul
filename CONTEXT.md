@@ -51,8 +51,8 @@ waits never make or end one.
 _Avoid_: group, team, cluster
 
 **Report**:
-The result of a child's turn, sent to whoever the child reports to. When the
-child sends its parent no message in that turn, its last message is the
+The result of a child's turn, sent to whoever the child reports to. When a
+worker sends its parent no message in that turn, its last message is the
 report.
 _Avoid_: reply (a reply answers a message), result, summary
 
@@ -62,14 +62,17 @@ the worker was idle, had no open message with its parent, and was not used in
 that turn.
 _Avoid_: loose crew, orphan, leftover, stale crew
 
-**Take over**:
-Making a worker report to you instead of its lead, because you gave it work
-outside the lead's task. A prompt from you alone is not a take over.
-_Avoid_: co-opt, adopt, claim, steal
+**Leave crew**:
+A worker starting to report to you instead of its lead, because you gave it
+work outside the lead's task. A prompt from you alone does not make a worker
+leave its crew.
+_Avoid_: take over, co-opt, adopt, claim, detach
 
-**Give back**:
-Making a child that you took over report to its parent again.
-_Avoid_: return, release, hand back
+**Join crew**:
+A child that reports to you starting to report to its parent, which then
+becomes its lead. Any child can join: one that left a crew, or one spawned to
+report to you.
+_Avoid_: give back, hand back, hand over (close to omp's `/handoff`), attach, assign
 
 ## Between agents
 

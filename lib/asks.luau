@@ -163,41 +163,61 @@ function Asks.tag(option: string): string?
 	return string.match(option, "^(%w)[%.%)]%s") or string.match(option, "^(%u)$") or string.match(option, "^%((%w)%)%s")
 end
 
--- The options a several-answer line holds ("smol, vision"), by index; nil
--- when a part is no option. Options are matched whole, longest first, so an
--- option with a comma of its own ("logs, metrics") reads back as one.
-Asks.SEP = ", "
+-- The separator of a several-answer line: ", " ("smol, vision"), or the
+-- first of "; " and " | " no option holds, so a line always reads back as
+-- the set it was written from.
+function Asks.sep(it: Item): string
+	for _, sep in { ", ", "; ", " | " } do
+		local free = true
+		for _, o in it.options or {} do
+			if string.find(o, sep, 1, true) ~= nil then
+				free = false
+			end
+		end
+		if free then
+			return sep
+		end
+	end
+	return "\u{2002}/\u{2002}"
+end
+
+-- The options a several-answer line holds, by index; nil when a part is no
+-- option (then the line is your own words).
 function Asks.members(it: Item, rest: string): { [number]: boolean }?
 	local opts = it.options
 	if opts == nil or rest == "" then
 		return nil
 	end
-	local order: { number } = {}
-	for k in opts do
-		table.insert(order, k)
-	end
-	table.sort(order, function(a: number, b: number): boolean
-		return #opts[a] > #opts[b]
-	end)
+	local sep = Asks.sep(it)
 	local set: { [number]: boolean } = {}
 	local at = 1
-	while at <= #rest do
-		local hit: number? = nil
-		for _, k in order do
-			local o = opts[k]
-			local stop = at + #o
-			if string.sub(rest, at, stop - 1) == o and (stop > #rest or string.sub(rest, stop, stop + #Asks.SEP - 1) == Asks.SEP) then
-				hit = k
-				break
-			end
-		end
-		if hit == nil then
+	while at <= #rest + 1 do
+		local s, e = string.find(rest, sep, at, true)
+		local part = string.sub(rest, at, (s or #rest + 1) - 1)
+		local k = table.find(opts, part)
+		if k == nil then
 			return nil
 		end
-		set[hit :: number] = true
-		at += #opts[hit :: number] + #Asks.SEP
+		set[k] = true
+		if s == nil then
+			break
+		end
+		at = (e :: number) + 1
 	end
 	return set
+end
+
+-- A number that names a pick by its question and its options, so a quick
+-- reply drawn for one turn can tell a later turn's pick from it (the
+-- agent's state time stays the same when a turn ends between two polls).
+function Asks.fingerprint(it: Item): number
+	local h = 5381
+	for _, part in { it.quote, table.concat(it.options or {}, "\0") } do
+		for i = 1, #part do
+			h = (h * 33 + string.byte(part, i)) % 2147483647
+		end
+	end
+	return h
 end
 
 -- The words an answer puts in the reply; nil for an id the request does
@@ -268,6 +288,16 @@ function Asks.prefix(items: { Item }, it: Item): string
 	return (if #items > 1 then it.n .. ". " else "") .. Asks.words(it) .. ": "
 end
 
+-- The start of a line written before 0.128.0, when a pick or an open
+-- decision read by the agent's question too; nil when it is the same. A
+-- field saved then still reads back, and the next pick rewrites the line.
+local function old_prefix(items: { Item }, it: Item): string?
+	if it.group ~= "decide" or it.quote == "" or not (it.answer == "choice" or it.answer == "several" or it.answer == "open") then
+		return nil
+	end
+	return (if #items > 1 then it.n .. ". " else "") .. "“" .. clip(flat(it.quote), 90) .. "”: "
+end
+
 -- The field read back: the pick of each request whose line is there (words
 -- that are not one of the answers' are ones you wrote: `answer`, empty while
 -- you have not written them), your words on those lines, and your other
@@ -282,6 +312,10 @@ function Asks.read(items: { Item }, field: string): ({ [number]: string }, { [nu
 			local hit = false
 			for _, it in items do
 				local head = Asks.prefix(items, it)
+				local old = old_prefix(items, it)
+				if string.sub(line, 1, #head) ~= head and old ~= nil and string.sub(line, 1, #old) == old then
+					head = old
+				end
 				if string.sub(line, 1, #head) == head then
 					local rest = string.sub(line, #head + 1)
 					local id = "answer"
@@ -678,7 +712,7 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 				end
 			end
 			picks[n] = if #parts > 0 then "set" else nil
-			typed[n] = table.concat(parts, Asks.SEP)
+			typed[n] = table.concat(parts, Asks.sep(it))
 		else
 			picks[n] = if picks[n] == id then nil else id
 			if picks[n] == "fails" then

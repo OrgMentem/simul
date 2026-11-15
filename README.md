@@ -1118,7 +1118,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     me** leave the row (the starred option says the same, by name) and
     `⌃1`–`⌃4` go to the buttons left. A single "which of these" gets
     **pick some…**, which opens its toggles. A tap on an option drawn for
-    an earlier turn sends nothing.
+    another pick (the card now asks another question, or offers other
+    options) sends nothing.
     Checked in a fixture sandbox with the classifier's answers for four
     requests (palette scenario's MAILROOM): Mac dark and light, and the
     phone client (a touch on answer raised the keyboard and the typed text
@@ -2922,7 +2923,7 @@ it.
 - **A single pick's options lead the quick row** and send their own words
   at once (`★ 1`, `2`, `3` on a phone). When the agent recommends one,
   **you decide** and **advise me** leave the row, and `⌃1`–`⌃4` follow the
-  row as drawn. A tap drawn for an earlier turn sends nothing.
+  row as drawn. A tap drawn for another pick sends nothing.
 - **Marked replies keep their lists.** A list under a line of its own
   ("**Your decision:**" then "1. …") keeps its items and their numbers,
   which the options refer to, and a quote that is a whole bold run stays

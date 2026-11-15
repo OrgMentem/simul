@@ -94,9 +94,9 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 				key = "o" .. k,
 				class = "ar-quick ar-ao-q" .. (if it.rec == k then " is-rec" else "") .. (if tagged then " is-tagged" else ""),
 				title = "sends: " .. o .. (if it.rec == k then " · the agent recommends it" else ""),
-				-- The turn it was drawn for: a tap that comes after a new
-				-- turn sends nothing (roster.luau `quick-opt`).
-				actions = { click = string.format("quick-opt=%d:%d:%s", agent.pane, k, tostring(agent.since)) },
+				-- The pick it was drawn for: a tap that comes after another
+				-- turn's pick sends nothing (roster.luau `quick-opt`).
+				actions = { click = string.format("quick-opt=%d:%d:%d", agent.pane, k, Asks.fingerprint(it)) },
 			}, kids)
 		end
 		if it.answer == "choice" then

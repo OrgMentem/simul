@@ -184,7 +184,7 @@ local CHECK = "Test this on the iPhone."
 local SHAPES = "## Options\n\n**Your decision:**\n1. Wait for the other session.\n2. Release now from the branch.\n\n" .. PICK .. " " .. ITEMS_Q .. " " .. CHECK
 local shaped = agent_of({ text = SHAPES, reason = { kind = "asks", source = "classifier", requests = {
 	{ quote = PICK, kind = "decide", need = "choose which option to build", answer = "choice", options = { "1. Wait for the other session", "2. Release now" }, recommended = "1. Wait for the other session" },
-	{ quote = ITEMS_Q, kind = "decide", need = "choose which items to delete", answer = "several", options = { "logs, metrics", "logs", "traces" } },
+	{ quote = ITEMS_Q, kind = "decide", need = "choose which items to delete", answer = "several", options = { "logs, metrics", "logs", "metrics", "traces" } },
 	{ quote = CHECK, kind = "check", need = "test it on the iPhone", only_user = true },
 	{ quote = "Your decision:", kind = "decide", need = "choose when to release", answer = "open" },
 } } })
@@ -198,26 +198,34 @@ local function ids(it)
 end
 check("choices: a pick shows its options, a star on the recommended one, no your call or advise me then", ids(s[1]) == "o1*,o2,answer", ids(s[1]))
 check("choices: which of these shows toggles; a check looks good or problem; an open question write first",
-	ids(s[2]) == "o1,o2,o3,answer" and Asks.choices(s[2])[1].toggle and ids(s[3]) == "works,fails,later" and ids(s[4]) == "answer,call,later", ids(s[2]) .. " " .. ids(s[3]))
+	ids(s[2]) == "o1,o2,o3,o4,answer" and Asks.choices(s[2])[1].toggle and ids(s[3]) == "works,fails,later" and ids(s[4]) == "answer,call,later", ids(s[2]) .. " " .. ids(s[3]))
 local nostar = table.clone(s[1])
 nostar.rec = nil
 check("choices: a pick with no recommendation keeps your call and advise me", ids(nostar) == "o1,o2,call,advise,answer", ids(nostar))
 check("words: a pick reads by the classifier's words, which its option answers", Asks.words(s[1]) == "Choose which option to build")
-check("label: an option by the agent's own label, else its words cut", Asks.label(s[1], "o2") == "2" and Asks.label(s[2], "o3") == "traces")
-check("members: an option with a comma of its own reads back as one", (function()
-	local m = Asks.members(s[2], "logs, metrics, traces")
-	return m ~= nil and m[1] and not m[2] and m[3]
+check("label: an option by the agent's own label, else its words cut", Asks.label(s[1], "o2") == "2" and Asks.label(s[2], "o4") == "traces")
+check("members: when an option holds a comma, the line takes another separator, so each set reads back as itself", (function()
+	local both = Asks.members(s[2], "logs; metrics")
+	local one = Asks.members(s[2], "logs, metrics")
+	return Asks.sep(s[2]) == "; " and both ~= nil and both[2] and both[3] and not both[1] and one ~= nil and one[1] and not one[2]
 end)())
-check("members: a part that is no option reads as your own words", Asks.members(s[2], "logs, sessions") == nil)
+check("members: a part that is no option reads as your own words", Asks.members(s[2], "logs; sessions") == nil)
 local sui = { drafts = {} }
-local t1 = Asks.act(sui, shaped, "ask-pick", "7:2:o1", "", SHAPES).text :: string
+local t1 = Asks.act(sui, shaped, "ask-pick", "7:2:o2", "", SHAPES).text :: string
 local t2 = Asks.act(sui, shaped, "ask-pick", "7:2:o3", t1, SHAPES).text :: string
-check("ask-pick several: each tap adds an option, in the agent's order", t2 == "2. Choose which items to delete: logs, metrics, traces", t2)
+check("ask-pick several: each tap adds an option, in the agent's order", t2 == "2. Choose which items to delete: logs; metrics", t2)
 local sp, st = Asks.read(s, t2)
 check("read several: the line reads back as the set", sp[2] == "set" and Asks.label(s[2], "set", st[2]) == "2 picked")
-local t3 = Asks.act(sui, shaped, "ask-pick", "7:2:o1", t2, SHAPES).text :: string
+local t3 = Asks.act(sui, shaped, "ask-pick", "7:2:o2", t2, SHAPES).text :: string
 check("ask-pick several: a second tap takes one back, and the last one off clears the line",
-	t3 == "2. Choose which items to delete: traces" and Asks.act(sui, shaped, "ask-pick", "7:2:o3", t3, SHAPES).text == "", t3)
+	t3 == "2. Choose which items to delete: metrics" and Asks.act(sui, shaped, "ask-pick", "7:2:o3", t3, SHAPES).text == "", t3)
+check("read: a pick's line saved before 0.128.0 (by the agent's question) still reads back, and the next pick rewrites it",
+	(Asks.read(s, "1. “" .. PICK .. "”: 2. Release now"))[1] == "o2"
+		and Asks.act(sui, shaped, "ask-pick", "7:1:o1", "1. “" .. PICK .. "”: 2. Release now", SHAPES).text == "1. Choose which option to build: 1. Wait for the other session")
+local reworded = table.clone(s[1])
+reworded.options = { "1. Wait for the other session", "2. Release tonight" }
+check("fingerprint: the same pick gives the same number; other options or another question another",
+	Asks.fingerprint(s[1]) == Asks.fingerprint(nostar) and Asks.fingerprint(s[1]) ~= Asks.fingerprint(reworded) and Asks.fingerprint(s[1]) ~= Asks.fingerprint(s[2]))
 local opt = Asks.act(sui, shaped, "ask-pick", "7:1:o2", "", SHAPES)
 check("ask-pick: an option writes its words", opt.text == "1. Choose which option to build: 2. Release now" and (Asks.read(s, opt.text :: string))[1] == "o2", opt.text)
 local prob = Asks.act(sui, shaped, "ask-pick", "7:3:fails", "", SHAPES)

@@ -1113,7 +1113,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			cursor = TextEdit.cursor16(draft.buf),
 			anchor = TextEdit.anchor16(draft.buf),
 			decor = Images.decor(text),
-			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
+			-- omp's guess, once an edit or the × took it out, waits here for ⇥
+			-- (Reply.ghost), as omp's composer shows its ghost text.
+			placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "message it while it works…" else "reply to this agent…"),
 			maxLines = 4,
 		})
 	)

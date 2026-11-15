@@ -1057,7 +1057,9 @@ export type Draft = {
 	-- The agent's prediction while the editor holds it unedited (Reply.sync):
 	-- the card styles it apart and sends it as it is. Any edit makes it text.
 	predicted: string?,
-	-- The last prediction cleared (×) or sent: it does not fill the field again.
+	-- The last prediction cleared (×), edited, passed over for your own text
+	-- or sent: it does not fill the field again; the empty field shows it as
+	-- its placeholder and ⇥ puts it back (Reply.ghost).
 	dropped: string?,
 	mode: Mode?, -- the delivery of the send in flight to a working agent
 	-- "interrupt and send": the turn was asked to stop; the text goes as a

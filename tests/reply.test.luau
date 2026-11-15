@@ -401,6 +401,37 @@ do
 	Reply.draft(ui, predicting(14, "Run the tests."), 1002)
 	check("a new prediction fills the field again after a clear", cleared.buf.text == "Run the tests." and cleared.predicted == "Run the tests.")
 
+	-- Keys that empty the field keep the guess out, as the × does; the empty
+	-- field offers it as its placeholder and ⇥ puts it back (user,
+	-- 2026-11-15: ⌘⌫ and the last ⌫ brought the guess straight back).
+	local wiped = Reply.draft(ui, predicting(30, "Ship it."), 1000)
+	Reply.key(wiped, { name = "backspace", meta = true })
+	Reply.draft(ui, predicting(30, "Ship it."), 1001)
+	check("⌘⌫ over the guess empties the field for good", wiped.buf.text == "" and wiped.predicted == nil and Reply.ghost(wiped) == "Ship it.", wiped.buf.text)
+	Reply.key(wiped, { name = "tab" })
+	check("⇥ in the empty field puts the guess back as a guess", wiped.buf.text == "Ship it." and wiped.predicted == "Ship it." and Reply.ghost(wiped) == nil)
+	Reply.key(wiped, { name = "tab" })
+	check("⇥ in a field with text changes nothing", wiped.buf.text == "Ship it." and wiped.predicted == "Ship it.")
+
+	local erased_all = Reply.draft(ui, predicting(31, "Go."), 1000)
+	Reply.key(erased_all, { name = "backspace" })
+	Reply.draft(ui, predicting(31, "Go."), 1001)
+	Reply.key(erased_all, { name = "backspace" })
+	Reply.key(erased_all, { name = "backspace" })
+	Reply.draft(ui, predicting(31, "Go."), 1002)
+	check("⌫ of the last character leaves the field empty", erased_all.buf.text == "" and Reply.ghost(erased_all) == "Go.", erased_all.buf.text)
+
+	local passed = Reply.draft(ui, predicting(32, nil), 1000)
+	typed(passed, "mine")
+	Reply.draft(ui, predicting(32, "Theirs."), 1001)
+	Reply.key(passed, { name = "backspace", meta = true })
+	Reply.draft(ui, predicting(32, "Theirs."), 1002)
+	check("your own text emptied leaves the guess as a placeholder, not text", passed.buf.text == "" and Reply.ghost(passed) == "Theirs.", passed.buf.text)
+	Reply.draft(ui, predicting(32, "Run the tests."), 1003)
+	check("a new prediction fills the emptied field", passed.buf.text == "Run the tests." and passed.predicted == "Run the tests.")
+	Reply.draft(ui, predicting(32, nil, "working"), 1004)
+	check("no placeholder guess once omp offers none", Reply.ghost(passed) == nil)
+
 	local sent = Reply.draft(ui, predicting(15, "Ship it."), 1000)
 	local record = Reply.action(ui, sent, 1, 1000)
 	check("the guess sends as it is", record ~= nil and record.payload.text == "Ship it.")

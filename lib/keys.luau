@@ -17,7 +17,8 @@
 --   selected) · open (a card is open) · needs (a needs-you card) · can-send
 --   (the selected agent takes a reply: idle or working, not waiting_input,
 --   not exited) · can-quick (it takes a quick action's key: can-send and not
---   working) · draft (the draft has text) · choosing (a working agent's send
+--   working) · draft (the draft has text) · guess (the reply field is empty
+--   and offers omp's guess, lib/reply.luau `ghost`) · choosing (a working agent's send
 --   waits for how omp takes it) · working · parked · outdated (an
 --   agent runs an older omp, and the selected one is not undrawn) · undrawn
 --   (Tern no longer draws the selected agent) · past (the projects cursor is
@@ -129,6 +130,7 @@ local KEYS: { Key } = {
 
 	-- LLM editors: keys resolve from the Return key setting and pane size.
 	{ scope = "editor", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
+	{ scope = "editor", keys = { "⇥" }, label = "omp's guess back in the field", when = "guess" },
 	{ scope = "editor", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "new line", when = "not-search" },
 	{ scope = "editor", keys = { "⌃", "1–4" }, label = "send a quick action; the draft stays", when = "reply" },
 	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode).

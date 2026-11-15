@@ -38,8 +38,13 @@ local function blank(text: string): boolean
 end
 
 -- A change of the text after a failed or finished send makes it a plain draft
--- again, and an edited prediction is your own text from then on.
+-- again, and an edited prediction is your own text from then on: the guess
+-- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
+-- leaves it empty, as the × does.
 local function touched(draft: C.Draft)
+	if draft.predicted ~= nil then
+		draft.dropped = draft.predicted
+	end
 	draft.predicted = nil
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
@@ -49,10 +54,12 @@ end
 -- omp's prediction (`agent.prediction`, its composer's ghost text) in the
 -- field (user, 2026-11-04: "I want that string pre-filled in the reply box,
 -- ready to send without a tab, but styled differently"). It fills an empty
--- field that is not sending, unless it is the prediction last cleared or
--- sent (`dropped`); while unedited it follows the agent's prediction, and the
--- field empties when the prediction goes (the agent works again). An edit
--- (`touched`) keeps the text as your own.
+-- field that is not sending, unless it is the prediction last cleared, edited,
+-- passed over or sent (`dropped`); while unedited it follows the agent's
+-- prediction, and the field empties when the prediction goes (the agent works
+-- again). An edit (`touched`) keeps the text as your own. A dropped guess is
+-- the empty field's placeholder, and ⇥ puts it back (`Reply.ghost`; user,
+-- 2026-11-15: "if i backspace the last character, it reappears").
 function Reply.sync(draft: C.Draft, prediction: string?)
 	local offered = if prediction ~= nil and not blank(prediction) then prediction else nil
 	if offered == nil then
@@ -69,18 +76,29 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 			TextEdit.set(draft.buf, offered or "")
 			draft.predicted = offered
 		end
-	elseif offered ~= nil and offered ~= draft.dropped and draft.buf.text == "" then
+	elseif offered ~= nil and draft.buf.text ~= "" then
+		-- Your own text passes the guess over: emptied later, the field
+		-- offers it as its placeholder, not as text.
+		draft.dropped = offered
+	elseif offered ~= nil and offered ~= draft.dropped then
 		TextEdit.set(draft.buf, offered)
 		draft.predicted = offered
 	end
 end
 
+-- The guess the empty field offers for ⇥ (its placeholder): the one an edit,
+-- the × or your own text took out, while omp still offers it. Nil while the
+-- field has text or a send is on its way or just went.
+function Reply.ghost(draft: C.Draft): string?
+	if draft.dropped == nil or draft.buf.text ~= "" or draft.state ~= "draft" or draft.stopping or draft.after_turn then
+		return nil
+	end
+	return draft.dropped
+end
+
 -- Empties the field (the × in it); a prediction there stays out of it, and a
 -- text held for "interrupt and send" or for the turn's end is not sent.
 function Reply.clear(draft: C.Draft)
-	if draft.predicted ~= nil then
-		draft.dropped = draft.predicted
-	end
 	draft.stopping, draft.after_turn = nil, nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images = nil
@@ -165,7 +183,17 @@ function Reply.key(draft: C.Draft, key: any, mode: string?, touch: boolean?): (s
 	-- omp's guess is text in the field like any other: typing edits or adds
 	-- to it, and the edit makes it your own text (`touched`). The × clears it
 	-- (user, 2026-11-04: "the user may want to edit or append the guess and
-	-- send it").
+	-- send it"), and so does an edit that empties the field; ⇥ in the empty
+	-- field puts it back, as omp's composer takes its ghost text (user,
+	-- 2026-11-15: "tern itself uses tab to add the hint to the input box").
+	if name == "tab" and not key.shift and not key.ctrl and not key.alt and not key.meta then
+		local ghost = Reply.ghost(draft)
+		if ghost ~= nil then
+			TextEdit.set(draft.buf, ghost)
+			draft.predicted, draft.dropped = ghost, nil
+		end
+		return nil, nil
+	end
 	if name == "enter" and not key.ctrl and not key.alt then
 		TextEdit.insert(draft.buf, "\n")
 		touched(draft)

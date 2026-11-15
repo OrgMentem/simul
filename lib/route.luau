@@ -15,6 +15,7 @@ local Images = require("./images")
 local Keys = require("./keys")
 local Model = require("./model")
 local ReturnKey = require("./return_key")
+local Reply = require("./reply")
 local OmpKeys = require("./omp_keys")
 local New = require("./new_agent")
 local Crew = require("./v_crew")
@@ -132,6 +133,7 @@ export type State = {
 	outdated: boolean, -- some agent runs an older omp
 	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
+	guess: boolean?, -- the reply field being typed in is empty and offers omp's guess for ⇥ (Reply.ghost)
 	past: boolean, -- the projects cursor is on a past session's line
 	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
 	-- The dialog of the selected agent's pane (Model.live), with no answer to
@@ -379,6 +381,7 @@ function Route.state(ctx: C.ViewCtx): State
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
+		guess = replying and not answer_line and not ui.search_open and draft ~= nil and Reply.ghost(draft) ~= nil,
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
 		-- ⌃n answers a dialog's options; a form's are taps (lib/v_card.luau).
@@ -445,6 +448,8 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "draft" then
 		-- While a working agent's send waits for its mode, the modes replace send.
 		return state.draft and not state.choosing
+	elseif when == "guess" then
+		return state.guess == true
 	elseif when == "working" then
 		return state.working
 	elseif when == "parked" then

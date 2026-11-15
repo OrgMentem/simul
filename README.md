@@ -900,10 +900,15 @@ The glimpse uses Tern's own chrome, including its translucent background.
     sends it as it is. It is text in the field like any other: type to edit
     it or add to it (0.34.1; the user: "the user may want to edit or append the
     guess and send it"), and the edit makes it your own text, in the normal
-    style. The **×** empties the field, and the same guess does not come back (a new one
-    does). The guess follows omp while you leave it alone and goes when the
-    agent works again. A guess longer than 600 characters is left out, never
-    cut.
+    style. The **×** empties the field, and so does any key that empties it
+    (`⌘⌫`, `⌥⌫`, the last `⌫`; 0.126.1; the user: "if i backspace the last
+    character, it reappears"): the same guess does not come back as text (a
+    new one does). The empty field shows it as its placeholder instead, as
+    omp's composer shows its ghost text, and `⇥` puts it back in the field as
+    the guess. Your own text passes the guess over the same way: emptied, the
+    field offers it, it does not fill. The guess follows omp while you leave
+    it alone and goes when the agent works again. A guess longer than 600
+    characters is left out, never cut.
   - *A working agent* (0.34.0; the user: "I want to be able to respond to working
     agents, and after send present an option with omp's different injection
     methods"): its open card has the field too, and no quick replies (they
@@ -1885,6 +1890,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | a dialog with the keys | `⏎` send when Return sends; `⌘⏎` send · `⏎` picks otherwise | send: the option under the cursor, or the checks, the form's Next or Submit, the review |
 | a dialog with the keys | `esc` | give the keys back to the view |
 | editor | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | send (to a working agent: then pick how omp takes it) |
+| editor | `⇥` | omp's guess back in the empty field (its placeholder) |
 | editor | `⌃1–4` | send the n-th quick action; the draft stays (not in a dialog answer, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
@@ -2883,6 +2889,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.126.1
+
+- **A key that empties the reply field keeps omp's guess out; `⇥` puts it
+  back.** `⌘⌫` over the pre-filled guess, or `⌫` of its last character,
+  emptied the field, and the next draw filled it with the same guess again
+  (user, 2026-11-15: "i can't use mac cmd + backspace to delete the line.
+  and if i backspace the last character, it reappears"). Now any edit drops
+  the guess as the **×** does. The empty field shows it as its placeholder,
+  and `⇥` puts it back as the guess, as omp's composer takes its ghost text
+  ("tern itself uses tab to add the hint to the input box"); the dock shows
+  `⇥` then. The phone keeps the pre-filled guess and its **×**. Your own text
+  in the field passes the guess over the same way: emptied, the field offers
+  it and does not fill. A new guess still fills an empty field.
+- Checked in a fixture sandbox (1728 × 1050): `⌘⌫` left LEDGER's field empty
+  over several draws with the guess as its placeholder and the `⇥` hint in
+  the dock, and `⇥` brought the dashed guess back; in Tern's phone shell
+  (390 × 844) the **×** left the placeholder guess. Seven new checks in
+  `tests/reply.test.luau`. Not checked on the iPhone.
 
 ## Changes in 0.126.0
 

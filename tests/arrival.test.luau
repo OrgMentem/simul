@@ -340,6 +340,28 @@ do
 	check("nothing is left once its hold and way out are over", ctx.arrival == nil and Arrival.head_chip(ctx, agent) == nil)
 end
 
+-- A needs-you lane left with no card (its last one closed or answered)
+-- opens the first card that comes in; a lane that still held a card does not.
+do
+	local roster = roster_of(nil)
+	roster.leaving_at = {}
+	roster.order = { needs = { 104, 101 } }
+	check("the queue head of a needs lane that had none opens", Arrival.first(roster, { needs = {} }) == 104)
+	roster.leaving_at[9] = 1
+	check("a card folded on its way out counts as gone", Arrival.first(roster, { needs = { 9 } }) == 104)
+	check("a lane that still held a card keeps every card shut", Arrival.first(roster, { needs = { 101 } }) == nil)
+	roster.ui.open = 102
+	check("an open card stays open", Arrival.first(roster, { needs = {} }) == nil)
+	roster.ui.open = nil
+	roster.ui.editing = 102
+	check("nothing opens under a field", Arrival.first(roster, { needs = {} }) == nil)
+	roster.ui.editing, roster.ui.lane = nil, "working"
+	check("nothing opens with another lane in view", Arrival.first(roster, { needs = {} }) == nil)
+	roster.ui.lane = "needs"
+	roster.leaving_at[104], roster.leaving_at[101] = 1, 1
+	check("a lane of leaving cards opens nothing", Arrival.first(roster, { needs = {} }) == nil)
+end
+
 print(if failures == 0 then "all checks passed" else failures .. " check(s) failed")
 if failures > 0 then
 	error("arrival tests failed")

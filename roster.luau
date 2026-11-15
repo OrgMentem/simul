@@ -1301,6 +1301,12 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	else
 		repair(roster, prev)
+		-- The first card into a needs-you lane left with none opens, as a
+		-- close hands the open card on (lib/arrival.luau first).
+		local first = require("./lib/arrival").first(roster, prev)
+		if first ~= nil then
+			select_pane(roster, first, "start")
+		end
 	end
 	if open_was ~= nil and not Search.Focus.hidden(roster, open_was) and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
 		ui.open, ui.open_in_projects = nil, nil

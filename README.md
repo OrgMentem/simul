@@ -2883,6 +2883,25 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.125.1
+
+- **A card that comes into an emptied needs-you lane opens.** Closing or
+  answering the lane's last card left no card open, and a card that came in
+  later showed shut, with the accent of the selection, while its banner sat
+  at the lane's foot (user, 2026-11-15: "when i close the last needs you
+  card, no card is active. then a new card arrives in the lane but its not
+  easy to select"). Now it opens, as a close opens the next card. Several at
+  once: the queue head opens. Only with the lane on screen, no card open and
+  nothing typed or open over it; a lane that still holds a card (`esc`
+  folded the open one) keeps every card shut. The tap guard still keeps the
+  card out until 1 s after the last tap or key.
+- Checked in a fixture sandbox (Tern's phone shell, 390 × 844, `landing`
+  with PIXEL moved from 2 s to 22 s in the sandbox copy): after the four
+  waiting cards were closed, ATLAS came in at 12 s and opened (708 px, above
+  the bar); 0.125.0 showed it shut with the banner at the foot.
+  `Arrival.first`; tests in `tests/arrival.test.luau`. Not checked on the
+  iPhone or with a real omp.
+
 ## Changes in 0.125.0
 
 - **The status line shows `needs you` and `working` only.** The idle count

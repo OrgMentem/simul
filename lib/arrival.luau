@@ -672,4 +672,34 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	return copy, true
 end
 
+-- roster.luau adopt: the card to open when cards come into a needs-you lane
+-- that had none left to read (user, 2026-11-15: "when i close the last
+-- needs you card, no card is active. then a new card arrives in the lane but
+-- its not easy to select"). A close or a send hands the open card on to the
+-- next card (roster.luau fold_out); with none left the lane waits open-less,
+-- and its first card to come in is that next card: the queue head opens.
+-- Only with no card open and the lane on screen with nothing typed or open
+-- over it. A lane that still held a card (esc folded the open one) keeps
+-- every card shut. Arrival.hold already kept the card out while the thumb
+-- moved. `prev`: the lanes' keyboard order before this list (held closes are
+-- out of it); a card folded on its way out (`leaving_at`) counts as gone.
+function Arrival.first(roster: any, prev: { [string]: { number } }): number?
+	local ui = roster.ui
+	if ui.open ~= nil or not looking_of(ui) then
+		return nil
+	end
+	local function live(order: { number }?): number?
+		for _, pane in order or {} do
+			if roster.leaving_at[pane] == nil then
+				return pane
+			end
+		end
+		return nil
+	end
+	if live(prev.needs) ~= nil then
+		return nil
+	end
+	return live(roster.order.needs)
+end
+
 return Arrival

@@ -4907,7 +4907,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					if e.to == agent.pane and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
 				end
 				local ok_ledger, ledger = pcall(tern.kv.get, C.LINKS_KEY)
-				for _, e in Links.read(if ok_ledger then ledger else nil) do add(e) end
+				if not ok_ledger then
+					notice(roster, "could not read the open messages, try again")
+					return
+				end
+				for _, e in Links.read(ledger) do add(e) end
 				for _, crew in (if roster.list ~= nil then roster.list.crews else nil) or {} do
 					for _, e in crew.edges do add(e) end
 				end

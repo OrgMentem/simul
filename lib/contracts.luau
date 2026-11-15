@@ -762,9 +762,6 @@ export type Lineage = { parent_session: string, parent_pane: number, reports_to:
 -- choice and when, and the lead's messages your leaves cancelled. A choice
 -- older than the session's lineage does not count.
 export type Report = { reports_to: ReportsTo, at: number, cancelled: { string }? }
--- The most cancelled messages a choice keeps: the feed's bound on a turn's
--- handoffs. Nothing is dropped below it, or a dropped message would wait again.
-Contracts.CANCELLED_MAX = 4096
 export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
@@ -1354,7 +1351,9 @@ function Contracts.read_report(row: any): Report?
 	local cancelled: { string }? = nil
 	if type(row.cancelled) == "table" then
 		local keys: { string } = {}
-		for i = 1, math.min(#row.cancelled, Contracts.CANCELLED_MAX) do
+		-- No limit: the list grows only with your leaves of this one session,
+		-- and a dropped key would make its message wait again.
+		for i = 1, #row.cancelled do
 			local key = row.cancelled[i]
 			if type(key) == "string" and #key <= 80 then table.insert(keys, key) end
 		end

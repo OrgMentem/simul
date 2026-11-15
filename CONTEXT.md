@@ -51,8 +51,8 @@ waits never make or end one.
 _Avoid_: group, team, cluster
 
 **Loose child**:
-A live child whose parent has closed, or has finished with it, while nobody
-has landed or closed it.
+A live child that still reported to its parent when the parent closed or
+finished with it, and that nobody has landed or closed.
 _Avoid_: loose crew, orphan, leftover, stale crew
 
 ## Between agents
@@ -86,3 +86,8 @@ _Avoid_: finish, wrap up, ship, mark as done
 **Close**:
 End an agent's pane.
 _Avoid_: kill, dismiss, remove
+
+**Cleanup duty**:
+The responsibility to land or close a child. It lies with whoever the child
+reports to: its parent for a worker, you for any other child.
+_Avoid_: ownership, responsibility (alone)

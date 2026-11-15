@@ -200,14 +200,14 @@ for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 	local f = fixture(view)
 	local focused, shown = inspect("focus " .. table.concat(view, ","), f.context())
 	if #view == 0 then
-		check("empty view has no headers", #Fake.by_class(focused, "ar-pgroup") == 0)
+		check("empty view keeps only the no-area group", names(focused) == "no area" and placement(focused, "scratch") == "no area" and placement(focused, "shared") == nil)
 	elseif view[1] == "oss" then
 		check("first matching areas file area in view", placement(focused, "shared") == (if #view == 1 then "oss" else "dev"))
 		check("past folder follows view", placement(focused, "past-only") == (if #view == 1 then "oss" else "dev"))
-		check("focused no-area cards hide", placement(focused, "scratch") == nil and placement(focused, "remote") == nil)
-		check("focused repo outside view hides", not shown["/personal/repo"] and not shown["/unlisted"])
+		check("focused no-area cards stay", placement(focused, "scratch") == "no area" and placement(focused, "remote") == "no area")
+		check("focused repo outside view hides, no-area repo stays", not shown["/personal/repo"] and shown["/unlisted"])
 	else
-		check("only personal group", names(focused) == "pim" and placement(focused, "shared") == nil)
+		check("only personal group and no area", names(focused) == "pim,no area" and placement(focused, "shared") == nil)
 	end
 end
 
@@ -368,8 +368,8 @@ for _, entry in flat_order do
 	check("flat keyboard path resolves", Fake.path(flat_tree, entry.path) ~= nil)
 	if entry.pane ~= nil then shown[entry.pane] = true end
 end
-for _, pane in { 1, 2, 3, 6, 8 } do check("flat focus keeps member " .. pane, shown[pane] == true) end
-for _, pane in { 4, 5, 7 } do check("flat focus hides nonmember " .. pane, shown[pane] == nil) end
+for _, pane in { 1, 2, 3, 4, 5, 6, 8 } do check("flat focus keeps member or no-area " .. pane, shown[pane] == true) end
+check("flat focus hides nonmember 7", shown[7] == nil)
 check("flat repos share one ordinary card", #Fake.all(flat_tree, function(node)
 	return Fake.has_class(node, "ar-pbox") and Fake.has_class(node, "is-repos")
 end) == 1)
@@ -382,8 +382,8 @@ for _, row in Fake.by_class(flat_tree, "ar-rline") do
 	check("flat repo editor resolves exact folder", Projects.repo_cwd_of_path(flat_ctx, path) == cwd)
 	check("flat repo rejects extended path", Projects.repo_cwd_of_path(flat_ctx, path .. ".other") == nil)
 end
-check("flat repos retain focused members", flat_repos["/work/repo"] and flat_repos["/work/shared/repo"] and flat_repos["/personal/repo"])
-check("flat repos hide nonmembers", not flat_repos["/oss/repo"] and not flat_repos["/unlisted"])
+check("flat repos retain focused members and no-area repos", flat_repos["/work/repo"] and flat_repos["/work/shared/repo"] and flat_repos["/personal/repo"] and flat_repos["/unlisted"])
+check("flat repos hide nonmembers", not flat_repos["/oss/repo"])
 check("flat repos reject obsolete grouped paths", Projects.repo_cwd_of_path(flat_ctx, grouped_repo_path) == nil)
 Projects.GROUP_BY_AREA = true
 check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))

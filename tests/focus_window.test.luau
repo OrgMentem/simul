@@ -24,12 +24,19 @@ Areas.which=function(...) calls+=1 return which(...) end
 local io={getenv=function(k) return ({HOME="/u",XDG_CONFIG_HOME="/tmp/focus-window/config",XDG_STATE_HOME="/tmp/focus-window/state"})[k] end, now=function() return 100000 end,
  fs={exists=function() return true end,read=function(path) reads+=1 return if string.find(path,"focus.json",1,true) then mode else areas_file end}}
 T.agents={}
-for i,cwd in {"/home/a","/work/b","/work/c","/none"} do
+for i,cwd in {"/home/a","/work/b","/work/c","/home/d"} do
  T.agents[i]={pane=i,cwd=cwd,name="agent"..i,project="p"..i,program="omp",state="waiting_input",since=i,alert=false,focused=false}
 end
 R.place(T.agents,100)
 F.poll(false,T.agents,io)
 assert(F.visible(false,T.agents)==T.agents and reads==0 and calls==0)
+-- A fifth agent in no area (a remote one, or a folder no area lists) stays in
+-- the Work view; the four-agent roster below keeps its two-agent view.
+local loose={pane=5,cwd="/none",name="agent5",project="p5",program="omp",state="waiting_input",since=5,alert=false,focused=false}
+local five={T.agents[1],T.agents[2],T.agents[3],T.agents[4],loose}
+R.place(five,100)
+F.poll(true,five,io)
+assert(#F.visible(true,five)==3 and F.matches(true,5) and not F.matches(true,1) and not F.matches(true,4),"no area shows; another area hides")
 F.poll(true,T.agents,io)
 assert(#F.visible(true,T.agents)==2 and F.visible(true,T.agents)==F.visible(true,T.agents))
 local function folder_anchor(cwd) anchors+=1 return if cwd=="/wt" then "/work/repo" else nil end

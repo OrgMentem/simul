@@ -9,7 +9,8 @@ local Sessions=require("../lib/v_sessions")
 local function check(name,ok) assert(ok,name); print("ok projection: "..name) end
 local function copy(v) if type(v)~="table" then return v end local t={} for k,x in v do t[k]=copy(x) end return t end
 check("nil matches unknown",C.in_view(nil,nil))
-check("empty focus excludes unknown",not C.in_view(nil,{}))
+check("no areas match an empty focus",C.in_view(nil,{}) and C.in_view({},{}))
+check("no areas match every focus",C.in_view({},{"dev"}) and C.in_view(nil,{"pim"}))
 check("one shared area matches",C.in_view({"oss","dev"},{"dev"}))
 check("disjoint areas hide",not C.in_view({"pim"},{"dev"}))
 local list=copy(sample.list)
@@ -22,8 +23,10 @@ list.places={{name="empty-dev",cwd="/work/empty"},{name="empty-pim",cwd="/person
 list.folder_areas={["/work/empty"]={"dev"},["/personal/empty"]={"pim"}}
 local ui={drafts={},cursor={},folded={},view="agents",search={text="",cursor=0}}
 local visible=V.list(list,{"dev"},ui)
-check("agent list matches",#visible.agents==2)
-check("remote has no areas",not table.find(visible.agents,list.agents[4]))
+check("agent list matches",#visible.agents==3)
+local loose=list.agents[4].pane
+local function shown(pane) for _,a in visible.agents do if a.pane==pane then return true end end return false end
+check("an agent with no areas (remote) stays",shown(loose) and not shown(102))
 check("place list matches",#visible.places==1 and visible.places[1].name=="empty-dev")
 check("nil focus is exact identity",V.list(list,nil,ui)==list)
 check("raw rows remain unchanged",#list.agents==11 and #list.places==2)
@@ -52,7 +55,7 @@ check("one new folder costs one lookup",calls==5)
 list.focus_areas_file=string.gsub(list.focus_areas_file,"/work","/elsewhere")
 Search.refresh(roster,past,layers,1,true)
 check("areas file change recomputes five folders",calls==10)
-check("changed areas file hides old repos",#roster.focus_layers.repos==0)
+check("a repo that the changed areas file leaves in no area stays",#roster.focus_layers.repos==1 and roster.focus_layers.repos[1].n=="repo-dev")
 Areas.which=which
 -- Crew reconstruction must not retain a hidden member or its inherited lane.
 list.crews={{root=101,members={101,102},edges={{from=101,to=102}},lane="needs",needs={102}}}

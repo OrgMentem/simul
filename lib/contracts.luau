@@ -18,11 +18,13 @@ local Contracts = {}
 
 Contracts.SCHEMA = 2
 
--- The one focus match rule, shared by both VMs. A nil view is everything;
--- a focused view excludes items with no areas, including remote agents.
+-- The one focus match rule, shared by both VMs. A nil view is everything.
+-- Items with no areas (remote agents, folders in no area) are in every view:
+-- no Focus or choice can place them, so hiding them would hide an agent that
+-- waits for the person (user, 2026-11-15).
 function Contracts.in_view(areas: { string }?, view: { string }?): boolean
-	if view == nil then return true end
-	for _, name in areas or {} do
+	if view == nil or areas == nil or #areas == 0 then return true end
+	for _, name in areas do
 		if table.find(view, name) ~= nil then return true end
 	end
 	return false

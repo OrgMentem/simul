@@ -125,7 +125,7 @@
 -- list, then applies existing search. Brief 2b2b resolves roster.focus_view
 -- before every roster projection; the window still uses F.current.
 -- Contracts.in_view is the only match rule: nil view matches all; otherwise
--- intersect areas, with no areas (remote included) matching nothing.
+-- intersect areas, and no areas (remote included) match every view.
 -- Directory areas are cached by areas file text and anchors on data changes:
 -- poll-owned places/background use the window snapshot; roster-only repos
 -- and past directories use its areas file snapshot. No render calls Areas.which.

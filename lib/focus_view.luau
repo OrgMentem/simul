@@ -16,9 +16,10 @@
 --    names; metadata and looks do not change identity. Off clears everything;
 --    on starts at follow. Follow explicitly ends the override.
 -- 3. A area toggle starts from the current view; plain All starts from every
---    areas file area, then applies the toggle. No-area agents leave Choose.
---    An empty Choose set shows nothing, not All: unchecking the last area
---    must not bring every agent back. No area is never a selectable area.
+--    areas file area, then applies the toggle. No-area agents stay in every
+--    view, Choose included (Contracts.in_view). An empty Choose set shows only
+--    them, not All: unchecking the last area must not bring every agent back.
+--    No area is never a selectable area.
 -- 4. Counts use this roster's raw list, including all_windows' pane-deduped
 --    merged list. Each hidden need counts once under its first out-of-view
 --    areas file area, else no area. Engagement keeps drawing its target but

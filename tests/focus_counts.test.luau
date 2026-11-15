@@ -22,18 +22,18 @@ local function sum(s)
 	return n
 end
 local s=refresh()
-check("hidden and need lists",s.hidden==2 and s.need==2 and #s.hidden_agents==2 and #s.needs_agents==2)
+check("hidden and need lists",s.hidden==1 and s.need==1 and #s.hidden_agents==1 and #s.needs_agents==1)
 check("two hidden areas count once in areas file order",s.areas[2].once_need==1 and s.areas[3].once_need==0 and s.areas[2].hidden_need==1 and s.areas[3].hidden_need==1)
-check("no-area need gets its own row",s.no_area.once_need==1 and s.no_area.agents==1)
+check("no-area need stays in view in its own row",s.no_area.in_view and s.no_area.once_need==0 and s.no_area.hidden==0 and s.no_area.need==1 and s.no_area.agents==1)
 check("rows add up",sum(s)==s.need)
 check("area tiles include shared and past-only projects",#s.areas[2].projects==2 and #s.areas[3].projects==1)
 check("no-area tiles include loose place",#s.no_area.projects==2)
 r.ui.editing=102; r.ui.search={text="nothing matches",cursor=0}; s=refresh()
-check("engagement and search do not erase hidden counts",s.need==2 and sum(s)==2 and #r.filtered.list.agents==0)
+check("engagement and search do not erase hidden counts",s.need==1 and sum(s)==1 and #r.filtered.list.agents==0)
 r.ui.editing=nil; r.ui.search=nil
 r.focus_override={areas={}}; s=refresh()
-check("empty Choose accounts for all agents",s.hidden==3 and s.need==3 and sum(s)==3 and #r.focus_scope.agents==0)
-check("no-area is never selected by Choose",not s.no_area.in_view)
+check("empty Choose hides every area agent",s.hidden==2 and s.need==2 and sum(s)==2 and #r.focus_scope.agents==1)
+check("no-area agents stay in an empty Choose",s.no_area.in_view and s.no_area.hidden==0 and r.focus_scope.agents[1].cwd=="/loose")
 r.focus_override={all=true}; s=refresh()
 check("All hides none but keeps row and tile data",s.hidden==0 and s.need==0 and sum(s)==0 and s.no_area.in_view and #s.areas[2].projects==2)
 local remote=copy(list); remote.window="remote"
@@ -42,10 +42,10 @@ remote.agents[2].pane=202
 local merged=W.merge(list,{remote},sample.now)
 r.list=merged; r.focus_override=nil; s=refresh()
 check("all windows deduplicates panes",#merged.agents==4)
-check("all windows includes remote hidden need once",s.hidden==3 and s.need==3 and sum(s)==3 and s.no_area.once_need==2)
+check("all windows keeps a remote no-area agent in view",s.hidden==1 and s.need==1 and sum(s)==1 and s.no_area.once_need==0 and s.no_area.agents==2)
 -- Crew's inherited lane cannot turn a working member into a hidden need.
 r.list=copy(list); r.list.agents[2].own_lane="working"; s=refresh()
-check("counts use each crew member own lane",s.hidden==2 and s.need==1 and sum(s)==1)
+check("counts use each crew member own lane",s.hidden==1 and s.need==0 and sum(s)==0)
 local builds,which=0,0
 local build=Search.Counts.build
 local Areas=require("../lib/areas"); local original=Areas.which

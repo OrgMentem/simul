@@ -71,7 +71,7 @@ ctx.ui={search_open=true,focus_panel=true,focus_info=true,cursor={},drafts={}}
 ctx.focus_counts=counts
 ctx.focus_view={kind="follow",how="mode",file={mode="Work",view={"dev","oss"}}}
 local panel=F.panel(ctx)
-for _,pair in {{"about shown areas","about this focus"},{"no area","no domain"},{"edit mapping","Edit mapping"},{"The checks show the areas that this roster shows.","domains in this roster"},{'With "choose" you pick this roster\'s areas by hand.',"Choose sets"},{'when you turn off "show areas (experimental)"',"turn focus off"},{'"no area" is never part of a choice. Add an area in settings › Areas to get area rows.',"No domain is never part of Choose."}} do changed(panel,pair[1],pair[2]) end
+for _,pair in {{"about shown areas","about this focus"},{"no area","no domain"},{"edit mapping","Edit mapping"},{"The checks show the areas that this roster shows.","domains in this roster"},{'Agents in no area always show. With "choose" you pick this roster\'s areas by hand.',"Choose sets"},{'when you turn off "show areas (experimental)"',"turn focus off"},{"Add an area in settings › Areas to get area rows.","is never part of a choice"}} do changed(panel,pair[1],pair[2]) end
 for _,pair in {{"follow","follow Focus","Work"},{"all","all","All"},{"choose","choose","Choose"}} do
  local option=Fake.by_key(panel,pair[1]);label(option,pair[2],pair[3])
  assert(option.p.title==pair[2] and option.p.title~=pair[3] and option.p.attrs["aria-label"]==pair[2],"option title and accessible name follow the label")
@@ -93,7 +93,7 @@ changed(F.panel(ctx),"Unknown maps to no area. Every agent shows.","no domain")
 ctx.focus_view={kind="follow",how="domains",unknown={"missing"},file={direct={"missing"}}}
 changed(F.panel(ctx),"The focus file names no known area. Every agent shows.","The focus names")
 ctx.focus_view={kind="follow",how="absent",file={}}
-changed(F.panel(ctx),'No Focus is set. "all" shows every agent, including those in no area.',"No mode is set")
+changed(F.panel(ctx),'No Focus is set. "all" shows every agent.',"including those in no area")
 ctx.focus_view.kind="choose"; for _,r in counts.areas do r.in_view=false end
 changed(F.scope(ctx),"choose","Choose")
 ctx.focus_view.kind="all"; changed(F.scope(ctx),"all","All")

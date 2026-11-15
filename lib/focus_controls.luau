@@ -86,9 +86,9 @@ end
 local function info(view: any): string
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " maps to no area. Every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
-		elseif not follow_present(view) then "No Focus is set. \"all\" shows every agent, including those in no area."
+		elseif not follow_present(view) then "No Focus is set. \"all\" shows every agent."
 		else "The checks show the areas that this roster shows."
-	return reason .. " With \"choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"follow Focus\", when you turn off \"show areas (experimental)\", or when Radar reloads. \"no area\" is never part of a choice. Add an area in settings › Areas to get area rows."
+	return reason .. " Agents in no area always show. With \"choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"follow Focus\", when you turn off \"show areas (experimental)\", or when Radar reloads. Add an area in settings › Areas to get area rows."
 end
 
 local function stack(projects: { any }, logos: any): any

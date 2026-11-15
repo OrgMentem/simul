@@ -16,7 +16,7 @@ export type State = {
 }
 
 local function row(name: string, view: { string }?): Row
-	return { name = name, in_view = view == nil or (name ~= "" and table.find(view, name) ~= nil),
+	return { name = name, in_view = view == nil or name == "" or table.find(view, name) ~= nil,
 		agents = 0, need = 0, hidden = 0, hidden_need = 0, once_need = 0, projects = {} }
 end
 

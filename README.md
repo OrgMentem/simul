@@ -2255,7 +2255,7 @@ The roster owns every override transition, including "choose" initialization.
 The panel adds `focus-choose` to 2b2b's roster actions because design D's
 arrows pass through "all". "all" remembers the previous set in `focus_override`.
 "choose" restores that set, including an empty set; without one, it selects
-every area in the areas file. "no area" never joins it. A Focus change or a change
+every area in the areas file. "no area" is not a choice: its agents show in every view. A Focus change or a change
 to the focus file's areas, "follow Focus", switch off or reload clears both the override and its memory.
 
 ### First use without an areas file or focus file
@@ -2307,11 +2307,11 @@ The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
    Switching off clears the override and counts; switching on starts at "follow Focus".
 3. **A area toggle starts from the view shown.** From plain "all", it starts
    with every areas file area and then applies the toggle.
-   "choose" never includes “no area”, so those agents leave the view.
-   An empty "choose" set shows nothing; it must not bring every agent back.
+   "choose" does not list “no area”: its agents stay in every view (0.122.1).
+   An empty "choose" set shows only them; it must not bring every agent back.
 4. **The roster counts its own raw list.** With `all_windows`, this is the
    merged list, with one agent per pane. Each hidden need counts once,
-   under its first out-of-view area in areas file order, else “no area”.
+   under its first out-of-view area in areas file order. No-area items are never hidden.
    The rows add up to the total. Engagement does not change these counts.
    The export's `elsewhere` still counts the lease holder's own hidden needs
    under the file's view.
@@ -2348,8 +2348,8 @@ The header of [`lib/focus.luau`](lib/focus.luau) contains the full
 also names its function. The table covers both halves and the external readers.
 
 1. **One match rule.** `Contracts.in_view` matches every item when the view
-   is nil, otherwise any shared area. A limited view excludes items with
-   no areas, including remote agents. Rosters keep their raw list and
+   is nil, otherwise any shared area. Items with no areas, including remote
+   agents, match every view (0.122.1; before, a limited view hid them). Rosters keep their raw list and
    derive a list of agents in the shown areas before search. Every drawn list, count, notice,
    queue and jump takes the view; agent accounting keeps the raw list.
    Areas for places, background agents, past folders and repo cards use
@@ -2846,6 +2846,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.122.1
+
+- **Agents in no area always show.** A Focus that maps to areas, and
+  "choose", now keep every agent, place, past folder and repo in no area:
+  remote agents, and folders that no area lists (`~`, `~/tmp`,
+  `~/.local/share/chezmoi`). Before, such a view hid them, so an agent in no
+  area could wait for you unseen (user, 2026-11-15: "show no-area agents").
+  The **no area** row of the areas panel stays checked, and an empty "choose"
+  shows only them. `Contracts.in_view` is still the one rule.
 
 ## Changes in 0.122.0
 

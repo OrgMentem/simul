@@ -55,6 +55,15 @@ A live child that still reported to its parent when the parent closed or
 finished with it, and that nobody has landed or closed.
 _Avoid_: loose crew, orphan, leftover, stale crew
 
+**Take over**:
+Making a worker report to you instead of its lead, because you gave it work
+outside the lead's task. A prompt from you alone is not a take over.
+_Avoid_: co-opt, adopt, claim, steal
+
+**Give back**:
+Making a child that you took over report to its parent again.
+_Avoid_: return, release, hand back
+
 ## Between agents
 
 **Message**:

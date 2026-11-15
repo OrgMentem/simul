@@ -241,8 +241,8 @@ end
 
 -- The idle lane's nodes: each tier's first card and the open card lead their
 -- header with the tier's tag (a tier's first card after another tier also
--- draws a firmer top edge); a warm idle card gets the cache line (where the
--- `cache_line` setting puts every card's); a snoozed card its wake tick, and
+-- draws a firmer top edge); a warm idle card gets the cache line as its top
+-- edge, as every card does; a snoozed card its wake tick, and
 -- open, its wake row.
 function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 	local now = ctx.now
@@ -277,7 +277,7 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 				local line = U.cache_line(agent.cache, now, "head=" .. agent.pane)
 				if line ~= nil then
 					node.c = node.c or {}
-					table.insert(node.c, if ctx.settings.cache_line == "top" then 1 else math.min(2, #node.c + 1), line)
+					table.insert(node.c, 1, line)
 					node.p.class = (node.p.class or "") .. " is-warm has-cache"
 				end
 			end

@@ -1431,15 +1431,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- header does: in the carousel it is the top of the header that shows
 	-- above or below the open card (carousel.css).
 	local out: { any } = {}
-	-- The cache line sits directly under the title row, above the need line
-	-- (user, 2026-11-06: "move it directly under the title row, above the
-	-- need line"); the `cache_line` setting at `top` makes it the card's top
-	-- edge, with no time (0.79.0, cards.css).
+	-- The cache line is the card's top edge, with no time (0.79.0, cards.css;
+	-- the only place since 0.124.0, the user's choice of the old `cache_line`
+	-- setting).
 	local cache = U.cache_line(agent.cache, ctx.now, "head=" .. agent.pane)
-	if cache ~= nil and ctx.settings.cache_line == "top" then
+	if cache ~= nil then
 		table.insert(out, cache)
-	elseif cache ~= nil then
-		table.insert(main_kids, 2, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
 	if now_dialog ~= nil or dialog then

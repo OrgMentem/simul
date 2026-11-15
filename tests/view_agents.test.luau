@@ -43,10 +43,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
+local SETTINGS = { show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
 
 local function with_actions(actions)
-	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = actions }
+	return { show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = actions }
 end
 
 -- Puts typed text in a draft.
@@ -250,7 +250,7 @@ do
 	for _, child in card.c do
 		table.insert(order, child.p.key)
 	end
-	check("an open card orders its parts: the header, the message, the context line, then the answer area", table.concat(order, ",") == "main,body,ctx,quick,reply", table.concat(order, ","))
+	check("an open card orders its parts: the cache line, the header, the message, the context line, then the answer area", table.concat(order, ",") == "cache,main,body,ctx,quick,reply", table.concat(order, ","))
 	local reply_at, body_at
 	for i, child in card.c do
 		if child.p.key == "reply" then
@@ -913,7 +913,7 @@ do
 	)
 	local cache = Fake.by_key(card, "cache")
 	local meter = Fake.by_key(cache, "line")
-	check("a needs card has its cache line under its title row: the time left on the line, the lifetime at its end", card.c[1].c[2] == cache and Fake.has_class(card, "has-cache") and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
+	check("a needs card has its cache line as its top edge: the time left on the line, the lifetime at its end", card.c[1] == cache and Fake.has_class(card, "has-cache") and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
 	local cold = card_of(app_of(ctx), by_pane(ctx.list, 104))
 	check("an unknown or a cold cache has no line and the card keeps its top border, and a seen one is marked", Fake.by_key(cold, "cache") == nil and not Fake.has_class(cold, "has-cache") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and Fake.has_class(cache, "is-seen") and not Fake.has_class(cache, "is-expiring"))
 	local expiring = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 102)), "cache")
@@ -1343,10 +1343,7 @@ do
 		return false
 	end
 	check("the wake row sits right under the header", after_main(o_card))
-	open.settings.cache_line = "top"
-	local top_card = Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node
-	check("with the cache line at the top edge, the wake row still sits under the header", after_main(top_card) and top_card.c[1].p.key ~= "wake")
-	open.settings.cache_line = nil
+	check("with the cache line at the top edge, the wake row still sits under the header", o_card.c[1].p.key ~= "wake")
 	o_agent.snooze_alert = "2"
 	local own = Fake.by_key(Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node, "wake") :: Fake.Node
 	check("a card's own wake time is on, the setting's keeps its dot", Fake.has_class(Fake.by_key(own, "n2") :: Fake.Node, "is-on") and Fake.has_class(Fake.by_key(own, "n5") :: Fake.Node, "is-default"))
@@ -2229,18 +2226,15 @@ do
 	local second_key = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-copied")[1].p.key
 	check("a second copy on the same row gets a new mark key", first_key ~= second_key)
 	ctx.copied = nil
-	-- At the `top` cache line setting the crew's line is the card's top edge,
-	-- as on every other card, open or closed, and the member's own line does
-	-- not draw a second one.
-	ctx.settings.cache_line = "top"
+	-- The crew's line is the card's top edge, as on every other card, open or
+	-- closed, and the member's own line does not draw a second one.
 	for _, open in { 106, 0 } do
 		ctx.ui.open = if open > 0 then open else nil
 		local card = Fake.by_class(app_of(ctx), "ar-crew")[1]
 		local lines = Fake.by_class(card, "ar-card-cache")
-		check("crew at top: one cache line, the card's first child (" .. (if open > 0 then "open" else "closed") .. ")",
+		check("crew: one cache line, the card's first child (" .. (if open > 0 then "open" else "closed") .. ")",
 			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
 	end
-	ctx.settings.cache_line = nil
 	-- A loose worker: named in the crew header, `· loose` on its tab, and its
 	-- close and land under the tabs while picked.
 	crew.needs = {}

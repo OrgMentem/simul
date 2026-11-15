@@ -53,8 +53,7 @@ do
 		agent(13, "waiting_input", 0, { alert = true }),
 	}
 	local kept = radar.newly_waiting(prev3, now3)
-	local toast, detail = radar.notice("waiting", kept)
-	check("a poll leaves Tern's alerted waits out of the aggregate toast", #kept == 1 and toast == "a11 is waiting for input" and detail == nil, toast)
+	check("a poll leaves Tern's alerted waits out", #kept == 1 and kept[1].pane == 11)
 end
 
 -- finish_kind: done and failed notify unless the pane is focused or Tern alerted.
@@ -65,21 +64,6 @@ do
 	check("closed is not a finished turn", radar.finish_kind("closed", agent(1, "idle", 0)) == nil)
 	check("the focused pane does not notify", radar.finish_kind("done", agent(1, "idle", 0, { focused = true })) == nil)
 	check("a finish Tern announced does not notify", radar.finish_kind("failed", agent(1, "idle", 0, { alert = true })) == nil)
-end
-
--- notice: one agent is named, several are counted and listed.
-do
-	local one, one_sub = radar.notice("waiting", { agent(1, "waiting_input", 0, { name = "Fix tests", project = "web" }) })
-	check("one waiting agent is named", one == "Fix tests is waiting for input" and one_sub == "web")
-	local _, bare = radar.notice("finished", { agent(2, "idle", 0) })
-	check("no project gives no detail", bare == nil)
-	local many, many_sub = radar.notice("finished", { agent(1, "idle", 0), agent(2, "idle", 0) })
-	check("several agents are counted and listed", many == "2 agents finished" and many_sub == "a1, a2")
-	local failed, failed_sub = radar.notice("failed", { agent(3, "idle", 0, { name = "Build", project = "api" }) })
-	check("one failed agent is named", failed == "Build failed" and failed_sub == "api")
-	local many_failed = radar.notice("failed", { agent(1, "idle", 0), agent(2, "idle", 0) })
-	check("several failed agents are counted", many_failed == "2 agents failed")
-	check("notice levels", radar.level("waiting") == "info" and radar.level("finished") == "success" and radar.level("failed") == "error")
 end
 
 -- track: keeps times of unchanged states, stamps changed and new ones, keeps
@@ -684,12 +668,12 @@ end
 -- settings: defaults, type checks and toggles.
 do
 	local d = radar.settings(nil)
-	check("settings default", d.toast_waiting and d.toast_finished and d.show_idle and d.sound == false and d.export == false)
-	local s = radar.settings({ toast_waiting = false, show_idle = "no", remind = 7 })
-	check("settings keep valid values and drop invalid ones", not s.toast_waiting and s.show_idle and (s :: any).remind == nil)
-	local t = radar.toggle(d, "toast_finished")
-	check("toggle flips one setting and leaves the input", not t.toast_finished and d.toast_finished)
-	check("unknown setting changes nothing", radar.toggle(d, "bogus").toast_waiting and radar.toggle(d, "remind").export == false)
+	check("settings default", d.show_idle and d.sound == false and d.export == false)
+	local s = radar.settings({ show_idle = "no", export = true, remind = 7, toast_waiting = false })
+	check("settings keep valid values and drop invalid and removed ones", s.show_idle and s.export and (s :: any).remind == nil and (s :: any).toast_waiting == nil)
+	local t = radar.toggle(d, "show_idle")
+	check("toggle flips one setting and leaves the input", not t.show_idle and d.show_idle)
+	check("unknown setting changes nothing", radar.toggle(d, "bogus").show_idle and radar.toggle(d, "toast_waiting").export == false)
 	check("sound toggles on and back off", radar.toggle(d, "sound").sound and not radar.toggle(radar.toggle(d, "sound"), "sound").sound)
 	check("sound reads a stored boolean only", radar.settings({ sound = true }).sound and not radar.settings({ sound = "on" }).sound)
 	check("the export is off by default and toggles on", not d.export and radar.toggle(d, "export").export and not radar.toggle(radar.toggle(d, "export"), "export").export)

@@ -711,32 +711,13 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
 	height: 16px;
 }
-/* A needs-you card's cache bar stays on: its bottom edge, with its time
-   (user, 2026-11-06: "can you also show the line in the bottom edge of
-   non-active cards?"). */
+/* Each header around the open card stays a positioned box. It held the
+   cache bar on its bottom edge until the cache line moved to the card's
+   top edge for good (0.124.0); kept so nothing drawn on it moves. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
 	position: relative;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	margin: 0;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
-	margin-bottom: 0;
-}
-/* The compact row is centered; its cache time remains available on the
-   open card and in the meter tooltip, rather than overlapping the title. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
-	display: none;
 }
 .ar-card.is-needs.cs-above .ar-card-title,
 .ar-card.is-needs.cs-below .ar-card-title,
@@ -841,22 +822,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
 		position: static;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
-		position: static;
-		margin-left: -10px;
-		margin-right: -10px;
-		margin-top: -4px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
-		margin-bottom: -9px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
-		display: block;
-	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,
 	.ar-card.is-needs.cs-quiet .ar-card-title,
@@ -946,18 +911,6 @@
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-above, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-below, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-quiet {
 	position: static;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-above > .ar-card-main > .ar-card-cache, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-below > .ar-card-main > .ar-card-cache, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
-	position: static;
-	margin-left: -10px;
-	margin-right: -10px;
-	margin-top: -4px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
-	margin-bottom: -9px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
-	display: block;
 }
 :where(.pw-1100) .ar-card.is-needs.cs-above .ar-card-title, :where(.pw-1100) .ar-card.is-needs.cs-below .ar-card-title, :where(.pw-1100) .ar-card.is-needs.cs-quiet .ar-card-title, :where(.pw-1100) .ar-card.is-working.cs-above .ar-card-title, :where(.pw-1100) .ar-card.is-working.cs-below .ar-card-title, :where(.pw-1100) .ar-card.is-working.cs-quiet .ar-card-title {
 	white-space: normal;
@@ -1060,23 +1013,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
 		position: relative;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		margin: 0;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
-		margin-bottom: 0;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
-		display: none;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,

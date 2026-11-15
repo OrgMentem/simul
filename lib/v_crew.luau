@@ -78,10 +78,6 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		}, "title"),
 		Crew.lamps(ctx, crew),
 	}, "head") }
-	-- The `cache_line` setting places the crew's line as it does every card's:
-	-- under the title row, or at `top` the card's top edge (v_card.luau).
-	local top = cache ~= nil and ctx.settings.cache_line == "top"
-	if cache ~= nil and not top then table.insert(head, cache) end
 	if not open and crew.needs[1] ~= nil then
 		local need = Crew.agent(ctx.list, crew.needs[1])
 		if need ~= nil then
@@ -94,7 +90,8 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		local line = Crew.lead_line(ctx, crew, root)
 		if line ~= nil then table.insert(head, line) end
 	end
-	if top then table.insert(kids, cache) end
+	-- The crew's cache line is its top edge, as on every card (v_card.luau).
+	if cache ~= nil then table.insert(kids, cache) end
 	table.insert(kids, U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head))
 	if open and picked ~= nil then
 		local items = {}

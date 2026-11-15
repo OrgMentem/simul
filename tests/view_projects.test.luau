@@ -29,8 +29,6 @@ end
 local NOW: number = sample.now
 
 local SETTINGS: C.Settings = {
-	toast_waiting = true,
-	toast_finished = true,
 	show_idle = true,
 	sound = true,
 	export = true,

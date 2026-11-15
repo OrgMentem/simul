@@ -188,7 +188,7 @@ local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex
 -- `terminal` and out of the list, but lists other full-screen programs as
 -- agent panes (`rumen tui`, seen live 2026-11-04). Those have none of the
 -- three, and Agent Radar leaves them out of everything: the queue, the bar, the
--- keys, the roster, the counts and the toasts. An omp whose surface Tern lost
+-- keys, the roster, the counts and the sound. An omp whose surface Tern lost
 -- keeps its row but loses its model and command (and its message while its
 -- session has no turn; proven in a sandbox, 2026-11-04): the window then
 -- gives the program its pane runs (`pane_program` in window.luau).
@@ -423,7 +423,7 @@ end
 
 -- The state each pane was in as `since` holds it, keyed like the poll's `prev`:
 -- what a window that just loaded compares its first poll with, so a wait that
--- began while it reloaded still toasts, and one that already did does not.
+-- began while it reloaded still sounds, and one that already did does not.
 function radar.stored_states(since: Since): { [number]: string }
 	local out: { [number]: string } = {}
 	for key, entry in since do
@@ -558,7 +558,7 @@ function radar.newly_waiting(prev: { [number]: string }, agents: { Agent }): { A
 	return out
 end
 
--- Whether a finished turn gets a Radar notice: the agent reported `done` or
+-- Whether a finished turn gets Radar's sound: the agent reported `done` or
 -- `failed` (a closed or exited agent is not a finished turn), the user is not
 -- looking at its pane, and Tern raised no alert of its own for it. Returns the
 -- notice kind ("finished" or "failed"), or nil.
@@ -977,48 +977,12 @@ function radar.episode(open: boolean, failed: boolean): (boolean, boolean)
 	return failed, failed and not open
 end
 
--- The toast for agents that changed the same way in one poll (`kind` is
--- "waiting", "finished" or "failed"): one agent is named with its project as
--- the detail; several are counted and named in the detail.
-function radar.notice(kind: string, agents: { Agent }): (string, string?)
-	if #agents == 1 then
-		local agent = agents[1]
-		local text = if kind == "waiting"
-			then agent.name .. " is waiting for input"
-			elseif kind == "failed" then agent.name .. " failed"
-			else agent.name .. " finished"
-		return text, if agent.project ~= "" then agent.project else nil
-	end
-	local names: { string } = {}
-	for _, agent in agents do
-		table.insert(names, agent.name)
-	end
-	local text = if kind == "waiting"
-		then string.format("%d agents are waiting for input", #agents)
-		elseif kind == "failed" then string.format("%d agents failed", #agents)
-		else string.format("%d agents finished", #agents)
-	return text, radar.clip(table.concat(names, ", "), 120)
-end
-
--- The toast level of a notice kind, one of Tern's toast levels.
-function radar.level(kind: string): "success" | "info" | "error"
-	if kind == "failed" then
-		return "error"
-	elseif kind == "finished" then
-		return "success"
-	end
-	return "info"
-end
-
 -- User settings, shared by every window through `tern.kv`.
 export type Settings = {
-	-- Toast when an agent starts waiting for input.
-	toast_waiting: boolean,
-	-- Toast when an agent finishes a turn that Tern did not announce.
-	toast_finished: boolean,
 	-- Show the idle count in the status line.
 	show_idle: boolean,
-	-- Play a system sound with each notice.
+	-- Play a system sound when an agent starts waiting or ends a turn that
+	-- Tern did not announce.
 	sound: boolean,
 	-- Write `attention.json` for the SketchyBar item and the hotkey.
 	export: boolean,
@@ -1045,9 +1009,7 @@ export type Settings = {
 	-- The colour scheme of the rail, the reason pill and the projects glyph
 	-- (0.73.0; Contracts.CHOICES.palette): signal, multicolour or mono.
 	palette: string?,
-	-- 0.79.0 (Contracts.CHOICES): the cache line's place, and snooze's alert
-	-- time and what happens then.
-	cache_line: string?,
+	-- 0.79.0 (Contracts.CHOICES): snooze's alert time and what happens then.
 	snooze_alert: string?,
 	snooze_return: string?,
 	-- 0.84.0 (Contracts.CHOICES): the side of the one row's lane toggle and
@@ -1063,24 +1025,17 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", cache_line = "header", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { show_idle = true, sound = false, export = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
 	out.return_key = require("./lib/return_key").read(raw.return_key)
 	out.project_root = require("./lib/new_folder").read_setting(raw.project_root)
 	out.palette = Contracts.read_choice("palette", raw.palette)
-	out.cache_line = Contracts.read_choice("cache_line", raw.cache_line)
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
 	out.active_card = Contracts.read_choice("active_card", raw.active_card)
-	if type(raw.toast_waiting) == "boolean" then
-		out.toast_waiting = raw.toast_waiting
-	end
-	if type(raw.toast_finished) == "boolean" then
-		out.toast_finished = raw.toast_finished
-	end
 	if type(raw.show_idle) == "boolean" then
 		out.show_idle = raw.show_idle
 	end
@@ -1115,11 +1070,7 @@ end
 -- `settings` with `name` flipped. Unknown names change nothing.
 function radar.toggle(settings: Settings, name: string): Settings
 	local out = table.clone(settings)
-	if name == "toast_waiting" then
-		out.toast_waiting = not settings.toast_waiting
-	elseif name == "toast_finished" then
-		out.toast_finished = not settings.toast_finished
-	elseif name == "show_idle" then
+	if name == "show_idle" then
 		out.show_idle = not settings.show_idle
 	elseif name == "sound" then
 		out.sound = not settings.sound

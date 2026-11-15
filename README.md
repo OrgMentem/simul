@@ -46,15 +46,12 @@ The glimpse uses Tern's own chrome, including its translucent background.
   the queue widget (see [The widget](#the-widget)) is a separate choice.
   The counts come from each agent's state alone, so every kind of agent
   counts, not only omp.
-- **Toasts:** "*name* is waiting for input" when an agent starts waiting, with
-  its project as the detail. Several in the same second become one toast
-  ("2 agents are waiting for input", names in the detail), because Tern shows
-  one toast at a time; an agent Tern alerted is not counted. There is no toast
-  for the pane you have focused, nor for an agent Tern has alerted: for a pane
-  you are not looking at, Tern 0.9.14 shows its own banner with the question
-  and lists the agent in its Needs-you bell, so Agent Radar stays quiet then.
-  Agent Radar shows no other notice: there is no reminder toast, and nothing
-  in the macOS menu bar.
+- **No toast for a wait or a finished turn** (0.124.0): Tern already announces
+  an agent you are not looking at (its banner with the question or "Finished
+  its turn", a mark on the tab and an entry in its Needs-you bell), and the
+  roster's arrival banner shows each card that comes into the needs-you lane
+  (see [Changes in 0.99.0](#changes-in-0990)). Agent Radar shows no other
+  notice: there is no reminder toast, and nothing in the macOS menu bar.
 - **Ages:** they follow Tern 0.9.14's own format (`now`, `3m`, `2h`, `3d`,
   `2w`, `5mo`, `1y`), with `3m ago` where a line says how long ago.
 - **Names:** an agent is called by its pane title (for omp, its session title).
@@ -62,20 +59,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
   `codex`), and without a command by its project. A title that only repeats the
   program's path, which Tern shows until the program sets a title, does not
   count.
-- **Finished turns:** when Tern says an agent finished a turn (its
-  `agent_finished` event, result `done` or `failed`), Agent Radar toasts
-  "*name* finished" or "*name* failed" at that moment. Tern itself announces a
-  turn that ends out of sight (the "Finished its turn" banner, a check on the
-  tab and a ring round the pane), so Agent Radar stays quiet when Tern raised
-  that alert for the pane, and for the pane you have focused. A finished turn
-  never gets two notices.
-- **One window speaks:** with several Tern windows open, a wait or a finished
-  turn is toasted, and its sound played, in one window only: the one that claims
-  it first (see [How it works](#how-it-works)).
-- **Sound:** optional. With **Sound when an agent needs you** on, each notice
-  also plays a system sound: Glass on macOS; on Linux the freedesktop `message`
-  sound through the first of `pw-play` and `paplay` that exists. Other systems
-  stay silent. It is off by default.
+- **Finished turns:** Agent Radar reads Tern's `agent_finished` event (result
+  `done` or `failed`) at once for the queue, the **finished** badge and the
+  sound. A turn that ends out of sight gets Tern's own alert (the "Finished
+  its turn" banner, a check on the tab and a ring round the pane).
+- **Sound:** optional. With **Sound when an agent needs you** on, Agent Radar
+  plays a system sound when an agent starts waiting or ends a turn, but not
+  for the pane you have focused nor for a pane Tern has alerted: Glass on
+  macOS; on Linux the freedesktop `message` sound through the first of
+  `pw-play` and `paplay` that exists. Other systems stay silent. It is off by
+  default. With several Tern windows open, one window plays it: the one that
+  claims the wait or the finished turn first (see [How it works](#how-it-works)).
 - **The queue:** the agents that need you are those that wait for input, plus
   those that finished a turn and were not prompted again, plus those Tern no
   longer draws (see **Agents Tern stops drawing**). A finished agent
@@ -270,18 +264,18 @@ The glimpse uses Tern's own chrome, including its translucent background.
     stands in for the agent's text: not on the card, and not as the open
     card's whole message (before 0.18.2 an open card switched between the
     answer and the notice each time Tern reloaded the plugin).
-  - *The cache line* is a needs you card's top edge, drawn like the context
-    line (user, 2026-11-01: "make the cache ttl indicator the top border of
-    the card", then "make the cache ttl line thick"): a 4px rail in place of
-    the card's top border, its ends rounded by the card's corners, that fills
-    to the share of the cache's lifetime left, with the time left under the
-    end of the fill and the lifetime at the right end (`46m`, `1h`). It turns
-    red in the last quarter of the lifetime and dims once you have seen the
-    agent. An unknown or a cold cache has no line, and the card keeps its top
-    border: there is no clock to read, or nothing is left to save. It follows
-    the same rule as the bar markers (see [The prompt cache](#the-prompt-cache)).
-    Carousel neighbors keep the bar, but hide the time to keep their centered
-    title rows clear. The open card shows the time.
+  - *The cache line* is the top edge of a needs you card, a crew card and a
+    warm idle card (user, 2026-11-01: "make the cache ttl indicator the top
+    border of the card", then "make the cache ttl line thick"): a 4px rail in
+    place of the card's top border, its ends rounded by the card's corners,
+    that fills to the share of the cache's lifetime left, with no time. It
+    turns red in the last quarter of the lifetime and dims once you have seen
+    the agent. An unknown or a
+    cold cache has no line, and the card keeps its top border: there is no
+    clock to read, or nothing is left to save. It follows the same rule as
+    the bar markers (see [The prompt cache](#the-prompt-cache)). Since
+    0.124.0 this is its only place: the **Cache line** setting (under the
+    title with the time, or the top edge) is gone.
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step: the in-progress
     task, else a recent thought heading or short message, else the last
@@ -1433,8 +1427,6 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
     | Setting | Default |
     | --- | --- |
-    | toast when an agent waits for input | on |
-    | toast when an agent finishes or fails a turn | on |
     | show the idle count in the status line | on |
     | sound when an agent needs you | off |
     | write `attention.json` for the SketchyBar item and the hotkey | off |
@@ -1798,7 +1790,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   `Agent Radar refresh failed` with the cause under it, when the failure
   starts. The retries every three seconds stay silent until a read works again, and a
   later failure toasts again. Only one window toasts when several run it (a
-  claim in `tern.kv`, as for the waiting toasts). The roster shows nothing
+  claim in `tern.kv`, as for the sound). The roster shows nothing
   about it (no banner, no status in the header) and keeps the last good lanes;
   a list that stays stale for 30 s turns the roster's actions off, and a try
   says `not updating, try again later` in the notice.
@@ -2891,6 +2883,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.124.0
+
+- **No toast for a wait or a finished turn.** The settings **toast when an
+  agent waits for input** and **toast when an agent finishes or fails a
+  turn** are gone, and so are their toasts. Tern announces an agent you are
+  not looking at itself (its banner, the mark on the tab and its Needs-you
+  bell), and since 0.83.8 Agent Radar did not toast an agent Tern had alerted.
+  The roster's arrival banner (0.99.0) shows each card that comes into the
+  needs-you lane. The one case only a toast covered was an agent in a pane you
+  could see but had not focused. A stored `toast_waiting` or `toast_finished`
+  value is ignored, and the next settings write drops it.
+- **Sound when an agent needs you** is unchanged: it still plays for a wait
+  or a finished turn that Tern did not alert, in one window.
+- **The cache line is always the card's top edge.** The **Cache line**
+  setting is gone, and so is its `Under the title` place (a line under the
+  title row with the time left). `Top edge`, the user's choice, is now the only
+  place, on needs-you, crew and warm idle cards. A stored `cache_line` value
+  is ignored. The styles for the old place are gone from `cards.css`,
+  `lanes.css` and `carousel.css` (through `tools/carousel-css.py`).
 
 ## Changes in 0.123.2
 
@@ -6772,7 +6784,7 @@ The two halves share small records through `tern.kv` and large values through fi
 
 *The event.* Tern sends `agent_finished` when an agent's turn ends. Agent
 Radar reads it as it arrives: for `done` and `failed` it looks the pane up in
-`cx.agents:list()` and toasts at once. `exited` and `closed` are the pane going
+`cx.agents:list()` and plays the sound at once. `exited` and `closed` are the pane going
 away, which Tern announces itself, so Agent Radar ignores them. Tern raises its
 own alert for the pane before it sends the event, so the pane's `alert` flag is
 already set when the handler runs; that is how Agent Radar knows not to say it
@@ -6786,12 +6798,12 @@ that way as an agent block: also a script's tab that waits for Touch ID, or a
 build with a progress bar. Agent Radar counts a block as an agent only when Tern
 reports its model or a reply, or its program is omp, `claude`, `codex` or
 `copilot` (`radar.is_agent`); it leaves every other block out of everything. The
-poll drives the counts in the status line, the roster, the waiting toast, each
+poll drives the counts in the status line, the roster, the waiting sound, each
 agent's cache state, the context meters and the export.
 
 *The state event.* Tern sends `agent_state` when an agent starts, waits for
 input, goes idle or exits. Agent Radar starts a poll at once, so the waiting
-toast, the counts and the bar do not wait for the next poll. Other pane,
+sound, the counts and the bar do not wait for the next poll. Other pane,
 tab, title, cwd and command events coalesce to at most one poll per second.
 
 *Tern's own alert.* Tern marks a pane whose turn ended where you could not see
@@ -6800,7 +6812,7 @@ keeps the mark through later turns until the pane gets the focus. A send, an
 answer or an interrupt that reaches the agent, and a dismissal, clear it
 (`lib/alert.luau`, 0.48.3). Agent Radar takes the mark as Tern's own notice: a
 finished turn (`radar.finish_kind`) and a start of waiting (`radar.newly_waiting`)
-whose pane has it get no toast, because Tern's banner and Needs-you entry
+whose pane has it get no sound, because Tern's banner and Needs-you entry
 already say it. Tern has no call that clears an alert, so in the same callback
 the focus goes to the agent's pane and back: the agent's tab gets
 back the pane it had focused, the agent's session the tab it showed, and you
@@ -6825,7 +6837,7 @@ and the bar (the user's `since` on 2026-11-03: 14 of 16 agents began a new spell
 with no `from` in the second the relaunched window opened).
 The first poll after a window opens or the plugin
 reloads compares with the states `since` holds, so a wait that began during the
-reload toasts once (unless Tern alerted it), and one that was already toasted
+reload sounds once (unless Tern alerted it), and one that already sounded
 does not. The jump history
 (**Jump back** and **Previous agent**) is kept in `tern.kv` (`history`) too, so a
 reload keeps it; with several windows, the one that stored it last wins.
@@ -7341,18 +7353,18 @@ every card itself, not with Tern's `agent` widget.
   through Universal Clipboard, and a stale image on the Mac's clipboard would
   come instead (its thumbnail shows which one came).
 - A window that is hidden runs its timers only when something wakes it. Agent
-  output wakes it, so toasts and the export can come late while the window is out
+  output wakes it, so the sound and the export can come late while the window is out
   of sight. The bar item does not depend on it for time: it computes colours from
   the deadline itself.
 - An agent that never reports `done` or `failed` (it clears its progress
   without saying how the turn went) sends no `agent_finished` event, so it gets
-  no finished toast. It still counts as idle, shows in the roster and, until you
+  no finished sound. It still counts as idle, shows in the roster and, until you
   look at it, shows the **finished** badge and takes part in the queue.
 - Tern's alert stands until you look at the pane or act on the agent from the
   roster, and Tern raises no second alert while it stands. Agent Radar follows
   the same rule, so a pane that finished twice without you looking at it is
   announced once, and an agent that begins waiting while the alert stands gets
-  no waiting toast either: Tern's banner and Needs-you entry already cover it.
+  no waiting sound either: Tern's banner and Needs-you entry already cover it.
 - A clear of Tern's alert puts back the tab that the agent's session showed
   only when this window half saw you in that session since it loaded (it keeps
   the pane a session showed from the focus events). Otherwise, that session

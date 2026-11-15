@@ -43,7 +43,7 @@ Page.api = {
 }
 
 local SETTINGS: C.Settings = {
-	toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true,
+	show_idle = true, sound = true, export = true,
 	stack = false, all_windows = false, quiet = false, actions = C.default_actions(),
 }
 

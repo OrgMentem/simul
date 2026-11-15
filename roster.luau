@@ -329,8 +329,6 @@ local function read_settings(raw: any): C.Settings
 	end
 	local base = radar.settings(raw)
 	return {
-		toast_waiting = base.toast_waiting,
-		toast_finished = base.toast_finished,
 		show_idle = base.show_idle,
 		sound = base.sound,
 		export = base.export,
@@ -343,7 +341,6 @@ local function read_settings(raw: any): C.Settings
 		return_key = base.return_key,
 		classify_model = base.classify_model,
 		palette = base.palette,
-		cache_line = base.cache_line,
 		snooze_alert = base.snooze_alert,
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
@@ -377,12 +374,12 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
+		tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
 		tostring(s.domain_focus),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
-		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
+		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
 end
@@ -5540,11 +5537,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
-	-- The `cache_line` setting at `top` moves every card's cache line
-	-- (lanes.css); the `thumb` setting at `left` mirrors the one row and the
-	-- rail (top.css, rail.css); `active_card` at `spot` fades every card but
-	-- the active one (cards.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. C.pane_class(ui.settings_cols)
+	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
+	-- rail.css); `active_card` at `spot` fades every card but the active one
+	-- (cards.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. C.pane_class(ui.settings_cols)
 	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then

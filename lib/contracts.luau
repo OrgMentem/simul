@@ -1226,8 +1226,6 @@ export type When = "asks" | "choice" | "offers" | "failed" | "blocked" | "long" 
 export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
-	toast_waiting: boolean,
-	toast_finished: boolean,
 	show_idle: boolean,
 	sound: boolean,
 	export: boolean,
@@ -1258,9 +1256,6 @@ export type Settings = {
 	-- The colour scheme of the rail's pips, the card's reason pill and the
 	-- projects view's reason glyph (Contracts.CHOICES, lib/palette.luau).
 	palette: string?,
-	-- Where a card's cache line sits (0.79.0): under the title row with its
-	-- time (`header`, default) or as the card's top edge with no time (`top`).
-	cache_line: string?,
 	-- Snooze (0.79.0): the alert time in minutes of cache left ("5" default;
 	-- a snoozed card wakes then, and since 0.83.0 sets its own), and what then
 	-- happens to a card marked done: `stay` (default; the idle lane's rail pip
@@ -1302,7 +1297,6 @@ Contracts.CHOICES = {
 	-- `@smol` is omp's role of that name; `off` runs the phrase rules only.
 	classify_model = {},
 	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
-	cache_line = { { "header", "Under the title" }, { "top", "Top edge" } },
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },

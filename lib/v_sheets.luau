@@ -31,10 +31,8 @@ export type Setting = { name: string, label: string, hint: string, default: bool
 -- The settings rows. The values live in `tern.kv` `settings` (the window
 -- writes them); the labels and hints live here with the sheet.
 Sheets.SETTINGS = {
-	{ name = "toast_waiting", label = "toast when an agent waits for input", hint = "names the agent and its project; never for the pane you are looking at", default = true },
-	{ name = "toast_finished", label = "toast when an agent finishes or fails a turn", hint = "only when Tern did not announce the turn itself", default = true },
 	{ name = "show_idle", label = "show the idle count in the status line", hint = "the needs you and working counts always show while an agent is open", default = true },
-	{ name = "sound", label = "sound when an agent needs you", hint = "plays with each notice: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
+	{ name = "sound", label = "sound when an agent needs you", hint = "plays when an agent starts waiting or ends a turn that Tern did not announce: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
 	{ name = "export", label = "write attention.json for the SketchyBar item and the hotkey", hint = "one window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it", default = false },
 	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
 	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
@@ -44,7 +42,6 @@ Sheets.SETTINGS = {
 	{ name = "classify_model", label = "classifier model", hint = "the model omp asks to copy out what a finished turn asks of you; off uses the phrase rules only", default = C.CLASSIFY.model },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
 	{ name = "palette", label = "Palette", hint = "the colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
-	{ name = "cache_line", label = "Cache line", hint = "where a card shows how long its prompt cache stays warm: under the title row with the time left, or along the card's top edge with no time", default = "header" },
 	{ name = "snooze_alert", label = "Snooze alert", hint = "how long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
 	{ name = "snooze_return", label = "Done cards at the alert", hint = "a card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 	{ name = "thumb", label = "Thumb", hint = "on a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },

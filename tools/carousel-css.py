@@ -148,19 +148,10 @@ RULES = [
      None),
     ("The compact reason pill fits the centered title row.",
      sides(R + " .ar-card.{s} .ar-hd-reason"), "height: 16px;", "height: 20px;", None),
-    ("A needs-you card's cache bar stays on: its bottom edge, with its time\n"
-     "(user, 2026-11-06: \"can you also show the line in the bottom edge of\n"
-     "non-active cards?\").",
+    ("Each header around the open card stays a positioned box. It held the\n"
+     "cache bar on its bottom edge until the cache line moved to the card's\n"
+     "top edge for good (0.124.0); kept so nothing drawn on it moves.",
      sides(R + " .ar-card.{s}"), "position: relative;", "position: static;", None),
-    (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-cache"),
-     "position: absolute;\nleft: 0;\nright: 0;\nbottom: 0;\nmargin: 0;",
-     "position: static;\nmargin-left: -10px;\nmargin-right: -10px;\nmargin-top: -4px;", None),
-    (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-cache:last-child"),
-     "margin-bottom: 0;", "margin-bottom: -9px;", None),
-    ("The compact row is centered; its cache time remains available on the\n"
-     "open card and in the meter tooltip, rather than overlapping the title.",
-     R + " .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl",
-     "display: none;", "display: block;", None),
     (None, heads(".ar-card.{k}.{s} .ar-card-title"),
      "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
      "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),

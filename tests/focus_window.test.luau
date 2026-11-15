@@ -127,13 +127,13 @@ function T.run(api)
  T.jumps={}
  api.back(cx); assert(api.back_pane()==1 and #T.jumps==0,"hidden back target remains stored without a jump")
  local notices,sounds=T.notices,T.sounds
- api.announce(cx,"waiting",{T.agents[1]},true)
+ api.announce("waiting",{T.agents[1]})
  assert(T.notices==notices and T.sounds==sounds and next(T.store.claims)~=nil,"hidden transition claims without notice or sound")
  F.current.focus={view=nil}
- api.announce(cx,"waiting",{T.agents[1]},true)
+ api.announce("waiting",{T.agents[1]})
  assert(T.notices==notices and T.sounds==sounds,"Q5: reveal does not repeat claimed notice or sound")
- api.announce(cx,"waiting",{T.agents[2]},true)
- assert(T.notices==notices+1 and T.sounds==sounds+1,"visible transition notifies and sounds")
+ api.announce("waiting",{T.agents[2]})
+ assert(T.notices==notices and T.sounds==sounds+1,"visible transition sounds and shows no toast")
  F.current.focus=focus
  api.export(100,nil)
  assert(T.writes[#T.writes].elsewhere==2 and #T.writes[#T.writes].queue==2)
@@ -149,9 +149,9 @@ function T.run(api)
  assert(#T.writes==written+2,"raw liveness still heartbeats")
  local before,before_sound=T.notices,T.sounds
  api.finished({pane=1,result="done"},cx)
- assert(T.notices==before and T.sounds==before_sound,"hidden finished event stays quiet with notices and sound enabled")
+ assert(T.notices==before and T.sounds==before_sound,"hidden finished event stays quiet with sound enabled")
  T.agents[4].dismissed=false; T.agents[4].placed_lane="needs"
- api.announce(cx,"waiting",{T.agents[4]},true)
+ api.announce("waiting",{T.agents[4]})
  api.export(164,nil)
  assert(T.notices==before and T.sounds==before_sound and T.writes[#T.writes].elsewhere==2,"new hidden need grows elsewhere without notice or sound")
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")

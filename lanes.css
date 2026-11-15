@@ -575,8 +575,8 @@
 .is-t-warm { --pt: var(--ar-warn); }
 .is-t-due { --pt: var(--ar-bad); }
 .ar-rail-pip.is-t-warm .ar-rail-bar, .ar-rail-pip.is-t-due .ar-rail-bar { opacity: 1; }
-.ar-card.is-warm > .ar-card-cache, .ar-app.is-cache-top .ar-card > .ar-card-cache { background: none; }
-.ar-app.is-cache-top .ar-card > .ar-card-cache .sf-mt-lbl, .ar-app.is-cache-top .ar-card > .ar-card-cache .sf-mt-total { display: none; }
+.ar-app .ar-card > .ar-card-cache { background: none; }
+.ar-app .ar-card > .ar-card-cache .sf-mt-lbl, .ar-app .ar-card > .ar-card-cache .sf-mt-total { display: none; }
 /* A phone's header has no room for snooze: the card's touch-and-hold menu has it. */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-snooze { display: none; }

@@ -63,7 +63,7 @@
 -- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
 -- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
 -- | 27 | WModel.summary/read_others, lib/wmodel.luau:840; window.luau:1561 | view | Summary needs count matches the file's view. |
--- | 28 | announce toast, window.luau:973,2110,3242 | view | Only visible transitions produce a toast. |
+-- | 28 | announce, window.luau:999,2155,3319 | view | Only visible transitions are announced (Agent Radar shows no wait or finish toast since 0.124.0). |
 -- | 29 | announce sound, window.luau:986 | view | No sound for a hidden transition. |
 -- | 30 | state jump, window.luau:2583 | view | Waiting and idle jumps stay inside the view. |
 -- | 31 | next attention jump, window.luau:2597 | view | Queue cycling matches the bar. |
@@ -79,7 +79,7 @@
 -- | 41 | merged lists/owner routes, window.luau:640,683; lib/wmodel.luau:708 | raw | A later roster view can reveal every original agent. |
 -- | 42 | snooze wake timer, roster.luau:5429; lib/snooze.luau:362 | raw | Hidden snoozes still expire. |
 -- | 43 | held close timer, lib/close_undo.luau:71 | raw | Deliver a confirmed close even while its card hides. |
--- | 44 | claims, window.luau:953,976 | raw | Claim hidden transitions so they never toast on return. |
+-- | 44 | claims, window.luau:953,976 | raw | Claim hidden transitions so they never sound on return. |
 -- | 45 | since/finish/dismiss/placement, window.luau:1977,2059,2686,3233 | raw | Preserve lifecycle and action correctness. |
 -- | 46 | prev/newly_waiting, window.luau:2105,2125 | raw | View changes are not agent transitions. |
 -- | 47 | recent/back history storage, window.luau:2113,2447 | raw | A view change never destroys navigation history. |
@@ -136,7 +136,7 @@
 -- list. An engaged editor/form/agent sheet stays drawn outside the view until
 -- the user leaves; draft keys keep editing that target, never act on the roster.
 -- Other hidden state stays stored. Confirmed closes and accepted work continue.
--- Q5. No toast or sound when focus reveals an existing need. Claims and the
+-- Q5. No sound when focus reveals an existing need. Claims and the
 -- transition baseline stay raw; only delivery of a newly claimed notice
 -- takes the view. Hidden needs appear in lane counts and export on return.
 -- Export adds top-level elsewhere only in enabled live files and includes

@@ -1,9 +1,9 @@
 --!strict
 -- Agent Radar, window half. It lists the agents, publishes them and acts on
 -- them; the roster block draws them (see `roster.luau`). It has these sources:
---   * Tern's `agent_finished` event: a turn that ends gets its toast at once,
+--   * Tern's `agent_finished` event: a turn that ends gets its sound at once,
 --     and a poll follows;
---   * Tern's `agent_state` event: one poll runs at once, so a waiting toast,
+--   * Tern's `agent_state` event: one poll runs at once, so a waiting sound,
 --     the counts and the export need not wait for the next periodic poll;
 --   * Tern's pane, tab, title, cwd and command events: one poll, at most one
 --     a second, for a burst of them;
@@ -13,8 +13,8 @@
 --     reports: each agent's context, prompt-cache state and transcript facts
 --     (the host half reads the transcripts; see `host.luau`), the clocks and
 --     the export's heartbeat.
--- A notice, from the event or the poll, shows in one window only: the window
--- that wins the claim in `tern.kv` (see `claim`) toasts it and plays the sound.
+-- A notice, from the event or the poll, sounds in one window only: the window
+-- that wins the claim in `tern.kv` (see `claim`) plays it.
 -- Each poll builds the list the roster shows (`lib/wmodel.luau`) and stores it
 -- in `tern.kv` for each roster block whose pane this window holds (its home
 -- window) when it changed, and a summary of this window (its counts, its beat
@@ -178,7 +178,7 @@ local actions: { Contracts.QuickAction } = Contracts.read_actions(nil)
 local logos: { [string]: string } = Contracts.read_logos(nil)
 -- State per pane at the last poll. The first poll after a load compares with
 -- the states `since` holds (`radar.stored_states`), so a wait that began during
--- a reload still toasts; a pane no window listed lately has no state there.
+-- a reload still sounds; a pane no window listed lately has no state there.
 local prev: { [number]: string }? = nil
 -- The export of the queue (see `export_step`): whether this window holds
 -- the lease and has written a live file, and what it last wrote and where.
@@ -991,23 +991,19 @@ local function claim(pane: number, kind: string, began: number): boolean
 end
 
 -- Announces `due` agents that share one kind of notice: claims each one's
--- transition (it began at its `since`), then toasts the ones this window won,
--- as one toast, when `toast` is on, and plays the sound once when it is on.
--- The claim does not depend on the settings, which every window shares.
-local function announce(cx: WindowCx, kind: string, due: { Agent }, toast: boolean)
-	local mine: { Agent } = {}
+-- transition (it began at its `since`), then plays the sound once for the
+-- ones this window won, when it is on. Agent Radar shows no toast for a wait
+-- or a finished turn (0.124.0): Tern's alert covers an agent out of sight and
+-- the roster's arrival banner covers a card that comes into the needs-you
+-- lane. The claim does not depend on the settings, which every window shares.
+local function announce(kind: string, due: { Agent })
+	local mine = false
 	for _, agent in due do
 		if claim(agent.pane, kind, agent.since) and Cross.matches(agent.pane) then
-			table.insert(mine, agent)
+			mine = true
 		end
 	end
-	if #mine == 0 then
-		return
-	end
-	if toast then
-		cx:toast(radar.level(kind), radar.notice(kind, mine))
-	end
-	if settings.sound then
+	if mine and settings.sound then
 		play_sound()
 	end
 end
@@ -2156,7 +2152,7 @@ local function poll(cx: WindowCx)
 		-- already alerted are left out too: its banner and bell say them.
 		local waiting = radar.newly_waiting(prev, list)
 		if #waiting > 0 then
-			announce(cx, "waiting", waiting, settings.toast_waiting)
+			announce("waiting", waiting)
 		end
 	end
 	local seen: { [number]: string } = {}
@@ -2465,9 +2461,9 @@ tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 end)
 
 -- The agent states change in Tern as soon as an agent starts waiting or ends
--- a turn. One poll runs at once, so the toast, the counts and the export need
+-- a turn. One poll runs at once, so the sound, the counts and the export need
 -- not wait for the next periodic poll. The poll's own comparison with the last
--- state still decides every toast, so the event never toasts. Events that come
+-- state still decides every sound, so the event never sounds. Events that come
 -- while a poll is scheduled share it.
 tern.on("agent_state", function(_ev: AgentStateEvent, _cx: WindowCx)
 	Cross.poll_soon(0)
@@ -3310,7 +3306,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 		return
 	end
 	load_shared()
-	if not settings.domain_focus and not (settings.toast_finished or settings.sound) then
+	if not settings.domain_focus and not settings.sound then
 		return
 	end
 	for _, item in agent_rows(cx, (pane_infos(cx))) do
@@ -3320,7 +3316,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 			local agent = make_agent(cx, item, local_panes(cx), began, nil, nil)
 			local kind = radar.finish_kind(ev.result, agent)
 			if kind then
-				announce(cx, kind, { agent }, settings.toast_finished)
+				announce(kind, { agent })
 			end
 			return
 		end
@@ -4257,8 +4253,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		end
 	end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, {
-		toast_waiting = settings.toast_waiting,
-		toast_finished = settings.toast_finished,
 		show_idle = settings.show_idle,
 		sound = settings.sound,
 		export = settings.export,
@@ -4271,7 +4265,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		return_key = settings.return_key,
 		classify_model = settings.classify_model,
 		palette = settings.palette,
-		cache_line = settings.cache_line,
 		snooze_alert = settings.snooze_alert,
 		snooze_return = settings.snooze_return,
 		thumb = settings.thumb,

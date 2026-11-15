@@ -236,7 +236,7 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
-local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
+local settings: C.Settings = { show_idle = true, sound = false, export = false, stack = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
 settings.domain_focus = false
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
@@ -355,10 +355,10 @@ do
 		end
 	end
 	check("a switch's on is its setting's value", follows)
-	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-4") :: Fake.Node) == "set=" .. Sheets.SETTINGS[4].name)
+	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-2") :: Fake.Node) == "set=" .. Sheets.SETTINGS[2].name)
 	check(
 		"only a changed setting offers Reset; no default marker",
-		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.act(Fake.by_key(Fake.by_key(layer, "row-4"), "reset")) == "settings-reset=4" and string.find(Fake.text(layer), "(default)", 1, true) == nil
+		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.act(Fake.by_key(Fake.by_key(layer, "row-2"), "reset")) == "settings-reset=2" and string.find(Fake.text(layer), "(default)", 1, true) == nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.sw") == 2)

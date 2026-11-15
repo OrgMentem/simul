@@ -16,9 +16,10 @@
    yet (optional ones too) in the marks' orange, a check once all are
    answered. It sits over the row's right end; the replies scroll under it
    and fade out before they reach it, and the scroller's right padding lets
-   the last one scroll clear. A tap folds the tray open. Wider screens keep
-   the tray's row and never show it. min-width beats the phone's 56 px for
-   quick replies (cards.css). */
+   the last one scroll clear. A tap folds the tray open. A phone on its side
+   (any window under 500 px tall), where height is scarcest, does the same
+   (user, 2026-11-15). Wider, taller screens keep the tray's row and never
+   show it. min-width beats the phone's 56 px for quick replies (cards.css). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks {
 	display: none; position: absolute; top: 9px; right: 12px; z-index: 1;
 	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
@@ -29,7 +30,8 @@
 }
 .ar-qa-asks-c { font: 600 14px/1 var(--mono); }
 /* Tern's CSS has no min-width media feature: hide the row of the ask button
-   alone everywhere, then show it again on a phone. */
+   alone everywhere, then show it again on a phone, upright or on its side.
+   Tern's media queries take no list, so the two blocks repeat one rule set. */
 .ar-quicks.ar-qa-row.is-asks-only { display: none; }
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: inline-flex; }
@@ -42,6 +44,18 @@
 		mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
 	}
 	/* No replies: the button alone, in the row's flow. */
+	.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
+	.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
+}
+@media (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: inline-flex; }
+	.ar-mk-tray.is-folded, .ar-mk-tray.is-auto { display: none; }
+	.ar-quicks.ar-qa-row.has-asks { position: relative; }
+	.ar-qa-row.has-asks > .ar-qa-scroll {
+		padding-right: 60px;
+		mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
+	}
 	.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
 	.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }

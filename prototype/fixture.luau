@@ -133,6 +133,7 @@ fixture.SCENARIOS = {
 	"huge",
 	"perf",
 	"actions",
+	"askshape",
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1482,6 +1483,75 @@ local function palette(): { Spec }
 	return specs
 end
 
+-- The `askshape` scenario (0.128.0): requests of every shape, from a replay
+-- of 100 real turns through the classifier (2026-11-15), with the options
+-- and recommendation it gives. Texts are the agents' own, cut to the part
+-- that asks.
+local function askshape(): { Spec }
+	local specs: { Spec } = {}
+	local function add(pane: number, title: string, project: string, age: number, text: string, need: string, requests: { C.Request })
+		table.insert(specs, {
+			pane = pane, state = "idle", title = title, project = project, age = age,
+			model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done", context = 0.4, version = LATEST,
+			cache = { age = age, ttl = 3600 },
+			text = text,
+			reason = request_reason(need, requests),
+		})
+	end
+	local toasts = "## Options\n\n1. **Remove both settings and the toasts.** You lose the notice for a visible pane without focus, and that pane is already on the screen. This is the clean choice. It also removes two rows from the Settings sheet and the README.\n2. **Keep the toasts, but skip them while a roster shows the agents view.** This removes the one double notice. It adds a check on the roster's state.\n3. **Keep the current behavior.**\n\nI recommend option 1. I made no changes. Tell me which option to build."
+	add(9501, "TOASTS: Toast settings vs banners", "agent-radar", 240, toasts, "Tell me which option to build.", {
+		{ quote = "Tell me which option to build.", kind = "decide", need = "Choose which of the three options to build", required = true, only_user = true, answer = "choice",
+			options = { "1. Remove both settings and the toasts", "2. Keep the toasts, but skip them while a roster shows the agents view", "3. Keep the current behavior" }, recommended = "1. Remove both settings and the toasts" },
+	})
+	local badge = "Here are four questions. Each one should get its own mark, so the badge should show 4.\n\n1. Should the badge show a count only for questions that must be answered, or for optional ones too?\n2. Which icon do you want on the button: the checklist icon it uses now, or a question-mark icon?\n3. When you answer the last open question, should the button go away, or stay without a badge?\n4. Optional: do you also want this button on the Mac, or only on the phone?"
+	add(9502, "BADGE: Ask button questions", "agent-radar", 420, badge, "Should the badge show a count only for questions that must be answered, or for optional ones too?", {
+		{ quote = "Should the badge show a count only for questions that must be answered, or for optional ones too?", kind = "decide", need = "Choose what the badge counts", required = true, only_user = true, answer = "choice",
+			options = { "only questions that must be answered", "optional ones too" } },
+		{ quote = "Which icon do you want on the button: the checklist icon it uses now, or a question-mark icon?", kind = "decide", need = "Choose the button's icon", required = true, only_user = true, answer = "choice",
+			options = { "the checklist icon", "a question-mark icon" } },
+		{ quote = "When you answer the last open question, should the button go away, or stay without a badge?", kind = "decide", need = "Choose what the button does when all are answered", required = true, only_user = true, answer = "choice",
+			options = { "go away", "stay without a badge" } },
+		{ quote = "do you also want this button on the Mac, or only on the phone?", kind = "decide", need = "Choose where the button shows", required = false, only_user = true, answer = "choice",
+			options = { "on the Mac too", "only on the phone" } },
+	})
+	local disk = "The quickest safe wins are build output and the stale clones:\n- `orbit-maps/.build`: 19.6 GB\n- `pixel-forge/target`: 13.1 GB\n- the Chrome clones: about 6.6 GB\n- the build folders under `+forks`\n\nTogether that is roughly 40–60 GB. I did not delete any of it. Tell me which items to remove. For the Chrome clones, I would delete only those of the three superseded versions; a running Chrome keeps using its own clone."
+	add(9503, "DISK: What fills the disk", "dotfiles", 900, disk, "Tell me which items to remove.", {
+		{ quote = "Tell me which items to remove.", kind = "decide", need = "Choose which items to delete", required = true, only_user = true, answer = "several",
+			options = { "orbit-maps/.build", "pixel-forge/target", "the Chrome clones", "the +forks build folders" } },
+	})
+	local release = "I removed the prototype worktree and branch.\n\n**Your decision:**\n1. Wait until the other session commits. Then I rebase, take the next free version (0.96.0 or 0.97.0), and release. This is the safe option.\n2. Release now from the branch with `tern-release`. The live Tern then runs code that is not on `main`. The other session's next release from the checkout would drop this feature."
+	add(9504, "UNDO: Close with undo", "agent-radar", 1300, release, "Your decision:", {
+		{ quote = "Your decision:", kind = "decide", need = "Choose between waiting and releasing now", required = true, only_user = true, answer = "choice",
+			options = { "1. Wait until the other session commits", "2. Release now from the branch" }, recommended = "1. Wait until the other session commits" },
+	})
+	local rollover = "## Decisions I need from you (plan §10)\n\n1. Should this live in rumen (my recommendation), or in a separate tool?\n2. Do you accept the gateway role aliases?\n3. Which omp roles should follow a line? My proposal: `smol`, `commit`, `tiny` and `vision` follow a line. The other roles stay pinned and show a card when a new model arrives.\n4. The sample settings live in one file. Should we split the sample settings into separate files?\n5. Should changes go through PR with auto-merge, or as direct commits?\n6. Should I create a dedicated Grok Bot for model research?"
+	add(9505, "ROLLOVER: Automate model updates", "rumen", 2000, rollover, "Should this live in rumen (my recommendation), or in a separate tool?", {
+		{ quote = "Should this live in rumen (my recommendation), or in a separate tool?", kind = "decide", need = "Choose where the automation lives", required = true, only_user = true, answer = "choice",
+			options = { "in rumen", "in a separate tool" }, recommended = "in rumen" },
+		{ quote = "Do you accept the gateway role aliases?", kind = "decide", need = "Approve the gateway role aliases", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Which omp roles should follow a line?", kind = "decide", need = "Choose which omp roles follow a line", required = true, only_user = true, answer = "several",
+			options = { "smol", "commit", "tiny", "vision" } },
+		{ quote = "Should we split the sample settings into separate files?", kind = "decide", need = "Decide whether to split the sample settings", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Should changes go through PR with auto-merge, or as direct commits?", kind = "decide", need = "Choose PR auto-merge or direct commits", required = true, only_user = true, answer = "choice",
+			options = { "PR with auto-merge", "direct commits" } },
+		{ quote = "Should I create a dedicated Grok Bot for model research?", kind = "decide", need = "Decide whether to create a Grok Bot", required = true, only_user = true, answer = "yes_no" },
+	})
+	local fix = "Yes, I recommend the fix. The 10 px offset is small, but it causes a visible move. At the end of the undo time, the open card jumps 10 px up.\n\n**Fix.** Give `.ar-card.is-held` the same height as a header below the open card.\n\nDo you want me to make the fix? I would check it in the sandbox with the same last-card and first-card closes, and then release it as 0.106.3."
+	add(9506, "HELD: Undo line jump", "agent-radar", 2600, fix, "Do you want me to make the fix?", {
+		{ quote = "Do you want me to make the fix?", kind = "decide", need = "Approve the fix", required = true, only_user = true, answer = "yes_no", recommended = "yes" },
+	})
+	local thumb = "The left rail now sits hard against the edge, the same as the right rail. The change is in `agent-radar/rail.css`, and the version is now 0.100.1.\n\nTest this on the iPhone. If you aim at the bar and miss, the alternative is to keep the bar visually at the edge and widen the rail more."
+	add(9507, "THUMB: Left rail gap", "agent-radar", 3100, thumb, "Test this on the iPhone.", {
+		{ quote = "Test this on the iPhone.", kind = "check", need = "Test the left rail on the iPhone", required = true, only_user = true, answer = "open" },
+	})
+	local push = "The Renovate fix is live and the alert resolved at 15:31 UTC.\n\nStill open for you:\n- Look at the new Renovate PRs in the `tern-*` repos.\n- Decide when to push `718ae60`. It is your gallery work, and I did not push it."
+	add(9508, "RENOVATE: Probe alert", "homelab", 3600, push, "Decide when to push `718ae60`.", {
+		{ quote = "Look at the new Renovate PRs in the `tern-*` repos.", kind = "check", need = "Review the new Renovate PRs", required = false, only_user = true, answer = "open" },
+		{ quote = "Decide when to push `718ae60`.", kind = "decide", need = "Decide when to push the gallery commit", required = true, only_user = true, answer = "open" },
+	})
+	return specs
+end
+
 -- A reminder and a one-way handoff (0.74.0): FAULTS asked four things, then
 -- got a message meant for another agent, forwarded it to SANDBX and ended by
 -- pointing back to its four questions. SANDBX works on the forwarded message,
@@ -1737,6 +1807,8 @@ local function specs_of(name: string): { Spec }
 		built = perf()
 	elseif name == "actions" then
 		built = actions()
+	elseif name == "askshape" then
+		built = askshape()
 	else
 		built = baseline()
 	end

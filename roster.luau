@@ -5098,6 +5098,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				do_quick(roster, pane, n, true)
 			end
 		end
+	elseif act == "quick-opt" then
+		-- An option of the one pick a turn asks (lib/v_quick.luau,
+		-- `quick-opt=<pane>:<k>:<since>`) sends its words as written, only
+		-- for the turn the button was drawn for.
+		local pane_text, k_text, since = string.match(value or "", "^(%d+):(%d+):(.+)$")
+		local pane = tonumber(pane_text or "")
+		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
+		local it = if agent ~= nil and tostring(agent.since) == since then require("./lib/asks").items(agent) else {}
+		local opts = if #it == 1 and it[1].answer == "choice" then it[1].options else nil
+		local text = if opts ~= nil then opts[tonumber(k_text) :: number] else nil
+		if agent ~= nil and text ~= nil and Model.can_send(agent) then
+			do_send(roster, agent.pane, text, nil)
+		end
 	elseif act == "answer" or act == "answer-check" then
 		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.
 		answer_option(roster, value, n)

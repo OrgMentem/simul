@@ -256,6 +256,8 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 			and type(item.category) == "number" and item.category == math.floor(item.category)
 			and item.category >= 1 and item.category <= #C.REQUEST_KINDS then
 			local quote = trim(item.quote)
+			local answer = C.request_answer(item.answer)
+			local options = C.request_options(item.options, answer)
 			table.insert(requests, {
 				quote = if copied(quote) then head(quote, C.LIMIT.need) else "",
 				kind = C.REQUEST_KINDS[item.category].id :: C.RequestKind,
@@ -263,7 +265,10 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 				need = if type(item.need) == "string" and string.match(item.need, "%S") ~= nil then head(trim(item.need), C.LIMIT.need) else nil,
 				required = if type(item.required) == "boolean" then item.required else nil,
 				only_user = if type(item.only_user) == "boolean" then item.only_user else nil,
-				answer = C.request_answer(item.answer),
+				answer = answer,
+				-- What a pick offers and what the agent recommends (0.128.0).
+				options = options,
+				recommended = C.request_recommended(item.recommended, options, answer),
 			})
 		end
 	end

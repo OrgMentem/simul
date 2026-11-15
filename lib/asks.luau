@@ -35,6 +35,12 @@ export type Item = {
 	required: boolean,
 	agent_can: boolean, -- the agent could do it itself (only_user false)
 	answer: C.RequestAnswer?, -- what answers it (C.Request)
+	-- The request's kind, the options the agent names (C.request_options)
+	-- and the one it recommends: its index, or "yes" / "no" (0.128.0).
+	kind: string?,
+	options: { string }?,
+	rec: number?,
+	rec_yn: string?,
 }
 
 -- Whether marks are on: the setting, and the classifier (with it off the
@@ -55,6 +61,12 @@ function Asks.items(agent: C.Agent): { Item }
 	for _, q in r.requests do
 		local group = C.request_group(q.kind)
 		if group ~= nil and (q.quote ~= "" or (q.need or "") ~= "") then
+			local rec, rec_yn = nil :: number?, nil :: string?
+			if q.recommended ~= nil and q.options ~= nil then
+				rec = table.find(q.options, q.recommended)
+			elseif q.recommended == "yes" or q.recommended == "no" then
+				rec_yn = q.recommended
+			end
 			table.insert(out, {
 				n = #out + 1,
 				group = group,
@@ -63,6 +75,10 @@ function Asks.items(agent: C.Agent): { Item }
 				required = q.required ~= false,
 				agent_can = q.only_user == false,
 				answer = q.answer,
+				kind = q.kind,
+				options = q.options,
+				rec = rec,
+				rec_yn = rec_yn,
 			})
 		end
 	end
@@ -81,16 +97,51 @@ Asks.WORDS = {
 	you = "go ahead, you do it",
 	later = "not now",
 	ok = "ok",
+	advise = "which do you recommend, and why?",
+	works = "looks good",
+	fails = "problem: ",
 } :: { [string]: string }
 
-export type Choice = { id: string, label: string }
+-- `rec`: the agent recommends it; `option`: the option's index; `toggle`:
+-- one of several that can all be on.
+export type Choice = { id: string, label: string, rec: boolean?, option: number?, toggle: boolean? }
 
--- The answers a request takes, by its group.
+-- The answers a request takes, by what answers it (0.128.0; user,
+-- 2026-11-15: "some of the questions are not yes/no", design A of the
+-- askopts prototype): a pick shows its options, a star on the one the agent
+-- recommends, and "your call" and "advise me" only when it recommends none;
+-- "which of these" shows toggles; a yes-or-no question yes and no; an open
+-- question write first; a check looks good or problem. Write is on every
+-- decision.
 function Asks.choices(it: Item): { Choice }
-	if it.group == "decide" then
-		return { { id = "yes", label = "yes" }, { id = "no", label = "no" }, { id = "call", label = "your call" }, { id = "answer", label = "write" } }
+	local opts = it.options
+	local pickable = (it.group == "decide" or it.group == "tell") and opts ~= nil
+	if pickable and (it.answer == "several" or it.answer == "choice") then
+		local out: { Choice } = {}
+		for k, o in opts :: { string } do
+			table.insert(out, { id = "o" .. k, label = o, option = k, toggle = it.answer == "several", rec = it.rec == k })
+		end
+		if it.answer == "choice" and it.rec == nil then
+			table.insert(out, { id = "call", label = "your call" })
+			table.insert(out, { id = "advise", label = "advise me" })
+		end
+		table.insert(out, { id = "answer", label = "write" })
+		return out
+	elseif it.group == "decide" and it.answer == "choice" then
+		return { { id = "call", label = "your call" }, { id = "advise", label = "advise me" }, { id = "answer", label = "write" } }
+	elseif (it.group == "decide" or it.group == "tell") and (it.answer == "open" or it.answer == "several") then
+		return { { id = "answer", label = "write" }, { id = "call", label = "your call" }, { id = "later", label = "later" } }
+	elseif it.group == "decide" then
+		return { { id = "yes", label = "yes", rec = it.rec_yn == "yes" }, { id = "no", label = "no", rec = it.rec_yn == "no" }, { id = "answer", label = "write" } }
 	elseif it.group == "tell" then
-		return { { id = "answer", label = "answer" }, { id = "call", label = "your call" }, { id = "later", label = "later" } }
+		local list: { Choice } = { { id = "answer", label = "answer" } }
+		if it.agent_can then
+			table.insert(list, { id = "call", label = "your call" })
+		end
+		table.insert(list, { id = "later", label = "later" })
+		return list
+	elseif it.group == "step" and it.kind == "check" then
+		return { { id = "works", label = "looks good" }, { id = "fails", label = "problem" }, { id = "later", label = "later" } }
 	elseif it.group == "step" and it.agent_can then
 		return { { id = "you", label = "you do it" }, { id = "done", label = "done" }, { id = "later", label = "later" } }
 	elseif it.group == "wait" then
@@ -99,20 +150,93 @@ function Asks.choices(it: Item): { Choice }
 	return { { id = "done", label = "done" }, { id = "later", label = "later" } }
 end
 
-function Asks.label(it: Item, pick: string): string
-	for _, c in Asks.choices(it) do
-		if c.id == pick then
-			return c.label
-		end
-	end
-	return pick
-end
-
 local function clip(text: string, n: number): string
 	if (utf8.len(text) or #text) <= n then
 		return text
 	end
 	return string.sub(text, 1, (utf8.offset(text, n) or n) - 1) .. "…"
+end
+
+-- The agent's own label of an option ("1" of "1. Wait until …", "A" of
+-- "A"), or nil.
+function Asks.tag(option: string): string?
+	return string.match(option, "^(%w)[%.%)]%s") or string.match(option, "^(%u)$") or string.match(option, "^%((%w)%)%s")
+end
+
+-- The options a several-answer line holds ("smol, vision"), by index; nil
+-- when a part is no option. Options are matched whole, longest first, so an
+-- option with a comma of its own ("logs, metrics") reads back as one.
+Asks.SEP = ", "
+function Asks.members(it: Item, rest: string): { [number]: boolean }?
+	local opts = it.options
+	if opts == nil or rest == "" then
+		return nil
+	end
+	local order: { number } = {}
+	for k in opts do
+		table.insert(order, k)
+	end
+	table.sort(order, function(a: number, b: number): boolean
+		return #opts[a] > #opts[b]
+	end)
+	local set: { [number]: boolean } = {}
+	local at = 1
+	while at <= #rest do
+		local hit: number? = nil
+		for _, k in order do
+			local o = opts[k]
+			local stop = at + #o
+			if string.sub(rest, at, stop - 1) == o and (stop > #rest or string.sub(rest, stop, stop + #Asks.SEP - 1) == Asks.SEP) then
+				hit = k
+				break
+			end
+		end
+		if hit == nil then
+			return nil
+		end
+		set[hit :: number] = true
+		at += #opts[hit :: number] + #Asks.SEP
+	end
+	return set
+end
+
+-- The words an answer puts in the reply; nil for an id the request does
+-- not take.
+function Asks.word(it: Item, id: string): string?
+	if id == "set" then
+		return if it.answer == "several" then "" else nil
+	end
+	local k = tonumber(string.match(id, "^o(%d+)$") or "")
+	if k ~= nil then
+		return if it.options ~= nil then (it.options :: { string })[k] else nil
+	end
+	return Asks.WORDS[id]
+end
+
+function Asks.label(it: Item, pick: string, rest: string?): string
+	local k = tonumber(string.match(pick, "^o(%d+)$") or "")
+	if k ~= nil and it.options ~= nil then
+		local o = (it.options :: { string })[k] or ""
+		return Asks.tag(o) or clip(o, 18)
+	elseif pick == "set" then
+		local set = Asks.members(it, rest or "") or {}
+		local tags: { string } = {}
+		local count = 0
+		for k2, o in it.options or {} do
+			if set[k2] then
+				count += 1
+				table.insert(tags, Asks.tag(o) or "")
+			end
+		end
+		return if table.find(tags, "") == nil then table.concat(tags, " ") else count .. " picked"
+	end
+	for _, c in Asks.choices(it) do
+		if c.id == pick then
+			return c.label
+		end
+	end
+	-- "your call on all" can give a request an answer its own list has not.
+	return ({ call = "your call", you = "you do it", answer = "write" } :: { [string]: string })[pick] or pick
 end
 
 -- How a request reads in the reply: a decision by the agent's own question
@@ -124,7 +248,11 @@ local function flat(text: string): string
 end
 
 function Asks.words(it: Item): string
-	if it.group ~= "decide" and it.need ~= nil then
+	-- An option or your words answer the classifier's words ("Choose which
+	-- option to build: 1. …"); only a yes-or-no question keeps the agent's
+	-- own, which "yes" answers.
+	local by_need = it.group == "decide" and (it.answer == "choice" or it.answer == "several" or it.answer == "open")
+	if (it.group ~= "decide" or by_need) and it.need ~= nil then
 		local w = flat(it.need :: string)
 		return string.upper(string.sub(w, 1, 1)) .. string.sub(w, 2)
 	end
@@ -160,6 +288,18 @@ function Asks.read(items: { Item }, field: string): ({ [number]: string }, { [nu
 					for key, words in Asks.WORDS do
 						if rest ~= "" and words == rest then
 							id = key
+						end
+					end
+					-- An option, the options of a several-answer line, or a
+					-- problem you describe.
+					if rest ~= "" then
+						local k = if it.options ~= nil then table.find(it.options :: { string }, rest) else nil
+						if it.answer == "several" and Asks.members(it, rest) ~= nil then
+							id = "set"
+						elseif k ~= nil then
+							id = "o" .. k
+						elseif string.sub(rest, 1, #Asks.WORDS.fails) == Asks.WORDS.fails then
+							id = "fails"
 						end
 					end
 					picks[it.n], typed[it.n], hit = id, rest, true
@@ -207,7 +347,10 @@ function Asks.compose(items: { Item }, picks: { [number]: string }, typed: { [nu
 	for _, it in items do
 		local pick = picks[it.n]
 		if pick ~= nil then
-			local rest: string = if pick == "answer" then ((typed or {} :: { [number]: string })[it.n] or "") else Asks.WORDS[pick] or ""
+			-- A several-answer line and a problem keep the words read
+			-- back or set by the act (`typed`).
+			local own = pick == "answer" or pick == "set" or pick == "fails"
+			local rest: string = if own then ((typed or {} :: { [number]: string })[it.n] or Asks.WORDS[pick] or "") else Asks.word(it, pick) or ""
 			local line = Asks.prefix(items, it) .. rest
 			if #lines > 0 then
 				size += 1
@@ -230,7 +373,9 @@ end
 -- A run of a marked block: plain text, or request `mark`'s quote.
 export type Run = { text: string, mark: number? }
 -- A line of a marked block (a paragraph is one line; a list, one per item).
-export type Line = { key: string, item: boolean, head: boolean, runs: { Run } }
+-- `num`: an ordered item's own number ("1."), which the agent's options
+-- refer to (a bullet before 0.128.0).
+export type Line = { key: string, item: boolean, head: boolean, runs: { Run }, num: string? }
 -- The reply in parts: markdown as it was, or a block that holds marks.
 export type Part = { key: string, md: string?, lines: { Line }? }
 export type Layout = {
@@ -306,7 +451,14 @@ function Asks.layout(items: { Item }, text: string): Layout?
 				end
 			end
 			if ok and inside then
-				table.insert(found, { n = it.n, s = s, e = e })
+				-- A quote that is the whole of a bold run ("**Your
+				-- decision:**") takes its stars, so the run stays bold and no
+				-- stray ** shows.
+				local fs, fe = s :: number, e :: number
+				if string.sub(text, fs - 2, fs - 1) == "**" and string.sub(text, fe + 1, fe + 2) == "**" then
+					fs, fe = fs - 2, fe + 2
+				end
+				table.insert(found, { n = it.n, s = fs, e = fe })
 			end
 		end
 	end
@@ -358,14 +510,26 @@ function Asks.layout(items: { Item }, text: string): Layout?
 			local key = "b" .. bi
 			local body = string.sub(text, b.s, b.e)
 			local lines: { Line } = {}
-			if string.match(body, "^%s*[%-%*] ") ~= nil or string.match(body, "^%s*%d+[%.%)] ") ~= nil then
+			-- A list under a line of its own ("Your decision:\n1. …") keeps
+			-- its items, as one that starts the block, unless a mark runs
+			-- over a line break there: a line holds only whole marks.
+			local spans = false
+			for _, f in found do
+				if f.s >= b.s and f.e <= b.e and string.find(string.sub(text, f.s, f.e), "\n", 1, true) ~= nil then
+					spans = true
+				end
+			end
+			local listed = not spans and (string.match(body, "^%s*[%-%*] ") ~= nil or string.match(body, "^%s*%d+[%.%)] ") ~= nil
+				or string.find(body, "\n%s*[%-%*] ") ~= nil or string.find(body, "\n%s*%d+[%.%)] ") ~= nil)
+			if listed then
 				local li = 0
 				for ls, raw, le in string.gmatch(body .. "\n", "()([^\n]*)()\n") do
 					local line = raw :: string
 					li += 1
 					local lead = string.match(line, "^(%s*[%-%*] )") or string.match(line, "^(%s*%d+[%.%)] )") or ""
 					local lkey = "l" .. li
-					table.insert(lines, { key = lkey, item = lead ~= "", head = false, runs = runs(b.s + (ls :: number) - 1 + #lead, b.s + (le :: number) - 2, "." .. key .. "." .. lkey) })
+					local num = string.match(lead, "(%d+[%.%)])")
+					table.insert(lines, { key = lkey, item = lead ~= "", head = false, num = num, runs = runs(b.s + (ls :: number) - 1 + #lead, b.s + (le :: number) - 2, "." .. key .. "." .. lkey) })
 				end
 			else
 				local head = string.match(body, "^(#+%s+)") or ""
@@ -487,20 +651,48 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		st.folded, st.auto = not hidden, nil
 	elseif act == "ask-quote" then
 		st.quote = if st.quote == n then nil else n
+	elseif act == "ask-show" then
+		-- Shows the tray on every screen (a phone hides it while it is
+		-- folded or a mark unfolded it): the quick row's "pick some…" for a
+		-- request the reply does not mark.
+		st.folded, st.auto = false, nil
 	elseif act == "ask-pick" and n ~= nil then
-		local id = string.match(value or "", "^%d+:%d+:(%a+)$")
-		if id == nil or Asks.WORDS[id] == nil or items[n] == nil then
+		local id = string.match(value or "", "^%d+:%d+:(%w+)$")
+		local it = items[n]
+		if id == nil or it == nil or Asks.word(it, id) == nil then
 			return {}
 		end
-		picks[n] = if picks[n] == id then nil else id
-		local writes = picks[n] == "answer"
+		-- An option of several turns on or off, and the pop-out stays for the
+		-- next one; a problem writes "problem: " and gives the field the
+		-- keys.
+		local k = tonumber(string.match(id, "^o(%d+)$") or "")
+		local several = it.answer == "several" and k ~= nil
+		if several then
+			local set: { [number]: boolean } = (if picks[n] == "set" then Asks.members(it, typed[n] or "") else nil) or {}
+			local kk = k :: number
+			set[kk] = if set[kk] then nil else true
+			local parts: { string } = {}
+			for j, o in it.options or {} do
+				if set[j] then
+					table.insert(parts, o)
+				end
+			end
+			picks[n] = if #parts > 0 then "set" else nil
+			typed[n] = table.concat(parts, Asks.SEP)
+		else
+			picks[n] = if picks[n] == id then nil else id
+			if picks[n] == "fails" then
+				typed[n] = Asks.WORDS.fails
+			end
+		end
+		local writes = picks[n] == "answer" or picks[n] == "fails"
 		local text, cursor = Asks.compose(items, picks, typed, extra, if writes then n else nil)
 		local out: Effect = { text = text, cursor = cursor, focus = writes }
 		-- The pop-out goes on to the next marked request with no answer, and
 		-- closes after the last one, or when the field takes the keys.
 		local pop = ui.ask_pop
 		if pop ~= nil and pop.pane == agent.pane then
-			if writes or picks[n] == nil or layout == nil then
+			if writes or picks[n] == nil or layout == nil or several then
 				ui.ask_pop = if writes then nil else pop
 			else
 				out.reveal = open(Asks.next_open(layout, Asks.answered(picks, typed), n)).reveal
@@ -512,6 +704,12 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		for _, it in items do
 			if not answered[it.n] then
 				picks[it.n] = if it.group == "decide" or it.group == "tell" then "call" elseif it.group == "step" and it.agent_can then "you" elseif it.group == "wait" then "ok" else nil
+				-- What the agent recommends, where it says.
+				if it.rec ~= nil and it.answer == "choice" then
+					picks[it.n] = "o" .. it.rec
+				elseif it.rec_yn ~= nil then
+					picks[it.n] = it.rec_yn
+				end
 			end
 		end
 		ui.ask_pop = nil

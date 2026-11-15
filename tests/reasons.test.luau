@@ -222,6 +222,13 @@ do
 	local answers = ask({ { quote = "Which database should we use?", category = 1, answer = "choice" }, { quote = "Or keep SQLite?", category = 1, answer = "pick" } })
 	check("a request keeps the classifier's answer word; an unknown word goes", answers ~= nil and answers.requests ~= nil
 		and answers.requests[1].answer == "choice" and answers.requests[2].answer == nil)
+	local picked = ask({ { quote = "Which database should we use?", category = 1, answer = "choice", options = { "Postgres", " SQLite ", 7, "Postgres" }, recommended = "SQLite" },
+		{ quote = "Or keep SQLite?", category = 1, answer = "yes_no", options = { "a", "b" }, recommended = "maybe" } })
+	local p1 = if picked ~= nil and picked.requests ~= nil then picked.requests[1] else nil
+	local p2 = if picked ~= nil and picked.requests ~= nil then picked.requests[2] else nil
+	check("a pick keeps its options (strings, trimmed, each once) and the one the agent recommends; a yes-or-no keeps none, and no word that is not yes or no",
+		p1 ~= nil and p1.options ~= nil and table.concat(p1.options, "|") == "Postgres|SQLite" and p1.recommended == "SQLite"
+			and p2 ~= nil and p2.options == nil and p2.recommended == nil)
 	-- The main request: the first (agent's order) of the earliest group.
 	local mixed = ask({
 		{ quote = "Run `make ship` when you are ready.", category = 5 }, -- run: do

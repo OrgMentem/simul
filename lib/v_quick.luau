@@ -59,6 +59,61 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 	local items = Quick.items(actions, agent, VQuick.no_plain(agent))
 	local keys = Quick.keys(agent, items)
 	local buttons: { any } = {}
+	-- A turn that asks one pick between options the agent names (0.128.0;
+	-- user, 2026-11-15, design A): its options lead the row, each sends its
+	-- own words; a phone shows only the agent's label of each ("★ 1", "2")
+	-- when every option has one (cards.css), since the reply's list says what
+	-- each is. "which of these" gets "pick some…", which opens its toggles.
+	-- Quick.items leaves "you decide" and "advise me" out when the agent
+	-- recommends an option: the starred option says the same, by name.
+	local asked = Asks.items(agent)
+	local one = if #asked == 1 and not working and asked[1].options ~= nil and (asked[1].answer == "choice" or asked[1].answer == "several") then asked[1] else nil
+	if one ~= nil then
+		local it = one :: Asks.Item
+		local tagged = true
+		for _, o in it.options :: { string } do
+			if Asks.tag(o) == nil then
+				tagged = false
+			end
+		end
+		local function opt_button(k: number, o: string): any
+			local kids: { any } = {}
+			if it.rec == k then
+				table.insert(kids, U.el("span", { key = "rec", class = "ar-ao-star" }, { U.icon("star") }))
+			end
+			if tagged then
+				local rest = string.match(o, "^%(?%w[%.%)]?%s+(.*)$") or ""
+				table.insert(kids, U.text("ar-quick-l ar-ao-tag", Asks.tag(o) :: string, "tag"))
+				if rest ~= "" then
+					table.insert(kids, U.text("ar-quick-l ar-ao-l ar-ao-rest", rest, "l"))
+				end
+			else
+				table.insert(kids, U.text("ar-quick-l ar-ao-l", o, "l"))
+			end
+			return U.el("button", {
+				key = "o" .. k,
+				class = "ar-quick ar-ao-q" .. (if it.rec == k then " is-rec" else "") .. (if tagged then " is-tagged" else ""),
+				title = "sends: " .. o .. (if it.rec == k then " · the agent recommends it" else ""),
+				-- The turn it was drawn for: a tap that comes after a new
+				-- turn sends nothing (roster.luau `quick-opt`).
+				actions = { click = string.format("quick-opt=%d:%d:%s", agent.pane, k, tostring(agent.since)) },
+			}, kids)
+		end
+		if it.answer == "choice" then
+			for k, o in it.options :: { string } do
+				table.insert(buttons, opt_button(k, o))
+			end
+		elseif Asks.on(ctx.settings) then
+			-- Marked in the reply: its pop-out; else the tray, which lists it.
+			local act = if require("./v_asks").has_mark(ctx, agent, it.n) then string.format("ask-open=%d:%d", agent.pane, it.n) else "ask-show=" .. agent.pane
+			table.insert(buttons, U.el("button", {
+				key = "choose",
+				class = "ar-quick ar-ao-choose",
+				title = "show the items to pick",
+				actions = { click = act },
+			}, { U.text("ar-quick-l", "pick some…", "l") }))
+		end
+	end
 	for _, it in items do
 		local a = it.a
 		local chip = Quick.chip(a, agent)

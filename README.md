@@ -1054,9 +1054,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
     a question in the accent, an optional one only underlined), and a tap
     on a mark opens a small card over the card's quick replies and field
     (Tern's `overlay` hung from the context line, so it stays put while the
-    reply scrolls; the open mark is highlighted) with that request's answers: a decision takes yes, no, your call
-    or write; a question answer, your call or later; a step done or later
-    (and you do it, when the agent could do it itself); a wait ok. ← n of N →
+    reply scrolls; the open mark is highlighted) with that request's
+    answers, by what answers it (0.128.0): a yes-or-no decision takes yes,
+    no or write; a pick between options the agent names takes each option
+    (one line, cut with …; the title holds every word), a star on the one
+    the agent recommends, then your call and advise me when it recommends
+    none, and write; "which of these" takes toggles and write; an open
+    decision write, your call or later; a question answer or later (and
+    your call, when the agent could find out itself); a check looks good,
+    problem (which writes `problem: ` and gives the field the keys) or
+    later; another step done or later (and you do it, when the agent could
+    do it itself); a wait ok. ← n of N →
     steps through the marks; × or ⎋ closes it. A pick never sends: it
     writes one line into the card's reply field, and the field goes when
     you send it, so you read and can change every word first:
@@ -1067,8 +1075,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     3. “Should the new rules replace the old ones or sit beside them?”: yes
     ```
 
-    A decision quotes the agent's question, so a yes answers it; the rest
-    use the classifier's words. Lines are numbered when the turn asks more
+    A yes-or-no decision quotes the agent's question, so a yes answers it;
+    the rest use the classifier's words, which an option answers
+    (`1. Choose which option to build: 2. Keep the toasts`); the options of
+    "which of these" go on one line (`smol, vision`). Lines are numbered when the turn asks more
     than one thing; write and answer put the caret at the end of the line
     and the field takes the keys (on the phone they are field taps, so the
     keyboard comes up), and a line with no words yet does not count as an
@@ -1097,14 +1107,26 @@ The glimpse uses Tern's own chrome, including its translucent background.
     phrase rules read (the classifier off or failed) has no marks, since
     their question may be the wrong one. With two or more requests, or one
     that a plain yes or no does not answer (the classifier's `answer` is
-    `choice` or `open`), the quick actions that show only when it asks
-    leave the row; a single pick between options shows **you decide** and
-    **advise me** in their place (0.96.0).
+    `choice`, `several` or `open`), the quick actions that show only when it
+    asks leave the row; a single pick between options shows **you decide**
+    and **advise me** in their place (0.96.0). Since 0.128.0 a single pick
+    with options puts the options first on the row, each sending its own
+    words at once (user, 2026-11-15: "keep send at once"); a phone shows
+    only the agent's label of each (`★ 1`, `2`, `3`) when every option has
+    one, since the reply's list says what each is, and a wider screen its
+    words too. When the agent recommends one, **you decide** and **advise
+    me** leave the row (the starred option says the same, by name) and
+    `⌃1`–`⌃4` go to the buttons left. A single "which of these" gets
+    **pick some…**, which opens its toggles. A tap on an option drawn for
+    an earlier turn sends nothing.
     Checked in a fixture sandbox with the classifier's answers for four
     requests (palette scenario's MAILROOM): Mac dark and light, and the
     phone client (a touch on answer raised the keyboard and the typed text
     landed on its line); not on the iPhone. [Mac](docs/ask-marks.png),
-    [phone](docs/ask-marks-phone.png).
+    [phone](docs/ask-marks-phone.png). The answers by shape: fixture
+    scenario `askshape` (eight real requests), phone, phone with the
+    keyboard up, on its side and Mac, dark and light; not on the iPhone.
+    [Mac](docs/ask-options.png), [phone](docs/ask-options-phone.png).
 
   Before each send the window checks the agent's identity (see
   [How it works](#how-it-works)). The receipt states:
@@ -2883,6 +2905,45 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.128.0
+
+- **A reply's marks answer by what each request asks** (user, 2026-11-15:
+  "some of the questions are not yes/no"; design A of the askopts
+  prototype). Every decision took yes, no, your call or write; in 100 real
+  turns, 31 of 75 decisions were a pick between options or an open
+  question. The classifier now also gives a pick's `options` (each option
+  the agent names, its own label first), the one it `recommended`, and the
+  answer `several` for "which of these". A pick's pop-out shows its
+  options, a star on the recommended one; "which of these" shows toggles
+  and writes `smol, vision`; a check takes looks good or problem; an open
+  decision write first; a yes-or-no question yes, no or write. Write stays
+  on every decision. See **What a reply asks, marked on it**.
+- **A single pick's options lead the quick row** and send their own words
+  at once (`★ 1`, `2`, `3` on a phone). When the agent recommends one,
+  **you decide** and **advise me** leave the row, and `⌃1`–`⌃4` follow the
+  row as drawn. A tap drawn for an earlier turn sends nothing.
+- **Marked replies keep their lists.** A list under a line of its own
+  ("**Your decision:**" then "1. …") keeps its items and their numbers,
+  which the options refer to, and a quote that is a whole bold run stays
+  bold (it showed `**` before). A quote over a line break keeps its block
+  one line, so it stays marked.
+- **The classifier prompt changed** (`Contracts.CLASSIFY`: the schema's
+  `answer`, `options` and `recommended`; two rules: one entry for a request
+  asked again, and every limit an option has kept in its words). Measured
+  2026-11-15 with GLM 5.3 on 100 turns of the user's sessions, two runs of the
+  new prompt against three of the old: whether a turn asks anything agreed
+  on 96–99 turns between the prompts (94–97 between runs of the old one);
+  whether it needs you on 82–88 (86–88). Requests fell from 147–151 to
+  138–140, mostly a request asked twice now counted once. Each pick with
+  two or more options came back with them (25 and 24); 9 of 11 starred
+  options read right in one run, and the 2 wrong ones were a "which of
+  these" with no recommendation and a fallback ("if you miss, the
+  alternative is …"). The limit rule did not hold every time: "the Chrome
+  clones" lost the agent's "only the three superseded versions". The
+  prompt costs 6 % more input tokens (2,318 against 2,178 a turn).
+- **Fixture scenario `askshape`**: eight agents with real requests of every
+  shape (`AGENT_RADAR_FIXTURE_SCENARIO=askshape`).
 
 ## Changes in 0.127.0
 

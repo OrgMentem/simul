@@ -330,6 +330,8 @@ Contracts.LIMIT = {
 	-- the end kept when longer, and the requests a reason keeps.
 	classify_text = 20000,
 	requests = 6,
+	request_options = 8, -- the options a request keeps (Contracts.request_options)
+	request_option = 120, -- one such option's words
 	after_kind = 40, -- one such kind (omp's `customType`)
 	quick = 4, -- quick actions with a key: ⌃1..⌃4 send the first four a card shows
 	actions = 40, -- quick actions in the settings
@@ -420,7 +422,11 @@ Contracts.THRESHOLD = {
 -- (0.96.0) came later and was checked only on a handful of turns (README,
 -- Changes in 0.96.0): the study found that the kinds cannot tell a permission
 -- from a choice, so the quick-reply row treats a missing or unsure one as
--- yes or no. The prompt is
+-- yes or no. 0.128.0 added `several`, `options`, `recommended` and two rules
+-- (a request asked again is one entry; an option keeps its limits),
+-- measured against the old prompt on 100 turns, two runs against three
+-- (README, Changes in 0.128.0): turn-level agreement stayed within the old
+-- prompt's own run-to-run spread. The prompt is
 -- assembled as:
 --   head, "\n\n", schema, "\n\n", rules, "\n\nCategories for \"what the user must do\":\n",
 --   the numbered kinds ("N. Name — definition Excludes: excludes"), "\n0. none of these",
@@ -436,8 +442,8 @@ Contracts.CLASSIFY = {
 	reasoning = "low",
 	max_tokens = 4000,
 	head = "You read one turn of work between the user and an AI coding agent. A turn runs from the message that started it to the point where the agent stopped and waited for the user. You see the agent's visible text in order; each block says what came just before it.\n\nFind every request that the agent's text makes of the user.",
-	schema = 'Return only JSON, no prose:\n{"requests": [{"quote": "<the shortest exact span of the agent\'s text that holds this request, copied character for character>",\n               "need": "<what the user must do, 4-12 plain words, starting with a verb>",\n               "category": <the number of the one category below that fits this request best>,\n               "required": <true if the agent cannot go on without it; false if it is optional, a suggestion, or a next step after finished work>,\n               "only_user": <true if only the user can do it (their decision, their account, their device, a physical step); false if the agent could do it itself>,\n               "answer": "<yes_no if a plain yes or no answers it; choice if the user must pick one of two or more options the agent names; open if the user must write the answer in their own words>"}],\n "waits": [{"quote": "<exact span>", "on": "<who or what the agent waits for, other than the user, 2-6 words>"}]}',
-	rules = 'Rules:\n- Write each need in your own plain words. Give each request the number of the one category below that fits it best.\n- A request is anything the agent asks of the user: to do, decide, choose, give, check, test, permit or answer something. An offer ("say go and I will") is a request with "required": false.\n- One entry for each separate request. Two requests in one sentence are two entries.\n- No request: "requests": []. Nothing awaited from others: "waits": [].\n- Copy each quote exactly. Do not fix typos, shorten words or join separate sentences.',
+	schema = 'Return only JSON, no prose:\n{"requests": [{"quote": "<the shortest exact span of the agent\'s text that holds this request, copied character for character>",\n               "need": "<what the user must do, 4-12 plain words, starting with a verb>",\n               "category": <the number of the one category below that fits this request best>,\n               "required": <true if the agent cannot go on without it; false if it is optional, a suggestion, or a next step after finished work>,\n               "only_user": <true if only the user can do it (their decision, their account, their device, a physical step); false if the agent could do it itself>,\n               "answer": "<yes_no if a plain yes or no answers it; choice if the user must pick one of two or more options the agent names; several if the user may pick any number of items the agent lists; open if the user must write the answer in their own words>",\n               "options": ["<for choice or several only: each option the agent names, in the agent\'s order, 1-8 words; start with the agent\'s own label for it (A, 1, Option 2) when it has one>"],\n               "recommended": "<the option the agent recommends, copied from options; for yes_no: yes or no; empty when the agent recommends nothing>"}],\n "waits": [{"quote": "<exact span>", "on": "<who or what the agent waits for, other than the user, 2-6 words>"}]}',
+	rules = 'Rules:\n- Write each need in your own plain words. Give each request the number of the one category below that fits it best.\n- A request is anything the agent asks of the user: to do, decide, choose, give, check, test, permit or answer something. An offer ("say go and I will") is a request with "required": false.\n- One entry for each separate request. Two requests in one sentence are two entries. The same request asked again (for example in a closing summary) is one entry.\n- No request: "requests": []. Nothing awaited from others: "waits": [].\n- Copy each quote exactly. Do not fix typos, shorten words or join separate sentences.\n- Keep every limit the agent puts on an option (only, except, at most, first) in its words.',
 	opening_head = "THE MESSAGE THAT STARTED THE TURN (from %s; context only, find no requests in it):", -- %s: "the user or the system", or "another agent"
 	blocks_head = "THE AGENT'S VISIBLE TEXT:",
 	WHO = { user = "the user or the system", agent = "another agent" }, -- the opening's sender
@@ -493,7 +499,42 @@ Contracts.GROUP_LABEL = { decide = "decide", tell = "tell", sign_in = "sign in",
 
 -- A classifier's `answer` word, or nil for anything else.
 function Contracts.request_answer(v: any): RequestAnswer?
-	return if v == "yes_no" or v == "choice" or v == "open" then v :: RequestAnswer else nil
+	return if v == "yes_no" or v == "choice" or v == "open" or v == "several" then v :: RequestAnswer else nil
+end
+
+-- The options of a pick (`answer` choice or several): strings with words,
+-- trimmed, each once, at most LIMIT.options of at most LIMIT.option
+-- characters; nil for any other answer, or when fewer than two are left.
+function Contracts.request_options(v: any, answer: RequestAnswer?): { string }?
+	if (answer ~= "choice" and answer ~= "several") or type(v) ~= "table" then
+		return nil
+	end
+	local out: { string } = {}
+	for _, item in v do
+		if #out >= Contracts.LIMIT.request_options then
+			break
+		end
+		if type(item) == "string" then
+			local words = string.gsub(string.match(item, "^%s*(.-)%s*$") or "", "%s+", " ")
+			if words ~= "" and (utf8.len(words) or #words) <= Contracts.LIMIT.request_option and table.find(out, words) == nil then
+				table.insert(out, words)
+			end
+		end
+	end
+	return if #out >= 2 then out else nil
+end
+
+-- What the agent recommends: one of `options` word for word, or yes / no
+-- for a yes-or-no question; nil for anything else.
+function Contracts.request_recommended(v: any, options: { string }?, answer: RequestAnswer?): string?
+	if type(v) ~= "string" then
+		return nil
+	end
+	local words = string.gsub(string.match(v, "^%s*(.-)%s*$") or "", "%s+", " ")
+	if options ~= nil then
+		return if table.find(options, words) ~= nil then words else nil
+	end
+	return if answer == "yes_no" and (words == "yes" or words == "no") then words else nil
 end
 
 -- The group of a request kind (`decide`, `tell`, `sign_in`, `step` or
@@ -577,8 +618,12 @@ export type RequestGroup = "decide" | "tell" | "sign_in" | "step" | "wait"
 -- itself) are the classifier's own answers; lib/asks.luau reads them.
 -- `answer`: what answers it (the classifier's word, 0.96.0): a plain yes or
 -- no, a pick of the options the agent names, or the user's own words.
-export type RequestAnswer = "yes_no" | "choice" | "open"
-export type Request = { quote: string, kind: RequestKind, need: string?, required: boolean?, only_user: boolean?, answer: RequestAnswer? }
+-- 0.128.0 adds `several` (any number of the listed items), `options` (each
+-- option the agent names, its own label first; Contracts.request_options)
+-- and `recommended` (one of the options, or yes / no;
+-- Contracts.request_recommended).
+export type RequestAnswer = "yes_no" | "choice" | "open" | "several"
+export type Request = { quote: string, kind: RequestKind, need: string?, required: boolean?, only_user: boolean?, answer: RequestAnswer?, options: { string }?, recommended: string? }
 -- The requests of an earlier classified turn of the same agent, kept on a
 -- reason whose text points back to them (Reasons.refers_back): `at` is when
 -- that turn's message was written (unknown after some reloads).

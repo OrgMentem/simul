@@ -96,13 +96,17 @@ local function read_requests(v: any): { C.Request }?
 				quote = if stop ~= nil then string.sub(quote, 1, stop - 1) else quote
 			end
 			local need = if item ~= nil then str(item.need) else nil
+			local answer = if item ~= nil then C.request_answer(item.answer) else nil
+			local options = if item ~= nil then C.request_options(item.options, answer) else nil
 			table.insert(out, {
 				quote = quote,
 				kind = kind :: C.RequestKind,
 				need = if need ~= nil and (utf8.len(need) or #need) <= C.LIMIT.need then need else nil,
 				required = if item ~= nil and type(item.required) == "boolean" then item.required else nil,
 				only_user = if item ~= nil and type(item.only_user) == "boolean" then item.only_user else nil,
-				answer = if item ~= nil then C.request_answer(item.answer) else nil,
+				answer = answer,
+				options = options,
+				recommended = if item ~= nil then C.request_recommended(item.recommended, options, answer) else nil,
 			})
 		end
 	end

@@ -82,7 +82,7 @@ function Quick.no_plain(agent: C.Agent, count: number): boolean
 		return true
 	end
 	local q = single(agent)
-	return q ~= nil and (q.answer == "choice" or q.answer == "open")
+	return q ~= nil and (q.answer == "choice" or q.answer == "open" or q.answer == "several")
 end
 
 local function reply_chars(agent: C.Agent): number
@@ -155,9 +155,15 @@ export type Item = { n: number, a: C.QuickAction }
 -- between options, which gets "you decide" and "advise me"; the marks,
 -- lib/v_asks.luau, answer each request by name).
 function Quick.items(actions: { C.QuickAction }, agent: C.Agent, no_plain: boolean?): { Item }
+	-- An option the agent recommends stands for "you decide", and the
+	-- recommendation answers "advise me" (0.128.0): actions that show only
+	-- for a pick leave the row (lib/v_quick.luau draws the options).
+	local q = single(agent)
+	local starred = q ~= nil and q.answer == "choice" and q.options ~= nil and q.recommended ~= nil
 	local out: { Item } = {}
 	for n, a in actions do
-		if Quick.fits(a, agent) and not (no_plain and asks_only(a)) then
+		local pick_only = #a.when == 1 and a.when[1] == "choice"
+		if Quick.fits(a, agent) and not (no_plain and asks_only(a)) and not (starred and pick_only) then
 			table.insert(out, { n = n, a = a })
 		end
 	end

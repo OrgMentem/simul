@@ -2435,6 +2435,16 @@
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--ar-fg3)}
 .ar-mk-step.is-off{opacity:.3}
 @media (max-width:520px){.ar-mk-tray{margin:2px 6px 6px}.ar-mk-items{max-height:30vh}}
+/* The options of a pick (0.128.0): a chip may shrink to the row and cuts
+   its words with … (its title holds them all); the one the agent recommends
+   carries a star in the decisions' orange. Beside options, "your call",
+   "advise me" and "write" are no options: muted, with a dashed edge. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
+.ar-ao-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--ar-warn) r g b/55%)}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-meta:not(.is-on){color:var(--ar-fg2);border-style:dashed}
+.ar-ao-star{display:inline-flex;flex:none;color:var(--ar-warn)}
+.ar-ao-star .sf-icon{width:11px;height:11px}
 
 /* Tern's icons in place of Unicode marks (0.98.0). */
 .sf-region[data-surface='plugin.agent-radar.roster'] {

@@ -65,7 +65,7 @@ check("choices: each group its own answers", table.concat((function()
 		table.insert(out, table.concat(ids, ","))
 	end
 	return out
-end)(), " ") == "done,later answer,call,later yes,no,call,answer you,done,later")
+end)(), " ") == "done,later answer,later yes,no,answer you,done,later")
 
 local text, cursor = Asks.compose(items, { [3] = "yes", [2] = "answer", [1] = "done" }, { [2] = "user" }, { "Thanks." }, 2)
 check("compose: one numbered line per answer in the agent's order, your own lines after", text == "1. Restart the mail daemon on the Mac: done\n2. Give the account name for the rules: user\n3. “" .. REPLACE .. "”: yes\nThanks.", text)
@@ -175,6 +175,72 @@ check("popover: an overlay hung from the card's context line, not the mark, with
 check("popover: write and answer are field taps, so the phone's keyboard comes up", Fake.by_key(Fake.by_key(overlay, "answer"), "keep-ask-pick=7:2:answer") ~= nil)
 ctx.detail = { pane = 7, pending = true }
 check("reply: none while the card's text loads (the card shows its note), and no pop-out for it", VAsks.reply(ctx, agent, "text") == nil and VAsks.popover(ctx, agent, "main.app.a7") == nil and not VAsks.marked(ctx, agent))
+
+-- Answers by what answers the request (0.128.0) -------------------------------------
+
+local PICK = "Tell me which option to build."
+local ITEMS_Q = "Tell me which items to remove."
+local CHECK = "Test this on the iPhone."
+local SHAPES = "## Options\n\n**Your decision:**\n1. Wait for the other session.\n2. Release now from the branch.\n\n" .. PICK .. " " .. ITEMS_Q .. " " .. CHECK
+local shaped = agent_of({ text = SHAPES, reason = { kind = "asks", source = "classifier", requests = {
+	{ quote = PICK, kind = "decide", need = "choose which option to build", answer = "choice", options = { "1. Wait for the other session", "2. Release now" }, recommended = "1. Wait for the other session" },
+	{ quote = ITEMS_Q, kind = "decide", need = "choose which items to delete", answer = "several", options = { "logs, metrics", "logs", "traces" } },
+	{ quote = CHECK, kind = "check", need = "test it on the iPhone", only_user = true },
+	{ quote = "Your decision:", kind = "decide", need = "choose when to release", answer = "open" },
+} } })
+local s = Asks.items(shaped)
+local function ids(it)
+	local out = {}
+	for _, c in Asks.choices(it) do
+		table.insert(out, c.id .. (if c.rec then "*" else ""))
+	end
+	return table.concat(out, ",")
+end
+check("choices: a pick shows its options, a star on the recommended one, no your call or advise me then", ids(s[1]) == "o1*,o2,answer", ids(s[1]))
+check("choices: which of these shows toggles; a check looks good or problem; an open question write first",
+	ids(s[2]) == "o1,o2,o3,answer" and Asks.choices(s[2])[1].toggle and ids(s[3]) == "works,fails,later" and ids(s[4]) == "answer,call,later", ids(s[2]) .. " " .. ids(s[3]))
+local nostar = table.clone(s[1])
+nostar.rec = nil
+check("choices: a pick with no recommendation keeps your call and advise me", ids(nostar) == "o1,o2,call,advise,answer", ids(nostar))
+check("words: a pick reads by the classifier's words, which its option answers", Asks.words(s[1]) == "Choose which option to build")
+check("label: an option by the agent's own label, else its words cut", Asks.label(s[1], "o2") == "2" and Asks.label(s[2], "o3") == "traces")
+check("members: an option with a comma of its own reads back as one", (function()
+	local m = Asks.members(s[2], "logs, metrics, traces")
+	return m ~= nil and m[1] and not m[2] and m[3]
+end)())
+check("members: a part that is no option reads as your own words", Asks.members(s[2], "logs, sessions") == nil)
+local sui = { drafts = {} }
+local t1 = Asks.act(sui, shaped, "ask-pick", "7:2:o1", "", SHAPES).text :: string
+local t2 = Asks.act(sui, shaped, "ask-pick", "7:2:o3", t1, SHAPES).text :: string
+check("ask-pick several: each tap adds an option, in the agent's order", t2 == "2. Choose which items to delete: logs, metrics, traces", t2)
+local sp, st = Asks.read(s, t2)
+check("read several: the line reads back as the set", sp[2] == "set" and Asks.label(s[2], "set", st[2]) == "2 picked")
+local t3 = Asks.act(sui, shaped, "ask-pick", "7:2:o1", t2, SHAPES).text :: string
+check("ask-pick several: a second tap takes one back, and the last one off clears the line",
+	t3 == "2. Choose which items to delete: traces" and Asks.act(sui, shaped, "ask-pick", "7:2:o3", t3, SHAPES).text == "", t3)
+local opt = Asks.act(sui, shaped, "ask-pick", "7:1:o2", "", SHAPES)
+check("ask-pick: an option writes its words", opt.text == "1. Choose which option to build: 2. Release now" and (Asks.read(s, opt.text :: string))[1] == "o2", opt.text)
+local prob = Asks.act(sui, shaped, "ask-pick", "7:3:fails", "", SHAPES)
+check("ask-pick problem: writes problem: and the field takes the keys", prob.text == "3. Test it on the iPhone: problem: " and prob.focus and (Asks.read(s, (prob.text :: string) .. "the bar misses"))[3] == "fails")
+check("ask-pick: an option the request has not is refused", next(Asks.act(sui, shaped, "ask-pick", "7:1:o9", "", SHAPES)) == nil)
+local allp = Asks.act(sui, shaped, "ask-all", "7", "", SHAPES).text :: string
+check("ask-all: the option the agent recommends", string.find(allp, "1. Choose which option to build: 1. Wait for the other session", 1, true) ~= nil, allp)
+local slay = Asks.layout(s, SHAPES) :: Asks.Layout
+local decision = slay.parts[2]
+check("layout: a list under a line of its own keeps its items and their numbers", decision ~= nil and decision.lines ~= nil and #decision.lines == 3
+	and decision.lines[2].item and decision.lines[2].num == "1." and not decision.lines[1].item)
+check("layout: a quote that is a whole bold run takes its stars", decision.lines[1].runs[1].text == "**Your decision:**" and decision.lines[1].runs[1].mark == 4, decision.lines[1].runs[1].text)
+local across = Asks.items(agent_of({ text = "Choose:\n1. Alpha\n2. Beta", reason = { kind = "asks", source = "classifier", requests = { { quote = "Choose:\n1. Alpha", kind = "decide" } } } }))
+check("layout: a quote over a line break keeps its block one line, so it stays marked", (Asks.layout(across, "Choose:\n1. Alpha\n2. Beta") :: Asks.Layout).paths[1] ~= nil)
+
+-- What the classifier gives ----------------------------------------------------------
+
+check("request_options: strings only, trimmed, each once, two or more, only for a pick",
+	table.concat(C.request_options({ " A ", false, "A", "B  c", "" }, "choice") :: { string }, "|") == "A|B c"
+		and C.request_options({ "A" }, "choice") == nil and C.request_options({ "A", "B" }, "yes_no") == nil and C.request_options("A", "choice") == nil)
+check("request_recommended: one of the options word for word, or yes / no for a yes-or-no question",
+	C.request_recommended("B c", { "A", "B c" }, "choice") == "B c" and C.request_recommended("C", { "A", "B" }, "choice") == nil
+		and C.request_recommended("yes", nil, "yes_no") == "yes" and C.request_recommended("yes", nil, "open") == nil and C.request_recommended(3, nil, "yes_no") == nil)
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

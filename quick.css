@@ -175,3 +175,20 @@
 	.ar-qa-prev-s { width: auto; font-size: 11.5px; color: var(--ar-fg3); }
 	.ar-qa-minis { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 }
+
+/* The options of a turn's one pick lead the row (0.128.0; lib/v_quick.luau):
+   each button is cut at a width, so two fit. A phone shows a labelled
+   option by its label alone ("★ 1", "2"): the reply's own list says what
+   each one is, and three fit in the row. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 240px; min-width: 0; }
+.ar-quick.ar-ao-q .ar-ao-l { display: block; }
+.ar-ao-tag { flex: none; font-weight: 600; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-ao-choose { color: var(--ar-warn); }
+@media (max-width: 520px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 180px; }
+	.ar-quick.ar-ao-q.is-tagged .ar-ao-rest { display: none; }
+}
+@media (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 180px; }
+	.ar-quick.ar-ao-q.is-tagged .ar-ao-rest { display: none; }
+}

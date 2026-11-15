@@ -1658,7 +1658,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     closing an agent release it, even when another card opens. Folding the
     open card, leaving agents, changing the stack setting, resizing, or
     applying a filter also releases it.
-    Counts and arrivals still update; the hold has no inactivity timer.
+    Counts and arrivals still update, and a card that arrives in an all-clear
+    needs you lane widens it; the hold has no inactivity timer.
     At 160 terminal columns or more (about 1300 px at the default font),
     the empty working lane stays even with no card open. Narrow and short
     layouts retain their existing empty-lane behavior.

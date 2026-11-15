@@ -364,6 +364,14 @@ function Lanes.render(ctx: C.ViewCtx): any
 		layouts[ctx.ui] = { shown = {}, stack = ctx.settings.stack,
 			cols = ctx.ui.settings_cols or 0, clear = list.facts.counts.needs == 0 }
 	end
+	-- The hold keeps a lane that empties, never a narrow one that fills: a
+	-- needs-you card ends the all-clear part of it, so the lane takes its
+	-- column (user, 2026-11-15: an arrival under a card open since all
+	-- clear stayed in the 220 px panel, a few letters a line).
+	local held = layouts[ctx.ui]
+	if held ~= nil and list.facts.counts.needs > 0 then
+		held.clear = false
+	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
 	local b, in_b = stack_node(ctx, list, "b", "idle", "fleet")
 	-- `n-<lanes shown>` lets lanes.css choose columns by width and count.

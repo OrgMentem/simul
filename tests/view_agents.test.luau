@@ -1682,6 +1682,26 @@ do
 	check("leaving agents releases the reading hold", gone(app_of(reading), "a.working"))
 	reading.ui.settings_cols, reading.ui.settings_rows = 48, 50
 	check("phone layout does not keep empty working lanes", gone(app_of(reading), "a.working"))
+
+	-- The hold never keeps an all-clear needs lane narrow once a card arrives.
+	local arrive = only({ working = true, idle = true })
+	arrive.ui.settings_cols, arrive.ui.settings_rows = 150, 60
+	arrive.list.facts.counts.needs = 0
+	arrive.ui.open = arrive.list.agents[1].pane
+	local function all_clear(ctx): boolean
+		local class = Fake.by_key(app_of(ctx), "app").p.class
+		return string.find(Lanes.root_class(ctx, class), "is-all-clear", 1, true) ~= nil
+	end
+	check("a card open while all clear keeps the narrow needs lane", all_clear(arrive))
+	local comer = arrive.list.agents[#arrive.list.agents]
+	comer.lane = "needs"
+	arrive.list.facts.counts.needs = 1
+	check("a needs-you arrival under the hold widens the lane", not all_clear(arrive))
+	arrive.ui.open = comer.pane
+	check("opening the arrival keeps the lane wide", not all_clear(arrive))
+	comer.lane = "idle"
+	arrive.list.facts.counts.needs = 0
+	check("a needs lane that empties again while reading keeps its width", not all_clear(arrive))
 end
 
 -- The bar is the one row (0.93.0): on the Mac its view tabs, find, layers,

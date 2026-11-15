@@ -668,12 +668,12 @@ end
 -- settings: defaults, type checks and toggles.
 do
 	local d = radar.settings(nil)
-	check("settings default", d.show_idle and d.sound == false and d.export == false)
-	local s = radar.settings({ show_idle = "no", export = true, remind = 7, toast_waiting = false })
-	check("settings keep valid values and drop invalid and removed ones", s.show_idle and s.export and (s :: any).remind == nil and (s :: any).toast_waiting == nil)
-	local t = radar.toggle(d, "show_idle")
-	check("toggle flips one setting and leaves the input", not t.show_idle and d.show_idle)
-	check("unknown setting changes nothing", radar.toggle(d, "bogus").show_idle and radar.toggle(d, "toast_waiting").export == false)
+	check("settings default", d.sound == false and d.export == false and d.stack)
+	local s = radar.settings({ stack = "no", export = true, remind = 7, toast_waiting = false, show_idle = false })
+	check("settings keep valid values and drop invalid and removed ones", s.stack and s.export and (s :: any).remind == nil and (s :: any).toast_waiting == nil and (s :: any).show_idle == nil)
+	local t = radar.toggle(d, "stack")
+	check("toggle flips one setting and leaves the input", not t.stack and d.stack)
+	check("unknown setting changes nothing", radar.toggle(d, "bogus").stack and radar.toggle(d, "show_idle").export == false)
 	check("sound toggles on and back off", radar.toggle(d, "sound").sound and not radar.toggle(radar.toggle(d, "sound"), "sound").sound)
 	check("sound reads a stored boolean only", radar.settings({ sound = true }).sound and not radar.settings({ sound = "on" }).sound)
 	check("the export is off by default and toggles on", not d.export and radar.toggle(d, "export").export and not radar.toggle(radar.toggle(d, "export"), "export").export)

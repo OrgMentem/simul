@@ -979,8 +979,6 @@ end
 
 -- User settings, shared by every window through `tern.kv`.
 export type Settings = {
-	-- Show the idle count in the status line.
-	show_idle: boolean,
 	-- Play a system sound when an agent starts waiting or ends a turn that
 	-- Tern did not announce.
 	sound: boolean,
@@ -1025,7 +1023,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { show_idle = true, sound = false, export = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { sound = false, export = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1036,9 +1034,6 @@ function radar.settings(raw: any): Settings
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
 	out.active_card = Contracts.read_choice("active_card", raw.active_card)
-	if type(raw.show_idle) == "boolean" then
-		out.show_idle = raw.show_idle
-	end
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
 	end
@@ -1070,9 +1065,7 @@ end
 -- `settings` with `name` flipped. Unknown names change nothing.
 function radar.toggle(settings: Settings, name: string): Settings
 	local out = table.clone(settings)
-	if name == "show_idle" then
-		out.show_idle = not settings.show_idle
-	elseif name == "sound" then
+	if name == "sound" then
 		out.sound = not settings.sound
 	elseif name == "export" then
 		out.export = not settings.export

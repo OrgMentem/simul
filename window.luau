@@ -906,10 +906,10 @@ end
 
 -- Status line
 
--- One segment per lane count: the agents that need you, then working, then
--- idle, as the roster counts them. A click opens the roster, or on a needs-you
--- count jumps to the agent that needs you most. The idle count hides when the
--- settings say so.
+-- Two segments: the agents that need you, then working, as the roster counts
+-- them (user, 2026-11-15: "just keep needs you and working"). A click opens
+-- the roster, or on a needs-you count jumps to the agent that needs you most.
+-- They show while any agent is open, idle ones included.
 local function status_segments(c: { needs: number, working: number, idle: number }): { StatusSegment }?
 	if c.needs + c.working + c.idle == 0 then
 		return nil
@@ -923,9 +923,6 @@ local function status_segments(c: { needs: number, working: number, idle: number
 		},
 		{ text = string.format("%d working", c.working), tone = "muted", command = OPEN },
 	}
-	if settings.show_idle then
-		table.insert(out, { text = string.format("%d idle", c.idle), tone = "muted", command = OPEN })
-	end
 	return out
 end
 
@@ -4253,7 +4250,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		end
 	end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, {
-		show_idle = settings.show_idle,
 		sound = settings.sound,
 		export = settings.export,
 		domain_focus = settings.domain_focus,

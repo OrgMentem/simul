@@ -29,7 +29,6 @@ end
 local NOW: number = sample.now
 
 local SETTINGS: C.Settings = {
-	show_idle = true,
 	sound = true,
 	export = true,
 	stack = false, all_windows = false, quiet = false,

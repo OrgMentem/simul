@@ -329,7 +329,6 @@ local function read_settings(raw: any): C.Settings
 	end
 	local base = radar.settings(raw)
 	return {
-		show_idle = base.show_idle,
 		sound = base.sound,
 		export = base.export,
 		domain_focus = base.domain_focus,
@@ -374,7 +373,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
+		tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
 		tostring(s.domain_focus),
 		tostring(s.return_key),
 		tostring(s.classify_model),

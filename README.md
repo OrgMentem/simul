@@ -37,11 +37,11 @@ Run `bash tools/shots.sh native` for the five-size state matrix in `docs/native-
 The loading fixture holds the first read; it does not measure real startup time.
 The glimpse uses Tern's own chrome, including its translucent background.
 
-- **Status line:** `2 needs you · 1 working · 1 idle`, as three segments. The
+- **Status line:** `2 needs you · 1 working`, as two segments (no idle count
+  since 0.125.0). The
   needs you count turns amber while any agent needs you; a click on it jumps to
-  the agent that needs you most, a click on the other two opens the roster.
-  The segments hide
-  when no agent is open. The idle count can be turned off in the settings.
+  the agent that needs you most, a click on the working count opens the roster.
+  The segments hide when no agent is open.
   Since Tern 0.9.17 they show in the widget bar's **Plugin segments** widget;
   the queue widget (see [The widget](#the-widget)) is a separate choice.
   The counts come from each agent's state alone, so every kind of agent
@@ -1427,7 +1427,6 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
     | Setting | Default |
     | --- | --- |
-    | show the idle count in the status line | on |
     | sound when an agent needs you | off |
     | write `attention.json` for the SketchyBar item and the hotkey | off |
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
@@ -2883,6 +2882,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.125.0
+
+- **The status line shows `needs you` and `working` only.** The idle count
+  and its setting, **show the idle count in the status line**, are gone
+  (user, 2026-11-15: "just keep needs you and working"). The two segments
+  still show while any agent is open, idle ones included. A stored
+  `show_idle` value is ignored.
 
 ## Changes in 0.124.0
 

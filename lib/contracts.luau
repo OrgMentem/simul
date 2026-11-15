@@ -1226,7 +1226,6 @@ export type When = "asks" | "choice" | "offers" | "failed" | "blocked" | "long" 
 export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
-	show_idle: boolean,
 	sound: boolean,
 	export: boolean,
 	domain_focus: boolean?,

@@ -43,10 +43,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
+local SETTINGS = { sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
 
 local function with_actions(actions)
-	return { show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = actions }
+	return { sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = actions }
 end
 
 -- Puts typed text in a draft.

@@ -411,6 +411,7 @@ local function read_agent(v: any): C.Agent?
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
+		left_at = num(t.left_at),
 		prompt_sender = num(t.prompt_sender),
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),

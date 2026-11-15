@@ -4880,20 +4880,26 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "crew-leave" or act == "crew-join" then
-		-- Your leave or join choice, by the agent's omp session (kv
-		-- reports_v1): every window's next poll draws the crews again from it,
-		-- and the host drops the lead's open messages to a worker that left.
+		-- Your leave or join choice, in the agent's own kv key (one omp
+		-- session each, so two windows never merge a shared map): every
+		-- window's next poll draws the crews again from it, and a leave
+		-- cancels the lead's earlier open messages to the worker.
 		local agent = find_agent(roster.list, target_pane(roster, value))
 		if agent ~= nil and agent.omp_session ~= nil and agent.lineage ~= nil then
-			local now = os.time()
-			local ok, raw = pcall(tern.kv.get, C.REPORTS_KEY)
-			local sessions: C.Reports = {}
-			-- A choice is kept 30 days: a session older than that has no card.
-			for key, row in C.read_reports(if ok then raw else nil) do
-				if now - row.at <= 30 * 86400 then sessions[key] = row end
+			local key = C.report_key(agent.omp_session :: string)
+			local ok, raw = pcall(tern.kv.get, key)
+			if not ok then
+				notice(roster, "could not read the crew choice, try again")
+				return
 			end
-			sessions[agent.omp_session] = { reports_to = if act == "crew-leave" then "user" else "parent", at = now }
-			if not pcall(require("./lib/kv").shared, tern, C.REPORTS_KEY, { schema = 1, sessions = sessions }) then
+			-- Whole seconds rounded up: the feed stamps messages in fractions,
+			-- and one sent in the second of the tap is before it.
+			local now = os.time() + 1
+			local old = C.read_report(raw)
+			local leaving = act == "crew-leave"
+			local row = { reports_to = if leaving then "user" else "parent", at = now,
+				left_at = if leaving then now elseif old ~= nil then old.left_at else nil }
+			if not pcall(require("./lib/kv").shared, tern, key, row) then
 				notice(roster, "could not save the crew change")
 			end
 		end

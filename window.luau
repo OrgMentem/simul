@@ -813,7 +813,6 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		focus_areas_file = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas_file else nil,
 		focus_home = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
 		folder_areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
-		reports = Contracts.read_reports(tern.kv.get(Contracts.REPORTS_KEY)),
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1390,6 +1389,13 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.prompt_env = facts.prompt_env
 				agent.omp_session = if type(facts.omp_session) == "string" then facts.omp_session else nil
 				agent.lineage = Contracts.read_lineage(facts.lineage)
+				-- Your leave or join choice (one kv key per spawned session).
+				local choice: Contracts.Report? = nil
+				if agent.lineage ~= nil and agent.omp_session ~= nil then
+					local ok, raw = pcall(tern.kv.get, Contracts.report_key(agent.omp_session :: string))
+					choice = if ok then Contracts.read_report(raw) else nil
+				end
+				agent.reports_to, agent.left_at = Contracts.reports_to(agent.lineage, choice)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
 				agent.intent_kind = agent.reason_kind
 				if type(facts.prompt_from) == "string" then

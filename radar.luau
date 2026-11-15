@@ -80,6 +80,10 @@ export type Agent = {
 	prompt_env: Contracts.PromptEnv?,
 	omp_session: string?,
 	lineage: Contracts.Lineage?,
+	-- Whom it reports to now and when you last moved it out of its crew
+	-- (Contracts.reports_to, from its lineage and your kv choice).
+	reports_to: Contracts.ReportsTo?,
+	left_at: number?,
 	prompt_sender: number?,
 	user_prompt_at: number?,
 	intent_kind: string?,
@@ -800,6 +804,7 @@ function radar.place(agents: { Agent }, now: number, ledger: any?)
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn,
 			prompt_env = a.prompt_env,
+			omp_session = a.omp_session, lineage = a.lineage, reports_to = a.reports_to, left_at = a.left_at,
 			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
 		}
 	end

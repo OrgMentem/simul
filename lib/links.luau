@@ -148,6 +148,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		local driving = busy(a) and a.turn_started ~= nil and e.at >= a.turn_started
 		local judging = e.expects_reply == nil and not e.conversation and a.state == "idle" and a.lane == "needs" and a.reason == nil
 		if e.to_turn and not busy(r) and not driving and not judging and (not e.awaits or returned(r, a.pane, e.at, nil)) then continue end
+		if L.cancelled(e, agents) then continue end
 		table.insert(out, e)
 	end
 	table.sort(out, function(a, b)
@@ -235,10 +236,10 @@ end
 -- A crew is a lead that reports to you together with every agent below it
 -- through reports-to (CONTEXT.md: crew, reports to, lead, worker). Spawn
 -- lineage and your leave and join choices decide it (`Agent.reports_to`,
--- which WModel.build sets); messages and waits never make or end one, they
--- only place agents in lanes (place_all).
--- A parent is found by its omp session, so one that resumed in another pane
--- is still the parent; by its pane only while that pane's session is unknown.
+-- which the window and the host set from kv); messages and waits never make
+-- or end one, they only place agents in lanes (place_all).
+-- A parent is found by its omp session only, so one that resumed in another
+-- pane is still the parent, and a pane that now runs another session is not.
 -- A worker whose parent is gone is in no crew (a loose child).
 function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 	local by_session: { [string]: number } = {}
@@ -250,10 +251,6 @@ function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 		if live(a) and a.reports_to == "parent" and a.lineage ~= nil then
 			local lineage = a.lineage :: C.Lineage
 			local found = by_session[lineage.parent_session]
-			if found == nil then
-				local other = agents[lineage.parent_pane]
-				if other ~= nil and other.omp_session == nil and live(other) then found = lineage.parent_pane end
-			end
 			if found ~= nil and found ~= pane then parent[pane] = found end
 		end
 	end
@@ -323,21 +320,13 @@ function L.project(list: C.List, edges: { SavedEdge })
 end
 
 -- Leave crew cancels the lead's open messages to the worker (CONTEXT.md:
--- cancelled message): an edge from the worker's parent sent before you moved
--- the worker to you goes. A known handoff id never comes back (prepare's
--- closed hands), so joining the crew again does not reopen it.
-function L.cancel(edges: { SavedEdge }, agents: Agents, reports: C.Reports): { SavedEdge }
-	local out: { SavedEdge } = {}
-	for _, e in edges do
-		local receiver, sender = agents[e.to], agents[e.from]
-		local lineage = if receiver ~= nil then receiver.lineage else nil
-		local choice = if receiver ~= nil and receiver.omp_session ~= nil then reports[receiver.omp_session] else nil
-		local cancelled = lineage ~= nil and choice ~= nil and choice.reports_to == "user" and choice.at >= lineage.at
-			and e.at < choice.at and sender ~= nil
-			and (sender.omp_session == lineage.parent_session or (sender.omp_session == nil and e.from == lineage.parent_pane))
-		if not cancelled then table.insert(out, e) end
-	end
-	return out
+-- cancelled message): an edge from the worker's parent session sent before
+-- you last moved the worker out (`left_at`, kept after a join) is gone in
+-- every reconciliation, so neither a known id nor a legacy hand brings it back.
+function L.cancelled(e: SavedEdge, agents: Agents): boolean
+	local receiver, sender = agents[e.to], agents[e.from]
+	if receiver == nil or sender == nil or receiver.left_at == nil or receiver.lineage == nil then return false end
+	return e.at < (receiver.left_at :: number) and sender.omp_session == (receiver.lineage :: C.Lineage).parent_session
 end
 
 function L.read(value: any): { SavedEdge }
@@ -483,7 +472,13 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			if pane and present[pane] and facts[pane] == nil then turns[key] = turn end
 		end
 	end
-	store(t, L.cancel(L.reconcile(agents, retained, now), agents, C.read_reports(t.kv.get(C.REPORTS_KEY))), turns, previous)
+	for _, a in agents do
+		if a.lineage ~= nil and a.omp_session ~= nil then
+			local ok, raw = pcall(t.kv.get, C.report_key(a.omp_session :: string))
+			a.reports_to, a.left_at = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
+		end
+	end
+	store(t, L.reconcile(agents, retained, now), turns, previous)
 end
 
 return L

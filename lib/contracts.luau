@@ -170,9 +170,11 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 Contracts.LINKS_KEY = "links_v1" -- open handoffs by sender; host is the only writer
--- Leave crew and join crew: `{ schema = 1, sessions = Reports }`. Writer: the
--- window, on your tap (a read-modify-write of one session's row).
-Contracts.REPORTS_KEY = "reports_v1"
+-- Leave crew and join crew, one key per child session (`report_key`): only a
+-- tap writes it, one session's row, so two windows never write one value.
+function Contracts.report_key(session: string): string
+	return "reports_v1." .. session
+end
 
 -- Small liveness memo only; one writer: the host feed reader.
 Contracts.FEED_PIDS_KEY = "feed_pids_v1"
@@ -756,9 +758,10 @@ export type PromptEnv = { id: string, from_pane: number, from_title: string, exp
 -- its omp session id, so a parent that resumed in another pane is still found.
 export type ReportsTo = "parent" | "user"
 export type Lineage = { parent_session: string, parent_pane: number, reports_to: ReportsTo, spawn_id: string, at: number }
--- Leave crew and join crew (CONTEXT.md), by the child's omp session id: what
--- you chose and when. The newer of this and the session's lineage counts.
-export type Reports = { [string]: { reports_to: ReportsTo, at: number } }
+-- Your leave or join choice for one child session (CONTEXT.md): the newest
+-- choice and when, and when it last left a crew. A choice older than the
+-- session's lineage does not count.
+export type Report = { reports_to: ReportsTo, at: number, left_at: number? }
 export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
@@ -783,6 +786,7 @@ export type Agent = {
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
+	left_at: number?, -- when you last moved it out of its crew; the lead's earlier messages to it are cancelled
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
 	reason: Reason?, -- set for needs-you agents
@@ -1341,27 +1345,21 @@ function Contracts.read_lineage(v: any): Lineage?
 	return { parent_session = v.parent_session, parent_pane = v.parent_pane, reports_to = v.reports_to, spawn_id = v.spawn_id, at = v.at }
 end
 
--- The leave and join choices from `reports_v1`; rows of another shape are dropped.
-function Contracts.read_reports(value: any): Reports
-	local out: Reports = {}
-	local sessions = if type(value) == "table" and value.schema == 1 and type(value.sessions) == "table" then value.sessions else {}
-	for key, row in sessions do
-		if session_id(key) and type(row) == "table" and (row.reports_to == "parent" or row.reports_to == "user")
-			and type(row.at) == "number" then
-			out[key] = { reports_to = row.reports_to, at = row.at }
-		end
-	end
-	return out
+-- A choice as `report_key` holds it, else nil.
+function Contracts.read_report(row: any): Report?
+	if type(row) ~= "table" or (row.reports_to ~= "parent" and row.reports_to ~= "user") or type(row.at) ~= "number" then return nil end
+	return { reports_to = row.reports_to, at = row.at, left_at = if type(row.left_at) == "number" then row.left_at else nil }
 end
 
--- Whom an agent reports to now: your newer leave or join choice, else its
--- lineage; nil when nothing spawned it (it reports to you).
-function Contracts.reports_to(agent: { omp_session: string?, lineage: Lineage? }, reports: Reports): ReportsTo?
-	local lineage = agent.lineage
-	if lineage == nil then return nil end
-	local choice = if agent.omp_session ~= nil then reports[agent.omp_session] else nil
-	if choice ~= nil and choice.at >= lineage.at then return choice.reports_to end
-	return lineage.reports_to
+-- Whom an agent reports to now, and when it last left its crew (the cutoff
+-- of the lead's cancelled messages): your choice when it is newer than the
+-- lineage, else the lineage. Nil, nil when nothing spawned it (it reports
+-- to you).
+function Contracts.reports_to(lineage: Lineage?, choice: Report?): (ReportsTo?, number?)
+	if lineage == nil then return nil, nil end
+	if choice == nil or choice.at < lineage.at then return lineage.reports_to, nil end
+	local left = if choice.left_at ~= nil and choice.left_at >= lineage.at then choice.left_at else nil
+	return choice.reports_to, left
 end
 
 local function trim(text: string): string

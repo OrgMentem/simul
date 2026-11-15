@@ -17,10 +17,10 @@ local function agent(pane, state, started, name, hands, reason)
 		title = name .. ": task", project = "release", cwd = "/release", hands = hands or {},
 		lane = if state == "working" then "working" elseif state == "waiting_input" or reason then "needs" else "idle",
 		reason = if reason then { kind = reason, source = "rules" } else nil,
-		seen = false, dismissed = false, alert = false }
+		seen = false, dismissed = false, alert = false, omp_session = "s" .. pane }
 end
 -- A worker that `parent` spawned and that reports to it (CONTEXT.md: spawn,
--- reports to); the parent has no session id here, so its pane names it.
+-- reports to); every agent here runs omp session "s<pane>".
 local function spawned(a, parent, reports_to)
 	a.lineage = { parent_session = "s" .. parent, parent_pane = parent, reports_to = "parent", spawn_id = "sp" .. a.pane, at = 1 }
 	a.reports_to = reports_to or "parent"
@@ -449,18 +449,28 @@ do
 	local ring = listed({ a, b })
 	L.project(ring, {})
 	check("two sessions that name each other make no crew", #ring.crews == 0)
-	-- Leave crew cancels the lead's open messages to the worker sent before it.
+	-- Leave crew cancels the lead's open messages to the worker sent before it,
+	-- also after a join (the cutoff stays), in every reconciliation.
 	lead.state = "working"
-	local agents = { [7] = lead, [2] = w1 }
 	w1.lineage = lineage("lead", 7, 5)
-	local edges = { { from = 7, to = 2, at = 20, awaits = true, id = "ask" }, { from = 7, to = 2, at = 40, awaits = true, id = "later" },
-		{ from = 2, to = 7, at = 25, awaits = false, id = "report" } }
-	local kept = L.cancel(edges, agents, { w1 = { reports_to = "user", at = 30 } })
-	check("leave crew cancels the lead's earlier messages to the worker only", #kept == 2 and kept[1].id == "later" and kept[2].id == "report")
-	check("a join (or no choice) cancels nothing", #L.cancel(edges, agents, { w1 = { reports_to = "parent", at = 30 } }) == 3 and #L.cancel(edges, agents, {}) == 3)
-	check("a choice older than the spawn cancels nothing", #L.cancel(edges, agents, { w1 = { reports_to = "user", at = 2 } }) == 3)
-	check("reports_to: a newer choice beats the lineage", C.reports_to(w1, { w1 = { reports_to = "user", at = 30 } }) == "user"
-		and C.reports_to(w1, { w1 = { reports_to = "user", at = 2 } }) == "parent" and C.reports_to(agent(9, "idle", 1, "X"), {}) == nil)
+	local agents = { [7] = lead, [2] = w1 }
+	local ask, later = { from = 7, to = 2, at = 20, awaits = true }, { from = 7, to = 2, at = 40, awaits = true, id = "later" }
+	local report = { from = 2, to = 7, at = 25, awaits = false, id = "report" }
+	w1.left_at = 30
+	check("a leave cancels the lead's earlier messages to the worker only",
+		L.cancelled(ask, agents) and not L.cancelled(later, agents) and not L.cancelled(report, agents))
+	w1.left_at = nil
+	local open = #L.reconcile(agents, { ask }, 50)
+	w1.left_at = 30
+	check("a cancelled legacy edge does not come back in a reconciliation", open == 1 and #L.reconcile(agents, { ask }, 50) == 0)
+	local other = agent(8, "working", 10, "OTHER"); other.omp_session = "other"
+	check("only the parent session's messages are cancelled", not L.cancelled({ from = 8, to = 2, at = 20, awaits = true }, { [8] = other, [2] = w1 }))
+	local l5 = lineage("lead", 7, 5)
+	local rt1, left1 = C.reports_to(l5, { reports_to = "user", at = 30, left_at = 30 })
+	local rt2, left2 = C.reports_to(l5, { reports_to = "parent", at = 40, left_at = 30 })
+	local rt3, left3 = C.reports_to(l5, { reports_to = "user", at = 2, left_at = 2 })
+	check("reports_to: a newer choice counts and a join keeps the leave cutoff; an older one does not count",
+		rt1 == "user" and left1 == 30 and rt2 == "parent" and left2 == 30 and rt3 == "parent" and left3 == nil and C.reports_to(nil, nil) == nil)
 end
 
 print("ok   links: " .. checks .. " checks")

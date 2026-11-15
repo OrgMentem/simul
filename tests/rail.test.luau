@@ -233,7 +233,7 @@ do
 		end
 		return a
 	end
-	local root = agent(1, "LEAD: Ship the release", "working", "working", { alert = false, reason = { kind = "awaits", source = "rules" } })
+	local root = agent(1, "LEAD: Ship the release", "working", "working", { alert = false, reason = { kind = "awaits", source = "rules" }, omp_session = "root" })
 	local w1 = agent(2, "W1: Check the notes", "working", "working", { alert = false })
 	local w2 = agent(3, "W2: Check the package", "idle", "needs", { reason = { kind = "done", source = "rules" }, seen = true, alert = false, queue = 8 })
 	local w3 = agent(4, "W3: Run the tests", "waiting_input", "needs", { reason = { kind = "dialog", source = "signal" }, dialog = { question = "Rerun?", options = { "yes" } }, queue = 5 })

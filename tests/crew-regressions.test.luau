@@ -49,7 +49,8 @@ do
 	local w2 = agent(3, "W2: Package", 21, "working")
 	w2.lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp3", at = 1 }
 	w2.reports_to = "parent"
-	local a, b = list({ agent(1, "LEAD: Release", 41, "working") }), list({ w2 }, "2")
+	local lead = agent(1, "LEAD: Release", 41, "working"); lead.omp_session = "lead"
+	local a, b = list({ lead }), list({ w2 }, "2")
 	local ledger = saved({ { from = 1, to = 3, at = 20, awaits = true, from_turn = 10, to_turn = 21, root = 1 } }, {
 		["1"] = { started = 41, from = 2, cut = 10 }, ["3"] = { started = 21, from = 1 },
 	})
@@ -107,6 +108,7 @@ do
 	local root, cold, warm = agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Cold", 21, "waiting_input"), agent(3, "W2: Expiring", 21, "waiting_input")
 	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300, seen = false }, 2
 	warm.cache, warm.queue = { tone = "expiring", deadline = 70, ttl = 300, seen = false }, 1
+	root.omp_session = "lead"
 	local source = list({ root, cold, warm })
 	for _, member in { cold, warm } do
 		member.lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp" .. member.pane, at = 1 }

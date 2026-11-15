@@ -707,10 +707,11 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   A worker's menu has **leave the crew (it reports to you)**; a spawned
   agent that reports to you has **join its parent's crew**. The choice is
-  kept by omp session in `reports_v1` (30 days) and counts while it is newer
-  than the spawn. Leaving cancels the lead's open messages to the worker:
-  the host drops those edges from `links_v1`, and joining again does not
-  reopen them.
+  kept in one kv key per omp session (`reports_v1.<session>`, so two windows
+  never merge one map) and counts while it is newer than the spawn. Leaving
+  cancels the lead's open messages to the worker sent before the tap: every
+  reconciliation drops them (host and windows), also after the worker joins
+  again, since the row keeps the last leave time.
 
   The host keeps unresolved handoffs in `links_v1`, with one writer through
   `lib/kv.luau`. A reply can start another turn without losing the root's

@@ -495,16 +495,16 @@ end
 do
 	local lead = finished(1, NOW - 500, { hands = { { to = 2, at = NOW - 30 } }, turn_started = NOW - 600, intent_kind = "awaits", omp_session = "lead" })
 	local lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp", at = NOW - 40 }
-	local worker = mk(2, "working", NOW - 29, { turn_started = NOW - 29, omp_session = "w2", lineage = lineage })
+	local worker = mk(2, "working", NOW - 29, { turn_started = NOW - 29, omp_session = "w2", lineage = lineage, reports_to = "parent" })
 	local list = build({ lead, worker, mk(3, "working", NOW - 600) })
 	check("a spawned worker that reports to its lead forms one crew", #list.crews == 1 and list.crews[1].root == 1 and #list.crews[1].members == 2)
 	check("only the non-root hides", not find(list, 1).hidden_in_crew and find(list, 2).hidden_in_crew == true)
 	check("counts still count agents", list.facts.counts.working == 3)
 	check("an independent agent has no crew", find(list, 3).crew == nil)
-	local left = build({ lead, worker, mk(3, "working", NOW - 600) }, nil, { reports = { w2 = { reports_to = "user", at = NOW - 10 } } })
-	check("a newer leave choice takes the worker out of the crew", #left.crews == 0 and find(left, 2).reports_to == "user")
-	local older = build({ lead, worker }, nil, { reports = { w2 = { reports_to = "user", at = NOW - 50 } } })
-	check("a choice older than the lineage does not count", #older.crews == 1 and find(older, 2).reports_to == "parent")
+	worker.reports_to, worker.left_at = "user", NOW - 10
+	local left = build({ lead, worker, mk(3, "working", NOW - 600) })
+	check("a worker you moved out (reports to you) is in no crew; the list keeps its cutoff", #left.crews == 0
+		and find(left, 2).reports_to == "user" and find(left, 2).left_at == NOW - 10)
 end
 
 -- Facts.

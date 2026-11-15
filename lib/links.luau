@@ -232,45 +232,53 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 	return out
 end
 
--- A crew is agents that depend on each other: a handoff joins two agents only
--- while one waits on the other. That is an awaited handoff (`expects_reply`,
--- a judged `awaits`), a reply within a conversation the receiver started
--- (place_all's own wait test), or a sender still running the turn that sent
--- it (a live driver). A one-way handoff whose sender's turn has ended joins
--- nothing (user, 2026-11-09: "this was a one-way message, and shouldn't form
--- a crew"): its edge stays open for the receiver's sender label and the
--- sender's `not started`.
-local function binds(e: SavedEdge, agents: Agents): boolean
-	if e.awaits or (e.id == nil and e.expects_reply == nil and e.conversation) then return true end
-	local sender = agents[e.from]
-	return busy(sender) and sender.turn_started ~= nil and e.at >= sender.turn_started
-end
-
+-- A crew is a lead that reports to you together with every agent below it
+-- through reports-to (CONTEXT.md: crew, reports to, lead, worker). Spawn
+-- lineage and your leave and join choices decide it (`Agent.reports_to`,
+-- which WModel.build sets); messages and waits never make or end one, they
+-- only place agents in lanes (place_all).
+-- A parent is found by its omp session, so one that resumed in another pane
+-- is still the parent; by its pane only while that pane's session is unknown.
+-- A worker whose parent is gone is in no crew (a loose child).
 function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
-	local adjacent: { [number]: { number } } = {}
-	local bound: { SavedEdge } = {}
-	for _, e in edges do
-		if not agents[e.from] or not agents[e.to] or not binds(e, agents) then continue end
-		table.insert(bound, e)
-		adjacent[e.from] = adjacent[e.from] or {}; adjacent[e.to] = adjacent[e.to] or {}
-		table.insert(adjacent[e.from], e.to); table.insert(adjacent[e.to], e.from)
+	local by_session: { [string]: number } = {}
+	for pane, a in agents do
+		if a.omp_session ~= nil and live(a) then by_session[a.omp_session] = pane end
 	end
-	local seen, crews = {}, {}
-	for pane in adjacent do
-		if seen[pane] then continue end
-		local members, stack, set = {}, { pane }, {}
-		while #stack > 0 do
-			local at = table.remove(stack) :: number
-			if seen[at] then continue end
-			seen[at], set[at] = true, true
-			table.insert(members, at)
-			for _, to in adjacent[at] do if not seen[to] then table.insert(stack, to) end end
+	local parent: { [number]: number } = {}
+	for pane, a in agents do
+		if live(a) and a.reports_to == "parent" and a.lineage ~= nil then
+			local lineage = a.lineage :: C.Lineage
+			local found = by_session[lineage.parent_session]
+			if found == nil then
+				local other = agents[lineage.parent_pane]
+				if other ~= nil and other.omp_session == nil and live(other) then found = lineage.parent_pane end
+			end
+			if found ~= nil and found ~= pane then parent[pane] = found end
 		end
-		if #members < 2 then continue end
-		local own: { SavedEdge } = {}
-		for _, e in bound do if set[e.from] and set[e.to] then table.insert(own, e) end end
-		local root = if own[1].root and set[own[1].root] then own[1].root :: number else own[1].from
+	end
+	-- Each worker's lead at the top; a cycle (two sessions naming each other)
+	-- has none and makes no crew.
+	local groups: { [number]: { number } } = {}
+	for pane in parent do
+		local seen: { [number]: boolean } = {}
+		local at = pane
+		while parent[at] ~= nil and not seen[at] do
+			seen[at] = true
+			at = parent[at]
+		end
+		if parent[at] == nil then
+			groups[at] = groups[at] or { at }
+			table.insert(groups[at], pane)
+		end
+	end
+	local crews = {}
+	for root, members in groups do
+		local set: { [number]: boolean } = {}
+		for _, member in members do set[member] = true end
 		table.sort(members, function(a, b) return if a == b then false elseif a == root then true elseif b == root then false else a < b end)
+		local own: { SavedEdge } = {}
+		for _, e in edges do if set[e.from] and set[e.to] then table.insert(own, e) end end
 		local lane: C.Lane = "idle"
 		local needs = {}
 		for _, member in members do
@@ -312,6 +320,24 @@ function L.project(list: C.List, edges: { SavedEdge })
 		if urgent then root.cache, root.reason, root.queue = urgent.cache, urgent.reason, urgent.queue end
 	end
 	list.crews, list.facts.in_crews = crews, counts
+end
+
+-- Leave crew cancels the lead's open messages to the worker (CONTEXT.md:
+-- cancelled message): an edge from the worker's parent sent before you moved
+-- the worker to you goes. A known handoff id never comes back (prepare's
+-- closed hands), so joining the crew again does not reopen it.
+function L.cancel(edges: { SavedEdge }, agents: Agents, reports: C.Reports): { SavedEdge }
+	local out: { SavedEdge } = {}
+	for _, e in edges do
+		local receiver, sender = agents[e.to], agents[e.from]
+		local lineage = if receiver ~= nil then receiver.lineage else nil
+		local choice = if receiver ~= nil and receiver.omp_session ~= nil then reports[receiver.omp_session] else nil
+		local cancelled = lineage ~= nil and choice ~= nil and choice.reports_to == "user" and choice.at >= lineage.at
+			and e.at < choice.at and sender ~= nil
+			and (sender.omp_session == lineage.parent_session or (sender.omp_session == nil and e.from == lineage.parent_pane))
+		if not cancelled then table.insert(out, e) end
+	end
+	return out
 end
 
 function L.read(value: any): { SavedEdge }
@@ -447,6 +473,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, reason = f.reason,
+			omp_session = f.omp_session, lineage = f.lineage,
 		}
 	end
 	local turns = L.prepare(agents, previous)
@@ -456,7 +483,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			if pane and present[pane] and facts[pane] == nil then turns[key] = turn end
 		end
 	end
-	store(t, L.reconcile(agents, retained, now), turns, previous)
+	store(t, L.cancel(L.reconcile(agents, retained, now), agents, C.read_reports(t.kv.get(C.REPORTS_KEY))), turns, previous)
 end
 
 return L

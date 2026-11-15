@@ -78,6 +78,8 @@ export type Agent = {
 	turn_started: number?,
 	prompt_from: string?,
 	prompt_env: Contracts.PromptEnv?,
+	omp_session: string?,
+	lineage: Contracts.Lineage?,
 	prompt_sender: number?,
 	user_prompt_at: number?,
 	intent_kind: string?,

@@ -303,6 +303,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
 		tool = value.tool, step = Steps.facts(value.turn.items), handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, prompt_env = value.turn.prompt_env, dialog = value.dialog, feed = value,
+		omp_session = value.session_id, lineage = C.read_lineage(value.lineage),
 	}
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
 		facts.handoffs = previous.handoffs

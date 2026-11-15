@@ -161,6 +161,16 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	elseif agent.snoozed then
 		table.insert(out, item("wake=" .. pane, "wake: back to needs you", "wake"))
 	end
+	-- Leave crew and join crew (CONTEXT.md): only for an agent that something
+	-- spawned. One that reports to you joins its parent's crew; one that
+	-- reports to its parent leaves it.
+	if agent.lineage ~= nil and agent.omp_session ~= nil then
+		if agent.reports_to == "user" then
+			table.insert(out, item("crew-join=" .. pane, "join its parent's crew"))
+		else
+			table.insert(out, item("crew-leave=" .. pane, "leave the crew (it reports to you)"))
+		end
+	end
 	-- The x is on a working card, an open idle card, a needs-you card and an
 	-- exited row.
 	if agent.lane == "fleet" and agent.state == "parked" then

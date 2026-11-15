@@ -4879,6 +4879,24 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				make_action(roster, act :: C.ActKind, pane, nil, nil)
 			end
 		end
+	elseif act == "crew-leave" or act == "crew-join" then
+		-- Your leave or join choice, by the agent's omp session (kv
+		-- reports_v1): every window's next poll draws the crews again from it,
+		-- and the host drops the lead's open messages to a worker that left.
+		local agent = find_agent(roster.list, target_pane(roster, value))
+		if agent ~= nil and agent.omp_session ~= nil and agent.lineage ~= nil then
+			local now = os.time()
+			local ok, raw = pcall(tern.kv.get, C.REPORTS_KEY)
+			local sessions: C.Reports = {}
+			-- A choice is kept 30 days: a session older than that has no card.
+			for key, row in C.read_reports(if ok then raw else nil) do
+				if now - row.at <= 30 * 86400 then sessions[key] = row end
+			end
+			sessions[agent.omp_session] = { reports_to = if act == "crew-leave" then "user" else "parent", at = now }
+			if not pcall(require("./lib/kv").shared, tern, C.REPORTS_KEY, { schema = 1, sessions = sessions }) then
+				notice(roster, "could not save the crew change")
+			end
+		end
 	elseif act == "snooze-alert" then
 		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0).
 		local pane, minutes = string.match(value or "", "^(%d+):(%d+)$")

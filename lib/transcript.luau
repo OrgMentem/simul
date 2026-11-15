@@ -1358,6 +1358,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.turn_started = prev.turn_started
 		facts.prompt_from = prev.prompt_from
 		facts.prompt_env = prev.prompt_env
+		-- The lineage entry sits at the session's start, out of a tail read:
+		-- keep what the feed last said (a read that starts over has none).
+		facts.omp_session, facts.lineage = prev.omp_session, prev.lineage
 		facts.dialog = prev.dialog
 		facts.text = prev.text
 		memo = memos[pane] or memo

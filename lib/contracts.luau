@@ -170,6 +170,9 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 Contracts.LINKS_KEY = "links_v1" -- open handoffs by sender; host is the only writer
+-- Leave crew and join crew: `{ schema = 1, sessions = Reports }`. Writer: the
+-- window, on your tap (a read-modify-write of one session's row).
+Contracts.REPORTS_KEY = "reports_v1"
 
 -- Small liveness memo only; one writer: the host feed reader.
 Contracts.FEED_PIDS_KEY = "feed_pids_v1"
@@ -747,6 +750,15 @@ export type Answer = { question: string, answer: string }
 export type Job = { id: string, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
 
 export type PromptEnv = { id: string, from_pane: number, from_title: string, expects_reply: boolean, reply_to: string? }
+-- Who spawned an omp session and whom it reports to (CONTEXT.md: spawn,
+-- reports to), from the session's newest `tern-radar-lineage` entry (the
+-- spawn tool's; omp/FEED.md `lineage`). `parent_session` names the parent by
+-- its omp session id, so a parent that resumed in another pane is still found.
+export type ReportsTo = "parent" | "user"
+export type Lineage = { parent_session: string, parent_pane: number, reports_to: ReportsTo, spawn_id: string, at: number }
+-- Leave crew and join crew (CONTEXT.md), by the child's omp session id: what
+-- you chose and when. The newer of this and the session's lineage counts.
+export type Reports = { [string]: { reports_to: ReportsTo, at: number } }
 export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
@@ -768,6 +780,9 @@ export type Agent = {
 	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
 	areas: { string }?, -- enabled window poll only; deepest first
 	session: number?,
+	omp_session: string?, -- the omp session id (the feed's `session_id`)
+	lineage: Lineage?,
+	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
 	reason: Reason?, -- set for needs-you agents
@@ -1005,6 +1020,10 @@ export type TurnFacts = {
 	handoffs: { Hand }?, -- every handoff in this turn, oldest first
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
 	prompt_env: PromptEnv?,
+	-- The feed's `session_id` and `lineage`; kept while the feed is away
+	-- (a transcript read carries them over for the same session).
+	omp_session: string?,
+	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 }
@@ -1306,6 +1325,43 @@ function Contracts.read_choice(name: string, value: any): string?
 		end
 	end
 	return options[1][1]
+end
+
+local function session_id(v: any): boolean
+	return type(v) == "string" and #v > 0 and #v <= 128 and string.match(v, "^[A-Za-z0-9._%-]+$") ~= nil
+end
+
+-- A lineage as the feed writes it, else nil.
+function Contracts.read_lineage(v: any): Lineage?
+	if type(v) ~= "table" or not session_id(v.parent_session)
+		or type(v.parent_pane) ~= "number" or v.parent_pane <= 0 or v.parent_pane % 1 ~= 0
+		or (v.reports_to ~= "parent" and v.reports_to ~= "user")
+		or type(v.spawn_id) ~= "string" or #v.spawn_id == 0 or #v.spawn_id > 64 or not string.match(v.spawn_id, "^[A-Za-z0-9_%-]+$")
+		or type(v.at) ~= "number" or v.at ~= v.at then return nil end
+	return { parent_session = v.parent_session, parent_pane = v.parent_pane, reports_to = v.reports_to, spawn_id = v.spawn_id, at = v.at }
+end
+
+-- The leave and join choices from `reports_v1`; rows of another shape are dropped.
+function Contracts.read_reports(value: any): Reports
+	local out: Reports = {}
+	local sessions = if type(value) == "table" and value.schema == 1 and type(value.sessions) == "table" then value.sessions else {}
+	for key, row in sessions do
+		if session_id(key) and type(row) == "table" and (row.reports_to == "parent" or row.reports_to == "user")
+			and type(row.at) == "number" then
+			out[key] = { reports_to = row.reports_to, at = row.at }
+		end
+	end
+	return out
+end
+
+-- Whom an agent reports to now: your newer leave or join choice, else its
+-- lineage; nil when nothing spawned it (it reports to you).
+function Contracts.reports_to(agent: { omp_session: string?, lineage: Lineage? }, reports: Reports): ReportsTo?
+	local lineage = agent.lineage
+	if lineage == nil then return nil end
+	local choice = if agent.omp_session ~= nil then reports[agent.omp_session] else nil
+	if choice ~= nil and choice.at >= lineage.at then return choice.reports_to end
+	return lineage.reports_to
 end
 
 local function trim(text: string): string

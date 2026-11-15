@@ -19,6 +19,13 @@ local function agent(pane, state, started, name, hands, reason)
 		reason = if reason then { kind = reason, source = "rules" } else nil,
 		seen = false, dismissed = false, alert = false }
 end
+-- A worker that `parent` spawned and that reports to it (CONTEXT.md: spawn,
+-- reports to); the parent has no session id here, so its pane names it.
+local function spawned(a, parent, reports_to)
+	a.lineage = { parent_session = "s" .. parent, parent_pane = parent, reports_to = "parent", spawn_id = "sp" .. a.pane, at = 1 }
+	a.reports_to = reports_to or "parent"
+	return a
+end
 local function step(agents, ledger, now)
 	local turns = L.prepare(agents, ledger)
 	local edges = L.reconcile(agents, L.read(ledger), now)
@@ -136,7 +143,7 @@ end
 do
 	local agents = {
 		agent(1, "idle", 10, "LEAD", { { to = 2, at = 20 }, { to = 3, at = 20 }, { to = 4, at = 20 } }, "awaits"),
-		agent(2, "working", 21, "W1"), agent(3, "working", 21, "W2"), agent(4, "working", 21, "W3"),
+		spawned(agent(2, "working", 21, "W1"), 1), spawned(agent(3, "working", 21, "W2"), 1), spawned(agent(4, "working", 21, "W3"), 1),
 	}
 	local saved, placed, list = step(agents, nil, 30)
 	check("fan-out forms one four-member working crew", #list.crews == 1 and #list.crews[1].members == 4 and list.crews[1].lane == "working")
@@ -173,7 +180,7 @@ do
 	agents[1].state, agents[1].lane, agents[1].turn_started = "idle", "needs", 52
 	agents[1].reason = { kind = "done", source = "rules" }
 	saved, placed, list = step(agents, saved, 60)
-	check("processed replies dissolve the crew", #list.crews == 0 and #L.read(saved) == 0)
+	check("processed replies close the edges; the crew lasts while its workers live", #list.crews == 1 and #L.read(saved) == 0)
 	check("resolution leaves only the root report", placed[1].lane == "needs" and placed[2].lane == "idle" and placed[3].lane == "idle" and placed[4].lane == "idle")
 end
 
@@ -187,7 +194,7 @@ do
 	local ring = { agent(1, "idle", 10, "ONE", { { to = 2, at = 20 } }, "awaits"),
 		agent(2, "idle", 10, "TWO", { { to = 3, at = 20 } }, "awaits"), agent(3, "idle", 10, "THREE", { { to = 1, at = 20 } }, "awaits") }
 	local _, stalled, grouped = step(ring, nil, 100)
-	check("three idle senders all surface not-taken failures", stalled[1].lane == "needs" and stalled[2].lane == "needs" and stalled[3].lane == "needs" and grouped.crews[1].lane == "needs")
+	check("three idle senders all surface not-taken failures", stalled[1].lane == "needs" and stalled[2].lane == "needs" and stalled[3].lane == "needs" and #grouped.crews == 0)
 	check("edges older than 24 hours expire", #L.read(step(ring, nil, 90000)) == 0)
 end
 
@@ -274,7 +281,7 @@ do
 	agents[2].hands = { { to = 1, at = 45, id = "last-answer", expects_reply = false, reply_to = "second" } }
 	agents[1].turn_started, agents[1].prompt_env = 46, envelope("last-answer", 2, false, "second")
 	local closed, _, list = step(agents, saved, 47)
-	check("the last delivered reply dissolves the crew", #L.read(closed) == 0 and #list.crews == 0)
+	check("the last delivered reply closes every edge", #L.read(closed) == 0)
 	agents[1].hands = { { to = 2, at = 20, id = "first", expects_reply = true }, { to = 2, at = 20, id = "second", expects_reply = true } }
 	agents[2].hands = { { to = 1, at = 45, id = "last-answer", expects_reply = false, reply_to = "second" } }
 	local again = step(agents, closed, 48)
@@ -311,7 +318,7 @@ do
 	agents[2].prompt_from = "OLD"
 	agents[4].prompt_from, agents[4].prompt_env = "OLD", envelope("mixed", 3, false)
 	local saved, placed, list = step(agents, nil, 101)
-	check("old and new handoffs coexist in one ledger; only the awaited one forms a crew", #L.read(saved) == 2 and #list.crews == 1 and list.crews[1].root == 1)
+	check("old and new handoffs coexist in one ledger", #L.read(saved) == 2)
 	check("legacy matching remains intact beside exact matching", agents[2].prompt_sender == 1 and agents[4].prompt_sender == 3)
 	check("only the legacy sender inherits the judge's wait", placed[1].lane == "working" and placed[3].lane == "needs")
 end
@@ -327,7 +334,7 @@ do
 	agents[1].state, agents[1].lane, agents[1].turn_started = "working", "working", 41
 	agents[1].prompt_env = envelope("envelope-reply", 2, false, "envelope-request")
 	local closed, _, list = step(agents, saved, 42)
-	check("reply envelope alone closes its exact request", #L.read(closed) == 0 and #list.crews == 0)
+	check("reply envelope alone closes its exact request", #L.read(closed) == 0)
 end
 
 -- The host persists closures and exact provenance through missing-fact reloads.
@@ -405,7 +412,7 @@ do
 		and placed[1].lane == "needs" and placed[1].under == nil and placed[2].lane == "working" and placed[2].under == nil)
 	local handed = classified({ { to = 2, at = 20 } }, "awaits")
 	local _, waiting, crewed = step(handed, nil, 30)
-	check("a classified wait still stands for an older handoff without an id", waiting[1].lane == "working" and waiting[1].under == 2 and #crewed.crews == 1)
+	check("a classified wait still stands for an older handoff without an id", waiting[1].lane == "working" and waiting[1].under == 2)
 	local reported = classified({ { to = 2, at = 20 } }, "done")
 	local _, quiet = step(reported, nil, 30)
 	check("a classified report with a handoff does not wait", quiet[1].lane == "needs" and quiet[1].under == nil)
@@ -413,4 +420,47 @@ do
 	local _, ask = step(asked, nil, 30)
 	check("a classified request with a handoff does not wait", ask[1].lane == "needs" and ask[1].under == nil)
 end
+-- Crews come from reports-to by omp session (CONTEXT.md: crew, loose child,
+-- leave crew, cancelled message).
+do
+	local function lineage(parent_session, parent_pane, at)
+		return { parent_session = parent_session, parent_pane = parent_pane, reports_to = "parent", spawn_id = "x", at = at or 1 }
+	end
+	local function listed(agents)
+		return { schema = C.SCHEMA, window = "main", gen = "t", rev = 1, at = 50, agents = agents,
+			facts = { counts = { needs = 0, working = 0, idle = 0, fleet = 0 }, context_warm = 0, context_hot = 0,
+				outdated = 0, restartable = 0, parked = 0, exited = 0, projects = 1, others = {} } }
+	end
+	-- The lead resumed in pane 7: its session still names it.
+	local lead = agent(7, "working", 10, "LEAD"); lead.omp_session = "lead"
+	local w1 = agent(2, "working", 21, "W1"); w1.omp_session = "w1"; w1.lineage, w1.reports_to = lineage("lead", 1), "parent"
+	local sub = agent(3, "working", 21, "SUB"); sub.omp_session = "sub"; sub.lineage, sub.reports_to = lineage("w1", 2), "parent"
+	local mine = agent(4, "working", 21, "MINE"); mine.omp_session = "mine"; mine.lineage, mine.reports_to = lineage("lead", 1), "user"
+	local l = listed({ lead, w1, sub, mine })
+	L.project(l, {})
+	check("a parent is found by its session in another pane; a crew takes the whole tree", #l.crews == 1 and l.crews[1].root == 7
+		and #l.crews[1].members == 3 and sub.crew == 7 and mine.crew == nil)
+	lead.state = "exited"
+	local gone = listed({ lead, w1, sub })
+	L.project(gone, {})
+	check("a worker whose lead is gone leads its own workers; it is loose itself", #gone.crews == 1 and gone.crews[1].root == 2)
+	local a = agent(5, "idle", 10, "A"); a.omp_session = "a"; a.lineage, a.reports_to = lineage("b", 6), "parent"
+	local b = agent(6, "idle", 10, "B"); b.omp_session = "b"; b.lineage, b.reports_to = lineage("a", 5), "parent"
+	local ring = listed({ a, b })
+	L.project(ring, {})
+	check("two sessions that name each other make no crew", #ring.crews == 0)
+	-- Leave crew cancels the lead's open messages to the worker sent before it.
+	lead.state = "working"
+	local agents = { [7] = lead, [2] = w1 }
+	w1.lineage = lineage("lead", 7, 5)
+	local edges = { { from = 7, to = 2, at = 20, awaits = true, id = "ask" }, { from = 7, to = 2, at = 40, awaits = true, id = "later" },
+		{ from = 2, to = 7, at = 25, awaits = false, id = "report" } }
+	local kept = L.cancel(edges, agents, { w1 = { reports_to = "user", at = 30 } })
+	check("leave crew cancels the lead's earlier messages to the worker only", #kept == 2 and kept[1].id == "later" and kept[2].id == "report")
+	check("a join (or no choice) cancels nothing", #L.cancel(edges, agents, { w1 = { reports_to = "parent", at = 30 } }) == 3 and #L.cancel(edges, agents, {}) == 3)
+	check("a choice older than the spawn cancels nothing", #L.cancel(edges, agents, { w1 = { reports_to = "user", at = 2 } }) == 3)
+	check("reports_to: a newer choice beats the lineage", C.reports_to(w1, { w1 = { reports_to = "user", at = 30 } }) == "user"
+		and C.reports_to(w1, { w1 = { reports_to = "user", at = 2 } }) == "parent" and C.reports_to(agent(9, "idle", 1, "X"), {}) == nil)
+end
+
 print("ok   links: " .. checks .. " checks")

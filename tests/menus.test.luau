@@ -34,6 +34,8 @@ local NOW: number = sample.now
 -- The acts roster.luau's `perform` runs for a click; a menu entry's id must be one.
 local ACTS: { [string]: boolean } = {
 	["sheet-close"] = true,
+	["crew-leave"] = true,
+	["crew-join"] = true,
 	["cmd"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
@@ -429,6 +431,17 @@ do
 	check("Areas: no row cursor, and with no areas file it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(areas), "read only", 1, true) ~= nil)
 	Sheets.select_page(sctx, 4)
 	check("a hidden fourth page leaves Areas unchanged", Sheets.page(sctx.ui.sheet) == 3)
+end
+
+-- Leave crew and join crew: only an agent with a spawn lineage and a session.
+do
+	local lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "s", at = 1 }
+	local worker = agent(21, "working", "working", { omp_session = "w", lineage = lineage, reports_to = "parent" })
+	local mine = agent(22, "working", "working", { omp_session = "m", lineage = lineage, reports_to = "user" })
+	check("a worker can leave its crew; a child that reports to you can join; others have neither",
+		has(agent_menu(worker, "agents"), "crew-leave=21") and not has(agent_menu(worker, "agents"), "crew-join=21")
+		and has(agent_menu(mine, "agents"), "crew-join=22")
+		and not has(agent_menu(agent(23, "working", "working", {}), "agents"), "crew-leave=23"))
 end
 
 if failures > 0 then

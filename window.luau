@@ -813,6 +813,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		focus_areas_file = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas_file else nil,
 		focus_home = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
 		folder_areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
+		reports = Contracts.read_reports(tern.kv.get(Contracts.REPORTS_KEY)),
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1387,6 +1388,8 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.hands = if facts.turn_started ~= nil then facts.handoffs else nil
 				agent.turn_started = facts.turn_started
 				agent.prompt_env = facts.prompt_env
+				agent.omp_session = if type(facts.omp_session) == "string" then facts.omp_session else nil
+				agent.lineage = Contracts.read_lineage(facts.lineage)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
 				agent.intent_kind = agent.reason_kind
 				if type(facts.prompt_from) == "string" then

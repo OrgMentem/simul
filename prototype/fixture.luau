@@ -2026,6 +2026,16 @@ function fixture.turns(now: number): C.Turns
 	end
 	local t0 = epoch(now)
 	local perf_scenario = fixture.scenario() == "perf"
+	-- Who spawned whom: the first agent to hand work to another is its parent
+	-- (never one of its own children, so a reply does not make a ring).
+	local parents: { [number]: number } = {}
+	for _, view in views(now) do
+		for _, hand in view.spec.hands or {} do
+			if parents[hand.to] == nil and parents[view.spec.pane] ~= hand.to and hand.to ~= view.spec.pane then
+				parents[hand.to] = view.spec.pane
+			end
+		end
+	end
 	for _, view in views(now) do
 		local spec = view.spec
 		local same = view.state == spec.state
@@ -2066,6 +2076,12 @@ function fixture.turns(now: number): C.Turns
 			facts.handoffs = hands
 		end
 		facts.prompt_from = spec.prompt_from
+		-- Every fixture agent has an omp session; an agent another one handed
+		-- work to was spawned by it and reports to it (the crews of the lanes).
+		facts.omp_session = "fixture-" .. tostring(spec.pane)
+		local parent = parents[spec.pane]
+		facts.lineage = if parent ~= nil then { parent_session = "fixture-" .. tostring(parent), parent_pane = parent,
+			reports_to = "parent", spawn_id = "fixture" .. tostring(spec.pane), at = t0 - 86400 } else nil
 		if view.state == "waiting_input" then
 			facts.dialog = asked(spec)
 		end

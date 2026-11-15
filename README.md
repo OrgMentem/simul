@@ -692,23 +692,25 @@ The glimpse uses Tern's own chrome, including its translucent background.
     A tap anywhere else on a repo's line opens it in Tern's git block.
     This takes the place of raycast-tabmux's project launcher.
 
-  **The crew rule.** Open handoffs join connected agents into one card, but
-  only while one agent waits on the other: an awaited handoff
-  (`expects_reply`, or a judged wait), a reply within a conversation that the
-  receiver started, or a sender still in the turn that sent the handoff. A
-  one-way handoff whose sender has finished its turn forms no crew: the two
-  agents keep their own cards and lanes, the receiver's prompt still names
-  its sender, and its working card says `from <sender>`, a tap away from the
-  sender's card (0.74.0). A delivered reply that asks nothing back also ends
-  the crew, also while the agent that replied still works: the agent that
-  asked runs the answer with `from <replier>`, and the replier, now working
-  for itself, shows no `from` (0.100.6).
-  A handoff alone does not make its sender wait. A finished turn must explicitly
-  await the receiver, or reply within a conversation that the receiver started.
-  Waiting requires visible work or a needs-you card. A silent finish becomes
-  `finished without replying`; an idle receiver has 60 seconds to take the work.
-  A busy receiver holds queued work. Prompting either member yourself, marking
-  either done, or closing its pane ends the link.
+  **The crew rule** (0.120.0; words in `CONTEXT.md`). A crew is a lead that
+  reports to you, together with every agent below it through *reports to*:
+  the workers it spawned with the omp `spawn` tool and `reports_to: "me"`,
+  their own workers, and so on. Radar reads each agent's spawn lineage from
+  its omp feed (`lineage`, keyed by omp session), so a lead that resumed in
+  another pane keeps its crew. Messages and waits never make or end a crew;
+  they only place agents in lanes: an awaited handoff still puts the sender
+  under its receiver, a silent finish still becomes `finished without
+  replying`, and an idle receiver still has 60 seconds to take the work.
+  A worker whose lead closed is in no crew. An agent that nothing spawned,
+  or one started before 0.119.0, reports to you and is in no crew: Radar
+  never guesses a parent.
+
+  A worker's menu has **leave the crew (it reports to you)**; a spawned
+  agent that reports to you has **join its parent's crew**. The choice is
+  kept by omp session in `reports_v1` (30 days) and counts while it is newer
+  than the spawn. Leaving cancels the lead's open messages to the worker:
+  the host drops those edges from `links_v1`, and joining again does not
+  reopen them.
 
   The host keeps unresolved handoffs in `links_v1`, with one writer through
   `lib/kv.luau`. A reply can start another turn without losing the root's
@@ -2843,6 +2845,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.120.0
+
+- **Crews come from reports-to, not from waits.** A crew is a lead and the
+  agents below it that it spawned with `reports_to: "me"` (see **The crew
+  rule**). A crew no longer splits when a worker replies and joins again at
+  the next question: it lasts while its workers live. Waits still decide the
+  lanes. Crews of agents started before 0.119.0 (no lineage) end: those
+  agents keep their own cards.
+- **Leave crew and join crew** in an agent's menu. Leaving cancels the
+  lead's open messages to the worker.
+- **The spawn tool takes `keep_open`**, so a pane stays after its omp exits.
+- The look of the crew card is unchanged; design A of the crew prototype
+  comes next.
 
 ## Changes in 0.119.1
 

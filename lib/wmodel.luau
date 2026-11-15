@@ -43,6 +43,8 @@ export type Input = {
 	focus_areas_file: string?,
 	focus_home: string?,
 	folder_areas: { [string]: { string } }?,
+	-- Your leave and join crew choices (kv reports_v1), for `Agent.reports_to`.
+	reports: C.Reports?,
 }
 
 local LIMIT = C.LIMIT
@@ -432,6 +434,9 @@ function WModel.build(input: Input): C.List
 			hands = agent.hands,
 			prompt_from = agent.prompt_from,
 			prompt_env = agent.prompt_env,
+			omp_session = agent.omp_session,
+			lineage = agent.lineage,
+			reports_to = C.reports_to(agent, input.reports or {}),
 			prompt_sender = agent.prompt_sender,
 			user_prompt_at = agent.user_prompt_at,
 			queue = queue_index[agent.pane],
@@ -662,6 +667,8 @@ function WModel.key(list: C.List): string
 		local step = agent.step
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests) }, "\1") else "")
 		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
+		local lineage = agent.lineage
+		table.insert(parts, if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to) }, "\1") else "")
 		local own = agent.own_reason
 		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")
 		local own_cache = agent.own_cache

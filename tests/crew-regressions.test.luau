@@ -36,7 +36,7 @@ do
 	agents[1].hands = { { to = 2, at = 20 } }
 	local resolved = L.prepare(agents, ledger)
 	local edges = L.reconcile(agents, L.read(ledger), 30)
-	check("1 delayed handoff resolves the same receiving turn", resolved["2"].from == 1 and #edges == 1 and #L.crews(agents, edges) == 1)
+	check("1 delayed handoff resolves the same receiving turn", resolved["2"].from == 1 and #edges == 1)
 	local nextLedger = saved(edges, resolved)
 	agents[2].turn_started = 40
 	local prompted = L.prepare(agents, nextLedger)
@@ -45,16 +45,20 @@ end
 
 -- 2. Shared merges need retained links even when current hands are empty.
 do
-	local a, b = list({ agent(1, "LEAD: Release", 41, "working") }), list({ agent(3, "W2: Package", 21, "working") }, "2")
+	-- W2 was spawned by LEAD and reports to it: one crew across the windows.
+	local w2 = agent(3, "W2: Package", 21, "working")
+	w2.lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp3", at = 1 }
+	w2.reports_to = "parent"
+	local a, b = list({ agent(1, "LEAD: Release", 41, "working") }), list({ w2 }, "2")
 	local ledger = saved({ { from = 1, to = 3, at = 20, awaits = true, from_turn = 10, to_turn = 21, root = 1 } }, {
 		["1"] = { started = 41, from = 2, cut = 10 }, ["3"] = { started = 21, from = 1 },
 	})
 	local snapshot = M.build(nil, "holder", { a, b }, 50, ledger)
 	local crews = snapshot.windows.main.list.crews or {}
-	check("2 shared merge retains fan-out across the root's reply turn", #crews == 1 and crews[1].root == 1)
+	check("2 shared merge keeps a crew across windows by reports-to", #crews == 1 and crews[1].root == 1)
 	local empty = saved({}, ledger.turns)
 	local nextSnapshot, changed = M.build(snapshot, "holder", { a, b }, 51, empty)
-	check("2 ledger-only changes rebuild the shared merge", changed and nextSnapshot.rev == snapshot.rev + 1 and #(nextSnapshot.windows.main.list.crews or {}) == 0)
+	check("2 ledger-only changes rebuild the shared merge; the crew stays", changed and nextSnapshot.rev == snapshot.rev + 1 and #(nextSnapshot.windows.main.list.crews or {}) == 1)
 	local _, unchanged = M.build(nextSnapshot, "holder", { a, b }, 52, empty)
 	check("2 equal ledger and list inputs reuse the merge", not unchanged)
 end
@@ -104,6 +108,10 @@ do
 	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300, seen = false }, 2
 	warm.cache, warm.queue = { tone = "expiring", deadline = 70, ttl = 300, seen = false }, 1
 	local source = list({ root, cold, warm })
+	for _, member in { cold, warm } do
+		member.lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp" .. member.pane, at = 1 }
+		member.reports_to = "parent"
+	end
 	L.project(source, { { from = 1, to = 2, at = 20, awaits = true }, { from = 1, to = 3, at = 20, awaits = true } })
 	check("5 crew needs use the existing agent queue order", source.crews[1].needs[1] == 3)
 	check("5 root inherits the expiring member's cache and queue position", root.cache == warm.cache and root.queue == 1)

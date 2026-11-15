@@ -107,7 +107,7 @@ index($0, "{\"type\":\"custom_message\"") == 1 {
   next
 }
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
-(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"handoff\""))) {
+(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"handoff\"") || index($0, "\"toolName\":\"spawn\""))) {
   if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
   next
 }
@@ -1600,7 +1600,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local call_id = message.toolCallId
 			local pending = if type(call_id) == "string" then memo.pending_hands[call_id] else nil
 			if message.isError ~= true then
-				if message.toolName == "handoff" then
+				if message.toolName == "handoff" or message.toolName == "spawn" then
 					local details = message.details
 					if type(details) == "table" then
 						local hand = { to = details.to, at = if pending and pending[1] then pending[1].at else at,

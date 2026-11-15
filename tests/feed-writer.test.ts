@@ -486,11 +486,12 @@ try {
 	// Starting omp in a pane goes through the spawn tool.
 	for (const command of ["tern new tab -- omp 'do it'", "tern new tab --cwd /x -- env A=1 omp --model haiku hi",
 		"cd /x && tern split 7 right -- /usr/local/bin/omp", "tern new tab -- sh -c 'cd /x && omp hi'",
-		"tern run 11 'omp \"do it\"'", "tern send 11 text 'cd /x && omp' && tern send 11 keys enter", "tern new tab -- exec omp"]) {
+		"tern run 11 'omp \"do it\"'", "tern send 11 text 'cd /x && omp' && tern send 11 keys enter", "tern new tab -- exec omp",
+		"tern new tab -- zsh -lc 'omp hi'"]) {
 		assert.match(String(record(await guard(command)).reason), /spawn tool/, command);
 	}
 	for (const command of ["tern new tab -- vim notes.md", "omp -p 'summarise this'", "tern new tab", "echo 'tern new tab -- omp'",
-		"tern send 11 text 'git status'", "cat <<'EOF'\ntern new tab -- omp\nEOF"]) {
+		"tern send 11 text 'git status'", "cat <<'EOF'\ntern new tab -- omp\nEOF", "tern send 11 text 'cat <<EOF\nomp\nEOF'"]) {
 		assert.equal(await guard(command), undefined, command);
 	}
 	console.log("ok   spawn guard: tern new, split, run and send that start omp are blocked; other commands pass");

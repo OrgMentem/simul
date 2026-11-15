@@ -452,13 +452,15 @@ function startsOmp(words: string[], depth: number): boolean {
 	if (name === undefined) return false;
 	const base = path.basename(name);
 	if (base === "omp") return true;
-	if (SHELLS.has(base) && words[i + 1] === "-c" && words[i + 2] !== undefined) return textStartsOmp(words[i + 2], depth + 1);
+	// `-c`, also combined (`zsh -lc '…'`).
+	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i + 1] ?? "") && words[i + 2] !== undefined) return textStartsOmp(words[i + 2], depth + 1);
 	return false;
 }
 
 function textStartsOmp(text: string, depth: number): boolean {
 	if (depth > 3) return false;
-	return (shellCommands(text, false) ?? []).some(words => startsOmp(words, depth));
+	// A here-doc's body is data: such text is not read (as on the outer line).
+	return (shellCommands(text, true) ?? []).some(words => startsOmp(words, depth));
 }
 
 // Whether this shell line starts an omp agent in a Tern pane: `tern new` or

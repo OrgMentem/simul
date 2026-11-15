@@ -434,6 +434,10 @@ do
 	check("failed and malformed results add no edges", #facts.handoffs == 1)
 	local orphan = Transcript.parse(5052, { result("lost", false, { id = "orphan", to = 9, expects_reply = false }) }, nil, 108)
 	check("successful result works when call is outside read", orphan.handoffs ~= nil and orphan.handoffs[1].id == "orphan")
+	local spawned = Transcript.parse(5053, { entry({ role = "toolResult", toolName = "spawn", toolCallId = "sp", isError = false,
+		details = { id = "sp_1", to = 21, expects_reply = true, spawn = true, reports_to = "parent" } }) }, nil, 109)
+	check("a spawn result is a hand with its reply wish", spawned.handoffs ~= nil and spawned.handoffs[1].id == "sp_1"
+		and spawned.handoffs[1].to == 21 and spawned.handoffs[1].expects_reply == true)
 	facts = Transcript.parse(pane, { entry({ role = "user", content = "New request" }) }, facts, 110)
 	check("new prompt clears envelope and hands", facts.prompt_env == nil and facts.handoffs == nil)
 	facts = Transcript.parse(pane, { call("shell", "bash", { command = "tern send 9 'work'" }) }, facts, 111)

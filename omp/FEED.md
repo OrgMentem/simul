@@ -204,7 +204,7 @@ A reply with `expects_reply = true` closes its request but stays open as a new q
 Closed edges no longer create crews; their delivery facts still place completed responders in idle.
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
 A second guard refuses a bash call that starts omp in a Tern pane (`tern new|split … -- omp`, also through `env`, `exec` or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`): the spawn tool does that and records the lineage.
-The spawn tool runs `tern new tab|split <pane> <dir> --json --cwd <dir> -- env TERN_RADAR_SPAWN=<lineage JSON> omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry.
+The spawn tool runs `tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env TERN_RADAR_SPAWN=<lineage JSON> omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry.
 
 
 `turn.work` counts every assistant `toolCall` in the current turn, including

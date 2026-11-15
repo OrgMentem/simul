@@ -2580,17 +2580,30 @@ Its missing-folder case creates the folder and export without delivering any eve
 If Radar uses a custom export folder, set `AGENT_RADAR_STATE` for Hammerspoon
 to that folder too.
 
-The module stays self-contained for both install forms:
-`require("agent_radar")` with its folder on `package.path`, or `loadfile` on
-the released file's full path.
-For example, after installing a release:
+The module stays self-contained: load it with `require("agent_radar")` with its
+folder on `package.path`, or with `loadfile` on its full path. The path depends
+on how Tern got the plugin:
+
+| Install | `agent_radar.lua` is at |
+| --- | --- |
+| `tern plugin install SRC` | `<tern plugin dir>/agent-radar/hammerspoon/agent_radar.lua`; on macOS `tern plugin dir` is `~/Library/Application Support/Tern/plugins` |
+| `tern plugin link DIR` | `DIR/hammerspoon/agent_radar.lua` |
+| `tools/tern-release` (the author's release tool) | `~/.local/share/tern-plugins/agent-radar/current/hammerspoon/agent_radar.lua` |
+
+For example, in `~/.hammerspoon/init.lua` after `tern plugin install`:
 
 ```lua
 local home = assert(os.getenv("HOME"))
-local radar = assert(loadfile(home .. "/.local/share/tern-plugins/agent-radar/current/hammerspoon/agent_radar.lua"))()
+local file = home .. "/Library/Application Support/Tern/plugins/agent-radar/hammerspoon/agent_radar.lua"
+local radar = assert(loadfile(file))()
 radar.config.focus = "auto"
 radar.start()
 ```
+
+Hammerspoon reads the file when it loads its config: after a new install of
+the plugin, reload Hammerspoon (`open -g hammerspoon://reload`, or its menu).
+The installed path was checked on 2026-11-15 with `tern plugin install` into a
+scratch Tern config folder.
 
 Hammerspoon needs **Full Disk Access** to read
 `~/Library/DoNotDisturb/DB/Assertions.json` and `ModeConfigurations.json`.
@@ -2816,7 +2829,14 @@ now runs Tern 0.9.12 and draws the chip too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.54.0 Agent Radar … ready`.
+   `agent-radar … Agent Radar … ready`.
+
+   **Known problem (2026-11-15):** the raw stylesheets of this folder total
+   about 287 KB, over Tern's 256 KiB limit, so both commands on this folder
+   fail with `is not a plugin: styles are larger than 256 KiB`. Only a copy
+   whose styles have no comments and no line indents loads: `tools/css-strip`
+   in tern-plugin-kit makes one, and `tools/tern-release` runs it. A copy made
+   that way installs with `tern plugin install DIR`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -2840,6 +2860,32 @@ now runs Tern 0.9.12 and draws the chip too.
    plugin's key out (a `plugin bind left out` line in the log); the palette
    commands still work, so bind them as above.
 4. Optional: the bar item and the hotkey, as above.
+5. Optional: follow the Mac's Focus (macOS only). Each Focus then shows only
+   the areas that you choose for it; agents in no area always show.
+   1. Install [Hammerspoon](https://www.hammerspoon.org) and load Radar's
+      module from `~/.hammerspoon/init.lua`, as in
+      [Hammerspoon writes the focus file](#hammerspoon-writes-the-focus-file)
+      (the path for each install form is there).
+   2. In System Settings › Privacy & Security › Full Disk Access, turn on
+      Hammerspoon. Without it the module cannot read which Focus is on.
+   3. In Radar's settings › General, turn on **write attention.json for the
+      SketchyBar item and the hotkey** and **show areas (experimental)**. The
+      module writes the focus file only while both are on.
+   4. Reload Hammerspoon. Its console should print
+      `Focus: gate open; macOS files readable`, and
+      `~/.local/state/agent-areas/focus.json` should list your Focus names.
+   5. In settings › Areas, make your areas: a name and its folders.
+   6. In settings › Focus, tick the areas that each Focus shows. A Focus with
+      no ticks shows everything.
+   7. Turn on a Focus and open find: the scope shows the Focus badge and name.
+
+   On Linux or Windows, or without Hammerspoon, any program can write the
+   focus file instead, for example
+   `{"version": 1, "mode": "Work"}` in
+   `${XDG_STATE_HOME:-~/.local/state}/agent-areas/focus.json`
+   (see [Shown areas and Focus](#shown-areas-and-focus)); Radar follows it
+   the same way. Radar draws Tern's nearest icon and colour for each Focus,
+   not Apple's own icon.
 
 To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims

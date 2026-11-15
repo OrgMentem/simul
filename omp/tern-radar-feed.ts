@@ -93,6 +93,7 @@ interface FeedCtx {
 		getLeafEntry?(): unknown;
 		getEntry?(id: string): unknown;
 		getBranch?(): unknown;
+		getEntries?(): unknown;
 	};
 	isIdle?(): boolean;
 	getContextUsage?(): unknown;
@@ -104,18 +105,19 @@ interface FeedCtx {
 
 interface ParameterSchema {
 	optional(): ParameterSchema;
-	default(value: boolean): ParameterSchema;
+	default(value: boolean | string): ParameterSchema;
 }
 interface FeedApi {
 	on(event: string, handler: (event: unknown, ctx: FeedCtx) => unknown): void;
-	registerTool?(tool: {
+	registerTool?<P>(tool: {
 		name: string; label: string; description: string; loadMode: "essential"; parameters: unknown;
-		execute: (id: string, params: HandoffArgs, signal?: AbortSignal) => Promise<unknown>;
+		execute: (id: string, params: P, signal?: AbortSignal, onUpdate?: unknown, ctx?: FeedCtx) => Promise<unknown>;
 	}): void;
-	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema };
+	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema; enum(values: string[]): ParameterSchema };
 	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
 	getSessionName?(): string | undefined;
 	getCommands?(): unknown;
+	appendEntry?(customType: string, data?: unknown): void;
 	logger?: { warn?(message: string, data?: unknown): void };
 	pi?: { VERSION?: unknown };
 }
@@ -145,7 +147,49 @@ const HEADING = new RegExp(`^#+${WS}*`);
 type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
 type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string };
 type HandoffArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
+type SpawnArgs = { prompt: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string };
 const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+// Tool results that hand a prompt to another pane: `turn.hands` records both.
+const HAND_TOOLS = new Set(["handoff", "spawn"]);
+
+// Lineage (CONTEXT.md: spawn, parent, reports to). The spawn tool starts omp
+// with SPAWN_ENV set; that omp's main session stores it once as a custom
+// session entry, so a resume in another pane keeps it. A later entry of the
+// same type (leave crew, join crew) replaces it: the newest one counts.
+const SPAWN_ENV = "TERN_RADAR_SPAWN";
+const LINEAGE = "tern-radar-lineage";
+type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
+function lineageOf(value: unknown): Lineage | null {
+	const v = obj(value);
+	if (!v || typeof v.parent_session !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(v.parent_session)
+		|| typeof v.parent_pane !== "number" || !Number.isSafeInteger(v.parent_pane) || v.parent_pane <= 0
+		|| (v.reports_to !== "parent" && v.reports_to !== "user")
+		|| typeof v.spawn_id !== "string" || !ENVELOPE_ID.test(v.spawn_id)
+		|| typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
+	return { parent_session: v.parent_session, parent_pane: v.parent_pane, reports_to: v.reports_to, spawn_id: v.spawn_id, at: v.at };
+}
+// The newest lineage entry of a session, or null (no parent recorded).
+function lineageIn(sm: FeedCtx["sessionManager"]): Lineage | null {
+	let entries: unknown;
+	try { entries = sm?.getEntries?.() ?? sm?.getBranch?.(); } catch { return null; }
+	if (!Array.isArray(entries)) return null;
+	for (let i = entries.length - 1; i >= 0; i -= 1) {
+		const entry = obj(entries[i]);
+		if (entry?.type === "custom" && entry.customType === LINEAGE) {
+			const found = lineageOf(entry.data);
+			if (found !== null) return found;
+		}
+	}
+	return null;
+}
+// Read once at load and removed from this process's environment, so nothing
+// the agent runs (a bash call, a nested omp) inherits it.
+let spawnedAs: Lineage | null = (() => {
+	const raw = process.env[SPAWN_ENV];
+	delete process.env[SPAWN_ENV];
+	if (!raw) return null;
+	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
+})();
 const ENVELOPE = /^\[handoff id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
 // Child sessions share this module: one paste/Enter transaction per target.
 const handoffSends = new Map<string, Promise<void>>();
@@ -296,9 +340,12 @@ function fullOf(value: unknown): string | null {
 
 const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
 
-// Every `tern run|send <pane>` in this shell line, in execution order.
-function handsOf(command: string, textOnly = false): number[] {
-	const found: number[] = [];
+// The simple commands of this shell line, each as its words, in execution
+// order; null when the line cannot be read (an unclosed quote, or with
+// `textOnly` a here-doc, whose body is data this small parser does not
+// interpret).
+function shellCommands(command: string, textOnly: boolean): string[][] | null {
+	const out: string[][] = [];
 	let words: string[] = [];
 	let word: string | null = null;
 	const endWord = () => {
@@ -309,22 +356,7 @@ function handsOf(command: string, textOnly = false): number[] {
 	};
 	const endCommand = () => {
 		endWord();
-		let i = 0;
-		while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
-		const name = words[i];
-		const verb = words[i + 1];
-		const pane = words[i + 2];
-		if (
-			name !== undefined &&
-			(name === "tern" || name.endsWith("/tern")) &&
-			(verb === "run" || verb === "send") &&
-			pane !== undefined &&
-			/^[0-9]+$/.test(pane) &&
-			(!textOnly || ((verb === "run" || words[i + 3] === "text" || words[i + 3] === "paste")
-				&& !(words[i + (verb === "run" ? 3 : 4)] ?? "").startsWith("/")))
-		) {
-			found.push(Number(pane));
-		}
+		if (words.length > 0) out.push(words);
 		words = [];
 	};
 	const n = command.length;
@@ -332,14 +364,14 @@ function handsOf(command: string, textOnly = false): number[] {
 	while (i < n) {
 		const c = command[i];
 		// Here-doc bodies are data; this small parser does not interpret them.
-		if (textOnly && c === "<" && command[i + 1] === "<") return [];
+		if (textOnly && c === "<" && command[i + 1] === "<") return null;
 		if (c === "\\") {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
 			i += 2;
 		} else if (c === "'") {
 			let close = command.indexOf("'", i + 1);
-			if (close < 0) return [];
+			if (close < 0) return null;
 			word = (word ?? "") + command.slice(i + 1, close);
 			i = close + 1;
 		} else if (c === '"') {
@@ -356,7 +388,7 @@ function handsOf(command: string, textOnly = false): number[] {
 					j += 1;
 				}
 			}
-			if (j === n) return [];
+			if (j === n) return null;
 			word = (word ?? "") + parts;
 			i = j + 1;
 		} else if (c === " " || c === "\t" || c === "\r") {
@@ -376,7 +408,77 @@ function handsOf(command: string, textOnly = false): number[] {
 		}
 	}
 	endCommand();
+	return out;
+}
+
+// The index of a command's name: past its variable assignments and keywords.
+function commandHead(words: string[]): number {
+	let i = 0;
+	while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
+	return i;
+}
+
+// Every `tern run|send <pane>` in this shell line, in execution order.
+function handsOf(command: string, textOnly = false): number[] {
+	const found: number[] = [];
+	for (const words of shellCommands(command, textOnly) ?? []) {
+		const i = commandHead(words);
+		const verb = words[i + 1];
+		const pane = words[i + 2];
+		if (
+			(words[i] === "tern" || words[i]?.endsWith("/tern")) &&
+			(verb === "run" || verb === "send") &&
+			pane !== undefined &&
+			/^[0-9]+$/.test(pane) &&
+			(!textOnly || ((verb === "run" || words[i + 3] === "text" || words[i + 3] === "paste")
+				&& !(words[i + (verb === "run" ? 3 : 4)] ?? "").startsWith("/")))
+		) {
+			found.push(Number(pane));
+		}
+	}
 	return found;
+}
+
+// Words that run the command after them (`env A=1 omp`, `exec omp`).
+const LAUNCHERS = new Set(["env", "exec", "command", "nohup", "caffeinate"]);
+const SHELLS = new Set(["sh", "bash", "zsh"]);
+
+// Whether these words start omp, also through a launcher or `sh -c '…'`.
+function startsOmp(words: string[], depth: number): boolean {
+	let i = commandHead(words);
+	while (i < words.length && (LAUNCHERS.has(path.basename(words[i])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])
+		|| (i > 0 && words[i].startsWith("-")))) i += 1;
+	const name = words[i];
+	if (name === undefined) return false;
+	const base = path.basename(name);
+	if (base === "omp") return true;
+	if (SHELLS.has(base) && words[i + 1] === "-c" && words[i + 2] !== undefined) return textStartsOmp(words[i + 2], depth + 1);
+	return false;
+}
+
+function textStartsOmp(text: string, depth: number): boolean {
+	if (depth > 3) return false;
+	return (shellCommands(text, false) ?? []).some(words => startsOmp(words, depth));
+}
+
+// Whether this shell line starts an omp agent in a Tern pane: `tern new` or
+// `tern split` with omp as the command, or omp typed into a shell pane with
+// `tern run` or `tern send … text|paste`. The spawn tool does that instead.
+function spawnsOmp(command: string): boolean {
+	for (const words of shellCommands(command, true) ?? []) {
+		const i = commandHead(words);
+		if (words[i] !== "tern" && !words[i]?.endsWith("/tern")) continue;
+		const verb = words[i + 1];
+		if (verb === "new" || verb === "split") {
+			const dash = words.indexOf("--", i + 2);
+			if (dash >= 0 && startsOmp(words.slice(dash + 1), 1)) return true;
+		} else if (verb === "run" && words.length > i + 3) {
+			if (textStartsOmp(words.slice(i + 3).join(" "), 1)) return true;
+		} else if (verb === "send" && (words[i + 3] === "text" || words[i + 3] === "paste") && words[i + 4] !== undefined) {
+			if (textStartsOmp(words[i + 4], 1)) return true;
+		}
+	}
+	return false;
 }
 
 type Dialog = { question: string; options: string[] };
@@ -807,6 +909,12 @@ class Feed {
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
+	// Who spawned this session and whom it reports to (lineageIn), read again
+	// on each replay: a resume or a switch may bring another session.
+	lineage: Lineage | null = null;
+	// The spawn this process started with, for its first session only: the
+	// lineage when its session entry could not be written.
+	spawned: { session: string | null; lineage: Lineage } | undefined;
 	#lastBody: string | undefined;
 	#writtenPath: string | undefined;
 	#seq = 0; // writes, heartbeats included
@@ -1284,7 +1392,7 @@ class Feed {
 				}
 			}
 		}
-		if (message.toolName === "handoff" && message.isError !== true) this.recordHand(message.details, at);
+		if (HAND_TOOLS.has(String(message.toolName)) && message.isError !== true) this.recordHand(message.details, at);
 		if (message.toolName === "todo") {
 			this.setTodo(message.details, at);
 		} else if (message.toolName === "ask") {
@@ -1591,6 +1699,8 @@ class Feed {
 	// resume, a switch, a branch, a reload or a late extension load.
 	#replay(): void {
 		this.#clearFacts();
+		this.lineage = lineageIn(this.ctx.sessionManager)
+			?? (this.spawned !== undefined && this.spawned.session === str(this.ctx.sessionManager?.getSessionId?.()) ? this.spawned.lineage : null);
 		let branch: unknown[] = [];
 		try {
 			const got = this.ctx.sessionManager?.getBranch?.();
@@ -1674,6 +1784,7 @@ class Feed {
 			session_id: sessionId,
 			session_file: sessionFile,
 			cwd: str(this.ctx.cwd),
+			lineage: this.lineage,
 			pid: process.pid,
 			omp_version: this.version,
 			bound_at: round3(this.boundAt),
@@ -1931,7 +2042,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for agent handoffs and replies.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			async execute(_id, params, signal) {
+			async execute(_id: string, params: HandoffArgs, signal?: AbortSignal) {
 				const from = process.env.TERN_PANE;
 				if (!from || !/^[0-9]+$/.test(from)) throw new Error("handoff requires a Tern pane (TERN_PANE is missing).");
 				if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
@@ -1988,12 +2099,57 @@ export default function ternRadarFeed(pi: FeedApi) {
 						...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
 			},
 		});
+		pi.registerTool<SpawnArgs>({
+			name: "spawn", label: "Spawn", loadMode: "essential",
+			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
+				+ "reports_to \"me\": you coordinate it and collect its result (you become its lead). "
+				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab (default) or a split of your pane.",
+			parameters: z.object({ prompt: z.string(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
+				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional() }),
+			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
+				const from = process.env.TERN_PANE;
+				if (!from || !/^[0-9]+$/.test(from)) throw new Error("spawn requires a Tern pane (TERN_PANE is missing).");
+				if (params.reports_to !== "me" && params.reports_to !== "user") throw new Error("spawn.reports_to must be \"me\" or \"user\".");
+				const prompt = String(params.prompt ?? "").trim();
+				if (prompt === "") throw new Error("spawn.prompt is empty.");
+				const parentSession = str(ctx?.sessionManager?.getSessionId?.());
+				if (parentSession === null || !/^[A-Za-z0-9._-]{1,128}$/.test(parentSession)) throw new Error("spawn requires an omp session id.");
+				if (params.model !== undefined && !/^[A-Za-z0-9._:/-]{1,100}$/.test(params.model)) throw new Error("spawn.model is not a model name.");
+				const cwd = path.resolve(str(ctx?.cwd) ?? process.cwd(), params.cwd ?? ".");
+				if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`spawn.cwd ${cwd} is not a folder.`);
+				const panes = await inspect(true, signal);
+				const sender = panes.find(pane => String(pane.pane) === from);
+				const title = clip(str(sender?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200)
+					.replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
+				const id = randomBytes(8).toString("hex");
+				const toParent = params.reports_to === "me";
+				const lineage: Lineage = { parent_session: parentSession, parent_pane: Number(from),
+					reports_to: toParent ? "parent" : "user", spawn_id: id, at: nowS() };
+				// The first prompt is a handoff from this pane, so the child's
+				// turn names its sender as any handoff does.
+				const envelope = `[handoff id: ${id}; from: ${from}; title: ${title}; reply: ${toParent ? "yes" : "no"}; re: -]`;
+				const instruction = toParent
+					? `\nYou report to pane ${from}. When the task is done, send your result with handoff(to="${from}", reply_to="${id}", text=...).`
+					: "";
+				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
+				const out = await run([...where, "--json", "--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`,
+					"omp", ...(params.model !== undefined ? ["--model", params.model] : []), `${envelope}${instruction}\n${prompt}`], signal);
+				const pane = num(obj(JSON.parse(out))?.block);
+				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);
+				inspected = undefined;
+				return { content: [{ type: "text", text: `Spawned pane ${pane} in ${cwd}; it reports to ${toParent ? "you" : "the user"}. `
+						+ `Its first prompt is handoff ${id}.` }],
+					details: { id, to: pane, expects_reply: toParent, spawn: true, reports_to: lineage.reports_to } };
+			},
+		});
 	}
 	pi.on("tool_call", async event => {
 		try {
 			const call = obj(event);
 			const command = obj(call?.input)?.command;
 			if (call?.toolName !== "bash" || typeof command !== "string" || !process.env.TERN_PANE) return;
+			if (spawnsOmp(command)) return { block: true, reason: "This starts an omp agent in a Tern pane. Use the spawn tool instead "
+				+ "(spawn(prompt=..., reports_to=\"me\" or \"user\")), so Agent Radar knows who started it and whom it reports to." };
 			const targets = handsOf(command, true).filter(pane => pane !== Number(process.env.TERN_PANE));
 			if (targets.length === 0) return;
 			const panes = await inspect();
@@ -2032,6 +2188,15 @@ export default function ternRadarFeed(pi: FeedApi) {
 		const previous = MAIN !== undefined && !MAIN.closed ? MAIN.retire() : undefined;
 		feed = new Feed(pi, ctx, previous);
 		MAIN = feed;
+		if (spawnedAs !== null) {
+			const spawn = spawnedAs;
+			spawnedAs = null;
+			feed.spawned = { session: str(ctx.sessionManager?.getSessionId?.()), lineage: spawn };
+			if (lineageIn(ctx.sessionManager) === null) {
+				try { pi.appendEntry?.(LINEAGE, spawn); } catch (err) { report(pi, "lineage entry", err); }
+			}
+			feed.lineage = lineageIn(ctx.sessionManager) ?? spawn;
+		}
 		feed.agentActive = ctx.isIdle?.() === false;
 		feed.setState();
 		feed.start();
@@ -2162,7 +2327,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.foldMessage(message, nowS(), null);
 			feed.dirty();
-		} else if (r === "sub" && message?.role === "toolResult" && message.toolName === "handoff" && message.isError !== true) {
+		} else if (r === "sub" && message?.role === "toolResult" && HAND_TOOLS.has(String(message.toolName)) && message.isError !== true) {
 			sub((_row, at) => MAIN?.recordHand(message.details, at));
 		}
 	});
@@ -2197,7 +2362,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 	on("tool_execution_end", (event, ctx) => {
 		const r = bind(ctx);
 		if (r === "sub") {
-			if (event.toolName === "handoff" && event.isError !== true) sub((_row, at) => MAIN?.recordHand(obj(event.result)?.details, at));
+			if (HAND_TOOLS.has(String(event.toolName)) && event.isError !== true) sub((_row, at) => MAIN?.recordHand(obj(event.result)?.details, at));
 			return;
 		}
 		if (r !== "main" || feed === undefined || feed.closed) return;
@@ -2215,7 +2380,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			if (event.isError === true) item.failed = true;
 		});
 		f.pollJobs();
-		if (event.toolName === "handoff" && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
+		if (HAND_TOOLS.has(String(event.toolName)) && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
 		if (event.toolName === "todo") {
 			// The same details its toolResult `message_end` carries; this also
 			// covers an omp that emits no `message_end` for tool results.

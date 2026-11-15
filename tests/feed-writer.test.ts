@@ -99,10 +99,17 @@ const call = (id: string, name: string) => ({ type: "toolCall", id, name, argume
 
 try {
 	// Import after setting the test folder: the module captures its path at load time.
+	// The fixture session is a spawned child: the module reads its lineage once.
+	const spawnedLineage = { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: "spawn01", at: 1000 };
+	process.env.TERN_RADAR_SPAWN = JSON.stringify(spawnedLineage);
 	const { default: install } = await import("../omp/tern-radar-feed.ts");
+	assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the spawn variable leaves the environment at load");
 	const warnings: unknown[] = [];
 	let handoff: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
-	const schema = { optional() { return this; }, default(_value: boolean) { return this; } };
+	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string };
+	let spawn: { execute: (id: string, params: SpawnParams, signal?: AbortSignal, update?: unknown, context?: typeof ctx) => Promise<unknown> } | undefined;
+	const appended: Array<{ customType: string; data: unknown }> = [];
+	const schema = { optional() { return this; }, default(_value: boolean | string) { return this; } };
 	const executed: string[][] = [];
 	let inspectFails = false;
 	let enterFails = false;
@@ -120,11 +127,21 @@ try {
 			...Array.from({ length: 205 }, (_, i) => ({ name: `extra-${i}`, source: "skill" })),
 		],
 		logger: { warn: (...args) => { warnings.push(args); } },
-		zod: { object: shape => shape, string: () => schema, boolean: () => schema },
-		registerTool(tool) { assert.equal(tool.name, "handoff"); assert.equal(tool.loadMode, "essential"); handoff = tool; },
+		zod: { object: shape => shape, string: () => schema, boolean: () => schema, enum: () => schema },
+		registerTool(tool) {
+			assert.equal(tool.loadMode, "essential");
+			if (tool.name === "handoff") handoff = tool;
+			else if (tool.name === "spawn") spawn = tool;
+			else assert.fail(`unexpected tool ${tool.name}`);
+		},
+		appendEntry(customType, data) {
+			appended.push({ customType, data });
+			persist({ type: "custom", customType, data } as Entry);
+		},
 		async exec(command, args) {
 			assert.equal(command, "tern");
 			executed.push(args);
+			if (args[0] === "new" || args[0] === "split") return { code: 0, stderr: "", stdout: JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			if (args[0] === "inspect") {
 				if (inspectFails) throw new Error("inspect unavailable");
 				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
@@ -156,6 +173,10 @@ try {
 	]);
 	assert.equal(opened.commands?.at(-1)?.name, "extra-196");
 	console.log("ok   writer: the catalog lists extension, skill and prompt names once, without a slash, at most 200");
+	// A spawned child stores its lineage once in its session and publishes it.
+	assert.deepEqual(appended, [{ customType: "tern-radar-lineage", data: spawnedLineage }]);
+	assert.deepEqual(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).lineage, spawnedLineage);
+	console.log("ok   lineage: a spawned omp stores its parent and report line in its session and its feed");
 	console.log("ok   writer: no whole tally before a prompt");
 	message("user", "Fan out to two agents");
 	message("assistant", [{ type: "toolCall", id: "fan-out", name: "bash",
@@ -462,6 +483,43 @@ try {
 		assert.equal(await guard(command), undefined);
 	}
 	assert.equal(executed.length, beforeCache);
+	// Starting omp in a pane goes through the spawn tool.
+	for (const command of ["tern new tab -- omp 'do it'", "tern new tab --cwd /x -- env A=1 omp --model haiku hi",
+		"cd /x && tern split 7 right -- /usr/local/bin/omp", "tern new tab -- sh -c 'cd /x && omp hi'",
+		"tern run 11 'omp \"do it\"'", "tern send 11 text 'cd /x && omp' && tern send 11 keys enter", "tern new tab -- exec omp"]) {
+		assert.match(String(record(await guard(command)).reason), /spawn tool/, command);
+	}
+	for (const command of ["tern new tab -- vim notes.md", "omp -p 'summarise this'", "tern new tab", "echo 'tern new tab -- omp'",
+		"tern send 11 text 'git status'", "cat <<'EOF'\ntern new tab -- omp\nEOF"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	console.log("ok   spawn guard: tern new, split, run and send that start omp are blocked; other commands pass");
+	assert.ok(spawn);
+	const spawnCtx = { ...ctx, cwd: dir, sessionManager: { ...ctx.sessionManager, getSessionId: () => "lead-session" } };
+	let start = executed.length;
+	const spawned = record(await spawn.execute("s1", { prompt: "Check the package", reports_to: "me" }, undefined, undefined, spawnCtx));
+	const argv = executed.slice(start).find(args => args[0] === "new")!;
+	assert.deepEqual(argv.slice(0, 7), ["new", "tab", "--json", "--cwd", dir, "--", "env"]);
+	const lineage = record(JSON.parse(argv[7].replace(/^TERN_RADAR_SPAWN=/, "")));
+	const spawnDetails = record(spawned.details);
+	assert.deepEqual(lineage, { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: spawnDetails.id, at: lineage.at });
+	assert.equal(argv[8], "omp");
+	assert.match(argv[9], new RegExp(`^\\[handoff id: ${spawnDetails.id}; from: 7; title: Sender \\[世界; reply: yes; re: -\\]\\nYou report to pane 7\\.`));
+	assert.ok(argv[9].endsWith("\nCheck the package"));
+	assert.deepEqual({ ...spawnDetails, id: undefined }, { id: undefined, to: 21, expects_reply: true, spawn: true, reports_to: "parent" });
+	start = executed.length;
+	await spawn.execute("s2", { prompt: "Draft it", reports_to: "user", place: "right", model: "sonnet" }, undefined, undefined, spawnCtx);
+	const split = executed.slice(start).find(args => args[0] === "split")!;
+	assert.deepEqual(split.slice(0, 3), ["split", "7", "right"]);
+	assert.deepEqual(split.slice(-4, -1), ["omp", "--model", "sonnet"]);
+	assert.match(split.at(-1)!, /reply: no; re: -\]\nDraft it$/);
+	assert.match(split[split.indexOf("env") + 1], /"reports_to":"user"/);
+	await assert.rejects(spawn.execute("s3", { prompt: " ", reports_to: "me" }, undefined, undefined, spawnCtx), /empty/);
+	await assert.rejects(spawn.execute("s4", { prompt: "x", reports_to: "lead" }, undefined, undefined, spawnCtx), /reports_to/);
+	await assert.rejects(spawn.execute("s5", { prompt: "x", reports_to: "me", cwd: "missing" }, undefined, undefined, spawnCtx), /not a folder/);
+	message("toolResult", [], { toolName: "spawn", details: spawnDetails });
+	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
+	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
 	const reviewFailures: string[] = [];
 	const regression = async (name: string, test: () => Promise<void>) => {
 		try { await test(); console.log(`ok   regression: ${name}`); }
@@ -469,7 +527,7 @@ try {
 	};
 	const childHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 	let childTool: typeof handoff;
-	install({ ...api, on(name, handler) { childHandlers.set(name, handler); }, registerTool(tool) { childTool = tool; } });
+	install({ ...api, on(name, handler) { childHandlers.set(name, handler); }, registerTool(tool) { if (tool.name === "handoff") childTool = tool; } });
 	await regression("whole sends serialize across bindings", async () => {
 		assert.ok(childTool);
 		const start = executed.length;

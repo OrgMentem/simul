@@ -2844,6 +2844,29 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.119.0
+
+- **The spawn tool.** The omp extension (`omp/tern-radar-feed.ts`) adds a
+  `spawn` tool: it starts omp in a new Tern tab or a split of the agent's
+  pane, with a first prompt. The agent must say whom the new agent reports
+  to: `me` (the agent becomes its lead) or `user`. The first prompt is a
+  handoff from the spawning pane, so the new card names its sender, and the
+  spawn counts in `turn.hands`. With `me`, the prompt asks for a reply.
+- **Lineage is recorded, keyed by session.** The new omp gets its parent's
+  session and pane and its report line in `TERN_RADAR_SPAWN`. Its extension
+  stores them once as a `tern-radar-lineage` entry in its own session, so a
+  resume in another pane keeps them, removes the variable from its process,
+  and writes them as `lineage` in its feed (`omp/FEED.md`). Tern itself
+  records no parent pane (0.9.21: `tern inspect` has none). Nothing in the
+  roster reads `lineage` yet: crews still come from message waits.
+- **The bash guard sends spawns to the tool.** A bash call that starts omp
+  in a pane (`tern new … -- omp`, `tern split … -- omp`, also through
+  `env`, `exec` or `sh -c`, or omp typed into a shell pane with `tern run`
+  or `tern send … text`) is refused with a pointer to `spawn`. omp run in
+  print mode inside bash (`omp -p`) is not a pane and passes. A script that
+  calls `tern` itself is not seen.
+- Restart an omp to load the new extension; the plugin release does not.
+
 ## Changes in 0.118.1
 
 - **The names inside the code follow TERMS.md.** The modules, identifiers,

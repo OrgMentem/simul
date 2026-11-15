@@ -99,6 +99,7 @@ Radar value it stands in for.
 | `session_id` | S | omp session id (`sessionManager.getSessionId()`), `[A-Za-z0-9._-]+`. | `session_start`, `session_switch` | — |
 | `session_file` | S? | Absolute path of the session `.jsonl` (`getSessionFile()`). The file may not exist yet: omp writes it at the first assistant message. | same | `Link.path` |
 | `cwd` | S? | omp's working directory. | every write | the `cwd` fallback input (`cache.fallback`) |
+| `lineage` | object? | Who spawned this session, from the newest `tern-radar-lineage` custom entry of the session (the spawn tool's, later a leave crew or join crew): `{ parent_session: S, parent_pane: N, reports_to: "parent" \| "user", spawn_id: S, at: T }`. `null` when no parent is recorded (the agent reports to the user). Writers before Agent Radar 0.119.0 omit it. | `session_start`, replay | — |
 | `pid` | N | omp process id. | — | — |
 | `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
 | `bound_at` | T | When this extension instance bound the session (process start, or extension reload). | `session_start` | — |
@@ -164,7 +165,7 @@ part of the work, not a kind.
 | `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
 | `turn.items_omitted` | N? | Nonnegative integer: oldest items removed by the 60-item cap or size guard. Defaults to zero for older writers. | `Stream.omitted` |
 | `turn.items_whole` | B? | True only after the writer sees this turn's prompt. False when replay begins mid-turn; unknown defaults to false. The omitted count separately describes the bounded tail. | `Stream.whole` |
-| `turn.hands` | object[]? | Legacy shell handoffs and successful `handoff` deliveries in this turn, oldest first; each has `to: N` and `at: T`. Failed shell results remove their attempted edges. | `TurnFacts.handoffs` |
+| `turn.hands` | object[]? | Legacy shell handoffs and successful `handoff` and `spawn` deliveries in this turn, oldest first; each has `to: N` and `at: T`. A spawn's `to` is the new pane, its `id` the envelope id of the new agent's first prompt. Failed shell results remove their attempted edges. | `TurnFacts.handoffs` |
 | `turn.hands[].id` | S? | Successful tool delivery id, with the same syntax as `prompt_env.id`. Absent on legacy edges. | exact crew edge |
 | `turn.hands[].expects_reply` | B? | Explicit reply requirement from the tool. Absent on legacy edges, which retain the classifier's `awaits`. | edge `awaits` |
 | `turn.hands[].reply_to` | S? | Id that this successful handoff answers. | closes that edge |
@@ -202,6 +203,8 @@ Its pane and id take precedence over legacy title and time matching.
 A reply with `expects_reply = true` closes its request but stays open as a new question.
 Closed edges no longer create crews; their delivery facts still place completed responders in idle.
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
+A second guard refuses a bash call that starts omp in a Tern pane (`tern new|split … -- omp`, also through `env`, `exec` or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`): the spawn tool does that and records the lineage.
+The spawn tool runs `tern new tab|split <pane> <dir> --json --cwd <dir> -- env TERN_RADAR_SPAWN=<lineage JSON> omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry.
 
 
 `turn.work` counts every assistant `toolCall` in the current turn, including

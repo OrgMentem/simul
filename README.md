@@ -2844,6 +2844,15 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.119.1
+
+- **The spawn guard leaves sandboxes alone.** A bash line that points tern
+  at another Tern instance (`TERN_DAEMON_SOCKET=` or `TERN_CONFIG_DIR=`
+  anywhere in the line) may start omp there: the spawn tool can only reach
+  the agent's own Tern. Audit before the change: of 20 358 bash calls that
+  named `tern` in 21 days of sessions, the guard would block 5, all real
+  agent spawns (one was the guard's own test).
+
 ## Changes in 0.119.0
 
 - **The spawn tool.** The omp extension (`omp/tern-radar-feed.ts`) adds a

@@ -466,7 +466,11 @@ function textStartsOmp(text: string, depth: number): boolean {
 // Whether this shell line starts an omp agent in a Tern pane: `tern new` or
 // `tern split` with omp as the command, or omp typed into a shell pane with
 // `tern run` or `tern send … text|paste`. The spawn tool does that instead.
+// A line that points tern at another instance (a sandbox: TERN_DAEMON_SOCKET
+// or TERN_CONFIG_DIR) passes: the spawn tool can only reach this agent's own
+// Tern, and an omp there is a test, not an agent of this roster.
 function spawnsOmp(command: string): boolean {
+	if (/\bTERN_(DAEMON_SOCKET|CONFIG_DIR)=/.test(command)) return false;
 	for (const words of shellCommands(command, true) ?? []) {
 		const i = commandHead(words);
 		if (words[i] !== "tern" && !words[i]?.endsWith("/tern")) continue;

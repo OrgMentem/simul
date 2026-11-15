@@ -491,7 +491,9 @@ try {
 		assert.match(String(record(await guard(command)).reason), /spawn tool/, command);
 	}
 	for (const command of ["tern new tab -- vim notes.md", "omp -p 'summarise this'", "tern new tab", "echo 'tern new tab -- omp'",
-		"tern send 11 text 'git status'", "cat <<'EOF'\ntern new tab -- omp\nEOF", "tern send 11 text 'cat <<EOF\nomp\nEOF'"]) {
+		"tern send 11 text 'git status'", "cat <<'EOF'\ntern new tab -- omp\nEOF", "tern send 11 text 'cat <<EOF\nomp\nEOF'",
+		"TERN_DAEMON_SOCKET=/tmp/tern-sandbox/x/config/daemon.sock tern new tab -- omp hi",
+		"export TERN_CONFIG_DIR=$B/config; tern send --window 2 11 text 'cd /x && omp --model haiku'"]) {
 		assert.equal(await guard(command), undefined, command);
 	}
 	console.log("ok   spawn guard: tern new, split, run and send that start omp are blocked; other commands pass");

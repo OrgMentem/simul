@@ -2421,7 +2421,9 @@ export default function ternRadarFeed(pi: FeedApi) {
 		try {
 			if (bind(ctx) !== "main") return undefined;
 			const prompt = str(obj(event)?.prompt) ?? "";
-			const at = typed.findIndex(text => prompt.includes(text.slice(0, 80)));
+			// omp joins queued messages into one prompt: every input it delivers
+			// goes (up to the last one in it), so none can vouch for a later prompt.
+			const at = typed.findLastIndex(text => prompt.includes(text.slice(0, 80)));
 			if (at < 0) return undefined;
 			typed.splice(0, at + 1);
 			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;

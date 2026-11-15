@@ -606,6 +606,12 @@ try {
 	assert.equal(note.customType, "tern-radar-workers");
 	assert.match(String(note.content), /^Radar: W1 \(pane 17, idle\) from your earlier task is still open\. If this prompt is new work, land or close it first\./);
 	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft the changelog." }, ctx), undefined, "one note per typed prompt");
+	// A batch of queued inputs delivered in one prompt uses up every one of
+	// them: a later continuation that repeats one brings no note.
+	typed({ type: "input", text: "Check the build.", source: "interactive" }, ctx);
+	typed({ type: "input", text: "do not invent work.", source: "interactive" }, ctx);
+	assert.ok(await remind({ type: "before_agent_start", prompt: "Check the build.\n\ndo not invent work." }, ctx));
+	assert.equal(await remind({ type: "before_agent_start", prompt: "Continue; do not invent work." }, ctx), undefined, "a batch leaves no input behind");
 	const handed = "[handoff id: x; from: 16; title: LEAD; reply: no; re: -]\nhi";
 	typed({ type: "input", text: handed, source: "interactive" }, ctx);
 	assert.equal(await remind({ type: "before_agent_start", prompt: handed }, ctx), undefined);

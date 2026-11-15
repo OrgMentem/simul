@@ -759,9 +759,11 @@ export type PromptEnv = { id: string, from_pane: number, from_title: string, exp
 export type ReportsTo = "parent" | "user"
 export type Lineage = { parent_session: string, parent_pane: number, reports_to: ReportsTo, spawn_id: string, at: number }
 -- Your leave or join choice for one child session (CONTEXT.md): the newest
--- choice and when, and when it last left a crew. A choice older than the
--- session's lineage does not count.
-export type Report = { reports_to: ReportsTo, at: number, left_at: number? }
+-- choice and when, and the lead's messages your leaves cancelled. A choice
+-- older than the session's lineage does not count.
+export type Report = { reports_to: ReportsTo, at: number, cancelled: { string }? }
+-- The most cancelled messages a choice keeps (the newest).
+Contracts.CANCELLED_MAX = 32
 export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
@@ -786,7 +788,7 @@ export type Agent = {
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
-	left_at: number?, -- when you last moved it out of its crew; the lead's earlier messages to it are cancelled
+	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
 	reason: Reason?, -- set for needs-you agents
@@ -1348,18 +1350,25 @@ end
 -- A choice as `report_key` holds it, else nil.
 function Contracts.read_report(row: any): Report?
 	if type(row) ~= "table" or (row.reports_to ~= "parent" and row.reports_to ~= "user") or type(row.at) ~= "number" then return nil end
-	return { reports_to = row.reports_to, at = row.at, left_at = if type(row.left_at) == "number" then row.left_at else nil }
+	local cancelled: { string }? = nil
+	if type(row.cancelled) == "table" then
+		local keys: { string } = {}
+		for i = 1, math.min(#row.cancelled, Contracts.CANCELLED_MAX) do
+			local key = row.cancelled[i]
+			if type(key) == "string" and #key <= 80 then table.insert(keys, key) end
+		end
+		cancelled = if #keys > 0 then keys else nil
+	end
+	return { reports_to = row.reports_to, at = row.at, cancelled = cancelled }
 end
 
--- Whom an agent reports to now, and when it last left its crew (the cutoff
--- of the lead's cancelled messages): your choice when it is newer than the
--- lineage, else the lineage. Nil, nil when nothing spawned it (it reports
--- to you).
-function Contracts.reports_to(lineage: Lineage?, choice: Report?): (ReportsTo?, number?)
+-- Whom an agent reports to now, and the lead's messages your leave
+-- cancelled: your choice when it is newer than the lineage, else the
+-- lineage. Nil, nil when nothing spawned it (it reports to you).
+function Contracts.reports_to(lineage: Lineage?, choice: Report?): (ReportsTo?, { string }?)
 	if lineage == nil then return nil, nil end
 	if choice == nil or choice.at < lineage.at then return lineage.reports_to, nil end
-	local left = if choice.left_at ~= nil and choice.left_at >= lineage.at then choice.left_at else nil
-	return choice.reports_to, left
+	return choice.reports_to, choice.cancelled
 end
 
 local function trim(text: string): string

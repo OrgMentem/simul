@@ -449,28 +449,33 @@ do
 	local ring = listed({ a, b })
 	L.project(ring, {})
 	check("two sessions that name each other make no crew", #ring.crews == 0)
-	-- Leave crew cancels the lead's open messages to the worker sent before it,
-	-- also after a join (the cutoff stays), in every reconciliation.
+	-- Leave crew cancels the lead's messages to the worker that were open at
+	-- the tap (by id, or by time for a legacy one), also after a join, in
+	-- every reconciliation; a later message stays.
 	lead.state = "working"
 	w1.lineage = lineage("lead", 7, 5)
 	local agents = { [7] = lead, [2] = w1 }
-	local ask, later = { from = 7, to = 2, at = 20, awaits = true }, { from = 7, to = 2, at = 40, awaits = true, id = "later" }
+	local ask = { from = 7, to = 2, at = 20, awaits = true }
+	local asked = { from = 7, to = 2, at = 21, awaits = true, id = "asked", expects_reply = true }
+	local later = { from = 7, to = 2, at = 40, awaits = true, id = "later", expects_reply = true }
 	local report = { from = 2, to = 7, at = 25, awaits = false, id = "report" }
-	w1.left_at = 30
-	check("a leave cancels the lead's earlier messages to the worker only",
-		L.cancelled(ask, agents) and not L.cancelled(later, agents) and not L.cancelled(report, agents))
-	w1.left_at = nil
-	local open = #L.reconcile(agents, { ask }, 50)
-	w1.left_at = 30
-	check("a cancelled legacy edge does not come back in a reconciliation", open == 1 and #L.reconcile(agents, { ask }, 50) == 0)
+	w1.cancelled = { L.edge_key(ask), L.edge_key(asked) }
+	check("a leave cancels the listed messages from the lead only",
+		L.cancelled(ask, agents) and L.cancelled(asked, agents) and not L.cancelled(later, agents) and not L.cancelled(report, agents))
+	w1.cancelled = nil
+	local open = #L.reconcile(agents, { ask, asked, later }, 50)
+	w1.cancelled = { L.edge_key(ask), L.edge_key(asked) }
+	local kept = L.reconcile(agents, { ask, asked, later }, 50)
+	check("cancelled legacy and id-bearing edges do not come back in a reconciliation; a later one stays",
+		open == 3 and #kept == 1 and kept[1].id == "later")
 	local other = agent(8, "working", 10, "OTHER"); other.omp_session = "other"
 	check("only the parent session's messages are cancelled", not L.cancelled({ from = 8, to = 2, at = 20, awaits = true }, { [8] = other, [2] = w1 }))
 	local l5 = lineage("lead", 7, 5)
-	local rt1, left1 = C.reports_to(l5, { reports_to = "user", at = 30, left_at = 30 })
-	local rt2, left2 = C.reports_to(l5, { reports_to = "parent", at = 40, left_at = 30 })
-	local rt3, left3 = C.reports_to(l5, { reports_to = "user", at = 2, left_at = 2 })
-	check("reports_to: a newer choice counts and a join keeps the leave cutoff; an older one does not count",
-		rt1 == "user" and left1 == 30 and rt2 == "parent" and left2 == 30 and rt3 == "parent" and left3 == nil and C.reports_to(nil, nil) == nil)
+	local rt1, c1 = C.reports_to(l5, { reports_to = "user", at = 30, cancelled = { "id:a" } })
+	local rt2, c2 = C.reports_to(l5, { reports_to = "parent", at = 40, cancelled = { "id:a" } })
+	local rt3, c3 = C.reports_to(l5, { reports_to = "user", at = 2, cancelled = { "id:a" } })
+	check("reports_to: a newer choice counts and a join keeps the cancelled list; an older one does not count",
+		rt1 == "user" and c1[1] == "id:a" and rt2 == "parent" and c2[1] == "id:a" and rt3 == "parent" and c3 == nil and C.reports_to(nil, nil) == nil)
 end
 
 print("ok   links: " .. checks .. " checks")

@@ -411,7 +411,7 @@ local function read_agent(v: any): C.Agent?
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
-		left_at = num(t.left_at),
+		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,
 		prompt_sender = num(t.prompt_sender),
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),
@@ -565,7 +565,8 @@ local function read_crews(raw: any, agents: { C.Agent }): { C.Crew }
 		end
 		for _, e in if type(row.edges) == "table" then row.edges else {} do
 			if type(e) == "table" and seen[e.from] and seen[e.to] and num(e.at) and bool(e.awaits) ~= nil then
-				table.insert(edges, { from = e.from, to = e.to, at = e.at, awaits = e.awaits })
+				table.insert(edges, { from = e.from, to = e.to, at = e.at, awaits = e.awaits,
+					id = if type(e.id) == "string" then e.id else nil })
 			end
 		end
 		table.insert(out, { root = row.root, members = members, needs = needs, edges = edges, lane = row.lane })

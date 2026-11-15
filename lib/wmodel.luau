@@ -435,7 +435,7 @@ function WModel.build(input: Input): C.List
 			omp_session = agent.omp_session,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
-			left_at = agent.left_at,
+			cancelled = agent.cancelled,
 			prompt_sender = agent.prompt_sender,
 			user_prompt_at = agent.user_prompt_at,
 			queue = queue_index[agent.pane],
@@ -667,7 +667,7 @@ function WModel.key(list: C.List): string
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests) }, "\1") else "")
 		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
 		local lineage = agent.lineage
-		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), field(agent.left_at) }, "\1") else ""))
+		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		local own = agent.own_reason
 		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")
 		local own_cache = agent.own_cache

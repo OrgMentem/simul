@@ -4882,8 +4882,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "crew-leave" or act == "crew-join" then
 		-- Your leave or join choice, in the agent's own kv key (one omp
 		-- session each, so two windows never merge a shared map): every
-		-- window's next poll draws the crews again from it, and a leave
-		-- cancels the lead's earlier open messages to the worker.
+		-- window's next poll draws the crews again from it. A leave cancels
+		-- the lead's messages to the worker that are open now (their keys, not
+		-- a time: Luau has no sub-second clock), and a join keeps that list.
 		local agent = find_agent(roster.list, target_pane(roster, value))
 		if agent ~= nil and agent.omp_session ~= nil and agent.lineage ~= nil then
 			local key = C.report_key(agent.omp_session :: string)
@@ -4892,13 +4893,26 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				notice(roster, "could not read the crew choice, try again")
 				return
 			end
-			-- Whole seconds rounded up: the feed stamps messages in fractions,
-			-- and one sent in the second of the tap is before it.
-			local now = os.time() + 1
 			local old = C.read_report(raw)
 			local leaving = act == "crew-leave"
-			local row = { reports_to = if leaving then "user" else "parent", at = now,
-				left_at = if leaving then now elseif old ~= nil then old.left_at else nil }
+			local cancelled: { string } = if old ~= nil and old.cancelled ~= nil then table.clone(old.cancelled) else {}
+			if leaving and roster.list ~= nil then
+				local Links = require("./lib/links")
+				local parent: number? = nil
+				for _, other in roster.list.agents do
+					if other.omp_session == (agent.lineage :: C.Lineage).parent_session then parent = other.pane end
+				end
+				for _, crew in roster.list.crews or {} do
+					for _, e in crew.edges do
+						local k = Links.edge_key(e)
+						if e.to == agent.pane and e.from == parent and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
+					end
+				end
+				while #cancelled > C.CANCELLED_MAX do table.remove(cancelled, 1) end
+			end
+			-- Rounded up: a choice must order after a lineage stamped in the same second.
+			local row = { reports_to = if leaving then "user" else "parent", at = os.time() + 1,
+				cancelled = if #cancelled > 0 then cancelled else nil }
 			if not pcall(require("./lib/kv").shared, tern, key, row) then
 				notice(roster, "could not save the crew change")
 			end

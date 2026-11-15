@@ -1395,7 +1395,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 					local ok, raw = pcall(tern.kv.get, Contracts.report_key(agent.omp_session :: string))
 					choice = if ok then Contracts.read_report(raw) else nil
 				end
-				agent.reports_to, agent.left_at = Contracts.reports_to(agent.lineage, choice)
+				agent.reports_to, agent.cancelled = Contracts.reports_to(agent.lineage, choice)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
 				agent.intent_kind = agent.reason_kind
 				if type(facts.prompt_from) == "string" then

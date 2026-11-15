@@ -111,6 +111,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	for _, e in all do
 		local a, r = agents[e.from], agents[e.to]
 		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
+		if L.cancelled(e, agents) then continue end
 		if e.id then
 			-- An exact reply closes only its request, never another handoff to this pane.
 			local env = a.prompt_env
@@ -148,7 +149,6 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		local driving = busy(a) and a.turn_started ~= nil and e.at >= a.turn_started
 		local judging = e.expects_reply == nil and not e.conversation and a.state == "idle" and a.lane == "needs" and a.reason == nil
 		if e.to_turn and not busy(r) and not driving and not judging and (not e.awaits or returned(r, a.pane, e.at, nil)) then continue end
-		if L.cancelled(e, agents) then continue end
 		table.insert(out, e)
 	end
 	table.sort(out, function(a, b)
@@ -319,14 +319,22 @@ function L.project(list: C.List, edges: { SavedEdge })
 	list.crews, list.facts.in_crews = crews, counts
 end
 
+-- An edge's key in a leave's list of cancelled messages: its handoff id, else
+-- (a legacy handoff) its time.
+function L.edge_key(e: { id: string?, at: number }): string
+	return if e.id ~= nil then "id:" .. e.id else "at:" .. tostring(e.at)
+end
+
 -- Leave crew cancels the lead's open messages to the worker (CONTEXT.md:
--- cancelled message): an edge from the worker's parent session sent before
--- you last moved the worker out (`left_at`, kept after a join) is gone in
--- every reconciliation, so neither a known id nor a legacy hand brings it back.
+-- cancelled message): the ones the roster saw open when you tapped leave
+-- (`Agent.cancelled`, kept after a join). Every reconciliation drops them, so
+-- neither a known id nor a legacy hand brings one back, and a message sent
+-- after the tap stays.
 function L.cancelled(e: SavedEdge, agents: Agents): boolean
 	local receiver, sender = agents[e.to], agents[e.from]
-	if receiver == nil or sender == nil or receiver.left_at == nil or receiver.lineage == nil then return false end
-	return e.at < (receiver.left_at :: number) and sender.omp_session == (receiver.lineage :: C.Lineage).parent_session
+	if receiver == nil or sender == nil or receiver.cancelled == nil or receiver.lineage == nil then return false end
+	return table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
+		and sender.omp_session == (receiver.lineage :: C.Lineage).parent_session
 end
 
 function L.read(value: any): { SavedEdge }
@@ -475,7 +483,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 	for _, a in agents do
 		if a.lineage ~= nil and a.omp_session ~= nil then
 			local ok, raw = pcall(t.kv.get, C.report_key(a.omp_session :: string))
-			a.reports_to, a.left_at = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
+			a.reports_to, a.cancelled = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
 		end
 	end
 	store(t, L.reconcile(agents, retained, now), turns, previous)

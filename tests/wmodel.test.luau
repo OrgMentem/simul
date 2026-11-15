@@ -501,10 +501,10 @@ do
 	check("only the non-root hides", not find(list, 1).hidden_in_crew and find(list, 2).hidden_in_crew == true)
 	check("counts still count agents", list.facts.counts.working == 3)
 	check("an independent agent has no crew", find(list, 3).crew == nil)
-	worker.reports_to, worker.left_at = "user", NOW - 10
+	worker.reports_to, worker.cancelled = "user", { "id:ask" }
 	local left = build({ lead, worker, mk(3, "working", NOW - 600) })
-	check("a worker you moved out (reports to you) is in no crew; the list keeps its cutoff", #left.crews == 0
-		and find(left, 2).reports_to == "user" and find(left, 2).left_at == NOW - 10)
+	check("a worker you moved out (reports to you) is in no crew; the list keeps its cancelled messages", #left.crews == 0
+		and find(left, 2).reports_to == "user" and find(left, 2).cancelled[1] == "id:ask")
 end
 
 -- Facts.

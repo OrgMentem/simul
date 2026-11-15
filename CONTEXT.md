@@ -65,9 +65,9 @@ _Avoid_: loose crew, orphan, leftover, stale crew
 **Leave crew**:
 A worker starting to report to you instead of its lead, because you gave it
 work outside the lead's task. A prompt from you alone does not make a worker
-leave its crew. The lead's open messages to the worker end as not taken; a
-later reply from the worker goes to you, and joining the crew again does not
-reopen them.
+leave its crew. The lead's open messages to the worker are cancelled; a later
+reply from the worker goes to you, and joining the crew again does not reopen
+them.
 _Avoid_: take over, co-opt, adopt, claim, detach
 
 **Join crew**:
@@ -96,6 +96,13 @@ _Avoid_: started by, from
 A pause in one agent's work until another agent supplies a reply or an action.
 _Avoid_: dependency, link, bind, wait (Radar's request group of that name asks
 you to wait)
+
+**Cancelled message**:
+A message that expected a reply from a worker that has since left the
+sender's crew. The sender is told the cause in words ("W2 left the crew"),
+not by a state name.
+_Avoid_: not taken (Radar's label for a message whose receiver never started
+on it), dropped, withdrawn
 
 ## Cleanup
 

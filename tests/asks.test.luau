@@ -169,8 +169,8 @@ check("popover: none for another turn's request", VAsks.popover(ctx, agent, "mai
 Asks.act(ctx.ui, agent, "ask-open", "7:2", "", TEXT)
 local layer = VAsks.popover(ctx, agent, "main.app.a7")
 local overlay = if layer ~= nil then layer.c[1] else nil
-check("popover: an overlay anchored under the mark, with that request's answers",
-	overlay ~= nil and overlay.k == "overlay" and overlay.p.anchor.node == "main.app.a7.body.inner.text" .. layout.paths[2] and overlay.p.anchor.side == "below"
+check("popover: an overlay hung from the card's context line, not the mark, with that request's answers",
+	overlay ~= nil and overlay.k == "overlay" and overlay.p.anchor.node == "main.app.a7.ctx" and overlay.p.anchor.side == "below"
 		and Fake.by_key(overlay, "answer") ~= nil and string.find(Fake.text(overlay), "2 of 4", 1, true) ~= nil)
 check("popover: write and answer are field taps, so the phone's keyboard comes up", Fake.by_key(Fake.by_key(overlay, "answer"), "keep-ask-pick=7:2:answer") ~= nil)
 ctx.detail = { pane = 7, pending = true }

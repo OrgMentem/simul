@@ -1049,8 +1049,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     whether only you can do it. The open card marks each request where its
     reply says it, with a numbered badge (a decision in the warning colour,
     a question in the accent, an optional one only underlined), and a tap
-    on a mark opens a small card under it (Tern's `overlay` anchored to the
-    mark) with that request's answers: a decision takes yes, no, your call
+    on a mark opens a small card over the card's quick replies and field
+    (Tern's `overlay` hung from the context line, so it stays put while the
+    reply scrolls; the open mark is highlighted) with that request's answers: a decision takes yes, no, your call
     or write; a question answer, your call or later; a step done or later
     (and you do it, when the agent could do it itself); a wait ok. ← n of N →
     steps through the marks; × or ⎋ closes it. A pick never sends: it

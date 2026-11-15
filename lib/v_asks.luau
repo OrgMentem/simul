@@ -258,10 +258,15 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else ""), kids, "asks")
 end
 
--- The pop-out under the mark that is open, for the roster's layer: the
+-- The pop-out of the mark that is open, for the roster's layer: the
 -- request's kind and words, its answers, ← n of N →; nil when none is open.
--- `path`: the open card's node path; the reply sits in its text scroller
--- (`.body.inner.text`, v_card.luau open_text and body_area).
+-- `path`: the open card's node path. It hangs from the card's context line
+-- (`.ctx`, v_card.luau) over the quick replies and the field, which the
+-- pop-out's own answers stand in for, so the reply and its marks stay in
+-- sight. Not by the mark: a pop-out by the mark rode the text as it
+-- scrolled, past the screen's edge, then flipped to the mark's other side
+-- (user, 2026-11-15: "scroll down off the screen when the user scrolls up,
+-- then jump back up"). The mark shows it is open (`is-open`).
 function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	local pop = ctx.ui.ask_pop
 	if pop == nil or agent == nil or path == nil or agent.pane ~= pop.pane then
@@ -292,7 +297,7 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	return U.node("col", nil, {
 		U.node("overlay", {
 			key = "askpop",
-			anchor = { node = path .. ".body.inner.text" .. layout.paths[pop.n], side = "below" },
+			anchor = { node = path .. ".ctx", side = "below" },
 			size = "sm",
 			head = "",
 		}, { U.div("ar-mk-pop", kids, "pop") }),

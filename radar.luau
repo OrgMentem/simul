@@ -1058,7 +1058,7 @@ function radar.settings(raw: any): Settings
 	if type(raw.ask_marks) == "boolean" then
 		out.ask_marks = raw.ask_marks
 	end
-	out.classify_model = Contracts.read_choice("classify_model", raw.classify_model)
+	out.classify_model = Contracts.read_model(raw.classify_model)
 	return out
 end
 

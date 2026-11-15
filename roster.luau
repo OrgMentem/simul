@@ -2794,6 +2794,10 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ui.sheet = sheet
 	else
 		ui.sheet = Route.sheet(kind)
+		if kind == "settings" then
+			-- omp's model catalogue loads while the sheet opens (lib/model_pick.luau).
+			require("./lib/model_pick").prefetch((roster :: any).mp_api, os.time())
+		end
 	end
 end
 
@@ -3023,6 +3027,10 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 			end
 			value = options[(at - 1 + (step or 1)) % #options + 1][1]
 		end
+	elseif name == "classify_model" then
+		-- An omp role or model (lib/model_pick.luau); never stepped.
+		if chosen == nil or C.read_model(chosen) ~= chosen then return end
+		value = chosen
 	else
 		if type(values[name]) ~= "boolean" then return end
 		value = not values[name]
@@ -3041,7 +3049,9 @@ local function reset_setting(roster: Roster, row: number?)
 	local field = Sheets.SETTINGS[index]
 	if field ~= nil then
 		local options = C.CHOICES[field.name]
-		if options ~= nil then
+		if field.name == "classify_model" then
+			toggle_setting(roster, field.name, C.CLASSIFY.model)
+		elseif options ~= nil then
 			toggle_setting(roster, field.name, options[1][1])
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
@@ -3085,6 +3095,9 @@ local function sheet_change(roster: Roster)
 		if field == "quick" then
 			commit_quick(roster)
 			return
+		elseif field == "model" then
+			require("./lib/model_pick").commit(sheet, (roster :: any).mp_api)
+			return
 		elseif Sheets.page(sheet) == 3 then
 			-- Settings › Areas: "save" commits the field with the typing.
 			local AreasEditor = require("./lib/areas_editor")
@@ -3096,7 +3109,9 @@ local function sheet_change(roster: Roster)
 			return
 		end
 		local setting = Sheets.SETTINGS[sheet.sel]
-		if setting ~= nil then
+		if setting ~= nil and setting.name == "classify_model" then
+			require("./lib/model_pick").begin(sheet, sheet.sel, (roster :: any).mp_api)
+		elseif setting ~= nil then
 			toggle_setting(roster, setting.name)
 		elseif sheet.sel <= Sheets.last_row(#roster.settings.actions) then
 			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
@@ -4307,6 +4322,11 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "mp-pick" or act == "mp-off" then
+		-- The classifier model row (lib/model_pick.luau).
+		require("./lib/model_pick").act(ui.sheet, act, value, roster.settings.classify_model or C.CLASSIFY.model, (roster :: any).mp_api)
+		return
+	end
 	if string.sub(act, 1, 3) == "fc-" then
 		require("./lib/focus_controls").act(ctx_of(roster), act, value, n, key,
 			function(a, v, direction, input) perform(roster, a, v, direction, input) end,
@@ -4569,6 +4589,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
+			if extra.field == "model" then require("./lib/model_pick").stop(sheet, (roster :: any).mp_api) end
 			require("./lib/areas_editor").state(ui).field = nil
 			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.pages(ctx_of(roster)) + 1)
 			Sheets.select_page(ctx_of(roster), page)
@@ -4726,7 +4747,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "setting-step" then
 		local setting = if ui.sheet ~= nil then Sheets.SETTINGS[ui.sheet.sel] else nil
 		local options = if setting ~= nil then C.CHOICES[setting.name] else nil
-		if setting ~= nil and options ~= nil then
+		if setting ~= nil and setting.name == "classify_model" then
+			-- ← → turn the classifier off, and back to the model it had.
+			require("./lib/model_pick").toggle_off(roster.settings.classify_model or C.CLASSIFY.model, (roster :: any).mp_api)
+		elseif setting ~= nil and options ~= nil then
 			if n == 0 then
 				toggle_setting(roster, setting.name, options[1][1])
 			else
@@ -5571,6 +5595,14 @@ tern.block.define("roster", {
 	features = { "edit" },
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
 		local roster = new_roster(cx, saved)
+		-- What lib/model_pick.luau needs of this file (the classifier model row).
+		;(roster :: any).mp_api = {
+			set = function(v: string) toggle_setting(roster, "classify_model", v) end,
+			focus = function(path: string?) queue_frame(roster, if path ~= nil then { path } else nil, path or "main.app") end,
+			reveal = function(paths: { string }) queue_frame(roster, paths, nil, "nearest") end,
+			rerender = function() pcall(function() roster.cx:render() end) end,
+			fixture = function() return if fixture.enabled then fixture.models else nil end,
+		}
 		rosters[cx.pane] = roster
 		local ok, err = pcall(publish_blocks)
 		if not ok then
@@ -5772,6 +5804,11 @@ tern.block.define("roster", {
 		if paste_image(roster, key) then
 			return true
 		end
+		-- The classifier model row's field (lib/model_pick.luau).
+		if roster.ui.sheet ~= nil and require("./lib/model_pick").key(roster.ui.sheet, key, (roster :: any).mp_api, function(text: string) copy_text(roster, text) end) then
+			cx:render()
+			return true
+		end
 		-- Settings › Areas' fields, and ⇥ over the areas while naming a new
 		-- project (lib/areas_editor.luau).
 		if roster.ui.sheet ~= nil and type(key) == "table" then
@@ -5863,6 +5900,13 @@ tern.block.define("roster", {
 			cx:render()
 			return
 		elseif ev.ev == "focus" and type(ev.id) == "string" then
+			-- A tap on the classifier model row's field (lib/model_pick.luau).
+			local picked = require("./lib/model_pick").focus(roster.ui.sheet, ev.id, (roster :: any).mp_api)
+			if picked ~= nil then
+				queue_frame(roster, nil, picked)
+				pcall(function() cx:render() end)
+				return
+			end
 			local tap = roster.tap
 			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then
@@ -5886,7 +5930,7 @@ tern.block.define("roster", {
 				end
 			end
 		elseif ev.ev == "edit" then
-			if not require("./lib/focus_controls").native(ctx_of(roster), ev,
+			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)
 				and not require("./lib/areas_editor").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then

@@ -687,19 +687,18 @@ do
 		not d.auto_dismiss and radar.toggle(d, "auto_dismiss").auto_dismiss and not radar.toggle(radar.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
 			and radar.settings({ auto_dismiss = true }).auto_dismiss and not radar.settings({ auto_dismiss = "on" }).auto_dismiss)
 	local C = require("../lib/contracts")
-	check("the classifier model defaults to the measured recommendation", d.classify_model == "mistral/zai-glm-5-3" and d.classify_model == C.CLASSIFY.model and radar.settings({}).classify_model == C.CLASSIFY.model)
-	check("the classifier model offers the recommendation (GLM 5.3), GLM 5.3 Flash, @smol and off, in that order",
-		#C.CHOICES.classify_model == 4 and C.CHOICES.classify_model[1][1] == "mistral/zai-glm-5-3" and C.CHOICES.classify_model[2][1] == "mistral/zai-glm-5-3-flash"
-			and C.CHOICES.classify_model[3][1] == "@smol" and C.CHOICES.classify_model[4][1] == "off")
-	for _, option in C.CHOICES.classify_model do
-		check("the classifier model keeps a stored choice: " .. option[1], radar.settings({ classify_model = option[1] }).classify_model == option[1])
+	check("the classifier model defaults to omp's smol role", d.classify_model == "@smol" and C.CLASSIFY.model == "@smol" and radar.settings({}).classify_model == "@smol")
+	for _, value in { "@task", "@code-review", "off", "openai-codex/gpt-6.1-terra", "openrouter/~anthropic/claude-sonnet-latest", "anthropic/claude-opus-5-5:max", "sonnet" } do
+		check("the classifier model keeps an omp role or model: " .. value, radar.settings({ classify_model = value }).classify_model == value)
 	end
-	check("the classifier model falls back to the default for anything else",
-		radar.settings({ classify_model = "openai/gpt-9" }).classify_model == C.CLASSIFY.model and radar.settings({ classify_model = "" }).classify_model == C.CLASSIFY.model
-			and radar.settings({ classify_model = 7 }).classify_model == C.CLASSIFY.model and radar.settings({ classify_model = true }).classify_model == C.CLASSIFY.model
-			and radar.settings({ classify_model = { "off" } }).classify_model == C.CLASSIFY.model and radar.settings("off").classify_model == C.CLASSIFY.model
-			and radar.settings({ classify_model = "OFF" }).classify_model == C.CLASSIFY.model)
-	check("toggling the classifier model changes nothing (it is a choice)", radar.toggle(d, "classify_model").classify_model == d.classify_model)
+	check("the classifier model falls back to @smol for anything that is not a role or a model",
+		radar.settings({ classify_model = "" }).classify_model == "@smol" and radar.settings({ classify_model = "two words" }).classify_model == "@smol"
+			and radar.settings({ classify_model = "@" }).classify_model == "@smol" and radar.settings({ classify_model = "@a b" }).classify_model == "@smol"
+			and radar.settings({ classify_model = "-p" }).classify_model == "@smol" and radar.settings({ classify_model = "a\nb" }).classify_model == "@smol"
+			and radar.settings({ classify_model = string.rep("a", 161) }).classify_model == "@smol"
+			and radar.settings({ classify_model = 7 }).classify_model == "@smol" and radar.settings({ classify_model = true }).classify_model == "@smol"
+			and radar.settings({ classify_model = { "off" } }).classify_model == "@smol" and radar.settings("off").classify_model == "@smol")
+	check("toggling the classifier model changes nothing (it is not a switch)", radar.toggle(d, "classify_model").classify_model == d.classify_model)
 	check("the palette is signal by default and reads a stored choice only",
 		d.palette == "signal" and radar.settings({ palette = "mono" }).palette == "mono" and radar.settings({ palette = "multicolour" }).palette == "multicolour"
 			and radar.settings({ palette = "neon" }).palette == "signal" and radar.settings({ palette = true }).palette == "signal")

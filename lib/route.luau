@@ -498,6 +498,9 @@ function Route.holds(state: State, when: string?): boolean
 	elseif kind == "settings-field" then
 		-- ⇥ moves between a quick action's two fields; the folder field has one.
 		return state.sheet == "settings" and state.field == "quick"
+	elseif kind == "settings-model" then
+		-- The classifier model row's list (lib/model_pick.luau).
+		return state.sheet == "settings" and state.field == "model"
 	elseif kind == "settings-pages" then
 		return state.sheet == "settings" and state.field == nil
 	elseif kind == "settings-focus" then

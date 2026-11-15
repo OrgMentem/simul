@@ -428,11 +428,11 @@ Contracts.THRESHOLD = {
 --   blocks_head, then each visible text block as "[after LABEL]\n<<<\nTEXT\n>>>",
 --   joined by "\n" (LABEL from AFTER, or a hidden message's kind).
 Contracts.CLASSIFY = {
-	-- The user's setting (`classify_model`) overrides it: any omp model
-	-- selector or role (`@smol`). Recommended, measured 2026-11-08:
-	-- mistral/zai-glm-5-3 (default; about $0.003 a turn at list price, median
-	-- 1.9 s), mistral/zai-glm-5-3-flash (cheaper, less steady).
-	model = "mistral/zai-glm-5-3",
+	-- The user's setting (`classify_model`) overrides it: any omp role or
+	-- model selector (Contracts.read_model). The default is omp's `smol`
+	-- role (0.126.0), so the plugin names no model of its own; the
+	-- measurement above was made with GLM 5.3.
+	model = "@smol",
 	reasoning = "low",
 	max_tokens = 4000,
 	head = "You read one turn of work between the user and an AI coding agent. A turn runs from the message that started it to the point where the agent stopped and waited for the user. You see the agent's visible text in order; each block says what came just before it.\n\nFind every request that the agent's text makes of the user.",
@@ -1249,8 +1249,9 @@ export type Settings = {
 	-- the classifier (Asks.on).
 	ask_marks: boolean?,
 	return_key: string?,
-	-- The model or omp role the classifier asks (CLASSIFY.model, `@smol`) or
-	-- `off`: phrase rules only (Contracts.CHOICES). Read by the host half.
+	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector
+	-- the classifier asks, or `off`: phrase rules only (Contracts.read_model,
+	-- lib/model_pick.luau). Read by the host half.
 	classify_model: string?,
 	-- The colour scheme of the rail's pips, the card's reason pill and the
 	-- projects view's reason glyph (Contracts.CHOICES, lib/palette.luau).
@@ -1292,27 +1293,12 @@ export type Settings = {
 -- only these values.
 Contracts.CHOICES = {
 	return_key = { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } },
-	-- The classifier's model, measured 2026-11-08 (the recommendation first);
-	-- `@smol` is omp's role of that name; `off` runs the phrase rules only.
-	classify_model = {},
 	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 } :: { [string]: { { string } } }
--- The classifier's buttons: the default (Contracts.CLASSIFY.model) first, then
--- the other recommended models, omp's role and `off`; the default is not
--- listed twice.
-local MODEL_NAMES: { [string]: string } = { ["mistral/zai-glm-5-3-flash"] = "GLM 5.3 Flash", ["mistral/zai-glm-5-3"] = "GLM 5.3" }
-table.insert(Contracts.CHOICES.classify_model, { Contracts.CLASSIFY.model, MODEL_NAMES[Contracts.CLASSIFY.model] or Contracts.CLASSIFY.model })
-for _, name in { { "mistral/zai-glm-5-3-flash", "GLM 5.3 Flash" }, { "mistral/zai-glm-5-3", "GLM 5.3" } } do
-	if name[1] ~= Contracts.CLASSIFY.model then
-		table.insert(Contracts.CHOICES.classify_model, name)
-	end
-end
-table.insert(Contracts.CHOICES.classify_model, { "@smol", "@smol" })
-table.insert(Contracts.CHOICES.classify_model, { "off", "off" })
 
 -- `value` when it is one of the choice's values, else its default; nil for a
 -- name that is not a choice.
@@ -1327,6 +1313,25 @@ function Contracts.read_choice(name: string, value: any): string?
 		end
 	end
 	return options[1][1]
+end
+
+-- An omp role (`@name`) or model selector (`provider/id`,
+-- `provider/id:thinking`, or a name omp matches), with no spaces or control
+-- characters, at most 160 bytes. `off` passes too.
+function Contracts.model_selector(value: any): boolean
+	if type(value) ~= "string" or #value == 0 or #value > 160 then
+		return false
+	end
+	if string.sub(value, 1, 1) == "@" then
+		return string.match(value, "^@[%w_%-]+$") ~= nil
+	end
+	return string.match(value, "^[%w~][%w%._%-/:@~+()]*$") ~= nil
+end
+
+-- The `classify_model` setting: `value` when it is a role, a selector or
+-- `off`, else the default.
+function Contracts.read_model(value: any): string
+	return if Contracts.model_selector(value) then value else Contracts.CLASSIFY.model
 end
 
 local function session_id(v: any): boolean

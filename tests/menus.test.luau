@@ -395,20 +395,14 @@ do
 	)
 	local classify_row = rows_by_name.classify_model
 	local classify_node = if classify_row ~= nil then Fake.by_key(layer, "row-" .. classify_row) else nil
-	local segments = if classify_node ~= nil then Fake.all(classify_node, function(n: Fake.Node): boolean
-		return n.p.tag == "button" and string.find(Fake.act(n) or "", "^choice=classify_model:") ~= nil
-	end) else {}
-	local acts: { string } = {}
-	for _, segment in segments do
-		table.insert(acts, Fake.act(segment) or "")
-	end
+	local editor = if classify_node ~= nil then Fake.path(classify_node, "row-" .. classify_row .. ".r.combo.mpf.editor") else nil
+	local off = if classify_node ~= nil then Fake.by_key(classify_node, "off") else nil
 	check(
-		"the classifier model is a choice row: the recommendation (GLM 5.3), GLM 5.3 Flash, @smol and off, the default marked",
-		classify_row ~= nil and #segments == 4
-			and table.concat(acts, " ") == "choice=classify_model:mistral/zai-glm-5-3 choice=classify_model:mistral/zai-glm-5-3-flash choice=classify_model:@smol choice=classify_model:off"
-			and string.find(segments[1].p.class or "", "is-primary", 1, true) ~= nil and string.find(segments[4].p.class or "", "is-primary", 1, true) == nil
-			and Fake.by_key(classify_node :: Fake.Node, "reset") == nil,
-		table.concat(acts, " ")
+		"the classifier model is a field showing @smol (its editor under the tap) beside off, with no list until it is tapped",
+		classify_row ~= nil and editor ~= nil and editor.k == "editor"
+			and string.find(Fake.text(Fake.by_key(classify_node :: Fake.Node, "preview")), "@smol", 1, true) ~= nil
+			and off ~= nil and Fake.act(off) == "mp-off" and string.find(off.p.class or "", "is-primary", 1, true) == nil
+			and Fake.by_key(classify_node :: Fake.Node, "reset") == nil and Fake.by_key(classify_node :: Fake.Node, "list") == nil
 	)
 	local overlay = Fake.by_key(layer, "sheet")
 	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "settings" and overlay.p.icon == "sliders")

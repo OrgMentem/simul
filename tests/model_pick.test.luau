@@ -1,0 +1,155 @@
+--!nonstrict
+-- Run with: luau tests/model_pick.test.luau
+-- The classifier model row (lib/model_pick.luau): reading omp's catalogue,
+-- the filter over roles and models, and the typing from ⏎ to a saved value.
+local Pick = require("../lib/model_pick")
+local C = require("../lib/contracts")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+-- A JSON decoder for the one shape `omp models --json` prints in these tests.
+local function decode(text: string): any
+	if text == "not json" then error("bad json") end
+	local models = {}
+	for kind, selector, name in string.gmatch(text, '{"kind":"(%w*)","selector":"([^"]*)","name":"([^"]*)"}') do
+		table.insert(models, { kind = if kind ~= "" then kind else nil, selector = selector, name = name })
+	end
+	return { models = models }
+end
+local function out(rows: { { string } }): string
+	local parts = {}
+	for _, r in rows do
+		table.insert(parts, string.format('{"kind":"%s","selector":"%s","name":"%s"}', r[1], r[2], r[3]))
+	end
+	return "[" .. table.concat(parts, ",") .. "]"
+end
+
+local parsed = Pick.parse(out({
+	{ "chat", "anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5" },
+	{ "image", "openai/gpt-image-2", "GPT Image 2" },
+	{ "chat", "bad model id", "Spaces" },
+	{ "", "mistral/codestral-latest", "Codestral" },
+}), decode)
+check("parse: chat models (and rows with no kind) with a valid selector, a lowercase search text",
+	parsed ~= nil and #parsed == 2 and parsed[1].selector == "anthropic/claude-sonnet-5-5" and parsed[1].hay == "anthropic/claude-sonnet-5-5 claude sonnet 5.5"
+		and parsed[2].selector == "mistral/codestral-latest")
+check("parse: output that is not omp's list is nil", Pick.parse("not json", decode) == nil and Pick.parse("x", function() return { other = 1 } end) == nil)
+
+local roles = Pick.roles({ task = "openai-codex/gpt-6.1-sol", default = "anthropic/claude-opus-5-5", commit = "openai-codex/gpt-6-luna", ["bad role"] = "x" })
+local names = {}
+for _, r in roles do table.insert(names, r[1]) end
+check("roles: smol first even when omp sets none, then default, then the rest by name; a bad name is left out",
+	table.concat(names, ",") == "smol,default,commit,task" and roles[1][2] == "not set in omp", table.concat(names, ","))
+
+local list = {}
+local function model(selector: string, name: string)
+	table.insert(list, { selector = selector, name = name, hay = string.lower(selector .. " " .. name) })
+end
+model("nanogpt/gemmasonnetish-27b", "Other")
+model("nanogpt/gemma-distill", "Sonnet Distill")
+model("openrouter/~anthropic/claude-sonnet-latest", "Claude Sonnet Latest")
+model("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5")
+model("cursor/sonnet-fast", "Fast")
+for i = 1, 40 do
+	model("nanogpt/model-" .. i, "Filler " .. i)
+end
+
+local function values(rows: { Pick.Row }): string
+	local parts = {}
+	for _, r in rows do table.insert(parts, r.section .. ":" .. r.value) end
+	return table.concat(parts, " ")
+end
+
+local rows, more = Pick.matches(roles, list, "")
+check("matches: an empty filter lists every role and no model", values(rows) == "roles:@smol roles:@default roles:@commit roles:@task" and more == 0, values(rows))
+
+rows, more = Pick.matches(roles, list, "sonnet")
+check("matches: a part of the id starting with the word first, then the name, then anywhere; catalogue order within each",
+	values(rows) == "models:openrouter/~anthropic/claude-sonnet-latest models:anthropic/claude-sonnet-5-5 models:cursor/sonnet-fast models:nanogpt/gemma-distill models:nanogpt/gemmasonnetish-27b typed:sonnet", values(rows))
+
+rows = Pick.matches(roles, list, "luna")
+check("matches: a role matches by the model it names", values(rows) == "roles:@commit typed:luna", values(rows))
+
+rows, more = Pick.matches(roles, list, "model")
+check("matches: at most 8 models, and how many more match", #rows == 9 and rows[8].section == "models" and more == 32 and rows[9].section == "typed", tostring(more))
+
+rows = Pick.matches(roles, list, "anthropic/claude-sonnet-5-5")
+check("matches: no typed row when a row holds exactly what was typed", values(rows) == "models:anthropic/claude-sonnet-5-5", values(rows))
+local crowded = {}
+for i = 1, 9 do
+	table.insert(crowded, { selector = "zz/foo-" .. i, name = "Foo " .. i, hay = "zz/foo-" .. i .. " foo " .. i })
+end
+table.insert(crowded, { selector = "zz/foo", name = "Foo", hay = "zz/foo foo" })
+rows, more = Pick.matches({}, crowded, "zz/foo")
+check("matches: the exact model comes first even when the limit is full of longer ids, and no typed row repeats it",
+	rows[1].value == "zz/foo" and #rows == 8 and rows[8].section == "models" and more == 2, values(rows))
+rows = Pick.matches(roles, list, "two words")
+check("matches: no typed row for text that is not a selector", values(rows) == "", values(rows))
+rows = Pick.matches(roles, nil, "@task")
+check("matches: roles before the catalogue has arrived", values(rows) == "roles:@task", values(rows))
+
+-- The typing, from ⏎ on the row to a saved value.
+local saved: { string } = {}
+local focused: { string } = {}
+local api: Pick.Api = {
+	set = function(v) table.insert(saved, v) end,
+	focus = function(path) table.insert(focused, path or "main.app") end,
+	reveal = function() end,
+	rerender = function() end,
+	fixture = function() return list end,
+}
+local sheet: any = { kind = "settings", sel = 1 }
+local function key(name: string, text: string?)
+	return Pick.key(sheet, { name = name, text = text or (if #name == 1 then name else nil) }, api, function() end)
+end
+local function type_text(text: string)
+	for ch in string.gmatch(text, ".") do key(ch, ch) end
+end
+-- What the row draws: the rows the keys move over (Pick.row keeps them).
+local function draw()
+	sheet.pick.rows, sheet.pick.more = Pick.matches(roles, list, sheet.pick.buf.text)
+end
+
+Pick.begin(sheet, 11, api)
+check("begin: the row's field has the typing with an empty filter", sheet.field == "model" and sheet.sel == 11 and sheet.pick.buf.text == ""
+	and focused[#focused] == Pick.editor_path(11) and Pick.field_path(sheet) == "layer.scrim.sheet.content.body.inner.row-11.r.combo.mpf.editor")
+type_text("sonnet")
+draw()
+key("down")
+key("enter")
+check("⏎ saves the row at the cursor (↓ moved it to the second) and ends the typing", saved[#saved] == "anthropic/claude-sonnet-5-5" and sheet.field == nil and focused[#focused] == "main.app", saved[#saved])
+
+Pick.begin(sheet, 11, api)
+type_text("x y")
+draw()
+local before = #saved
+key("enter")
+check("⏎ on text that is no role or model saves nothing and marks the field", #saved == before and sheet.field == "model" and sheet.pick.bad == true)
+key("escape")
+check("esc ends the typing and saves nothing", sheet.field == nil and #saved == before)
+
+Pick.begin(sheet, 11, api)
+type_text("@review")
+draw()
+key("enter")
+check("⏎ on a role omp does not list saves what was typed", saved[#saved] == "@review", saved[#saved])
+
+Pick.toggle_off("@review", api)
+check("off, then back to the model it had", saved[#saved] == "off")
+Pick.toggle_off("off", api)
+check("back from off: the model before", saved[#saved] == "@review")
+
+check("Contracts.read_model: a role, a model or off; else the default",
+	C.read_model("@task") == "@task" and C.read_model("off") == "off" and C.read_model("a/b:high") == "a/b:high" and C.read_model("a b") == C.CLASSIFY.model and C.read_model(nil) == C.CLASSIFY.model)
+
+if failures > 0 then
+	print(string.format("%d check(s) failed", failures))
+end

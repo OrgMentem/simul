@@ -14,8 +14,8 @@
 #
 # Agent Radar holds no model key and names no provider: it sends
 # `/v1/chat/completions` to `omp auth-gateway stdio`, so the user's omp
-# resolves the model (a selector such as mistral/zai-glm-5-3-flash, or a role
-# such as @smol) and holds its credentials. A cold omp start took 0.54 s, 0.9 s
+# resolves the model (a selector such as anthropic/claude-haiku-5-5, or a role
+# such as @smol, the default) and holds its credentials. A cold omp start took 0.54 s, 0.9 s
 # of CPU and about 335 MB on the user's Mac (omp 18.18.0, 2026-11-07); 3.5 s on a
 # busy Mac (2026-11-05).
 #

@@ -23,6 +23,7 @@ local Sessions = require("./v_sessions")
 local U = require("./ui")
 local VQuick = require("./v_quick")
 local AreasEditor = require("./areas_editor")
+local ModelPick = require("./model_pick")
 
 local Sheets = {}
 
@@ -38,7 +39,7 @@ Sheets.SETTINGS = {
 	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
 	{ name = "auto_dismiss", label = "dismiss reports by themselves (experimental)", hint = "a finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
 	{ name = "ask_marks", label = "mark what a reply asks", hint = "the open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it. Needs the classifier", default = true },
-	{ name = "classify_model", label = "classifier model", hint = "the model omp asks to copy out what a finished turn asks of you; off uses the phrase rules only", default = C.CLASSIFY.model },
+	{ name = "classify_model", label = "classifier model", hint = "the model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
 	{ name = "palette", label = "Palette", hint = "the colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
 	{ name = "snooze_alert", label = "Snooze alert", hint = "how long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
@@ -148,7 +149,7 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	elseif sheet.kind == "settings" and Sheets.page(sheet) == 3 then
 		return AreasEditor.active_path(sheet)
 	end
-	return nil
+	return ModelPick.field_path(sheet)
 end
 
 -- A focus event's node id: which sheet field it names ("quick" with its
@@ -242,6 +243,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local body: { any } = {}
 	if page == 1 then
 	for i, field in Sheets.SETTINGS do
+		-- The classifier's model is a field over omp's roles and models.
+		if field.name == "classify_model" then
+			table.insert(body, ModelPick.row(ctx, sheet, i, field.label, field.hint))
+			continue
+		end
 		local options = C.CHOICES[field.name]
 		local choice = options ~= nil
 		local on = values[field.name] == true
@@ -289,7 +295,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
 	local areas_field = page == 3 and AreasEditor.state(ctx.ui).field ~= nil
-	local editing_field = extra.field == "quick" or areas_field
+	local model_field = ModelPick.editing(sheet)
+	local editing_field = extra.field == "quick" or areas_field or model_field
 	local buttons: { any } = if editing_field
 		then {
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
@@ -300,6 +307,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
 		elseif areas_field then "⏎ saves · esc stops editing"
+		elseif model_field then "↑↓ choose · ⏎ picks · esc stops"
 		elseif page == 3 then "a tap edits a line · esc closes"
 		elseif page == 4 then "esc closes"
 		else "↑↓ choose · ⏎ changes · esc closes"

@@ -749,6 +749,8 @@ do
 					full.page_edit = true
 					if Route.holds(full, row.when) then seen = true end
 					full.page_edit = false
+					full.field = "model"
+					if Route.holds(full, row.when) then seen = true end
 					full.field = nil
 					if Route.holds(full, row.when) then seen = true end
 					full.new_step, full.new_empty = 2, true

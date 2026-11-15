@@ -1,0 +1,474 @@
+--!strict
+-- The classifier model row of settings › General (0.126.0): one field that
+-- shows the choice (`@smol` and the model omp's smol role names) beside
+-- `off`. A tap or ⏎ makes it a filter over every omp role (`ctx.model_roles`,
+-- which the window reads from `omp config get modelRoles`) and omp's model
+-- catalogue; ↑ ↓ choose, ⏎ or a tap picks, esc stops. What was typed is a
+-- row of its own, for a model the catalogue does not list. The user chose this
+-- design (B) of the classifier-model prototype on 2026-11-15.
+--
+-- The catalogue is what `omp models --json` lists: the chat models omp can
+-- reach with the credentials it holds (2315 on the user's Mac, 2026-11-15).
+-- omp builds it from its own cache, `~/.omp/agent/models.db`, which is not
+-- read here: that file keys each provider's list by omp version and policy
+-- (149 rows, 16457 models, most of them stale versions or providers without
+-- credentials) and only omp knows which rows are current. The command takes
+-- about 1.2 s and prints about 800 KB. So the roster runs it in the
+-- background when the settings sheet opens (the list is there before the
+-- field is tapped), keeps only selector, name and a lowercase search text in
+-- memory (about 2300 rows), and runs it again only after CATALOGUE_S. A
+-- filter is one pass over those rows per key, keeping the first 8 matches in
+-- three ranks; nothing is sorted.
+--
+-- Callers: roster.luau (the api in `init`, perform `mp-` acts, key, focus,
+-- edit, open_sheet, sheet_change, reset_setting, setting-step),
+-- lib/v_sheets.luau (row, field_path, the footer), window.luau
+-- (Contracts.read_model on save).
+
+local C = require("./contracts")
+local TextEdit = require("./textedit")
+
+local Pick = {}
+
+-- How long a catalogue stays fresh, and how long `omp models` may run.
+Pick.CATALOGUE_S = 600
+Pick.TIMEOUT_MS = 15000
+-- Models shown for a filter (roles are few and all shown).
+Pick.MODELS = 8
+-- The sheet's `field` while the row has the typing.
+Pick.FIELD = "model"
+local DEFAULT = C.CLASSIFY.model
+
+export type Model = { selector: string, name: string, hay: string }
+export type Row = { value: string, label: string, sub: string, section: "roles" | "models" | "typed" }
+export type Edit = { buf: any, bad: boolean?, cur: number, rows: { Row }, more: number }
+export type Api = {
+	set: (value: string) -> (),
+	focus: (path: string?) -> (),
+	reveal: (paths: { string }) -> (),
+	rerender: () -> (),
+	-- The fixture's catalogue in a sandbox (prototype/fixture.luau), else nil.
+	fixture: () -> { Model }?,
+}
+
+-- The catalogue as this VM last read it.
+local cat = {
+	list = nil :: { Model }?,
+	at = nil :: number?,
+	loading = false,
+	failed = nil :: string?,
+}
+-- The model the row had before ← → turned it off (this VM only).
+local last_on: string? = nil
+
+-- Reading the catalogue ---------------------------------------------------------------------
+
+-- The rows of `omp models --json` (`{ models: [{ selector, name, kind }] }`)
+-- that are chat models, as Model rows; nil for output that is not that.
+function Pick.parse(stdout: string, decode: (string) -> any): { Model }?
+	local ok, raw = pcall(decode, stdout)
+	if not ok or type(raw) ~= "table" or type(raw.models) ~= "table" then
+		return nil
+	end
+	local out: { Model } = {}
+	for _, m in raw.models do
+		if type(m) == "table" and (m.kind == nil or m.kind == "chat") and C.model_selector(m.selector) then
+			local name = if type(m.name) == "string" then m.name else ""
+			table.insert(out, { selector = m.selector, name = name, hay = string.lower(m.selector .. " " .. name) })
+		end
+	end
+	return out
+end
+
+-- omp's path as the host found it (kv `versions`; host.luau `omp_binary`).
+local function omp_bin(): string?
+	local ok, raw = pcall(require("./store").get, tern, C.VERSIONS_KEY)
+	local bin = if ok and type(raw) == "table" then raw.bin else nil
+	return if type(bin) == "string" and string.match(bin, "^/[^%c]+$") ~= nil then bin else nil
+end
+
+-- Reads the catalogue again when it is missing or older than CATALOGUE_S;
+-- `api.rerender` draws the row when it arrives. One read at a time.
+function Pick.prefetch(api: Api, now: number)
+	local fixture = api.fixture()
+	if fixture ~= nil then
+		cat.list, cat.at, cat.failed = fixture, now, nil
+		return
+	end
+	if cat.loading or (cat.at ~= nil and now - cat.at >= 0 and now - cat.at < Pick.CATALOGUE_S) then
+		return
+	end
+	local bin = omp_bin()
+	if bin == nil then
+		cat.failed = "omp is not found yet"
+		return
+	end
+	cat.loading = true
+	local started, err = pcall(tern.process.run, { bin, "models", "--json" }, { timeout_ms = Pick.TIMEOUT_MS }, function(result: ProcessResult)
+		cat.loading = false
+		cat.at = os.time()
+		local list = if result.status == 0 then Pick.parse(result.stdout, tern.json.decode) else nil
+		if list == nil then
+			cat.failed = if result.timed_out then "omp models timed out" elseif result.status ~= 0 then "omp models failed" else "omp models gave no list"
+			tern.log.warn("agent-radar: cannot read omp's model catalogue", cat.failed, string.sub(result.stderr or "", 1, 160))
+		else
+			cat.list, cat.failed = list, nil
+		end
+		api.rerender()
+	end)
+	if not started then
+		cat.loading = false
+		cat.failed = "cannot start omp models"
+		tern.log.warn("agent-radar: cannot read omp's model catalogue", tostring(err))
+	end
+end
+
+-- For tests: put a catalogue in place.
+function Pick.use(list: { Model }?, at: number?)
+	cat.list, cat.at, cat.loading, cat.failed = list, at, false, nil
+end
+
+-- Roles and matches -------------------------------------------------------------------------
+
+local FIRST = { "smol", "default", "slow", "plan" }
+
+-- omp's roles (role -> model), smol first, then default, slow and plan, then
+-- the rest by name; smol is listed even when omp sets none.
+function Pick.roles(record: { [string]: string }?): { { string } }
+	local roles = record or {}
+	local out: { { string } } = {}
+	local seen: { [string]: boolean } = {}
+	for _, role in FIRST do
+		if type(roles[role]) == "string" or role == "smol" then
+			table.insert(out, { role, if type(roles[role]) == "string" then roles[role] else "not set in omp" })
+			seen[role] = true
+		end
+	end
+	local rest: { string } = {}
+	for role, model in roles do
+		if type(role) == "string" and type(model) == "string" and not seen[role] and string.match(role, "^[%w_%-]+$") ~= nil then
+			table.insert(rest, role)
+		end
+	end
+	table.sort(rest)
+	for _, role in rest do
+		table.insert(out, { role, roles[role] })
+	end
+	return out
+end
+
+-- The rows for the filter `text`: matching roles, then up to Pick.MODELS
+-- models (a part of the id, split at - _ . /, starting with the first word
+-- first, then the name starting with it, then anywhere), then what was typed
+-- when it is a selector no row holds. `more`: how many matching models are
+-- not shown.
+function Pick.matches(roles: { { string } }, list: { Model }?, text: string): ({ Row }, number)
+	local words: { string } = {}
+	for word in string.gmatch(string.lower(text), "%S+") do
+		table.insert(words, word)
+	end
+	local trimmed = string.match(text, "^%s*(.-)%s*$") or ""
+	local function hit(hay: string): boolean
+		for _, word in words do
+			if string.find(hay, word, 1, true) == nil then
+				return false
+			end
+		end
+		return true
+	end
+	local out: { Row } = {}
+	local exact = false
+	for _, r in roles do
+		local value = "@" .. r[1]
+		if hit(string.lower(value .. " " .. r[2])) then
+			table.insert(out, { value = value, label = value, sub = r[2], section = "roles" })
+			if value == trimmed then exact = true end
+		end
+	end
+	local more = 0
+	if #words > 0 and list ~= nil then
+		local first = words[1]
+		-- Rank 1 holds the model whose selector is exactly what was typed, so
+		-- the limit never hides it (and no typed row repeats it).
+		local ranks: { { Model } } = { {}, {}, {}, {} }
+		local found = 0
+		for _, m in list do
+			if hit(m.hay) then
+				found += 1
+				local id = string.lower(m.selector)
+				local rank = if m.selector == trimmed then 1
+					elseif string.sub(id, 1, #first) == first or string.find(id, "/" .. first, 1, true) ~= nil
+						or string.find(id, "-" .. first, 1, true) ~= nil or string.find(id, "_" .. first, 1, true) ~= nil
+						or string.find(id, "." .. first, 1, true) ~= nil then 2
+					elseif string.sub(string.lower(m.name), 1, #first) == first then 3
+					else 4
+				if rank == 1 then exact = true end
+				if #ranks[rank] < Pick.MODELS then
+					table.insert(ranks[rank], m)
+				end
+			end
+		end
+		local shown = 0
+		for _, rank in ranks do
+			for _, m in rank do
+				if shown < Pick.MODELS then
+					shown += 1
+					table.insert(out, { value = m.selector, label = m.selector, sub = m.name, section = "models" })
+				end
+			end
+		end
+		more = found - shown
+	end
+	if trimmed ~= "" and not exact and C.model_selector(trimmed) then
+		table.insert(out, { value = trimmed, label = trimmed, sub = "omp resolves it", section = "typed" })
+	end
+	return out, more
+end
+
+-- The edit ----------------------------------------------------------------------------------
+
+-- The row's path in the sheet and its editor's.
+function Pick.row_path(row: number): string
+	return C.path_sheet_row(row, "settings")
+end
+
+function Pick.editor_path(row: number): string
+	return Pick.row_path(row) .. ".r.combo.mpf.editor"
+end
+
+local function edit_of(sheet: any): Edit?
+	return if sheet ~= nil and sheet.kind == "settings" and sheet.field == Pick.FIELD then sheet.pick else nil
+end
+
+function Pick.editing(sheet: any): boolean
+	return edit_of(sheet) ~= nil
+end
+
+-- The editor to focus while the row has the typing, or nil.
+function Pick.field_path(sheet: any): string?
+	return if edit_of(sheet) ~= nil then Pick.editor_path(sheet.sel) else nil
+end
+
+-- Starts the typing on row `row` with an empty filter (the field shows the
+-- choice until then).
+function Pick.begin(sheet: any, row: number, api: Api)
+	sheet.sel = row
+	sheet.field = Pick.FIELD
+	sheet.pick = { buf = { text = "", cursor = 0 }, cur = 1, rows = {}, more = 0 }
+	Pick.prefetch(api, os.time())
+	api.focus(Pick.editor_path(row))
+	api.reveal({ Pick.row_path(row) .. ".list" })
+end
+
+function Pick.stop(sheet: any, api: Api)
+	sheet.field, sheet.pick = nil, nil
+	api.focus(nil)
+end
+
+-- ⏎, save or a tap on a row: the row at the cursor, else what was typed when
+-- it is a selector; a value that is neither turns the field red. True when
+-- the typing ended.
+function Pick.commit(sheet: any, api: Api): boolean
+	local e = edit_of(sheet)
+	if e == nil then
+		return true
+	end
+	local row = e.rows[e.cur]
+	local trimmed = string.match(e.buf.text, "^%s*(.-)%s*$") or ""
+	local value = if row ~= nil then row.value else trimmed
+	if value == "" then
+		Pick.stop(sheet, api)
+		return true
+	end
+	if C.read_model(value) ~= value then
+		e.bad = true
+		return false
+	end
+	api.set(value)
+	Pick.stop(sheet, api)
+	return true
+end
+
+-- A key while the row has the typing (the roster asks first). True when used.
+function Pick.key(sheet: any, key: any, api: Api, copy: (text: string) -> ()): boolean
+	local e = edit_of(sheet)
+	if e == nil or type(key) ~= "table" then
+		return false
+	end
+	-- A sheet restored after a reload keeps its typing but not this VM's
+	-- catalogue: the first key reads it again.
+	Pick.prefetch(api, os.time())
+	local plain = not key.alt and not key.ctrl and not key.meta
+	if plain and (key.name == "up" or key.name == "down") then
+		e.cur = math.clamp(e.cur + (if key.name == "up" then -1 else 1), 1, math.max(1, #e.rows))
+		api.reveal({ Pick.row_path(sheet.sel) .. ".list.o" .. e.cur })
+		return true
+	elseif plain and key.name == "tab" then
+		return true
+	end
+	local result, payload = (TextEdit.key :: any)(e.buf, key, false)
+	if result == "submit" then
+		Pick.commit(sheet, api)
+	elseif result == "cancel" then
+		Pick.stop(sheet, api)
+	elseif result == "changed" or result == "cut" then
+		e.bad, e.cur = nil, 1
+		api.reveal({ Pick.row_path(sheet.sel) .. ".list" })
+		if result == "cut" then copy(payload) end
+	end
+	-- A chord the field does not use goes back to Tern.
+	return result ~= nil
+end
+
+-- A phone keyboard's edit in the field. True when used.
+function Pick.edit(sheet: any, ev: any): boolean
+	local e = edit_of(sheet)
+	if e == nil or ev.id ~= Pick.editor_path(sheet.sel) then
+		return false
+	end
+	if (TextEdit.native :: any)(e.buf, ev, true) == nil then
+		return false
+	end
+	e.bad, e.cur = nil, 1
+	return true
+end
+
+-- A focus event: a tap on the field starts the typing (the path to focus);
+-- a focus anywhere else in the sheet ends it. Nil when not the field.
+function Pick.focus(sheet: any, id: string, api: Api): string?
+	if sheet == nil or sheet.kind ~= "settings" then
+		return nil
+	end
+	local row = tonumber(string.match(id, "%.row%-(%d+)%.r%.combo%.mpf%.editor$"))
+	if row == nil then
+		if edit_of(sheet) ~= nil and string.match(id, "%.keep%-") == nil then
+			sheet.field, sheet.pick = nil, nil
+		end
+		return nil
+	end
+	if edit_of(sheet) == nil or sheet.sel ~= row then
+		Pick.begin(sheet, row, api)
+	end
+	return id
+end
+
+-- `mp-pick=<value>` (a tap on a row) and `mp-off` (the off button: off, or
+-- back to the model it had). True when it was the row's.
+function Pick.act(sheet: any, act: string, value: string?, current: string, api: Api): boolean
+	if act == "mp-pick" and value ~= nil and C.read_model(value) == value then
+		api.set(value)
+		if sheet ~= nil then Pick.stop(sheet, api) end
+	elseif act == "mp-off" then
+		Pick.toggle_off(current, api)
+		if sheet ~= nil and edit_of(sheet) ~= nil then Pick.stop(sheet, api) end
+	else
+		return false
+	end
+	return true
+end
+
+-- ← → on the row and its off button: off, or back to the model before.
+function Pick.toggle_off(current: string, api: Api)
+	if current == "off" then
+		api.set(last_on or DEFAULT)
+	else
+		last_on = current
+		api.set("off")
+	end
+end
+
+-- The row -----------------------------------------------------------------------------------
+
+-- The model omp's role `value` names (`ctx.model_roles`, from the window's
+-- `omp config get modelRoles`), or nil when `value` is no role.
+local function resolves(roles: { [string]: string }?, value: string): string?
+	local role = string.match(value, "^@([%w_%-]+)$")
+	if role == nil then
+		return nil
+	end
+	local model = (roles or {})[role]
+	return if type(model) == "string" then model elseif role == "smol" then "not set in omp" else nil
+end
+
+-- The settings row `i` (Sheets.SETTINGS) for the classifier's model.
+function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string): any
+	local U = require("./ui")
+	local current = ctx.settings.classify_model or DEFAULT
+	local e = if edit_of(sheet) ~= nil and sheet.sel == i then edit_of(sheet) else nil
+	local field_kids: { any } = {}
+	if e == nil then
+		local to = resolves(ctx.model_roles, current)
+		table.insert(field_kids, U.el("span", { key = "preview", class = "ar-set-preview ar-mp-chip" }, {
+			U.text("ar-mp-v", if current == "off" then "off: phrase rules only" else current, "v"),
+			if to ~= nil then U.text("ar-mp-to", to, "to") else nil,
+			U.icon("chevron-down"),
+		}))
+	end
+	local buf = if e ~= nil then e.buf else { text = "", cursor = 0 }
+	table.insert(field_kids, U.node("editor", {
+		key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf),
+		placeholder = "find a role or model", maxLines = 1,
+	}))
+	local right: { any } = {
+		U.div("ar-mp-combo", {
+			U.div("ar-field ar-pref-field ar-mp-f" .. (if e ~= nil then " is-active" else "") .. (if e ~= nil and e.bad then " is-bad" else ""), field_kids, "mpf"),
+			U.button("off", "off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-primary" else ""), title = if current == "off" then "turn the classifier on again" else "the phrase rules only" }),
+		}, "combo"),
+	}
+	if e ~= nil and e.bad then
+		table.insert(right, U.text("ar-mp-bad", "a role is @name and a model is provider/id, with no spaces", "bad"))
+	end
+	if current ~= DEFAULT then
+		table.insert(right, U.el("button", {
+			key = "reset", class = "ar-btn ar-set-reset", actions = { click = "settings-reset=" .. i },
+		}, { U.icon("revert"), U.text("ar-btn-l", "Reset") }))
+	end
+	local list: any = nil
+	if e ~= nil then
+		local rows, more = Pick.matches(Pick.roles(ctx.model_roles), cat.list, e.buf.text)
+		e.rows, e.more = rows, more
+		e.cur = math.clamp(e.cur, 1, math.max(1, #rows))
+		local kids: { any } = {}
+		local section = ""
+		local function after_models()
+			if section == "models" and more > 0 then
+				table.insert(kids, U.text("ar-mp-more", string.format("%d more: keep typing", more), "more"))
+			end
+		end
+		for n, row in rows do
+			if row.section ~= section then
+				after_models()
+				section = row.section
+				table.insert(kids, U.text("ar-mp-sec", if section == "roles" then "omp roles" elseif section == "models" then "models" else "as typed", "s-" .. section))
+			end
+			table.insert(kids, U.el("button", {
+				key = "o" .. n,
+				class = "ar-mp-opt" .. (if n == e.cur then " is-cur" else "") .. (if row.value == current then " is-on" else ""),
+				actions = { click = "mp-pick=" .. row.value },
+			}, {
+				U.text("ar-mp-opt-v", row.label, "v"),
+				U.text("ar-mp-opt-s", row.sub, "s"),
+				if row.value == current then U.icon("check") else nil,
+			}))
+		end
+		after_models()
+		local status = if cat.list == nil and cat.loading then "reading omp's models…"
+			elseif cat.list == nil and cat.failed ~= nil then cat.failed .. ": type a model as omp names it"
+			elseif cat.list ~= nil and string.find(e.buf.text, "%S") == nil then string.format("type to find one of omp's %d models", #cat.list)
+			else nil
+		if status ~= nil then
+			table.insert(kids, U.text("ar-mp-more", status, "status"))
+		end
+		list = U.div("ar-mp-list", kids, "list")
+	end
+	return U.el("div", {
+		key = "row-" .. i,
+		class = "ar-set ar-choice-setting ar-mp-row" .. (if sheet.sel == i then " is-cur" else ""),
+	}, {
+		U.div("ar-set-b", { U.text("ar-set-l", label), U.text("ar-set-h", hint) }, "b"),
+		U.div("ar-set-r is-wide ar-mp-r", right, "r"),
+		list,
+	})
+end
+
+return Pick

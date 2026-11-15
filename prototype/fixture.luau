@@ -62,7 +62,33 @@ fixture.model_roles = {
 	slow = "anthropic/claude-opus-5-5:max",
 	plan = "openai/gpt-6-astra:high",
 	smol = "openai-codex/gpt-6.1-terra:auto",
+	task = "openai-codex/gpt-6.1-sol:xhigh",
+	commit = "openai-codex/gpt-6-luna:auto",
+	vision = "openai-codex/gpt-6-astra:auto",
 }
+-- omp's model catalogue (`omp models --json`) as lib/model_pick.luau keeps
+-- it: a sample of 28 of the 2315 chat models the user's omp listed on
+-- 2026-11-15. The sandbox never runs omp.
+fixture.models = {}
+for _, m in {
+	{ "anthropic/claude-haiku-5-5", "Claude Haiku 5.5" }, { "anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5" },
+	{ "anthropic/claude-opus-5-5", "Claude Opus 5.5" }, { "anthropic/claude-fable-5-2", "Claude Fable 5.2" },
+	{ "cerebras/gpt-oss-120b", "GPT OSS 120B" }, { "cerebras/llama3.1-8b", "Llama 3.1 8B" },
+	{ "cerebras/qwen-3-coder-480b", "qwen-3-coder-480b" }, { "cerebras/qwen-3.8-27b", "Qwen3.8 27B" },
+	{ "cerebras/zai-glm-4.7", "Z.AI GLM-4.7" }, { "mistral/codestral-latest", "Codestral" },
+	{ "mistral/devstral-2512", "Devstral 2" }, { "mistral/deepseek-v4-1-flash-1017", "DeepSeek V4.1 Flash" },
+	{ "mistral/zai-glm-5-3", "GLM-5.3" }, { "mistral/zai-glm-5-3-flash", "GLM-5.3-Flash" },
+	{ "openai/o3-mini", "o3-mini" }, { "openai/o4-mini", "o4-mini" }, { "openai/gpt-4", "GPT-4" },
+	{ "openai-codex/gpt-5.6-terra", "GPT-5.6 Terra" }, { "openai-codex/gpt-6-astra", "GPT-6 Astra" },
+	{ "openai-codex/gpt-6-luna", "GPT-6 Luna" }, { "openai-codex/gpt-6-sol", "GPT-6 Sol" },
+	{ "openai-codex/gpt-6.1-sol", "GPT-6.1 Sol" }, { "openai-codex/gpt-6.1-terra", "GPT-6.1 Terra" },
+	{ "openrouter/~anthropic/claude-haiku-latest", "Claude Haiku Latest" },
+	{ "openrouter/~anthropic/claude-sonnet-latest", "Claude Sonnet Latest" },
+	{ "openrouter/z-ai/glm-5.3-flash", "GLM 5.3 Flash" }, { "openrouter/z-ai/glm-5.3-prime", "GLM 5.3 Prime" },
+	{ "openrouter/z-ai/glm-5v-turbo", "GLM 5V Turbo" },
+} do
+	table.insert(fixture.models, { selector = m[1], name = m[2], hay = string.lower(m[1] .. " " .. m[2]) })
+end
 -- A keybindings file like the user's (2026-11-07): omp's backward model chord
 -- moved to Option-P; the rest stay omp's defaults.
 fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"

@@ -41,7 +41,7 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 NAME=shots-$(basename "$here")
 if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
 if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
-if [ "${1:-}" = settings ]; then NAME=set-agent-radar; fi
+if [ "${1:-}" = settings ]; then NAME="set-$(basename "$here")"; fi
 if [ "${1:-}" = new-agent ]; then NAME=shots-new-agent; fi
 if [ "${1:-}" = stream ]; then NAME=stream-ui; fi
 OUT=$here/docs
@@ -452,7 +452,7 @@ if [ "${1:-}" = settings ]; then
 	t key backspace
 	t key 1
 	for _ in 1 2 3 4 5 6 7 8; do t key down; done
-	t click '.ar-choice:nth-child(2)'
+	t click '.ar-choice-segments .ar-choice:nth-child(2)'
 	check_shot settings-return-choice
 	t key backspace
 	t key escape
@@ -469,6 +469,15 @@ if [ "${1:-}" = settings ]; then
 	shot settings-sheet
 	t theme light
 	shot settings-sheet-light
+	# The classifier model row's list (0.126.0, lib/model_pick.luau): a tap on
+	# its field, then a filter over the fixture's roles and models.
+	t ctl move 1100 500 >/dev/null
+	t ctl wheel 0 600 >/dev/null
+	sleep 0.8
+	t click '.ar-mp-f .sf-editor'
+	t type 'sonnet'
+	shot settings-classifier-model
+	t key escape
 	t theme dark
 	t size 390 844
 	shot phone-settings

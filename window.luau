@@ -4228,6 +4228,12 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			error("project_root: " .. tostring(why), 0)
 		end
 		settings.project_root = if folder ~= "" then folder else nil
+	elseif name == "classify_model" then
+		-- An omp role (`@smol`), a model selector or `off` (lib/model_pick.luau).
+		if Contracts.read_model(value) ~= value then
+			error("classify_model is an omp role (@name), a model (provider/id) or off", 0)
+		end
+		settings.classify_model = value
 	elseif Contracts.CHOICES[name] ~= nil then
 		if Contracts.read_choice(name, value) ~= value then
 			local values: { string } = {}

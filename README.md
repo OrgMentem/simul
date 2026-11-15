@@ -782,10 +782,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   The classifier (0.71.0) is one chat-model call per finished turn, made by
   `tools/classify.sh`, which sends it to `omp auth-gateway stdio`: your omp
   picks the credentials for the model, and Agent Radar holds no key. The model
-  is the **classifier model** setting: `mistral/zai-glm-5-3` (GLM 5.3, the
-  default and the steadier one), `mistral/zai-glm-5-3-flash`, omp's
-  `@smol` role, or `off` (phrase rules only). The settings sheet offers these
-  four; it has no text field for another selector. The prompt holds the
+  is the **classifier model** setting (0.126.0): any of omp's roles (`@smol`,
+  the default, `@task`, …), any model omp can reach (`provider/id`), or `off`
+  (phrase rules only). The settings row is a field over omp's roles and
+  model catalogue; see *settings* under **Sheets and forms**. The prompt holds the
   message that started the turn (as context; from another agent or from you or
   the system) and the agent's visible text; the model copies out each request
   that text makes of you (the shortest exact quote) and gives it one of nine
@@ -867,7 +867,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   no window saw. It comes back to the queue when its state changes, as any
   dismissed agent does. Tern's own alert for it stays (clearing it would pass
   the focus through its pane). Evidence (verb study, 2026-11-08, 400 of
-  the user's turns): the default model, GLM 5.3, found no request in 85, 74 and
+  the user's turns): the default model then, GLM 5.3, found no request in 85, 74 and
   73 turns over three runs; in 1 of these 232 turns one of two other models
   marked a request as required, and in none did both of them or the panel
   majority. One in 232 cannot rule out a rate up to about 1 in 40. GLM 5.3
@@ -1435,7 +1435,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
     | show areas (experimental) (`domain_focus`) | off |
     | mark what a reply asks (needs the classifier; see **What a reply asks, marked on it**) | on |
-    | classifier model: GLM 5.3, GLM 5.3 Flash, `@smol` or off (see **Why an agent needs you**) | GLM 5.3 (`mistral/zai-glm-5-3`) |
+    | classifier model: one of omp's roles, a model, or off (see **Why an agent needs you**) | `@smol` (omp's smol role) |
     | Return key | Auto |
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
     | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
@@ -1895,7 +1895,8 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
 | settings sheet | `1` / `2` | General / Replies |
 | settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick action's edit |
-| settings sheet | `←` `→` / `h` `l` | change a choice (Return key, classifier model) |
+| settings sheet | `←` `→` / `h` `l` | change a choice (Return key, Palette, …); on the classifier model, off and back |
+| settings sheet | `↑` `↓` / `⏎` | in the classifier model's list: choose a role or model / pick it |
 | settings sheet | `⌫` | reset the selected row, outside a field |
 | settings sheet | `⌥↑` / `⌥↓` | move the quick action at the cursor one place |
 | settings sheet | `⏎` / Space | change it |
@@ -2781,9 +2782,9 @@ since 0.5.0, a host half that runs in the session daemon. Its only network
 use is the classifier (0.71.0): the agent's visible text of a finished turn
 (at most 20,000 characters) and the prompt that began it go to the provider of
 the model in the **classifier model** setting (see [Limits](#limits)). omp
-needs a credential for that model: the default is `mistral/zai-glm-5-3`,
-so `omp` must be logged in to the provider that serves it; the same holds for
-`mistral/zai-glm-5-3-flash` and for whatever your omp gives the `@smol` role.
+needs a credential for that model: the default is omp's `@smol` role, so
+`omp` must be logged in to the provider of the model your omp gives that role;
+the same holds for any other role or model you choose.
 Without a credential, with no `omp` on the PATH of Tern's daemon, or with the
 setting `off`, phrase rules run locally.
 
@@ -2882,6 +2883,40 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.126.0
+
+- **The classifier model is any omp role or model; the default is `@smol`.**
+  Agent Radar names no model of its own any more (user, 2026-11-15: "the user
+  can set a specific model of their own choosing, or a model role. default is
+  set to @smol"). Settings › General › **classifier model** is one field that
+  shows the choice and the model the role names, with **off** beside it
+  (design B of the classifier-model prototype). A tap or `⏎` opens a filter
+  over every omp role (`omp config get modelRoles`, as the window reads it)
+  and omp's model catalogue; `↑` `↓` choose, `⏎` or a tap picks, `esc`
+  stops. What you type is a row of its own, for a model the catalogue does not
+  list. `←` `→` on the row turn the classifier off and back; `⌫` resets it to
+  `@smol`. A model stored before stays as it is.
+- **The catalogue.** Radar does not read omp's own cache,
+  `~/.omp/agent/models.db`: it keys each provider's list by omp version and
+  policy (149 rows and 16,457 models on the user's Mac, most of them old versions
+  or providers without credentials), and only omp knows which rows count. It
+  runs `omp models --json` instead (2,315 chat models, about 800 KB, 1.2 s;
+  omp reads that cache), in the background when the settings sheet opens, at
+  most once in 10 minutes, and keeps only each model's id, name and a
+  lowercase search text in memory. Measured in a sandbox with the real omp:
+  29.5 ms to read the 815 KB into rows in the block; a filter is one pass,
+  0.1 to 2 ms over the 2,315 rows (`luau` CLI, Apple M-series). The
+  list shows 8 models at most, a part of the id that starts with the first
+  word first.
+
+  ![The classifier model row with its list open on "sonnet"](docs/settings-classifier-model.png)
+- `tools/shots.sh settings` names its sandbox after the checkout
+  (`set-<folder>`), as the other steps do, so two worktrees no longer drive
+  one window.
+- What was not checked: the iPhone's own keyboard (the phone preset of a Mac
+  sandbox raised the field and filtered with a tap), and a catalogue read that
+  fails (the row then says so and takes a typed model).
 
 ## Changes in 0.125.2
 
@@ -7626,9 +7661,9 @@ every card itself, not with Tern's `agent` widget.
   400 of the user's 1,397 turns (see *What it is for*), against the ratings of two
   other models: one call of GLM 5.3 or GLM 5.3 Flash reached a mean Cohen's
   kappa of 0.72 to 0.79 over the kinds of request, against 0.44 for the judge
-  alone on the whole turn. The default, GLM 5.3, took a median 1.9 s (p90
-  4.7 s) and about $0.003 a turn at list price; three runs agreed closely.
-  GLM 5.3 Flash costs about $0.0004 a turn but varied from run to run. In the
+  alone on the whole turn. GLM 5.3 (the default until 0.126.0) took a median
+  1.9 s (p90 4.7 s) and about $0.003 a turn at list price; three runs agreed
+  closely. GLM 5.3 Flash costs about $0.0004 a turn but varied from run to run. In the
   study the model's output was not valid JSON in about 0.3 % of the calls; the
   phrase rules then label that turn. What was not proven:
   - The study read every text block of whole transcripts, and so does the
@@ -7641,8 +7676,9 @@ every card itself, not with Tern's `agent` widget.
     keeps has no opening and loses the earliest blocks. How often either case
     happens was not measured.
   - The agreement is with two other models, not with the user's own labels, and it
-    was measured on GLM 5.3 and GLM 5.3 Flash only. `@smol` is whatever model
-    your omp gives that role: it was not measured.
+    was measured on GLM 5.3 and GLM 5.3 Flash only. The default since 0.126.0,
+    `@smol`, is whatever model your omp gives that role, and any other role or
+    model you choose was not measured either.
   - The quote check collapses white space only. A model that drops Markdown
     marks or fixes a typo gives a request of the right kind with no quote, and
     the card then shows the start of the last message.
@@ -7651,8 +7687,9 @@ every card itself, not with Tern's `agent` widget.
     gave `done`; with the setting `off` the phrase rules answered. The
     transcript path's labels were tested on synthetic transcripts, the feed
     path on those real turns.
-  - The settings sheet takes only the four choices. Another model selector or
-    role needs a text field there, which the sheet does not have.
+  - The model row filters omp's catalogue as `omp models --json` lists it when
+    the settings sheet opens (at most once in 10 minutes); a model added to omp
+    since then shows after that time, and can be typed meanwhile.
   - Auto-dismiss: a turn the classifier reads as a report can still be one that
     needed you; see the evidence in **Why an agent needs you**.
   - A failed call (no omp, a status other than 200, a timeout) makes the script

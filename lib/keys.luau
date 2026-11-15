@@ -29,7 +29,8 @@
 --   field is open for an answer of your own) · dialog-keys (⇥ gives the
 --   dialog the keys, lib/ask_keys.luau) · asking (it has them; scope
 --   `answer`) · sheet:<kind> · sheet:settings-field (a
---   quick action of the settings sheet is being edited)
+--   quick action of the settings sheet is being edited) · sheet:settings-model
+--   (the classifier model row's list has the typing)
 --   · search (the search editor) · not-search (any other editor)
 --   · page (a project's page is open) · page-edit (its logo path is edited)
 
@@ -147,12 +148,13 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "3" }, label = "Areas", act = "settings-page-3", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "4" }, label = "Focus", act = "settings-page-4", when = "sheet:settings-focus" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
-	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l)", when = "sheet:settings-choice" },
+	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l); the classifier model: off and back", when = "sheet:settings-choice" },
 	{ scope = "settings sheet", keys = { "⌫" }, label = "reset to default", act = "settings-reset", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⌥", "↑↓" }, label = "move the quick action at the cursor", act = "quick-move", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⏎" }, label = "change it", act = "sheet-change", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "button text or what it sends", when = "sheet:settings-field" },
+	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a role or model (the classifier model's list)", when = "sheet:settings-model" },
 	{ scope = "keys sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:keys" },
 	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "cancel or confirm (starts on confirm)", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },

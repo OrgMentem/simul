@@ -2855,7 +2855,8 @@ it.
   user now. Your open requests to it are cancelled; do not wait for its
   result." The worker learns that it no longer sends the lead its result. The
   lead learns that it should stop waiting for that result. An idle omp shows
-  the line at once and starts no turn. A working omp gets it at its next step.
+  the line at once and starts no turn. A working omp gets it when its turn
+  ends; a leave and a join before then cancel out.
   Restart an omp to load this.
 - A spawned omp gets the lead's `TERN_RADAR_FEED_DIR`, so a sandbox's child
   writes its feed into the sandbox's feed folder.

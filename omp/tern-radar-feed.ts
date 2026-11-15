@@ -2436,59 +2436,75 @@ export default function ternRadarFeed(pi: FeedApi) {
 
 	// Crew notices (CONTEXT.md: leave crew, join crew): when you move a worker
 	// out of its lead's crew or back in, the worker and its lead (each while
-	// it runs) read it in their streams. An omp looks again whenever Agent
-	// Radar's kv file changes: a worker at its own choice, a lead at its live
-	// children's. The first look in a session only takes note, so a restart
-	// repeats nothing; a child first seen later starts from its lineage. A
-	// busy omp gets the note at its next step (an aside, which also ends a
-	// `wait`); an idle one shows it at once and starts no turn.
+	// it runs) read it in their streams. `told` is what each side last heard:
+	// the first look in a session only takes note (a restart repeats
+	// nothing), and a child first seen later starts from its lineage. A look
+	// runs when Agent Radar's kv file changed, and every CREW_RESCAN ticks (a
+	// child feed that was missing then); one look runs at a time. A look that
+	// cannot finish (the kv file unreadable, the omp working) runs again on the
+	// next tick, so a working omp hears the change when its turn ends, and a
+	// leave and a join before then cancel out. Notes go to an idle omp only:
+	// they show at once and start no turn. omp checks for a running turn after
+	// a short await of its own; a turn that starts inside it takes the note as
+	// a steer, before it has run any tool.
 	type To = "parent" | "user";
-	let crew: { session: string; mtime: number; self?: To; kids: Map<string, To> } | undefined;
+	const CREW_RESCAN = 15;
+	let crew: { session: string; mtime?: number; ticks: number; self?: To; kids: Map<string, To> } | undefined;
+	let looking = false;
 	const crewNotices = async (f: Feed) => {
+		if (looking) return;
+		looking = true;
 		try {
 			const file = kvPath();
 			const session = str(f.ctx.sessionManager?.getSessionId?.());
 			if (f.closed || file === undefined || session === null || pi.sendMessage === undefined) return;
-			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 			const first = crew === undefined || crew.session !== session;
-			if (!first && crew?.mtime === mtime) return;
-			const seen = first || crew === undefined ? (crew = { session, mtime, kids: new Map() }) : crew;
-			seen.mtime = mtime;
-			const kv = readKv();
+			const told = first || crew === undefined ? (crew = { session, ticks: 0, kids: new Map() }) : crew;
+			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+			told.ticks += 1;
+			if (told.mtime === mtime && told.ticks % CREW_RESCAN !== 0) return;
+			// No file: no choices yet. A file that does not parse proves nothing.
+			const kv = mtime === 0 ? {} : readKv();
+			if (kv === undefined) return;
 			const changed: Array<{ worker: string; lead: string; to: To }> = [];
-			if (f.lineage !== null) {
-				const now = reportsTo(f.lineage, session, kv).to;
-				if (now !== (seen.self ?? (first ? now : f.lineage.reports_to))) changed.push({ worker: session, lead: f.lineage.parent_session, to: now });
-				seen.self = now;
-			}
+			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, kv).to;
+			if (!first && f.lineage !== null && self !== (told.self ?? f.lineage.reports_to))
+				changed.push({ worker: session, lead: f.lineage.parent_session, to: self as To });
+			const kids = new Map<string, To>();
 			for (const child of liveChildren(session)) {
 				const now = reportsTo(child.lineage, child.session, kv).to;
-				if (now !== (seen.kids.get(child.session) ?? (first ? now : child.lineage.reports_to))) changed.push({ worker: child.session, lead: session, to: now });
-				seen.kids.set(child.session, now);
+				kids.set(child.session, now);
+				if (!first && now !== (told.kids.get(child.session) ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
 			}
-			if (changed.length === 0) return;
-			const panes = await inspect(true);
-			for (const { worker, lead, to } of changed) {
-				const self = worker === session;
-				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === (self ? lead : worker));
-				let content: string;
-				if (self) {
-					const name = pane === undefined ? "your lead" : paneName(pane);
-					const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
-					content = to === "user"
-						? `Radar: you left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
-						: `Radar: you joined ${crewOf} and report to ${name} now. Send it your results with handoff.`;
-				} else {
-					const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
-					content = to === "user"
-						? `Radar: ${name} left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.`
-						: `Radar: ${name} joined your crew and reports to you now.`;
+			if (changed.length > 0) {
+				if (f.ctx.isIdle?.() === false) return;
+				// No pane list: the notes name no one rather than wait for one.
+				const panes = await inspect(true).catch(() => [] as Obj[]);
+				if (f.closed || str(f.ctx.sessionManager?.getSessionId?.()) !== session || f.ctx.isIdle?.() === false) return;
+				for (const { worker, lead, to } of changed) {
+					const mine = worker === session;
+					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === (mine ? lead : worker));
+					let content: string;
+					if (mine) {
+						const name = pane === undefined ? "your lead" : paneName(pane);
+						const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
+						content = to === "user"
+							? `Radar: you left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
+							: `Radar: you joined ${crewOf} and report to ${name} now. Send it your results with handoff.`;
+					} else {
+						const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
+						content = to === "user"
+							? `Radar: ${name} left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.`
+							: `Radar: ${name} joined your crew and reports to you now.`;
+					}
+					pi.sendMessage({ customType: "tern-radar-crew", content, display: true }, { triggerTurn: false });
 				}
-				if (f.closed) return;
-				pi.sendMessage({ customType: "tern-radar-crew", content, display: true },
-					f.ctx.isIdle?.() === false ? { deliverAs: "aside" } : { triggerTurn: false });
 			}
+			if (self !== undefined) told.self = self;
+			for (const [child, to] of kids) told.kids.set(child, to);
+			told.mtime = mtime;
 		} catch (err) { report(pi, "crew notices", err); }
+		finally { looking = false; }
 	};
 
 	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a

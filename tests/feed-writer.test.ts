@@ -113,6 +113,8 @@ try {
 	const schema = { optional() { return this; }, default(_value: boolean | string) { return this; } };
 	const executed: string[][] = [];
 	let inspectFails = false;
+	// While set, `tern inspect` waits for it (a slow pane list).
+	let inspectHold: Promise<void> | undefined;
 	let enterFails = false;
 	const api: Parameters<typeof install>[0] = {
 		on(name, handler) { handlers.set(name, handler); },
@@ -146,6 +148,7 @@ try {
 			if (args[0] === "new" || args[0] === "split") return { code: 0, stderr: "", stdout: JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			if (args[0] === "inspect") {
 				if (inspectFails) throw new Error("inspect unavailable");
+				if (inspectHold) await inspectHold;
 				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
 					{ pane: 7, title: "Sender; [世界]", omp_session_file: "/a.jsonl" },
 					{ pane: 9, title: "Receiver", omp_session_file: "/b.jsonl" },
@@ -625,45 +628,99 @@ try {
 	console.log("ok   reminder: a prompt from you to a lead with live workers names them; an agent's message or a moved worker does not");
 	// Crew notices: the first look only takes note; then each leave or join
 	// of this worker (it reports to LEAD) or of its own worker W1 shows once
-	// in its stream, at once when idle, as an aside while it works.
+	// in its stream when it is idle, and starts no turn.
 	let stamp = 1_800_000_000;
-	const kvRows = (rows: Record<string, unknown>) => {
-		const file = path.join(socketDir, "plugin-data", "agent-radar", "kv.json");
-		fs.writeFileSync(file, JSON.stringify(rows));
+	const kvFile = path.join(socketDir, "plugin-data", "agent-radar", "kv.json");
+	const kvRaw = (raw: string) => {
+		fs.writeFileSync(kvFile, raw);
 		stamp += 1;
-		fs.utimesSync(file, stamp, stamp);
+		fs.utimesSync(kvFile, stamp, stamp);
 	};
+	const kvRows = (self: string, w1: string, more: Record<string, unknown> = {}) => kvRaw(JSON.stringify({
+		"reports_v1.fixture": { reports_to: self, at: 2000 + stamp % 1000 }, "reports_v1.w1-session": { reports_to: w1, at: 9 + stamp % 1000 }, ...more }));
 	const look = async () => {
 		for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 		await turns();
 	};
-	const notes = () => customs.splice(0).map(({ message, options }) => ({ type: message.customType, content: message.content, options }));
+	const notes = () => customs.splice(0).map(({ message, options }) => {
+		assert.equal(message.customType, "tern-radar-crew");
+		assert.deepEqual(options, { triggerTurn: false });
+		return message.content;
+	});
+	const youLeft = "Radar: you left LEAD's crew (pane 16) and report to the user now. Send LEAD no result; its open requests to you are cancelled.";
+	const youJoined = "Radar: you joined LEAD's crew (pane 16) and report to LEAD now. Send it your results with handoff.";
 	await look();
 	assert.deepEqual(notes(), [], "the first look only takes note");
-	kvRows({ "reports_v1.w1-session": { reports_to: "user", at: 9 }, "reports_v1.fixture": { reports_to: "user", at: 2000 } });
+	kvRows("user", "user");
 	await look();
 	await look();
-	assert.deepEqual(notes(), [{ type: "tern-radar-crew", options: { triggerTurn: false },
-		content: "Radar: you left LEAD's crew (pane 16) and report to the user now. Send LEAD no result; its open requests to you are cancelled." }]);
+	assert.deepEqual(notes(), [youLeft]);
+	// While it works it hears nothing; a join and a leave before its turn ends
+	// cancel out, and a change still standing then shows.
 	ctx.isIdle = () => false;
-	kvRows({ "reports_v1.w1-session": { reports_to: "parent", at: 10 }, "reports_v1.fixture": { reports_to: "user", at: 2000 } });
+	kvRows("user", "parent");
+	await look();
+	kvRows("user", "user");
 	await look();
 	ctx.isIdle = () => true;
-	assert.deepEqual(notes(), [{ type: "tern-radar-crew", options: { deliverAs: "aside" },
-		content: "Radar: W1 (pane 17) joined your crew and reports to you now." }]);
-	// A worker first seen after the first look starts from its lineage; one
-	// with no pane is "A worker".
+	await look();
+	assert.deepEqual(notes(), [], "a leave and a join cancel out");
+	ctx.isIdle = () => false;
+	kvRows("user", "parent");
+	await look();
+	assert.deepEqual(notes(), []);
+	ctx.isIdle = () => true;
+	await look();
+	assert.deepEqual(notes(), ["Radar: W1 (pane 17) joined your crew and reports to you now."]);
+	// A kv file that does not parse proves nothing (no false join).
+	kvRaw("{");
+	await look();
+	assert.deepEqual(notes(), [], "an unreadable kv file brings no note");
+	// Without the pane list, the note names no one.
+	inspectFails = true;
+	kvRows("parent", "parent");
+	await look();
+	inspectFails = false;
+	assert.deepEqual(notes(), ["Radar: you joined your lead's crew and report to your lead now. Send it your results with handoff."]);
+	// One look at a time: a leave whose look waits for the pane list shows
+	// before a join that came while it waited.
+	let hold = Promise.withResolvers<void>();
+	inspectHold = hold.promise;
+	kvRows("user", "parent");
+	await look();
+	kvRows("parent", "parent");
+	await look();
+	inspectHold = undefined;
+	hold.resolve();
+	await turns();
+	await look();
+	assert.deepEqual(notes(), [youLeft, youJoined]);
+	// A session that changed while the look waited gets nothing; the note
+	// waits for its own session.
+	hold = Promise.withResolvers<void>();
+	inspectHold = hold.promise;
+	kvRows("user", "parent");
+	await look();
+	const ownSession = ctx.sessionManager.getSessionId;
+	ctx.sessionManager.getSessionId = () => "other-session";
+	inspectHold = undefined;
+	hold.resolve();
+	await turns();
+	assert.deepEqual(notes(), [], "a note never goes to another session");
+	ctx.sessionManager.getSessionId = ownSession;
+	await look();
+	assert.deepEqual(notes(), [youLeft]);
+	// A worker first seen after the first look starts from its lineage, and a
+	// feed missing when the kv file changed is read again later; one with no
+	// pane is "A worker".
+	kvRows("user", "parent", { "reports_v1.w2-session": { reports_to: "user", at: 21 } });
+	await look();
 	fs.writeFileSync(path.join(dir, "w2-session.json"), JSON.stringify({ session_id: "w2-session", pid: process.pid, state: "working",
 		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw2", at: 20 } }));
-	kvRows({ "reports_v1.w1-session": { reports_to: "parent", at: 10 }, "reports_v1.fixture": { reports_to: "parent", at: 2001 },
-		"reports_v1.w2-session": { reports_to: "user", at: 21 } });
-	await look();
-	assert.deepEqual(notes().map(note => note.content), [
-		"Radar: you joined LEAD's crew (pane 16) and report to LEAD now. Send it your results with handoff.",
-		"Radar: A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.",
-	]);
+	for (let tick = 0; tick < 15; tick += 1) await look();
+	assert.deepEqual(notes(), ["Radar: A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result."]);
 	fs.rmSync(path.join(dir, "w2-session.json"));
-	console.log("ok   crew notices: a leave or a join shows once to the worker and to its lead; the first look and an unchanged file show none");
+	console.log("ok   crew notices: a leave or a join shows once to an idle worker and its lead; none on a first look, while working, from a bad kv file or for another session");
 	fs.rmSync(path.join(dir, "w1-session.json"));
 	fs.rmSync(socketDir, { recursive: true, force: true });
 	if (previousSocket === undefined) delete process.env.TERN_PANE_SOCKET;

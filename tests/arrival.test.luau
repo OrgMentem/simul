@@ -340,6 +340,42 @@ do
 	check("nothing is left once its hold and way out are over", ctx.arrival == nil and Arrival.head_chip(ctx, agent) == nil)
 end
 
+-- A closed card (its undo time running) or one folded on its way out
+-- leaves the lane: its own banner goes, and a banner moves past it to the
+-- next card still in the lane.
+do
+	local roster = roster_of(102)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 103, 100)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a landing below the open card bans on the next card", ctx.arrival ~= nil and ctx.arrival.next == 101 and ctx.arrival.side.r ~= nil)
+	clock = 1700
+	ctx = ctx_of(roster)
+	ctx.held = { [101] = { title = "Publish", gen = 1 } }
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a held next card hands the banner on to the card under it", ctx.arrival ~= nil and ctx.arrival.next == 104
+		and #classes(card_fx(ctx, by_pane(roster.list, 104), 1), "ar-ld-ban") == 1)
+	clock = 2300
+	ctx = ctx_of(roster)
+	ctx.held = { [103] = { title = "Rebuild", gen = 1 } }
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a closed card's banner goes", ctx.arrival == nil)
+	clock = 2900
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("and it does not come back after an undo", ctx.arrival == nil)
+	Arrival.note(roster, 104, 3000)
+	clock = 4100
+	ctx = ctx_of(roster)
+	ctx.leaving = { [104] = true }
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a card folded on its way out shows no banner", ctx.arrival == nil)
+end
+
 -- A needs-you lane left with no card (its last one closed or answered)
 -- opens the first card that comes in; a lane that still held a card does not.
 do

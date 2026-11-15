@@ -2883,6 +2883,20 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.125.2
+
+- **A closed card's arrival banner goes.** A card closed while its banner
+  showed (its undo time running) kept the banner, and a tap on the banner
+  took the close back. Now the arrival treats a card folded on its way out
+  (a close waiting for its undo, a dismissal, a send waiting for its ack) as
+  out of the lane: its landing and banner go and do not come back after an
+  undo, and a banner on such a card's header moves to the next card still in
+  the lane.
+- Checked in a fixture sandbox (Tern's phone shell, 390 × 844, `landing`):
+  PIXEL's banner on LEDGER's header went when PIXEL was closed (no
+  `.ar-ld-ban` or `.ar-ld-hit` left); 0.125.1 kept it. Four new checks in
+  `tests/arrival.test.luau` fail on 0.125.1. Not checked on the iPhone.
+
 ## Changes in 0.125.1
 
 - **A card that comes into an emptied needs-you lane opens.** Closing or

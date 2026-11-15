@@ -187,7 +187,18 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 	if list == nil or (next(s.landed) == nil and next(s.ghosts) == nil) then
 		return nil
 	end
-	local cards = Model.lane(list, "needs")
+	-- A card folded on its way out (a close waiting for its undo, a
+	-- dismissal, a send waiting for its ack) is out of the lane here: its
+	-- landing and banner go, and the next card under the open one is the next
+	-- one still in the lane (user, 2026-11-15: a closed card's banner stayed,
+	-- and a tap on it took the close back).
+	local cards: { C.Agent } = {}
+	for _, agent in Model.lane(list, "needs") do
+		local pane = agent.pane
+		if (ctx.held == nil or ctx.held[pane] == nil) and (ctx.leaving == nil or ctx.leaving[pane] ~= true) then
+			table.insert(cards, agent)
+		end
+	end
 	local index: { [number]: number } = {}
 	local open_at: number? = nil
 	for i, agent in cards do
@@ -268,7 +279,7 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 	end
 	local ghosts: { any } = {}
 	for pane, g in s.ghosts do
-		if now >= g.till or pane == ui.open or not looking or below == nil then
+		if now >= g.till or pane == ui.open or not looking or below == nil or index[pane] == nil then
 			s.ghosts[pane] = nil
 		else
 			table.insert(ghosts, { pane = pane, side = g.side })

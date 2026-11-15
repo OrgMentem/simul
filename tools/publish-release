@@ -1,0 +1,96 @@
+#!/bin/bash
+# Publishes one Agent Radar release as a commit on the `release` branch, so a
+# person without tern-plugin-kit can install it:
+#
+#   git clone --depth 1 -b release https://github.com/OrgMentem/simul.git DIR
+#   tern plugin install DIR
+#
+# Tern refuses a plugin whose styles total more than 256 KiB, and this repo's
+# commented styles are larger, so `main` itself does not install. The release
+# folder that tools/tern-release builds has stripped styles (css-strip); this
+# script copies that folder without docs/, tests/, .impeccable/ and
+# .tern-release.json, checks the style size, installs the copy into a scratch
+# Tern config folder (it must list as ready), then commits it on `release`
+# with the parent of the previous release, and tags it v<version>.
+#
+# Usage: tools/publish-release [RELEASE_DIR] [--push]
+#   RELEASE_DIR  a folder from tools/tern-release
+#                (default: ~/.local/share/tern-plugins/agent-radar/current)
+#   --push       also push `release` and the tag to origin
+# Exit: 0 done or nothing new; 1 a check failed; 2 usage.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+push=0
+src=""
+for arg in "$@"; do
+	case $arg in
+		--push) push=1 ;;
+		-h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+		-*) echo "unknown option: $arg" >&2; exit 2 ;;
+		*) [ -z "$src" ] || { echo "one RELEASE_DIR only" >&2; exit 2; }; src=$arg ;;
+	esac
+done
+src=${src:-$HOME/.local/share/tern-plugins/agent-radar/current}
+src=$(cd "$src" && pwd -P)
+meta=$src/.tern-release.json
+[ -f "$meta" ] || { echo "$src has no .tern-release.json: not a tools/tern-release folder" >&2; exit 2; }
+[ "$(jq -r .id "$meta")" = agent-radar ] || { echo "$src is not an agent-radar release" >&2; exit 2; }
+version=$(jq -r .version "$meta")
+commit=$(jq -r .commit "$meta")
+git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || { echo "source commit $commit is not in $repo" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+pkg=$tmp/agent-radar
+rsync -a --exclude /docs/ --exclude /tests/ --exclude /.impeccable/ --exclude /.tern-release.json \
+	--exclude .DS_Store "$src/" "$pkg/"
+
+# The styles Tern loads, in plugin.toml order; their raw bytes must stay under 256 KiB.
+styles=$(python3 -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb"))["styles"]))' "$pkg/plugin.toml")
+bytes=0
+while IFS= read -r f; do bytes=$((bytes + $(wc -c <"$pkg/$f"))); done <<<"$styles"
+if [ "$bytes" -gt 262144 ]; then
+	echo "styles total $bytes bytes, over Tern's 256 KiB: is $src a stripped tools/tern-release folder?" >&2
+	exit 1
+fi
+
+# The copy must install and load in a Tern of its own (no daemon: list reads the folder).
+tern=$(command -v tern) || { echo "tern is not on PATH" >&2; exit 1; }
+cfg=$tmp/tern
+tclean() { env -i HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+	TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" "$tern" "$@"; }
+tclean plugin install "$pkg" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
+if ! tclean plugin list 2>&1 | grep -E "^agent-radar +$version .* ready" >/dev/null; then
+	tclean plugin list >&2 || true
+	echo "the copy does not list as ready in a scratch Tern" >&2
+	exit 1
+fi
+
+# Commit with a private index, so no checkout's index or work tree changes.
+gitdir=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd)
+g() { GIT_INDEX_FILE="$tmp/index" git --git-dir="$gitdir" --work-tree="$pkg" "$@"; }
+g add -A -f .
+tree=$(g write-tree)
+parent=$(git --git-dir="$gitdir" rev-parse -q --verify refs/heads/release || true)
+tag=v$version
+if existing=$(git --git-dir="$gitdir" rev-parse -q --verify "refs/tags/$tag^{tree}"); then
+	if [ "$existing" != "$tree" ]; then
+		echo "tag $tag already exists with another tree; bump the version and release again" >&2
+		exit 1
+	fi
+	echo "release already holds $version ($tag)"
+	new=$(git --git-dir="$gitdir" rev-parse "refs/tags/$tag^{commit}")
+else
+	files=$(g ls-files | wc -l | tr -d ' ')
+	new=$(g commit-tree "$tree" ${parent:+-p "$parent"} \
+		-m "Agent Radar $version" \
+		-m "Stripped release of $commit ($files files, styles $bytes bytes). Built by tools/tern-release; published by tools/publish-release.")
+	git --git-dir="$gitdir" update-ref refs/heads/release "$new" ${parent:+"$parent"}
+	git --git-dir="$gitdir" tag "$tag" "$new"
+	echo "release: $tag $(git --git-dir="$gitdir" rev-parse --short "$new") from ${commit:0:7} ($files files, styles $bytes bytes)"
+fi
+
+if [ "$push" = 1 ]; then
+	git --git-dir="$gitdir" push origin refs/heads/release "refs/tags/$tag"
+fi

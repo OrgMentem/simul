@@ -2814,30 +2814,28 @@ collapse into one centred line. `base.css` takes that look back off, so the
 roster's buttons stay borderless on both the Mac and the iPhone. The iPhone
 now runs Tern 0.9.12 and draws the chip too.
 
-1. Add the plugin. Either link this folder, so edits here load on the next
-   reload:
+1. Add the plugin from the `release` branch. It holds each release with its
+   styles stripped of comments and indents (Tern refuses a plugin whose styles
+   total more than 256 KiB, and the commented styles on `main` are about
+   287 KB), without `docs/` and `tests/`:
 
    ```sh
-   tern plugin link ~/@dev/tern-plugins/agent-radar
-   ```
-
-   or copy it into Tern's plugins folder (`tern plugin dir`):
-
-   ```sh
-   tern plugin install ~/@dev/tern-plugins/agent-radar
+   git clone --depth 1 -b release https://github.com/OrgMentem/simul.git ~/.local/share/agent-radar-release
+   tern plugin install ~/.local/share/agent-radar-release
    # later, to take a new version:
-   tern plugin install ~/@dev/tern-plugins/agent-radar --force
+   git -C ~/.local/share/agent-radar-release pull
+   tern plugin install ~/.local/share/agent-radar-release --force
    ```
 
-   Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar … Agent Radar … ready`.
+   Each release commit has a tag, `v<version>`; `git clone -b v0.123.2 …`
+   pins one. Installing reloads Tern's plugins at once. `tern plugin list`
+   should show `agent-radar … Agent Radar … ready`.
 
-   **Known problem (2026-11-15):** the raw stylesheets of this folder total
-   about 287 KB, over Tern's 256 KiB limit, so both commands on this folder
-   fail with `is not a plugin: styles are larger than 256 KiB`. Only a copy
-   whose styles have no comments and no line indents loads: `tools/css-strip`
-   in tern-plugin-kit makes one, and `tools/tern-release` runs it. A copy made
-   that way installs with `tern plugin install DIR`.
+   `tern plugin link` and `tern plugin install` on a checkout of `main` fail
+   with `is not a plugin: styles are larger than 256 KiB`. To work on the
+   plugin, build a stripped copy: `tools/tern-release` (in tern-plugin-kit)
+   does, and `tools/publish-release [RELEASE_DIR] [--push]` then commits that
+   copy to `release` after it installs and lists as ready in a scratch Tern.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -2893,6 +2891,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.123.2
+
+- **A `release` branch that installs without tern-plugin-kit.** Tern refuses
+  `main` (its commented styles are over 256 KiB), so each release is also a
+  commit on `release`, tagged `v<version>`: the stripped folder that
+  `tools/tern-release` builds, without `docs/`, `tests/` and `.impeccable/`.
+  `tools/publish-release` makes that commit only after the copy installs and
+  lists as ready in a scratch Tern. Install step 1 uses it.
 
 ## Changes in 0.123.0
 

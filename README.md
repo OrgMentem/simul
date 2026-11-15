@@ -1439,8 +1439,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
     toggles a switch, steps a choice or edits text. Only the choices take
     `←→` or `h/l`; switches do not change on those keys.
-    Changed rows offer a quiet **Reset** button; Backspace restores the
-    selected row's default when no field is open. Reset clears a logo path.
+    A switch at its default shows a quiet **(default)** line under it; a
+    changed switch shows nothing. Choice rows keep **Reset**. Backspace
+    restores the selected row's default when no field is open. Reset clears a
+    logo path.
     Switch clicks and keyboard changes save through the same shared settings
     path. **save** or Enter saves a field; Escape first cancels its edit,
     then closes the sheet. **Close** and a scrim click close it directly.

@@ -336,7 +336,7 @@ end)())
 -- The settings switches -----------------------------------------------------------------
 
 do
-	settings.sound = true -- changed rows offer Reset
+	settings.sound = true -- a changed row shows no Reset, only the marker is gone
 	local sctx = ctx_of(sample.list)
 	sctx.ui.sheet = Route.sheet("settings")
 	local layer = Sheets.render(sctx) :: Fake.Node
@@ -359,8 +359,10 @@ do
 	check("a switch's on is its setting's value", follows)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-1") :: Fake.Node) == "set=" .. Sheets.SETTINGS[1].name)
 	check(
-		"only a changed setting offers Reset; no default marker",
-		Fake.by_key(Fake.by_key(layer, "row-2"), "reset") == nil and Fake.act(Fake.by_key(Fake.by_key(layer, "row-1"), "reset")) == "settings-reset=1" and string.find(Fake.text(layer), "(default)", 1, true) == nil
+		"a toggle row offers no Reset; a row at its default says (default) under the switch",
+		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.by_key(Fake.by_key(layer, "row-2"), "reset") == nil
+			and string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(default)", 1, true) == nil
+			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(default)", 1, true) ~= nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.sw") == 2)

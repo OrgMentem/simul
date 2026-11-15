@@ -264,9 +264,12 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 				table.insert(right, reset_button(true, i))
 			end
 		else
-			table.insert(right, U.node("switch", { key = "sw", on = on, aria = field.label }))
-			local reset = reset_button(on ~= field.default, i)
-			if reset ~= nil then table.insert(right, reset) end
+			-- The switch sits at the right edge; at its default a quiet marker
+			-- names it so (the unkeyed wrapper keeps the switch's event path).
+			local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
+			table.insert(right, U.div("ar-set-sw", if on == field.default
+				then { toggle, U.text("ar-set-d", "(default)", "d") }
+				else { toggle }))
 		end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,

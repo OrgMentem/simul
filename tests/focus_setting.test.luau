@@ -50,7 +50,8 @@ for _, on in { false, true, false } do
 	assert(string.find(Fake.text(row), "show areas (experimental)", 1, true))
 	local switch = assert(Fake.by_key(row, "sw"))
 	assert(switch.k == "switch" and switch.p.on == on and switch.p.aria == "show areas (experimental)")
-	assert((Fake.by_key(row, "reset") ~= nil) == on, "Reset appears only away from the default")
+	assert(Fake.by_key(row, "reset") == nil, "a toggle row offers no Reset button")
+	assert((string.find(Fake.text(row), "(default)", 1, true) ~= nil) == (on == false), "(default) sits under the switch only at the default")
 	local event_id
 	Fake.walk(tree, function(node, parents)
 		if node == switch then
@@ -81,7 +82,7 @@ for _, on in { false, true, false } do
 		end
 	end
 	assert(focus_rows > 1, "covers focus controls as well as the mapping tab")
-	print("ok   focus setting " .. tostring(on) .. ": serialization, native switch, event path, reset and help")
+	print("ok   focus setting " .. tostring(on) .. ": serialization, native switch, event path, default marker and help")
 end
 
 local function forbidden()

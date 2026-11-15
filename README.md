@@ -216,7 +216,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | Lane | Holds | Header facts |
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
-  | working | Working agents, with the current step and progress. Members of a crew elsewhere have a compact pointer row. | none |
+  | working | Working agents, with the current step and progress. A crew member is drawn in its crew card, in whichever lane the crew is. | none |
   | idle | Idle agents in two tiers with no caption rows (0.82.0): **warm** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first), then **cold** (one-line rows: mark and title, newest first; a check marks an agent you dismissed). No card carries a tier tag (0.106.0): the cache line marks a warm card. `j`/`k` and a tap above or below the open card step through every card as in the other lanes; `J`/`K` jump between the tiers. Its rail always shows, with a gap between the tiers: a warm card's pip is orange, past its wake time red, and the lane's count turns red. The Mac header says the open card's tier: `2 of 6 · idle`. | none |
   | fleet | The care cards that do not count (older omp, with its restart review; context at 85% or more), then parked agents and exited ones, newest first, then the agents in the background (the sessions of closed windows, see **Agents in the background**). A parked or exited agent opens as a card with bring back and close. On the Mac it sits under idle, as tall as its content, at most half the column. | its parked, exited and background counts, when it has two or more of them |
 
@@ -1248,8 +1248,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   A card you have not seen since it began to wait (needs-you lane) is drawn at
   full strength, the others dimmed.
   A crew is one card (its root's pip, in the tone of the member its header
-  shows); its members have no pips, and the pointer rows at a lane's foot have
-  none (they point to a card of another lane, which has its pip there).
+  shows); its members have no pips: the crew card's lamps show their lanes.
   After a step the open card is placed again once the roll ends (Tern's first
   reveal ended up to eight cards off in the sandbox).
 
@@ -2847,6 +2846,27 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.121.0
+
+- **The crew card is design A of the crew prototype.** Its header ends with
+  a lamp per worker in that worker's lane colour and their count (was
+  `crew of N`). A closed crew that nobody needs shows the lead's step, or
+  "waits on W2, W3" while the lead is idle.
+- **No pointer rows.** A crew member is drawn only in its crew card; the
+  lamps show where each one is (user, 2026-11-15: "remove the pointer rows,
+  the dots already show it"). The lane counts still count agents.
+- **Loose workers** (`CONTEXT.md`: loose child). A worker whose lead closed,
+  or finished a turn with a done report without using it, with no open
+  message between them, is loose. The crew header says `⚠ W1 loose`, its tab
+  `W1 · loose`, and with its tab picked **close W1** and **ask LEAD to land
+  W1** sit under the tabs; the second sends the lead a prompt.
+- **`↳ NAME` replaces the `from NAME` header chip.** A closed card ends its
+  last body line with the agent behind it: its parent when it reports to you
+  (`↳ HOME`), else the agent whose message began its working turn
+  (`↳ FAULTS`); a tap opens that card. A worker whose lead closed says
+  `↳ lead closed`. The open card names a sender in its prompt's caption, as
+  before (user, 2026-11-15, of the from prototype: "so C").
 
 ## Changes in 0.120.0
 

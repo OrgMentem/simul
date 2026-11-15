@@ -28,6 +28,7 @@ local Crew = require("./v_crew")
 local Rail = require("./rail")
 local Snooze = require("./snooze")
 local Arrival = require("./arrival")
+local Marks = require("./v_marks")
 
 local Lanes = {}
 
@@ -202,9 +203,8 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	local kids: { any } = table.clone(care)
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
-	local pointers = Crew.rows(ctx, list, lane)
 	local background = if lane == "fleet" then background_nodes(ctx, list) else {}
-	if #agents == 0 and #pointers == 0 and not held and #care == 0 and #background == 0 then
+	if #agents == 0 and not held and #care == 0 and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
@@ -256,12 +256,11 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		local d = if at ~= nil then (if i < at then math.floor(i - at) else math.ceil(i - at)) else nil
 		local node = Card.member(ctx, agent, i <= first_in, i >= last_in, d, quiet)
 		local crew = Crew.find(list, agent.pane)
-		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) end
+		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) else Marks.decorate(ctx, agent, node) end
 		-- After the crew's drawing, which replaces the card's parts.
 		Arrival.decorate(ctx, agent, node, d)
 		table.insert(kids, node)
 	end
-	for _, node in pointers do table.insert(kids, node) end
 	if held and ghost ~= nil then
 		table.insert(kids, math.clamp(lead + ghost.index, 1, #kids + 1), ghost.node)
 	end

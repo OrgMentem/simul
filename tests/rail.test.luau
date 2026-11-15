@@ -282,15 +282,13 @@ do
 	end
 	check("picking the dialog member makes the pip your answer", again[1].tone == "you" and string.find(again[1].title, " · dialog", 1, true) ~= nil)
 	check("the pip is unseen while its shown member is", again[1].unseen)
-	-- The pointer rows: the working lane lists the crew's working members, no card of its own.
+	-- No pointer rows: the crew's working members are no card of the working
+	-- lane, and the crew card's lamps show their lanes.
 	local working = Model.lane(list, "working")
 	check("the crew's working members are no card of the working lane: it has no pip for them", #working == 0 and Rail.pips(context(list, 10), list, "working") == nil)
-	local pointers = {}
 	local lanes_root = Lanes.render(context(list, 10))
-	for _, row in Fake.by_class(lanes_root, "ar-crew-pointer") do
-		table.insert(pointers, row)
-	end
-	check("the working lane shows a pointer row for the crew, and no pip for it", #pointers >= 1 and #Fake.by_class(lanes_root, "ar-rail") == 1)
+	check("no pointer row; the crew card has a lamp per worker", #Fake.by_class(lanes_root, "ar-crew-pointer") == 0
+		and #Fake.by_class(lanes_root, "ar-crew-dot") == 3 and #Fake.by_class(lanes_root, "ar-rail") == 1)
 end
 
 if failures > 0 then

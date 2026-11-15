@@ -4879,6 +4879,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				make_action(roster, act :: C.ActKind, pane, nil, nil)
 			end
 		end
+	elseif act == "crew-land" then
+		-- A loose worker's "ask LEAD to land W1": a prompt to its lead
+		-- (CONTEXT.md: land, cleanup duty).
+		local agent = find_agent(roster.list, target_pane(roster, value))
+		local lineage = if agent ~= nil then agent.lineage else nil
+		local lead: C.Agent? = nil
+		for _, other in (if roster.list ~= nil and lineage ~= nil then roster.list.agents else {}) do
+			if other.omp_session == (lineage :: C.Lineage).parent_session then lead = other end
+		end
+		if agent ~= nil and lead ~= nil then
+			local name = string.match(agent.title, "([%w_%-]+):") or agent.title
+			do_send(roster, lead.pane, string.format("%s (pane %d) is still open from your last task. Land its work, then close it.", name, agent.pane))
+		end
 	elseif act == "crew-leave" or act == "crew-join" then
 		-- Your leave or join choice, in the agent's own kv key (one omp
 		-- session each, so two windows never merge a shared map): every

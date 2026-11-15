@@ -667,6 +667,7 @@ function WModel.key(list: C.List): string
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests) }, "\1") else "")
 		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
 		local lineage = agent.lineage
+		table.insert(parts, field(agent.loose))
 		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		local own = agent.own_reason
 		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")

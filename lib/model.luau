@@ -416,6 +416,7 @@ local function read_agent(v: any): C.Agent?
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),
 		hidden_in_crew = bool(t.hidden_in_crew),
+		loose = if bool(t.loose) == true then true else nil,
 		own_lane = if type(t.own_lane) == "string" and LANES[t.own_lane] then t.own_lane else nil,
 		own_cache = read_cache(t.own_cache),
 		own_reason = read_reason(t.own_reason),

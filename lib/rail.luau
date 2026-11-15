@@ -6,9 +6,8 @@
 -- rail.css.
 --
 -- One pip per card of the lane (Model.lane: a crew is one card, its root; the
--- members it hides have no pip of their own, and the pointer rows at the
--- lane's foot (Crew.rows) point to a card of another lane, which has its pip
--- in that lane's rail), so a pip always matches a card the user can see and
+-- members it hides have no pip of their own: the crew card's lamps show them),
+-- so a pip always matches a card the user can see and
 -- select. A pip's tone comes from its card's reason (lib/palette.luau):
 -- a crew card's from the member its header shows: the picked member while it is
 -- open, else the member that needs you first (the crew's root already holds that

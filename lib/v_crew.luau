@@ -1,7 +1,6 @@
 --!strict
 -- One card identity, with actions and text owned by its picked member.
 local C = require("./contracts")
-local Model = require("./model")
 local U = require("./ui")
 local Menus = require("./menus")
 local Crew = {}
@@ -47,8 +46,9 @@ end
 function Crew.choose(ui: C.Ui, list: C.List?, root: number, pane: number): boolean
 	local crew = Crew.find(list, root)
 	if crew == nil or table.find(crew.members, pane) == nil then return false end
-	ui.crew_pick = ui.crew_pick or {}
-	ui.crew_pick[root] = pane
+	local picks = ui.crew_pick or {}
+	picks[root] = pane
+	ui.crew_pick = picks
 	ui.open, ui.open_in_projects, ui.lane, ui.cursor[crew.lane] = root, nil, crew.lane, root
 	ui.editing = nil
 	Crew.sync(ui, list)
@@ -76,7 +76,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			U.icon("tree"),
 			U.text("ar-crew-title-t", root.project .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
 		}, "title"),
-		U.text("ar-crew-count", "crew of " .. #crew.members, "count"),
+		Crew.lamps(ctx, crew),
 	}, "head") }
 	-- The `cache_line` setting places the crew's line as it does every card's:
 	-- under the title row, or at `top` the card's top edge (v_card.luau).
@@ -90,6 +90,9 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			if #crew.needs > 1 then table.insert(preview, U.text("ar-crew-more", "+" .. (#crew.needs - 1) .. " more", "more")) end
 			table.insert(head, U.div("ar-crew-preview", preview, "preview"))
 		end
+	elseif not open then
+		local line = Crew.lead_line(ctx, crew, root)
+		if line ~= nil then table.insert(head, line) end
 	end
 	if top then table.insert(kids, cache) end
 	table.insert(kids, U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head))
@@ -101,11 +104,12 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 				local needs = table.find(crew.needs, pane) ~= nil
 				table.insert(items, { id = root.pane .. ":" .. pane, label = {
 					{ t = "● ", s = if needs then "warning" elseif member.state == "working" then "accent" else "muted" },
-					{ t = Crew.short(member) }, { t = if needs then " · 1" else "", s = "warning" },
+					{ t = Crew.short(member) }, { t = if needs then " · 1" elseif member.loose then " · loose" else "", s = "warning" },
 				} })
 			end
 		end
 		table.insert(kids, U.node("tabs", { key = "crew-tabs", role = "ar.crew-tabs", variant = "segmented", active = root.pane .. ":" .. picked.pane, items = items, actions = { click = "crew-pick" } }))
+		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked, root)) end
 		local member_ctx = table.clone(ctx)
 		member_ctx.ui = table.clone(ctx.ui)
 		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
@@ -140,25 +144,67 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 	return shell
 end
 
-function Crew.rows(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { any }
-	local rows = {}
-	for _, crew in list.crews or {} do
-		if crew.lane == lane then continue end
-		local kids, first = {}, nil
-		local root = Crew.agent(list, crew.root)
-		if root == nil then continue end
-		table.insert(kids, U.el("span", { class = "ar-crew-project", key = "project" }, { U.icon("tree"), U.text("ar-crew-project-t", root.project .. " ·", "t") }))
-		for _, pane in crew.members do
-			local member = Crew.agent(list, pane)
-			if member ~= nil and member.lane == lane then
-				first = first or pane
-				table.insert(kids, U.lamp(if lane == "needs" then "waiting_input" else member.state))
-				table.insert(kids, U.text("ar-crew-member", Crew.short(member) .. " " .. lane .. " " .. Model.age(math.max(0, ctx.now - member.since)), "m" .. pane))
-			end
+-- The crew header's right end: a lamp per worker in its own lane's colour,
+-- their count, and first a loose worker by name (CONTEXT.md: loose child).
+function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew): any
+	local kids, loose = {}, {}
+	for _, pane in crew.members do
+		if pane == crew.root then continue end
+		local member = Crew.agent(ctx.list, pane)
+		if member ~= nil then
+			local lane = member.own_lane or member.lane
+			table.insert(kids, U.el("span", { key = "d" .. pane, class = "ar-crew-dot is-" .. lane, title = Crew.short(member) .. ": " .. lane }))
+			if member.loose then table.insert(loose, Crew.short(member)) end
 		end
-		if first ~= nil then table.insert(rows, U.el("button", { key = "crew" .. crew.root, class = "ar-crew-pointer", actions = { click = "crew-pick=" .. crew.root .. ":" .. first } }, kids)) end
 	end
-	return rows
+	local n = #crew.members - 1
+	table.insert(kids, U.text("ar-crew-n", tostring(n), "n"))
+	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
+	if #loose > 0 then
+		local names = table.concat(loose, ", ")
+		table.insert(out, 1, U.el("span", { key = "loose", class = "ar-crew-loose", title = names .. ": the lead finished without it" },
+			{ U.icon("warn"), U.text("ar-crew-loose-t", names .. " loose", "t") }))
+	end
+	return U.el("span", { key = "count", class = "ar-crew-count" }, out)
+end
+
+-- A closed crew's line when nobody needs you: the lead's step while it
+-- works, else whom it waits on (user, 2026-11-15: "yes" to the lead's step
+-- line on a working crew card).
+function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent): any?
+	local text: string? = nil
+	if root.state == "working" then
+		local progress, tool = root.progress, root.tool
+		if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
+			text = progress.current
+		elseif tool ~= nil then
+			text = tool.name .. (if tool.target ~= nil then " " .. tool.target else "")
+		end
+	else
+		local busy = {}
+		for _, pane in crew.members do
+			local member = if pane ~= crew.root then Crew.agent(ctx.list, pane) else nil
+			if member ~= nil and (member.own_lane or member.lane) == "working" then table.insert(busy, Crew.short(member)) end
+		end
+		if #busy > 0 then text = "waits on " .. table.concat(busy, ", ") end
+	end
+	if text == nil then
+		return nil
+	end
+	return U.div("ar-crew-preview", { U.text("ar-crew-ask", Crew.short(root) .. ": " .. text, "ask") }, "preview")
+end
+
+-- A loose worker's two ways out, under the tabs while its tab is picked:
+-- close it, or ask its lead to land its work (CONTEXT.md: land, close).
+function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, root: C.Agent): any
+	local name, lead = Crew.short(member), Crew.short(root)
+	local pane = tostring(member.pane)
+	return U.div("ar-crew-acts", {
+		U.el("button", { key = "close", class = "ar-crew-act", actions = { click = "sheet-close=" .. pane } },
+			{ U.icon("x"), U.text("", "close " .. name, "t") }),
+		U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. pane } },
+			{ U.icon("check"), U.text("", "ask " .. lead .. " to land " .. name, "t") }),
+	}, "acts")
 end
 
 return Crew

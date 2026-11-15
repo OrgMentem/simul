@@ -171,37 +171,45 @@
 	color: var(--ar-fg3);
 	white-space: nowrap;
 }
-/* `from FAULTS` chip. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-from {
+/* `↳ NAME` at the right end of a closed card's last body line (lib/v_marks.luau):
+   its parent, or the agent that started its turn. */
+.ar-origin-line {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+.ar-origin-line > :first-child {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin {
 	display: inline-flex;
 	align-items: center;
+	gap: 2px;
 	flex: none;
-	min-width: 0;
-	max-width: 12em;
-	height: 20px;
-	padding: 0 7px;
-	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
-	border-radius: var(--ar-rp);
+	max-width: 9em;
+	padding: 0;
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	color: var(--ar-fg3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-from:hover {
-	background: var(--ar-card2);
+.sf-region[data-surface='plugin.agent-radar.roster'] button.ar-origin:hover {
 	color: var(--ar-fg);
 }
-.ar-hd-from-l {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin.is-loose {
+	color: var(--ar-warn-t);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin .sf-icon {
+	flex: none;
+	width: 11px;
+	height: 11px;
+	margin: 0;
+}
+.ar-origin-n {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-/* On the phone a closed card's header is one line: only the open card shows the
-   chip. */
-@media (max-width: 640px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:not(.is-open) .ar-hd-from {
-		display: none;
-	}
 }
 /* The agent's words are regular weight; the title is semibold (user, 2026-10-31). */
 .ar-card-text,
@@ -2373,8 +2381,22 @@
 .ar-crew-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ar-crew-heading .ar-card-title { flex: 1; min-width: 0; }
 .ar-crew-title { display: flex; align-items: center; gap: 6px; }
-.ar-crew-project { display: inline-flex; align-items: center; gap: 4px; }
-.ar-crew-count { flex: none; color: var(--ar-fg3); font-size: 11.5px; }
+/* The header's right end: a loose worker by name, then a lamp per worker in
+   its own lane's colour and their count. */
+.ar-crew-count { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--ar-fg3); font-size: 11.5px; }
+.ar-crew-lamps { display: inline-flex; align-items: center; gap: 3px; }
+.ar-crew-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ar-fg3); }
+.ar-crew-dot.is-working { background: var(--ar-accent); }
+.ar-crew-dot.is-needs { background: var(--ar-warn); }
+.ar-crew-n { margin-left: 2px; }
+.ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--ar-warn-t); }
+/* A loose worker's close and land, under the tabs. */
+.ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act {
+	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
+	border-radius: var(--ar-rp); background: var(--ar-card2); font-size: 12px; color: var(--ar-fg);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act:hover { background: var(--ar-hover); }
 .ar-crew-preview { color: var(--ar-fg2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
@@ -2446,7 +2468,7 @@
 /* Tern's icons in place of Unicode marks (0.98.0). */
 .sf-region[data-surface='plugin.agent-radar.roster'] {
 	& .ar-reason-i .sf-icon, & .ar-hd-ri .sf-icon, & .ar-draft .sf-icon, & .ar-todo-m .sf-icon, & .ar-mk-pick .sf-icon { width: 12px; height: 12px; }
-	& .ar-ask-noted .sf-icon, & .ar-crew-project .sf-icon { width: 11px; height: 11px; }
+	& .ar-ask-noted .sf-icon, & .ar-crew-loose .sf-icon, & .ar-crew-act .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
 	& .ar-crew-title .sf-icon { color: var(--ar-fg2); }
 	& .ar-reason-i.is-dot, & .ar-hd-ri.is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }

@@ -296,50 +296,6 @@ local function reason_pill(ctx: C.ViewCtx, agent: C.Agent, age: string): any?
 	return U.el("span", { class = "ar-hd-reason is-t-" .. mark.tone .. long, key = "reason", title = tip }, kids)
 end
 
--- A working card whose turn another agent started (a handoff, its prompt
--- names the sender) says `from FAULTS` in its header; a tap opens the
--- sender's card (user, 2026-11-09: "do idea 1, and 3 if it's small", after a
--- one-way handoff stopped making a crew in 0.73.10). A crew card already shows
--- the link, and a sender no longer in the list has no card to open.
---
--- An agent that has answered its sender works for itself for the rest of the
--- turn, so it drops the mark. Without that, an asker running the answer and
--- the answerer still finishing its turn each said `from` the other (user,
--- 2026-11-12: "both HOME and THUMB show "started by" each other"; THUMB
--- replied to HOME's question and worked on for 77 s).
-local function answered(agent: C.Agent, from: number): boolean
-	local env = agent.prompt_env
-	for _, hand in agent.hands or {} do
-		if hand.to == from and (if env ~= nil and hand.id ~= nil then hand.reply_to == env.id
-			else agent.turn_started ~= nil and hand.at >= agent.turn_started) then
-			return true
-		end
-	end
-	return false
-end
-
-local function sender_mark(ctx: C.ViewCtx, agent: C.Agent): any?
-	local from = agent.prompt_sender
-	if from == nil or from == agent.pane or agent.crew ~= nil or agent.lane ~= "working" or ctx.list == nil
-		or answered(agent, from) then
-		return nil
-	end
-	for _, other in ctx.list.agents do
-		if other.pane == from then
-			local name = string.match(other.title, "([%w_%-]+):") or other.title
-			local tip = "started by " .. other.title .. ": open its card"
-			return U.el("button", {
-				class = "ar-hd-from",
-				key = "from",
-				title = tip,
-				attrs = { ["aria-label"] = tip },
-				actions = { click = "head=" .. tostring(from) },
-			}, { U.text("ar-hd-from-l", "from " .. name, "l") })
-		end
-	end
-	return nil
-end
-
 function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	if ctx.ui.view == "projects" then
 		return nil
@@ -373,10 +329,8 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	if needs then
 		return { lead = lead, trail = trail }
 	end
-	local sender = sender_mark(ctx, agent)
-	if sender ~= nil then
-		table.insert(trail, sender)
-	end
+	-- Who started the turn is not in the header: the closed card's last body
+	-- line names it (lib/v_marks.luau).
 	-- A working card in its first minute has no age: "now" only repeats that it
 	-- works (user, 2026-11-07: "the working card shows "now" in the header -
 	-- seems redundant").

@@ -449,6 +449,28 @@ do
 	local ring = listed({ a, b })
 	L.project(ring, {})
 	check("two sessions that name each other make no crew", #ring.crews == 0)
+	-- Loose children (CONTEXT.md): the lead closed, or it finished a turn
+	-- that did not use the idle worker, with no open message between them.
+	do
+		local ld = agent(20, "idle", 10, "LEAD"); ld.omp_session = "ld"
+		local wk = agent(21, "idle", 21, "WK"); wk.omp_session = "wk"; wk.lineage, wk.reports_to = lineage("ld", 20), "parent"
+		local by = { [20] = ld, [21] = wk }
+		check("a worker of a lead that finished a turn without it is loose", L.loose(wk, by, {}))
+		ld.hands = { { to = 21, at = 15 } }
+		check("not while the lead's turn used it", not L.loose(wk, by, {}))
+		ld.hands = {}
+		check("not while a message between them is open", not L.loose(wk, by, { { from = 20, to = 21, at = 15, awaits = true } }))
+		ld.state = "working"
+		check("not while the lead works", not L.loose(wk, by, {}))
+		ld.state, ld.reason = "idle", { kind = "asks", source = "rules" }
+		check("not while the lead asks you something", not L.loose(wk, by, {}))
+		ld.reason, wk.state = nil, "working"
+		check("not while the worker works", not L.loose(wk, by, {}))
+		wk.state, ld.state = "idle", "exited"
+		check("a worker whose lead closed is loose", L.loose(wk, by, {}))
+		wk.reports_to = "user"
+		check("a child that reports to you is never loose", not L.loose(wk, by, {}))
+	end
 	-- Leave crew cancels the lead's messages to the worker that were open at
 	-- the tap (by id, or by time for a legacy one), also after a join, in
 	-- every reconciliation; a later message stays.

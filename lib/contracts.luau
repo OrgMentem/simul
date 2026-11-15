@@ -810,6 +810,7 @@ export type Agent = {
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	crew: number?,
 	hidden_in_crew: boolean?,
+	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it
 	own_lane: Lane?,
 	own_cache: Cache?,
 	own_reason: Reason?,

@@ -835,19 +835,35 @@ do
 	by_pane(fresh.list, 105).since = fresh.now - 20
 	local fhead = Fake.by_key(Fake.by_key(card_of(app_of(fresh), by_pane(fresh.list, 105)), "main"), "head")
 	check("a working card in its first minute has no age (no \"now\")", Fake.by_key(fhead, "age") == nil and Fake.by_key(fhead, "title") ~= nil)
-	-- A working card whose turn another agent started names it; a tap opens
-	-- the sender's card. Not in a crew, and not for a sender gone from the list.
+	-- A closed working card whose turn another agent started names it at the
+	-- right end of its last body line (lib/v_marks.luau); a tap opens the
+	-- sender's card. Not in a crew, and not for a sender gone from the list.
 	local function from_of(sender: number?, crew: number?): any
 		local sctx = ctx_of({ lane = "working", cursor = { working = 105 } })
 		local receiver = by_pane(sctx.list, 105)
 		receiver.prompt_sender, receiver.crew = sender, crew
-		return Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(sctx), receiver), "main"), "head"), "from"), by_pane(sctx.list, 101)
+		local card = card_of(app_of(sctx), receiver)
+		check("no sender chip in the header", Fake.by_key(Fake.by_key(Fake.by_key(card, "main"), "head"), "from") == nil)
+		return Fake.by_key(card, "origin"), by_pane(sctx.list, 101)
 	end
 	local from, sender = from_of(101, nil)
 	local tag = string.match(sender.title, "([%w_%-]+):") or sender.title
-	check("a working card started by another agent says from <tag>, and a tap opens the sender's card",
-		from ~= nil and text_of(from) == "from " .. tag and Fake.act(from) == "head=101", if from ~= nil then text_of(from) else "none")
-	check("no from mark inside a crew, for an unknown sender, or with no sender", from_of(101, 101) == nil and from_of(999, nil) == nil and from_of(nil, nil) == nil)
+	check("a closed working card started by another agent ends its last line with ↳ <tag>, and a tap opens the sender's card",
+		from ~= nil and text_of(from) == tag and Fake.act(from) == "head=101", if from ~= nil then text_of(from) else "none")
+	check("no mark inside a crew, for an unknown sender, or with no sender", from_of(101, 101) == nil and from_of(999, nil) == nil and from_of(nil, nil) == nil)
+	-- A child that reports to you names its parent the same way, in any lane;
+	-- the parent's card opens on a tap.
+	do
+		local pctx = ctx_of({ lane = "working", cursor = { working = 105 } })
+		local parent, child = by_pane(pctx.list, 101), by_pane(pctx.list, 105)
+		parent.omp_session = "home"
+		child.omp_session, child.reports_to = "thumb", "user"
+		child.lineage = { parent_session = "home", parent_pane = 101, reports_to = "user", spawn_id = "s", at = 1 }
+		local mark = Fake.by_key(card_of(app_of(pctx), child), "origin")
+		local ptag = string.match(parent.title, "([%w_%-]+):") or parent.title
+		check("a child that reports to you ends its last line with ↳ <parent>, and a tap opens the parent's card",
+			mark ~= nil and text_of(mark) == ptag and Fake.act(mark) == "head=101" and string.find(mark.p.title, "reports to you", 1, true) ~= nil)
+	end
 	-- An answer drops the mark: the asker runs the answer while the answerer
 	-- finishes its turn, and only the asker says `from` (HOME and THUMB, 2026-11-12).
 	local function pair(reply: any): (any, any)
@@ -859,7 +875,7 @@ do
 		answerer.prompt_sender, answerer.prompt_env = 101, { id = "question", from_pane = 101, from_title = asker.title, expects_reply = true }
 		answerer.hands = { reply }
 		local app = app_of(pctx)
-		local function mark(a) return Fake.by_key(Fake.by_key(Fake.by_key(card_of(app, a), "main"), "head"), "from") end
+		local function mark(a) return Fake.by_key(card_of(app, a), "origin") end
 		return mark(asker), mark(answerer)
 	end
 	local asker_from, answerer_from = pair({ to = 101, at = NOW - 10, id = "answer", expects_reply = false, reply_to = "question" })
@@ -2153,10 +2169,11 @@ do
 	check("crew tabs default to first need", Fake.by_key(tree, "crew-tabs").p.active == "106:101")
 	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
 	check("crew counts use members' own lanes", Top.counts(ctx.list).working == 3)
-	local pointer = Fake.by_class(tree, "ar-crew-pointer")[1]
-	check("working lane points to its crew member", pointer ~= nil and Fake.act(pointer) == "crew-pick=106:106")
+	local lamps = Fake.by_class(tree, "ar-crew-dot")
+	check("the crew header has a lamp per worker in its own lane, and no pointer row elsewhere", #lamps == 2
+		and #Fake.by_class(tree, "ar-crew-pointer") == 0)
 	Crew.choose(ctx.ui, ctx.list, 106, 106)
-	check("pointer opens crew and selects member", ctx.ui.open == 106 and ctx.ui.lane == "needs" and ctx.ui.crew_active == 106)
+	check("choosing the root opens the crew and selects it", ctx.ui.open == 106 and ctx.ui.lane == "needs" and ctx.ui.crew_active == 106)
 	Crew.choose(ctx.ui, ctx.list, 106, 101)
 	ctx.ui.answers = { ["101"] = { id = "answer", question = "which?", step = "question", at = NOW, done = false } }
 	Crew.clear(ctx.ui, ctx.list, 101)
@@ -2204,6 +2221,30 @@ do
 			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
 	end
 	ctx.settings.cache_line = nil
+	-- A loose worker: named in the crew header, `· loose` on its tab, and its
+	-- close and land under the tabs while picked.
+	crew.needs = {}
+	w2.loose = true
+	ctx.ui.open = nil
+	local loose_head = Fake.by_class(app_of(ctx), "ar-crew-loose")[1]
+	check("a loose worker is named in the closed crew's header", loose_head ~= nil and string.find(Fake.text(loose_head), " loose", 1, true) ~= nil)
+	ctx.ui.open = 106
+	Crew.choose(ctx.ui, ctx.list, 106, 104)
+	local open_tree = app_of(ctx)
+	local tab_label = ""
+	for _, item in Fake.by_key(open_tree, "crew-tabs").p.items do
+		if item.id == "106:104" then for _, part in item.label do tab_label ..= part.t end end
+	end
+	local acts = acts_under(Fake.by_class(open_tree, "ar-crew-acts")[1] or {})
+	check("its tab says loose, and close and land sit under the tabs", string.find(tab_label, "· loose", 1, true) ~= nil
+		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") ~= nil)
+	w2.loose = nil
+	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
+	ctx.ui.open = nil
+	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }
+	check("a closed crew with no need shows the lead's step", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Draft the changelog", 1, true) ~= nil)
+	root.state, root.progress, w2.own_lane = "idle", nil, "working"
+	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "waits on", 1, true) ~= nil)
 end
 
 if failures > 0 then

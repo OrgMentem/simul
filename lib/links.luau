@@ -298,11 +298,14 @@ function L.project(list: C.List, edges: { SavedEdge })
 	local agents: Agents = {}
 	for _, a in list.agents do
 		if a.own_lane then a.lane, a.cache, a.reason = a.own_lane, a.own_cache, a.own_reason end
-		a.crew, a.hidden_in_crew = nil, nil
+		a.crew, a.hidden_in_crew, a.loose = nil, nil, nil
 		a.own_lane, a.own_cache, a.own_reason = nil, nil, nil
 		agents[a.pane] = a
 	end
 	local crews = L.crews(agents, edges)
+	for _, a in agents do
+		if L.loose(a, agents, edges) then a.loose = true end
+	end
 	local counts = { needs = 0, working = 0, idle = 0 }
 	for _, crew in crews do
 		for _, member in crew.members do
@@ -317,6 +320,31 @@ function L.project(list: C.List, edges: { SavedEdge })
 		if urgent then root.cache, root.reason, root.queue = urgent.cache, urgent.reason, urgent.queue end
 	end
 	list.crews, list.facts.in_crews = crews, counts
+end
+
+-- A loose child (CONTEXT.md): a live, idle worker that still reports to its
+-- parent when the parent closed, or ended a turn with a done report (no
+-- reason, `done` or `finished`) that did not use it (its turn's hands do not
+-- name the worker), with no open message between them.
+function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }): boolean
+	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
+	local session = (a.lineage :: C.Lineage).parent_session
+	local parent: C.Agent? = nil
+	for _, other in agents do
+		if other.omp_session == session and live(other) then parent = other end
+	end
+	if parent == nil then return true end
+	local p = parent :: C.Agent
+	if busy(p) then return false end
+	local why = if p.reason ~= nil then p.reason.kind else nil
+	if why ~= nil and why ~= "done" and why ~= "finished" then return false end
+	for _, hand in p.hands or {} do
+		if hand.to == a.pane then return false end
+	end
+	for _, e in edges do
+		if (e.from == p.pane and e.to == a.pane) or (e.from == a.pane and e.to == p.pane) then return false end
+	end
+	return true
 end
 
 -- An edge's key in a leave's list of cancelled messages: its handoff id, else

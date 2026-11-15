@@ -788,7 +788,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 			local p = placed[a.pane]
 			local target = if p.target then by_pane[p.target] else nil
 			local name = if target then select(2, radar.title_parts(target.title)) or target.title else "Agent"
-			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not taken the message" }
+			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
 		end
 	end
 	facts.projects += added_projects

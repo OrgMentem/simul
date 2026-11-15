@@ -1242,7 +1242,7 @@ local LABELS: { [string]: string } = {
 	unsure = "unsure",
 	finished = "finished",
 	awaits = "awaits",
-	not_taken = "not taken",
+	not_taken = "not started",
 	unanswered = "unanswered",
 }
 

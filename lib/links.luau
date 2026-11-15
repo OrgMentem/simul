@@ -239,7 +239,7 @@ end
 -- it (a live driver). A one-way handoff whose sender's turn has ended joins
 -- nothing (user, 2026-11-09: "this was a one-way message, and shouldn't form
 -- a crew"): its edge stays open for the receiver's sender label and the
--- sender's `not taken`.
+-- sender's `not started`.
 local function binds(e: SavedEdge, agents: Agents): boolean
 	if e.awaits or (e.id == nil and e.expects_reply == nil and e.conversation) then return true end
 	local sender = agents[e.from]

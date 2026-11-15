@@ -825,7 +825,7 @@ end
 do
 	local kinds: { { string } } = {
 		{ "dialog", "dialog" }, { "waiting", "waiting" }, { "failed", "failed" }, { "blocked", "blocked" }, { "asks", "asks" },
-		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "awaits", "awaits" }, { "not_taken", "not taken" }, { "unanswered", "unanswered" },
+		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "awaits", "awaits" }, { "not_taken", "not started" }, { "unanswered", "unanswered" },
 	}
 	for _, pair in kinds do
 		local a = agent(1, "needs", "idle", NOW, { reason = { kind = pair[1], source = "rules" } })

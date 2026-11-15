@@ -811,7 +811,7 @@ function radar.place(agents: { Agent }, now: number, ledger: any?)
 		if p.kind then
 			local target = if p.target then rows[p.target] else nil
 			local name = if target then select(2, radar.title_parts(target.title)) or target.title else "Agent"
-			a.link_reason = { kind = p.kind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not taken the message" }
+			a.link_reason = { kind = p.kind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
 		end
 	end
 end

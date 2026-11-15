@@ -776,7 +776,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | eye-off `not drawn` (see **Agents Tern stops drawing**) |
   | 2 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | diamond `dialog`, else hand `waiting` |
   | 3 | The turn failed (Tern's `agent_finished` result `failed`) | red x-circle `failed` |
-  | 4 | An open handoff needs attention | `not taken` or `finished without replying` |
+  | 4 | An open handoff needs attention | `not started` or `finished without replying` |
   | 5 | A finished turn explicitly awaits a visible receiver | waits within its crew |
   | 6 | A to-do item is blocked with a reason | slash-circle `blocked: <reason>` |
   | 7 | The turn's text, classified, else phrase rules | help `asks` (with its requests), clock `awaits`, check `done`; the phrase rules also set arrow-right `offers` and slash-circle `blocked` |
@@ -865,7 +865,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   (a short new turn whose facts have not arrived yet), but none of those
   leaves by itself. Never a wait for input, a failed turn, a restart's idle,
   an agent Tern no longer draws, a reason from the phrase rules, a handoff
-  that crews mark `not taken` or `unanswered`, or a spell whose working start
+  that crews mark `not started` or `unanswered`, or a spell whose working start
   no window saw. It comes back to the queue when its state changes, as any
   dismissed agent does. Tern's own alert for it stays (clearing it would pass
   the focus through its pane). Evidence (verb study, 2026-11-08, 400 of
@@ -1262,7 +1262,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | classified: do `play` | muted | do (blue, `--ansi4`) | muted |
   | classified: wait `timer` | muted | muted | muted |
   | done `check` | muted | done (green) | muted |
-  | awaits `clock`, unsure `help`, finished (a dot), not taken `warn`, unanswered `help` | muted | muted | muted |
+  | awaits `clock`, unsure `help`, finished (a dot), not started `warn`, unanswered `help` | muted | muted | muted |
 
   Every palette draws the rail as bars (0.73.2); the icons are on the card's
   pill and in the projects view.

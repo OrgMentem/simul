@@ -106,7 +106,7 @@ try {
 	assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the spawn variable leaves the environment at load");
 	const warnings: unknown[] = [];
 	let handoff: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
-	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string };
+	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string; keep_open?: boolean };
 	let spawn: { execute: (id: string, params: SpawnParams, signal?: AbortSignal, update?: unknown, context?: typeof ctx) => Promise<unknown> } | undefined;
 	const appended: Array<{ customType: string; data: unknown }> = [];
 	const schema = { optional() { return this; }, default(_value: boolean | string) { return this; } };
@@ -511,9 +511,10 @@ try {
 	assert.ok(argv[9].endsWith("\nCheck the package"));
 	assert.deepEqual({ ...spawnDetails, id: undefined }, { id: undefined, to: 21, expects_reply: true, spawn: true, reports_to: "parent" });
 	start = executed.length;
-	await spawn.execute("s2", { prompt: "Draft it", reports_to: "user", place: "right", model: "sonnet" }, undefined, undefined, spawnCtx);
+	await spawn.execute("s2", { prompt: "Draft it", reports_to: "user", place: "right", model: "sonnet", keep_open: true }, undefined, undefined, spawnCtx);
 	const split = executed.slice(start).find(args => args[0] === "split")!;
-	assert.deepEqual(split.slice(0, 3), ["split", "7", "right"]);
+	assert.deepEqual(split.slice(0, 5), ["split", "7", "right", "--json", "--keep-open"]);
+	assert.ok(!argv.includes("--keep-open"), "a pane closes by default");
 	assert.deepEqual(split.slice(-4, -1), ["omp", "--model", "sonnet"]);
 	assert.match(split.at(-1)!, /reply: no; re: -\]\nDraft it$/);
 	assert.match(split[split.indexOf("env") + 1], /"reports_to":"user"/);

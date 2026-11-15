@@ -147,7 +147,7 @@ const HEADING = new RegExp(`^#+${WS}*`);
 type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
 type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string };
 type HandoffArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
-type SpawnArgs = { prompt: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string };
+type SpawnArgs = { prompt: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string; keep_open?: boolean };
 const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Tool results that hand a prompt to another pane: `turn.hands` records both.
 const HAND_TOOLS = new Set(["handoff", "spawn"]);
@@ -2109,9 +2109,11 @@ export default function ternRadarFeed(pi: FeedApi) {
 			name: "spawn", label: "Spawn", loadMode: "essential",
 			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
 				+ "reports_to \"me\": you coordinate it and collect its result (you become its lead). "
-				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab (default) or a split of your pane.",
+				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab (default) or a split of your pane. "
+				+ "keep_open: the pane stays after omp exits, to read its last screen.",
 			parameters: z.object({ prompt: z.string(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
-				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional() }),
+				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
+				keep_open: z.boolean().optional().default(false) }),
 			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
 				const from = process.env.TERN_PANE;
 				if (!from || !/^[0-9]+$/.test(from)) throw new Error("spawn requires a Tern pane (TERN_PANE is missing).");
@@ -2138,7 +2140,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 					? `\nYou report to pane ${from}. When the task is done, send your result with handoff(to="${from}", reply_to="${id}", text=...).`
 					: "";
 				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
-				const out = await run([...where, "--json", "--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`,
+				const out = await run([...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []), "--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`,
 					"omp", ...(params.model !== undefined ? ["--model", params.model] : []), `${envelope}${instruction}\n${prompt}`], signal);
 				const pane = num(obj(JSON.parse(out))?.block);
 				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);

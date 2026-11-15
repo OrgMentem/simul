@@ -1404,7 +1404,13 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 			end
 		end
 	end
-	return { schema = turns.schema, at = turns.at, panes = panes }
+	-- Every window's omp sessions (the host's facts cover the machine): a
+	-- parent only another window lists is alive (Links.loose).
+	local sessions: { [string]: boolean } = {}
+	for _, facts in turns.panes do
+		if type(facts) == "table" and type(facts.omp_session) == "string" then sessions[facts.omp_session] = true end
+	end
+	return { schema = turns.schema, at = turns.at, panes = panes, sessions = sessions }
 end
 
 -- The fixture's facts by pane, kept while their content stays the same (the

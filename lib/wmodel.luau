@@ -552,7 +552,7 @@ function WModel.build(input: Input): C.List
 		places = places,
 		background = background_rows(input.background),
 	}
-	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {})
+	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {}, if input.turns ~= nil then input.turns.sessions else nil)
 	return list
 end
 

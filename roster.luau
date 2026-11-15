@@ -4883,11 +4883,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A loose worker's "ask LEAD to land W1": a prompt to its lead
 		-- (CONTEXT.md: land, cleanup duty).
 		local agent = find_agent(roster.list, target_pane(roster, value))
-		local lineage = if agent ~= nil then agent.lineage else nil
-		local lead: C.Agent? = nil
-		for _, other in (if roster.list ~= nil and lineage ~= nil then roster.list.agents else {}) do
-			if other.omp_session == (lineage :: C.Lineage).parent_session then lead = other end
-		end
+		local lead = if agent ~= nil then require("./lib/v_crew").parent(roster.list, agent :: C.Agent) else nil
 		if agent ~= nil and lead ~= nil then
 			local name = string.match(agent.title, "([%w_%-]+):") or agent.title
 			do_send(roster, lead.pane, string.format("%s (pane %d) is still open from your last task. Land its work, then close it.", name, agent.pane))

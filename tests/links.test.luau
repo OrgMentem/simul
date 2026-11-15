@@ -470,6 +470,12 @@ do
 		check("a worker whose lead closed is loose", L.loose(wk, by, {}))
 		wk.reports_to = "user"
 		check("a child that reports to you is never loose", not L.loose(wk, by, {}))
+		-- A parent this list does not hold: another window's, or closed.
+		wk.reports_to = "parent"
+		local alone = { [21] = wk }
+		check("a parent alive in another window keeps its worker from loose", not L.loose(wk, alone, {}, { ld = true }))
+		check("a parent no window has closed: loose", L.loose(wk, alone, {}, {}))
+		check("without the machine's sessions the mark stands as it came", L.loose(wk, alone, {}, nil, true) and not L.loose(wk, alone, {}, nil, false))
 	end
 	-- Leave crew cancels the lead's messages to the worker that were open at
 	-- the tap (by id, or by time for a legacy one), also after a join, in

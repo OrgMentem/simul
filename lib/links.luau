@@ -294,17 +294,23 @@ function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 	return crews
 end
 
-function L.project(list: C.List, edges: { SavedEdge })
+-- `sessions`: the omp sessions alive anywhere on this machine (the host's
+-- turn facts, every window's panes), so a parent that only another window
+-- lists is not taken for a closed one. Nil (a list merged again): an agent
+-- whose parent this list does not hold keeps the loose mark it came with.
+function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boolean }?)
 	local agents: Agents = {}
+	local was: { [number]: boolean } = {}
 	for _, a in list.agents do
 		if a.own_lane then a.lane, a.cache, a.reason = a.own_lane, a.own_cache, a.own_reason end
+		was[a.pane] = a.loose == true
 		a.crew, a.hidden_in_crew, a.loose = nil, nil, nil
 		a.own_lane, a.own_cache, a.own_reason = nil, nil, nil
 		agents[a.pane] = a
 	end
 	local crews = L.crews(agents, edges)
 	for _, a in agents do
-		if L.loose(a, agents, edges) then a.loose = true end
+		if L.loose(a, agents, edges, sessions, was[a.pane]) then a.loose = true end
 	end
 	local counts = { needs = 0, working = 0, idle = 0 }
 	for _, crew in crews do
@@ -325,15 +331,26 @@ end
 -- A loose child (CONTEXT.md): a live, idle worker that still reports to its
 -- parent when the parent closed, or ended a turn with a done report (no
 -- reason, `done` or `finished`) that did not use it (its turn's hands do not
--- name the worker), with no open message between them.
-function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }): boolean
+-- name the worker), with no open message between them. A parent this list
+-- does not hold is closed only when `sessions` does not name it either;
+-- without `sessions`, `was` (the mark the agent came with) stands.
+function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
 	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
 	local session = (a.lineage :: C.Lineage).parent_session
 	local parent: C.Agent? = nil
 	for _, other in agents do
 		if other.omp_session == session and live(other) then parent = other end
 	end
-	if parent == nil then return true end
+	if parent == nil then
+		local listed = false
+		for _, other in agents do
+			if other.omp_session == session then listed = true end
+		end
+		-- Listed but exited or parked: closed. Else ask the machine's sessions.
+		if listed then return true end
+		if sessions == nil then return was == true end
+		return sessions[session] ~= true
+	end
 	local p = parent :: C.Agent
 	if busy(p) then return false end
 	local why = if p.reason ~= nil then p.reason.kind else nil

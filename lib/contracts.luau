@@ -1033,7 +1033,9 @@ export type TurnFacts = {
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 }
 
-export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts } }
+-- `sessions`: a window's view of `turns_v2` adds every omp session it names,
+-- of any window (the host's facts cover the machine).
+export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts }, sessions: { [string]: boolean }? }
 
 -- Block-side UI state, one per roster block (the Mac and the phone share it).
 export type View = "agents" | "projects"

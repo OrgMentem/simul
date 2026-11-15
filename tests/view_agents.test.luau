@@ -2237,14 +2237,33 @@ do
 	end
 	local acts = acts_under(Fake.by_class(open_tree, "ar-crew-acts")[1] or {})
 	check("its tab says loose, and close and land sit under the tabs", string.find(tab_label, "· loose", 1, true) ~= nil
-		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") ~= nil)
-	w2.loose = nil
+		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") == nil)
+	-- Land only while a live parent can take it, named by its own tag; an
+	-- exited copy of the parent's session does not count.
+	root.omp_session = "lead"
+	w2.lineage, w2.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s", at = 1 }, "parent"
+	local landed = Fake.by_class(app_of(ctx), "ar-crew-acts")[1]
+	local rtag = Crew.short(root)
+	check("with a live parent, land asks that parent by its tag", table.find(acts_under(landed), "crew-land=104") ~= nil
+		and string.find(Fake.text(landed), "ask " .. rtag .. " to land", 1, true) ~= nil)
+	local copy = table.clone(root); copy.pane, copy.state = 999, "exited"
+	table.insert(ctx.list.agents, 1, copy)
+	check("an exited copy of the parent's session is not the parent", Crew.parent(ctx.list, w2) ~= nil and Crew.parent(ctx.list, w2).pane == 106)
+	table.remove(ctx.list.agents, 1)
+	w2.loose, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
 	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
 	ctx.ui.open = nil
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }
 	check("a closed crew with no need shows the lead's step", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Draft the changelog", 1, true) ~= nil)
 	root.state, root.progress, w2.own_lane = "idle", nil, "working"
 	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "waits on", 1, true) ~= nil)
+	-- A one-line idle row keeps its mark after the title.
+	local ictx = ctx_of({ lane = "idle" })
+	local row, parent = by_pane(ictx.list, 109), by_pane(ictx.list, 101)
+	parent.omp_session = "p"
+	row.omp_session, row.reports_to = "r", "user"
+	row.lineage = { parent_session = "p", parent_pane = 101, reports_to = "user", spawn_id = "s", at = 1 }
+	check("a one-line idle row ends with its parent's mark", Fake.by_key(card_of(app_of(ictx), row), "origin") ~= nil)
 end
 
 if failures > 0 then

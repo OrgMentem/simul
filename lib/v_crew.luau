@@ -109,7 +109,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			end
 		end
 		table.insert(kids, U.node("tabs", { key = "crew-tabs", role = "ar.crew-tabs", variant = "segmented", active = root.pane .. ":" .. picked.pane, items = items, actions = { click = "crew-pick" } }))
-		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked, root)) end
+		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked)) end
 		local member_ctx = table.clone(ctx)
 		member_ctx.ui = table.clone(ctx.ui)
 		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
@@ -194,17 +194,36 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent): any?
 	return U.div("ar-crew-preview", { U.text("ar-crew-ask", Crew.short(root) .. ": " .. text, "ask") }, "preview")
 end
 
--- A loose worker's two ways out, under the tabs while its tab is picked:
--- close it, or ask its lead to land its work (CONTEXT.md: land, close).
-function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, root: C.Agent): any
-	local name, lead = Crew.short(member), Crew.short(root)
+-- The live agent a worker reports to (its parent's omp session in a live
+-- pane), or nil: a resumed parent can leave an exited copy of its session.
+function Crew.parent(list: C.List?, agent: C.Agent): C.Agent?
+	local lineage = agent.lineage
+	if list == nil or lineage == nil then return nil end
+	for _, other in list.agents do
+		if other.omp_session == lineage.parent_session and other.pane ~= agent.pane
+			and other.state ~= "exited" and other.state ~= "parked" then
+			return other
+		end
+	end
+	return nil
+end
+
+-- A loose worker's ways out, under the tabs while its tab is picked: close
+-- it, or ask its parent to land its work (CONTEXT.md: land, close), only while
+-- a live parent can take that prompt.
+function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent): any
+	local name = Crew.short(member)
 	local pane = tostring(member.pane)
-	return U.div("ar-crew-acts", {
+	local kids = {
 		U.el("button", { key = "close", class = "ar-crew-act", actions = { click = "sheet-close=" .. pane } },
 			{ U.icon("x"), U.text("", "close " .. name, "t") }),
-		U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. pane } },
-			{ U.icon("check"), U.text("", "ask " .. lead .. " to land " .. name, "t") }),
-	}, "acts")
+	}
+	local parent = Crew.parent(ctx.list, member)
+	if parent ~= nil then
+		table.insert(kids, U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. pane } },
+			{ U.icon("check"), U.text("", "ask " .. Crew.short(parent) .. " to land " .. name, "t") }))
+	end
+	return U.div("ar-crew-acts", kids, "acts")
 end
 
 return Crew

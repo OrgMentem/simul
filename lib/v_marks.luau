@@ -113,12 +113,16 @@ local function at_line_end(node: any, extra: any)
 	end
 	if at <= 1 then
 		local head = main.c[1]
-		if type(head) == "table" and head.c ~= nil then
+		-- A header row: after its title. A one-line row whose tap area holds
+		-- only the title: after the title itself.
+		if type(head) == "table" and head.c ~= nil and (head.p == nil or head.p.key ~= "title") then
 			local after = #head.c
 			for i, kid in head.c do
 				if type(kid) == "table" and kid.p ~= nil and kid.p.key == "title" then after = i end
 			end
 			table.insert(head.c, after + 1, extra)
+		else
+			table.insert(main.c, 2, extra)
 		end
 		return
 	end

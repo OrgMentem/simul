@@ -2458,8 +2458,10 @@ export default function ternRadarFeed(pi: FeedApi) {
 			const file = kvPath();
 			const session = str(f.ctx.sessionManager?.getSessionId?.());
 			if (f.closed || file === undefined || session === null || pi.sendMessage === undefined) return;
-			const first = crew === undefined || crew.session !== session;
-			const told = first || crew === undefined ? (crew = { session, ticks: 0, kids: new Map() }) : crew;
+			if (crew === undefined || crew.session !== session) crew = { session, ticks: 0, kids: new Map() };
+			const told = crew;
+			// Until a look finishes (it sets `mtime`), nothing is known to compare.
+			const first = told.mtime === undefined;
 			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 			told.ticks += 1;
 			if (told.mtime === mtime && told.ticks % CREW_RESCAN !== 0) return;

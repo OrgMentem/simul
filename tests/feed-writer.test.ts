@@ -649,6 +649,11 @@ try {
 	});
 	const youLeft = "Radar: you left LEAD's crew (pane 16) and report to the user now. Send LEAD no result; its open requests to you are cancelled.";
 	const youJoined = "Radar: you joined LEAD's crew (pane 16) and report to LEAD now. Send it your results with handoff.";
+	// A first look that cannot read the kv file sets no baseline: the next
+	// one does, so W1's standing leave is not news.
+	kvRaw("{");
+	await look();
+	kvRaw(JSON.stringify({ "reports_v1.w1-session": { reports_to: "user", at: 9 } }));
 	await look();
 	assert.deepEqual(notes(), [], "the first look only takes note");
 	kvRows("user", "user");

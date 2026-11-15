@@ -50,9 +50,16 @@ reports-to relations. An agent belongs to at most one crew; messages and agent
 waits never make or end one.
 _Avoid_: group, team, cluster
 
+**Report**:
+The result of a child's turn, sent to whoever the child reports to. When the
+child sends its parent no message in that turn, its last message is the
+report.
+_Avoid_: reply (a reply answers a message), result, summary
+
 **Loose child**:
-A live child that still reported to its parent when the parent closed or
-finished with it, and that nobody has landed or closed.
+A live worker whose parent closed, or ended a turn with a done report, while
+the worker was idle, had no open message with its parent, and was not used in
+that turn.
 _Avoid_: loose crew, orphan, leftover, stale crew
 
 **Take over**:

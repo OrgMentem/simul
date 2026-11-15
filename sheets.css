@@ -139,6 +139,9 @@
 	& .ar-pref-scroll { flex: 1 1 auto; padding: 4px 16px 28px; scroll-padding-bottom: 28px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 	& .ar-set.is-cur { background: rgb(from var(--accent) r g b / 14%); border-color: transparent; }
 	& .ar-set-reset { background: none; color: var(--t3); font-size: 11.5px; }
+	/* A toggle column: the switch at the right edge, "(default)" under it, quiet as Reset. */
+	& .ar-set-r .ar-set-sw { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+	& .ar-set-sw .ar-set-d { color: var(--t3); font-size: 10.5px; opacity: 0.8; white-space: nowrap; }
 }
 
 .ar-sheet-h {
@@ -449,17 +452,6 @@
 	justify-content: flex-end;
 }
 .ar-set-reset .sf-icon { width: 12px; height: 12px; }
-/* A toggle column: the switch at the right edge, "(default)" under it. */
-.ar-set-sw {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 2px;
-}
-.ar-set-d {
-	font: 10px var(--sans);
-	color: var(--ar-fg3);
-}
 .ar-set-p {
 	flex: 0 1 auto;
 	min-width: 0;

@@ -105,7 +105,7 @@ do
 		and C.ACTIONS[Quick.at_key(list, starred, VQuick.no_plain(starred), 1) :: number].label == "continue", row(starred))
 	local drawn = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, starred)
 	local first = if drawn ~= nil then Fake.by_key(drawn, "o1") else nil
-	local fp = require("../lib/asks").fingerprint(require("../lib/asks").items(starred)[1])
+	local fp = require("../lib/asks").pick_key(require("../lib/asks").items(starred)[1], 1)
 	check("the row's first buttons are the options, each sends its words for the pick it was drawn for",
 		first ~= nil and Fake.act(first) == "quick-opt=7:1:" .. fp and Fake.by_key(drawn, "o2") ~= nil and Fake.has_class(first, "is-rec") and Fake.has_class(first, "is-tagged"))
 	local several = agent({ reason = asks("Which?", { { quote = "Which?", kind = "decide", required = true, answer = "several", options = { "a", "b" } } }) })

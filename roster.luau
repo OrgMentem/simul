@@ -5100,15 +5100,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "quick-opt" then
 		-- An option of the one pick a turn asks (lib/v_quick.luau,
-		-- `quick-opt=<pane>:<k>:<fingerprint>`) sends its words as written,
-		-- only while the card asks the pick the button was drawn for.
-		local pane_text, k_text, print_text = string.match(value or "", "^(%d+):(%d+):(%d+)$")
+		-- `quick-opt=<pane>:<k>:<key>`) sends its words as written, only
+		-- while the card asks the pick the button was drawn for (its
+		-- question and the option's words, Asks.pick_key).
+		local pane_text, k_text, key_text = string.match(value or "", "^(%d+):(%d+):(%x+)$")
 		local pane = tonumber(pane_text or "")
+		local k = tonumber(k_text or "")
 		local Asks = require("./lib/asks")
 		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
 		local it = if agent ~= nil then Asks.items(agent) else {}
-		local same = #it == 1 and it[1].answer == "choice" and Asks.fingerprint(it[1]) == tonumber(print_text or "")
-		local text = if same then (it[1].options :: { string })[tonumber(k_text) :: number] else nil
+		local same = k ~= nil and #it == 1 and it[1].answer == "choice" and Asks.pick_key(it[1], k) == key_text
+		local text = if same then (it[1].options :: { string })[k :: number] else nil
 		if agent ~= nil and text ~= nil and Model.can_send(agent) then
 			do_send(roster, agent.pane, text, nil)
 		end

@@ -222,10 +222,18 @@ check("ask-pick several: a second tap takes one back, and the last one off clear
 check("read: a pick's line saved before 0.128.0 (by the agent's question) still reads back, and the next pick rewrites it",
 	(Asks.read(s, "1. “" .. PICK .. "”: 2. Release now"))[1] == "o2"
 		and Asks.act(sui, shaped, "ask-pick", "7:1:o1", "1. “" .. PICK .. "”: 2. Release now", SHAPES).text == "1. Choose which option to build: 1. Wait for the other session")
-local reworded = table.clone(s[1])
-reworded.options = { "1. Wait for the other session", "2. Release tonight" }
-check("fingerprint: the same pick gives the same number; other options or another question another",
-	Asks.fingerprint(s[1]) == Asks.fingerprint(nostar) and Asks.fingerprint(s[1]) ~= Asks.fingerprint(reworded) and Asks.fingerprint(s[1]) ~= Asks.fingerprint(s[2]))
+local swapped = table.clone(s[1])
+swapped.options = { "1. Wait for the other sessioN", "2. Release now" }
+check("pick_key: the same question and option give the same key; other words another",
+	Asks.pick_key(s[1], 2) == Asks.pick_key(nostar, 2) and Asks.pick_key(s[1], 1) ~= Asks.pick_key(swapped, 1)
+		and string.match(Asks.pick_key(s[1], 1) :: string, "^%x+$") ~= nil and Asks.pick_key(s[1], 3) == nil)
+local crowded = table.clone(s[2])
+crowded.options = { "a, b", "c; d", "e | f", "g |2| h", "g", "h" }
+check("sep: when every usual separator is in an option, one no option holds",
+	Asks.sep(crowded) == " |3| " and (function()
+		local m = Asks.members(crowded, "g |2| h")
+		return m ~= nil and m[4] and not m[5] and not m[6]
+	end)())
 local opt = Asks.act(sui, shaped, "ask-pick", "7:1:o2", "", SHAPES)
 check("ask-pick: an option writes its words", opt.text == "1. Choose which option to build: 2. Release now" and (Asks.read(s, opt.text :: string))[1] == "o2", opt.text)
 local prob = Asks.act(sui, shaped, "ask-pick", "7:3:fails", "", SHAPES)

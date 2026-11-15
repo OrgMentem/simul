@@ -163,22 +163,28 @@ function Asks.tag(option: string): string?
 	return string.match(option, "^(%w)[%.%)]%s") or string.match(option, "^(%u)$") or string.match(option, "^%((%w)%)%s")
 end
 
--- The separator of a several-answer line: ", " ("smol, vision"), or the
--- first of "; " and " | " no option holds, so a line always reads back as
--- the set it was written from.
+-- The separator of a several-answer line: ", " ("smol, vision"), else the
+-- first of "; ", " | " and " |2| ", " |3| ", … that no option holds, so a
+-- line always reads back as the set it was written from.
 function Asks.sep(it: Item): string
-	for _, sep in { ", ", "; ", " | " } do
-		local free = true
+	local function free(sep: string): boolean
 		for _, o in it.options or {} do
 			if string.find(o, sep, 1, true) ~= nil then
-				free = false
+				return false
 			end
 		end
-		if free then
+		return true
+	end
+	for _, sep in { ", ", "; ", " | " } do
+		if free(sep) then
 			return sep
 		end
 	end
-	return "\u{2002}/\u{2002}"
+	local n = 2
+	while not free(" |" .. n .. "| ") do
+		n += 1
+	end
+	return " |" .. n .. "| "
 end
 
 -- The options a several-answer line holds, by index; nil when a part is no
@@ -207,17 +213,18 @@ function Asks.members(it: Item, rest: string): { [number]: boolean }?
 	return set
 end
 
--- A number that names a pick by its question and its options, so a quick
--- reply drawn for one turn can tell a later turn's pick from it (the
--- agent's state time stays the same when a turn ends between two polls).
-function Asks.fingerprint(it: Item): number
-	local h = 5381
-	for _, part in { it.quote, table.concat(it.options or {}, "\0") } do
-		for i = 1, #part do
-			h = (h * 33 + string.byte(part, i)) % 2147483647
-		end
+-- What a quick reply's option button names, so a tap that comes after the
+-- card asks another pick sends nothing (the agent's state time stays the
+-- same when a turn ends between two polls): the question and the option's
+-- words, in hex, so the act's value holds no separator of its own.
+function Asks.pick_key(it: Item, k: number): string?
+	local o = if it.options ~= nil then (it.options :: { string })[k] else nil
+	if o == nil then
+		return nil
 	end
-	return h
+	return (string.gsub(it.quote .. "\0" .. o, ".", function(c: string): string
+		return string.format("%02x", string.byte(c))
+	end))
 end
 
 -- The words an answer puts in the reply; nil for an id the request does

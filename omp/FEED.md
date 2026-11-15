@@ -206,6 +206,11 @@ The bash guard permits slash-command text such as `/compact`, which cannot use a
 A second guard refuses a bash call that starts omp in a Tern pane (`tern new|split … -- omp`, also through `env`, `exec` or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`): the spawn tool does that and records the lineage.
 The spawn tool runs `tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env TERN_RADAR_SPAWN=<lineage JSON> omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry.
 
+Two messages follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Agent Radar's leave or join choice (`reports_v1.<session>` in the plugin's `kv.json`, beside Tern's daemon socket; a choice counts while it is newer than the lineage).
+
+- **The report.** When a worker's turn ends (`agent_end`, not `willContinue`, stop reason `stop`) and that turn began with a handoff from its parent (the envelope's sender pane is the parent's pane now, found by its session in `tern inspect`, or the lineage's pane), and the turn sent the parent nothing, the extension hands the turn's last message to the parent, at most 6 000 code points (a cut names the worker's pane). The handoff answers the parent's request when it asked for a reply (`re: <id>`), expects none, and joins `turn.hands`. One report per turn. A turn you prompted reports to you; a worker you moved out of the crew sends none.
+- **The reminder.** Before a prompt from you (no envelope, no `[NAME session]` prefix), a lead whose live workers still report to it (live feeds whose `lineage.parent_session` is its session, pid alive, in a pane of this window) gets one `tern-radar-workers` custom message, shown in its stream: "Radar: W1 (pane N, idle) from your earlier task is still open. If this prompt is new work, land or close it first. If it continues that task, keep it."
+
 
 `turn.work` counts every assistant `toolCall` in the current turn, including
 calls no longer in `tools`. It excludes `todo` and `ask`. `kinds` contains at

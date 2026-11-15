@@ -151,12 +151,16 @@ try {
 					{ pane: 12, title: "other agent", program: "claude", omp_session_file: null },
 					{ pane: 14, title: "Taker", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-taker.jsonl" },
 					{ pane: 15, title: "Silent", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-silent.jsonl" },
+					// The fixture session's parent (its lineage names "lead-session") and a worker of it.
+					{ pane: 16, title: "LEAD: Ship it", omp_session_file: "/s/2026-11-07T00-00-00-000Z_lead-session.jsonl" },
+					{ pane: 17, title: "W1: Check the notes", omp_session_file: "/s/2026-11-07T00-00-00-000Z_w1-session.jsonl" },
 				] }) };
 			}
 			// Pane 14 "takes" each pasted prompt: its feed names the envelope id.
-			if (args[1] === "14" && args[2] === "paste") {
+			if ((args[1] === "14" || args[1] === "16") && args[2] === "paste") {
 				const sentId = /\[handoff id: ([A-Za-z0-9_-]+);/.exec(args[3])?.[1];
-				fs.writeFileSync(path.join(dir, "receipt-taker.json"), JSON.stringify({ turn: { prompt_env: { id: sentId } } }));
+				const feedName = args[1] === "14" ? "receipt-taker.json" : "lead-session.json";
+				fs.writeFileSync(path.join(dir, feedName), JSON.stringify({ turn: { prompt_env: { id: sentId } } }));
 			}
 			return { code: enterFails && args[2] === "keys" ? 1 : 0, stdout: "", stderr: enterFails ? "enter failed" : "" };
 		},
@@ -524,6 +528,71 @@ try {
 	message("toolResult", [], { toolName: "spawn", details: spawnDetails });
 	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
+	// The report: this session (a worker of "lead-session", now in pane 16)
+	// ends a turn its lead started without messaging it: its last message goes
+	// to the lead as a handoff that answers the lead's request. The report runs
+	// after agent_end, through the handoff's own receipt poll, so the test
+	// awaits its visible result (bounded) rather than a fixed delay.
+	const previousSocket = process.env.TERN_PANE_SOCKET;
+	delete process.env.TERN_PANE_SOCKET;
+	const until = async (test: () => boolean) => {
+		for (let i = 0; i < 200 && !test(); i += 1) await Bun.sleep(10);
+	};
+	const turns = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+	const pastes = (to: string, from: number) => executed.slice(from).filter(args => args[0] === "send" && args[1] === to && args[2] === "paste");
+	let mark = executed.length;
+	message("user", "[handoff id: ask1; from: 16; title: LEAD; reply: yes; re: -]\nCheck the notes.");
+	message("assistant", [{ type: "text", text: "The notes are checked: two typos fixed." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => executed.slice(mark).some(args => args[0] === "send" && args[1] === "16" && args[2] === "keys"));
+	await turns();
+	const sentReport = pastes("16", mark)[0]?.[3] ?? "";
+	assert.match(sentReport, /^\[handoff id: [A-Za-z0-9_-]+; from: 7; title: [^\]]*; reply: no; re: ask1\]\nThe notes are checked: two typos fixed\.$/);
+	assert.ok(flush().turn.hands.some(hand => hand.to === 16 && hand.reply_to === "ask1"));
+	emit("agent_end", {});
+	await turns();
+	assert.equal(pastes("16", mark).length, 1, "one report per turn");
+	// A turn that already messaged the lead, a turn you started, and a worker
+	// you moved out of the crew send none (each stops before any delivery).
+	mark = executed.length;
+	message("user", "[handoff id: ask2; from: 16; title: LEAD; reply: yes; re: -]\nAnd the package.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "own", to: 16, expects_reply: false, reply_to: "ask2" } });
+	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	message("user", "Tidy the readme.");
+	message("assistant", [{ type: "text", text: "Tidied." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), "radar-kv-"));
+	fs.mkdirSync(path.join(socketDir, "plugin-data", "agent-radar"), { recursive: true });
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
+		JSON.stringify({ "reports_v1.fixture": { reports_to: "user", at: spawnedLineage.at + 5 } }));
+	process.env.TERN_PANE_SOCKET = path.join(socketDir, "daemon.sock");
+	message("user", "[handoff id: ask3; from: 16; title: LEAD; reply: yes; re: -]\nOne more.");
+	message("assistant", [{ type: "text", text: "Mine now." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	assert.equal(pastes("16", mark).length, 0);
+	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, or a leave");
+	// The reminder: before a prompt from you, a lead with live workers gets a
+	// note naming them; another agent's message gets none.
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"), "{}");
+	fs.writeFileSync(path.join(dir, "w1-session.json"), JSON.stringify({ session_id: "w1-session", pid: process.pid, state: "idle",
+		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw1", at: 1 } }));
+	const remind = handlers.get("before_agent_start")!;
+	const note = record(record(await remind({ type: "before_agent_start", prompt: "Draft the changelog." }, ctx)).message);
+	assert.equal(note.customType, "tern-radar-workers");
+	assert.match(String(note.content), /^Radar: W1 \(pane 17, idle\) from your earlier task is still open\. If this prompt is new work, land or close it first\./);
+	assert.equal(await remind({ type: "before_agent_start", prompt: "[handoff id: x; from: 16; title: LEAD; reply: no; re: -]\nhi" }, ctx), undefined);
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
+		JSON.stringify({ "reports_v1.w1-session": { reports_to: "user", at: 9 } }));
+	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft it." }, ctx), undefined, "a worker you moved out is not the lead's");
+	fs.rmSync(path.join(dir, "w1-session.json"));
+	fs.rmSync(socketDir, { recursive: true, force: true });
+	if (previousSocket === undefined) delete process.env.TERN_PANE_SOCKET;
+	else process.env.TERN_PANE_SOCKET = previousSocket;
+	console.log("ok   reminder: a prompt from you to a lead with live workers names them; an agent's message or a moved worker does not");
 	const reviewFailures: string[] = [];
 	const regression = async (name: string, test: () => Promise<void>) => {
 		try { await test(); console.log(`ok   regression: ${name}`); }

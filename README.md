@@ -2847,6 +2847,19 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.122.0
+
+- **Reports go to the lead by themselves** (`CONTEXT.md`: report). A
+  worker's turn that its lead started and that sent the lead nothing ends
+  with its last message handed to the lead, answering the lead's request.
+  Before, a worker that forgot the handoff left the lead waiting.
+- **The lead is reminded of open workers.** Before a prompt from you, a lead
+  whose workers are still open gets one note in its stream naming them, and
+  decides itself whether your prompt continues their task (land or close
+  them first if it is new work). A message from another agent brings none.
+- Both follow your leave and join choices. They live in the omp extension:
+  restart an omp to load them.
+
 ## Changes in 0.121.0
 
 - **The crew card is design A of the crew prototype.** Its header ends with

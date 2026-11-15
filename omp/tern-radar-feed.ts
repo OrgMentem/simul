@@ -40,6 +40,7 @@ const AFTER_WALK = 2000;
 // Characters (Unicode code points), as Agent Radar's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
+	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
 	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of the turn's first earlier reply
 	later_tail: 1500, // the tail of a later earlier reply (LIMIT.reply_later)
 	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
@@ -190,6 +191,44 @@ let spawnedAs: Lineage | null = (() => {
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
+// Whom a session reports to now: your leave or join choice in Agent Radar's
+// kv (`reports_v1.<session>`, next to Tern's daemon socket) when it is newer
+// than the lineage, else the lineage.
+function reportsTo(lineage: Lineage, session: string): "parent" | "user" {
+	const socket = process.env.TERN_PANE_SOCKET;
+	if (!socket) return lineage.reports_to;
+	try {
+		const kv = obj(JSON.parse(fs.readFileSync(path.join(path.dirname(socket), "plugin-data", "agent-radar", "kv.json"), "utf8")));
+		const row = obj(kv?.[`reports_v1.${session}`]);
+		if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
+			return row.reports_to;
+		}
+	} catch {}
+	return lineage.reports_to;
+}
+// The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
+function sessionOfFile(file: string): string | undefined {
+	return /_([A-Za-z0-9-]+)\.jsonl$/.exec(file)?.[1];
+}
+// The workers that report to `session` now, from the live feeds: their
+// sessions and states.
+function openWorkers(session: string): Array<{ session: string; state: string }> {
+	const out: Array<{ session: string; state: string }> = [];
+	let names: string[] = [];
+	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json")); } catch { return out; }
+	for (const name of names) {
+		try {
+			const value = obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, name), "utf8")));
+			const lineage = lineageOf(value?.lineage);
+			const child = str(value?.session_id);
+			const pid = num(value?.pid);
+			if (lineage === null || child === null || child === session || lineage.parent_session !== session) continue;
+			if (pid === null || !pidAlive(pid) || reportsTo(lineage, child) !== "parent") continue;
+			out.push({ session: child, state: str(value?.state) ?? "idle" });
+		} catch {}
+	}
+	return out;
+}
 const ENVELOPE = /^\[handoff id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
 // Child sessions share this module: one paste/Enter transaction per target.
 const handoffSends = new Map<string, Promise<void>>();
@@ -2041,10 +2080,12 @@ export default function ternRadarFeed(pi: FeedApi) {
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
+	// The handoff tool's delivery, also the automatic report's (below).
+	let sendHandoff: ((params: HandoffArgs, signal?: AbortSignal) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
-		pi.registerTool({
-			name: "handoff", label: "Handoff", loadMode: "essential",
+		const handoffTool = {
+			name: "handoff", label: "Handoff", loadMode: "essential" as const,
 			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for agent handoffs and replies.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
@@ -2065,7 +2106,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 				const envelope = `[handoff id: ${id}; from: ${from}; title: ${title}; reply: ${expects ? "yes" : "no"}; re: ${params.reply_to ?? "-"}]`;
 				const instruction = expects ? `\nAnswer with handoff(to="${from}", reply_to="${id}", text=...).` : "";
 				// The receiver's feed file names its session: `<stamp>_<session id>.jsonl` -> `<session id>.json`.
-				const receiverId = /_([A-Za-z0-9-]+)\.jsonl$/.exec(target.omp_session_file)?.[1];
+				const receiverId = sessionOfFile(target.omp_session_file);
 				const previous = handoffSends.get(params.to) ?? Promise.resolve();
 				let started = false;
 				const sending = previous.then(async () => {
@@ -2104,7 +2145,9 @@ export default function ternRadarFeed(pi: FeedApi) {
 					details: { id, to: Number(params.to), expects_reply: expects, delivered: started,
 						...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
 			},
-		});
+		};
+		pi.registerTool<HandoffArgs>(handoffTool);
+		sendHandoff = (params: HandoffArgs, signal?: AbortSignal) => handoffTool.execute("report", params, signal);
 		pi.registerTool<SpawnArgs>({
 			name: "spawn", label: "Spawn", loadMode: "essential",
 			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
@@ -2309,6 +2352,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 				feed.agentActive = false;
 				feed.dropWaits("ask");
 				feed.dropWaits("approval");
+				void sendReport(feed, ctx);
 			}
 			feed.setState();
 			feed.dirty();
@@ -2319,6 +2363,67 @@ export default function ternRadarFeed(pi: FeedApi) {
 				row.tool = null;
 			});
 		}
+	});
+
+	// The report (CONTEXT.md: report): a worker's turn that its parent started
+	// and that sent the parent nothing goes to the parent as its last message,
+	// a handoff that answers the parent's request. A turn you started reports
+	// to you (its card), and a leave makes every turn yours.
+	const reported = new Set<string>();
+	const sendReport = async (f: Feed, ctx: FeedCtx | undefined) => {
+		try {
+			const lineage = f.lineage;
+			const env = f.promptEnv;
+			const last = f.last;
+			const session = str(ctx?.sessionManager?.getSessionId?.());
+			if (sendHandoff === undefined || lineage === null || env === undefined || last === null || session === null) return;
+			if (last.stop !== "stop" || last.raw.trim() === "" || reported.has(env.id)) return;
+			if (reportsTo(lineage, session) !== "parent") return;
+			const parent = (await inspect(true)).find(pane => isOmp(pane) && sessionOfFile(pane.omp_session_file) === lineage.parent_session);
+			const to = num(parent?.pane);
+			if (to === null || (env.from_pane !== to && env.from_pane !== lineage.parent_pane)) return;
+			if (f.hands.some(hand => hand.to === to)) return;
+			reported.add(env.id);
+			const cut = clip(last.raw, LIMIT.report);
+			const text = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${process.env.TERN_PANE}]`;
+			const sent = obj(await sendHandoff({ to: String(to), text, expects_reply: false,
+				...(env.expects_reply ? { reply_to: env.id } : {}) }));
+			if (!f.closed) {
+				f.recordHand(sent?.details, nowS());
+				f.dirty();
+			}
+		} catch (err) { report(pi, "worker report", err); }
+	};
+
+	// The reminder (CONTEXT.md: cleanup duty): before a prompt from you, a lead
+	// with open workers gets one note naming them, and decides whether the new
+	// prompt continues their task. Another agent's message brings none.
+	pi.on("before_agent_start", async (event, ctx) => {
+		try {
+			if (bind(ctx) !== "main") return undefined;
+			const prompt = str(obj(event)?.prompt) ?? "";
+			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;
+			const session = str(ctx?.sessionManager?.getSessionId?.());
+			if (session === null) return undefined;
+			const workers = openWorkers(session);
+			if (workers.length === 0) return undefined;
+			const panes = await inspect();
+			const named: string[] = [];
+			for (const worker of workers) {
+				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
+				if (pane === undefined) continue;
+				const title = str(pane.title) ?? "";
+				const name = /([A-Z0-9_-]+): /.exec(title)?.[1] ?? clip(title, 40);
+				named.push(`${name} (pane ${String(pane.pane)}, ${worker.state})`);
+			}
+			if (named.length === 0) return undefined;
+			const one = named.length === 1;
+			const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+			return { message: { customType: "tern-radar-workers", display: true,
+				content: `Radar: ${list} from your earlier task ${one ? "is" : "are"} still open. `
+					+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.` } };
+		} catch (err) { report(pi, "workers reminder", err); }
+		return undefined;
 	});
 
 	main("turn_start", (f, event) => {

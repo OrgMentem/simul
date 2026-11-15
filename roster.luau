@@ -4896,19 +4896,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local old = C.read_report(raw)
 			local leaving = act == "crew-leave"
 			local cancelled: { string } = if old ~= nil and old.cancelled ~= nil then table.clone(old.cancelled) else {}
-			if leaving and roster.list ~= nil then
+			if leaving then
+				-- Every open message to the worker: the host's ledger (the parent
+				-- may be in a window this list does not show) and this list's
+				-- crew edges. Other senders' keys are harmless: L.cancelled
+				-- drops only messages from the parent's session.
 				local Links = require("./lib/links")
-				local parent: number? = nil
-				for _, other in roster.list.agents do
-					if other.omp_session == (agent.lineage :: C.Lineage).parent_session then parent = other.pane end
+				local function add(e: { to: number, id: string?, at: number })
+					local k = Links.edge_key(e)
+					if e.to == agent.pane and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
 				end
-				for _, crew in roster.list.crews or {} do
-					for _, e in crew.edges do
-						local k = Links.edge_key(e)
-						if e.to == agent.pane and e.from == parent and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
-					end
+				local ok_ledger, ledger = pcall(tern.kv.get, C.LINKS_KEY)
+				for _, e in Links.read(if ok_ledger then ledger else nil) do add(e) end
+				for _, crew in (if roster.list ~= nil then roster.list.crews else nil) or {} do
+					for _, e in crew.edges do add(e) end
 				end
-				while #cancelled > C.CANCELLED_MAX do table.remove(cancelled, 1) end
 			end
 			-- Rounded up: a choice must order after a lineage stamped in the same second.
 			local row = { reports_to = if leaving then "user" else "parent", at = os.time() + 1,

@@ -762,8 +762,9 @@ export type Lineage = { parent_session: string, parent_pane: number, reports_to:
 -- choice and when, and the lead's messages your leaves cancelled. A choice
 -- older than the session's lineage does not count.
 export type Report = { reports_to: ReportsTo, at: number, cancelled: { string }? }
--- The most cancelled messages a choice keeps (the newest).
-Contracts.CANCELLED_MAX = 32
+-- The most cancelled messages a choice keeps: the feed's bound on a turn's
+-- handoffs. Nothing is dropped below it, or a dropped message would wait again.
+Contracts.CANCELLED_MAX = 4096
 export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }

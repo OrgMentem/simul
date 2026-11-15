@@ -1342,7 +1342,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
 		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, asks)
 	end
-	local tray = VAsks.tray(ctx, agent, quick ~= nil and asks ~= nil)
+	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then
 		table.insert(out, tray)
 	end

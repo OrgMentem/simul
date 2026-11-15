@@ -1110,8 +1110,10 @@ export type Saving = { id: string, question: string, n: number, text: string, ba
 -- passing checks show, and when the page last asked for a probe.
 export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
--- turn; folded (nil: folded until the first tap on a mark), and the request whose quote it shows.
-export type AskUi = { key: string, folded: boolean?, quote: number? }
+-- turn; folded (nil: folded until the first tap on a mark), whether a tap on
+-- a mark unfolded it (`auto`: a phone keeps it behind its ask button), and
+-- the request whose quote it shows.
+export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: number? }
 export type Ui = {
 	return_touch: boolean?,
 	settings_cols: number?,

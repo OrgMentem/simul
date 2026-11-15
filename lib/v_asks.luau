@@ -214,9 +214,10 @@ end
 -- The tray over the bar and the field: what the turn asks and how much is
 -- answered, "next" (the first marked request with no answer), "your call
 -- on all", and the requests the reply does not mark. Folded until the first
--- tap on a mark. Nil when the card has no tray. `badged`: the quick row
--- holds the ask button, so a phone hides the folded tray (quick.css).
-function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent, badged: boolean?): any?
+-- tap on a mark. Nil when the card has no tray. A phone hides it while it
+-- is folded or a mark unfolded it (`is-auto`): the quick row's ask button
+-- stands in for it (quick.css).
+function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	local layout, items, done, answered, picks = tray_items(ctx, agent)
 	if #items == 0 then
 		return nil
@@ -254,7 +255,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent, badged: boolean?): any?
 			table.insert(kids, U.text("ar-mk-sub", "each one is marked in the reply: a tap on it answers it", "sub"))
 		end
 	end
-	return U.div("ar-mk-tray" .. (if folded then " is-folded" else "") .. (if badged then " is-badged" else ""), kids, "asks")
+	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else ""), kids, "asks")
 end
 
 -- The pop-out under the mark that is open, for the roster's layer: the

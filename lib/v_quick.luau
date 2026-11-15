@@ -98,7 +98,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			class = "ar-quick ar-qa-asks",
 			title = label,
 			attrs = { ["aria-label"] = label },
-			actions = { click = "ask-fold=" .. agent.pane },
+			actions = { click = "ask-tray=" .. agent.pane },
 		}, {
 			if asks > 0 then U.text("ar-qa-asks-c", tostring(asks), "c") else U.icon("check"),
 		}))

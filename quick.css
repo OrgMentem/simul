@@ -33,7 +33,9 @@
 .ar-quicks.ar-qa-row.is-asks-only { display: none; }
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: inline-flex; }
-	.ar-mk-tray.is-folded.is-badged { display: none; }
+	/* Folded, or unfolded only by a tap on a mark: the ask button stands in
+	   for it. Also while the field has the keys, which hides the button. */
+	.ar-mk-tray.is-folded, .ar-mk-tray.is-auto { display: none; }
 	.ar-quicks.ar-qa-row.has-asks { position: relative; }
 	.ar-qa-row.has-asks > .ar-qa-scroll {
 		padding-right: 60px;

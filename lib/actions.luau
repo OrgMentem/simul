@@ -181,7 +181,7 @@ local FINAL: { [string]: boolean } = {
 }
 
 -- What one new ack may add to the ack key's bytes: a send's dispatch record with
--- twelve fingerprints is about 700. The check runs before the effect, so the
+-- twelve fingerprints is about 800. The check runs before the effect, so the
 -- effect never happens for an ack the key could not hold.
 local ACK_RESERVE = 1536
 
@@ -229,36 +229,25 @@ end
 
 -- Fingerprints -----------------------------------------------------------------
 
-local HASH_HEAD = 2048
-
--- FNV-1a over the bytes. The multiply by 16777619 (2^24 + 403) is split so every
--- product stays below 2^53.
-local function hash(text: string, from: number, to: number): number
-	local h = 2166136261
-	for i = from, to do
-		local x = bit32.bxor(h, string.byte(text, i))
-		h = (bit32.lshift(x, 24) + x * 403) % 4294967296
-	end
-	return h
+-- SHA-256 as hex, Tern's native `tern.sha256` (Tern 0.9.22). Tests replace it:
+-- the plain `luau` CLI has no `tern`.
+Actions.sha256 = function(data: string): string
+	return tern.sha256(data)
 end
 
 local function trim(text: string): string
 	return (string.gsub(string.gsub(text, "^%s+", ""), "%s+$", ""))
 end
 
--- A short fingerprint of a text: its length and a hash. Surrounding whitespace
--- does not count (the transcript may trim what was sent). A long text hashes its
--- first and last 2048 bytes, so the call stays cheap in the window's 50 ms.
+-- A short fingerprint of a text: its length and the first 64 bits of its
+-- SHA-256, over the whole text. Surrounding whitespace does not count (the
+-- transcript may trim what was sent). Before 0.131.6 a Luau FNV-1a hashed only
+-- the first and last 2048 bytes of a long text, so an edit in its middle kept
+-- the fingerprint; a dispatch record from that version matches no new
+-- fingerprint and ends `unconfirmed`, never sent twice.
 function Actions.fingerprint(text: string): string
 	local body = trim(text)
-	local n = #body
-	local h: number
-	if n <= 2 * HASH_HEAD then
-		h = hash(body, 1, n)
-	else
-		h = (hash(body, 1, HASH_HEAD) * 31 + hash(body, n - HASH_HEAD + 1, n)) % 4294967296
-	end
-	return string.format("%d:%08x", n, h)
+	return string.format("%d:%s", #body, string.sub(Actions.sha256(body), 1, 16))
 end
 
 local function user_fingerprints(messages: { Message }): { string }

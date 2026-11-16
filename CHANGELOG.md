@@ -1,5 +1,15 @@
 # Agent Radar changelog
 
+## Changes in 0.131.6
+
+The check that a sent reply reached the agent now fingerprints the whole text
+with Tern's native `tern.sha256` (new in Tern 0.9.22), 64 bits of it, in place
+of a Luau FNV-1a over the first and last 2048 bytes. An edit in the middle of a
+long reply no longer looks like the text sent before, and the window half no
+longer hashes up to 4 KB per message in Luau on each receipt check. A send that
+is still being confirmed when this version loads ends `delivery not confirmed`
+(its old fingerprints match no new one); it is never sent twice.
+
 ## Changes in 0.131.5
 
 The default quick-action buttons are lowercase again (user, 2026-11-16:

@@ -3,6 +3,18 @@
 local Ask = require("../lib/ask")
 local C = require("../lib/contracts")
 local Actions = require("../lib/actions")
+-- The plain `luau` CLI has no `tern.sha256`: a stand-in with 64 bits of two
+-- 32-bit hashes over the whole text, padded to SHA-256's 64 hex digits.
+Actions.sha256 = function(data: string): string
+	local a, b = 2166136261, 5381
+	for i = 1, #data do
+		local c = string.byte(data, i)
+		local x = bit32.bxor(a, c)
+		a = (bit32.lshift(x, 24) + x * 403) % 4294967296
+		b = (b * 33 + c) % 4294967296
+	end
+	return string.format("%08x%08x", a, b) .. string.rep("0", 48)
+end
 local json = require("./helpers/json")
 local surfaces = require("./samples/surfaces")
 
@@ -2077,6 +2089,9 @@ do
 	local long = string.rep("abcdefghij", 1000)
 	check("fingerprint: a long text differs at its tail and its head", Actions.fingerprint(long) ~= Actions.fingerprint(long .. "x")
 		and Actions.fingerprint(long) ~= Actions.fingerprint("x" .. string.sub(long, 2)))
+	local middle = string.sub(long, 1, 5000) .. "X" .. string.sub(long, 5002)
+	check("fingerprint: a long text differs in its middle", #middle == #long and Actions.fingerprint(middle) ~= Actions.fingerprint(long))
+	check("fingerprint: 16 hex digits of the hash", string.match(fp, "^11:%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x$") ~= nil, fp)
 
 	local ok, reason = Actions.identity_ok(row(5), identity(5))
 	check("identity_ok: a matching agent", ok == true and reason == nil)

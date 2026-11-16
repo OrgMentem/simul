@@ -156,7 +156,7 @@ local function care_nodes(list: C.List): { any }
 				U.text("ar-care-pct", string.format("%d%%", math.floor((agent.context or 0) * 100 + 0.5)), "p"),
 			}
 			if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") then
-				table.insert(row, U.button("handoff", "Hand off", "cmd=" .. agent.pane .. ":handoff"))
+				table.insert(row, U.button("handoff", "hand off", "cmd=" .. agent.pane .. ":handoff"))
 			end
 			table.insert(row, U.button("jump", "Jump", "jump=" .. agent.pane))
 			table.insert(kids, U.div("ar-care-row", row, "r" .. agent.pane))

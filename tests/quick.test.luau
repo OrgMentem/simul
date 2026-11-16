@@ -63,7 +63,7 @@ do
 	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[6] == 3 and keys[9] == 4 and keys[10] == nil)
 	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 6 and Quick.at_key(list, ask, true, 1) == 6 and Quick.at_key(list, ask, false, 5) == nil)
 	local working = agent({ state = "working", context = 0.7 })
-	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "Recap|Hand off|Status|Wrap up|Then test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
+	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "Recap|hand off|Status|Wrap up|Then test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
 end
 
 -- yes ---------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ do
 		end
 		return table.concat(out, "|")
 	end
-	check("the preview shows what a card in each state shows, in card order", mini("working") == "Recap|Status|Wrap up|Then test" and mini("failed") == "Continue|Retry|Work through it|Recap", mini("working") .. " / " .. mini("failed"))
+	check("the preview shows what a card in each state shows, in card order", mini("working") == "Recap|Status|Wrap up|Then test" and mini("failed") == "Continue|retry|Work through it|Recap", mini("working") .. " / " .. mini("failed"))
 	check("a line per action and the add line after the last", Fake.by_key(root, "row-34") ~= nil and Fake.has_class(Fake.by_key(root, "row-35") :: Fake.Node, "is-add") and Fake.by_key(root, "row-36") == nil)
 	check("the first line moves only down, the last only up", Fake.act(Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "down") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "up") :: Fake.Node) == "qa-up=14")
 	local off = page(ctx_of({ classify_model = "off" }))

@@ -21,7 +21,14 @@ end
 -- Classifier states stay lowercase (kit C9 exception).
 for _, label in C.GROUP_LABEL do assert(label == string.lower(label), label) end
 for _, w in C.WHEN do assert(w.short == string.lower(w.short), w.short) end
-for _, action in C.default_actions() do sentence(action.label) end
+-- A default that runs an omp command (/retry, /handoff) keeps omp's lowercase word.
+for _, action in C.default_actions() do
+	if string.sub(action.prompt, 1, 1) == "/" and string.sub(action.prompt, 1, 5) ~= "/btw " then
+		assert(action.label == string.lower(action.label), action.label)
+	else
+		sentence(action.label)
+	end
+end
 for _, state in { "decide", "tell", "step", "wait" } do
 	for _, choice in Asks.choices({ group = state, kind = "check", agent_can = true }) do
 		sentence(choice.label)

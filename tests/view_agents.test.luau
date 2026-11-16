@@ -2042,7 +2042,7 @@ do
 	local offenders = {}
 	-- Kit C9 exception: classifier states and omp's terms stay lowercase.
 	local LOWER = { "not drawn", "not started", "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "unanswered",
-		"decide", "tell", "sign in", "do", "wait", "steer", "after the turn", "interrupt and send", "btw" }
+		"decide", "tell", "sign in", "do", "wait", "steer", "after the turn", "interrupt and send", "btw", "retry", "hand off" }
 	local function lower_term(field: string): boolean
 		for _, term in LOWER do
 			if field == term or string.sub(field, 1, #term + 1) == term .. " " then

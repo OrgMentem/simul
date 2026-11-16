@@ -376,7 +376,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     **Advise me** (choice), **Keep going**
     (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
     through it** (stuck, failed), **simplify** (a `/btw` for a low-context
-    reader; long reply, asks), **recap** (any turn, working), **Hand off**
+    reader; long reply, asks), **recap** (any turn, working), **hand off**
     (`/handoff`, context 60%+), **status**, **Wrap up** and **Then test**
     (working). Several prompts follow Anthropic's "Prompting Claude Fable 5.2".
     An action sends its text as written, so **yes** sends `yes` (0.91.1;
@@ -2908,6 +2908,13 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.131.3
+
+Buttons that run an omp command use omp's lowercase word too (user,
+2026-11-16): the default quick actions **retry** (`/retry`) and **hand off**
+(`/handoff`), and the fleet lane's **hand off** on a full context. Saved quick
+actions keep the text you gave them.
 
 ## Changes in 0.131.2
 

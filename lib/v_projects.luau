@@ -601,21 +601,16 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	-- The spinner of a working agent, the ring of a parked one, a plain dot
 	-- for the rest.
 	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) else U.lamp("idle")
-	local kids = { lamp, U.text("ar-ptitle", agent.title) }
-	local window = U.window_tag(agent.window)
-	if window ~= nil then
-		table.insert(kids, window)
-	end
-	table.insert(kids, state_node(agent, ctx.now, ctx.settings.palette))
+	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	-- A copy from this line's menu: a check pops on it (C11).
 	if ctx.copied ~= nil and ctx.copied["a" .. tostring(agent.pane)] ~= nil then
-		table.insert(kids, U.copied_mark(ctx.copied["a" .. tostring(agent.pane)]))
+		table.insert(trail, U.copied_mark(ctx.copied["a" .. tostring(agent.pane)]))
 	end
-	local node = U.el("button", {
+	local node = Card.head_row({
 		key = "a" .. tostring(agent.pane),
 		class = class,
 		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles) },
-	}, kids)
+	}, U.text("ar-ptitle", agent.title), agent.window, { lamp }, trail, "button")
 	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end
 

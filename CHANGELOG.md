@@ -1,5 +1,18 @@
 # Agent Radar changelog
 
+## Changes in 0.135.14
+
+Every card's header row comes from one builder (user, 2026-11-16: "do 7"):
+`Card.head_row` in lib/v_card.luau takes the row's props, the title, the
+window tag, and the lead and trail nodes each kind passes. Needs, working,
+idle, snoozed, parked, closed-window and background cards, the held line with
+its Undo, and the projects view's agent rows use it; each lane still chooses
+its own pills, age and icons. A fix to the header (an icon, the window tag)
+now reaches every kind. Nothing changes on screen: 596 card trees and 24
+view trees render byte for byte as in 0.135.13's code, and
+`tools/layout-diff.sh` finds 0 of 40 screens changed. The crew's group
+heading stays its own: it heads a group, not an agent.
+
 ## Changes in 0.135.13
 
 Two more send fixes (user, 2026-11-16: "yes do 1 and 2"):

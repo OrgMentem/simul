@@ -147,34 +147,27 @@ end
 -- header). `r` (the dock on a Mac), the view switch's hold (a phone) and the
 -- card's menu manage restarts.
 
--- The header row: an optional lead (lamp or spinner), the agents view's lead
--- parts (the project's mark), the title, the window tag of another window's
--- agent, the draft mark, the agents view's trail parts (reason pill, age) and
--- the icons of its top right corner. With parts the row is `ar-hd`: the title
--- takes at most two lines.
-local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, corner: { any }?, parts: HeadParts?): any
+-- Every agent header uses this order: lead nodes, title, window tag, trail
+-- nodes. Each caller owns its pills, marks, age and actions, and supplies the
+-- original row props and tag so a compact row needs no extra wrapper.
+function Card.head_row(props: { [string]: any }, title: any, window: string?, lead: { any }?, trail: { any }?, tag: string?): any
 	local kids: { any } = {}
 	if lead ~= nil then
-		table.insert(kids, lead)
+		for _, node in lead do
+			table.insert(kids, node)
+		end
 	end
-	for _, node in if parts ~= nil then parts.lead else {} do
-		table.insert(kids, node)
+	table.insert(kids, title)
+	local window_tag = U.window_tag(window)
+	if window_tag ~= nil then
+		table.insert(kids, window_tag)
 	end
-	table.insert(kids, title_node(agent))
-	local window = U.window_tag(agent.window)
-	if window ~= nil then
-		table.insert(kids, window)
+	if trail ~= nil then
+		for _, node in trail do
+			table.insert(kids, node)
+		end
 	end
-	if mark ~= nil then
-		table.insert(kids, mark)
-	end
-	for _, node in if parts ~= nil then parts.trail else {} do
-		table.insert(kids, node)
-	end
-	for _, icon in corner or {} do
-		table.insert(kids, icon)
-	end
-	return U.div(if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", kids, "head")
+	return U.el(tag or "div", props, kids)
 end
 
 -- The corner icons (user, 2026-10-31). The × closes the agent (as `x`
@@ -209,10 +202,9 @@ local function held_line(ctx: C.ViewCtx, agent: C.Agent, held: { title: string, 
 	return U.el("div", { class = "ar-card is-" .. agent.lane .. " is-held", key = "a" .. agent.pane }, {
 		-- A one-line row (`is-row`, as an idle card's), so it fits the
 		-- carousel's header slot next to the open card.
-		U.div("ar-card-main is-row", {
-			U.text("ar-card-title", held.title, "title"),
+		Card.head_row({ class = "ar-card-main is-row", key = "main" }, U.text("ar-card-title", held.title, "title"), nil, nil, {
 			U.button("undo", "Undo", "close-undo=" .. agent.pane, { class = "is-primary", caps = Card.key("close-undo", "cards", ctx), title = "Undo the close" }),
-		}, "main"),
+		}),
 		U.el("span", { key = "drain" .. held.gen, class = "ar-held-drain" }),
 	})
 end
@@ -374,12 +366,6 @@ end
 -- a button, which a double tap needs (Route.second_tap).
 local function main_area(agent: C.Agent, class: string, kids: { any }): any
 	return tap_area("button", "head", agent, "main", "ar-card-main " .. class, kids)
-end
-
--- A parked or exited agent's row: nothing to close, so a tap on the open one
--- jumps.
-local function row_area(agent: C.Agent, kids: { any }): any
-	return tap_area("button", "card", agent, "main", "ar-card-main is-row", kids)
 end
 
 -- The open card's text, its height clamped (cards.css) so it scrolls on its
@@ -1359,11 +1345,18 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	local dialog = is_dialog(agent)
 	-- In the agents view the header row says what the meta line said (Card.head_parts).
 	local parts = Card.head_parts(ctx, agent)
+	local trail = if parts ~= nil then parts.trail else {}
+	local mark = draft_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(trail, 1, mark)
+	end
+	-- A needs-you card's corner: snooze (a warm cache only), then ×; a
+	-- snoozed card's: the × alone (lib/snooze.luau).
+	for _, icon in require("./snooze").corner(agent, { close_icon(agent) }, ctx.now) do
+		table.insert(trail, icon)
+	end
 	local main_kids: { any } = {
-		-- A needs-you card's corner: snooze (a warm cache only), then ×; a
-		-- snoozed card's: the × alone (lib/snooze.luau). The git block moved to the card's menu
-		-- (0.79.0), to lighten the header.
-		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), require("./snooze").corner(agent, { close_icon(agent) }, ctx.now), parts),
+		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, if parts ~= nil then parts.lead else nil, trail),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined(
@@ -1565,14 +1558,20 @@ end
 -- room (fill_box).
 local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean): { any }
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
-	local corner: { any } = {}
-	if open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
-		table.insert(corner, stop_icon(agent, "ar-card-x is-stop"))
-	end
-	table.insert(corner, close_icon(agent))
 	local parts = Card.head_parts(ctx, agent)
+	local lead = if parts ~= nil then parts.lead else {}
+	table.insert(lead, 1, lamp)
+	local trail = if parts ~= nil then parts.trail else {}
+	local mark = draft_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(trail, 1, mark)
+	end
+	if open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
+		table.insert(trail, stop_icon(agent, "ar-card-x is-stop"))
+	end
+	table.insert(trail, close_icon(agent))
 	local main_kids: { any } = {
-		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), corner, parts),
+		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, lead, trail),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
@@ -1639,39 +1638,29 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	-- its inferred by the lane?"); the projects view, which mixes states, keeps
 	-- it.
 	local parts = Card.head_parts(ctx, agent)
-	local row: { any } = {}
-	if parts == nil then
-		table.insert(row, U.lamp("idle"))
-	end
-	if parts ~= nil then
-		for _, node in parts.lead do
-			table.insert(row, node)
-		end
-	end
-	table.insert(row, title_node(agent))
-	local window = U.window_tag(agent.window)
-	if window ~= nil then
-		table.insert(row, window)
-	end
+	local lead = if parts ~= nil then parts.lead else { U.lamp("idle") }
+	local trail: { any } = {}
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then
-		table.insert(row, mark)
+		table.insert(trail, mark)
 	end
 	local dismissed = dismissed_mark(agent)
 	if dismissed ~= nil then
-		table.insert(row, dismissed)
+		table.insert(trail, dismissed)
 	end
 	-- In the agents view an idle-lane row carries no time (0.79.0; user,
 	-- 2026-11-10: "The idle time in the header I am thinking is too much"):
 	-- the tiers, the order and the cache line say enough, and an open card
 	-- dates its prompt. The projects view, which mixes states, keeps it.
 	if parts == nil then
-		table.insert(row, U.text("ar-hd-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+		table.insert(trail, U.text("ar-hd-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
 	end
 	if open then
-		table.insert(row, close_icon(agent))
+		table.insert(trail, close_icon(agent))
 	end
-	local out: { any } = { main_area(agent, "is-row", row) }
+	local out: { any } = {
+		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "head=" .. agent.pane } }, title_node(agent), agent.window, lead, trail, "button"),
+	}
 	if open then
 		local body: { any } = {}
 		if parts == nil then
@@ -1708,17 +1697,14 @@ end
 -- A parked agent (no verb reaches its pane): a row with its lamp, title,
 -- window, project and the bring back icon, in the lane of its activity.
 local function parked_card(agent: C.Agent, open: boolean?): { any }
-	local row: { any } = { U.lamp(agent.state), title_node(agent) }
-	local window = U.window_tag(agent.window)
-	if window ~= nil then
-		table.insert(row, window)
-	end
+	local trail: { any } = {}
 	local project = project_node(agent)
 	if project ~= nil then
-		table.insert(row, project)
+		table.insert(trail, project)
 	end
-	table.insert(row, unpark_icon(agent))
-	return if open then { row_area(agent, row), parked_open(agent) } else { row_area(agent, row) }
+	table.insert(trail, unpark_icon(agent))
+	local row = Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "card=" .. agent.pane } }, title_node(agent), agent.window, { U.lamp(agent.state) }, trail, "button")
+	return if open then { row, parked_open(agent) } else { row }
 end
 
 -- Stream folds and its segment picker refine the text beside a reply.
@@ -1917,24 +1903,19 @@ end
 -- (docs/guide/agents.md, *Agents in the background*).
 function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	local pane = tostring(row.pane)
-	local kids: { any } = {
-		U.lamp(if row.needs then "needs" elseif row.working then "working" else "idle"),
-		U.text("ar-card-title", row.title, "title"),
-	}
-	local window = U.window_tag(if row.window == "" then "1" else row.window)
-	if window ~= nil then
-		table.insert(kids, window)
-	end
+	local trail: { any } = {}
 	if not row.working then
-		table.insert(kids, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
+		table.insert(trail, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
 	end
 	if row.needs then
-		table.insert(kids, U.ibutton("done", "check", "Mark as done (until its next turn)", "bg-done=" .. pane, "ar-card-x"))
+		table.insert(trail, U.ibutton("done", "check", "Mark as done (until its next turn)", "bg-done=" .. pane, "ar-card-x"))
 	end
-	table.insert(kids, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
-	table.insert(kids, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
+	table.insert(trail, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
+	table.insert(trail, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
 	local children: { any } = {
-		U.el("button", { key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, kids),
+		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, U.text("ar-card-title", row.title, "title"), if row.window == "" then "1" else row.window, {
+			U.lamp(if row.needs then "needs" elseif row.working then "working" else "idle"),
+		}, trail, "button"),
 	}
 	if ctx.copied ~= nil and ctx.copied["g" .. pane] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["g" .. pane]))

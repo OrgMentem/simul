@@ -278,6 +278,7 @@ turn's plan, not this turn's progress.
 | `cache.at` | T | When that request began (the message's own timestamp). | `Obs.at` |
 | `cache.provider` | S? | | `Obs.provider` |
 | `cache.model` | S? | | `Obs.model` |
+| `model` | S? | The **current** model from `ctx.model`, as `provider/id`; `null` when either part is unknown. Written at bind and refreshed by the existing watcher (every 2 s, then the 250 ms write debounce), or by any earlier write. Unlike `usage.provider/model` and `cache.provider/model`, this field does not describe a previous request. | — (new) |
 | `cache.ttl_measured` | N? | The newest lifetime that provider's answers measured (`usage.cttl`): 300 or 3600 s; `null` when none did. Same rule as `cache.observe`. | `Obs.ttl` |
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
 | `cache.reset` | S? | `"compaction"` or `"model"` when one happened after that request (`session_compact`, `auto_compaction_end`, a model change seen on `ctx.model`, or `compaction` / `model_change` entries at bind time). | `Obs.reset` |

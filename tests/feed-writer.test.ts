@@ -19,6 +19,7 @@ const intervals = new Map<number, { callback: () => void; ms: number }>();
 let usage: { tokens: number; contextWindow: number; percent: number } | undefined;
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
+	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
 	isIdle: () => true,
 	getAsyncJobSnapshot: () => snapshot,
 	getContextUsage: () => usage,
@@ -174,6 +175,7 @@ try {
 	install(api);
 	emit("session_start");
 	const opened = flush();
+	assert.equal(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).model, "anthropic/old-model");
 	assert.equal(opened.turn.work, undefined);
 	assert.equal(opened.commands?.length, 200);
 	assert.deepEqual(opened.commands?.slice(0, 3), [
@@ -359,6 +361,34 @@ try {
 	beats[0].callback();
 	assert.equal(record(contextOf()).percent, 31.7, "the heartbeat writes the context omp has now");
 	console.log("ok   writer: the heartbeat reads the context again");
+
+	// The existing watcher sees a switch without a message or a heartbeat.
+	const modelSocket = process.env.TERN_PANE_SOCKET;
+	delete process.env.TERN_PANE_SOCKET;
+	message("assistant", [{ type: "text", text: "Cached reply." }], {
+		stopReason: "stop", provider: "anthropic", model: "old-model",
+		usage: { input: 100, cacheRead: 900, totalTokens: 1000 },
+	});
+	flush();
+	const currentDocument = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+	const previousUsage = currentDocument().usage;
+	const previousCache = record(currentDocument().cache);
+	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra" };
+	usage = { tokens: 32000, contextWindow: 500000, percent: 6.4 };
+	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	flush();
+	assert.equal(currentDocument().model, "openai-codex/gpt-6.1-terra");
+	assert.deepEqual(currentDocument().usage, previousUsage, "a switch does not rewrite the last request's model");
+	assert.deepEqual(record(currentDocument().cache), { ...previousCache, reset: "model" });
+	assert.equal(record(currentDocument().context).window, 500000);
+	ctx.model = { id: "provider-unknown" };
+	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	flush();
+	assert.equal(currentDocument().model, null, "an incomplete current model is unknown");
+	ctx.model = undefined;
+	if (modelSocket === undefined) delete process.env.TERN_PANE_SOCKET;
+	else process.env.TERN_PANE_SOCKET = modelSocket;
+	console.log("ok   writer: current model at bind and switch, unchanged request models, context refresh and unknown provider");
 
 	// A turn of several replies: a rule check made omp go on after its reply.
 	const turnOf = () => {

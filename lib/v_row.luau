@@ -127,7 +127,9 @@ function Row.on_screen(ctx: C.ViewCtx): { [number]: boolean }
 	return out
 end
 
--- The agents you left, newest first, each with its lane, without the ones
+-- The agents you left, newest first, each with its lane's icon and no word
+-- (user, 2026-11-16: "rather use icon status consistent with elsewhere to
+-- free space"), without the ones
 -- one tap reaches; the lane toggle's hold lists them above its lanes, the
 -- newest nearest them. A row opens the agent in its lane. (0.84.0 held them
 -- on ＋, which is now a field: a hold on a field focuses it too, so the form
@@ -138,7 +140,7 @@ function Row.left(ctx: C.ViewCtx): { any }
 	for _, pane in ctx.ui.recent or {} do
 		local agent = if not skip[pane] then Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane) else nil
 		if agent ~= nil then
-			table.insert(rows, { id = "row-open=" .. tostring(pane), label = Row.title(agent.title), icon = ICON[agent.lane] or "user", detail = SHORT[agent.lane] or agent.lane })
+			table.insert(rows, { id = "row-open=" .. tostring(pane), label = Row.title(agent.title), icon = ICON[agent.lane] or "user" })
 			if #rows >= Row.SHOWN then
 				break
 			end

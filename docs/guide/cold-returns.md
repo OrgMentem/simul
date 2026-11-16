@@ -1,7 +1,7 @@
 # Cold returns
 
 A cold cache makes the next message read the context again at the model's cold-input price.
-The cold returns feature in 0.136.0 lets you compare a summary with other ways to resume before you send.
+The cold returns feature in 0.137.0 lets you compare a summary with other ways to resume before you send.
 
 ## Read the summary line
 

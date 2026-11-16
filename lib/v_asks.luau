@@ -87,10 +87,72 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 	local picks, typed = Asks.read(items, field_of(ctx, agent))
 	local done = Asks.answered(picks, typed)
 	local pop = ctx.ui.ask_pop
+	local open_n = if pop ~= nil and pop.pane == agent.pane then pop.n else nil
+	-- A line's or a cell's runs into `out`: plain text, and each request's
+	-- quote as a mark with its badge.
+	local function draw_runs(runs: { Asks.Run }, out: { any })
+		for _, run in runs do
+			if run.mark == nil then
+				inline(run.text, out)
+			else
+				local it = items[run.mark :: number]
+				local pick = if done[it.n] then picks[it.n] else nil
+				local said = if pick ~= nil then Asks.label(it, pick :: string, typed[it.n]) else nil
+				local marked: { any } = {}
+				inline(run.text, marked)
+				table.insert(marked, U.el("span", {
+					key = "badge",
+					class = "ar-mk-n" .. (if pick ~= nil then " is-done" else ""),
+					text = if pick ~= nil then nil else tostring(it.n),
+				}, if pick ~= nil then { U.icon("check"), U.text("ar-mk-n-t", said :: string, "t") } else nil))
+				local is_open = open_n == it.n
+				table.insert(out, U.el("mark", {
+					key = "m" .. it.n,
+					class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if is_open then " is-open" else "") .. (if not it.required then " is-optional" else ""),
+					title = (if it.need ~= nil then (it.need :: string) .. " · " else "")
+						.. (if pick ~= nil then "answered: " .. (said :: string) .. " · a tap changes it" else "a tap answers it"),
+					actions = { click = string.format("ask-open=%d:%d", agent.pane, it.n) },
+				}, marked))
+			end
+		end
+	end
+	-- A marked table as Tern's Markdown draws one (cards.css `.ar-mk-tbl`),
+	-- with the node keys Asks.layout's paths name.
+	local function draw_table(t: Asks.Table, pkey: string): any
+		local function row(rkey: string, cells: { Asks.Cell }, tag: string): any
+			local tds: { any } = {}
+			for ci, cell in cells do
+				local out: { any } = {}
+				if cell.sev ~= nil then
+					table.insert(out, U.el("span", { class = "ar-mk-sev is-" .. (cell.sev :: string) }, {
+						U.el("span", { class = "ar-mk-sev-dot" }),
+						U.el("span", { text = cell.runs[1].text }),
+					}))
+				else
+					draw_runs(cell.runs, out)
+				end
+				local a = t.align[ci]
+				table.insert(tds, U.el(tag, { key = cell.key, class = if a == "c" then "is-c" elseif a == "r" then "is-r" else nil }, out))
+			end
+			return U.el("tr", { key = rkey }, tds)
+		end
+		local body: { any } = {}
+		for ri, cells in t.rows do
+			table.insert(body, row("r" .. ri, cells, "td"))
+		end
+		return U.el("div", { key = pkey, class = "ar-mk-tbl" }, {
+			U.el("table", { key = "t" }, {
+				U.el("thead", { key = "hd" }, { row("r0", t.head, "th") }),
+				U.el("tbody", { key = "bd" }, body),
+			}),
+		})
+	end
 	local kids: { any } = {}
 	for _, part in layout.parts do
 		if part.md ~= nil then
 			table.insert(kids, U.md(part.md, part.key))
+		elseif part.table ~= nil then
+			table.insert(kids, draw_table(part.table :: Asks.Table, part.key))
 		else
 			local lines: { any } = {}
 			for _, line in part.lines or {} do
@@ -98,30 +160,7 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 				if line.item then
 					table.insert(out, U.el("span", { class = "ar-mk-dot", text = if line.num ~= nil then line.num .. " " else "• " }))
 				end
-				for _, run in line.runs do
-					if run.mark == nil then
-						inline(run.text, out)
-					else
-						local it = items[run.mark :: number]
-						local pick = if done[it.n] then picks[it.n] else nil
-						local said = if pick ~= nil then Asks.label(it, pick :: string, typed[it.n]) else nil
-						local marked: { any } = {}
-						inline(run.text, marked)
-						table.insert(marked, U.el("span", {
-							key = "badge",
-							class = "ar-mk-n" .. (if pick ~= nil then " is-done" else ""),
-							text = if pick ~= nil then nil else tostring(it.n),
-						}, if pick ~= nil then { U.icon("check"), U.text("ar-mk-n-t", said :: string, "t") } else nil))
-						local is_open = pop ~= nil and pop.pane == agent.pane and pop.n == it.n
-						table.insert(out, U.el("mark", {
-							key = "m" .. it.n,
-							class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if is_open then " is-open" else "") .. (if not it.required then " is-optional" else ""),
-							title = (if it.need ~= nil then (it.need :: string) .. " · " else "")
-								.. (if pick ~= nil then "answered: " .. (said :: string) .. " · a tap changes it" else "a tap answers it"),
-							actions = { click = string.format("ask-open=%d:%d", agent.pane, it.n) },
-						}, marked))
-					end
-				end
+				draw_runs(line.runs, out)
 				table.insert(lines, U.el("p", { key = line.key, class = "ar-mk-line" .. (if line.head then " is-head" else "") }, out))
 			end
 			table.insert(kids, U.el("div", { key = part.key, class = "ar-mk-block" }, lines))

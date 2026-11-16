@@ -1,6 +1,6 @@
 # Limits
 
-- **Cold returns (0.136.0):** the summary line requires an idle omp with a
+- **Cold returns (0.137.0):** the summary line requires an idle omp with a
   cold cache, an active remote compaction, and an available undo.
   It does not appear for a warm cache, a working agent, or a compaction
   that omp cannot undo. See [Cold returns](../guide/cold-returns.md) for

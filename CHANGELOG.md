@@ -1,6 +1,6 @@
 # Agent Radar changelog
 
-## Changes in 0.136.0
+## Changes in 0.137.0
 
 Cold returns, from prototype design S (user, 2026-11-16: "land it on main
 with the log, and start the field test with random defaults"):
@@ -40,8 +40,8 @@ with the log, and start the field test with random defaults"):
   six hours (only the primary lease writes it). Estimates count cache
   writes and long-context tiers; a model with no price shows tokens.
 - **Styles room.** tern-plugin-kit's `css-strip` now also drops the spaces
-  CSS never reads, so Tern loads 242,107 bytes of styles, not 255,524
-  (cold.css is 6,757 of them).
+  CSS never reads, so Tern loads 243,199 bytes of styles, not 256,616
+  (cold.css is 6,141 of them).
 - Review fixes before the merge: the recommender reads only the summarized
   branch, not messages that a `/tree` move left behind; a held send keeps
   the text it held, so a reply prediction that leaves omp's field during
@@ -59,6 +59,31 @@ summary; the sandbox log got two offers and two choices with no text, and
 the real log stayed absent. That answer did not recall a commit hash the
 source held: the field test, not this check, measures recall. Not tried:
 the model-switch path with a real omp, and the iPhone.
+
+## Changes in 0.136.0
+
+Two fixes to the marks on a reply (user, 2026-11-16: "take case 1 and find
+the best UX (lowest compromise). also, i saw the classifier attempt to add
+bold to a respond option"):
+
+- **A table that holds a mark stays a table.** A block that holds a mark
+  drew as plain lines, so a request quoted from a table cell showed the
+  table as one paragraph of pipes (`| Item | Action | |--|--| …`). Now a
+  marked table draws its header, rows, column alignment and the low, medium
+  and high dots as Tern's Markdown draws a table, with each mark in its own
+  cell. `.ar-mk-tbl` copies the rules of Tern 0.9.22's Markdown table and
+  undoes the font and inset lines Tern gives a plugin `table`: beside the
+  same table without marks in one sandbox reply, the header and body rows
+  measured the same heights (26.5 and 27.3 px) and the columns within 1 px.
+  A table is now a block of its own, apart from a line its header row
+  follows; a quote that runs across two cells is not marked (the tray lists
+  it). Inline code in a marked line or cell takes Markdown's code font and
+  colour. Fixture: `askshape`'s SYNC card.
+- **Options without Markdown marks.** The classifier copies an option's
+  label as the agent wrote it, so a bold label came as `**A. Plain files**`
+  and its chip showed the stars (and a pick sent them). Options and the
+  recommendation now lose bold, code and link marks (`Contracts.unmark`, which
+  `radar.plain` now shares), so the star still finds the recommended one.
 
 ## Changes in 0.135.15
 

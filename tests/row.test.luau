@@ -87,7 +87,7 @@ do
 	local rows = Row.left(ctx)
 	local want = "row-open=" .. needs[4].pane .. ",row-open=105,row-open=108,row-open=110"
 	check("＋'s hold skips the open card and the cards above and below it", ids(rows) == want, ids(rows))
-	check("a row says its agent's lane", rows[2].detail == "Working" and rows[3].detail == "Idle" and rows[4].detail == "Idle")
+	check("a row shows its agent's lane as the lane's icon, with no word", rows[2].icon == "run" and rows[3].icon == "pause" and rows[4].icon == "pause" and rows[2].detail == nil and rows[3].detail == nil)
 	local gone = ctx_of({ open = open, recent = { 9999, 105 } })
 	check("an agent no longer listed is left out", ids(Row.left(gone)) == "row-open=105", ids(Row.left(gone)))
 	local many = ctx_of({ recent = { 101, 102, 103, 104, 105, 106, 107, 108 } })

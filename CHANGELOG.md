@@ -1,5 +1,13 @@
 # Agent Radar changelog
 
+## Changes in 0.135.10
+
+The lane toggle's hold (the agents you left) no longer writes each agent's
+lane after its name (`Working`, `Needs`, `Idle`): the row's icon already
+shows it, as the lane toggle does (`bell`, `run`, `pause`), and the name gets
+the room (user, 2026-11-16: "rather use icon status consistent with
+elsewhere to free space").
+
 ## Changes in 0.135.9
 
 Three more receipt fixes (user, 2026-11-16: "yes do 1 2 and 3"):

@@ -189,6 +189,12 @@
   composer, but in a plugin field, with or without the `edit` feature, it only
   typed the word after the old one (2026-11-04). A tap and a drag-select with
   the mouse or the Mac keyboard do work (0.72.0, native editing).
+- A card's text cannot be selected on the phone. In Tern 0.9.22's phone shell
+  a touch and hold selects a terminal's word with handles and Copy, but on
+  plugin text it selects nothing, even in a bare probe plugin with no actions
+  (sandbox, 2026-11-16; asked of Stencil: item 34). 0.135.7 put the card's
+  words above Radar's keep-the-keyboard fields to allow it and the iPhone still
+  selected nothing, so 0.135.8 undid it. The Mac selects card text with a drag.
 - Native editing is Tern's, so a few keys changed meaning in a field that has
   text (0.72.0): Home, End, `⌘←` and `⌘→` always move the caret in the drawn
   line and never reach the roster (it binds none of them; an omp chord you put

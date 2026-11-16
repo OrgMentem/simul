@@ -1,28 +1,26 @@
 # Agent Radar changelog
 
+## Changes in 0.135.8
+
+0.135.7 is undone: it did not bring back text selection on the iPhone
+(user, 2026-11-16: "still doesnt work, our inference may be wrong"), and it
+cost the keyboard on drags that start on the words. A drag on an open card's
+text keeps the iPhone keyboard up again while the reply field is in use.
+
+What the sandbox shows (Tern 0.9.22 phone shell, `ctl touch`): a touch and
+hold on a terminal's word selects it with handles and offers Copy, Paste,
+Select Line. The same hold on plain text in a bare probe plugin (a `ui.md`
+and a `ui.text`, no actions, no Radar code) selects nothing and shows no
+menu. Plugin views in the phone shell have no touch text selection, so no
+Radar change can bring it back. The desktop renderer still selects plugin
+text with a mouse drag or a touch and hold. Reported to Stencil (item 34 in
+`dev/tern-bug-notes.md` of the plugins folder).
+
 ## Changes in 0.135.7
 
-A touch and hold selects an open card's text again on the phone (user,
-2026-11-16: "i thought i used to be able to hold and drag to select text
-from the response. that doesnt work on mobile"). Since 0.64.9, a hidden field
-lay over the text while the reply field was in use, so a drag on the text
-kept the keyboard up. Radar gets no event when the iPhone keyboard goes
-down, so the field stayed in use, and a hold landed on that hidden field and
-opened the pane's menu instead.
-
-- The card's words now sit above the lane's and the card's hidden fields.
-  The hidden fields still catch the empty room around the text.
-- Cost (the user's choice): a drag that starts on the words drops the iPhone
-  keyboard, as before 0.64.9. A drag in the empty room keeps it.
-
-Checked in a fixture sandbox: in the desktop renderer, with the reply field
-in use, a touch-and-hold drag on the text now selects it and offers Copy (it
-opened the field's Paste menu before). In the phone shell, a drag in the empty
-room kept `softkeys.typing` true, and a drag on the words set it false (true on
-0.135.6). After that drop, the first tap on the reply field did not raise the
-sandbox keyboard; the second did. The phone shell itself selects no plugin
-text, not even in a bare probe plugin, so selection on the iPhone is not
-proven.
+Undone in 0.135.8. It put the open card's words above the hidden fields
+that keep the keyboard up while the reply field is in use, so that a touch
+and hold could select them; the iPhone still selected nothing.
 
 ## Changes in 0.135.6
 

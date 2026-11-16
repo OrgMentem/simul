@@ -329,15 +329,12 @@
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
-/* The text stays on top and takes touches, even while the lane's and the
-   card's keep fields (base.css) lie behind it, so a touch and hold selects it
-   (user, 2026-11-16: hold-to-select had stopped since 0.64.9 put the text
-   under those fields). A drag that starts on the words drops the iPhone
-   keyboard, his choice; one in the empty room keeps it. */
-[data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { position:relative; z-index:1; pointer-events:auto; }
+[data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { position:relative; z-index:1; }
 /* Keep a field behind the viewport while a reply or search is active. */
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:0 0 auto; }
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back > .sf-editor { position:absolute; bottom:0; height:100vh; }
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { pointer-events:none; }
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view :is(button,.sf-editor,.sf-input,a,.sf-act) { pointer-events:auto; }
 /* Wrapper stays keyed when closed so fields keep their paths. */
 .ar-card-scroll {
 	display: flex;

@@ -233,7 +233,7 @@ function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 		return { text = cmd, tone = if cmd == "btw" then "btw" else "cmd", held = false }
 	end
 	if name == nil and working then
-		return { text = "Steer", tone = "steer", held = false }
+		return { text = "steer", tone = "steer", held = false }
 	end
 	return nil
 end

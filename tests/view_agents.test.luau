@@ -518,6 +518,8 @@ do
 	check("the editor shows the draft text and cursor", Fake.path(app_of(typed), C.path_editor("needs", 101)).p.text == "continue" and Fake.path(app_of(typed), C.path_editor("needs", 101)).p.cursor == 8)
 	local send = Fake.by_key(Fake.by_key(card, "reply"), "send")
 	check("send is an icon button in the field, its keys in its title", send ~= nil and Fake.has_class(send, "ar-reply-send") and #Fake.all(send, function(n) return n.k == "kbd" end) == 0 and string.find(send.p.title or "", table.concat(require("../lib/v_card").key("send", "editor", typed).keys, ""), 1, true) ~= nil)
+	-- 0.131.0 wrote the glyph as "Send", an icon name Tern does not know, and the button drew empty.
+	check("the send button draws Tern's send icon", Fake.find(send, function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
 	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
 
 	local flows = {
@@ -656,7 +658,7 @@ do
 	end)
 	check("the first four buttons show ⌃1..⌃4", #caps == 4 and caps[4].p.keys[1] == "⌃" and caps[4].p.keys[2] == "4")
 	local _, _, working, chips = buttons(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } }), 105)
-	check("a working card shows the working actions, with their chips: btw, steer, and a clock for the one set to go after its turn", working == "Recap|Status|Wrap up|Then test" and chips == "btw,btw,Steer,clock", working .. " " .. chips)
+	check("a working card shows the working actions, with their chips: btw, steer, and a clock for the one set to go after its turn", working == "Recap|Status|Wrap up|Then test" and chips == "btw,btw,steer,clock", working .. " " .. chips)
 	check("a working card's buttons have no keys", #Fake.all(Fake.by_key(card_of(app_of(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } })), by_pane(ctx_of().list, 105)), "quick") :: Fake.Node, function(n) return n.k == "kbd" end) == 0)
 	local none = buttons(ctx_of({ open = 101, settings = with_actions({ { label = "x", prompt = "x", when = { "failed" } } }) }))
 	check("no action whose states hold, no row", none == nil)
@@ -694,7 +696,7 @@ do
 		end
 	end
 	check("every reason kind shows its icon (finished a dot) and label in the header's pill, in its tone, the whole label in its tooltip", all_ok, detail)
-	local expected = { dialog = { "diamond", "Dialog" }, waiting = { "hand", "Waiting" }, failed = { "x-circle", "Failed" }, blocked = { "slash-circle", "Blocked" }, asks = { "help", "Asks" }, offers = { "arrow-right", "Offers" }, done = { "check", "Done" } }
+	local expected = { dialog = { "diamond", "dialog" }, waiting = { "hand", "waiting" }, failed = { "x-circle", "failed" }, blocked = { "slash-circle", "blocked" }, asks = { "help", "asks" }, offers = { "arrow-right", "offers" }, done = { "check", "done" } }
 	local plan_ok = true
 	for kind, want in expected do
 		local ctx = ctx_of()
@@ -709,13 +711,13 @@ do
 	check("the plan's reasons show their icon and label on the card", plan_ok)
 	local ctx = ctx_of()
 	local blocked = pill_of(card_of(app_of(ctx), by_pane(ctx.list, 104))) :: Fake.Node
-	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "Blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "Blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
+	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
 	local counted = ctx_of()
 	local agent = by_pane(counted.list, 104)
 	agent.progress = { done = 2, total = 6, current = "x" }
 	agent.reason = { kind = "asks", source = "classifier", open_todos = 4 }
 	local four = pill_of(card_of(app_of(counted), agent)) :: Fake.Node
-	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "Asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
+	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
 end
 
 -- A classified turn (0.71.0): the pill says the main request's group with a
@@ -742,14 +744,14 @@ do
 	local ctx, agent = classified(101, three, "Replace the old rules or keep both?")
 	local card = card_of(app_of(ctx), agent)
 	local pill = pill_of(card) :: Fake.Node
-	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "Decide" and Fake.find(Fake.by_key(pill, "i"), function(n) return n.k == "icon" and n.p.name == "flow" end) ~= nil, text_of(pill))
+	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "decide" and Fake.find(Fake.by_key(pill, "i"), function(n) return n.k == "icon" and n.p.name == "flow" end) ~= nil, text_of(pill))
 	check("with two more requests the pill has a quiet +2", Fake.by_key(pill, "m") ~= nil and Fake.by_key(pill, "m").p.text == "+2" and Fake.has_class(Fake.by_key(pill, "m"), "ar-hd-rm"))
-	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "Decide", pill.p.title)
+	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
 	check("the signal palette: a decide request is your answer", Fake.has_class(pill, "is-t-you"))
 	check("the need sentence is the main request's quote", Fake.by_key(card, "need").p.text == "Replace the old rules or keep both?")
 	local reqs = Fake.by_key(card, "reqs")
 	local rows = if reqs ~= nil then reqs.c else {}
-	check("the open card lists the other requests in the agent's order, group word then quote", #rows == 2 and Fake.by_key(rows[1], "g").p.text == "Do" and Fake.by_key(rows[1], "q").p.text == "Restart the daemon." and Fake.by_key(rows[2], "g").p.text == "Tell" and Fake.by_key(rows[2], "q").p.text == "Tell me the account.")
+	check("the open card lists the other requests in the agent's order, group word then quote", #rows == 2 and Fake.by_key(rows[1], "g").p.text == "do" and Fake.by_key(rows[1], "q").p.text == "Restart the daemon." and Fake.by_key(rows[2], "g").p.text == "tell" and Fake.by_key(rows[2], "q").p.text == "Tell me the account.")
 	local closed_ctx = ctx_of({ open = 102 })
 	local closed_agent = by_pane(closed_ctx.list, 101)
 	closed_agent.reason = { kind = "asks", source = "classifier", need = "Replace the old rules or keep both?", requests = three }
@@ -769,7 +771,7 @@ do
 	local one_ctx, one = classified(101, { { quote = "Run make deploy.", kind = "run" } }, "Run make deploy.")
 	local one_card = card_of(app_of(one_ctx), one)
 	local one_pill = pill_of(one_card) :: Fake.Node
-	check("one request: the group is do, muted in signal, with no +N and no list", Fake.by_key(one_pill, "l").p.text == "Do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute") and Fake.by_key(one_card, "reqs") == nil)
+	check("one request: the group is do, muted in signal, with no +N and no list", Fake.by_key(one_pill, "l").p.text == "do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute") and Fake.by_key(one_card, "reqs") == nil)
 	-- Empty quotes are skipped; the list holds at most LIMIT.requests.
 	local blanks = {
 		{ quote = "Pick one.", kind = "decide" }, { quote = "", kind = "inform" }, { quote = "Run it.", kind = "run" },
@@ -788,7 +790,7 @@ do
 	local rules_ctx = ctx_of({ open = 101 })
 	local rules_card = card_of(app_of(rules_ctx), by_pane(rules_ctx.list, 101))
 	local rules_pill = pill_of(rules_card) :: Fake.Node
-	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "Asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
+	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
 	-- A reminder lists what it points back to (C.Reason.earlier): a heading
 	-- with how long ago, then the earlier requests; a closed card does not.
 	local reminder = "The decisions in my last message still need your answer."
@@ -798,7 +800,7 @@ do
 	local earlier = Fake.by_key(back_card, "earlier")
 	local erows = if earlier ~= nil then earlier.c else {}
 	check("a reminder's open card lists the earlier requests under when they were asked", #erows == 3 and erows[1].p.text == "Asked earlier · 40m ago"
-		and Fake.by_key(erows[2], "g").p.text == "Decide" and Fake.by_key(erows[2], "q").p.text == "Write the ADR?" and Fake.by_key(erows[3], "g").p.text == "Do"
+		and Fake.by_key(erows[2], "g").p.text == "decide" and Fake.by_key(erows[2], "q").p.text == "Write the ADR?" and Fake.by_key(erows[3], "g").p.text == "do"
 		and Fake.by_key(back_card, "need").p.text == reminder, text_of(back_card))
 	local shut_ctx = ctx_of({ open = 102 })
 	local shut = by_pane(shut_ctx.list, 101)
@@ -908,8 +910,8 @@ do
 	check(
 		"a needs card's header shows no age and no state word (its cache bar has the time)",
 		Fake.by_key(card, "age") == nil
-			and string.find(text_of(card), "Finished", 1, true) == nil
-			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "Waiting", 1, true) == nil
+			and string.find(text_of(card), "finished", 1, true) == nil
+			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting", 1, true) == nil
 	)
 	local cache = Fake.by_key(card, "cache")
 	local meter = Fake.by_key(cache, "line")
@@ -1374,7 +1376,7 @@ do
 	local closed = lost()
 	local closed_card = card_of(app_of(closed), by_pane(closed.list, 101))
 	local chip = pill_of(closed_card)
-	check("an undrawn card's reason reads `not drawn` behind an eye-off", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(text_of(chip), "Not drawn", 1, true) ~= nil, chip and text_of(chip))
+	check("an undrawn card's reason reads `not drawn` behind an eye-off", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
 	check("a closed undrawn card has no restart yet", Fake.by_key(closed_card, "undrawn") == nil)
 	local open = lost({ open = 101 })
 	local root = app_of(open)
@@ -2038,6 +2040,17 @@ do
 	end
 
 	local offenders = {}
+	-- Kit C9 exception: classifier states and omp's terms stay lowercase.
+	local LOWER = { "not drawn", "not started", "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "unanswered",
+		"decide", "tell", "sign in", "do", "wait", "steer", "after the turn", "interrupt and send", "btw" }
+	local function lower_term(field: string): boolean
+		for _, term in LOWER do
+			if field == term or string.sub(field, 1, #term + 1) == term .. " " then
+				return true
+			end
+		end
+		return false
+	end
 	local function scan(root)
 		Fake.walk(root, function(n)
 			local p = n.p
@@ -2056,7 +2069,7 @@ do
 				return
 			end
 			for _, field in { p.text or false, p.title or false, p.placeholder or false, (p.attrs and p.attrs["aria-label"]) or false } do
-				if type(field) == "string" and string.match(field, "^[a-z]") ~= nil and not literal(field) and not string.match(field, "^omp[%s']") and not string.match(field, "^[a-z]$") and not string.match(field, "^esc ") and not string.match(field, "^j k ") and field ~= "now" and field ~= "git init" and field ~= "btw" then
+				if type(field) == "string" and string.match(field, "^[a-z]") ~= nil and not literal(field) and not lower_term(field) and not string.match(field, "^omp[%s']") and not string.match(field, "^[a-z]$") and not string.match(field, "^esc ") and not string.match(field, "^j k ") and field ~= "now" and field ~= "git init" then
 					table.insert(offenders, field)
 				end
 			end

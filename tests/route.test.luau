@@ -886,7 +886,7 @@ do
 	end
 	local one = Route.targets(list, 105)
 	check("its card's restart keeps that agent, working and on the newest omp", #one == 1 and one[1].pane == 105 and one[1].undrawn == true and one[1].identity.state == "working")
-	check("its review row says `not drawn`", one[1] ~= nil and one[1].versions == "Not drawn")
+	check("its review row says `not drawn`", one[1] ~= nil and one[1].versions == "not drawn")
 	check("an undrawn agent whose omp the window has not found cannot restart", #Route.targets(list, 102) == 0)
 	check("the whole review still lists only idle agents on an older omp", #Route.targets(list) == 1 and Route.targets(list)[1].pane == 108)
 	local r = { name = "r", text = "r" }

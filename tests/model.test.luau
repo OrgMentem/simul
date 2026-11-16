@@ -824,8 +824,8 @@ end
 
 do
 	local kinds: { { string } } = {
-		{ "dialog", "Dialog" }, { "waiting", "Waiting" }, { "failed", "Failed" }, { "blocked", "Blocked" }, { "asks", "Asks" },
-		{ "offers", "Offers" }, { "done", "Done" }, { "unsure", "Unsure" }, { "finished", "Finished" }, { "awaits", "Awaits" }, { "not_taken", "Not started" }, { "unanswered", "Unanswered" },
+		{ "dialog", "dialog" }, { "waiting", "waiting" }, { "failed", "failed" }, { "blocked", "blocked" }, { "asks", "asks" },
+		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "awaits", "awaits" }, { "not_taken", "not started" }, { "unanswered", "unanswered" },
 	}
 	for _, pair in kinds do
 		local a = agent(1, "needs", "idle", NOW, { reason = { kind = pair[1], source = "rules" } })
@@ -838,15 +838,15 @@ do
 		reason = { kind = "asks", source = "classifier", open_todos = 4 },
 		progress = { done = 2, total = 6 },
 	})
-	check("reason_label: open to-dos with known progress", Model.reason_label(with_progress) == "Asks · 4 of 6 to-dos open", tostring(Model.reason_label(with_progress)))
+	check("reason_label: open to-dos with known progress", Model.reason_label(with_progress) == "asks · 4 of 6 to-dos open", tostring(Model.reason_label(with_progress)))
 	local no_progress = agent(6, "needs", "idle", NOW, { reason = { kind = "offers", source = "classifier", open_todos = 2 } })
-	check("reason_label: open to-dos without progress", Model.reason_label(no_progress) == "Offers · 2 to-dos open", tostring(Model.reason_label(no_progress)))
+	check("reason_label: open to-dos without progress", Model.reason_label(no_progress) == "offers · 2 to-dos open", tostring(Model.reason_label(no_progress)))
 	local one = agent(7, "needs", "idle", NOW, { reason = { kind = "done", source = "classifier", open_todos = 1 } })
-	check("reason_label: one open to-do", Model.reason_label(one) == "Done · 1 to-do open", tostring(Model.reason_label(one)))
+	check("reason_label: one open to-do", Model.reason_label(one) == "done · 1 to-do open", tostring(Model.reason_label(one)))
 	local none = agent(8, "needs", "idle", NOW, { reason = { kind = "done", source = "classifier", open_todos = 0 }, progress = { done = 3, total = 3 } })
-	check("reason_label: no open to-dos adds nothing", Model.reason_label(none) == "Done")
+	check("reason_label: no open to-dos adds nothing", Model.reason_label(none) == "done")
 	local stale_progress = agent(9, "needs", "idle", NOW, { reason = { kind = "blocked", source = "classifier", open_todos = 5 }, progress = { done = 0, total = 3 } })
-	check("reason_label: progress smaller than the open count is not used", Model.reason_label(stale_progress) == "Blocked · 5 to-dos open", tostring(Model.reason_label(stale_progress)))
+	check("reason_label: progress smaller than the open count is not used", Model.reason_label(stale_progress) == "blocked · 5 to-dos open", tostring(Model.reason_label(stale_progress)))
 end
 
 do
@@ -939,16 +939,16 @@ do
 	end
 	local agent = reason_of({ { quote = "Run it.", kind = "run" }, { quote = "Which?", kind = "decide" }, { quote = "Name it.", kind = "inform" } })
 	check("read: a classified reason keeps its requests in the agent's order", agent ~= nil and agent.reason ~= nil and agent.reason.source == "classifier" and #agent.reason.requests == 3 and agent.reason.requests[1].quote == "Run it." and agent.reason.requests[2].kind == "decide")
-	check("label: the main request's group, not asks", Model.reason_label(agent) == "Decide")
+	check("label: the main request's group, not asks", Model.reason_label(agent) == "decide")
 	check("more: the requests besides the main one", Model.more_requests(agent) == 2)
 	local others = Model.other_requests(agent)
 	check("other requests: all but the main one, with their group", #others == 2 and others[1].group == "step" and others[1].quote == "Run it." and others[2].group == "tell")
 	agent = reason_of({ { quote = "Run it.", kind = "run" } })
-	check("one request: nothing more, nothing to list", Model.more_requests(agent) == 0 and #Model.other_requests(agent) == 0 and Model.reason_label(agent) == "Do")
+	check("one request: nothing more, nothing to list", Model.more_requests(agent) == 0 and #Model.other_requests(agent) == 0 and Model.reason_label(agent) == "do")
 	agent = reason_of({ { quote = "Wait.", kind = "wait" }, { quote = "", kind = "wait" }, { quote = "Open it.", kind = "use" } })
 	check("a request with no quote is not listed", #Model.other_requests(agent) == 1 and Model.other_requests(agent)[1].group == "wait")
 	check("an unknown kind or a bad entry is dropped", #reason_of({ { quote = "x", kind = "magic" }, { quote = 5, kind = "run" }, "nope", { quote = "Fine.", kind = "run" } }).reason.requests == 1)
-	check("requests of no use leave a plain asks reason", reason_of({ { quote = "x", kind = "magic" } }).reason.requests == nil and Model.reason_label(reason_of({})) == "Asks" and Model.more_requests(reason_of({})) == 0)
+	check("requests of no use leave a plain asks reason", reason_of({ { quote = "x", kind = "magic" } }).reason.requests == nil and Model.reason_label(reason_of({})) == "asks" and Model.more_requests(reason_of({})) == 0)
 	local many = {}
 	for i = 1, C.LIMIT.requests + 4 do
 		table.insert(many, { quote = "Step " .. i, kind = "run" })
@@ -958,7 +958,7 @@ do
 	check("a quote is cut at LIMIT.need characters, not in the middle of one", utf8.len(long.reason.requests[1].quote) == C.LIMIT.need)
 	local rules = clone(sample.list)
 	local plain = Model.read(rules)
-	check("a reason from the rules or a signal keeps today's label", plain ~= nil and Model.reason_label(plain.agents[1]) == "Dialog" and Model.more_requests(plain.agents[1]) == 0)
+	check("a reason from the rules or a signal keeps today's label", plain ~= nil and Model.reason_label(plain.agents[1]) == "dialog" and Model.more_requests(plain.agents[1]) == 0)
 	local back: any = clone(sample.list)
 	back.agents[1].reason = { kind = "asks", source = "classifier", need = "See my last message.", requests = { { quote = "See my last message.", kind = "decide" } },
 		earlier = { at = 50, requests = { { quote = "Write the ADR?", kind = "decide" }, { quote = "x", kind = "magic" }, { quote = "Push it?", kind = "change" } } } }

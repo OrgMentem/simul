@@ -298,7 +298,7 @@ function Route.versions(agent: C.Agent): string
 	local omp = agent.omp
 	local versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "Older omp"
 	if agent.undrawn == true then
-		return if omp ~= nil and omp.outdated then "Not drawn · " .. versions else "Not drawn"
+		return if omp ~= nil and omp.outdated then "not drawn · " .. versions else "not drawn"
 	end
 	return versions
 end

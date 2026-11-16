@@ -2909,6 +2909,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.131.2
+
+- **The reply field's send button shows its arrow again.** 0.131.0 wrote the
+  glyph's icon name as "Send", which Tern does not know, so the button drew
+  empty (user, 2026-11-16: "the send/stop icon has disappeared from the
+  button"). The stop glyph of a send that stops the turn first was unaffected.
+- **Classifier states and omp's terms are lowercase again** (user,
+  2026-11-16: "classifier states were best lowercase too. and \"steer\" and
+  other omp commands"): the reason pill (asks, offers, blocked, not drawn…), the
+  request groups (decide, tell, sign in, do, wait), the quick-action states in
+  settings › Replies (asks, choice, any turn…), the steer and btw chips and tag,
+  and the delivery modes (steer, after the turn, interrupt and send). Buttons
+  that run a command, such as Retry and Hand off, keep sentence case.
+
 ## Changes in 0.131.1
 
 The settings marker reads **(default)** again, in lowercase (user, 2026-11-16:

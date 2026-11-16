@@ -1002,10 +1002,11 @@ end
 -- methods"): steer is omp's ⏎ while it works, after the turn its ⌃Q
 -- follow-up, and interrupt stops the turn first. ⌘⏎ again steers; esc goes
 -- back to the text.
+-- omp's delivery modes keep omp's lowercase words (kit C9 exception).
 local MODES: { { mode: C.Mode, label: string, title: string, n: number } } = {
-	{ mode = "steer", label = "Steer", title = "omp takes it at its next step, after the running tool (⏎ in omp)", n = 1 },
-	{ mode = "follow_up", label = "After the turn", title = "omp takes it when this turn ends (⌃Q in omp)", n = 2 },
-	{ mode = "interrupt", label = "Interrupt and send", title = "Stops the turn now (Ctrl-C), then sends it", n = 3 },
+	{ mode = "steer", label = "steer", title = "omp takes it at its next step, after the running tool (⏎ in omp)", n = 1 },
+	{ mode = "follow_up", label = "after the turn", title = "omp takes it when this turn ends (⌃Q in omp)", n = 2 },
+	{ mode = "interrupt", label = "interrupt and send", title = "Stops the turn now (Ctrl-C), then sends it", n = 3 },
 }
 
 local function mode_row(agent: C.Agent): any
@@ -1155,7 +1156,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
-		local glyph, label = "Send", Route.editor_hint(ctx)
+		local glyph, label = "send", Route.editor_hint(ctx)
 		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
 			send_class ..= " is-flying"
 			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
@@ -1226,7 +1227,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	end
 	local record = shown.record
 	local head: { any } = {
-		U.text("ar-btw-tag", "Btw", "tag"),
+		U.text("ar-btw-tag", "btw", "tag"),
 		U.text("ar-btw-q", record.question, "q"),
 	}
 	-- Tern's spinner while omp writes (the word goes to the title); the

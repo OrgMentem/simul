@@ -18,7 +18,9 @@ for _, row in Sheets.SETTINGS do
 	sentence(row.label)
 	sentence(row.hint)
 end
-for _, label in C.GROUP_LABEL do sentence(label) end
+-- Classifier states stay lowercase (kit C9 exception).
+for _, label in C.GROUP_LABEL do assert(label == string.lower(label), label) end
+for _, w in C.WHEN do assert(w.short == string.lower(w.short), w.short) end
 for _, action in C.default_actions() do sentence(action.label) end
 for _, state in { "decide", "tell", "step", "wait" } do
 	for _, choice in Asks.choices({ group = state, kind = "check", agent_can = true }) do

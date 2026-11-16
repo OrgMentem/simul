@@ -495,7 +495,8 @@ Contracts.REQUEST_KINDS = {
 -- Decide, tell and sign in held 75 % of the blocking requests (43 % of all).
 Contracts.REQUEST_GROUPS = { "decide", "tell", "sign_in", "step", "wait" }
 -- The card's words for the groups (`step` shows as "do"; `do` is a Luau keyword).
-Contracts.GROUP_LABEL = { decide = "Decide", tell = "Tell", sign_in = "Sign in", step = "Do", wait = "Wait" }
+-- Classifier states: lowercase (kit C9 exception).
+Contracts.GROUP_LABEL = { decide = "decide", tell = "tell", sign_in = "sign in", step = "do", wait = "wait" }
 
 -- A classifier's `answer` word, or nil for anything else.
 function Contracts.request_answer(v: any): RequestAnswer?
@@ -1453,17 +1454,17 @@ Contracts.ACTIONS = {
 } :: { QuickAction }
 
 -- The states in the order the settings show them: key, short name, and what
--- it means.
+-- it means. The short names are classifier states: lowercase (kit C9).
 Contracts.WHEN = {
-	{ key = "asks", short = "Asks", long = "the agent asks you something" },
-	{ key = "choice", short = "Choice", long = "it asks one thing: to pick one of its options" },
-	{ key = "offers", short = "Offers", long = "it offers more or stops early" },
-	{ key = "failed", short = "Failed", long = "the turn failed" },
-	{ key = "blocked", short = "Stuck", long = "it says it is stuck" },
-	{ key = "long", short = "Long reply", long = "its reply is long" },
-	{ key = "context", short = "Context 60%+", long = "the context is 60% full or more" },
-	{ key = "working", short = "Working", long = "while it works" },
-	{ key = "turn", short = "Any turn", long = "after any finished turn" },
+	{ key = "asks", short = "asks", long = "the agent asks you something" },
+	{ key = "choice", short = "choice", long = "it asks one thing: to pick one of its options" },
+	{ key = "offers", short = "offers", long = "it offers more or stops early" },
+	{ key = "failed", short = "failed", long = "the turn failed" },
+	{ key = "blocked", short = "stuck", long = "it says it is stuck" },
+	{ key = "long", short = "long reply", long = "its reply is long" },
+	{ key = "context", short = "context 60%+", long = "the context is 60% full or more" },
+	{ key = "working", short = "working", long = "while it works" },
+	{ key = "turn", short = "any turn", long = "after any finished turn" },
 } :: { { key: When, short: string, long: string } }
 
 local KNOWN_WHEN: { [string]: boolean } = {}

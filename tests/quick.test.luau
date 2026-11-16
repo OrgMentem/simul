@@ -122,7 +122,7 @@ do
 	end
 	check("a side question: btw", chip("explain", "/btw why", idle) == "btw:btw")
 	check("another command: its name, unless the label names it", chip("shrink", "/compact", idle) == "cmd:compact" and chip("retry", "/retry", idle) == "-" and chip("hand off", "/handoff", idle) == "-")
-	check("to a working agent: text steers, a refused command and text set for after its turn wait (a clock)", chip("go", "Go on.", working) == "steer:Steer" and chip("hand off", "/handoff", working) == "clock" and chip("then", "Then test.", working, "after") == "clock")
+	check("to a working agent: text steers, a refused command and text set for after its turn wait (a clock)", chip("go", "Go on.", working) == "steer:steer" and chip("hand off", "/handoff", working) == "clock" and chip("then", "Then test.", working, "after") == "clock")
 	check("/btw beside a working turn keeps its chip", chip("status", "/btw where are you", working) == "btw:btw")
 end
 

@@ -314,11 +314,11 @@ do
 		local got = if row then state_of(row) else nil
 		check(string.format("row %d says %q", pane, want), got == want, tostring(got))
 	end
-	says(101, "ledger-app", "Asks")
-	says(104, "radar-kit", "Blocked · 2 to-dos open")
+	says(101, "ledger-app", "asks")
+	says(104, "radar-kit", "blocked · 2 to-dos open")
 	says(105, "radar-kit", "Phase 2 of 2 · 6/9")
 	says(106, "browser-kit", "3/5")
-	says(107, "browser-kit", "Awaits")
+	says(107, "browser-kit", "awaits")
 	says(108, "homebase", "40m")
 	says(109, "homebase", "2d")
 	says(110, "papyrus", "Parked 2h")
@@ -341,7 +341,7 @@ do
 	local stopped_chips = if stopped then Fake.by_class(stopped, "ar-reason") else {}
 	check(
 		"row: unanswered work has a chip with its own glyph (a handoff state is muted in the signal palette)",
-		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-t-mute") and state_of(stopped :: Fake.Node) == "Unanswered"
+		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-t-mute") and state_of(stopped :: Fake.Node) == "unanswered"
 	)
 	local asking = row_at(sample_root, i_of("ledger-app"), 101)
 	local asking_chips = if asking then Fake.by_class(asking, "ar-reason") else {}
@@ -661,8 +661,10 @@ do
 	-- Labels use sentence case; literal ages, agent titles and project names keep their case.
 	local classes = { "ar-chip", "ar-pdl", "ar-pstate", "ar-btn-l", "ar-reason-l" }
 	local upper: { string } = {}
+	-- Kit C9 exception: a reason state (the classifier's word) stays lowercase.
+	local STATES = { asks = true, offers = true, failed = true, dialog = true, blocked = true, awaits = true, waiting = true, done = true, unsure = true, finished = true, unanswered = true }
 	local function lower(text: any)
-		if type(text) == "string" and string.match(text, "^[a-z]") ~= nil and text ~= "now" and not string.match(text, "^omp[%s']") then
+		if type(text) == "string" and string.match(text, "^[a-z]") ~= nil and text ~= "now" and not string.match(text, "^omp[%s']") and not STATES[string.match(text, "^[a-z]+")] then
 			table.insert(upper, text)
 		end
 	end

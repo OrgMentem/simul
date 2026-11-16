@@ -409,7 +409,7 @@
 	.ar-lanes {
 		padding: 6px 0 0;
 	}
-	/* Cards run edge to edge (user, 2026-11-09; README); a card keeps edge and corners (flush read as cut off). */
+	/* Cards run edge to edge (user, 2026-11-09; docs/guide/phone.md); a card keeps edge and corners (flush read as cut off). */
 	.ar-lane-body {
 		padding: 0;
 		scrollbar-width: none;

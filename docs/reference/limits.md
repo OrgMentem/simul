@@ -1,0 +1,416 @@
+# Limits
+
+- If no area has a projects folder, Radar uses the person's older root setting:
+  `project_root` or `AGENT_RADAR_ROOTS`, else `~`.
+  That setting can name the same folder as a `projects_folder: false` area.
+  This is an accepted edge: Radar takes the path from the person's setting,
+  not from the area's first path.
+
+- The rail and the palettes (0.73.0) were checked in a Tern 0.9.12 sandbox on
+  the `palette` fixture (16 cards in the needs lane): shots at wide 1280 × 860
+  dark and light, narrow 760 × 900, phone 390 × 844 and on its side 874 × 402
+  for each palette, and the open card's top after a tap on each of the 16
+  pips (all 194 or 195 px, the lane's top 151 px plus 43, after the second
+  placing; before it, cards near the end of the lane ended up to 220 px off,
+  and the old 59 px layout had the same fault for its last three cards).
+  `tools/shots.sh rail` makes the docs set: every palette at wide dark and
+  light, narrow, phone and side (`docs/assets/screenshots/rail-<palette>-<size>-<theme>.png`) and
+  the Palette row (`docs/assets/screenshots/settings-palette.png`); the other docs/assets/screenshots/*.png come from
+  the normal run.
+  Not proven: touch on a real iPhone, the travel frames mid-step (no frame
+  capture of a step was taken), reduced motion, the tones in the user's own theme
+  (his `--warn` is teal, the sandbox's orange), and a list update while a step
+  plays. A bar pip is 6 px high at least and, on the phone and on its side,
+  takes taps 22 px wide (0.73.11), 12 px of it over the cards' right edge.
+  0.73.12 was checked at 402 × 874 (the open card 10 to 382 px beside the
+  rail and 10 to 392 in a lane without one, the rail's tap area 370 to 392,
+  the bars at 389 to 392; taps at x 372, 383 and 390 opened that pip's card,
+  no sheet), at 402 × 480, as with the keyboard up (the card 10 to 382, the
+  rail 370 to 392), and at 874 × 402 (the card 28 to 846, the rail 836 to
+  858; the side layout did not change). 0.73.2
+  (bars in every palette, the open bar in the accent colour) was checked in a
+  sandbox at 402 × 874 with the last of the 16 cards open (16 slots of 37 px),
+  on a lane of three cards (56 px slots, centred) and on a phone on its side
+  (874 × 402: 16 slots of 8 px, the open one among them). A lane whose bars
+  need more than the rail's height (6 px and a 3 px gap each) starts at the
+  rail's top and the last ones are cut off; `j` and `k` still reach those
+  cards. The rail tells cards apart by colour and brightness only; a user who
+  needs more than colour has the glyph on each card's pill. The styles total
+  236,976 bytes of Tern's 262,144.
+
+- Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
+  A package probe file triggered `settings loaded`; `sync` triggered plugin
+  reloads. Before the fix, search, sheets and form drafts disappeared; lane
+  selection and reply text survived. A native context menu stayed open in
+  the probe-file check without plugin help.
+  After the fix, tree rects matched across both triggers: a phone carousel
+  card at y=197, the reply field at y=639.59, the new-agent field at y=616.5,
+  and a settings draft at y=228.45. The filter, drafts and field focus stayed.
+  The checks also cover a closed card, form options, narrow search and the
+  landscape projects view. Wide dark/light, narrow, phone and landscape
+  screenshots were inspected. Native context menus also stayed open across
+  both reloads. After the review fixes, the session explorer kept row 3
+  (`Port the cache rules`) at y=253.20, and an active phone reply kept its card
+  at y=68 and its field at y=745.5. The logo draft stayed on `atlas-docs`;
+  its row moved 4 px (y=166.45 to 170.45). Unit tests cover the remaining
+  stored choices, changed lanes, unloaded historical lists, reordered rows
+  and stale restore callbacks.
+  Arbitrary scrolling still fails: the fleet offset changed from 98 to 0 px.
+  The fixed native-scroll probe loses 176 px even with identical view frames.
+  No physical iPhone, real-agent change during restoration, daemon restart,
+  or independent window-only restart was tested. Transient animation progress
+  and native text selection outside fields are not part of the saved state.
+
+- The carousel (0.52.0) was checked in a Tern 0.9.12 sandbox on the fixture
+  (`ctl tree` rects, frame captures 120 ms apart): the roll plays (a frame
+  mid-step showed the new open card at scale 0.979 and opacity 0.87, the
+  next at 0.998), the open card stays 218 px down its lane through a step,
+  the place says `4 of 6` after `j`, the quiet setting fades the other lanes
+  and the fleet notices, and an open loop tail shows its holder; at
+  1000 × 800 and 760 × 900 the cards keep their contents; at 390 × 844 the
+  phone's tab says `4/6` and the reply and keyboard layouts hold. Not proven:
+  the iPhone itself (its scroll snap, a fling), a wheel's snap on the Mac
+  after this build (the prototype showed it), the reduced-motion rules, the
+  roll during a glide, and a list update that adds a card above the open
+  one in this build (the prototype measured it; `tests/carousel.test.luau`
+  covers the comparison). Tern facts it rests on: a block gets no scroll
+  event, so a wheel cannot step the open card; `@media` takes `max-width`
+  only (no `min-width`, lists or `not`), so `carousel.css` writes its layout
+  four times; a plugin whose styles total more than 256 KiB does not load,
+  so each roll keyframe holds only `from` (the styles total 166 KB).
+
+- The roster registry (0.52.1) was checked only in a Tern 0.9.12 sandbox,
+  with a test copy that hides the roster panes from `tern.pane.list()`; not
+  on the user's daemon, whose host list misses the roster's pane. Not covered:
+  a roster that closes while no window half runs (a window half that failed
+  to load, or a third roster past the limit, which no window serves) stays in
+  the registry until the host half reloads (a plugin reload or a daemon
+  `settings loaded`: `init` runs only for the open blocks), and until then it
+  holds one of the two served places. A roster moved to another Tern window,
+  if Tern fires `pane_closed` for that, would leave the registry (a
+  `pane_closed` is taken as a close; the window checks only that the pane is
+  no longer in its own sessions).
+- Projects search does not match repo lines or branch names; a search filter
+  hides the repos card. `j` and `k` do not reach its repo lines.
+- The rumen line has no tap action. Git facts reflect local state only;
+  Agent Radar never fetches and shows no behind count.
+- A roster action uses a link to wake its home window, with a 1 s timer
+  fallback. The new link path still needs its release sandbox check.
+- Each window lists only the agents of its own sessions, and one window writes
+  the bar's file: with agents in two windows, the bar shows only the queue of
+  the window where more of them need you.
+- Agent Radar tells an agent from a script only by what Tern reports. An agent
+  block with no model and no reply yet, whose program is not omp, `claude`,
+  `codex` or `copilot`, does not count until it replies: for example, an agent
+  Tern runs under another program's name that asks for permission before its
+  first answer.
+- Tern 0.9.8 reads OSC 7501 program status (omp sends it since 18.8.7) for its
+  own pane icons, inbox and notifications, but plugins get only what
+  `cx.agents:list()`, `agent_state` and `agent_finished` carry: not the
+  `blocked` kind, the question or error text (`msg`), the progress or the
+  program name, and no pane that Tern does not list as an agent block.
+  Agent Radar reads omp's transcript for those instead (checked 2026-10-31).
+- The layout follows the window's width, not the pane's: in a split, four
+  columns of a 1728 px window still share half its width. When the last
+  agent leaves the lane that holds the cursor, the cursor stays in that lane,
+  which then takes no column on the Mac: no lane header is marked and `j` `k`
+  move nothing until `h` or `l` picks a lane with cards (the phone keeps
+  showing that lane's tab, as before).
+- The text fields get no autocorrect, suggestions, dictation, space-bar caret,
+  iOS selection handles or Speak on the iPhone. Tern turns those on for its
+  chat and Carly fields only, and a plugin's field has no prop that asks for
+  them (asked of Stencil: items 13 and 20 of the bug report). The plugin cannot
+  do it with native editing either: in a Tern 0.9.11 sandbox the text system's
+  correction (`ctl select-text`, then `ctl commit`) replaced a word in omp's
+  composer, but in a plugin field, with or without the `edit` feature, it only
+  typed the word after the old one (2026-11-04). A tap and a drag-select with
+  the mouse or the Mac keyboard do work (0.72.0, native editing).
+- Native editing is Tern's, so a few keys changed meaning in a field that has
+  text (0.72.0): Home, End, `⌘←` and `⌘→` always move the caret in the drawn
+  line and never reach the roster (it binds none of them; an omp chord you put
+  on one of them in your omp keybindings file for the new-agent options would
+  not work while the field has text). `⏎` with a Tern selection inserts its new
+  line at the roster's own cursor, not over the selection, because Tern tells
+  the roster about a selection only when something replaces it. A paste of
+  only an image over a selection deletes the selection and attaches nothing (Tern
+  sends an edit with no text; a copied image file's path does attach).
+- A pasted image reaches the roster as a paste with no text (Tern 0.9.11):
+  the roster reads the Mac's clipboard, so on the phone the image comes only
+  through Universal Clipboard, and a stale image on the Mac's clipboard would
+  come instead (its thumbnail shows which one came).
+- A window that is hidden runs its timers only when something wakes it. Agent
+  output wakes it, so the sound and the export can come late while the window is out
+  of sight. The bar item does not depend on it for time: it computes colours from
+  the deadline itself.
+- An agent that never reports `done` or `failed` (it clears its progress
+  without saying how the turn went) sends no `agent_finished` event, so it gets
+  no finished sound. It still counts as idle, shows in the roster and, until you
+  look at it, shows the **finished** badge and takes part in the queue.
+- Tern's alert stands until you look at the pane or act on the agent from the
+  roster, and Tern raises no second alert while it stands. Agent Radar follows
+  the same rule, so a pane that finished twice without you looking at it is
+  announced once, and an agent that begins waiting while the alert stands gets
+  no waiting sound either: Tern's banner and Needs-you entry already cover it.
+- A clear of Tern's alert puts back the tab that the agent's session showed
+  only when this window half saw you in that session since it loaded (it keeps
+  the pane a session showed from the focus events). Otherwise, that session
+  then shows the agent's tab. A parked agent keeps its alert: a pane in no tab
+  cannot take the focus.
+- Tern clears every alert when its window opens again (a sandbox omp that
+  finished behind the roster had `alert = true` before the window closed and
+  `false` after it reopened, 2026-11-03). After a relaunch an agent's finished
+  turn therefore rests on `since` alone: one Tern lists more than two minutes
+  after the window opened has lost it.
+- For agents on a remote host (a pane that `cx.hosts:list()` does not place
+  on the local machine), the project is the directory name: the `.git` check
+  reads only this machine; the cache state is not read (the host half sees the
+  local machine's transcripts), so only the model's rule applies.
+- Pane ids can differ between windows, and the roster and the claims are
+  shared. A row therefore also carries the agent's directory; when the id does
+  not match it, the click opens the one agent in that directory, if there is
+  just one. Windows that know one remote pane under different ids claim its
+  notices separately, so each can toast it.
+- The context meter exists for omp only: it reads omp's composer, and shows
+  nothing for any other agent.
+- The cache state of an agent that is not omp is an estimate from its model's
+  rule: a Claude Code agent on a subscription is cold after five minutes here,
+  though Anthropic keeps its cache an hour; a wrong early grey costs a glance, as
+  Collie argues, while a wrong warm would send you back to a dead cache.
+- The cache state is only as good as the transcript match. See
+  [Which transcript](../concepts/prompt-cache.md) for the failure cases: an agent without
+  Tern's session link that shares its directory is `unknown`; an omp outside Tern
+  can fool the directory match; the host half reads only the local machine.
+- **Past sessions** are the files of omp's own folder for the project's
+  directory, as `omp --resume` lists them: sessions started in a subfolder of
+  the project, or in a worktree, are in other folders and do not show. A
+  session that an omp outside Tern still writes counts as closed, because only
+  Tern's panes say which file they write; resuming it gives a second omp on it,
+  and omp then moves the second one's turns to a new session file. A card shows
+  while its project has an agent or one of the window's Tern sessions holds
+  it; with neither, its past sessions are off the view. The time on a line is
+  when the session was last written, which can be some minutes before it was
+  closed. Resuming on the phone opens the session on the Mac, as the plus does.
+- **Projects with no agent** come from the Tern sessions of the window the
+  roster is in. A session that holds two projects gives a card to one of them
+  (the one named like it, else the one most of its panes are in). A session
+  that never showed a pane finds its folder only beside a known project's
+  folder, and only when that folder holds `.git`. A remote pane's directory is
+  left out. At most 32 sessions per window are remembered (`LIMIT.places`).
+- The host half has not been run on Linux (its `stat` and `tern` lookup have a
+  Linux branch). It does not run on Windows.
+- `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
+  are not in the SDK types yet. Without them the name falls back to the pane
+  title, then the command, and every pane can toast.
+- Tern pauses a hook that runs over its time budget (5 s at first, doubling
+  for each new trip within 10 minutes, up to 5 minutes) and resumes it by
+  itself. Sandbox probes show repeated file and kv calls can also trip the
+  budget; JSON encode/decode loops did not. A pause affects that hook kind in
+  every plugin. So the radar polls from three drivers of different hook kinds in
+  a relay: `tern.timer`, then `tern.sleep`, then a watch loop, a `sleep` child
+  every 60 seconds whose end runs a process callback. Only one driver polls
+  (milliseconds of work); the others only note that they ran (microseconds). A
+  driver takes over once every driver before it has been silent for 2 minutes
+  while it kept running, and it logs `agent-radar polls from the sleep loop` (or
+  `the watch loop`). In that wait the window's events poll, and the bar follows
+  focus changes and commands. A sleeping window stops all its drivers at once,
+  so it never hands the turn on. The export does not wait for a paused process
+  callback: a write with no answer after 6 seconds counts as ended, because the
+  shell moves the file without it. A call of a poll over 100 ms produces a
+  rate-limited slow line; ten-minute summaries record p50/p90/max for each
+  measured part, `poll` for each call of a poll and `poll.calls` for the calls
+  of a poll that needed more than one.
+- In App Nap (the screen locked or the display off, or every Tern window
+  hidden; `ps -o pri` shows 4 for the Tern app) macOS runs the app's Lua about
+  four times slower, and the budget counts that time. On 2026-11-05 every poll
+  of a 19-agent window then ran past 50 ms and was stopped before it stored its
+  list, for 47 minutes. Since 0.51.0 a poll that one call cannot finish goes
+  on in the next calls (`lib/slice.luau`), and a call that has run 12 ms ends
+  its part at the next safe point. The list then comes a few calls later. In
+  0.51.0 the poll had three safe points, and its middle part alone could run
+  past the budget: on 2026-11-06, with the Mac locked from 14:14, one part
+  took 118 ms, the hooks paused for up to 5 minutes, and every send said
+  `not updating, try again later`. Since 0.55.1 the poll has a safe point after
+  each of its parts (see 0.55.1) and one after each agent, and since 0.55.3
+  its publish has safe points too. One native call (`cx.agents:list()`, a kv
+  read) still cannot be split, nor can a publish that runs outside a poll
+  (a roster's open, an action, the action loop's held-back write). Tern 0.9.12
+  does not keep its app out of App Nap (item 16 of `tern-bug-notes.md`),
+  but a macOS setting does: `defaults write so.stencil.tern NSAppSleepDisabled
+  -bool YES`, then `tern restart`. With the screen locked, a sandbox app
+  without it went to priority 4 within 30 s, and one with it stayed at 31.
+  The user's Mac has it since 2026-11-06. The cost: a hidden Tern uses more power.
+- A timer callback that runs over its budget also takes with it the other timer
+  callbacks that were due in the same round (a `tern.sleep` callback that ran
+  over did not), and a dropped callback ends its timer chain without an error
+  (Tern 0.9.8, 2026-10-31). In 0.16.2 the
+  action loop stopped that way, and every reply, jump and full text then stayed
+  `sending…`. Since 0.16.3 each timer chain (the timer driver and the action
+  loop) starts again when a paused hook resumes, a watchdog in the sleep and
+  watch loops starts a chain that has been silent for 3 s (it logs `a timer
+  chain stopped; starting it again`), and while the timer hook is paused the
+  sleep loop does the actions once a second.
+- A restart needs omp to run in a pane of this machine and a session file that
+  exists (omp writes it after the first reply). An omp that is its pane's own
+  program restarts in a new pane in the same place: Tern starts it without your
+  shell's setup, and the pane's scrollback starts again.
+- A parked agent cannot restart until it is back in a tab, and Tern does not
+  say which session it was parked in, so it comes back in the current one.
+  While it is parked, its row has no last message and no context: those come
+  from the window, which cannot read a pane in no tab.
+- Tern can list a pane in no tab that no window call reaches (seen
+  2026-10-31 for two of the user's agents, idle since 21 and 23 October; since
+  then a Tern update replaced the daemon in place and the window restarted).
+  Tern refused to move them ("unknown block/session, sole block already
+  there, or another host"). A sandbox gives the same answers for a pane that
+  another window parked, and no plugin call (move, unpark, float, arrange,
+  close) reaches it: only that window, or Tern itself, can bring it back.
+  Agent Radar then shows its notice and keeps the row in the fleet lane; its
+  close still works, through `tern close` (proven 2026-11-02 in a 0.9.9 sandbox
+  with a real omp parked by window "" and closed from a roster in window 2, and
+  on the user's two panes by hand). A close of a parked agent does not check it
+  again through the window first, so it relies on the host half's list, which
+  is a few seconds old at most.
+- `not drawn` was proven in a Tern 0.9.10 sandbox with a real omp 18.16.0
+  (2026-11-04), not on the user's Tern: the cause of TOUCH's loss is not known,
+  so the test closed the omp's surface itself by writing a surface protocol
+  close (`ESC _ tsp;x;{"id":"s:1"} ESC \`) to the omp's tty. Tern then kept
+  the agent in its list with no model (and kept its last message once the
+  session had a turn), its pane's kind stayed `agent`, `cx.session:surface`
+  answered nil, and `tern capture --surfaces` still gave the kept text, so
+  that is no test. The roster marked it 34 s later, and its card's restart
+  drew it again in the same pane; quitting omp (`⌃D`) and closing its pane
+  marked nothing over 40 s. An omp started in rows mode (`PI_TUI_NATIVE=0`)
+  looks the same to Tern and shows as `not drawn` too; its restart starts it
+  without that variable, in Tern's own mode. An omp that never wrote its
+  session file (lost before its first reply) cannot restart: quit it in its
+  pane.
+- A roster shows its own window's agents only: Tern's agent list holds one
+  window's sessions, and the host half's `tern inspect` reads the first
+  window's. Agents in another open window show in that window's roster;
+  those in a closed window's sessions show in the fleet lane's background
+  part (**Agents in the background**). Tern lists a closed window's key
+  nowhere (`tern ls --window K` names the open windows only), so the host half
+  probes keys 2 to 12, and 4 past the highest one it has seen open: a window
+  with a higher key that closed before Agent Radar saw it open is not found.
+  Only omp agents with a session file show there (Tern names no other
+  agent's), and the projects view does not list them.
+- For an agent that is not omp, a time that Agent Radar first saw after a Tern
+  or plugin start is when it first saw it, not when the state began.
+- A restart keeps the flags, the directory and the shell's environment, but
+  not variables set for that one command (`PI_CONFIG_FILES=… omp`): only the
+  command line is visible from outside.
+- The shell, not Agent Radar, decides which omp a bare `omp` starts. When the
+  shell's `omp` is not the newest omp that Agent Radar found, the restarted
+  agent runs the shell's, and its badge stays amber.
+- Tern announces the old omp's exit as a failed command (status 143) for a
+  pane you are not looking at: one Tern notice per restarted agent.
+- A restart does not keep what lives only in the old process: background jobs,
+  an unsent draft in the composer, and Tern's scrollback of the old omp.
+- **Not proven in 0.14:**
+  - Real iPhone touch and text entry. The phone layout was checked only as the
+    desktop renderer at phone width, with fixture clicks.
+  - The two-window merge is not built. Each roster shows the agents of its home
+    window; another window appears as a note that expires after 60 s without
+    its heartbeat. The bar and the hotkey keep one queue per window. No action
+    crosses windows.
+  - The classifier through omp. 0.71.0 sends `/v1/chat/completions` to
+    `omp auth-gateway stdio`, as the judge's request did with System One
+    (`/v1/systemone`, until 0.70.2). On omp 18.18.1 that gateway answered no
+    System One request; chat completions work (see the classifier's bullet
+    below). The model's credentials are your omp's: `omp` must have one for the
+    chosen model, or the phrase rules label every turn.
+- **Sends.** The roster never sends a reply to an agent in `waiting_input`:
+  probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
+  open and the text arrives as a new prompt after the dialog closes. Tern gives no
+  receipt, so `sent` is confirmed only from the transcript. A timed-out
+  receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
+  from it, and a resend is a new send of the same text with a duplicate
+  warning. The probe sent to a sandbox haiku omp (the text showed as a new
+  user message 513 ms after the send). The receipt and dispatch logic is
+  tested with a fake agents API; it was not run against your own agents.
+- **Answers depend on omp's dialog as omp 18.15 draws it** (Tern 0.9.9,
+  2026-11-02): the node roles (`omp.editor.ask`, `omp.ask.options`, …), the
+  row keys, the `Custom answer` and `Note for …` labels of its own field, the
+  `✎ ` span of a note, and the keys of its Note (`n`) and highlight (the
+  arrows). A later omp that
+  draws the dialog another way gives cards with the question and options as
+  text and `answer in its pane`, as before 0.24.0, until `lib/ask.luau`
+  follows it. Proven in a sandbox with real haiku omps, from a probe plugin and
+  then from the roster: a tap on an option, Other… with an answer typed in the
+  card, checks with Next, the review's Submit, two questions in one dialog,
+  and a pane in a background tab and in another Tern session; each answer
+  reached omp, which replied with it. Hide and Show, and back from omp's own
+  field, were proven with the probe only. Notes (0.29.0): from the roster, a
+  note on the third option of a single-select question and on a check of a
+  multi-select one, with omp's tab in the background, reached omp's result
+  (`note`, `noteOption`); from the probe, a note on the second question's
+  check after the first question was answered (the arrows clear omp's "the
+  one just picked"), and a note's text after an option's description. omp
+  gives an answer no receipt: the card shows a check once the events went,
+  and omp's next question (or its reply) is the proof. Not tried: your own
+  agents, a phone tap on a real dialog, a parked agent's dialog, and a note
+  while you type in omp's composer (the card then refuses: `the question
+  takes no note now`).
+  omp 18.18 asks with an HTML form instead (0.82.0): the card reads the
+  form's roles (`omp.ask.form`, `omp.ask.field`, `omp.ask.well`, …), shows
+  the shown tab's fields, and each tap changes the form in the pane (a pick,
+  a check, the live editor on a text field or Other) until its Next or
+  Submit. Proven from the roster in a sandbox with a real haiku omp
+  (18.18.6): a radio pick, two checks and Other typed in the card, a
+  textarea and a number field on one tab, Next to Review and its Submit
+  (omp's result held every answer), and a one-question form's Submit. Hide
+  was read only from a probe capture. Not tried: your own agents, a phone
+  tap on a real form, a `<select>` field, and a form with more than 8 fields
+  on one tab (the card says how many it left out).
+- **Reasons are labels, not filters.** A finished turn stays in "needs you"
+  whatever its reason; the label changes, and the order changes only where the
+  cache does not decide (see **The queue**).
+- **The classifier sends data out** (0.71.0). The agent's visible text of each
+  finished turn it reads (at most 20,000 characters, the end kept) and the
+  prompt that began the turn (at most 2,000) go to the provider of the model in
+  the **classifier model** setting, through your omp. Measured on 2026-11-08 on
+  400 of the user's 1,397 turns (see *What it is for*), against the ratings of two
+  other models: one call of GLM 5.3 or GLM 5.3 Flash reached a mean Cohen's
+  kappa of 0.72 to 0.79 over the kinds of request, against 0.44 for the judge
+  alone on the whole turn. GLM 5.3 (the default until 0.126.0) took a median
+  1.9 s (p90 4.7 s) and about $0.003 a turn at list price; three runs agreed
+  closely. GLM 5.3 Flash costs about $0.0004 a turn but varied from run to run. In the
+  study the model's output was not valid JSON in about 0.3 % of the calls; the
+  phrase rules then label that turn. What was not proven:
+  - The study read every text block of whole transcripts, and so does the
+    host: it reads the transcript first, also while omp's status feed runs
+    (`omp/FEED.md`). Only when that read cannot reach the turn's last message
+    does the classifier get the feed's replies (the end of each: 6,000
+    characters of the first, 1,500 of a later one, 6,000 of the last), which
+    miss text written between tool calls; the host logs each such turn. A
+    transcript read that restarts past the 256 KB of candidate lines the reader
+    keeps has no opening and loses the earliest blocks. How often either case
+    happens was not measured.
+  - The agreement is with two other models, not with the user's own labels, and it
+    was measured on GLM 5.3 and GLM 5.3 Flash only. The default since 0.126.0,
+    `@smol`, is whatever model your omp gives that role, and any other role or
+    model you choose was not measured either.
+  - The quote check collapses white space only. A model that drops Markdown
+    marks or fixes a typo gives a request of the right kind with no quote, and
+    the card then shows the start of the last message.
+  - Three sandbox turns with a real omp (Haiku) and the default model: a question
+    turn gave `asks` with one `decide` request and the copied sentence; a report
+    gave `done`; with the setting `off` the phrase rules answered. The
+    transcript path's labels were tested on synthetic transcripts, the feed
+    path on those real turns.
+  - The model row filters omp's catalogue as `omp models --json` lists it when
+    the settings sheet opens (at most once in 10 minutes); a model added to omp
+    since then shows after that time, and can be typed meanwhile.
+  - Auto-dismiss: a turn the classifier reads as a report can still be one that
+    needed you; see the evidence in **Why an agent needs you**.
+  - A failed call (no omp, a status other than 200, a timeout) makes the script
+    skip omp for 10 minutes, whatever the model setting; a model that wrote bad
+    JSON does not.
+- **A loop is only a handoff to a live agent pane** (`tern run` or `tern send`
+  in the turn's own `bash` calls). A handoff to a shell pane does not count.
+- **Progress is bounded.** The reader takes at most the last 4 MiB of a
+  transcript on first sight and caps its output; past a cap the card says
+  `progress unavailable`. It lags the agent by one host cycle plus one poll
+  (about 3 s).
+- **Only one roster per window is served.** A third roster block shows
+  `one roster per window`.

@@ -154,7 +154,7 @@ Run `bash tools/shots.sh case` for the five-size fixture proof.
   list shows 8 models at most, a part of the id that starts with the first
   word first.
 
-  ![The classifier model row with its list open on "sonnet"](docs/settings-classifier-model.png)
+  ![The classifier model row with its list open on "sonnet"](assets/screenshots/settings-classifier-model.png)
 - `tools/shots.sh settings` names its sandbox after the checkout
   (`set-<folder>`), as the other steps do, so two worktrees no longer drive
   one window.
@@ -368,7 +368,7 @@ Run `bash tools/shots.sh case` for the five-size fixture proof.
   at 760 px and on the phone.
 - **A direct list shows its area names.** For example,
   `agent-areas focus set dev oss` shows `dev, oss` in find, not “Focus”.
-- Added the [Hammerspoon Focus hook](#hammerspoon-writes-the-focus-file).
+- Added the [Hammerspoon Focus hook](guide/bar-and-hotkey.md#hammerspoon-writes-the-focus-file).
   That section gives its gate, permissions, file format, console states,
   checks and device-dependent limits. Reload Hammerspoon to load the hook.
   With no export folder, it waits and checks every five seconds.
@@ -643,7 +643,7 @@ or a bound while Tern suspends a window.
   until Submit too: no round trip, no flicker, no empty second field. The
   per-tap form payloads, the copy's chains, settling and the Saving
   overlay's form branch are gone. Probes 1 and 2 against a real omp 18.20
-  and the plan are in `docs/research/ask-one-shot/`.
+  and the plan are in `dev/research/ask-one-shot/`.
 - Verified in a sandbox with a real omp 18.20 (haiku): from the card's
   keys, a radio, a select, two checks, a required text field, a multi-line
   field and a note on the picked option, sent at Submit; omp received them
@@ -1106,7 +1106,7 @@ Not checked on the iPhone.
   `tools/shots.sh` and its steps differ from 0.100.4's run only where two
   runs of 0.100.4 differ (scroll and animation frames). In a 1728 × 1050
   window split with a shell the roster shows the two stacks
-  ([shot](docs/split-beside-shell.png)), with a third pane (404 px) the one
+  ([shot](assets/screenshots/split-beside-shell.png)), with a third pane (404 px) the one
   row, and closing the other panes gives it the wide layout again. Not
   checked on the iPhone.
 
@@ -1486,7 +1486,7 @@ base. Set up in two places only:
   queue's length, its head with its reason and the head's cache minutes
   (`4 need you · W3 dialog · 4m`), a ring of the head's warm cache life, the
   error tone for a failed turn in the queue, and a click to the head. See
-  [The widget](#the-widget). The status segments are unchanged.
+  [The widget](guide/widget.md). The status segments are unchanged.
 
 ## Changes in 0.92.0
 
@@ -1879,13 +1879,13 @@ the physical iPhone; the sandbox shows the ring over the line's top pixel.
   ring as its 1 px border; an open idle row that is not active has the
   neutral header band, and an open fleet card that is not active a neutral
   edge (it had an accent edge). A project line with the cursor has the ring
-  inside it. ![Ring, wide](docs/active-ring-wide-dark.png)
+  inside it. ![Ring, wide](assets/screenshots/active-ring-wide-dark.png)
 - **Active card setting: Ring or Spotlight** (the user: "can i allow users to
   toggle to D in settings?"). Spotlight (design D) gives the active card a
   neutral edge a step brighter and fades the contents of every other card to
   50 %; a hovered card comes back to 85 %. The carousel's own scale and fade
-  of a card stay as they were. ![Spotlight](docs/active-spot-wide-dark.png)
-  ![The setting](docs/settings-active-card.png)
+  of a card stay as they were. ![Spotlight](assets/screenshots/active-spot-wide-dark.png)
+  ![The setting](assets/screenshots/settings-active-card.png)
 - **One radius scale** (the user: "the border radius of the cards is less than
   my newer UI elements ... giving a more consistent approach"; scale R2).
   `base.css` holds six tokens and every surface takes one: lanes 20 px
@@ -1972,7 +1972,7 @@ checked.
   `actions.hold`): idle's tiers and the fleet on the lane toggle; other
   windows, settings, the other thumb and the layers on the view switch; the
   agents you opened last on **＋**. A card that moves to another lane flies to
-  the lane toggle, which catches it. See [Phone](#phone).
+  the lane toggle, which catches it. See [Phone](guide/phone.md).
 - **The Thumb setting** (Right or Left) mirrors the row and the lane rail for
   a left thumb.
 - **The fleet is a lane again** (user, 2026-11-10: "it was only ever meant
@@ -2309,7 +2309,7 @@ view). All test files pass. A physical iPhone was not checked.
   `esc` worked on the Mac, `esc` in the name went back to the list, and the
   phone's `←` buttons closed the form (`esc` does not reach the block in
   `ctl phone on`, as before). `$T b2 log` showed no error after each start.
-  Screenshots: `docs/new-agent-*.png` and `docs/phone-new-agent-*.png`
+  Screenshots: `docs/assets/screenshots/new-agent-*.png` and `docs/assets/screenshots/phone-new-agent-*.png`
   (`tools/shots.sh new-agent`).
 - Not checked: the iPhone itself (its keyboard, touch, hold, and its CSS
   cache); that a tap on a pill raises the real keyboard (the sandbox's
@@ -2353,7 +2353,7 @@ view). All test files pass. A physical iPhone was not checked.
   opens in a new omp tab. On the phone, pick it in the sidebar." It shows only
   at 520 px or less. Tern cannot move the iPhone's view to the new tab (issue
   24 in `tern-bug-notes.md`). Checked in the sandbox at 390×844 (shown,
-  `docs/page-phone-omp.png`) and 1280×860 (hidden).
+  `docs/assets/screenshots/page-phone-omp.png`) and 1280×860 (hidden).
 
 ## Changes in 0.76.0
 
@@ -2970,11 +2970,11 @@ view). All test files pass. A physical iPhone was not checked.
 
 Run `bash tools/shots.sh crews` for the fixture screenshot matrix.
 The Mac phone shell does not prove physical iPhone touch or keyboard behavior.
-Fixture shots: [closed, two needs](docs/crew-both-wide-dark-closed.png),
-[open, dark](docs/crew-both-wide-dark-open.png),
-[open, light](docs/crew-both-wide-light-open.png),
-[phone](docs/crew-both-phone-open.png), and
-[landscape](docs/crew-both-side-open.png).
+Fixture shots: [closed, two needs](assets/screenshots/crew-both-wide-dark-closed.png),
+[open, dark](assets/screenshots/crew-both-wide-dark-open.png),
+[open, light](assets/screenshots/crew-both-wide-light-open.png),
+[phone](assets/screenshots/crew-both-phone-open.png), and
+[landscape](assets/screenshots/crew-both-side-open.png).
 
 ## Changes in 0.66.2
 

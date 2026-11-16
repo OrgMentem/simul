@@ -1,5 +1,5 @@
 --!strict
--- Design D controls. Decisions: focus_ui.luau header and README Focus controls.
+-- Design D controls. Decisions: focus_ui.luau header and dev/areas-focus-decisions.md.
 -- Rendering reads only the roster projection and counts. The panel owns no view.
 local U = require("./ui")
 local Identity = require("./focus_ui")

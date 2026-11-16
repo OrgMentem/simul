@@ -180,7 +180,7 @@
 		width: 22px;
 	}
 }
-/* Phone (README): rail in the 10px padding, bar 3px in (a tap past it reaches Tern). */
+/* Phone (docs/guide/phone.md): rail in the 10px padding, bar 3px in (a tap past it reaches Tern). */
 @media (max-width: 520px) {
 	.ar-rail {
 		width: 22px;

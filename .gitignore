@@ -1,0 +1,4 @@
+.DS_Store
+# Docs site (Zensical) build output
+site/
+.cache/

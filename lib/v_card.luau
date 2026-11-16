@@ -1878,8 +1878,8 @@ end
 -- sheets: in a 243px lane it left the title and itself a few letters each (a
 -- sandbox, 2026-11-04). Its icons bring it here (Tern's `log-in` arrow, as
 -- bring back is) and close it; a tap on the row asks to bring it here too. No
--- window call reaches it, so it has no open card, cursor or keys (README
--- *Agents in the background*).
+-- window call reaches it, so it has no open card, cursor or keys
+-- (docs/guide/agents.md, *Agents in the background*).
 function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	local pane = tostring(row.pane)
 	local kids: { any } = {

@@ -365,7 +365,7 @@ end
 -- a reload the correction waits for the feed's next write.
 --
 -- Tern still lists the agent as working, and an `ask` to a pane that Tern
--- holds a prompt for is refused (Tern 0.9.10, README: steer and follow-up), so
+-- holds a prompt for is refused (Tern 0.9.10, docs/guide/replying.md: steer and follow-up), so
 -- a reply to it goes through omp's composer (`Feed.unstarted`,
 -- lib/actions.luau).
 Feed.UNSTARTED_S = 30

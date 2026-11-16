@@ -873,7 +873,7 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 	end
 end
 
--- One step of a form's one-shot answer (user, 2026-11-13; docs/research/
+-- One step of a form's one-shot answer (user, 2026-11-13; dev/research/
 -- ask-one-shot/PLAN.md): the events that bring the pane's form (`read`, nil
 -- when it shows none) closer to the card's answers (`target`, lib/
 -- form_answers.luau), and whether to wait for the next read ("wait"), the

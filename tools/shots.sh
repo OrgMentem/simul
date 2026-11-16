@@ -15,7 +15,7 @@
 # options (dialog-note). The wide header is one row (view tabs, the search and
 # the settings icon); at 640 px wide or less, or 500 px high or less, the one
 # row at the roster's foot takes its place (lib/v_row.luau). The names are the
-# ones README.md references under docs/.
+# ones the docs site references under docs/assets/screenshots/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
 #
@@ -24,14 +24,14 @@
 # of its lane, opened by a tap on its pip, for each of the three palettes
 # (signal, multicolour, mono: the Palette setting, chosen in the settings
 # sheet) at wide 1280 x 860 dark and light, narrow 760 x 900, phone 390 x 844
-# and a phone on its side 874 x 402 (docs/rail-<palette>-<size>-<theme>.png),
+# and a phone on its side 874 x 402 (docs/assets/screenshots/rail-<palette>-<size>-<theme>.png),
 # then frames of a step and of a jump of four cards mid-travel
-# (docs/rail-travel-*.png, taken at about 14 a second with the Tern CLI).
+# (docs/assets/screenshots/rail-travel-*.png, taken at about 14 a second with the Tern CLI).
 #
 # `tools/shots.sh widget` takes Tern's widget bar (Tern 0.9.17) at 1280 x 860
 # dark in the baseline scenario: Plugin segments, then the queue widget
 # (lib/widget.luau) placed twice, as a ring (its default) and as text
-# (docs/widget.png). A fresh Tern has no widget bar, so this step starts its
+# (docs/assets/screenshots/widget.png). A fresh Tern has no widget bar, so this step starts its
 # window with `tern-sandbox --widgets`.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -44,7 +44,7 @@ if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
 if [ "${1:-}" = settings ]; then NAME="set-$(basename "$here")"; fi
 if [ "${1:-}" = new-agent ]; then NAME=shots-new-agent; fi
 if [ "${1:-}" = stream ]; then NAME=stream-ui; fi
-OUT=$here/docs
+OUT=$here/docs/assets/screenshots
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
 # lane switch the target is drawn a tick later, and a click with nothing to
@@ -269,7 +269,7 @@ fi
 # with the keys and another lane's open card beside it: the accent ring at
 # wide dark and light, narrow, phone and on its side, the parked card open in
 # the fleet lane beside the context care card, then the Active card setting's
-# Spotlight at wide dark and light and phone (docs/active-<ring|spot>-*.png)
+# Spotlight at wide dark and light and phone (docs/assets/screenshots/active-<ring|spot>-*.png)
 # and its row in the settings sheet.
 if [ "${1:-}" = active ]; then
 	t start

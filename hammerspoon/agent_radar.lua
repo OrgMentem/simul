@@ -17,7 +17,7 @@
 -- forward and posts the plugin chord for the message. kanata restarts drop
 -- the connection; a timer connects again.
 
--- Focus hook decisions (brief 2b3, 2026-11-14; also in README).
+-- Focus hook decisions (brief 2b3, 2026-11-14; also in docs/guide/bar-and-hotkey.md).
 -- 1. Read Assertions.data[1].storeAssertionRecords and map each identifier
 --    through ModeConfigurations.data[1].modeConfigurations. Greatest numeric
 --    assertionStartDateTimestamp wins; missing dates sort last, ties keep
@@ -48,7 +48,7 @@
 --    Hammerspoon b03d628 extensions/pathwatcher/libpathwatcher.m:122-175).
 --    FSEventStreamCreate may return NULL and Start may return false; neither
 --    result becomes a Lua error/nil in that wrapper. Apple does not promise
---    creation events for a missing root. See README for sources and limits.
+--    creation events for a missing root. See docs/guide/bar-and-hotkey.md for sources and limits.
 -- 4. M.text holds the three state lines and every failure line. Log only
 --    state changes: gate closed, files readable, files unreadable (check Full
 --    Disk Access). A separate case line names parse/shape,

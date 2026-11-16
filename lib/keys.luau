@@ -1,6 +1,6 @@
 --!strict
--- The one key table (frozen in wave 0). The dock, the keys sheet and the README
--- keys table all come from it.
+-- The one key table (frozen in wave 0). The dock, the keys sheet and the docs'
+-- keys table (docs/reference/keys.md) all come from it.
 --
 -- Input order in the block: the open sheet, then the focused editor, then the
 -- ⌃digit chords (quick replies, a dialog's options) and ⌥⏎, then the current

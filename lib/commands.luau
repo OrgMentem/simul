@@ -399,7 +399,13 @@ export type Look = {
 -- beside a running turn ("…before handing off.", "Handoff failed: …",
 -- "Compaction failed: …"). Another command's notices cannot be told from the
 -- turn's ("…using another model" is no /model failure), so none counts.
-local NAMED: { [string]: string } = { handoff = "hand", compact = "compact" }
+local NAMED: { [string]: string } = { handoff = "hand", compact = "compact", shell = "bash", python = "python" }
+
+-- Code (Contracts.runs_code) goes by these names: omp shows its run as a row
+-- with role `omp.bash` (shell) or `omp.eval` (Python; omp 18.20.3
+-- `bash-execution.ts`, `eval-execution.ts`), and refuses it while another
+-- runs with a warning ("A bash command is already running. …").
+local CODE: { [string]: boolean } = { shell = true, python = true }
 
 local function names(words: string, name: string): boolean
 	local word = NAMED[name]
@@ -413,7 +419,7 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 	local notice: string? = nil
 	local toast: string? = nil
 	local said: string? = nil
-	local typed = false
+	local typed, ran = false, false
 	local command = plain(text)
 	for _, row in look.rows do
 		local role = role_of(row)
@@ -429,6 +435,8 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 			end
 		elseif role == "omp.toast.status" or row.k == "toast" then
 			toast = toast or first_sentence(text_of(row, Commands.TEXT))
+		elseif role == "omp.bash" or role == "omp.eval" then
+			ran = true
 		elseif role == "omp.user" then
 			if command ~= "" and string.find(text_of(row, 4096), command, 1, true) ~= nil then
 				typed = true
@@ -450,7 +458,10 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 		return { state = "failed", detail = notice }
 	end
 	if typed then
-		return { state = "sent", detail = "omp has no /" .. name .. " command: it sent the text to the model" }
+		return { state = "sent", detail = if CODE[name] then "omp sent it to the model as a message" else "omp has no /" .. name .. " command: it sent the text to the model" }
+	end
+	if ran and CODE[name] then
+		return { state = "sent", detail = "ran in omp" }
 	end
 	if compaction ~= nil and not look.rebuilt then
 		return { state = "sent", detail = compaction_text(compaction) }

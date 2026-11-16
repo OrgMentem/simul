@@ -1,5 +1,43 @@
 # Agent Radar changelog
 
+## Changes in 0.135.9
+
+Three more receipt fixes (user, 2026-11-16: "yes do 1 2 and 3"):
+
+- **A prompt omp holds during a compaction.** omp keeps a prompt it gets
+  while it compacts and shows it only after; one compaction in the user's
+  session took 33 s, and the prompt showed 47 s after omp resumed. The 60 s
+  wait now goes on while omp's dock shows it at work (its working label), and
+  runs out once the dock is quiet.
+- **A prompt omp refuses.** omp shows why in its transcript at once (a
+  sandbox omp with no key for its model: "No API key found for groq."), but
+  the card waited 60 s and said `Delivery not confirmed`. It now says
+  `Not delivered: No API key found for groq.` and keeps the text. A
+  compaction's error does not count, and a steer or a follow-up waits on: the
+  running turn's errors land there too. The receipt's anchor is now omp's
+  newest node with a role (not a toast): the sandbox omp dropped its
+  role-less startup node when it showed that error.
+- **Code.** omp runs a text that starts with `!` as a shell command and one
+  that starts with `$ ` as Python, in the agent's pane. Sent through Tern's
+  `ask`, `!echo` ran, and then Tern held the prompt as pending: the agent
+  stayed working in its list and every later `ask` failed with "agent
+  already has a pending prompt". Such a text now goes to omp through its
+  composer like a slash command (the next `ask` then went through), only on
+  a second send (the first says `This runs as a shell command: send again`,
+  or `omp runs this as Python: send again`). The card says `ran in omp` once
+  omp shows the run, and omp's refusal ("A bash command is already running.
+  …") when another one runs. A shell prompt pasted after `$ ` (`$ git
+  status`), which omp sends as a message, stays a plain prompt (omp's own
+  test, copied). Claude Code and Codex get code through `ask`, as before.
+
+Proof: a Tern 0.9.22 sandbox with real omp 18.20.3 agents and a probe plugin
+that runs the new receipt code: the refusal row and its first sentence, the
+anchor kept past the dropped node, `!echo` through the composer as an
+`omp.bash` row with Tern's state idle after it, and a later `ask` confirmed.
+A fixture sandbox showed the confirm at 1280 × 860 and 390 × 844. Not seen:
+a real compaction's dock label and Python's `omp.eval` row (both from omp's
+source), the iPhone.
+
 ## Changes in 0.135.8
 
 0.135.7 is undone: it did not bring back text selection on the iPhone

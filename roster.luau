@@ -3471,10 +3471,18 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Cannot take a reply now")
 		return
 	end
+	-- A text that omp runs as code (`!…` bash, `$ …` Python; C.runs_code)
+	-- does something in the agent's pane: it goes on a second send only.
+	local wanted = prompt or Reply.text(Reply.draft(ui, agent, os.time()))
+	local code = if answer == nil then C.runs_code(wanted) else nil
+	if code ~= nil and roster.armed[pane] ~= wanted then
+		roster.armed[pane] = wanted
+		notice(roster, if code == "shell" then "This runs as a shell command: send again" else "omp runs this as Python: send again")
+		return
+	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
-	local wanted = prompt or Reply.text(Reply.draft(ui, agent, os.time()))
 	if answer == nil and C.is_command(wanted) then
 		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent))
 		if verdict == "refuse" then
@@ -3504,10 +3512,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if ui.choosing == pane then
 			ui.choosing = nil
 		end
-	elseif mode == nil and C.is_command(wanted) then
+	elseif mode == nil and C.is_slash(wanted) then
 		-- A slash command runs in omp at once, beside the turn: there is no
 		-- queue to pick (user, 2026-11-04: "sending a /btw message is async
-		-- so the queueing options shouldn't apply").
+		-- so the queueing options shouldn't apply"). Code picks a way like a
+		-- plain text: the block cannot tell omp from another agent, and the
+		-- window sends omp's code through its composer whichever way it is.
 		mode = "steer"
 	elseif mode == nil then
 		ui.choosing = pane
@@ -4086,7 +4096,7 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		end
 		return
 	end
-	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_command(text) then "follow_up" else "steer")
+	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_slash(text) then "follow_up" else "steer")
 	-- The send names its action, so its button shows it (lib/v_quick.luau).
 	if Reply.in_flight(draft) and draft.sent_text == text then
 		draft.quick = at

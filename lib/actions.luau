@@ -270,17 +270,40 @@ end
 -- transcript again, as after a compaction) or was never read: the newest.
 local REDRAWN_ROWS = 12
 
--- The ids of omp's user messages (top-level nodes with role `omp.user`) in a
--- read of the transcript region (MAIN_ROWS) after node `after`, oldest first.
--- omp only adds nodes, and their ids stay until it draws the transcript
--- again, so each of these came after the send, whatever its text and however
--- many rows came between: a repeated quick reply is told from its old copy
--- (user, 2026-11-16: a reply sent, yet "Delivery not confirmed"; the 12-message
--- transcript window before 0.135.6 lost the old copy, and a repeat looked
--- old). With `after` gone or nil, the user rows among the newest
--- REDRAWN_ROWS, and `redrawn` is true: they may be older than the send. Nil
--- when the read has no transcript.
-function Actions.user_rows(tree: any, after: string?): ({ string }?, boolean)
+-- The receipt's anchor in a read of the transcript region (MAIN_ROWS): the
+-- id of the newest top-level node with a role that is not a toast. omp drops
+-- a role-less node now and then (a sandbox omp 18.20.3 dropped its startup
+-- `col` when it showed an error, 2026-11-16) and a toast after a while, and
+-- an anchor that is gone proves less. The newest node when none qualifies;
+-- nil when the read has none.
+function Actions.anchor(tree: any): string?
+	local main = if type(tree) == "table" then tree.main else nil
+	if type(main) ~= "table" or type(main.c) ~= "table" then
+		return nil
+	end
+	local kids = main.c
+	for i = #kids, 1, -1 do
+		local row = kids[i]
+		local role = if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" then row.p.role else nil
+		if type(role) == "string" and row.k ~= "toast" and string.sub(role, 1, 10) ~= "omp.toast." then
+			return row.id
+		end
+	end
+	local last = kids[#kids]
+	return if type(last) == "table" and type(last.id) == "string" then last.id else nil
+end
+
+-- The rows omp added after node `after` in a read of the transcript region
+-- (MAIN_ROWS), oldest first: the ids of its user messages (role `omp.user`)
+-- and of its errors (role `omp.notice.error`). omp only adds nodes, and their
+-- ids stay until it draws the transcript again, so each of these came after
+-- the send, whatever its text and however many rows came between: a
+-- repeated quick reply is told from its old copy (user, 2026-11-16: a reply
+-- sent, yet "Delivery not confirmed"; the 12-message transcript window before
+-- 0.135.6 lost the old copy, and a repeat looked old). With `after` gone or
+-- nil, the rows among the newest REDRAWN_ROWS, and `redrawn` is true: they
+-- may be older than the send. Nil when the read has no transcript.
+function Actions.new_rows(tree: any, after: string?): ({ users: { string }, errors: { string } }?, boolean)
 	local main = if type(tree) == "table" then tree.main else nil
 	if type(main) ~= "table" or type(main.c) ~= "table" then
 		return nil, false
@@ -295,14 +318,17 @@ function Actions.user_rows(tree: any, after: string?): ({ string }?, boolean)
 			end
 		end
 	end
-	local out: { string } = {}
+	local users: { string }, errors: { string } = {}, {}
 	for i = from or math.max(1, #kids - REDRAWN_ROWS + 1), #kids do
 		local row = kids[i]
-		if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" and row.p.role == "omp.user" then
-			table.insert(out, row.id)
+		local role = if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" then row.p.role else nil
+		if role == "omp.user" then
+			table.insert(users, row.id)
+		elseif role == "omp.notice.error" then
+			table.insert(errors, row.id)
 		end
 	end
-	return out, from == nil
+	return { users = users, errors = errors }, from == nil
 end
 
 -- The text of a user message from a read of its row (`root` = the row's
@@ -588,7 +614,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		identity = identity,
 		text_fp = text_fp,
 		known = holds(before, text_fp),
-		after = Commands.baseline(ctx.verbs.surface(cx, record.pane, MAIN_ROWS)),
+		after = Actions.anchor(ctx.verbs.surface(cx, record.pane, MAIN_ROWS)),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
@@ -1353,12 +1379,28 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	return out, changed
 end
 
+-- Whether the agent in `pane` is listed with another program than omp
+-- (Claude Code, Codex, Copilot). An agent with no program is taken for omp.
+local function not_omp(ctx: Ctx, pane: number): boolean
+	local agent = Model.by_pane(ctx.agents, pane)
+	local program = if agent ~= nil then agent.program else nil
+	return type(program) == "string" and program ~= "omp"
+end
+
+-- What omp runs at once in its pane instead of sending it as a message (a
+-- slash command, or code: Contracts.is_command). Another agent has no omp
+-- composer: its code goes as a plain text (C.runs_code), as Tern takes it.
+local function omp_runs(ctx: Ctx, pane: number, text: string): boolean
+	return C.is_command(text) and not (C.runs_code(text) ~= nil and not_omp(ctx, pane))
+end
+
 -- Hands one send to its agent: a plain prompt to an idle agent (`ask`), or
 -- omp's steer or follow-up to a working one, through its composer.
--- A slash command goes through omp's composer as typed there, idle or working
--- (Tern's `ask` would send it as a prompt).
+-- A slash command or code goes through omp's composer as typed there, idle
+-- or working (Tern's `ask` would send a command as a prompt, and hold code
+-- as a pending prompt that refuses every later `ask`).
 local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?): (boolean, string?)
-	if C.is_command(text) then
+	if omp_runs(ctx, pane, text) then
 		return ctx.verbs.steer(cx, pane, text)
 	elseif mode == "follow_up" then
 		return ctx.verbs.follow_up(cx, pane, text)
@@ -1368,16 +1410,8 @@ local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mo
 	return ctx.verbs.ask(cx, pane, text)
 end
 
--- Whether a text is an omp slash command (Contracts.is_command).
+-- Whether omp runs a text at once: a slash command or code (Contracts.is_command).
 Actions.command = C.is_command
-
--- Whether the agent in `pane` is listed with another program than omp
--- (Claude Code, Codex, Copilot). An agent with no program is taken for omp.
-local function not_omp(ctx: Ctx, pane: number): boolean
-	local agent = Model.by_pane(ctx.agents, pane)
-	local program = if agent ~= nil then agent.program else nil
-	return type(program) == "string" and program ~= "omp"
-end
 
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
 -- (run it after the window wrote handle's acks), after a fresh read of its agent,
@@ -1462,9 +1496,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 			if not fresh then
 				state, detail = "not_sent", why
 			else
-				-- A slash command's outcome comes after the transcript's newest
-				-- node now (lib/commands.luau), read before the send.
-				local name = if Actions.command(text) then Commands.parse(text) else nil
+				-- What a slash command or code did comes after the transcript's
+				-- newest node now (lib/commands.luau), read before the send.
+				local runs = omp_runs(ctx, d.pane, text)
+				local name = if runs then (Commands.parse(text) or C.runs_code(text)) else nil
 				if name ~= nil and Commands.kind(name) ~= "side" then
 					d.command = {
 						name = name,
@@ -1480,10 +1515,11 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 					-- What it did shows in omp's surface: `tick` reads it until
 					-- omp shows an outcome (user, 2026-11-11: "if i use
 					-- /handoff the card shows a message about something in the
-					-- agents pane").
+					-- agents pane"). Code shows its run, or omp's refusal while
+					-- another one runs.
 					state, detail = "confirming", Commands.running(d.command.name)
 					d.deadline = ctx.now + Commands.wait_s(d.command.name)
-				elseif ok and Actions.command(text) then
+				elseif ok and runs then
 					-- A side question (`/btw …`) runs in omp at once and never
 					-- shows as a message: its delivery is the receipt (user,
 					-- 2026-11-04: "the steering message remains in the compose,
@@ -1556,22 +1592,38 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string
 end
 
 -- Whether omp's transcript shows the send: a user message after the anchor
--- (`Actions.user_rows`) whose text is the sent text. A transcript omp drew
+-- (`Actions.new_rows`) whose text is the sent text. A transcript omp drew
 -- again proves it only for a text the transcript did not hold before the
 -- send. Nil when that cannot be told (no transcript, or a redrawn one and a
--- known or unread text).
-local function shown(cx: any, ctx: Ctx, d: C.Dispatch): boolean?
-	local ids, redrawn = Actions.user_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), d.after)
-	if ids == nil or (redrawn and d.known ~= false) then
-		return nil
+-- known or unread text). The second value is omp's refusal of a plain
+-- prompt: an error after the anchor with no such message, in omp's words
+-- (its first sentence). A sandbox omp 18.20.3 with no key for its model
+-- showed "No API key found for groq." as an `omp.notice.error` row at once
+-- and gave the text back to its composer, and Tern then listed the agent as
+-- working (2026-11-16). A steer or a follow-up has none: the running turn's
+-- own errors land there too, and omp still holds the text.
+local function shown(cx: any, ctx: Ctx, d: C.Dispatch): (boolean?, string?)
+	local rows, redrawn = Actions.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), d.after)
+	if rows == nil or (redrawn and d.known ~= false) then
+		return nil, nil
 	end
-	for _, id in ids do
+	for _, id in rows.users do
 		local text = Actions.row_text(ctx.verbs.surface(cx, d.pane, { as = "table", root = id, depth = 1, nodes = 40 }))
 		if text ~= nil and Actions.fingerprint(text) == d.text_fp then
-			return true
+			return true, nil
 		end
 	end
-	return false
+	if d.mode == nil and not redrawn then
+		for _, id in rows.errors do
+			local words = Commands.text_of(region(ctx.verbs.surface(cx, d.pane, { as = "table", root = id, depth = 8, nodes = 400 })), Commands.TEXT)
+			-- A failed compaction is not the prompt's: omp sends a prompt it
+			-- held for the compaction once that ends, either way.
+			if words ~= "" and string.find(string.lower(words), "compact", 1, true) == nil then
+				return false, string.match(words, "^(.-%.)%s") or words
+			end
+		end
+	end
+	return false, nil
 end
 
 -- One receipt step: checks at most one pending dispatch against omp's
@@ -1612,7 +1664,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		end
 		return out, true
 	end
-	local seen = shown(cx, ctx, d)
+	local seen, refused = shown(cx, ctx, d)
 	local detail: string? = nil
 	-- omp shows a steered message after the running tool and a follow-up
 	-- after the turn: while the agent works, the receipt waits.
@@ -1622,14 +1674,22 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	end
 	if seen == true then
 		d.state = "sent"
+	elseif refused ~= nil then
+		d.state, detail = "not_delivered", refused
 	else
 		local err = ctx.verbs.delivery_error(cx, d.pane)
 		if type(err) == "string" then
 			d.state, detail = "not_delivered", err
-		elseif ctx.now >= d.deadline then
-			d.state = "unconfirmed"
 		else
-			d.state = "confirming"
+			-- While omp's dock shows it at work (a turn, or a compaction,
+			-- during which omp holds a prompt it was given and shows it only
+			-- after: `queueCompactionMessage`), the receipt waits too. A
+			-- compaction took 33 s in the user's session (2026-11-16), and that
+			-- prompt showed 47 s after omp resumed.
+			if ctx.now >= d.deadline and Commands.working(region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 }))) ~= nil then
+				d.deadline = ctx.now + C.TIME.receipt_timeout_s
+			end
+			d.state = if ctx.now >= d.deadline then "unconfirmed" else "confirming"
 		end
 	end
 	local updated: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }

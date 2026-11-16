@@ -309,9 +309,16 @@ local function make_verbs(world)
 				world.fail_surface -= 1
 				return nil
 			end
+			-- A message with role "error" or "warning" is omp's notice (its
+			-- text in a `text` node), "bash" its run of a shell command;
+			-- `world.dock[pane]`, omp's working label in its dock.
 			local function node(i: number, whole: boolean)
 				local m = all[i]
 				local id = m.id or tostring(i)
+				if m.role == "error" or m.role == "warning" or m.role == "bash" then
+					local role = if m.role == "bash" then "omp.bash" else "omp.notice." .. m.role
+					return { id = id, k = "row", p = { role = role }, c = if whole then { { id = id .. ".1", k = "text", p = { text = m.text } } } else nil }
+				end
 				local user = m.role == "user"
 				return {
 					id = id,
@@ -326,6 +333,9 @@ local function make_verbs(world)
 					table.insert(rows, node(i, false))
 				end
 				return { main = { id = "main", k = "col", c = rows } }
+			elseif opts.root == "dock" then
+				local label = if world.dock ~= nil then world.dock[pane] else nil
+				return if label ~= nil then { main = { id = "dock", k = "col", c = { { id = "w", k = "text", p = { role = "omp.working.label", text = label } } } } } else nil
 			end
 			for i, m in all do
 				if (m.id or tostring(i)) == opts.root then
@@ -888,6 +898,124 @@ do
 		acks = tick(acks, ctx)
 		check("redrawn, " .. case[1] .. ": " .. case[3], ack_of(acks, "900.b1.1").status == case[3], ack_of(acks, "900.b1.1").status)
 	end
+end
+
+-- omp refuses a plain prompt with an error and no user message (a sandbox
+-- omp 18.20.3 with no key for its model: "No API key found for groq." then
+-- how to add one): not delivered at once, in omp's first sentence. A
+-- compaction's error is not the prompt's, and a steer has none.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first"), assistant("ok") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	table.insert(world.messages[5], { role = "error", text = "No API key found for groq.\n\nUse /login, set an API key environment variable, or create a key." })
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("refused: not delivered, in omp's words", ack.status == "not_delivered" and ack.detail == "No API key found for groq.", show(ack))
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("first"), assistant("ok") }
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	table.insert(world.messages[5], { role = "error", text = "Compaction failed: the model timed out." })
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("refused: a compaction's error is not the prompt's", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+	table.insert(world.messages[5], user("hello there"))
+	ctx.now = NOW + 2
+	acks = tick(acks, ctx)
+	check("refused: the prompt omp held then shows", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("start") }
+	ctx = make_ctx(world, { row(5, "working") })
+	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
+	table.insert(world.messages[5], { role = "error", text = "Rate limited." })
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("refused: a steer waits past the turn's error", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+end
+
+-- While omp's dock shows it at work (a compaction holds the prompt and shows
+-- it after), the deadline moves on; once the dock is quiet it runs out.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first"), assistant("ok") }
+	world.dock = { [5] = "Auto-compacting context…" }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	ctx.now = NOW + C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	check("compacting: the deadline waits while omp works", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+	ctx.now = NOW + C.TIME.receipt_timeout_s + 30
+	table.insert(world.messages[5], user("hello there"))
+	acks = tick(acks, ctx)
+	check("compacting: the prompt that shows after it is sent", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("first"), assistant("ok") }
+	world.dock = { [5] = "Auto-compacting context…" }
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	ctx.now = NOW + C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	world.dock = nil
+	ctx.now = NOW + 2 * C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	check("compacting: a quiet dock lets the deadline run out", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
+end
+
+-- Code (`!…`, `$ …`) goes to omp through its composer, never `ask` (Tern
+-- would hold it as a pending prompt), and is sent once omp shows its run;
+-- omp's refusal while another runs fails it. Another agent gets it through
+-- `ask` as a plain text.
+do
+	check("runs_code: shell and python", C.runs_code("!ls -la") == "shell" and C.runs_code("  !!git status ") == "shell" and C.runs_code("$ print(1)") == "python" and C.runs_code("$$\tx = 1") == "python" and C.runs_code("$$ git status") == "python")
+	check("runs_code: prose", C.runs_code("!") == nil and C.runs_code("!! ") == nil and C.runs_code("$HOME is set") == nil and C.runs_code("$5 each") == nil and C.runs_code("$ ") == nil and C.runs_code("see !this") == nil)
+	check("runs_code: a pasted shell prompt is prose", C.runs_code("$ git status") == nil and C.runs_code("$ ./build.sh") == nil and C.runs_code("$ ls | head") == nil and C.runs_code("$ python3 x.py") == nil and C.runs_code("$ ~/bin/x") == nil and C.runs_code("$ gitx()") == "python")
+	check("runs_code: code is a command", C.is_command("!ls") and C.is_command("$ x") and not C.is_command("$HOME"))
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "!echo hi") }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("code: through omp's composer, never ask", count(world, "ask") == 0 and count(world, "steer", 5) == 1, show(world.calls))
+	check("code: waits for omp to show it", ack.status == "confirming" and ack.dispatch.command.name == "shell", show(ack))
+	table.insert(world.messages[5], { role = "bash", text = "echo hi" })
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("code: its run is the receipt", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == "ran in omp", show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("first") }
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "!sleep 5") }), nil, ctx)
+	table.insert(world.messages[5], { role = "warning", text = "A bash command is already running. Press Esc to cancel it first." })
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("code: omp's refusal fails it", ack_of(acks, "900.b1.1").status == "failed" and string.find(ack_of(acks, "900.b1.1").detail or "", "already running", 1, true) ~= nil, show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5, "idle", 100, { program = "claude" }) })
+	acks = cycle(box({ send_rec("900.b1.1", 5, "!echo hi") }), nil, ctx)
+	check("code: another agent gets it through ask, sent", count(world, "ask", 5) == 1 and count(world, "steer") == 0 and ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("first") }
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "$ git status") }), nil, ctx)
+	check("code: a pasted shell prompt is a plain prompt", count(world, "ask", 5) == 1 and ack_of(acks, "900.b1.1").status == "queued", show(ack_of(acks, "900.b1.1")))
 end
 
 -- The new prompt pushes the one old user message out of the last 12
@@ -2207,36 +2335,44 @@ do
 	check("escaping: room again after one is consumed", ack_of(freed, "900.b1.new") ~= nil and ack_of(freed, "900.b1.new").status == "done")
 end
 
--- user_rows and row_text read omp's transcript region as omp 18.20.3 draws
--- it (probed in a Tern 0.9.22 sandbox, 2026-11-16).
+-- anchor, new_rows and row_text read omp's transcript region as omp 18.20.3
+-- draws it (probed in a Tern 0.9.22 sandbox, 2026-11-16).
 do
 	local function tree(ids: { string })
 		local rows = { { id = "m", k = "spacer" }, { id = "1", k = "card", p = { role = "omp.welcome" } } }
 		for _, id in ids do
-			local user = string.sub(id, 1, 1) == "u"
-			table.insert(rows, { id = id, k = if user then "card" else "col", p = { role = if user then "omp.user" else "omp.assistant" } })
+			local first = string.sub(id, 1, 1)
+			local role = if first == "u" then "omp.user" elseif first == "e" then "omp.notice.error" elseif first == "s" then nil else "omp.assistant"
+			table.insert(rows, { id = id, k = if first == "u" then "card" else "col", p = if role ~= nil then { role = role } else nil })
 		end
 		return { main = { id = "main", k = "col", c = rows }, surface = { id = "s:1", role = "omp.session" } }
 	end
 	local function same(a: { string }?, b: { string }): boolean
 		return a ~= nil and table.concat(a, ",") == table.concat(b, ",")
 	end
-	local after, redrawn = Actions.user_rows(tree({ "u1", "a1", "u2", "a2", "u3" }), "a1")
-	check("user_rows: the user rows after the anchor, oldest first", same(after, { "u2", "u3" }) and redrawn == false, show(after))
-	after, redrawn = Actions.user_rows(tree({ "u1", "a1" }), "a1")
-	check("user_rows: none after the anchor", same(after, {}) and redrawn == false, show(after))
+	local rows, redrawn = Actions.new_rows(tree({ "u1", "a1", "u2", "e1", "a2", "u3" }), "a1")
+	check("new_rows: the user rows and errors after the anchor, oldest first", rows ~= nil and same(rows.users, { "u2", "u3" }) and same(rows.errors, { "e1" }) and redrawn == false, show(rows))
+	rows, redrawn = Actions.new_rows(tree({ "u1", "a1" }), "a1")
+	check("new_rows: none after the anchor", rows ~= nil and same(rows.users, {}) and same(rows.errors, {}) and redrawn == false, show(rows))
 	local many = { "u0" }
 	for i = 1, 20 do
 		table.insert(many, "a" .. i)
 	end
 	table.insert(many, "u9")
-	after, redrawn = Actions.user_rows(tree(many), "u0")
-	check("user_rows: any number of rows between", same(after, { "u9" }) and redrawn == false, show(after))
-	after, redrawn = Actions.user_rows(tree(many), "gone")
-	check("user_rows: an anchor that is gone gives the newest rows, redrawn", same(after, { "u9" }) and redrawn == true, show(after))
-	after, redrawn = Actions.user_rows(tree({ "u1", "a1" }), nil)
-	check("user_rows: no anchor gives the newest rows, redrawn", same(after, { "u1" }) and redrawn == true, show(after))
-	check("user_rows: no transcript is nil", Actions.user_rows(nil, "a1") == nil and Actions.user_rows({ main = { id = "dock", k = "col" } }, "a1") == nil)
+	rows, redrawn = Actions.new_rows(tree(many), "u0")
+	check("new_rows: any number of rows between", rows ~= nil and same(rows.users, { "u9" }) and redrawn == false, show(rows))
+	rows, redrawn = Actions.new_rows(tree(many), "gone")
+	check("new_rows: an anchor that is gone gives the newest rows, redrawn", rows ~= nil and same(rows.users, { "u9" }) and redrawn == true, show(rows))
+	rows, redrawn = Actions.new_rows(tree({ "u1", "a1" }), nil)
+	check("new_rows: no anchor gives the newest rows, redrawn", rows ~= nil and same(rows.users, { "u1" }) and redrawn == true, show(rows))
+	check("new_rows: no transcript is nil", Actions.new_rows(nil, "a1") == nil and Actions.new_rows({ main = { id = "dock", k = "col" } }, "a1") == nil)
+	check("anchor: the newest node with a role", Actions.anchor(tree({ "u1", "a1" })) == "a1")
+	check("anchor: a role-less node at the end is passed over", Actions.anchor(tree({ "u1", "s1" })) == "u1")
+	local toasted = tree({ "u1" })
+	table.insert(toasted.main.c, { id = "t1", k = "toast", p = { role = "omp.toast.status" } })
+	check("anchor: a toast is passed over", Actions.anchor(toasted) == "u1")
+	check("anchor: a fresh omp's welcome card", Actions.anchor(tree({ "s1" })) == "1")
+	check("anchor: no transcript is nil", Actions.anchor(nil) == nil)
 
 	local card = {
 		main = {

@@ -408,7 +408,17 @@
   5.5-hour session with about 440 tool calls had 708, measured 2026-11-16). A
   reply to an agent that is not omp (Claude Code, Codex) is `sent` once Tern
   takes it: Tern keeps no transcript of it, and this was not run with a real
-  one. A timed-out
+  one. A refusal is read from omp's error row (0.135.9: "No API key found
+  for groq." in a sandbox omp with no key); another kind of refusal that omp
+  shows another way still waits the 60 s. The wait goes on while omp's dock
+  shows work, by its working label; a compaction's label was taken from
+  omp's source (`setWorkingRow`), not seen in a sandbox. Code (`!…`, `$ …`)
+  goes through omp's composer and is `sent` once omp shows its run (a row
+  with role `omp.bash`; Python's `omp.eval` is from omp's source), or once
+  omp is quiet 3 s after it; omp's refusal while another one runs fails it.
+  A `$ ` line that omp takes for a pasted shell prompt (`$ git status`, by
+  omp's own test, copied) is a plain prompt. Another agent (Claude Code)
+  gets code through `ask` as a plain text. A timed-out
   receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
   from it, and a resend is a new send of the same text with a duplicate
   warning. The probe sent to a sandbox haiku omp (the text showed as a new

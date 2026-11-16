@@ -1983,12 +1983,70 @@ function Contracts.pane_class(cols: number?): string
 	return out
 end
 
--- Whether a text is an omp slash command (`/name`, then a space or the end):
--- omp runs it the moment its composer submits it, also while the agent
--- works (`/btw` answers beside the turn; `/model` opens its picker in the
--- pane), and it never shows as a message.
-function Contracts.is_command(text: string): boolean
+-- The command words of omp's test for a shell prompt pasted after `$ `
+-- (omp 18.20.3 `SHELL_PROMPT_COMMAND_RE`; `python3` and the like by pattern).
+local SHELL_WORDS: { [string]: boolean } = {
+	cd = true, sudo = true, git = true, bun = true, npm = true, pnpm = true, yarn = true,
+	node = true, cargo = true, go = true, make = true, docker = true, kubectl = true,
+}
+local SHELL_OPERATORS: { [string]: boolean } = {
+	["&&"] = true, ["||"] = true, ["|"] = true, ["2>&1"] = true,
+	["<"] = true, [">"] = true, ["<<"] = true, [">>"] = true, ["<>"] = true, ["><"] = true,
+}
+
+-- Whether code after a single `$ ` looks like a shell prompt pasted with its
+-- `$`, which omp then sends as a message (its `looksLikePastedShellPrompt`):
+-- the first line starts with a path or one of SHELL_WORDS, or holds a shell
+-- operator as a word of its own; or a line is omp's own status line.
+local function pasted_prompt(code: string): boolean
+	local first = string.match(string.match(code, "^[^\n]*") or "", "^%s*(.*)$") or ""
+	if string.match(first, "^%.?%.?/") ~= nil or string.sub(first, 1, 2) == "~/" then
+		return true
+	end
+	local word = string.match(first, "^(%S+)")
+	if word ~= nil and (SHELL_WORDS[word] or string.match(word, "^python%d*$") ~= nil) then
+		return true
+	end
+	for token in string.gmatch(first, "%S+") do
+		if SHELL_OPERATORS[token] then
+			return true
+		end
+	end
+	return string.match(code, "^%s*in:%s+%d+%s+out:%s+%d+") ~= nil or string.find(code, "\n%s*in:%s+%d+%s+out:%s+%d+") ~= nil
+end
+
+-- What omp runs a text as instead of sending it to the model, mirroring its
+-- composer (omp 18.20.3 `input-controller.ts`, on the trimmed text): "shell"
+-- for `!command` or `!!command` (bash in the agent's pane), "python" for
+-- `$ code` or `$$ code` (a sigil then whitespace; `$HOME` is prose, and so is
+-- a shell prompt pasted after a single `$`), nil otherwise.
+function Contracts.runs_code(text: string): ("shell" | "python")?
+	local trimmed = string.match(text, "^%s*(.-)%s*$") or ""
+	local bang = string.match(trimmed, "^!!?(.*)$")
+	if bang ~= nil and string.find(bang, "%S") ~= nil then
+		return "shell"
+	end
+	local sigil, code = string.match(trimmed, "^(%$%$?)%s(.*)$")
+	if code ~= nil and string.find(code, "%S") ~= nil and not (sigil == "$" and pasted_prompt(string.match(code, "^%s*(.-)%s*$") or code)) then
+		return "python"
+	end
+	return nil
+end
+
+-- Whether a text is an omp slash command: `/name`, then a space or the end
+-- (`/btw` answers beside the turn, `/model` opens its picker in the pane).
+function Contracts.is_slash(text: string): boolean
 	return string.match(text, "^%s*/[%w][%w%-_:]*%s") ~= nil or string.match(text, "^%s*/[%w][%w%-_:]*$") ~= nil
+end
+
+-- Whether omp runs a text the moment its composer submits it, also while
+-- the agent works, and never shows it as a message: a slash command
+-- (`is_slash`) or code (`runs_code`). Tern's `ask` must never carry one to
+-- omp: omp starts no turn for it, so Tern holds the prompt as pending, lists
+-- the agent as working, and refuses every later `ask` ("agent already has a
+-- pending prompt"; probed with `!echo` in a Tern 0.9.22 sandbox, 2026-11-16).
+function Contracts.is_command(text: string): boolean
+	return Contracts.is_slash(text) or Contracts.runs_code(text) ~= nil
 end
 
 return Contracts

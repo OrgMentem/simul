@@ -278,8 +278,8 @@ Before each send the window checks the agent's identity (see
 | `confirming` | the window waits for the text to show in the transcript |
 | `sent` | the transcript shows the text (an agent that is not omp, such as Claude Code: Tern took it); a sent typed text leaves the editor, and a quick reply leaves it as it was |
 | `Not sent: the agent changed` | the identity check failed; nothing was sent |
-| `not delivered: …` | Tern reported a `delivery_error` |
-| `Delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
+| `not delivered: …` | Tern reported a `delivery_error`, or omp refused the prompt with an error (`Not delivered: No API key found for groq.`) |
+| `Delivery not confirmed` | no match after 60 s while omp's dock shows no work; the draft stays and the roster offers no retry |
 
 A plain send shows these states on the field's send glyph, not as a line
 (0.46.1; the user: "I'd rather see a quick sending animation or something
@@ -298,3 +298,10 @@ card answers the dialog instead (see **Answering a dialog**), and a dialog
 the roster cannot read in the pane says `Answer in its pane`. Sending the
 same typed text again shows `You sent this text before` and asks once more;
 a quick reply may repeat (**continue** again after the next turn).
+
+omp runs a text that starts with `!` as a shell command and one that starts
+with `$ ` as Python, in the agent's pane (not a pasted shell prompt such as
+`$ git status`, which omp sends as a message). The first send of such a text
+says `This runs as a shell command: send again` (or `omp runs this as
+Python: send again`); the second runs it, and the card says `ran in omp` once
+omp shows the run, or omp's refusal while another one runs.

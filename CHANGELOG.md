@@ -1,5 +1,20 @@
 # Agent Radar changelog
 
+## Changes in 0.134.1
+
+Small wordings now agree everywhere (user, 2026-11-16):
+
+- Progress reads `Phase 2 of 3 · 4/9` on the card, in the projects view and
+  in the new-agent form (the form said `Phase 2/3`); a single phase never
+  shows ("hide 1 of 1"), so a one-phase plan reads `1/2`.
+- An idle card's age never wraps, as the other cards' ages already did (one
+  style, `.ar-hd-age`).
+- Token counts read `640`, `6.1k`, `1k`, `1.2M`, `1M` on the checks and on a
+  project's page (the page said `1.0k` and `1.0M`).
+- The settings sheet's keys list `j`/`k`, space and `,`, which already worked:
+  "Choose a row (also j/k)", "Change it (also space)", "Close (also ,)" in
+  the keys sheet and docs/reference/keys.md; the dock keeps its short words.
+
 ## Changes in 0.134.0
 
 Find searches every closed omp session (user, 2026-11-16: "can radar find

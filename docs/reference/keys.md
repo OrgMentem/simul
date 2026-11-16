@@ -141,7 +141,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 
 | Keys | Does |
 | --- | --- |
-| `↑` `↓` | Choose a row |
+| `↑` `↓` | Choose a row (also j/k) |
 | `1` | General |
 | `2` | Replies |
 | `3` | Areas |
@@ -150,8 +150,8 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `←` `→` | Change a choice (also h/l); the classifier model: off and back |
 | `⌫` | Reset to default |
 | `⌥↑↓` | Move the quick action at the cursor |
-| `⏎` | Change it |
-| `esc` | Close |
+| `⏎` | Change it (also space) |
+| `esc` | Close (also ,) |
 | `⇥` | Button text or what it sends |
 | `↑` `↓` | Choose a role or model (the classifier model's list) |
 

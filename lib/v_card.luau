@@ -1490,11 +1490,7 @@ local function progress_line(progress: C.Progress): string
 	if progress.unavailable then
 		return "Progress unavailable"
 	end
-	local counts = string.format("%d/%d", progress.done, progress.total)
-	if progress.phase_i ~= nil and progress.phase_n ~= nil then
-		return string.format("Phase %d of %d · %s", progress.phase_i, progress.phase_n, counts)
-	end
-	return counts
+	return Model.progress_text(progress) or string.format("%d/%d", progress.done, progress.total)
 end
 
 
@@ -1632,7 +1628,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	-- the tiers, the order and the cache line say enough, and an open card
 	-- dates its prompt. The projects view, which mixes states, keeps it.
 	if parts == nil then
-		table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+		table.insert(row, U.text("ar-hd-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
 	end
 	if open then
 		table.insert(row, close_icon(agent))

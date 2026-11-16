@@ -71,7 +71,7 @@ check("Focus comma closes", key(ctx, ",").act == "sheet-cancel")
 check("Focus choice hint stays absent", not Route.holds(Route.state(ctx), "sheet:settings-choice"))
 local row_hints = false
 for _, row in Route.rows(Route.state(ctx)) do
-	if row.label == "Choose a row" or row.act == "settings-reset" or row.act == "quick-move" or row.act == "sheet-change" then row_hints = true end
+	if string.find(row.label, "^Choose a row") ~= nil or row.act == "settings-reset" or row.act == "quick-move" or row.act == "sheet-change" then row_hints = true end
 end
 check("Focus dock has no row hints", not row_hints)
 Route.extra(ctx.ui.sheet).field = "quick"

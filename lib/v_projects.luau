@@ -549,7 +549,7 @@ end
 
 -- Lines ---------------------------------------------------------------------------
 
--- "phase 2 of 3 · 4/9". A single phase adds nothing, so only the counts show.
+-- The progress wording is the card's (Model.progress_text).
 local function progress_text(progress: C.Progress?): string
 	if progress == nil then
 		return "Working"
@@ -557,18 +557,7 @@ local function progress_text(progress: C.Progress?): string
 	if progress.unavailable then
 		return "Progress unavailable"
 	end
-	local parts: { string } = {}
-	local phase_i, phase_n = progress.phase_i, progress.phase_n
-	if phase_i ~= nil and phase_n ~= nil and phase_n >= 2 then
-		table.insert(parts, string.format("Phase %d of %d", math.floor(phase_i), math.floor(phase_n)))
-	end
-	if progress.total > 0 then
-		table.insert(parts, string.format("%d/%d", math.floor(progress.done), math.floor(progress.total)))
-	end
-	if #parts == 0 then
-		return "Working"
-	end
-	return table.concat(parts, " · ")
+	return Model.progress_text(progress) or "Working"
 end
 
 local function age_of(agent: C.Agent, now: number): string

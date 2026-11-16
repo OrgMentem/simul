@@ -144,7 +144,7 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "esc" }, label = "Clear and close search", act = "search-clear", when = "search" },
 
 	-- Sheets.
-	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "Choose a row", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "Choose a row (also j/k)", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "1" }, label = "General", act = "settings-page-1", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "2" }, label = "Replies", act = "settings-page-2", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "3" }, label = "Areas", act = "settings-page-3", when = "sheet:settings-pages" },
@@ -153,8 +153,8 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "Change a choice (also h/l); the classifier model: off and back", when = "sheet:settings-choice" },
 	{ scope = "settings sheet", keys = { "⌫" }, label = "Reset to default", act = "settings-reset", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⌥", "↑↓" }, label = "Move the quick action at the cursor", act = "quick-move", when = "sheet:settings-pages" },
-	{ scope = "settings sheet", keys = { "⏎" }, label = "Change it", act = "sheet-change", when = "sheet:settings" },
-	{ scope = "settings sheet", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "⏎" }, label = "Change it (also space)", act = "sheet-change", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "esc" }, label = "Close (also ,)", act = "sheet-cancel", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "Button text or what it sends", when = "sheet:settings-field" },
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "Choose a role or model (the classifier model's list)", when = "sheet:settings-model" },
 	{ scope = "keys sheet", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:keys" },

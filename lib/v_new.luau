@@ -126,11 +126,7 @@ local function agent_state(agent: C.Agent): string
 		if p.unavailable then
 			return "Working"
 		end
-		local counts = if p.total > 0 then string.format("%d/%d", p.done, p.total) else "Working"
-		if p.phase_i ~= nil and p.phase_n ~= nil and p.phase_n > 1 then
-			return string.format("Phase %d/%d · %s", p.phase_i, p.phase_n, counts)
-		end
-		return counts
+		return Model.progress_text(p) or "Working"
 	end
 	return U.sentence(agent.state)
 end

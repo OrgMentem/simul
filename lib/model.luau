@@ -915,6 +915,22 @@ end
 
 -- Facts and ages ---------------------------------------------------------------
 
+-- A working agent's progress in one wording for the card, the projects view
+-- and the new-agent form (user, 2026-11-16: "phase 2 of 3, hide 1 of 1"):
+-- "Phase 2 of 3 · 4/9", "4/9", "Phase 2 of 3", or nil when there is nothing
+-- to count. A single phase adds nothing, so it never shows. Each caller words
+-- `unavailable` and nil itself.
+function Model.progress_text(p: C.Progress): string?
+	local parts: { string } = {}
+	if p.phase_i ~= nil and p.phase_n ~= nil and p.phase_n >= 2 then
+		table.insert(parts, string.format("Phase %d of %d", math.floor(p.phase_i), math.floor(p.phase_n)))
+	end
+	if p.total > 0 then
+		table.insert(parts, string.format("%d/%d", math.floor(p.done), math.floor(p.total)))
+	end
+	return if #parts > 0 then table.concat(parts, " · ") else nil
+end
+
 -- "now", "3m", "2h", "3d", "2w", "5mo", "1y": Tern 0.9.14's own age rule
 -- (floor division, no plurals, and a time that has not come yet reads "now").
 -- `long` says " ago" after it ("12mo ago"); under a minute it stays plain

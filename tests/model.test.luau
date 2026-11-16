@@ -571,6 +571,17 @@ do
 end
 
 do
+	-- progress_text: one wording for every view; one phase never shows.
+	local function p(done: number, total: number, i: number?, n: number?): any
+		return { done = done, total = total, phase_i = i, phase_n = n }
+	end
+	check("progress: phase and counts", Model.progress_text(p(4, 9, 2, 3)) == "Phase 2 of 3 · 4/9")
+	check("progress: one phase shows only the counts", Model.progress_text(p(1, 2, 1, 1)) == "1/2")
+	check("progress: phases with no to-dos", Model.progress_text(p(0, 0, 2, 3)) == "Phase 2 of 3")
+	check("progress: nothing to count is nil", Model.progress_text(p(0, 0, 1, 1)) == nil)
+end
+
+do
 	-- cache_line: the time left on the line and the lifetime at its end.
 	local function line(left: number?, ttl: number?, extra: { [string]: any }?): Model.CacheLine?
 		local cache: any = { tone = "warm", deadline = if left ~= nil then NOW + left else nil, ttl = ttl, seen = false }

@@ -148,17 +148,8 @@ end
 
 -- Parts -----------------------------------------------------------------------------
 
-local function tokens(n: number): string
-	if n >= 1000000 then
-		return string.format("%.1fM", n / 1000000)
-	elseif n >= 1000 then
-		return string.format("%.1fk", n / 1000)
-	end
-	return tostring(math.floor(n))
-end
-
 local function signed(n: number): string
-	return (if n >= 0 then "+" else "−") .. tokens(math.abs(n))
+	return (if n >= 0 then "+" else "−") .. Probe.k(n)
 end
 
 local function probed(now: number, at: number): string
@@ -293,9 +284,9 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 		local window = if type(probe.window) == "number" and probe.window > 0 then probe.window :: number else nil
 		local label = "Tokens"
 		if window ~= nil then
-			label = string.format("Tokens · %.1f%% of %s's %s", total / window * 100, tostring(probe.model or "the model"), tokens(window))
+			label = string.format("Tokens · %.1f%% of %s's %s", total / window * 100, tostring(probe.model or "the model"), Probe.k(window))
 		end
-		table.insert(rows, U.div("ar-pg-big", { U.text("ar-pg-bv", tokens(total), "v"), U.text("ar-pg-bl", label, "l") }, "big"))
+		table.insert(rows, U.div("ar-pg-big", { U.text("ar-pg-bv", Probe.k(total), "v"), U.text("ar-pg-bl", label, "l") }, "big"))
 		if type(probe.parts) == "table" and total > 0 then
 			local segs: { any } = {}
 			local names: { string } = {}
@@ -303,16 +294,16 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 				local look = PARTS[part.id] or PARTS.other
 				local weight = math.clamp(math.floor(part.tokens / total * 50 + 0.5), 1, 50)
 				table.insert(segs, U.el("span", {
-					key = part.id, class = "ar-pg-seg is-c" .. look.colour .. " ar-pg-g" .. weight, title = look.label .. " · " .. tokens(part.tokens),
+					key = part.id, class = "ar-pg-seg is-c" .. look.colour .. " ar-pg-g" .. weight, title = look.label .. " · " .. Probe.k(part.tokens),
 				}))
-				table.insert(names, look.label .. " " .. tokens(part.tokens))
+				table.insert(names, look.label .. " " .. Probe.k(part.tokens))
 			end
 			table.insert(rows, U.div("ar-pg-comp", segs, "comp"))
 			table.insert(rows, U.text("ar-pg-m", table.concat(names, " · "), "legend"))
 		end
 		local largest: { string } = {}
 		for _, item in probe.largest or {} do
-			table.insert(largest, item.name .. " " .. tokens(item.tokens))
+			table.insert(largest, item.name .. " " .. Probe.k(item.tokens))
 		end
 		if #largest > 0 then
 			table.insert(rows, U.text("ar-pg-m", "Largest: " .. table.concat(largest, " · "), "largest"))

@@ -222,6 +222,7 @@ end
 -- Small helpers ----------------------------------------------------------------
 
 check("k formats thousands", Probe.k(640) == "640" and Probe.k(6100) == "6.1k" and Probe.k(4000) == "4k" and Probe.k(24310) == "24.3k")
+check("k formats millions, never 1000k", Probe.k(1000000) == "1M" and Probe.k(1200000) == "1.2M" and Probe.k(999960) == "1M" and Probe.k(999940) == "999.9k")
 check("short: inside the folder", Probe.short("/tmp/pt/.omp/AGENTS.md", "/tmp/pt") == ".omp/AGENTS.md")
 check("short: a home folder is ~", Probe.short("/Users/me/.omp/agent/AGENTS.md", "/tmp/pt") == "~/.omp/agent/AGENTS.md")
 check("short: a folder with the same prefix is not inside", Probe.short("/tmp/pt2/AGENTS.md", "/tmp/pt") == "/tmp/pt2/AGENTS.md")

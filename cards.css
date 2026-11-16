@@ -536,12 +536,7 @@
 }
 /* Seen or dismissed: dimmer, but still legible (no alpha on the text). */
 .ar-card.is-faded .ar-card-title,
-.ar-card.is-faded .ar-card-age {
-	color: var(--ar-fg3);
-}
-.ar-card-age {
-	flex: none;
-	font-size: 11.5px;
+.ar-card.is-faded .ar-hd-age {
 	color: var(--ar-fg3);
 }
 /* Dismissed check; "auto" for auto dismissal. */

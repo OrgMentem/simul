@@ -103,14 +103,19 @@ local function equal(a: any, b: any): boolean
 	return true
 end
 
--- "6.1k" for 6100, "640" for 640.
+-- "640", "6.1k", "1k", "1.2M", "1M": one token count spelling for the checks
+-- and a project's page (user, 2026-11-16: "1k / 1M"). A count that would
+-- round to "1000k" reads in millions.
 function Probe.k(tokens: number): string
 	local n = math.abs(tokens)
 	if n < 1000 then
 		return tostring(math.floor(n + 0.5))
 	end
-	local text = string.format("%.1f", n / 1000)
-	return (string.gsub(text, "%.0$", "")) .. "k"
+	local unit, value = "k", n / 1000
+	if value >= 999.95 then
+		unit, value = "M", n / 1000000
+	end
+	return (string.gsub(string.format("%.1f", value), "%.0$", "")) .. unit
 end
 
 -- One spelling for a macOS path: `/tmp`, `/var` and `/etc` are links into

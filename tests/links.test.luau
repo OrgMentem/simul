@@ -32,8 +32,8 @@ local function step(agents, ledger, now)
 	local placed = L.place_all(agents, now, edges)
 	local saved = { schema = 1, panes = {}, turns = turns }
 	local list = { schema = C.SCHEMA, window = "main", gen = "test", rev = 1, at = now, agents = {},
-		facts = { counts = { needs = 0, working = 0, idle = 0, fleet = 0 }, context_warm = 0, context_hot = 0,
-			outdated = 0, restartable = 0, parked = 0, exited = 0, projects = 1, others = {} } }
+		facts = { counts = { needs = 0, working = 0, idle = 0 }, context_warm = 0, context_hot = 0,
+			outdated = 0, restartable = 0, projects = 1, others = {} } }
 	for _, e in edges do
 		local key = tostring(e.from)
 		saved.panes[key] = saved.panes[key] or {}
@@ -428,8 +428,8 @@ do
 	end
 	local function listed(agents)
 		return { schema = C.SCHEMA, window = "main", gen = "t", rev = 1, at = 50, agents = agents,
-			facts = { counts = { needs = 0, working = 0, idle = 0, fleet = 0 }, context_warm = 0, context_hot = 0,
-				outdated = 0, restartable = 0, parked = 0, exited = 0, projects = 1, others = {} } }
+			facts = { counts = { needs = 0, working = 0, idle = 0 }, context_warm = 0, context_hot = 0,
+				outdated = 0, restartable = 0, projects = 1, others = {} } }
 	end
 	-- The lead resumed in pane 7: its session still names it.
 	local lead = agent(7, "working", 10, "LEAD"); lead.omp_session = "lead"

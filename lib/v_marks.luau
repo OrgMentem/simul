@@ -129,14 +129,31 @@ local function at_line_end(node: any, extra: any)
 	main.c[at] = U.el("div", { class = "ar-origin-line", key = "origin-line" }, { main.c[at], extra })
 end
 
--- A closed card of the agents view gets its mark.
+-- The context mark (0.133.0, in the fleet lane's context card's place): an
+-- agent at C.THRESHOLD.context_bad or more (omp auto-compacts there) shows its
+-- share in the error tone; its open card's context line and quick actions
+-- (hand off) take it from there.
+function Marks.context(agent: C.Agent): any?
+	local value = agent.context
+	if value == nil or value < C.THRESHOLD.context_bad then
+		return nil
+	end
+	local pct = tostring(math.floor(value * 100 + 0.5)) .. "%"
+	local tip = "Context at " .. pct .. ": open the card to hand off"
+	return U.el("span", { key = "ctx", class = "ar-ctx-mark", title = tip, attrs = { ["aria-label"] = tip } }, { U.text("", pct, "p") })
+end
+
+-- A closed card of the agents view gets its marks: who stands behind it, and
+-- its context when it is high.
 function Marks.decorate(ctx: C.ViewCtx, agent: C.Agent, node: any)
 	if ctx.ui.view == "projects" or ctx.ui.open == agent.pane then
 		return
 	end
-	local mark = Marks.of(ctx, agent)
-	if mark ~= nil then
-		at_line_end(node, mark)
+	local mark, context = Marks.of(ctx, agent), Marks.context(agent)
+	if mark ~= nil and context ~= nil then
+		at_line_end(node, U.el("span", { key = "marks", class = "ar-marks" }, { context, mark }))
+	elseif mark ~= nil or context ~= nil then
+		at_line_end(node, mark or context)
 	end
 end
 

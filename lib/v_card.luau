@@ -35,7 +35,10 @@
 --           slot while it is empty; its send asks how omp takes the text.
 --   idle    one line: the project dot, the title, the age. Open: close, where
 --           it runs, its last message, the context line, the reply area.
---   fleet   parked (the bring back icon) and exited (close).
+--   parked  a parked agent (its pane in no tab), in the lane of its
+--           activity: a row with the bring back icon; open: what it is,
+--           where it runs, bring back and close (0.133.0: the fleet lane
+--           went).
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
 local AskKeys = require("./ask_keys")
@@ -135,7 +138,8 @@ local function title_node(agent: C.Agent): any
 end
 
 -- No older omp pill on a card (user, 2026-11-10: it took too much of the
--- header). The fleet lane's older omp card and `r` manage restarts.
+-- header). `r` (the dock on a Mac), the view switch's hold (a phone) and the
+-- card's menu manage restarts.
 
 -- The header row: an optional lead (lamp or spinner), the agents view's lead
 -- parts (the project's mark), the title, the window tag of another window's
@@ -1651,41 +1655,36 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	return out
 end
 
--- Open (0.83.0), a parked or exited agent's row is followed by what it is,
--- its folder and its two actions.
-local function fleet_open(agent: C.Agent, now: number): any
+-- Open (0.83.0), a parked agent's row is followed by what it is, its folder
+-- and its two actions.
+local function parked_open(agent: C.Agent): any
 	local lines: { any } = {
-		U.text("ar-fl-what", if agent.state == "parked" then "Parked: in no tab, still running" else "Exited " .. Model.age(math.max(0, now - agent.since), true), "what"),
+		U.text("ar-fl-what", "Parked: in no tab, still running", "what"),
 	}
 	if agent.project ~= "" or agent.cwd ~= "" then
 		table.insert(lines, U.text("ar-fl-where", agent.project .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
 	end
-	local buttons: { any } = {}
-	if agent.state == "parked" then
-		table.insert(buttons, U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }))
-	end
-	table.insert(buttons, U.button("close", "Close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }))
-	table.insert(lines, U.div("ar-fl-acts", buttons, "acts"))
-	return U.div("ar-fl-body", lines, "fleet")
+	table.insert(lines, U.div("ar-fl-acts", {
+		U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }),
+		U.button("close", "Close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }),
+	}, "acts"))
+	return U.div("ar-fl-body", lines, "parked")
 end
 
-local function fleet_card(agent: C.Agent, now: number, open: boolean?): { any }
+-- A parked agent (no verb reaches its pane): a row with its lamp, title,
+-- window, project and the bring back icon, in the lane of its activity.
+local function parked_card(agent: C.Agent, open: boolean?): { any }
 	local row: { any } = { U.lamp(agent.state), title_node(agent) }
 	local window = U.window_tag(agent.window)
 	if window ~= nil then
 		table.insert(row, window)
 	end
-	if agent.state == "parked" then
-		local project = project_node(agent)
-		if project ~= nil then
-			table.insert(row, project)
-		end
-		table.insert(row, unpark_icon(agent))
-		return if open then { row_area(agent, row), fleet_open(agent, now) } else { row_area(agent, row) }
+	local project = project_node(agent)
+	if project ~= nil then
+		table.insert(row, project)
 	end
-	table.insert(row, U.text("ar-card-time", "Exited", "time"))
-	table.insert(row, close_icon(agent))
-	return if open then { row_area(agent, row), fleet_open(agent, now) } else { row_area(agent, row) }
+	table.insert(row, unpark_icon(agent))
+	return if open then { row_area(agent, row), parked_open(agent) } else { row_area(agent, row) }
 end
 
 -- Stream folds and its segment picker refine the text beside a reply.
@@ -1735,14 +1734,14 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	local kids: { any }
 	local cached = false
 	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
-	if agent.lane == "needs" or agent.snoozed then
+	if agent.state == "parked" then
+		kids = parked_card(agent, open)
+	elseif agent.lane == "needs" or agent.snoozed then
 		kids, cached = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
 		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
-	elseif agent.lane == "idle" then
-		kids = idle_card(ctx, agent, open)
 	else
-		kids = fleet_card(agent, ctx.now, open)
+		kids = idle_card(ctx, agent, open)
 	end
 	-- Keep scroll drags on a field while a reply or search owns the keyboard.
 	-- The wrappers are permanent, so editor paths do not change on focus.
@@ -1789,7 +1788,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	-- The last state of a send stays on its card after the agent moved lanes and
 	-- the card has no reply area to show it; it goes right under the header. A
 	-- card that shows a dialog's rows leaves it out: it was for an earlier turn.
-	local replying = open and Model.takes_text(ctx.ui, agent) and agent.lane ~= "fleet"
+	local replying = open and Model.takes_text(ctx.ui, agent) and agent.state ~= "parked"
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if not replying and draft ~= nil and Model.live(agent) == nil then
 		local state = state_node(draft, false, ctx.now)
@@ -1797,10 +1796,10 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
-	local class = "ar-card is-" .. (if agent.snoozed then "needs is-snoozed" else agent.lane)
-	if agent.lane == "fleet" then
-		class ..= " is-" .. agent.state
-	end
+	-- A parked agent is a row (`is-row`, as a closed window's agent is) in
+	-- whichever lane: no lane's card look.
+	local class = if agent.state == "parked" then "ar-card is-row is-parked"
+		else "ar-card is-" .. (if agent.snoozed then "needs is-snoozed" else agent.lane)
 	if cursor then
 		class ..= " is-cursor"
 	elseif remembered then
@@ -1872,22 +1871,31 @@ function Card.render(ctx: C.ViewCtx, agent: C.Agent, d: number?): any
 	return Card.member(ctx, agent, nil, nil, d)
 end
 
--- One agent in a session of a closed window (the fleet lane's background
--- part): a row as a parked agent's is, with its lamp (working or idle), title
--- and, when idle, how long it has been quiet. Its project is left to its
+-- One agent in a session of a closed window, in the lane of its activity
+-- (0.133.0; lib/v_top.luau Top.background): a row as a parked agent's is,
+-- with its lamp (the warning lamp when it needs you, working or idle), title,
+-- its window's tag and, when quiet, how long. Its project is left to its
 -- sheets: in a 243px lane it left the title and itself a few letters each (a
--- sandbox, 2026-11-04). Its icons bring it here (Tern's `log-in` arrow, as
--- bring back is) and close it; a tap on the row asks to bring it here too. No
--- window call reaches it, so it has no open card, cursor or keys
+-- sandbox, 2026-11-04). Its icons mark it done (one that needs you: until
+-- its next turn, lib/background.luau), bring it here (Tern's `log-in` arrow,
+-- as bring back is) and close it; a tap on the row asks to bring it here too.
+-- No window call reaches it, so it has no open card, cursor or keys
 -- (docs/guide/agents.md, *Agents in the background*).
 function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	local pane = tostring(row.pane)
 	local kids: { any } = {
-		U.lamp(if row.working then "working" else "idle"),
+		U.lamp(if row.needs then "needs" elseif row.working then "working" else "idle"),
 		U.text("ar-card-title", row.title, "title"),
 	}
+	local window = U.window_tag(if row.window == "" then "1" else row.window)
+	if window ~= nil then
+		table.insert(kids, window)
+	end
 	if not row.working then
 		table.insert(kids, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
+	end
+	if row.needs then
+		table.insert(kids, U.ibutton("done", "check", "Mark as done (until its next turn)", "bg-done=" .. pane, "ar-card-x"))
 	end
 	table.insert(kids, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
 	table.insert(kids, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
@@ -1898,7 +1906,7 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 		table.insert(children, U.copied_mark(ctx.copied["g" .. pane]))
 	end
 	return U.el("div", {
-		class = "ar-card is-fleet is-background",
+		class = "ar-card is-row is-background",
 		key = "g" .. pane,
 		actions = { menu = Menus.background(row) },
 	}, children)

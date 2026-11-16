@@ -8,10 +8,10 @@ the options need to be"). From the left, for a right thumb:
 
 | Control | A tap | A touch and hold |
 | --- | --- | --- |
-| View switch: its icon is the view it goes to (the folder for projects, people for agents), with a dot while another window has an agent that needs you | agents ⇄ projects | other windows whose agents need you, settings, the other thumb, and in the projects view the git, rumen, forge and repos layers |
+| View switch: its icon is the view it goes to (the folder for projects, people for agents), with a dot while another window has an agent that needs you | agents ⇄ projects | other open or closed windows whose agents need you; a closed window's row searches for its agents; Settings; Restart older omp · N (download icon); the other thumb; and the project layers in the projects view |
 | Find: the search field, a round magnifier, or a funnel and the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
 | ＋: the new-agent form's search field, over the button | raises the keyboard; the row becomes `←` and the project search (a new project's name, with `⟶` to the message), as find's does | none: a hold on a field focuses it too |
-| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count; working's mark is Tern's starburst spinner while agents work, held still at none | needs you ⇄ working; from idle or the fleet, needs you | the agents you opened last (up to five, each with its lane, the newest lowest), less the open card and the cards above and below it, then idle (or its warm and cold tiers, each at its first card) and the fleet, nearest the thumb |
+| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the destination lane and its count; working's mark spins while agents work, held still at none | needs you ⇄ working; from idle, needs you | the agents you opened last (up to five, each with its lane, the newest lowest), less the open card and the cards above and below it, then idle or its warm and cold tiers, each at its first card |
 
 A hold offers only what no tap reaches as fast: the hold and a tap on its row
 are two actions, as two taps are (user, 2026-11-10: "there is little point
@@ -19,6 +19,15 @@ in having a hold menu if the same action can occur in the same number of taps
 without holding"). Tern 0.9.14 draws the hold sheet (`actions.hold`) only in
 its phone client, where a right-click opens it too. A Mac window as narrow
 shows the row without the holds; the keys reach everything there.
+
+The closed-window row names the window and how many agents need you.
+It runs `window:2` for window 2; `window:first` finds the first window.
+Search shows matching closed-window agents in their activity lanes even
+with **List the agents of every Tern window** off.
+A closed-window row that needs you has ✓ **Mark as done (until its next turn)**,
+**Bring here** and **Close**. Its row tap offers **Bring here**.
+Radar checks every five minutes for a turn that ends after it first sees
+the pane or after you mark it done; it cannot read that agent's requests.
 
 The **Thumb** setting (Right or Left, also in the view switch's hold) mirrors
 the row and the lane rail. The open row (‹ and the search, and step 1 of the
@@ -100,8 +109,10 @@ iPhone.
   and the bar says where it went;
   a working card has × at its top right and, once open, stop in its empty
   reply field (the × also closes an open
-  idle card); the arrow at the end of a parked agent's row brings it back, and
-  a tap on the omp version pill (on a cold cache) opens its restart.
+  idle card); parked agents keep **Bring back** in their activity lane.
+  Hold the view switch for **Restart older omp · N** and the restart review.
+  A closed card marks context at 85 % or more with a red percentage (`88%`);
+  open the card to hand off.
   While the reply field has the keyboard, a tap on its card only puts the
   keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice
@@ -176,9 +187,9 @@ is about 874 × 402) the roster keeps the phone's touch sizes but uses the width
 
 - **The one row** at the foot, as in portrait; the find pill takes the
   extra width.
-- **One lane at a time** with the whole height and no lane header. Needs-you,
-  idle and fleet items sit in two columns; the open card spans both, and the
-  working lane keeps one column (a loop pair is two joined cards).
+- **One lane at a time** with the whole height and no lane header.
+  Needs-you and idle items sit in two columns; the open card spans both.
+  The working lane keeps one column.
 - **The quick replies** in one row; the reply field and the buttons as in
   portrait, and the open card's text box sized to the window's height.
 
@@ -189,6 +200,17 @@ export files or run processes. A desktop Tern window serves the roster through
 the shared host; without a stored roster the phone shows `loading agents…`. A
 desktop window also handles every reply, interrupt, close and jump
 the phone asks for.
+
+The three-lane change (0.133.0) has sandbox checks on 2026-11-16:
+402 × 874 with the idle lane, lane toggle hold and view switch hold
+(closed-window row and **Restart older omp**); 760 × 900; and 874 × 402.
+The physical iPhone and a real closed window's turn ending remain unchecked.
+
+## Earlier checks
+
+The versioned notes below record checks at the time of each release.
+They do not prove the current build. The current lanes and controls are
+the three-lane behavior above; CHANGELOG.md keeps the former layouts.
 
 On 2026-10-30 the user's iPhone showed the 0.14.0 roster, and on 2026-10-31 the
 keyboard opened for the reply field. Not proven: touch on every control, the
@@ -212,7 +234,7 @@ header from 0 to 59 and the next card's header from 566 to 625; a tap past an
 end changed nothing and sent nothing. The same held in the idle lane (38 px,
 12 rows), the working lane (a loop pair's head joins its open tail as a 67 px
 header) and on a dialog card (its options and context line inside the card);
-fleet rows and the projects view's open card keep their own height. The card
+the projects view's open card keeps its own height. The card
 stayed in place for four minutes while the fixture re-sorted the lane (Tern
 keeps the scroll anchored), after a dismissal of the card before it or of
 the open card itself (the next one took its place), after three plugin
@@ -274,28 +296,17 @@ and busy6 scenarios showed no `not drawn`. On a phone on its side an open
 card is taller than the 200 px lane, as other open cards are, and the lane
 scrolls to its button. Not proven: the user's Tern and the iPhone.
 
-0.36.0, agents in the background (Tern 0.9.10 sandbox, 2026-11-04): a second
-window ran a real omp 18.16.0 (one turn, so its session file existed) and
-quit. 7 to 11 s later the first window's roster listed it in the fleet lane's
-background part, and the other-window note dropped window 2 at the same time
-(before, a closed window's summary stayed a minute). **Bring here** closed
-its pane in window 2 (with no session left there, `tern ls --window 2` said no
-window has that key) and omp resumed the same session file in a new tab of
-the first window, listed as idle; **close** ended another such omp (its
-process gone) and its pane. A relaunch of the app with no window open
-reopened both windows (`""` and `2`) with the omp still running. Two test
-agents then ran the `background` fixture: on the Mac (1280 × 860 dark and
-light, 760 × 900, 1728 × 1050) the rows were one line, 32 px high, the head
-read `window 2 is closed`, the fleet count and its facts took the rows in,
-esc, the cancel button and a tap on the row behaved as the sheets say, a
-confirmed bring left LEDGER and brought PILOT into the idle lane within 7 s,
-a confirmed close removed LEDGER, `/ledger` kept only LEDGER, `j` in
-the fleet lane never landed on a background row, and the baseline, busy6 and
-empty scenarios showed no background part; on the phone (390 × 844, light,
-874 × 402, 390 × 464) the rows were 36 px high with both icons inside the
-lane, finger taps opened and confirmed both sheets, and the projects view
-and the other lanes were unchanged. Not proven: the user's Tern (its daemon
-kept no closed window that day) and the iPhone.
+0.36.0, closed-window agents (Tern 0.9.10 sandbox, 2026-11-04):
+a real omp 18.16.0 kept running after its window closed.
+**Bring here** closed its pane there and resumed the same session in a new
+tab here; **Close** ended another such omp and its pane.
+Relaunching Tern reopened both windows with their agents.
+Fixture checks covered the confirmation sheets, row taps and search at
+Mac, narrow, phone and landscape sizes. The lane placement and counts from
+that release no longer apply.
+0.133.0 puts these rows in their activity lanes with `all_windows` on or
+while a search finds them; otherwise a needs-you note offers that search.
+Not proven in the earlier run: the user's Tern and the physical iPhone.
 
 0.37.0, pasted images, the taller reply card and one accented card (Tern
 0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04): `⌘V` with a PNG on
@@ -333,15 +344,14 @@ later); Enter jumped (window 2 had a second tab open, and its active tab moved
 from the shell to the omp's); `X` with its sheet closed the omp's pane in
 window 2. A local omp in window 1 listed beside a remote one, tagged only the
 remote. The setting off again removed both `roster_winlist_v2` keys and
-brought the note back. Quitting window 2 (its omp ran on) took its agent out of
-the list between 10 and 15 s later and into the fleet lane's background part. A
-sandbox run found that a send or an answer made by `Reply.action` carried no
-window (only the other records did), so window 1 refused it with `the agent
-changed`; every record that names a pane gets its window when it joins the
-outbox now. The fixture (`scenario windows`, 1280 × 860) with the setting on
-counted needs 4, working 4, idle 13 and fleet 3 against needs 2, working 3,
-idle 12 and fleet 3 off; the queue read LEDGER-2, DOCS, LEDGER, SHIP. The
-fixture has no second window, so a reply to a fixture agent of window 2
+brought the note back. Closing window 2 left its omp running.
+The old lane placement and counts from this check no longer apply:
+0.133.0 keeps closed-window agents in their activity lanes with the setting
+on, or offers a search in the closed-window note with it off.
+A sandbox run found that a send or answer made by `Reply.action` carried
+no window; the fix adds the window when the record joins the outbox.
+The `windows` fixture covers the merged queue and counts.
+The fixture has no second window, so a reply to a fixture agent of window 2
 failed 15.9 s after the send with `not sent: window 2 does not answer`, a
 dismiss showed `not done: window 2 does not answer` in the dock at 16.2 s, and
 a jump toasted `Stub agent`. The status line kept this window's own counts
@@ -362,39 +372,12 @@ a summary with `needs 0` every few seconds (`roster_win_v2:<key>` in
 `kv.json`), and only the main window had a roster block, so before 0.37.4 the
 note said `nothing needs you` for both for as long as they were open.
 
-0.39.2, the stack on by default and fleet as tall as its content (Tern 0.9.11
-sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04, lane rects from `ctl tree`): with
-no stored setting the lanes were `is-stacked`. At 1728 × 1050 `busy3` (one
-care card and one parked row) gave fleet 203 px and idle 592 px of the 806 px
-column; `baseline` (two care cards and three rows) gave fleet its whole
-content, 391 px, and `quiet` at 1100 × 860 and 760 × 900 capped fleet at half
-the column (308 and 328 px), its body scrolling. Before the change the column
-split 3 : 2 at any content (idle 477, fleet 318 px at 1728 × 1050), and a
-first try without a content basis on the fleet body shrank fleet to its
-header (68 px). At 640 × 900, 390 × 844 and 874 × 402 the fleet tab filled
-the roster. With the setting turned off in the sheet, 1728 × 1050 gave four
-columns again, fleet full height. Not proven: the iPhone and the user's Tern.
-
-0.38.0, lanes that hide when empty, the stack setting and the breakpoints
-(Tern 0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04, lane rects read
-from `ctl tree`): the `baseline`, `lean`, `pair`, `quiet` and `calm`
-scenarios, with the stack setting off and on, at 1728 × 1050, 1440 × 900,
-1280 × 860, 1279 × 860, 1200 × 860, 1101 × 860, 1100 × 860, 1000 × 860,
-900 × 860, 760 × 900, 641 × 900, 640 × 900, 390 × 844, 874 × 402 and a short
-1200 × 480. Before the change, 1101 × 860 gave four columns with each
-narrow lane 225 px wide: working titles took three lines and the context
-card one word a line. Now 1101 to 1279 px gives the baseline three columns
-(needs you 439, working 292, idle above fleet 292 px at 1101 × 860), and
-1280 px four columns of 398, 265, 265 and 265 px. `lean` dropped the fleet
-column at every column width (needs you, working and idle 708, 472 and 472 px
-at 1728 × 1050); `pair` gave two columns of equal width from 641 to 1100 px;
-`quiet` kept the 220 px all-clear panel beside idle above fleet at 1100 and
-760 px. With the setting on, 1728 × 1050 gave needs you, working and idle
-above fleet (708, 472 and 472 px). On the phone (390 × 844 and 874 × 402) the
-idle tab of `pair` still showed the idle lane (`no idle agents`). In `pair`
-at 1728 × 1050 with the cursor left in the gone idle lane, no lane header was
-marked, `j` opened nothing and `h` moved to working. Not proven: the iPhone,
-the user's Tern, and a split pane (the media queries read the window).
+The earlier layout checks (0.38.0 and 0.39.2, Tern 0.9.11 sandbox,
+2026-11-04) cover layouts that 0.133.0 replaces.
+The current layout has three columns above 1100 px, needs you above working
+beside idle at 641–1100 px, and one lane at a time at 640 px or less.
+On 2026-11-16 the sandbox checks cover 1280 × 860, 760 × 900,
+402 × 874 and 874 × 402. They do not prove the physical iPhone.
 
 0.39.0, project layer chips (sandbox, 2026-11-04): git facts in the header
 and a rumen line below it follow the layout the user picked from four
@@ -526,8 +509,8 @@ not played), the menu in Tern's light theme, and a refused settings write
 next change of the setting: no case was seen). A right-click on the unknown
 project's header opened only Tern's own pane menu.
 
-0.28.0 (Tern 0.9.9 sandbox, real haiku omps, not the fixture): an omp parked
-by window "" and listed in the fleet lane of a roster in a second window
+0.28.0 (Tern 0.9.9 sandbox, real haiku omps, not the fixture):
+an omp parked by window "" and shown as a row in a second window's roster
 (`--control control2.sock`) got the same three refusals as the user's live panes
 (`move`, `unpark`, `arrange`) on `b`, and the notice `not done: out of reach ·
 X closes it` fit the dock at 1280 px. `X`, then the sheet's close agent,

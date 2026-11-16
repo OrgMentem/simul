@@ -43,10 +43,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { sound = true, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
+local SETTINGS = { sound = true, all_windows = false, quiet = false, actions = C.default_actions() }
 
 local function with_actions(actions)
-	return { sound = true, stack = false, all_windows = false, quiet = false, actions = actions }
+	return { sound = true, all_windows = false, quiet = false, actions = actions }
 end
 
 -- Puts typed text in a draft.
@@ -126,7 +126,7 @@ local function by_pane(list, pane)
 	error("no agent " .. pane)
 end
 
-local STACK = { needs = "a", working = "a", idle = "b", fleet = "b" }
+local STACK = { needs = "a", working = "a", idle = "b" }
 
 local LONG = "Which layout should the lanes use?\n\n- **A**: four lanes\n- **B**: two stacks\n\n```lua\nlocal x = 1\n```\n\nThe whole message, with <angle> brackets and a very long link https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
@@ -220,18 +220,6 @@ do
 	end
 	check("header and lane toggle counts equal the lane sizes", all_ok, detail)
 	check("the lane counts add up to the agents", total == #ctx.list.agents)
-	check("the needs header has no fact: each card carries its cache line", Fake.path(root, "main.app.body.lanes.a.needs.head.t.fact") == nil and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "has-fact"))
-	local idle_head, fleet_head = Fake.path(root, "main.app.body.lanes.b.idle.head"), Fake.path(root, "main.app.body.lanes.b.fleet.head")
-	local fleet_fact = Fake.path(root, "main.app.body.lanes.b.fleet.head.t.fact")
-	check(
-		"only a lane with two or more facts shows them: idle has one and shows none, the fleet shows both",
-		Fake.path(root, "main.app.body.lanes.b.idle.head.t.fact") == nil
-			and not Fake.has_class(idle_head, "has-fact")
-			and fleet_fact ~= nil
-			and fleet_fact.p.text == "1 parked · 1 exited"
-			and Fake.has_class(fleet_head, "has-fact"),
-		if fleet_fact ~= nil then fleet_fact.p.text else "no fleet fact"
-	)
 	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
 end
 
@@ -1186,7 +1174,7 @@ do
 	check("a working card falls back to the tool call in plain words for its step", Fake.by_key(card_of(app_of(tool_only), by_pane(tool_only.list, 105)), "step").p.text == "Editing lanes.css")
 end
 
--- Idle rows and fleet cards.
+-- Idle and parked rows.
 do
 	local ctx = ctx_of()
 	local root = app_of(ctx)
@@ -1202,9 +1190,10 @@ do
 	by_pane(set_aside.list, 109).dismissed = true
 	local set_aside_main = Fake.by_key(card_of(app_of(set_aside), by_pane(set_aside.list, 109)), "main")
 	local check_mark = Fake.by_key(set_aside_main, "dismissed")
-	check("a dismissed idle row ends with a check", check_mark ~= nil and Fake.find(check_mark, function(n)
+	local last = set_aside_main.c[#set_aside_main.c]
+	check("a dismissed idle row keeps its check before the context mark", check_mark ~= nil and Fake.find(check_mark, function(n)
 		return n.k == "icon" and n.p.name == "check"
-	end) ~= nil and check_mark.p.actions == nil and set_aside_main.c[#set_aside_main.c] == check_mark)
+	end) ~= nil and check_mark.p.actions == nil and last.c[1] == check_mark and Fake.has_class(last.c[2], "ar-ctx-mark"))
 	local by_itself = ctx_of()
 	by_pane(by_itself.list, 109).dismissed = true
 	by_pane(by_itself.list, 109).auto_dismissed = true
@@ -1218,8 +1207,7 @@ do
 	check("an idle row is one line of mark and title", #Fake.by_class(row, "ar-card-text") == 0)
 
 	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })
-	-- A cold cache on an older omp: the card still has no omp pill (user,
-	-- 2026-11-10: the fleet card manages it).
+	-- A cold cache on an older omp still has no omp pill.
 	by_pane(open.list, 108).cache = { tone = "cold", left_s = 0, deadline = NOW - 600, ttl = 300, seen = true }
 	local open_card = card_of(app_of(open), by_pane(open.list, 108))
 	local open_body = Fake.by_key(open_card, "body")
@@ -1254,13 +1242,10 @@ do
 		return n.k == "icon" and n.p.name == "log-in"
 	end) ~= nil)
 	check("a parked card has nothing under its row", #parked.c == 1)
-	local exited = card_of(root, by_pane(ctx.list, 111))
-	local exited_row = Fake.by_key(exited, "main")
-	check("an exited card says exited and closes from the × at the end of its row", Fake.by_key(exited, "time").p.text == "Exited" and Fake.act(exited_row.c[#exited_row.c]) == "sheet-close=111" and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
+	check("a parked agent is a row without its activity lane's card class", Fake.has_class(parked, "is-row") and Fake.has_class(parked, "is-parked") and not Fake.has_class(parked, "is-idle"))
 end
 
--- The idle lane in tiers; the fleet lane: its care cards, then the parked and
--- exited agents (0.84.0: a lane again).
+-- The idle lane keeps its tiers and includes parked agents.
 do
 	local ctx = ctx_of()
 	local root = app_of(ctx)
@@ -1272,40 +1257,22 @@ do
 		return table.concat(order, ",")
 	end
 	local body = Fake.path(root, "main.app.body.lanes.b.idle.body.inner")
-	check("idle lists its cold tier with no caption rows, and no fleet", keys_of("main.app.body.lanes.b.idle.body.inner") == "a108,a109", keys_of("main.app.body.lanes.b.idle.body.inner"))
-	check("the fleet lane lists its care cards, then parked, then exited", keys_of("main.app.body.lanes.b.fleet.body.inner") == "care-omp,care-context,a110,a111", keys_of("main.app.body.lanes.b.fleet.body.inner"))
+	check("idle lists its cold tier, including parked agents, without caption rows", keys_of("main.app.body.lanes.b.idle.body.inner") == "a108,a110,a109", keys_of("main.app.body.lanes.b.idle.body.inner"))
 	local function tag(node: Fake.Node?): string?
 		local t = if node ~= nil then Fake.by_key(node, "tier") else nil
 		return if t ~= nil then t.p.text else nil
 	end
 	check("idle cards carry no tier tag (0.106.0)", tag(Fake.by_key(body, "a108")) == nil and tag(Fake.by_key(body, "a109")) == nil)
-	local fleet = Fake.path(root, "main.app.body.lanes.b.fleet.body.inner")
-	local omp = Fake.by_key(fleet, "care-omp")
-	check("the older omp card names the agents and what can restart", string.find(text_of(omp), "1 agent on 0.69.0 · 1 idle can restart now", 1, true) ~= nil)
-	local review = Fake.by_key(omp, "restart")
-	local cap_r = Fake.find(review, function(n)
-		return n.k == "kbd"
-	end)
-	check("the older omp card offers review restart with the cap r", Fake.act(review) == "sheet-restart" and cap_r ~= nil and cap_r.p.keys[1] == "r" and string.find(text_of(review), "Review restart", 1, true) ~= nil)
-	local context = Fake.by_key(fleet, "care-context")
-	check("the context card counts agents at 85%+ and names each with its own jump", string.find(text_of(context), "1 agent at 85%+ context", 1, true) ~= nil and Fake.act(Fake.by_key(Fake.by_key(context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(context, "r109"), "p").p.text == "88%")
-	check("care cards do not count: idle and the fleet count their agents", Fake.path(root, "main.app.body.lanes.b.idle.head.n").p.text == "2" and Fake.path(root, "main.app.body.lanes.b.fleet.head.n").p.text == "2")
-
-	local calm = ctx_of()
-	calm.list.facts.outdated = 0
-	by_pane(calm.list, 109).context = 0.5
-	local calm_body = Fake.path(app_of(calm), "main.app.body.lanes.b.fleet.body")
-	check("without older omp or hot context there are no care cards", Fake.by_key(calm_body, "care-omp") == nil and Fake.by_key(calm_body, "care-context") == nil)
-	local many = ctx_of()
-	many.list.facts.outdated = 3
-	by_pane(many.list, 108).omp = { version = "0.68.0", latest = "0.70.0", outdated = true }
-	by_pane(many.list, 108).context = 0.86
-	by_pane(many.list, 109).context = 0.9
-	local many_body = Fake.path(app_of(many), "main.app.body.lanes.b.fleet.body")
-	check("older omp on several versions says so", string.find(text_of(Fake.by_key(many_body, "care-omp")), "3 agents on 0.68.0 · 1 idle", 1, true) ~= nil or string.find(text_of(Fake.by_key(many_body, "care-omp")), "3 agents on older versions", 1, true) ~= nil)
-	check("context care counts every agent at 85%+", string.find(text_of(Fake.by_key(many_body, "care-context")), "2 agents at 85%+ context", 1, true) ~= nil)
-	local many_context = Fake.by_key(many_body, "care-context")
-	check("context care names each agent with its percentage and its own jump", Fake.by_key(Fake.by_key(many_context, "r108"), "t").p.text == "Plan the backup check" and Fake.by_key(Fake.by_key(many_context, "r108"), "p").p.text == "86%" and Fake.act(Fake.by_key(Fake.by_key(many_context, "r108"), "jump")) == "jump=108" and Fake.act(Fake.by_key(Fake.by_key(many_context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(many_context, "r109"), "p").p.text == "90%")
+	local hot = card_of(root, by_pane(ctx.list, 109))
+	local main = Fake.by_key(hot, "main")
+	local mark = Fake.by_class(hot, "ar-ctx-mark")[1]
+	local line = main.c[#main.c]
+	check("a closed hot-context row ends with its percentage mark", mark ~= nil and mark.p.tag == "span" and text_of(mark) == "88%" and line.c[#line.c] == mark)
+	check("a cooler row has no context mark", #Fake.by_class(card_of(root, by_pane(ctx.list, 108)), "ar-ctx-mark") == 0)
+	local opened = ctx_of({ open = 109, lane = "idle", cursor = { idle = 109 } })
+	check("an open hot-context card uses its context line, not the mark", #Fake.by_class(card_of(app_of(opened), by_pane(opened.list, 109)), "ar-ctx-mark") == 0)
+	local Marks = require("../lib/v_marks")
+	check("the context mark starts at the bad threshold", Marks.context({ context = C.THRESHOLD.context_bad - 0.001 }) == nil and Marks.context({ context = C.THRESHOLD.context_bad }) ~= nil)
 
 	-- A snoozed card: its full needs-you card at the top of the warm tier, its
 	-- header with the reason pill and wake (0.79.0).
@@ -1407,23 +1374,23 @@ do
 	-- An idle agent's row and a parked one's carry it too.
 	local idle_row, parked_row
 	for _, agent in ctx.list.agents do
-		if agent.lane == "idle" and idle_row == nil then
+		if agent.lane == "idle" and agent.state ~= "parked" and idle_row == nil then
 			idle_row = agent
-		elseif agent.lane == "fleet" and parked_row == nil then
+		elseif agent.state == "parked" and parked_row == nil then
 			parked_row = agent
 		end
 	end
 	if idle_row ~= nil and parked_row ~= nil then
 		idle_row.window, parked_row.window = "3", "3"
 		local again = app_of(ctx)
-		check("an idle row and a fleet row carry the window tag", Fake.by_key(card_of(again, idle_row), "window") ~= nil and Fake.by_key(card_of(again, parked_row), "window") ~= nil)
+		check("an idle row and a parked row carry the window tag", Fake.by_key(card_of(again, idle_row), "window") ~= nil and Fake.by_key(card_of(again, parked_row), "window") ~= nil)
 	else
-		check("the sample has an idle and a fleet agent", false)
+		check("the sample has an idle and a parked agent", false)
 	end
 end
 
 -- Every card's main area is its header (head=<pane>: a tap on the open one
--- closes it); a parked or exited agent's row has no open form and keeps
+-- closes it); a parked agent's row has no open form and keeps
 -- card=<pane> (a tap on the open one jumps).
 do
 	local ctx = ctx_of()
@@ -1431,13 +1398,13 @@ do
 	local all_ok, detail = true, ""
 	for _, agent in ctx.list.agents do
 		local main = Fake.by_key(card_of(root, agent), "main")
-		local want = (if agent.lane == "fleet" then "card=" else "head=") .. agent.pane
+		local want = (if agent.state == "parked" then "card=" else "head=") .. agent.pane
 		if main == nil or Fake.act(main) ~= want then
 			all_ok, detail = false, detail .. " " .. agent.pane
 		end
 	end
-	check("every card's main area acts head=<pane>, a fleet row's card=<pane>", all_ok, detail)
-	local cursor = ctx_of({ lane = "working", cursor = { needs = 104, working = 106, idle = 109, fleet = 111 } })
+	check("every card's main area acts head=<pane>, a parked row's card=<pane>", all_ok, detail)
+	local cursor = ctx_of({ lane = "working", cursor = { needs = 104, working = 106, idle = 109 } })
 	local cursor_root = app_of(cursor)
 	local marked, remembered = {}, {}
 	for _, agent in cursor.list.agents do
@@ -1454,8 +1421,8 @@ do
 	end
 	table.sort(remembered)
 	check("only the active lane shows the cursor outline", table.concat(marked, ",") == "106", table.concat(marked, ","))
-	check("the other lanes' remembered cards are marked is-remembered only", table.concat(remembered, ",") == "104,109,111", table.concat(remembered, ","))
-	local moved = ctx_of({ lane = "idle", cursor = { needs = 104, working = 106, idle = 109, fleet = 111 } })
+	check("the other lanes' remembered cards are marked is-remembered only", table.concat(remembered, ",") == "104,109", table.concat(remembered, ","))
+	local moved = ctx_of({ lane = "idle", cursor = { needs = 104, working = 106, idle = 109 } })
 	check("moving to another lane moves the outline", Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 109)), "is-cursor") and not Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 104)), "is-cursor"))
 end
 
@@ -1565,7 +1532,7 @@ do
 		end
 	end
 	calm.list.agents = keep
-	calm.list.facts.counts = { needs = 0, working = 3, idle = 2, fleet = 2 }
+	calm.list.facts.counts = { needs = 0, working = 3, idle = 3 }
 	local root = app_of(calm)
 	check("a zero count in a header is muted", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-zero") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-hot"))
 	check("a zero count on the lane toggle is muted", Fake.has_class(Fake.path(root, "main.app.row.lane.needs"), "is-zero") and not Fake.has_class(Fake.path(root, "main.app.row.lane.needs"), "is-hot"))
@@ -1592,7 +1559,7 @@ do
 	check("a busy roster has no all-clear panel and is not all clear", Fake.path(busy, "main.app.body.lanes.a.needs.body.inner.empty") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
 
--- An empty working, idle or fleet lane is gone, so the column layouts give
+-- An empty working or idle lane is gone, so the column layouts give
 -- its width to the others; needs you never goes, and a filter keeps every lane.
 do
 	local function only(lanes: { [string]: boolean })
@@ -1614,19 +1581,14 @@ do
 	end
 	local front = only({ needs = true, working = true })
 	local root = app_of(front)
-	check("an empty idle lane and an empty fleet lane are gone", gone(root, "b.idle") and gone(root, "b.fleet"))
-	check("a stack whose two lanes are gone is gone", gone(root, "b"))
+	check("an empty idle lane is gone", gone(root, "b.idle"))
+	check("the idle stack is gone with its lane", gone(root, "b"))
 	check("lanes with cards stay", not gone(root, "a.needs") and not gone(root, "a.working") and not gone(root, "a"))
 	local function shown(r): string?
 		return string.match(Fake.path(r, "main.app.body.lanes").p.class, "n%-(%d)")
 	end
-	check("the lanes count the lanes they show", shown(root) == "2" and shown(app_of(ctx_of())) == "4", tostring(shown(root)))
+	check("the lanes count the lanes they show", shown(root) == "2" and shown(app_of(ctx_of())) == "3", tostring(shown(root)))
 
-	local care = only({ needs = true, working = true })
-	care.list.facts.outdated = 1
-	root = app_of(care)
-	check("a fleet lane with only a care card stays", gone(root, "b.idle") and not gone(root, "b.fleet") and not gone(root, "b"))
-	check("a care card's fleet lane counts as shown", shown(root) == "3", tostring(shown(root)))
 
 	local idle = only({ idle = true })
 	root = app_of(idle)
@@ -1637,7 +1599,7 @@ do
 	local filtered = only({ needs = true })
 	filtered.matched_projects = {}
 	root = app_of(filtered)
-	check("a filter keeps every lane", not gone(root, "a.working") and not gone(root, "b.idle") and not gone(root, "b.fleet") and not gone(root, "b"))
+	check("a filter keeps every lane", not gone(root, "a.working") and not gone(root, "b.idle") and not gone(root, "b"))
 
 	local reading = only({ needs = true, working = true, idle = true })
 	reading.ui.settings_cols, reading.ui.settings_rows = 150, 60
@@ -1721,7 +1683,7 @@ do
 		return n.k == "kbd"
 	end).p.keys[1] == "1" and Fake.find(projects, function(n)
 		return n.k == "kbd"
-	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "11" and Fake.by_key(projects, "n").p.text == "6")
+	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "10" and Fake.by_key(projects, "n").p.text == "5")
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
 	local other = Row.render(ctx_of({ view = "projects" }))
 	check("layer chips appear in projects only; rumen and forge wait for a source", Fake.by_key(top, "layers") == nil and #Fake.by_class(other, "ar-lchip") == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
@@ -1773,13 +1735,13 @@ do
 	check("no list, no note", Top.note(ctx_of({ list = false })) == nil)
 
 	local toggle = Fake.path(app_of(ctx_of({ lane = "idle" })), "main.app.row.lane")
-	check("the toggle's lit half says its lane and its count", Fake.by_key(Fake.by_key(toggle, "idle"), "l").p.text == "Idle" and Fake.by_key(Fake.by_key(toggle, "idle"), "n").p.text == "2")
+	check("the toggle's lit half says its lane and its count", Fake.by_key(Fake.by_key(toggle, "idle"), "l").p.text == "Idle" and Fake.by_key(Fake.by_key(toggle, "idle"), "n").p.text == "3")
 	check("the root carries the lane class the CSS chooses by", string.find(Fake.by_key(app_of(ctx_of({ lane = "idle" })), "app").p.class, "is-lane-idle", 1, true) ~= nil)
 	-- A count that went up is a new node that pops (keyed by the count).
 	local bumped = ctx_of({ lane = "idle" })
 	bumped.bumped = { idle = true }
 	local up = Fake.path(app_of(bumped), "main.app.row.lane")
-	check("a lane whose count went up pops a count node keyed by it", Fake.has_class(Fake.by_key(Fake.by_key(up, "idle"), "n2"), "is-up") and Fake.by_key(Fake.by_key(up, "needs"), "n") ~= nil and Fake.by_key(Fake.by_key(toggle, "idle"), "n2") == nil)
+	check("a lane whose count went up pops a count node keyed by it", Fake.has_class(Fake.by_key(Fake.by_key(up, "idle"), "n3"), "is-up") and Fake.by_key(Fake.by_key(up, "needs"), "n") ~= nil and Fake.by_key(Fake.by_key(toggle, "idle"), "n3") == nil)
 end
 
 -- What changed a moment ago plays once as its node appears: a card that came
@@ -1893,7 +1855,7 @@ do
 	check("first load draws native placeholder rows", Fake.by_key(loading, "placeholder").p.shape == "rows")
 	local empty = ctx_of()
 	empty.list.agents = {}
-	empty.list.facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	empty.list.facts.counts = { needs = 0, working = 0, idle = 0 }
 	local none = Lanes.render(empty)
 	check("with no agents the lanes say how to start one", Fake.by_key(none, "empty").p.text == "Use ＋ new agent to begin")
 	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
@@ -1916,10 +1878,10 @@ do
 		elseif PANE[name] and not (name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil) then
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
 		elseif name == "sheet-restart" then
-			-- The fleet's review has no value; a card's menu names its pane.
+			-- The restart review has no value; a card's menu names its pane.
 			ok = value == nil or string.match(value, "^%d+$") ~= nil
 		elseif name == "lane" then
-			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"
+			ok = value == "needs" or value == "working" or value == "idle"
 		elseif name == "quick" then
 			-- An action of the list (lib/v_quick.luau).
 			local n = tonumber(string.match(value or "", "^%d+:(%d+)$"))
@@ -1958,14 +1920,14 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-interrupt", "sheet-close", "jump", "unpark", "quick", "send", "stream-toggle", "stream-pick" }
+	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-interrupt", "sheet-close", "unpark", "quick", "send", "stream-toggle", "stream-pick" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then
 			table.insert(missing, name)
 		end
 	end
-	check("the views emit each act of the agents view", #missing == 0, table.concat(missing, ","))
+	check("the views emit each direct card and navigation act", #missing == 0, table.concat(missing, ","))
 	local tern_names = { open = true, toggle = true, zoom = true, undo = true, action = true, select = true, activate = true, change = true, focus = true, edit = true }
 	local reserved = {}
 	for name in seen do
@@ -2141,41 +2103,52 @@ do
 	check("another card is not the cursor, whatever the lane cursor says", not Fake.has_class(off, "is-cursor") and not Fake.has_class(off, "is-remembered"))
 end
 
--- The background part, at the fleet lane's foot (0.84.0; 0.79.0 to 0.83 the
--- idle lane's): a head per closed window, then each agent in a session of
--- that window as a row whose arrow (and the row) asks to bring it here and
--- whose x asks to close it; it counts in the fleet lane.
+-- Closed windows' agents share the three activity lanes only when requested.
 do
 	local behind = {
-		{ pane = 4294967298, window = "2", title = "PILOT: Rotate the keys", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = NOW - 400 },
-		{ pane = 4294967302, window = "2", title = "LEDGER: Rebuild the index", project = "ledger-app", cwd = "/work/ledger-app", file = "/s2.jsonl", working = false, since = NOW - 2400 },
+		{ pane = 4294967298, window = "2", title = "PILOT: Rotate the keys", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, needs = false, since = NOW - 400 },
+		{ pane = 4294967302, window = "2", title = "LEDGER: Rebuild the index", project = "ledger-app", cwd = "/work/ledger-app", file = "/s2.jsonl", working = false, needs = false, since = NOW - 2400 },
+		{ pane = 4294967303, window = "2", title = "Review the result", project = "pilot", cwd = "/work/pilot", file = "/s3.jsonl", working = false, needs = true, since = NOW - 60 },
 	}
-	local ctx = ctx_of({ lane = "fleet" })
+	local ctx = ctx_of()
 	ctx.list.background = clone(behind)
+	ctx.list.facts.others = {}
+	check("background rows stay hidden with all windows off and no search", #Top.background(ctx, ctx.list) == 0)
+	ctx.matched_projects = {}
+	check("a search shows the background rows", Top.background(ctx, ctx.list) == ctx.list.background)
+	ctx.matched_projects = nil
+	local notes = Top.note_windows(ctx)
+	check("a closed window with a needs row appears in the note", #notes == 1 and notes[1].window == "2" and notes[1].needs == 1 and notes[1].closed == true)
+	local note = Top.note(ctx)
+	local closed = Fake.by_key(note, "c2")
+	check("the closed-window note finds its agents", closed ~= nil and closed.p.tag == "button" and Fake.act(closed) == "find-window=2")
+	local held = Row.view_rows(ctx)[1]
+	check("the view hold also finds the closed window", held.id == "find-window=2" and held.label == "Window 2 is closed: 1 needs you")
+	ctx.settings = table.clone(SETTINGS)
+	ctx.settings.all_windows = true
+	check("all windows shows the background rows", Top.background(ctx, ctx.list) == ctx.list.background)
+	check("all windows removes the closed-window note", #Top.note_windows(ctx) == 0 and Top.note(ctx) == nil)
+	check("background lanes follow need, then working, then idle", Top.background_lane(behind[1]) == "working" and Top.background_lane(behind[2]) == "idle" and Top.background_lane(behind[3]) == "needs")
 	local root = app_of(ctx)
-	local idle_lane = Fake.path(root, "main.app.body.lanes.b.fleet")
-	local body = Fake.by_key(idle_lane, "body")
-	local head = Fake.by_key(body, "bg-2")
-	check("a closed window's agents sit under its head", head ~= nil and string.find(text_of(head), "Window 2 is closed", 1, true) ~= nil, if head then text_of(head) else "no head")
-	local working = Fake.by_key(body, "g4294967298")
-	local idle = Fake.by_key(body, "g4294967302")
-	check("each background agent is one row", working ~= nil and idle ~= nil and Fake.has_class(working, "is-background"))
-	check("its arrow and the row ask to bring it here, its x to close it", has_act(working, "bg-here=4294967298") and has_act(working, "bg-close=4294967298") and Fake.act(Fake.by_key(working, "main")) == "bg-here=4294967298")
-	check("an idle one shows how long it is quiet, a working one does not", string.find(text_of(idle), "40m", 1, true) ~= nil and Fake.by_key(working, "time") == nil, text_of(idle))
-	local order = {}
-	for _, kid in Fake.by_key(body, "inner").c or {} do
-		if kid.p.key ~= "keep-stay" then table.insert(order, kid.p.key) end
+	local working = Fake.path(root, "main.app.body.lanes.a.working.body.inner.g4294967298")
+	local idle = Fake.path(root, "main.app.body.lanes.b.idle.body.inner.g4294967302")
+	local needs = Fake.path(root, "main.app.body.lanes.a.needs.body.inner.g4294967303")
+	check("each background agent is a row in its lane", working ~= nil and idle ~= nil and needs ~= nil and Fake.has_class(working, "is-row") and Fake.has_class(working, "is-background"))
+	check("its arrow and row bring it here, and its x closes it", has_act(working, "bg-here=4294967298") and has_act(working, "bg-close=4294967298") and Fake.act(Fake.by_key(working, "main")) == "bg-here=4294967298")
+	check("only a background row that needs you offers done", has_act(needs, "bg-done=4294967303") and not has_act(working, "bg-done=4294967298") and not has_act(idle, "bg-done=4294967302"))
+	check("an idle row shows its quiet age, a working row does not", string.find(text_of(idle), "40m", 1, true) ~= nil and Fake.by_key(working, "time") == nil)
+	local counts = Top.counts(ctx.list, Top.background(ctx, ctx.list))
+	check("counts include the supplied background rows by lane", counts.needs == 5 and counts.working == 4 and counts.idle == 4)
+	check("counts without background count only the listed agents", Top.counts(ctx.list).needs == 4 and Top.counts(ctx.list).working == 3 and Top.counts(ctx.list).idle == 3)
+	for lane, stack in STACK do
+		check("background updates the " .. lane .. " header", Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".head.n").p.text == tostring(counts[lane]))
 	end
-	check("the background part comes last in the fleet lane", order[#order] == "g4294967302" and order[#order - 2] == "bg-2", table.concat(order, ","))
-	local idle_n = Fake.by_key(Fake.by_key(idle_lane, "head"), "n")
-	check("the lane's count takes them in", idle_n ~= nil and idle_n.p.text == tostring(#Model.lane(ctx.list, "fleet") + 2), if idle_n then idle_n.p.text else "nil")
-	check("so do the lane counts", Top.counts(ctx.list).fleet == #Model.lane(ctx.list, "fleet") + 2)
-
-	local alone = ctx_of({ lane = "fleet" })
-	alone.list.agents = {}
-	alone.list.background = clone(behind)
-	local lanes = Fake.path(app_of(alone), "main.app.body.lanes")
-	check("with background agents only, the lanes still show", lanes ~= nil and not Fake.has_class(lanes, "is-none") and Fake.by_key(Fake.path(app_of(alone), "main.app.body.lanes.b.fleet.body"), "g4294967298") ~= nil)
+	ctx.list.agents = {}
+	local lanes = Lanes.render(ctx)
+	check("background agents alone keep the lanes visible", not Fake.has_class(lanes, "is-none") and #Fake.by_class(lanes, "is-background") == 3)
+	check("a closed window's agent that needs you ends all clear", string.find(Lanes.root_class(ctx, "ar-app is-all-clear"), "is-all-clear", 1, true) == nil)
+	ctx.settings.all_windows = false
+	check("with all windows off the lanes it is not in are all clear", string.find(Lanes.root_class(ctx, "ar-app"), "is-all-clear", 1, true) ~= nil)
 end
 
 do
@@ -2258,18 +2231,13 @@ do
 	local acts = acts_under(Fake.by_class(open_tree, "ar-crew-acts")[1] or {})
 	check("its tab says loose, and close and land sit under the tabs", string.find(tab_label, "· loose", 1, true) ~= nil
 		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") == nil)
-	-- Land only while a live parent can take it, named by its own tag; an
-	-- exited copy of the parent's session does not count.
+	-- Land only while a live parent can take it, named by its own tag.
 	root.omp_session = "lead"
 	w2.lineage, w2.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s", at = 1 }, "parent"
 	local landed = Fake.by_class(app_of(ctx), "ar-crew-acts")[1]
 	local rtag = Crew.short(root)
 	check("with a live parent, land asks that parent by its tag", table.find(acts_under(landed), "crew-land=104") ~= nil
 		and string.find(Fake.text(landed), "Ask " .. rtag .. " to land", 1, true) ~= nil)
-	local copy = table.clone(root); copy.pane, copy.state = 999, "exited"
-	table.insert(ctx.list.agents, 1, copy)
-	check("an exited copy of the parent's session is not the parent", Crew.parent(ctx.list, w2) ~= nil and Crew.parent(ctx.list, w2).pane == 106)
-	table.remove(ctx.list.agents, 1)
 	w2.loose, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
 	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
 	ctx.ui.open = nil

@@ -1,7 +1,7 @@
 --!strict
--- A sample roster list (schema 2) that follows lib/contracts.luau: 11 synthetic
--- agents across the four lanes, every reason the cards draw, an awaiting agent,
--- outdated omp, high context, parked and exited agents, and another window.
+-- A sample roster list (schema 2) that follows lib/contracts.luau: 10 synthetic
+-- agents across the three lanes, every reason the cards draw, an awaiting
+-- agent, outdated omp, high context, a parked agent, and another window.
 -- View and model tests load it with require; `now` is the clock it assumes.
 
 local C = require("../../lib/contracts")
@@ -87,18 +87,13 @@ local list: C.List = {
 			context = 0.88, seen = true, dismissed = false, alert = false,
 		},
 		{
-			pane = 110, lane = "fleet", state = "parked", since = now - 7200,
+			pane = 110, lane = "idle", state = "parked", since = now - 7200, parked = true,
 			title = "Sort the old branches", project = "papyrus", cwd = "/work/papyrus",
 			session = 7, model = "Opus 5.5", seen = true, dismissed = false, alert = false,
 		},
-		{
-			pane = 111, lane = "fleet", state = "exited", since = now - 300,
-			title = "omp", project = "", cwd = "",
-			session = nil, model = nil, seen = true, dismissed = false, alert = false,
-		},
 	},
 	facts = {
-		counts = { needs = 4, working = 3, idle = 2, fleet = 2 },
+		counts = { needs = 4, working = 3, idle = 3 },
 		next_cold_s = 60,
 		context_warm = 1,
 		context_hot = 1,
@@ -106,9 +101,7 @@ local list: C.List = {
 		outdated = 1,
 		restartable = 1,
 		latest = "0.70.0",
-		parked = 1,
-		exited = 1,
-		projects = 6,
+		projects = 5,
 		others = { { window = "2", needs = 1, working = 0, idle = 0, bar = false } },
 		synced = now,
 		error = nil,

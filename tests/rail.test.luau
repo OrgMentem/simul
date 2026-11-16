@@ -41,7 +41,7 @@ local function context(list, open: number?, palette: string?, over)
 		list = list,
 		now = sample.now,
 		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {}, gen = "g1", counter = 1 },
-		settings = { stack = false, quiet = false, palette = palette, actions = C.default_actions() },
+		settings = { quiet = false, palette = palette, actions = C.default_actions() },
 	}
 	for k, v in over or {} do
 		ctx[k] = v
@@ -240,7 +240,7 @@ do
 	local solo1 = agent(10, "Rebuild the index", "idle", "needs", { reason = { kind = "failed", source = "signal" }, queue = 6 })
 	local solo2 = agent(11, "Pick a path", "idle", "needs", { reason = { kind = "asks", source = "rules", need = "Which?" }, seen = true, alert = false, queue = 7 })
 	local list = { schema = C.SCHEMA, window = "main", gen = "t", rev = 1, at = sample.now, agents = { root, w1, w2, w3, solo1, solo2 },
-		facts = { counts = { needs = 4, working = 2, idle = 0, fleet = 0 }, context_warm = 0, context_hot = 0, outdated = 0, restartable = 0, parked = 0, exited = 0, projects = 1, others = {} } }
+		facts = { counts = { needs = 4, working = 2, idle = 0 }, context_warm = 0, context_hot = 0, outdated = 0, restartable = 0, projects = 1, others = {} } }
 	for _, w in { w1, w2, w3 } do
 		w.lineage = { parent_session = "root", parent_pane = 1, reports_to = "parent", spawn_id = "sp" .. w.pane, at = 1 }
 		w.reports_to = "parent"

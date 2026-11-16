@@ -102,10 +102,12 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	for _, crew in list.crews or {} do
 		if crews[crew.root] then table.insert(visible.crews, crew) end
 	end
-	-- Background agents (the fleet lane's background part) match as agents do.
+	-- The agents of closed windows match as agents do, and by their window
+	-- (`window:2`, the note's search: lib/v_top.luau Top.window_query).
 	local background: { C.Background } = {}
 	for _, row in list.background or {} do
-		if Search.matches(words, row.title, row.project, row.cwd) then
+		local window = "window:" .. (if row.window == "" then "first" else row.window)
+		if Search.matches(words, row.title .. "\n" .. window, row.project, row.cwd) then
 			table.insert(background, row)
 		end
 	end

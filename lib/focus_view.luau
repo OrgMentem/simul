@@ -139,9 +139,9 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 	out.agents, out.places, out.background = {}, {}, {}
 	out.facts = table.clone(list.facts)
 	local facts = out.facts
-	facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	facts.counts = { needs = 0, working = 0, idle = 0 }
 	facts.context_warm, facts.context_hot, facts.outdated, facts.restartable = 0, 0, 0, 0
-	facts.parked, facts.exited, facts.projects, facts.oldest_idle_s, facts.next_cold_s = 0, 0, 0, nil, nil
+	facts.projects, facts.oldest_idle_s, facts.next_cold_s = 0, nil, nil
 	local named = {}
 	for _, a in list.agents do
 		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == a.project
@@ -161,8 +161,6 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 			facts.outdated += 1
 			if copy.state == "idle" then facts.restartable += 1 end
 		end
-		if copy.state == "parked" then facts.parked += 1 end
-		if copy.state == "exited" then facts.exited += 1 end
 	end
 	local folders = list.folder_areas or {}
 	for _, place in list.places or {} do
@@ -194,7 +192,7 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 		if other.focus_agents ~= nil or view ~= nil then
 			copy.needs, copy.working, copy.idle = 0, 0, 0
 			for _, a in other.focus_agents or {} do
-				if C.in_view(a.areas, view) and a.lane ~= "fleet" then (copy :: any)[a.lane] += 1 end
+				if C.in_view(a.areas, view) then (copy :: any)[a.lane] += 1 end
 			end
 		end
 		table.insert(out, copy)

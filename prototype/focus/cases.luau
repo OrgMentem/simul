@@ -78,7 +78,7 @@ end
 function Cases.background(): { any }
 	return {
 		{ pane = 4294967310, title = "DEV-BG: Index the archive", project = "radar-kit", working = true, age = 420 },
-		{ pane = 4294967311, title = "PIM-BG: Sort the inbox", project = "mailroom", working = false, age = 2400 },
+		{ pane = 4294967311, title = "PIM-BG: Sort the inbox", project = "mailroom", working = false, age = 2400, needs = true },
 	}
 end
 

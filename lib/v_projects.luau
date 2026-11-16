@@ -79,6 +79,7 @@ end
 
 local UNKNOWN = "Unknown project"
 
+
 type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
 type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
 type Group = { name: string, boxes: { Box }, repos: RepoCard? }
@@ -270,7 +271,7 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 end
 
 -- The boxes with their lines, in reading order. Lines follow the lane order of
--- the agents view (needs in queue order, working, idle, fleet), so one
+-- the agents view (needs in queue order, working, idle), so one
 -- project's agents read the same in both views.
 local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 	local list = ctx.list
@@ -584,8 +585,8 @@ local function state_node(agent: C.Agent, now: number, palette: string?): any
 		return U.text("ar-pstate", "Needs you")
 	elseif agent.lane == "working" then
 		return U.text("ar-pstate", progress_text(agent.progress))
-	elseif agent.lane == "fleet" then
-		return U.text("ar-pstate", U.sentence(agent.state) .. " " .. age_of(agent, now))
+	elseif agent.state == "parked" then
+		return U.text("ar-pstate", "Parked " .. age_of(agent, now))
 	end
 	return U.text("ar-pstate", age_of(agent, now))
 end
@@ -601,9 +602,9 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	if ctx.started ~= nil and ctx.started[agent.pane] then
 		class ..= " is-started"
 	end
-	-- The spinner of a working agent, the rings of a parked or exited one, a
-	-- plain dot for the rest.
-	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
+	-- The spinner of a working agent, the ring of a parked one, a plain dot
+	-- for the rest.
+	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) else U.lamp("idle")
 	local kids = { lamp, U.text("ar-ptitle", agent.title) }
 	local window = U.window_tag(agent.window)
 	if window ~= nil then

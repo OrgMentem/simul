@@ -20,6 +20,18 @@
 .ar-note-l.is-bar {
 	color: var(--ar-fg3);
 }
+/* A closed window's line: a tap finds its agents (lib/v_top.luau). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-note-l.is-closed {
+	padding: 0;
+	background: none;
+	color: var(--ar-fg2);
+	font: inherit;
+	text-align: left;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-note-l.is-closed:hover {
+	color: var(--ar-fg);
+	text-decoration: underline;
+}
 
 /* Project layers sit after the view tabs (the one row's view switch lists
    them in its hold). */

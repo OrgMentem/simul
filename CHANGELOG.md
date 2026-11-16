@@ -1,5 +1,60 @@
 # Agent Radar changelog
 
+## Changes in 0.133.0
+
+Three lanes: **needs you**, **working** and **idle** (user, 2026-11-16:
+"I think Fleet is not actually a good lane").
+
+- The fleet lane and the **Stack idle above fleet in one column** setting
+  are gone. Parked agents sit in their activity lane with **Bring back**.
+  A parked agent that finishes a turn or waits counts in needs you.
+  Its open card shows what it is, where it runs, **Bring back** and **Close**.
+  Exited agents leave the lanes when Tern closes their pane; their sessions
+  remain in the project card's history and the session explorer.
+- **List the agents of every Tern window** now includes closed windows.
+  With it on, their agents show in their activity lane with a window tag,
+  and count in the lanes, tab title and Agents tab. With it off, the Mac
+  note or the phone view switch's hold names a closed window whose agents
+  need you: `Window 2 is closed: 1 needs you · find its agents`.
+  A tap searches for `window:2`; `window:first` finds the first window.
+  A search shows matching closed-window agents with either setting.
+- A closed window's agent needs you when it goes quiet after Radar first
+  sees it or after you mark it done. The host checks every five minutes.
+  `tern inspect` gives only the working flag and quiet time for these panes
+  (probed 2026-11-16), so Radar cannot read their requests.
+  The row gets the warning lamp and ✓ **Mark as done (until its next turn)**.
+  A tap offers **Bring here**; the row also keeps **Close**.
+- The care cards are gone. Context at 85 % or more gets a red percentage
+  at the end of a closed card's line (`88%`); open the card to hand off.
+  The Mac dock keeps `r Restart review`, and a card's menu keeps
+  **Review the restart**. The phone view switch's hold adds
+  **Restart older omp · N**, with the download icon.
+- The phone lane toggle goes needs you ⇄ working, and idle → needs you.
+  Its hold lists the agents you left, then idle or its warm and cold tiers.
+  Above 1100 px, the Mac layout has three columns.
+  At 641–1100 px, needs you sits above working beside idle.
+- A parked pane that Tern does not list follows the closed-window rule:
+  it needs you when it goes quiet after Radar first saw it, and **Mark as
+  done** holds until its next turn. A closed window's agent whose turn ran
+  and ended between two looks needs you too (its quiet time moved).
+  The times survive a reload and a change of the host half that looks.
+- With **List the agents of every Tern window** on, a closed window's agent
+  that needs you ends the all-clear panel. A tap on the closed-window note
+  (or its hold row) opens the agents view, and on the phone the lane of
+  the agent that needs you.
+
+Checked in a sandbox on 2026-11-16 with the baseline, background and focus
+fixtures: Mac 1280 × 860 with three lanes, parked rows and the `88%` mark;
+the closed-window note and its search; **Mark as done** moving a row to idle
+and removing the note; `all_windows` putting the rows in their activity
+lanes; phone 402 × 874 with idle, both holds, the closed-window row and
+**Restart older omp**; narrow 760 × 900; and phone on its side 874 × 402.
+Also checked: the closed-window note from the projects view opens the
+agents view (Mac) and the needs-you lane (phone).
+Not checked: the physical iPhone, a real closed window's turn ending (the
+fixture covers that transition), or a parked pane Tern does not list (no
+fixture makes one; `tests/background.test.luau` covers its rule).
+
 ## Changes in 0.132.5
 
 Copies merged so a later fix reaches every place at once (user, 2026-11-16:

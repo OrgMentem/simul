@@ -48,14 +48,14 @@ MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # 2 + 5 + 1.44). A project card's lines are 1/3/6.
 STACKS = [
     ("card", f"{R} .ar-lane .ar-card", [0, 4, 10, 18]),
-    # Idle and fleet rows (one line each, 2 px apart; 0.84.0: the fleet is a
-    # lane again).
-    ("idle", f"{R} .ar-lane:is(.is-idle, .is-fleet) .ar-card", [0, 2, 5, 9]),
+    # Idle rows (one line each, 2 px apart).
+    ("idle", f"{R} .ar-lane.is-idle .ar-card", [0, 2, 5, 9]),
     ("line", f"{R} .ar-pbox ", [0, 1, 3, 6]),
 ]
 SIDES = ["cs-above", "cs-below", "cs-quiet"]
 OPEN = ".ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0"
-IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0"
+# A parked agent's row (lib/v_card.luau `parked_card`) has no open form.
+IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked)"
 # `:where` keeps a card child's rule at the specificity of the phone's own open
 # card rules in cards.css (0,3,0), so a side question's (`has-btw`) and a
 # reply's (`is-replying`) rules there still win.
@@ -94,31 +94,31 @@ RULES = [
      "the top (a px under the slot; 38 px in the idle lane, a row and its gap):\n"
      "the header of the card before the open one.",
      ".ar-lane-body", "scroll-padding-top: {sp}px;", "scroll-padding-top: 0;", None),
-    (None, ".ar-lane:is(.is-idle, .is-fleet) .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
+    (None, ".ar-lane.is-idle .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
      "whatever it holds (plain lengths). The lane's first card starts at the\n"
      "lane's top edge and takes that room, and the last runs to the lane's\n"
      "bottom edge the same way (user, 2026-11-06: \"give the same treatment\n"
      "to the bottom card, so it fills to the bottom\"); a lone card takes the\n"
-     "whole lane. A parked or exited row has no open form.",
-     f"{OPEN}:not(.is-fleet)", "height: calc(100% - {mid}px);", "height: auto;", "height: auto;"),
+     "whole lane. A parked agent's row has no open form.",
+     f"{OPEN}:not(.is-parked)", "height: calc(100% - {mid}px);", "height: auto;", "height: auto;"),
     (None, IDLE_OPEN, "height: calc(100% - {imid}px);", "height: auto;", "height: auto;"),
-    (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - {first}px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first:not(.is-parked)", "height: calc(100% - {first}px);", "height: auto;", "height: auto;"),
     ("Only the working lane spaces its cards with a margin (lanes.css).",
-     ".ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet)",
+     ".ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked)",
      "margin-top: 0;", "margin-top: 8px;", "margin-top: 8px;"),
     (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - {ifirst}px);", "height: auto;", "height: auto;"),
-    (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - {last}px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-last:not(.is-parked)", "height: calc(100% - {last}px);", "height: auto;", "height: auto;"),
     (None, f"{IDLE_OPEN}.is-last", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
-    (None, f"{OPEN}.is-first.is-last:not(.is-fleet)", "height: 100%;", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first.is-last:not(.is-parked)", "height: 100%;", "height: auto;", "height: auto;"),
     (None, f"{IDLE_OPEN}.is-first.is-last", "height: 100%;", "height: auto;", "height: auto;"),
-    ("A short lane (a short window; the idle lane over fleet) would leave the\n"
+    ("A short lane (a short window) would leave the\n"
      "open card too little room for its header, text and reply field: it\n"
      "keeps 320 px (an idle card 226 px: its row, the text box at its 64 px\n"
      "floor, the context line, two rows of quick replies and the reply field)\n"
      "and the header after it goes below the fold.",
-     f"{OPEN}:not(.is-fleet):not(.is-idle)", "min-height: 320px;", "min-height: 0;", "min-height: 0;"),
+     f"{OPEN}:not(.is-parked):not(.is-idle)", "min-height: 320px;", "min-height: 0;", "min-height: 0;"),
     (None, IDLE_OPEN, "min-height: 226px;", "min-height: 0;", "min-height: 0;"),
     ("The text box (a dialog's scroller) takes what the header, the context\n"
      "line, the answer area and the cache line leave, and scrolls.",
@@ -137,7 +137,7 @@ RULES = [
      "takes the band and centres its row; the rest of the\n"
      "card comes after it, past the card's edge, where the card (overflow\n"
      "hidden) clips it: no `display` changes, so the two stacks can undo it.\n"
-     "A one-line idle or fleet row is a header already.",
+     "A one-line idle or parked row is a header already.",
      heads(".ar-card.{k}.{s}"), "height: {head}px;", "height: auto;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main:not(.is-row)"),
      "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
@@ -253,7 +253,7 @@ def travel():
     times `--h` (the stack's slot), in the layout widths only; z order, so the
     open card is drawn over the cards that pass behind it."""
     out = [rule(f"{R} .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
-           rule(f"{R} .ar-lane:is(.is-idle, .is-fleet) .ar-card", f"--h: {SLOT['idle']}px;"),
+           rule(f"{R} .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
            rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
     for lv, z in ((0, 4), (1, 3), (2, 2), (3, 1)):
         out.append(rule(f"{R} .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
@@ -345,11 +345,9 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 }}
 
 /* The `quiet` setting: while a card is open, every card of the other lanes
-   (and the fleet lane's notices) looks as a card next to the open one does,
-   with no nudge, at every width; the header alone only where the layout
-   holds (below). */
-{R} .ar-card.cs-quiet,
-{R} .ar-app.is-cs-quiet .ar-care {{
+   looks as a card next to the open one does, with no nudge, at every width;
+   the header alone only where the layout holds (below). */
+{R} .ar-card.cs-quiet {{
 	transform: scale(0.955);
 	opacity: 0.85;
 }}
@@ -405,7 +403,7 @@ def build():
               + "\n" + rule(f"{R} .ar-lane .ar-card", f"--h: {PHONE['head'] + 8}px;", "\t")
               + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;", "\t")
               + "\n" + rule(".ar-lane .cs-n1.cs-below", "-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);\nmask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);", "\t")
-              + "\n" + rule(".ar-lane:is(.is-idle, .is-fleet) .cs-n1.cs-below", "-webkit-mask-image: none;\nmask-image: none;", "\t")
+              + "\n" + rule(".ar-lane.is-idle .cs-n1.cs-below", "-webkit-mask-image: none;\nmask-image: none;", "\t")
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
               + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),

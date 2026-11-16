@@ -17,9 +17,9 @@
 -- default. A card whose cache is cold or unknown cannot be snoozed.
 --
 -- The idle lane is in tiers: warm cache first (snoozed cards and warm idle
--- cards, the soonest to go cold first), then cold (Model.lane). Parked and
--- exited agents, the care cards and the background rows are the fleet
--- lane's again (0.84.0). There are no caption rows and no tier tags (0.106.0;
+-- cards, the soonest to go cold first), then cold (Model.lane). A parked
+-- agent that is idle sits here too (0.133.0). There are no caption rows and
+-- no tier tags (0.106.0;
 -- user, 2026-11-13: "remove the warm/cold badges from radar card headers"):
 -- the cache line and the rail say the tier, and the rail leaves a gap before
 -- each tier's first pip. `J` / `K` step to the next tier's first card or back

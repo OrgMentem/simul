@@ -86,8 +86,7 @@ its place keep their distances while it leaves.
   them. Other project cards do not change.
 - *The quiet carousel* (a setting, off by default): while a card is open,
   every card of the other lanes shows its header alone (where the fill
-  holds), shrunk and faded as a card next to the open one, and the fleet
-  lane's notices fade too.
+  holds), shrunk and faded as a card next to the open one.
 
 Fixture stills: [the carousel](../assets/screenshots/carousel-wide.png),
 [quiet](../assets/screenshots/carousel-quiet.png), and [the projects view](../assets/screenshots/projects-carousel.png).

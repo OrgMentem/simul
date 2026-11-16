@@ -11,10 +11,14 @@ more (user, 2026-11-12: "a waste of space"; design B of the header
 prototype). It has no
 plugin icon or name (Tern's tab title names the plugin), no count chips (each
 lane header shows its count), no sync status and no keys icon. Under it
-comes a note for each other Tern window that has an agent that needs you
-(`window 2: 1 needs you · open the roster there`, and `the bar follows window
-2` when that window holds the export); a window with nothing that needs you
-has no line. The dock at the bottom shows only the keys that work right
+comes a note for each other Tern window that has an agent that needs you.
+An open window's line says `Window 2: 1 needs you · open the roster there`.
+A closed window's line says
+`Window 2 is closed: 1 needs you · find its agents`; a tap searches `window:2`.
+`The bar follows window 2` names the window that holds the export.
+A window with nothing that needs you has no line.
+The note goes when **List the agents of every Tern window** includes those
+agents in the roster. The dock at the bottom shows only the keys that work right
 now, `? keys` always among them, and a notice while one lasts; it does not
 name the selected agent (its card does). Every chip does what its key does.
 A touch screen has no dock (see
@@ -28,9 +32,12 @@ controls, in one thumb's reach (0.84.0; see [Phone](phone.md)).
 Click the find field (on a narrow screen, the one row's find
 pill) or press `/` in either view. Each typed key
 filters the roster. Search ignores case and splits the query into words;
-every word must occur in the card title, project name or folder. Message
-text does not match. The lane counts show matches; the agents tab keeps the
-total. A lane without matches says the filter hides its cards.
+every word must occur in the card title, project name or folder.
+`window:2` matches a closed window's agents; `window:first` matches the first
+window. A search shows matching closed-window agents in their lanes even
+with **List the agents of every Tern window** off.
+Message text does not match. The lane counts show matches; the agents tab
+keeps the total. A lane without matches says the filter hides its cards.
 `⏎` leaves the field, keeps the filter and opens the first match (on the
 Mac too since 0.93.0: the search has one field at every size).
 Opening an agent or another tool leaves the field and keeps the filter.
@@ -46,13 +53,14 @@ A project with no match disappears. Both views share the query.
 
 ## View 1, agents
 
-Four lanes. Every agent is in exactly one lane.
-Without a search filter, the lane counts add up to the number of agents. Each lane header shows the count
-and the name as text that lines up with the cards (no band). A lane with two
-or more facts shows them at the right end of the row; one fact alone shows
-nothing (user, 2026-11-01: "only show those facts when there are multiple
-facts in a column"). Only the fleet lane can have two. The cursor lane's
-name is in the accent colour, and a click moves the cursor to the lane.
+Three lanes: needs you, working and idle (0.133.0; user, 2026-11-16:
+"I think Fleet is not actually a good lane").
+Every listed agent is in exactly one lane.
+Without a search filter, the lane counts add up to the number of agents
+that the window setting includes.
+Each lane header shows its count and name as text that lines up with the
+cards, without a band. The cursor lane's name is in the accent colour.
+A click moves the cursor to that lane.
 The active card (the cursor card of that lane) has a 2 px accent ring on
 all four sides over its own fill; every other open card has a neutral
 edge, and a project line with the cursor has the same ring inside it. The
@@ -65,14 +73,13 @@ on the open card's header closes it again, as `esc` does (user, 2026-11-02:
 "make tapping an agent card header collapse the card"); a click on its text
 jumps to the agent, and so do `⏎` and a double click on a card (an open
 card stays open; a quick second tap that lands on another card opens that
-card instead, so quick taps step through the cards). A parked or exited
-agent's row has nothing to close, so a
-click on the open one jumps. The ✓ at the top right of a needs you card dismisses
-it (as `d` does): the agent leaves the queue until its state changes, and its
-pane stays open. It moves to idle (fleet when it is parked), where a check
-before its age marks it, and the dock (the bar on a phone) says
-`moved to idle until it changes`. The × at the top right of an open card, or
-at the end of an exited agent's row, closes the agent (as `x` does). A
+card instead, so quick taps step through the cards).
+A parked agent opens with its identity, location, **Bring back** and **Close**.
+The ✓ at the top right of a needs you card dismisses it (as `d` does):
+the agent leaves the queue until its state changes, and its pane stays open.
+It moves to idle, including when parked, where a check before its age marks
+it. The dock (the bar on a phone) says `moved to idle until it changes`.
+The × at the top right of an open card closes the agent (as `x` does). A
 working agent's close goes through the close sheet (its turn stops with
 it). Any other card folds at once to one line where it was, its title and
 **Undo** over a line that drains for 6 s, and the next card in that lane
@@ -85,23 +92,25 @@ agent's folder in Tern's git block, to review what it changed: see
 [The git block](git-block.md). The arrow at the end of a parked agent's row brings it back
 (as `b` does).
 
-| Lane | Holds | Header facts |
-| --- | --- | --- |
-| needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
-| working | Working agents, with the current step and progress. A crew member is drawn in its crew card, in whichever lane the crew is. | none |
-| idle | Idle agents in two tiers with no caption rows (0.82.0): **warm** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first), then **cold** (one-line rows: mark and title, newest first; a check marks an agent you dismissed). No card carries a tier tag (0.106.0): the cache line marks a warm card. `j`/`k` and a tap above or below the open card step through every card as in the other lanes; `J`/`K` jump between the tiers. Its rail always shows, with a gap between the tiers: a warm card's pip is orange, past its wake time red, and the lane's count turns red. The Mac header says the open card's tier: `2 of 6 · idle`. | none |
-| fleet | The care cards that do not count (older omp, with its restart review; context at 85% or more), then parked agents and exited ones, newest first, then the agents in the background (the sessions of closed windows, see **Agents in the background**). A parked or exited agent opens as a card with bring back and close. On the Mac it sits under idle, as tall as its content, at most half the column. | its parked, exited and background counts, when it has two or more of them |
+| Lane | Holds |
+| --- | --- |
+| needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. Parked agents that wait or finish a turn also count here. |
+| working | Working agents, with the current step and progress. A crew member is drawn in its crew card, in whichever lane the crew is. |
+| idle | Idle agents in two tiers with no caption rows (0.82.0): **warm** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first), then **cold** (one-line rows: mark and title, newest first; a check marks an agent you dismissed). No card carries a tier tag (0.106.0): the cache line marks a warm card. `j`/`k` and a tap above or below the open card step through every card; `J`/`K` jump between the tiers. Its rail always shows, with a gap between the tiers. A warm card's pip is orange, past its wake time red, and the lane's count turns red. The Mac header says the open card's tier: `2 of 6 · idle`. |
 
-The fleet is a lane again in 0.84.0 (user, 2026-11-10: "it was only ever
-meant to be visually belong that lane on mac, not a subset of it"); from
-0.79.0 to 0.83 its agents were the idle lane's last tiers.
+Parked agents stay in their activity lane as rows with **Bring back**.
+Exited agents leave the lanes; their sessions remain in the project card's
+history and the session explorer.
+Closed-window agents appear as rows in their activity lane when
+`all_windows` is on or a search finds them.
+They count in the lane headers, roster tab title and Agents tab when the
+setting is on. See [Agents in closed windows](agents.md#agents-in-closed-windows)
+for their needs-you rule, **Mark as done**, **Bring here** and **Close**.
 
 With nothing in needs you, the lane shrinks to a small `All clear` panel,
-with `Nothing waits on you` below it, and the other lanes take its width. A working, idle or
-fleet lane with nothing in it (no card, care card or background row) takes
-no column, so the lanes that hold something share its width (0.38.0; user,
-2026-11-04: "an agent radar column should probably hidden if it's empty,
-especially fleet, to allow the others to expand"); with a search filter
+with `Nothing waits on you` below it, and the other lanes take its width.
+A working or idle lane with nothing in it takes no column, so the lanes
+that hold something share its width. With a search filter,
 each empty lane says the filter hides its cards. If the search hides every
 agent, the view says `No matching agents` and explains how to change the
 search. With no agent at all it says `No agents running`, with a separate
@@ -290,6 +299,9 @@ working and the selected card.
   colour, so the text runs down to it, and the quick replies sit right under
   it; the text also runs up to the header and fades under it (user,
   2026-11-16: "reclaim vertical space").
+- *The context mark* (0.133.0) is a red percentage at the end of a closed
+  card's line when context reaches 85 % (`88%`). Open the card to hand off.
+  It adds no separate card or row.
 - *The header band:* the card has the fill of an omp agent block (Tern's
   pane background), a step below its lane, and its title row (with the
   cache line above it) sits on a slightly lighter band, so the header reads

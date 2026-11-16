@@ -70,7 +70,7 @@ local SETTINGS_OPEN_KEY = "settings_open"
 local SETTINGS_SEEN_KEY = "settings_open_seen"
 local TITLE = "Agent Radar"
 
-local LANE_SET: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
+local LANE_SET: { [string]: boolean } = { needs = true, working = true, idle = true }
 
 -- Acks after which a record has nothing more to say (the window deletes its
 -- ack once the record leaves the outbox).
@@ -323,7 +323,6 @@ local function read_settings(raw: any): C.Settings
 	return {
 		sound = base.sound,
 		domain_focus = base.domain_focus,
-		stack = base.stack,
 		all_windows = base.all_windows,
 		quiet = base.quiet,
 		auto_dismiss = base.auto_dismiss,
@@ -364,7 +363,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.sound), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
+		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
 		tostring(s.domain_focus),
 		tostring(s.return_key),
 		tostring(s.classify_model),
@@ -1147,7 +1146,9 @@ local function note_arrivals(roster: Roster, before: C.List?, after: C.List)
 			require("./lib/arrival").note(roster, agent.pane, at)
 		end
 	end
-	local old, new = Top.counts(before), Top.counts(after)
+	local all = roster.settings.all_windows
+	local old = Top.counts(before, if all and before ~= nil then before.background else nil)
+	local new = Top.counts(after, if all then after.background else nil)
 	for lane, n in new do
 		if n > (old[lane] or 0) then
 			roster.bumped_at[lane] = at
@@ -4569,6 +4570,31 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "bg-here" or act == "bg-close" then
 		open_background(roster, if act == "bg-here" then "bring" else "close", tonumber(value))
+	elseif act == "bg-done" then
+		-- A closed window's agent marked done (lib/background.luau): the host
+		-- half that looks moves its `seen` forward and stores the look again.
+		local pane = tonumber(value)
+		if pane ~= nil then
+			local Background = require("./lib/background")
+			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
+			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, pane, os.time()))
+		end
+	elseif act == "find-window" then
+		-- The note's closed window (lib/v_top.luau): find shows its agents, in
+		-- the agents view (the projects view draws no closed window's agent) and,
+		-- one lane at a time, in the lane of the one that needs you (else the first).
+		set_view(roster, "agents")
+		focus_search(roster)
+		TextEdit.set(Search.buffer(ui), Top.window_query(value or ""))
+		refilter(roster)
+		local rows = if roster.filtered ~= nil then roster.filtered.list.background or {} else {}
+		local pick = rows[1]
+		for _, row in rows do
+			if row.needs then pick = row; break end
+		end
+		if pick ~= nil then
+			set_lane(roster, Top.background_lane(pick))
+		end
 	elseif act == "sheet-cancel" then
 		sheet_cancel(roster)
 	elseif act == "settings-close" then
@@ -5627,10 +5653,18 @@ tern.block.define("roster", {
 
 	title = function(roster: Roster): string?
 		local list = Search.current(roster, os.time())
-		if roster.excess or list == nil or list.facts.counts.needs == 0 then
+		if roster.excess or list == nil then
 			return TITLE
 		end
-		return string.format("%s (%d)", TITLE, list.facts.counts.needs)
+		-- With `all_windows` on, a closed window's agent that needs you counts
+		-- here too (0.133.0), as it does in the lanes.
+		local needs = list.facts.counts.needs
+		if roster.settings.all_windows then
+			for _, row in list.background or {} do
+				if row.needs then needs += 1 end
+			end
+		end
+		return if needs == 0 then TITLE else string.format("%s (%d)", TITLE, needs)
 	end,
 
 	view = function(roster: Roster, cx: BlockCx): BlockView

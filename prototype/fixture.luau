@@ -1016,7 +1016,8 @@ local function baseline(): { Spec }
 	table.insert(specs, idle_agent(9016, "Audit the keys", "atlas-docs", 32400, "Every key in the table has a test."))
 	table.insert(specs, idle_agent(9017, "Prune the logs", "mailroom", 172800, "The logs are pruned to the last 30 days."))
 
-	-- Fleet: two parked and one exited.
+	-- Two parked agents (the idle lane's rows with bring back) and an exited
+	-- one (history: it leaves the lanes, 0.133.0).
 	table.insert(specs, {
 		pane = 9018, state = "parked", title = "Sort the old branches", project = "quill-notes", age = 50400,
 		model = "Sonnet 5.5", nolaunch = true, text = "Parked while the review waits.",
@@ -1112,9 +1113,8 @@ local function form(): { Spec }
 end
 
 -- busy3's needs-you agents, one working agent and two idle ones, all on the
--- newest omp and nothing parked: the fleet lane has nothing to show, so the
--- column layouts drop it. `pair` keeps only the needs-you and working ones:
--- two lanes show.
+-- newest omp and nothing parked. `pair` keeps only the needs-you and working
+-- ones: two lanes show.
 local function lean(idle: boolean): { Spec }
 	local all = by_pane(baseline())
 	local working = table.clone(all[9005])
@@ -1133,7 +1133,7 @@ local function lean(idle: boolean): { Spec }
 	return specs
 end
 
--- Nobody needs you and nothing works: the baseline's idle and fleet agents
+-- Nobody needs you and nothing works: the baseline's idle, parked and exited
 -- only (9006 to 9020), so the working lane goes and the needs-you lane is
 -- the all-clear panel alone.
 local function quiet(): { Spec }
@@ -2040,10 +2040,12 @@ end
 -- The `background` scenario's agents in the sessions of a closed window (key
 -- "2", whose pane ids a fresh daemon starts at 2^32 + 2): Tern keeps them
 -- running, and only the host half's look (`tern inspect --window 2`) sees them.
-type BackgroundSpec = { pane: number, title: string, project: string, working: boolean, age: number }
+-- `needs`: a turn ended after the host half first saw it (lib/background.luau).
+type BackgroundSpec = { pane: number, title: string, project: string, working: boolean, age: number, needs: boolean? }
 local BACKGROUND: { BackgroundSpec } = {
 	{ pane = 4294967298, title = "\u{f0237} PILOT: Rotate the signing keys", project = "pilot", working = true, age = 420 },
 	{ pane = 4294967302, title = "\u{eafe} LEDGER: Rebuild the search index", project = "ledger-app", working = false, age = 2400 },
+	{ pane = 4294967304, title = "\u{f0453} PAPYRUS: Approve the changelog", project = "papyrus", working = false, age = 300, needs = true },
 }
 
 local function background_file(spec: BackgroundSpec): string
@@ -2058,6 +2060,9 @@ function fixture.background(now: number): any
 	if fixture.enabled and (fixture.scenario() == "background" or fixture.scenario() == "focus") then
 		local t0 = epoch(now)
 		local gone = mutations().gone
+		-- A row marked done (roster `bg-done`) needs you no more.
+		local ok_done, done = pcall(tern.kv.get, "background_done")
+		local marked: { [string]: any } = if ok_done and type(done) == "table" then done else {}
 		local specs = if fixture.scenario() == "focus" then require("./focus/cases").background() else BACKGROUND
 		for _, spec in specs do
 			local key = tostring(spec.pane)
@@ -2069,6 +2074,7 @@ function fixture.background(now: number): any
 					file = background_file(spec),
 					working = spec.working,
 					since = t0 - spec.age,
+					needs = spec.needs == true and marked[key] == nil,
 				}
 			end
 		end
@@ -2245,7 +2251,7 @@ function fixture.say(pane: number): string?
 	return "The keychain lookup reads the generic password by service name, so I will match the account too before the browser starts."
 end
 
--- Short tool trails for current working and finished turns; fleet has none.
+-- Short tool trails for current working and finished turns; parked have none.
 function fixture.tools(pane: number): { C.Tool }?
 	local spec = spec_of(pane)
 	if not fixture.enabled or spec == nil or (spec.state ~= "working" and spec.state ~= "idle" and spec.state ~= "waiting_input") then
@@ -2549,7 +2555,7 @@ function fixture.window_lists(now: number): { C.List }
 			at = now,
 			agents = agents,
 			facts = {
-				counts = { needs = 2, working = 1, idle = 1, fleet = 0 },
+				counts = { needs = 2, working = 1, idle = 1 },
 				next_cold_s = 200,
 				context_warm = 0,
 				context_hot = 0,
@@ -2557,8 +2563,6 @@ function fixture.window_lists(now: number): { C.List }
 				outdated = 0,
 				restartable = 0,
 				latest = LATEST,
-				parked = 0,
-				exited = 0,
 				projects = 4,
 				others = {},
 			},

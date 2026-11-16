@@ -395,14 +395,12 @@ local function extra_list(list: Contracts.List): Contracts.List
 		at = list.at,
 		agents = {},
 		facts = {
-			counts = { needs = 0, working = 0, idle = 0, fleet = 0 },
+			counts = { needs = 0, working = 0, idle = 0 },
 			context_warm = 0,
 			context_hot = 0,
 			outdated = 0,
 			restartable = 0,
 			latest = facts.latest,
-			parked = 0,
-			exited = 0,
 			projects = 0,
 			others = facts.others,
 			commands = facts.commands,
@@ -1213,6 +1211,10 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 			unparked[pane] = nil
 		end
 	end
+	-- One Tern does not list needs you after a turn the host half saw end
+	-- (`needs`, lib/background.luau), until you mark it done.
+	local Background = require("./lib/background")
+	local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
 	for key, entry in raw.panes do
 		local pane = tonumber(key)
 		if pane ~= nil and type(entry) == "table" and unparked[pane] == nil then
@@ -1229,10 +1231,14 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 					cwd = cwd,
 					home = home,
 					program = "omp",
-					since = now,
+					since = if type(entry.since) == "number" then entry.since else now,
+					from = if entry.needs == true then "working" else nil,
 					focused = false,
 					alert = false,
+					dismissed = if ok_done and Background.done_since(done, pane, entry.seen) then true else nil,
 					parked = true,
+					unlisted = true,
+					parked_state = if entry.working == true then "working" else "idle",
 				})
 			end
 		end
@@ -1278,6 +1284,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 				cwd = cwd,
 				file = entry.file,
 				working = entry.working == true,
+				needs = entry.working ~= true and entry.needs == true,
 				since = if type(entry.since) == "number" then entry.since else now,
 			})
 		end
@@ -1860,7 +1867,11 @@ local function poll_fixture(cx: WindowCx)
 	load_shared()
 	local now = os.time()
 	Cross.refresh_model_roles(now)
-	local list = fixture.agents(now)
+	-- As a real poll: an exited agent is history (0.133.0).
+	local list: { Agent } = {}
+	for _, agent in fixture.agents(now) do
+		if agent.state ~= "exited" then table.insert(list, agent) end
+	end
 	listed = #list
 	turns_view = fixture_turns(now)
 	dialogs = read_dialogs(cx, list)
@@ -2009,12 +2020,19 @@ local function poll(cx: WindowCx)
 		agent.alerted = entry.alerted
 		agent.result = entry.result
 		-- A listed pane in no tab: parked, unless it waits for input, which still
-		-- toasts and queues (its card brings it back all the same).
+		-- toasts and queues (its card brings it back all the same). It sits in
+		-- the lane of Tern's state (0.133.0), kept as `parked_state`, so a
+		-- finished turn queues it too; no verb reaches it until it is back.
 		agent.parked = if parked_ids[item.pane] then true else nil
-		if agent.parked and agent.state ~= "waiting_input" then
+		if agent.parked and agent.state ~= "waiting_input" and agent.state ~= "exited" then
+			agent.parked_state = agent.state
 			agent.state = "parked"
 		end
-		table.insert(list, agent)
+		-- An exited agent is history (0.133.0): Tern closes its pane, and its
+		-- session shows as a past session in the projects view.
+		if agent.state ~= "exited" then
+			table.insert(list, agent)
+		end
 		-- `make_agent` may read the agent's pane: a safe point per agent.
 		if part() then
 			waited = true
@@ -2734,6 +2752,12 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 				fixture.snooze_alert(agent.pane, alert)
 			end
 			fixture.verbs.seen(agent.pane)
+		elseif agent.unlisted then
+			-- Tern does not list it, so it has no `since` entry: its done goes
+			-- where a closed window's agent's does (lib/background.luau).
+			local Background = require("./lib/background")
+			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
+			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
 		else
 			local since = radar.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze")
 			if mode == "snooze" and alert ~= nil then
@@ -4237,7 +4261,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 	require("./lib/kv").shared(tern, SETTINGS_KEY, {
 		sound = settings.sound,
 		domain_focus = settings.domain_focus,
-		stack = settings.stack,
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,
 		auto_dismiss = settings.auto_dismiss,

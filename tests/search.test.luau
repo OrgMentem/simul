@@ -38,7 +38,7 @@ end
 local r = derive("migration")
 check("only title match reaches lane navigation", #r.list.agents == 1 and r.list.agents[1].pane == 101)
 check("past sessions filter by title", #r.past["/work/ledger-app"] == 1 and r.past["/work/ledger-app"][1].file == "past-a")
-check("source list stays full for actions", #sample.list.agents == 11)
+check("source list stays full for actions", #sample.list.agents == 10)
 local order = Projects.order(ctx)
 check("projects navigate matching agent and session", #order == 2 and order[1].pane == 101 and order[2].file == "past-a")
 check("lane counts are matches", Top.counts(ctx.visible).needs == 1 and Top.counts(ctx.visible).working == 0)
@@ -54,18 +54,25 @@ check("empty search explains the hidden agents", string.find(Fake.text(Lanes.ren
 check("hidden needs cards never claim all clear", string.find(Fake.text(Lanes.render(ctx)), "nothing waits", 1, true) == nil)
 check("empty projects name the filter", string.find(Fake.text(Projects.render(ctx)), "The filter hides projects", 1, true) ~= nil)
 do
-	-- Background agents (the fleet lane's background part) match as agents do.
+	-- Background agents match title, project and their closed window.
 	local list = table.clone(sample.list)
 	list.background = {
-		{ pane = 4294967298, window = "2", title = "PILOT: Rotate the keys", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = 0 },
-		{ pane = 4294967302, window = "2", title = "LEDGER: Rebuild", project = "ledger-app", cwd = "/work/ledger-app", file = "/s2.jsonl", working = false, since = 0 },
+		{ pane = 4294967298, window = "2", title = "PILOT: Rotate the keys", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, needs = false, since = 0 },
+		{ pane = 4294967302, window = "2", title = "LEDGER: Rebuild", project = "ledger-app", cwd = "/work/ledger-app", file = "/s2.jsonl", working = false, needs = false, since = 0 },
+		{ pane = 4294967303, window = "", title = "First window agent", project = "other", cwd = "/work/other", file = "/s3.jsonl", working = false, needs = true, since = 0 },
 	}
 	TextEdit.set(Search.buffer(ui), "rotate")
 	local found = Search.derive(list, {}, ui, sample.now)
 	check("a background agent matches by title", #found.list.background == 1 and found.list.background[1].pane == 4294967298)
 	TextEdit.set(Search.buffer(ui), "ledger-app")
 	found = Search.derive(list, {}, ui, sample.now)
-	check("a background agent matches by project, and the fleet count follows", #found.list.background == 1 and found.list.background[1].pane == 4294967302 and Top.counts(found.list).fleet >= 1)
+	check("a background agent matches by project, and its lane count follows", #found.list.background == 1 and found.list.background[1].pane == 4294967302 and Top.counts(found.list, found.list.background).idle == 1)
+	TextEdit.set(Search.buffer(ui), "window:2")
+	found = Search.derive(list, {}, ui, sample.now)
+	check("window:2 matches only that closed window's rows", #found.list.background == 2 and #found.list.agents == 0 and found.list.background[1].window == "2" and found.list.background[2].window == "2")
+	TextEdit.set(Search.buffer(ui), "window:first")
+	found = Search.derive(list, {}, ui, sample.now)
+	check("window:first matches the empty window key", #found.list.background == 1 and found.list.background[1].window == "")
 end
 for _, view in { "agents", "projects" } do
 	ui.view = view

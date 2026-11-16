@@ -148,8 +148,7 @@ local working = agent(8, "working", "working")
 local working_menu = agent_menu(working, "agents")
 check("a working agent has no close, interrupt, reply or dismiss entry (its card has the buttons)", not has(working_menu, "sheet-close=8") and not has(working_menu, "sheet-interrupt=8") and not has(working_menu, "reply=8") and not has(working_menu, "dismiss=8"))
 check("no message, no copy-message entry", not has(working_menu, "copy-text=8") and has(working_menu, "terminal=/work/ledger"))
-check("a parked agent keeps close (its row has only bring back) and has no bring back entry", has(agent_menu(agent(9, "fleet", "parked"), "agents"), "sheet-close=9") and not has(agent_menu(agent(9, "fleet", "parked"), "agents"), "unpark=9"))
-check("an exited agent has no close entry (its row has the x)", not has(agent_menu(agent(15, "fleet", "exited"), "agents"), "sheet-close=15"))
+check("a parked agent keeps close (its row has only bring back) and has no bring back entry", has(agent_menu(agent(9, "idle", "parked", { parked = true }), "agents"), "sheet-close=9") and not has(agent_menu(agent(9, "idle", "parked", { parked = true }), "agents"), "unpark=9"))
 check("an idle agent has no close entry (its open card has the x)", not has(agent_menu(agent(16, "idle", "idle"), "agents"), "sheet-close=16"))
 local omp = { version = "0.69.0", latest = "0.70.0", outdated = true }
 local function cache(tone: C.Tone): C.Cache
@@ -236,9 +235,7 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
--- stack stays at its default: the reset check reads the second row (sound is
--- the first, changed to true below), and a changed second row would break it.
-local settings: C.Settings = { sound = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
+local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
 settings.domain_focus = false
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }

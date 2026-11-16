@@ -10,8 +10,10 @@
 -- its `/` cap, the layers, ＋ new agent and settings; the phone's is below.
 --
 --   views   a tap goes agents ⇄ projects (its icon is the view it goes to);
---           a hold lists other windows whose agents need you (news only),
---           settings, the other thumb and, in the projects view, the layers
+--           a hold lists other windows whose agents need you (a closed
+--           one's row finds its agents), settings, the restart of agents on
+--           an older omp (0.133.0: the fleet's care card, which went), the
+--           other thumb and, in the projects view, the layers
 --   find    the search's field in the row (Search.ROW): a tap raises the
 --           keyboard and typing filters the lanes; ‹ or ⏎ keeps the filter
 --           and opens the first match. No hold: it is a field, and a hold in
@@ -23,9 +25,8 @@
 --           does on the find"). No hold: it is a field
 --   lane    the lane toggle: the lane shown (lit, its word and place) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
---           idle or the fleet back to needs; a hold lists the agents you
---           left, then idle (or its warm and cold tiers) and the fleet,
---           nearest the thumb
+--           idle back to needs; a hold lists the agents you left, then idle
+--           (or its warm and cold tiers), nearest the thumb
 --
 -- A hold (Tern 0.9.14 `actions.hold`) opens a sheet whose rows still take a
 -- tap, and a lift over a row does not choose it: a hold row is there only
@@ -55,8 +56,8 @@ Row.SHOWN = 5
 
 -- A lane's icon where only a name fits (the hold sheet's rows); the lane
 -- toggle draws working as Tern's spinner instead (`lane_mark`).
-local ICON: { [string]: string } = { needs = "bell", working = "run", idle = "pause", fleet = "stash" }
-local SHORT: { [string]: string } = { needs = "Needs", working = "Working", idle = "Idle", fleet = "Fleet" }
+local ICON: { [string]: string } = { needs = "bell", working = "run", idle = "pause" }
+local SHORT: { [string]: string } = { needs = "Needs", working = "Working", idle = "Idle" }
 local TIER_ICON: { [number]: string } = { [0] = "sun", [1] = "pause" }
 
 -- Whether a pane of this size is narrow: the narrow (640 px) and short (500
@@ -149,9 +150,9 @@ end
 -- The lane toggle ------------------------------------------------------------------
 
 -- Its hold: what no tap reaches. Needs and working are a tap away (from idle
--- or the fleet working is two taps, as the hold is two actions); the lane
--- shown and an empty lane are left out. Idle in two tiers is the two tiers,
--- each at its first card, also from the idle lane.
+-- working is two taps, as the hold is two actions); the lane shown and an
+-- empty lane are left out. Idle in two tiers is the two tiers, each at its
+-- first card, also from the idle lane.
 function Row.lane_rows(ctx: C.ViewCtx, counts: { [string]: number }, cur: string?): { any }
 	local out: { any } = {}
 	local list = ctx.visible or ctx.list
@@ -162,12 +163,6 @@ function Row.lane_rows(ctx: C.ViewCtx, counts: { [string]: number }, cur: string
 		end
 	elseif cur ~= "idle" and counts.idle > 0 then
 		table.insert(out, { id = "lane=idle", label = Top.LABEL.idle, icon = ICON.idle, detail = tostring(counts.idle) })
-	end
-	-- A care card alone keeps the fleet, unless a filter hides the care cards
-	-- (lib/v_lanes.luau).
-	local care = list ~= nil and ctx.matched_projects == nil and Model.has_care(list)
-	if cur ~= "fleet" and (counts.fleet > 0 or care) then
-		table.insert(out, { id = "lane=fleet", label = Top.LABEL.fleet, icon = ICON.fleet, detail = if counts.fleet > 0 then tostring(counts.fleet) else nil })
 	end
 	return out
 end
@@ -192,11 +187,11 @@ end
 -- that glides to another lane lands on the toggle (glide.css).
 local function lane_toggle(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
-	local counts = Top.counts(list)
+	local counts = Top.counts(list, Top.background(ctx, list))
 	local ui = ctx.ui
 	local agents = ui.view ~= "projects"
 	local cur: string? = if agents then ui.lane else nil
-	local pair = if cur == "idle" or cur == "fleet" then { cur :: string, "needs" } else { "needs", "working" }
+	local pair = if cur == "idle" then { "idle", "needs" } else { "needs", "working" }
 	local kids: { any } = {}
 	for _, lane in pair do
 		local on = cur == lane
@@ -236,7 +231,7 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "lane",
 		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
-		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and the other lanes" else "idle and the fleet") else ""),
+		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and idle" else "idle") else ""),
 		attrs = { ["aria-label"] = if agents then "Lanes: show " .. (if next_lane == "working" then "working" else "needs you") else "Agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
 	}, kids)
@@ -245,18 +240,22 @@ end
 -- The view switch --------------------------------------------------------------------
 
 -- Its hold: what the header and its settings icon offer and the row has no
--- room for.
+-- room for: the note's windows (a closed one's row finds its agents),
+-- settings and the restart review of agents on an older omp.
 function Row.view_rows(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
-	local list = ctx.list
-	if list ~= nil then
-		for _, other in ctx.focus_others or list.facts.others do
-			if other.needs > 0 then
-				table.insert(rows, { id = "row-note", label = "Window " .. tostring(other.window) .. ": " .. need_words(other.needs), icon = "bell" })
-			end
+	for _, w in Top.note_windows(ctx) do
+		if w.closed then
+			table.insert(rows, { id = "find-window=" .. w.window, label = Top.window_name(w.window) .. " is closed: " .. need_words(w.needs), icon = "bell" })
+		else
+			table.insert(rows, { id = "row-note", label = "Window " .. tostring(w.window) .. ": " .. need_words(w.needs), icon = "bell" })
 		end
 	end
 	table.insert(rows, { id = "sheet-settings", label = "Settings", icon = "sliders" })
+	local list = ctx.list
+	if list ~= nil and list.facts.outdated > 0 then
+		table.insert(rows, { id = "sheet-restart", label = "Restart older omp", icon = "download", detail = tostring(list.facts.outdated) })
+	end
 	local other = if ctx.settings.thumb == "left" then "right" else "left"
 	table.insert(rows, { id = "row-thumb=" .. other, label = (if other == "right" then "Right" else "Left") .. " thumb", icon = "arrow-" .. other })
 	if ctx.ui.view == "projects" then
@@ -389,7 +388,9 @@ local function view_tabs(ctx: C.ViewCtx): any
 		end
 		table.insert(inner, U.text("ar-row-l", if v.id == "agents" then "Agents" else "Projects", "l"))
 		if list ~= nil then
-			table.insert(inner, U.text("ar-row-n", tostring(if v.id == "agents" then #list.agents else list.facts.projects), "n"))
+			-- With `all_windows` on, the closed windows' agents count too.
+			local agents = #list.agents + (if ctx.settings.all_windows then #(list.background or {}) else 0)
+			table.insert(inner, U.text("ar-row-n", tostring(if v.id == "agents" then agents else list.facts.projects), "n"))
 		end
 		local node = U.el("button", {
 			key = v.id,

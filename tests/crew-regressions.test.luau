@@ -15,8 +15,8 @@ local function agent(pane, title, started, state)
 end
 local function list(agents, window)
 	return { schema = C.SCHEMA, window = window or "main", gen = "test", rev = 1, at = 50, agents = agents,
-		facts = { counts = { needs = 0, working = #agents, idle = 0, fleet = 0 }, context_warm = 0, context_hot = 0,
-			outdated = 0, restartable = 0, parked = 0, exited = 0, projects = 1, others = {} } }
+		facts = { counts = { needs = 0, working = #agents, idle = 0 }, context_warm = 0, context_hot = 0,
+			outdated = 0, restartable = 0, projects = 1, others = {} } }
 end
 local function saved(edges, turns)
 	local rows = {}

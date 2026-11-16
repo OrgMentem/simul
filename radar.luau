@@ -72,7 +72,15 @@ export type Agent = {
 	-- The newest omp installed, when the host half could ask it.
 	latest: string?,
 	-- True for a parked agent's pane: its row brings the pane back to a tab.
+	-- A parked one is state "parked" (no verb reaches it); `parked_state` is
+	-- the state its lane follows (0.133.0): Tern's for a listed pane, the host
+	-- half's `tern inspect` working flag for one Tern does not list.
 	parked: boolean?,
+	parked_state: string?,
+	-- True for a parked pane Tern does not list, built from the host half's
+	-- look (kv `parked`): it needs you as a closed window's agent does
+	-- (lib/background.luau), and its "done" goes to kv `background_done`.
+	unlisted: boolean?,
 	-- The `agent_finished` result of its last finished turn ("done", "failed",
 	-- "exited" or "closed"). The window records it on the state spell
 	-- (`radar.finish`); it stays while the agent is idle or exited and is gone
@@ -795,14 +803,22 @@ function radar.reason_weight(kind: string?, state: string): number
 	return IMPORTANCE[named] or IMPORTANCE.finished
 end
 
+-- The state the lanes follow: a parked agent's activity (`parked_state`).
+function radar.activity(agent: Agent): string
+	if agent.state == "parked" and agent.parked_state ~= nil then
+		return agent.parked_state
+	end
+	return agent.state
+end
+
 -- A finished turn the agent has not been given a new prompt for: the agent is
 -- idle and was working before, or Tern alerted it during this spell (its alert
 -- stands, or `alerted` kept it through a Tern restart). It stays so while the
 -- user looks at it, and ends when the agent works again or exits, or its pane
 -- closes. The idle after a restart is one only when the restart came during a
--- finished turn (`turn`).
+-- finished turn (`turn`). A parked agent counts by its activity (0.133.0).
 function radar.finished(agent: Agent): boolean
-	if agent.state ~= "idle" then
+	if radar.activity(agent) ~= "idle" then
 		return false
 	end
 	if agent.restarted then
@@ -884,7 +900,7 @@ function radar.place(agents: { Agent }, now: number, ledger: any?)
 	local rows: { [number]: Contracts.Agent } = {}
 	for _, a in agents do
 		a.placed_lane, a.link_reason = nil, nil
-		local lane: Contracts.Lane = if radar.needs_you(a) then "needs" elseif a.state == "working" then "working" elseif a.state == "exited" or a.state == "parked" or a.parked then "fleet" else "idle"
+		local lane: Contracts.Lane = if radar.needs_you(a) then "needs" elseif radar.activity(a) == "working" then "working" else "idle"
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
@@ -1070,8 +1086,6 @@ export type Settings = {
 	sound: boolean,
 	-- Hidden focus data experiment; no filtering or settings row.
 	domain_focus: boolean,
-	-- Idle above fleet in one column on a wide window (on by default, 0.38.1).
-	stack: boolean,
 	-- List the agents of the other Tern windows in each roster.
 	all_windows: boolean,
 	-- While a card is open, the other lanes show their cards' headers alone
@@ -1107,7 +1121,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { sound = false, domain_focus = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1123,9 +1137,6 @@ function radar.settings(raw: any): Settings
 	end
 	if type(raw.domain_focus) == "boolean" then
 		out.domain_focus = raw.domain_focus
-	end
-	if type(raw.stack) == "boolean" then
-		out.stack = raw.stack
 	end
 	if type(raw.all_windows) == "boolean" then
 		out.all_windows = raw.all_windows
@@ -1150,8 +1161,6 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.sound = not settings.sound
 	elseif name == "domain_focus" then
 		out.domain_focus = not settings.domain_focus
-	elseif name == "stack" then
-		out.stack = not settings.stack
 	elseif name == "all_windows" then
 		out.all_windows = not settings.all_windows
 	elseif name == "quiet" then
@@ -1343,7 +1352,8 @@ end
 -- pane none of the sessions' tabs holds is parked (in a deck,
 -- or left when its tab or session closed) and still runs. Only panes with an
 -- omp session file count, so a parked shell or plugin block is left out.
-export type Parked = { title: string, cwd: string, file: string }
+-- `working`: Tern's flag for the pane (an unlisted parked agent's lane).
+export type Parked = { title: string, cwd: string, file: string, working: boolean, quiet_ms: number }
 function radar.parked_panes(info: any): { [number]: Parked }
 	local out: { [number]: Parked } = {}
 	if type(info) ~= "table" or type(info.panes) ~= "table" or type(info.sessions) ~= "table" then
@@ -1375,6 +1385,8 @@ function radar.parked_panes(info: any): { [number]: Parked }
 				title = if type(pane.title) == "string" then pane.title else "",
 				cwd = if type(pane.cwd) == "string" then pane.cwd else "",
 				file = pane.omp_session_file,
+				working = pane.working == true,
+				quiet_ms = if pane.working ~= true and type(pane.quiet_ms) == "number" and pane.quiet_ms > 0 then pane.quiet_ms else 0,
 			}
 		end
 	end

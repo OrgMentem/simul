@@ -40,16 +40,16 @@ agent opened in it is a stub. Remove them after a run.
 
 | Scenario | Shows |
 | --- | --- |
-| `baseline` | 20 agents: 2 need you, 3 working, 12 idle, 2 parked and 1 exited in the fleet lane. The loop pair PILOT and VAULT is among them. The default. |
+| `baseline` | The default roster: needs-you and working cards, idle agents, two parked rows in their activity lane, and an exited spec that leaves the lanes for history. The loop pair PILOT and VAULT is among them. |
 | `empty` | no agent at all |
 | `calm` | agents, none needs you (all clear) |
 | `busy3`, `busy6` | 3 and 6 agents that need you |
-| `lean` | busy3's three that need you, one working agent and two idle ones, all on the newest omp: nothing in the fleet lane |
+| `lean` | busy3's three that need you, one working agent and two idle ones, all on the newest omp, with nothing parked |
 | `pair` | `lean` without the idle agents: only needs you and working show |
-| `quiet` | the baseline's idle and fleet agents only: all clear, nothing working |
+| `quiet` | the baseline's idle and parked agents: all clear, nothing working; the exited spec leaves the lanes |
 | `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do), a question, and a turn of two replies (a rule check made omp go on: the open card shows the reply that offers, then `after a rule check` and the correction) |
 | `undrawn` | two agents Tern no longer draws (no model, no surface): TOUCH works, SHIP has a finished turn; both are in the queue as `not drawn` and restart from their card; then busy3's agents |
-| `background` | busy3's agents and two omps in the sessions of a closed window (key 2): PILOT works, LEDGER is idle; both are in the fleet lane's background part, and bring here or close takes them out |
+| `background` | busy3's agents and three omps in closed window 2: PILOT works, LEDGER is idle and PAPYRUS needs you. `all_windows` or search puts them in their activity lanes. With the setting off, the note offers `window:2`. Mark as done moves PAPYRUS to idle; bring here or close removes a row. |
 | `error` | every refresh fails: one error toast over the last good lanes |
 | `noquestion` | the head's message cannot be read |
 | `otherwindow` | a second window's summary and the bar follows that window; a third window with nothing that needs you has no line |
@@ -78,6 +78,16 @@ captures 1728 × 1050 in dark and light, then dark at 1000 × 800, 760 × 900 an
 390 × 844, switches scenarios, and opens the sheets. It stops the sandbox on
 exit. Screenshot generation is a separate verification step; these files do not
 appear until that script runs.
+
+The images below predate 0.133.0 and can show former layouts and controls.
+This change does not regenerate them.
+The current layout has three lanes, with parked agents in their activity
+lane, no separate care cards, and closed-window rows under `all_windows`
+or search. The 2026-11-16 sandbox checks use baseline, background and focus
+fixtures at 1280 × 860, 760 × 900, 402 × 874 and 874 × 402.
+They cover the context mark, closed-window search, **Mark as done** and
+the phone holds; they do not prove the physical iPhone or a real closed
+window's turn ending.
 
 | View | Screenshot |
 | --- | --- |
@@ -108,9 +118,7 @@ appear until that script runs.
 | Three need you | ![Three](../assets/screenshots/busy-3.png) |
 | Six need you | ![Six](../assets/screenshots/busy-6.png) |
 | All clear | ![All clear](../assets/screenshots/all-clear.png) |
-| Nothing in the fleet lane: it takes no column (`lean`) | ![No fleet](../assets/screenshots/no-fleet.png) |
-| All clear and nothing working: the all-clear panel, then idle and fleet (`quiet`) | ![Quiet](../assets/screenshots/quiet.png) |
-| The stack setting off, 1728 × 1050: a column per lane (on by default: fleet as tall as its content under idle, as in the other wide shots) | ![Unstacked](../assets/screenshots/agents-unstacked.png) |
+| All clear and nothing working: the all-clear panel, then idle (`quiet`) | ![Quiet](../assets/screenshots/quiet.png) |
 | No agents | ![No agents](../assets/screenshots/empty.png) |
 | Refresh failed (one toast, no banner) | ![Error](../assets/screenshots/error.png) |
 | Question unavailable | ![No question](../assets/screenshots/no-question.png) |
@@ -120,7 +128,7 @@ appear until that script runs.
 | Several windows: the projects view | ![Windows, projects](../assets/screenshots/windows-projects.png) |
 | An agent Tern no longer draws (`◌ not drawn`): its note and restart | ![Not drawn](../assets/screenshots/undrawn.png) |
 | Its restart sheet (a working one: its turn stops) | ![Not drawn, restart](../assets/screenshots/undrawn-sheet.png) |
-| Agents in the background: a closed window's omps at the end of the fleet lane | ![Background](../assets/screenshots/background.png) |
+| Closed-window agents (historical image; current rows use their activity lanes) | ![Closed-window agents](../assets/screenshots/background.png) |
 | Bring one here (a working one: its turn stops) | ![Background, bring](../assets/screenshots/background-sheet.png) |
 | Keys sheet | ![Keys](../assets/screenshots/keys-sheet.png) |
 | Settings sheet (native switches) | ![Settings](../assets/screenshots/settings-sheet.png) |
@@ -128,7 +136,6 @@ appear until that script runs.
 | General, native overlay | ![General](../assets/screenshots/settings-general-wide-dark.png) |
 | Replies, native overlay | ![Replies](../assets/screenshots/settings-replies-wide-dark.png) |
 | Active card: the ring, 1280×860 dark and light | ![Ring](../assets/screenshots/active-ring-wide-dark.png) ![Ring, light](../assets/screenshots/active-ring-wide-light.png) |
-| Active card: the ring on an open fleet card beside a care card | ![Ring, fleet](../assets/screenshots/active-ring-fleet-dark.png) |
 | Active card: the ring at 760×900, 390×844 and 874×402 | [Narrow](../assets/screenshots/active-ring-narrow-dark.png) · [Phone](../assets/screenshots/active-ring-phone-dark.png) · [Side](../assets/screenshots/active-ring-side-dark.png) |
 | Active card: Spotlight, 1280×860 dark and light, 390×844 | ![Spotlight](../assets/screenshots/active-spot-wide-dark.png) ![Spotlight, light](../assets/screenshots/active-spot-wide-light.png) [Phone](../assets/screenshots/active-spot-phone-dark.png) |
 | The Active card setting | ![Active card setting](../assets/screenshots/settings-active-card.png) |
@@ -155,7 +162,7 @@ appear until that script runs.
 | New agent, naming a new project, 1280 × 860 | ![New agent, name](../assets/screenshots/new-agent-name.png) |
 | New agent, a new project's details with git init, 1280 × 860 | ![New agent, new project](../assets/screenshots/new-agent-project.png) |
 | New agent, temp, no project, 1280 × 860 | ![New agent, temp](../assets/screenshots/new-agent-temp.png) |
-| Agents, 1200 × 860 (four lanes, idle above fleet) | ![Agents, 1200](../assets/screenshots/agents-1200.png) |
+| Agents, 1200 × 860 (current layout: three columns) | ![Agents, 1200](../assets/screenshots/agents-1200.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](../assets/screenshots/agents-1000.png) |
 | Agents, 1000 × 800, only needs you and working (`pair`: a column each) | ![Pair, 1000](../assets/screenshots/pair-1000.png) |
 | Agents, 1000 × 800, all clear and nothing working (the all-clear stack stays 220 px wide) | ![Quiet, 1000](../assets/screenshots/quiet-1000.png) |
@@ -176,7 +183,7 @@ appear until that script runs.
 | Phone, a tapped card (the lane's first after the crew card, whose header shows alone above it); the cards run edge to edge and end at the rail | ![Phone, open card](../assets/screenshots/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](../assets/screenshots/phone-carousel.png) |
 | Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](../assets/screenshots/phone-undrawn.png) |
-| Phone, the fleet lane with two agents in the background | ![Phone, background](../assets/screenshots/phone-background.png) |
+| Phone, closed-window agents (historical image; find them from the view switch's hold) | ![Phone, closed-window agents](../assets/screenshots/phone-background.png) |
 | Phone, the next card open: the card before it shows its header alone above it | ![Phone, second card](../assets/screenshots/phone-second.png) |
 | Phone, the reply field tapped: the card takes the lane but the next card's header, and the one row goes | ![Phone, reply](../assets/screenshots/phone-reply.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](../assets/screenshots/phone-keyboard.png) |
@@ -193,4 +200,3 @@ appear until that script runs.
 | Phone, refresh failed (one toast) | ![Phone, error](../assets/screenshots/phone-error.png) |
 | Phone on its side, needs you | ![Phone on its side, needs you](../assets/screenshots/phone-side-needs.png) |
 | Phone on its side, an open card | ![Phone on its side, open card](../assets/screenshots/phone-side-open.png) |
-| Phone on its side, fleet | ![Phone on its side, fleet](../assets/screenshots/phone-side-fleet.png) |

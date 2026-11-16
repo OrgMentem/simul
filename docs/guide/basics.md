@@ -80,9 +80,10 @@ Within one of these the longest wait comes first.
 
 An unknown lifetime is never red: Agent Radar does not warn about a clock it
 cannot read. Grey means there is nothing to hurry for any more. The roster's
-needs you
-lane follows the queue order; working, idle and fleet have their own order
-(fleet: parked and exited). The hotkey, the jump and the bar follow the queue.
+needs you lane follows the queue order; working and idle have their own
+order. Parked agents stay in their activity lane.
+Closed-window rows follow their activity, but stay out of the jump queue.
+The hotkey, the jump and the bar follow the queue.
 
 ## Cache state
 

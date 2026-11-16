@@ -18,7 +18,7 @@ local function context(list, open)
 	return {
 		list = list, now = sample.now,
 		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {}, gen = "g1", counter = 1 },
-		settings = { stack = false, actions = C.default_actions() },
+		settings = { actions = C.default_actions() },
 	}
 end
 local function start()

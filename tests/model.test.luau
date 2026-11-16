@@ -61,7 +61,7 @@ do
 	check("read: the sample list is valid", list ~= nil)
 	if list ~= nil then
 		check("read: every sample agent stays", #list.agents == #sample.list.agents, tostring(#list.agents))
-		check("read: the counts add up to the agents", list.facts.counts.needs + list.facts.counts.working + list.facts.counts.idle + list.facts.counts.fleet == #list.agents)
+		check("read: the counts add up to the agents", list.facts.counts.needs + list.facts.counts.working + list.facts.counts.idle == #list.agents)
 		local first = list.agents[2]
 		check(
 			"read: reason, cache and ids survive",
@@ -468,7 +468,7 @@ do
 		agent(6, "idle", "idle", NOW, { queue = 1 }),
 	})
 	check("lane: a needs agent without a queue place goes last, ties keep pane order", panes(Model.lane(list, "needs")) == "3,5,2,1,4", panes(Model.lane(list, "needs")))
-	check("lane: other lanes' agents stay out", Model.lane(list, "working")[1] == nil and #Model.lane(list, "fleet") == 0)
+	check("lane: other lanes' agents stay out", #Model.lane(list, "working") == 0)
 end
 
 do
@@ -483,8 +483,7 @@ do
 end
 
 do
-	check("lane: the idle lane holds its idle agents, most recent first", panes(Model.lane(sample.list, "idle")) == "108,109", panes(Model.lane(sample.list, "idle")))
-	check("lane: the fleet lane holds the parked and exited agents (0.84.0)", panes(Model.lane(sample.list, "fleet")) == "110,111", panes(Model.lane(sample.list, "fleet")))
+	check("lane: idle includes parked agents, most recent first", panes(Model.lane(sample.list, "idle")) == "108,110,109", panes(Model.lane(sample.list, "idle")))
 	local list = list_of({
 		agent(1, "idle", "idle", NOW - 500, {}),
 		agent(2, "idle", "idle", NOW - 100, {}),
@@ -494,32 +493,20 @@ do
 	check("lane: idle ties keep pane order", panes(Model.lane(list, "idle")) == "2,4,1,3", panes(Model.lane(list, "idle")))
 end
 
-do
-	local list = list_of({
-		agent(1, "fleet", "exited", NOW - 10, {}),
-		agent(2, "fleet", "parked", NOW - 900, {}),
-		agent(3, "fleet", "exited", NOW - 600, {}),
-		agent(4, "fleet", "parked", NOW - 100, {}),
-		agent(5, "fleet", "parked", NOW - 100, {}),
-	})
-	check("lane: in the fleet, parked then exited, each most recent first", panes(Model.lane(list, "fleet")) == "4,5,2,1,3", panes(Model.lane(list, "fleet")))
-	check("lane: the idle lane holds none of the fleet", #Model.lane(list, "idle") == 0)
-end
 
--- The warm tier (0.79.0): warm and snoozed cards first, the soonest to go cold
--- first, a cold snoozed card last of them; then cold. The fleet is its own
--- lane (0.84.0).
+-- The warm tier: warm and snoozed cards first, the soonest to go cold first,
+-- a cold snoozed card last of them; then cold, including parked agents.
 do
 	local now = os.time()
 	local list = list_of({
 		agent(1, "idle", "idle", NOW - 10, {}),
 		agent(2, "idle", "idle", NOW - 900, { cache = { deadline = now + 1800, ttl = 3600 } }),
-		agent(3, "fleet", "parked", NOW - 5, {}),
+		agent(3, "idle", "parked", NOW - 5, { parked = true }),
 		agent(4, "idle", "idle", NOW - 900, { snoozed = true, dismissed = true }),
 		agent(5, "idle", "idle", NOW - 900, { cache = { deadline = now + 120, ttl = 3600 } }),
 		agent(6, "idle", "idle", NOW - 900, { cache = { deadline = now - 60, ttl = 3600 } }),
 	})
-	check("lane: warm first by time left, a cold snoozed card last of them, then cold; no fleet", panes(Model.lane(list, "idle")) == "5,2,4,1,6", panes(Model.lane(list, "idle")))
+	check("lane: warm first by time left, a cold snoozed card last of them, then cold", panes(Model.lane(list, "idle")) == "5,2,4,3,1,6", panes(Model.lane(list, "idle")))
 	check("idle_tier: warm or snoozed 0, cold 1", Model.idle_tier(list.agents[2], now) == 0 and Model.idle_tier(list.agents[4], now) == 0 and Model.idle_tier(list.agents[6], now) == 1)
 	-- J / K (0.82.0, lib/snooze.luau): the next tier's first card; this tier's
 	-- first card, or on it, the tier before's.
@@ -554,9 +541,8 @@ do
 	end
 	local idle1 = { lane = "idle", dismissed = true }
 	check("dismissed_note: one dismissed card says where it went", Model.dismissed_note(before, after({ [1] = idle1 })) == "Moved to idle until it changes")
-	check("dismissed_note: a dismissed parked agent goes to fleet", Model.dismissed_note(before, after({ [2] = { lane = "fleet", dismissed = true } })) == "Moved to fleet until it changes")
+	check("dismissed_note: a dismissed parked agent goes to idle", Model.dismissed_note(before, after({ [2] = { lane = "idle", state = "parked", parked = true, dismissed = true } })) == "Moved to idle until it changes")
 	check("dismissed_note: two in one list are counted", Model.dismissed_note(before, after({ [1] = idle1, [3] = idle1 })) == "2 moved to idle until they change")
-	check("dismissed_note: two that went to different lanes", Model.dismissed_note(before, after({ [1] = idle1, [2] = { lane = "fleet", dismissed = true } })) == "2 left the queue until they change")
 	check("dismissed_note: an answered agent that starts working is no dismissal", Model.dismissed_note(before, after({ [1] = { lane = "working", state = "working" } })) == nil)
 	check("dismissed_note: an agent dismissed before says nothing again", Model.dismissed_note(before, after({ [4] = { since = NOW } })) == nil)
 	check("dismissed_note: no note for the first list", Model.dismissed_note(nil, before) == nil)
@@ -566,7 +552,7 @@ do
 	check("dismissed_note: one by hand and one by itself read as plain dismissals", Model.dismissed_note(before, after({ [1] = idle1, [3] = auto1 })) == "2 moved to idle until they change")
 end
 
--- age and fact -----------------------------------------------------------------------
+-- age ------------------------------------------------------------------------------
 
 do
 	local cases: { { number | string } } = {
@@ -585,9 +571,6 @@ do
 end
 
 do
-	local list = sample.list
-	check("fact: needs you has none, each card has its cache line", Model.fact(list, "needs") == nil, tostring(Model.fact(list, "needs")))
-
 	-- cache_line: the time left on the line and the lifetime at its end.
 	local function line(left: number?, ttl: number?, extra: { [string]: any }?): Model.CacheLine?
 		local cache: any = { tone = "warm", deadline = if left ~= nil then NOW + left else nil, ttl = ttl, seen = false }
@@ -607,29 +590,6 @@ do
 	check("cache_line: without a lifetime the line is full and has no end label", unsure ~= nil and unsure.value == 1 and unsure.lifetime == nil and unsure.left == "10m")
 	check("cache_line: an unknown cache has no line", line(nil, 3600) == nil and Model.cache_line(nil, NOW) == nil)
 	check("cache_line: a cold cache has no line", line(0, 3600) == nil and line(-5, 3600) == nil and line(nil, nil, { tone = "cold" }) == nil)
-
-	-- A lane shows its facts only when it has two or more; one fact goes.
-	local hot = list_of({
-		agent(1, "working", "working", NOW, { context = 0.80 }),
-		agent(2, "working", "working", NOW, { context = 0.9 }),
-	})
-	check("fact: the working lane's context share is one fact, so none", Model.fact(hot, "working") == nil, tostring(Model.fact(hot, "working")))
-	check("fact: the idle lane's oldest age is one fact, so none", Model.fact(list, "idle") == nil, tostring(Model.fact(list, "idle")))
-
-	check("fact: one parked and one exited are two facts", Model.fact(list, "fleet") == "1 parked · 1 exited", tostring(Model.fact(list, "fleet")))
-	local mixed = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}), agent(3, "fleet", "exited", NOW, {}) })
-	check("fact: both counts show", Model.fact(mixed, "fleet") == "2 parked · 1 exited", tostring(Model.fact(mixed, "fleet")))
-	local parked = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}) })
-	check("fact: parked agents alone are one fact, so none", Model.fact(parked, "fleet") == nil, tostring(Model.fact(parked, "fleet")))
-	local exited = list_of({ agent(1, "fleet", "exited", NOW, {}), agent(2, "fleet", "exited", NOW, {}) })
-	check("fact: exited agents alone are one fact, so none", Model.fact(exited, "fleet") == nil, tostring(Model.fact(exited, "fleet")))
-	check("fact: an empty fleet gives none", Model.fact(list_of({}), "fleet") == nil)
-	local behind = list_of({ agent(1, "fleet", "parked", NOW, {}) })
-	behind.background = { { pane = 9, window = "2", title = "a", project = "", cwd = "", file = "/s.jsonl", working = false, since = NOW } }
-	check("fact: background agents are a fact of their own", Model.fact(behind, "fleet") == "1 parked · 1 in the background", tostring(Model.fact(behind, "fleet")))
-	local only_behind = list_of({})
-	only_behind.background = behind.background
-	check("fact: background agents alone are one fact, so none", Model.fact(only_behind, "fleet") == nil)
 end
 
 -- width classes ----------------------------------------------------------------------
@@ -662,16 +622,14 @@ end
 
 do
 	local projects = Model.projects(sample.list, NOW)
-	check("projects: needs first by earliest deadline, then count, then name, unknown last", names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase,(unknown)", names(projects))
+	check("projects: needs first by earliest deadline, then count, then name", names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase", names(projects))
 	local by: { [string]: Model.Project } = {}
 	for _, p in projects do
 		by[p.name] = p
 	end
 	check("projects: the earliest needs deadline", by["ledger-app"].deadline == NOW - 600 and by["papyrus"].deadline == NOW + 60 and by["radar-kit"].deadline == nil and by["browser-kit"].deadline == nil)
-	local papyrus, radar_kit, browser_kit, homebase, ledger, unknown = by["papyrus"], by["radar-kit"], by["browser-kit"], by["homebase"], by["ledger-app"], by[""]
+	local papyrus, radar_kit, browser_kit, homebase = by["papyrus"], by["radar-kit"], by["browser-kit"], by["homebase"]
 	check("projects: lane counts", papyrus.needs == 1 and radar_kit.needs == 1 and radar_kit.working == 1 and browser_kit.working == 2 and homebase.idle == 2)
-	check("projects: care counts parked, exited and outdated agents", papyrus.care == 1 and papyrus.parked == 1 and homebase.care == 1 and homebase.outdated == 1 and unknown.care == 1 and ledger.care == 0)
-	check("projects: the unknown project has no directory and slate", by[""].cwd == nil and by[""].color == 7)
 	check("projects: a named project has a directory", by["ledger-app"].cwd == "/work/ledger-app")
 end
 
@@ -706,10 +664,6 @@ do
 		agent(4, "idle", "idle", NOW, { project = "b", cwd = "/p" }),
 		agent(5, "idle", "idle", NOW, { project = "b", cwd = "/q" }),
 		agent(6, "idle", "idle", NOW, { project = "c", cwd = "" }),
-		agent(7, "fleet", "parked", NOW, { project = "d", cwd = "/d", omp = { outdated = true } }),
-		agent(8, "fleet", "exited", NOW, { project = "d", cwd = "/d" }),
-		agent(9, "idle", "idle", NOW, { project = "d", cwd = "/d", omp = { outdated = true } }),
-		agent(10, "idle", "idle", NOW, { project = "d", cwd = "/d" }),
 		-- Agents in linked worktrees (omp's `worktree.onStart`) only: the card keeps the main checkout.
 		agent(11, "working", "working", NOW, { project = "e", cwd = "/wt/wt-1", home = "/e" }),
 		agent(12, "idle", "idle", NOW, { project = "e", cwd = "/wt/wt-2", home = "/e" }),
@@ -722,7 +676,6 @@ do
 	check("projects: a tie takes the first directory seen", by["b"].cwd == "/p")
 	check("projects: agents without a directory leave none", by["c"].cwd == nil)
 	check("projects: worktree agents count as their main checkout", by["e"].cwd == "/e", tostring(by["e"].cwd))
-	check("projects: an agent counts once for care", by["d"].care == 3 and by["d"].outdated == 2 and by["d"].parked == 1, string.format("%d %d %d", by["d"].care, by["d"].outdated, by["d"].parked))
 end
 
 -- places: the projects of Tern sessions (lib/places.luau) as the list carries them
@@ -746,8 +699,8 @@ do
 	)
 	local projects = Model.projects(list, NOW)
 	check(
-		"projects: a place no agent's project names comes after the projects with agents, by name, and before the unknown",
-		names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase,alpha-tools,zeta-site,(unknown)",
+		"projects: a place no agent's project names comes after projects with agents, by name",
+		names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase,alpha-tools,zeta-site",
 		names(projects)
 	)
 	local by: { [string]: Model.Project } = {}
@@ -755,7 +708,7 @@ do
 		by[p.name] = p
 	end
 	local zeta = by["zeta-site"]
-	check("projects: a place is a project with no agent, at its directory", zeta.cwd == "/work/zeta-site" and #zeta.agents == 0 and zeta.needs == 0 and zeta.deadline == nil and zeta.care == 0)
+	check("projects: a place is a project with no agent, at its directory", zeta.cwd == "/work/zeta-site" and #zeta.agents == 0 and zeta.needs == 0 and zeta.deadline == nil)
 	local before: Model.Project? = nil
 	for _, p in Model.projects(sample.list, NOW) do
 		if p.name == "ledger-app" then
@@ -850,7 +803,7 @@ do
 end
 
 do
-	local lanes: { C.Lane } = { "needs", "working", "idle", "fleet" }
+	local lanes: { C.Lane } = { "needs", "working", "idle" }
 	local states: { C.State } = { "idle", "working", "waiting_input", "parked", "exited" }
 	for _, lane in lanes do
 		for _, state in states do

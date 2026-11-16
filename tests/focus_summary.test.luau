@@ -9,7 +9,7 @@ root.lane,root.own_lane,root.crew,root.areas="needs","working",root.pane,{"dev"}
 member.crew,member.hidden_in_crew,member.areas=root.pane,true,{"pim"}
 list.agents={root,member}
 list.facts=table.clone(list.facts)
-list.facts.counts={needs=1,working=1,idle=0,fleet=0}
+list.facts.counts={needs=1,working=1,idle=0}
 list.focus={view=nil}
 local all=W.summary(list)
 assert(all.needs==1 and all.working==1,"enabled everything: summary counts each crew member's own lane")

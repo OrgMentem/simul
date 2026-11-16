@@ -3,8 +3,8 @@
 sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
 - *settings* (`,` or the sliders icon): a native glass side sheet on wide
   panes, or a bottom drawer at 60 columns or less or 22 rows or less.
-  **General** holds the eight switches and the **Classifier model** and **Return key** choices
-  (0.56.0). **Replies** holds the quick actions (0.91.0): first what a
+  **General** holds the switches, model field and choices.
+  **Replies** holds the quick actions (0.91.0): first what a
   card shows in each state (each button with its key and chip; a tap on
   one edits its line), then one line per action (the button as it looks,
   what it sends, its states as pills, `↑` `↓` to move it, a trash), then
@@ -46,8 +46,7 @@ sheets open over the roster; `esc` or a click outside closes them. The new-agent
   | Setting | Default |
   | --- | --- |
   | Sound when an agent needs you | off |
-  | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
-  | list the agents of every Tern window (see **Several windows**) | off |
+  | List the agents of every Tern window (`all_windows`): includes open and closed windows in their activity lanes and counts; off, a note names a window whose agents need you | off |
   | quiet carousel: other lanes show headers only while a card is open | off |
   | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
   | Show areas (experimental) (`domain_focus`) | off |
@@ -59,8 +58,10 @@ sheets open over the roster; `esc` or a click outside closes them. The new-agent
   | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
 
 - *keys* (`?` or `? keys` in the dock): the table below.
-- *restart* (`r`, the older omp care card, or a card's menu): see
-  **omp versions and restart**. The confirm button starts selected.
+- *restart* (`r`, the phone view switch's **Restart older omp · N**, or a
+  card's **Review the restart** menu item): see
+  [omp versions and restart](agents.md#omp-versions-and-restart).
+  Cancel starts selected.
 - *close* (the × of a working card, or `x` on one): ends the agent's
   program (`cx.agents:stop`, with no question from Tern), so a working
   agent's close goes through a sheet that names it; it starts on its

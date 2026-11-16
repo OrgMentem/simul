@@ -126,10 +126,11 @@ notice names `/switch NAME`, which sets this session's model.
 hold), for an agent at its prompt or working, has **hand off the context
 (/handoff)**, **Compact the context (/compact)** and **this session on
 default / smol / slow: MODEL** (omp's model roles, `/switch MODEL`; read
-from omp's config at most every 30 s). The context care card has **hand
-off** beside each omp's jump. Each goes as typed in the card's field (an
-empty one), with what it did under the field, or, beside text you typed,
-on its own.
+from omp's config at most every 30 s).
+A closed card marks context at 85 % or more with a red percentage;
+open the card to hand off through its menu or quick action.
+Each command goes as typed in the card's field (an empty one), with what it
+did under the field, or, beside text you typed, on its own.
 
 Probed in a Tern 0.9.14 sandbox with a real omp 18.18.8 (2026-11-11):
 omp draws a notice as a top-level `row` with role `omp.notice.warning` or

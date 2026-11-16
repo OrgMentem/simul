@@ -34,8 +34,7 @@ export type Setting = { name: string, label: string, hint: string, default: bool
 -- writes them); the labels and hints live here with the sheet.
 Sheets.SETTINGS = {
 	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting or ends a turn that Tern did not announce: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
-	{ name = "stack", label = "Stack idle above fleet in one column", hint = "On a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
-	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
+	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Each window has its own sessions; with this on every roster lists the agents of all windows, closed ones too (a tag names the window), and counts them; off, a note names a window whose agents need you", default = false },
 	{ name = "quiet", label = "Quiet carousel: other lanes show headers only while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
 	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
 	{ name = "ask_marks", label = "Mark what a reply asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true },
@@ -399,9 +398,9 @@ local function stops_with(target: Route.Target): string?
 	return nil
 end
 
--- The restart review: every idle agent on an older omp (`r`, the fleet lane's
--- older omp card), the one agent a card's menu named, or the one Tern no
--- longer draws (its card's restart).
+-- The restart review: every idle agent on an older omp (`r`, the view
+-- switch's hold on a phone), the one agent a card's menu named, or the one
+-- Tern no longer draws (its card's restart).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local targets = extra.targets or {}

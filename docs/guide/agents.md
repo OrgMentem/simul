@@ -2,14 +2,13 @@
 
 ## omp versions and restart
 
-An omp agent keeps the omp it started with,
-so a long session falls behind each update. While any agent runs an older
-omp than the newest installed, the fleet lane shows an older omp card with
-the number of agents and the **Review restart** button (`r`), which review
-every idle one. No agent card and no project card shows an omp version
-pill or a restart button (user, 2026-11-10: the pill took too much of the
-header; the fleet card manages restarts). A card's right-click menu reviews
-the restart of that idle agent alone. The review
+An omp agent keeps the omp it started with, so a long session falls behind
+each update. The Mac dock's **Restart review** (`r`) reviews older omp
+agents. On the phone, the view switch's hold has **Restart older omp · N**
+with the download icon. No agent card or project card shows an omp version
+pill (user, 2026-11-10: the pill took too much of the header).
+A card's right-click menu keeps **Review the restart** for that agent alone.
+The review
 sheet lists the idle agents and their current and target omp versions. Cancel
 starts selected. Escape or a click outside closes the sheet; Enter activates
 the chosen button. Tab or the arrow keys select a button. The confirmation
@@ -19,20 +18,31 @@ longer eligible. A failed refresh blocks confirmation. Each agent's omp
 stops, and the same shell starts the newest omp with the same flags, resuming
 the same session; the toast says how it went. Agents that work or wait for
 input are left alone, so no turn or question is lost. The two palette
-commands above do the same without the card. The newest omp is Tern's
-managed omp (`omp/bin/omp` in Tern's configuration folder), else the first
+commands do the same without the roster. The newest omp is Tern's managed
+omp (`omp/bin/omp` in Tern's configuration folder), else the first
 `omp` in `~/.local/bin`, `~/.bun/bin`, `/opt/homebrew/bin`, `/usr/local/bin`
 or `/usr/bin` (kv `omp_bin` overrides it). See [Limits](../reference/limits.md) for what a
 restart does not keep.
 
 ## Parked agents
 
-Omp agents of this machine in no tab, still running (⌃⇧↓
-parks a pane; closing a tab or a session can also leave its agents so). They
-show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
-row (**Bring back**) moves one into the current session as a new tab and
-focuses it. `x` or the row's right-click menu (**Close the agent**) closes
-one (with its undo time, 0.97.0), also one that bring back cannot reach.
+Omp agents of this machine in no tab, still running (⌃⇧↓ parks a pane;
+closing a tab or session can also leave its agents so). Each stays in its
+activity lane as a row with the **Bring back** icon.
+Radar uses Tern's state for a listed pane and the host's `tern inspect`
+working flag for an unlisted pane. A parked agent that finishes a turn or
+waits counts in needs you.
+
+Open its row to see what it is, where it runs, **Bring back** and **Close**.
+`b` or the arrow moves it into the current session as a new tab and focuses
+it. `x` or **Close the agent** in its menu closes it, with the undo time.
+This also closes one that bring back cannot reach.
+
+## Exited agents
+
+An exited agent leaves the lanes when Tern closes its pane.
+Its session remains as history: the project card's last line and the
+session explorer let you resume it.
 
 ## Agents Tern stops drawing
 
@@ -57,31 +67,38 @@ closed is never `Not drawn`: quitting omp leaves no agent in Tern's list
 closing its pane, tab or session removes the pane. Dismissed (`d`), the card
 goes to its state's lane, and its right-click menu keeps the restart.
 
-## Agents in the background
+## Agents in closed windows
 
-(0.36.0; user, 2026-11-04: "I think I ought
-to have background jobs available somehow, perhaps under the idle or fleet
-columns (a subsection?)"): a Tern window that closes keeps its sessions, and
-their programs run on until Tern's next launch, which opens the window
-again as it was. No window call reaches them, so the host half looks for
-them with `tern inspect --window <key>` every 30 s, and at once when a
-window opens or closes. Their omp agents show in the fleet lane after the
-parked and exited ones, under a head per closed window (`In the background`,
-`window 2 is closed`), one row each: the lamp (Tern's spinner while it
-works), title, how long an idle one has been quiet, then **Bring here** (the
-arrow) and **close** (the x); its sheets name its project. A tap on the row
-asks to bring it here too. They count in the fleet lane (its header, and
-the lane toggle's hold on a narrow screen), and
-`/` filters them (by title, project or folder) as it filters agents, but
-they are not in the queue, the bar or the jump, and they have no open card
-or keys.
-**Bring here** closes its pane in the closed window (omp exits with it and
-keeps its session file), then omp resumes that session in a new tab here,
-in the session that holds most of its project's agents; a working agent's
-turn stops, and its sheet says so. To keep an agent as it is, restart Tern
-instead (or quit it and open it again): every closed window opens again
-with its agents. **Close** ends it through its confirmation sheet. A closed
-window's summary also leaves the other-window note at once.
+A closed Tern window keeps its sessions and their programs until Tern's
+next launch, which opens the window again as it was.
+The host checks these panes with `tern inspect --window <key>` every five
+minutes and when a window opens or closes.
+
+**List the agents of every Tern window** (`all_windows`, off by default)
+now includes these agents. With it on, they show as rows in their activity
+lane with the window tag (`w2`). They count in the lane headers, roster tab
+title and Agents tab. With it off, they stay out of the lanes and counts.
+The Mac note or the phone view switch's hold names a closed window whose
+agents need you: `Window 2 is closed: 1 needs you · find its agents`.
+A tap searches for `window:2`. Use `window:first` for the first window.
+A search shows matching closed-window agents in their lanes with either
+setting; title, project and folder still match too.
+
+`tern inspect` gives only the working flag and quiet time for these panes
+(probed 2026-11-16). Radar marks an agent needs you when it goes quiet after
+Radar first sees it, or after you mark it done. This detects a turn ending,
+not what the agent asks. The next five-minute check can delay the mark.
+The row then has the warning lamp and ✓ **Mark as done (until its next turn)**.
+The check moves it to idle until another turn ends.
+
+Each row has **Bring here** and **Close**; a tap on the row offers
+**Bring here** too. It has no open card, cursor or keys, and stays out of
+the jump queue, hotkey and bar. The sheets name its project and window.
+**Bring here** closes its pane there, then resumes the same omp session in
+a new tab here, in the session with most of its project's agents.
+A working agent's turn stops; its sheet says so.
+Restart Tern instead to keep the agent as it is: its closed windows open
+again with their agents. **Close** ends it through its confirmation sheet.
 
 ## Several windows
 
@@ -89,21 +106,21 @@ window's summary also leaves the other-window note at once.
 the feature and having a user toggle"): each Tern window has its own
 sessions, and Agent Radar's window half in a window reads only that
 window's agents, so a roster lists its own window's agents. The setting
-*list the agents of every Tern window* (off by default; the last switch of
+*List the agents of every Tern window* (off by default in
 the settings sheet, shared by every window) changes that. With it on, each
 window half stores its whole list in `tern.kv` (`roster_winlist_v2:<key>`,
 on a change and on the heartbeat as the rosters' lists are), and each
 roster's list is its home window's agents together with the fresh lists of
-the other windows (a list older than 15 s is dropped, so a window whose half
-stopped, or that closed, leaves the roster; a closed window's omps show in
-the fleet lane's background part). The merge (`WModel.merge`) ranks the
-queue again over all the agents (the same order as one window's: the cache
-nearest its end first, then the earliest deadline, the reason, the longest
-wait), counts the lanes again and orders the agents as one window's. An agent
-of another window has a tag (`w2`, or `main`) after its title in its card, its
-idle or fleet row and its line in the projects view; counts, search, the
-projects view and the open card's whole message include it. The note for
-another window goes while that window's agents are in the list.
+the other open windows (a list older than 15 s drops out).
+Closed windows use the host's records, as described above.
+The merge (`WModel.merge`) ranks the queue again over the open windows'
+agents: cache nearest its end first, then earliest deadline, reason and
+longest wait. It counts the lanes again and orders the agents as one
+window's. An agent of another window has a tag (`w2`, or `main`) after its
+title in its card, row and projects-view line.
+Counts, search, the projects view and the open card's whole message include
+agents from other open windows. Closed-window agents have only their rows
+in the agents view. The note goes while that window's agents are in the list.
 **Acting on them:** a record in the roster's outbox names the agent's
 window (`Action.window`); only that window handles it, with its own
 calls, and stores its acks under `roster_ack_v2:<roster pane>:<window>`,

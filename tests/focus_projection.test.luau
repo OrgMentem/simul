@@ -29,7 +29,7 @@ local function shown(pane) for _,a in visible.agents do if a.pane==pane then ret
 check("an agent with no areas (remote) stays",shown(loose) and not shown(102))
 check("place list matches",#visible.places==1 and visible.places[1].name=="empty-dev")
 check("nil focus is exact identity",V.list(list,nil,ui)==list)
-check("raw rows remain unchanged",#list.agents==11 and #list.places==2)
+check("raw rows remain unchanged",#list.agents==10 and #list.places==2)
 local past={["/work/old"]={{file="dev.jsonl",title="dev",at=1}},["/personal/old"]={{file="pim.jsonl",title="pim",at=1}}}
 local layers={repos={{n="repo-dev",c="/work/repo"},{n="repo-pim",c="/personal/repo"}}}
 local roster={list=list,ui=ui}

@@ -87,7 +87,7 @@ do
 	local rows = Row.left(ctx)
 	local want = "row-open=" .. needs[4].pane .. ",row-open=105,row-open=108,row-open=110"
 	check("＋'s hold skips the open card and the cards above and below it", ids(rows) == want, ids(rows))
-	check("a row says its agent's lane", rows[2].detail == "Working" and rows[3].detail == "Idle" and rows[4].detail == "Fleet")
+	check("a row says its agent's lane", rows[2].detail == "Working" and rows[3].detail == "Idle" and rows[4].detail == "Idle")
 	local gone = ctx_of({ open = open, recent = { 9999, 105 } })
 	check("an agent no longer listed is left out", ids(Row.left(gone)) == "row-open=105", ids(Row.left(gone)))
 	local many = ctx_of({ recent = { 101, 102, 103, 104, 105, 106, 107, 108 } })
@@ -97,49 +97,38 @@ do
 	check("no recent agents, no rows", #Row.left(ctx_of()) == 0)
 end
 
--- The lane toggle's hold: idle (or its two tiers) and the fleet, the lanes a
--- tap cannot reach; not the lane shown, not an empty lane.
+-- The lane toggle's hold offers idle, or its tiers, when a tap cannot reach it.
 do
 	local ctx = ctx_of()
-	local counts = { needs = 4, working = 3, idle = 2, fleet = 2 }
-	check("from needs: idle and the fleet", ids(Row.lane_rows(ctx, counts, "needs")) == "lane=idle,lane=fleet", ids(Row.lane_rows(ctx, counts, "needs")))
-	check("from the fleet: idle only", ids(Row.lane_rows(ctx, counts, "fleet")) == "lane=idle")
-	check("from idle in one tier: the fleet only", ids(Row.lane_rows(ctx, counts, "idle")) == "lane=fleet")
-	-- With no care card an empty fleet is left out; a care card alone (the
-	-- sample has an older omp and a hot context) keeps it, unless a filter
-	-- hides the care cards.
-	local calm = ctx_of()
-	calm.list.facts.outdated = 0
-	for _, agent in calm.list.agents do
-		agent.context = nil
-	end
-	local empty = { needs = 4, working = 3, idle = 2, fleet = 0 }
-	check("an empty lane is left out", ids(Row.lane_rows(calm, empty, "needs")) == "lane=idle", ids(Row.lane_rows(calm, empty, "needs")))
-	check("a fleet with only a care card is offered", ids(Row.lane_rows(ctx, empty, "needs")) == "lane=idle,lane=fleet", ids(Row.lane_rows(ctx, empty, "needs")))
-	local filtered = ctx_of()
-	filtered.matched_projects = {}
-	check("a filter hides the care cards and the empty fleet", ids(Row.lane_rows(filtered, empty, "needs")) == "lane=idle", ids(Row.lane_rows(filtered, empty, "needs")))
-	check("from the projects view: idle and the fleet", ids(Row.lane_rows(ctx, counts, nil)) == "lane=idle,lane=fleet")
-	-- Two tiers: a warm card makes idle two tiers, each opening at its first.
+	local counts = { needs = 4, working = 3, idle = 3 }
+	check("from needs: idle", ids(Row.lane_rows(ctx, counts, "needs")) == "lane=idle")
+	check("from working: idle", ids(Row.lane_rows(ctx, counts, "working")) == "lane=idle")
+	check("from idle in one tier: no lane row", #Row.lane_rows(ctx, counts, "idle") == 0)
+	check("an empty idle lane is left out", #Row.lane_rows(ctx, { needs = 4, working = 3, idle = 0 }, "needs") == 0)
+	check("from the projects view: idle", ids(Row.lane_rows(ctx, counts, nil)) == "lane=idle")
 	local warm = ctx_of()
 	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
 	local rows = Row.lane_rows(warm, counts, "needs")
-	check("idle in two tiers is the two tiers, each at its first card, then the fleet", ids(rows) == "row-open=109,row-open=108,lane=fleet", ids(rows))
+	check("idle in two tiers offers each first card", ids(rows) == "row-open=109,row-open=108", ids(rows))
 	check("the tier rows say their tier", rows[1].label == "Idle: warm" and rows[2].label == "Idle: cold")
-	check("from idle the tiers stay (they jump within it)", ids(Row.lane_rows(warm, counts, "idle")) == "row-open=109,row-open=108,lane=fleet", ids(Row.lane_rows(warm, counts, "idle")))
+	check("from idle the tiers stay", ids(Row.lane_rows(warm, counts, "idle")) == "row-open=109,row-open=108")
 end
 
 -- The view switch's hold: other windows that need you, settings, the other
 -- thumb, and the layers in the projects view.
 do
 	local ctx = ctx_of()
-	check("the agents view: another window's need, settings, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,row-thumb=left", ids(Row.view_rows(ctx)))
+	check("the agents view: another window's need, settings, restart, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,sheet-restart,row-thumb=left", ids(Row.view_rows(ctx)))
+	local restart = Row.view_rows(ctx)[3]
+	check("the older omp row follows settings and gives the count", restart.label == "Restart older omp" and restart.icon == "download" and restart.detail == tostring(ctx.list.facts.outdated))
 	check("the other window's row names it", Row.view_rows(ctx)[1].label == "Window 2: 1 needs you")
 	local left = ctx_of({ thumb = "left" })
 	check("with the left thumb it offers the right", string.find(ids(Row.view_rows(left)), "row-thumb=right", 1, true) ~= nil)
 	local calm = ctx_of()
 	calm.list.facts.others = { { window = "2", needs = 0, working = 1, idle = 0, bar = false } }
-	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
+	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,sheet-restart,row-thumb=left")
+	calm.list.facts.outdated = 0
+	check("no older omp means no restart row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
 	local projects = ctx_of({ view = "projects", layers = { git = true }, have = { have = { rumen = true } } })
 	local rows = Row.view_rows(projects)
 	check("the projects view adds the layers this machine has, each on or off", string.find(ids(rows), "layer=git,layer=rumen,layer=repos", 1, true) ~= nil and rows[#rows - 2].detail == "On" and rows[#rows - 1].detail == "Off", ids(rows))
@@ -187,11 +176,11 @@ do
 	-- its own would fire as well, and a hold would focus the field too.
 	check("＋ is the form's search field over the button: no click, no hold", new.p.actions == nil and Fake.path(U.div("", { row }, "main"), "main.row.new.field.editor") ~= nil and New.ROW == "main.app.row.new.field.editor")
 	local hold = Fake.by_key(row, "lane").p.actions.hold
-	check("the lane toggle's hold: the agents you left oldest first, then its lanes, nearest the thumb", hold ~= nil and ids(hold) == "row-open=108,row-open=105,lane=idle,lane=fleet", if hold ~= nil then ids(hold) else "no hold")
+	check("the lane toggle's hold: the agents you left oldest first, then idle", hold ~= nil and ids(hold) == "row-open=108,row-open=105,lane=idle", if hold ~= nil then ids(hold) else "no hold")
 	local warm = ctx_of({ recent = { 109, 105 } })
 	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
 	local tiers = Fake.by_key(Row.render(warm), "lane").p.actions.hold
-	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "row-open=105,row-open=109,row-open=108,lane=fleet", if tiers ~= nil then ids(tiers) else "no hold")
+	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "row-open=105,row-open=109,row-open=108", if tiers ~= nil then ids(tiers) else "no hold")
 	-- Working's half: Tern's spinner while agents work and you look elsewhere,
 	-- the starburst held still when none work, its word when you are on it.
 	local function working_half(ctx): any

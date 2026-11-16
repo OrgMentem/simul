@@ -30,7 +30,7 @@ local NOW: number = sample.now
 
 local SETTINGS: C.Settings = {
 	sound = true,
-	stack = false, all_windows = false, quiet = false,
+	all_windows = false, quiet = false,
 	actions = C.default_actions(),
 }
 
@@ -145,7 +145,7 @@ local function row_at(root: Fake.Node, i: number, pane: number): Fake.Node?
 	return Fake.path(root, C.path_project_agent(col_of(root, i), i, pane))
 end
 
--- The sample list: 5 projects and the unknown one. Needs-you projects come
+-- The sample list: 5 projects. Needs-you projects come
 -- first by earliest deadline (ledger-app's is past, papyrus's 60 s away,
 -- radar-kit has no known deadline), then by agent count and name.
 local sample_ctx = ctx_of(sample.list)
@@ -154,7 +154,7 @@ do
 	local names = box_names(sample_root)
 	check(
 		"sample: box order",
-		table.concat(names, ",") == "ledger-app,papyrus,radar-kit,browser-kit,homebase,Unknown project",
+		table.concat(names, ",") == "ledger-app,papyrus,radar-kit,browser-kit,homebase",
 		table.concat(names, ",")
 	)
 end
@@ -230,7 +230,7 @@ do
 			end
 		end
 	end
-	check("strip: the view's children are its columns, and theirs the project cards alone", only_boxes and cards == 6)
+	check("strip: the view's children are its columns, and theirs the project cards alone", only_boxes and cards == 5)
 	local radar = Fake.path(sample_root, box_path(sample_root, 3)) :: Fake.Node
 	local keys = {}
 	for _, child in radar.c do
@@ -258,7 +258,7 @@ do
 	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
 	local closed = Fake.path(many_root, box_path(many_root, 1) .. ".new") :: Fake.Node
 	check("plus: the closed editor already exists at the stable path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
-	check("an unfolded card: no counts, no care notes, no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and #Fake.by_class(many_root, "ar-pcare") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
+	check("an unfolded card: no counts and no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
 
@@ -296,7 +296,7 @@ do
 	local four_root = tree(ctx_of(in_four))
 	check("deadline: cold in 4m", header_text(four_root, 1, "deadline") == "Cold in 4m", tostring(header_text(four_root, 1, "deadline")))
 
-	check("header: unknown project is named so", header_text(sample_root, 6, "name") == "Unknown project")
+	check("header: unknown project is named so", header_text(many_root, box_count(many_root), "name") == "Unknown project")
 end
 
 -- Rows: what each state says.
@@ -322,7 +322,6 @@ do
 	says(108, "homebase", "40m")
 	says(109, "homebase", "2d")
 	says(110, "papyrus", "Parked 2h")
-	says(111, "Unknown project", "Exited 5m")
 
 	-- An awaiting crew member says whom it waits on in a muted chip, not "working"
 	-- (it is idle); unanswered work keeps the warning colour.
@@ -386,7 +385,7 @@ do
 	local at_root = tree(ctx_of(list_of({ agent(301, "idle", "@pim") })))
 	local at_tile = Fake.path(at_root, box_path(at_root, 1) .. ".head.tile")
 	check("mark: a leading symbol is skipped", at_tile ~= nil and at_tile.p.text == "p", at_tile and tostring(at_tile.p.text))
-	check("mark: the unknown project has none", Fake.path(logo_root, box_path(logo_root, box_count(logo_root)) .. ".head.tile") == nil)
+	check("mark: the unknown project has none", Fake.path(many_root, box_path(many_root, box_count(many_root)) .. ".head.tile") == nil)
 	check("no project header shows a colour dot", #Fake.by_class(sample_root, "ar-dot") == 0)
 
 	local cursor_root = tree(ctx_of(sample.list, nil, 109))
@@ -496,7 +495,9 @@ do
 	local radar = Fake.path(past_root, box_path(past_root, i_radar)) :: Fake.Node
 	check("past: a card whose directory has no past session has no last line", Fake.by_key(radar, "past") == nil)
 	check("past: a directory no card shows draws nothing", string.find(Fake.text(past_root), "Not shown", 1, true) == nil)
-	local unknown_box = Fake.find(past_root, function(n)
+	local unknown_ctx = ctx_of(list_of({ agent(501, "idle", "") }))
+	unknown_ctx.past = PAST
+	local unknown_box = Fake.find(tree(unknown_ctx), function(n)
 		return Fake.has_class(n, "is-unknown")
 	end)
 	check("past: the unknown project has none", unknown_box ~= nil and Fake.by_key(unknown_box :: Fake.Node, "past") == nil)
@@ -804,7 +805,7 @@ do
 	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=radar-kit")
 	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=radar-kit")
 	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:radar-kit")
-	local unknown = Fake.path(root, box_path(root, #names) .. ".head") :: Fake.Node
+	local unknown = Fake.path(many_root, box_path(many_root, box_count(many_root)) .. ".head") :: Fake.Node
 	check("page: the unknown project has no page", Fake.by_key(unknown, "page") == nil)
 
 	local pinned = with({ pins = { ["ledger-app"] = true, papyrus = true } })

@@ -40,7 +40,7 @@ local function scene(mode)
 	list.agents[3].dialog={question="choice",options={"a","b"},live={step="question",multi=true,picked={false,true}}}
 	list.folder_areas={["/work/empty-dev"]={"dev"},["/personal/empty-pim"]={"pim"},["/work/bg"]={"dev"},["/personal/bg"]={"pim"}}
 	list.background={{pane=901,window="closed",title="hidden background",project="bg-pim",cwd="/personal/bg",areas={"pim"}}, {pane=902,window="closed",title="shown background",project="bg-dev",cwd="/work/bg",areas={"dev"}}}
-	for _,row in list.background do row.since=os.time()-60; row.working=false end
+	for _,row in list.background do row.since=os.time()-60; row.working=false; row.needs=false end
 	list.facts.others={{window="other",needs=8,working=7,idle=6,bar=false,focus_agents={{areas={"dev"},lane="needs"},{areas={"pim"},lane="needs"}}}}
 	return list
 end
@@ -88,9 +88,9 @@ function Cases.run(R)
 	R.adopt(roster,list,os.time())
 	local ctx=R.ctx(roster)
 	check("real ctx applies focus before search",count(ctx.list)==2 and #ctx.list.background==1 and ctx.list.background[1].pane==902)
-	check("raw list retained",roster.list==list and ctx.raw_list==list and #list.agents==11)
+	check("raw list retained",roster.list==list and ctx.raw_list==list and #list.agents==10)
 	check("lane navigation excludes hidden agents",#roster.order.needs==2 and roster.order.needs[1]==101)
-	check("lane counts",Top.counts(ctx.list).needs==2 and Top.counts(ctx.list).fleet==1)
+	check("lane counts",Top.counts(ctx.list).needs==2 and Top.counts(ctx.list).idle==0)
 	check("other window counts use local view",ctx.list.facts.others[1].needs==1)
 	check("block title counts view",H.block.title(roster)=="Agent Radar (2)")
 	local lanes=Lanes.render(ctx)
@@ -170,7 +170,7 @@ function Cases.run(R)
 	-- Removing focus is an identity path: the old list and UI contract remain.
 	local off=scene("Work"); off.focus=nil
 	R.adopt(roster,off,os.time()); ctx=R.ctx(roster)
-	check("switch off keeps raw identity",ctx.list==off and ctx.raw_list==off and #ctx.list.agents==11)
+	check("switch off keeps raw identity",ctx.list==off and ctx.raw_list==off and #ctx.list.agents==10)
 	Cases.boundaries(R)
 end
 function Cases.boundaries(R)
@@ -496,7 +496,7 @@ function Cases.override_surfaces(R)
 			R.perform(r,"focus-all",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)
 		end
 		local ctx=R.ctx(r)
-		local n=if kind=="follow" then 2 elseif kind=="all" then 11 else 9
+		local n=if kind=="follow" then 2 elseif kind=="all" then 10 else 8
 		local needs=if kind=="all" then 4 else 2
 		check(kind.." list and title",#ctx.list.agents==n and H.block.title(r)=="Agent Radar ("..needs..")")
 		check(kind.." lane counts",Top.counts(ctx.list).needs==needs)
@@ -527,7 +527,7 @@ function Cases.override_surfaces(R)
 		check(kind.." search",#r.filtered.list.agents==(if kind=="follow" then 0 else 1))
 		TextEdit.set(Search.buffer(r.ui),""); R.refilter(r)
 		local override=r.focus_override
-		for _,lane in {"needs","working","idle","fleet"} do
+		for _,lane in {"needs","working","idle"} do
 			R.perform(r,"lane",lane,nil,nil)
 			for _=1,12 do
 				H.block.key(r,{name="j",text="j"},H.cx)
@@ -547,7 +547,7 @@ function Cases.override_surfaces(R)
 		check(kind.." jumps never change override",r.focus_override==override)
 		local quiet=copy(list)
 		for _,a in quiet.agents do a.lane="idle"; a.own_lane=nil end
-		quiet.facts.counts={needs=0,working=0,idle=11,fleet=0}
+		quiet.facts.counts={needs=0,working=0,idle=10}
 		R.adopt(r,quiet,os.time()); r.ui.view="agents"; ctx=R.ctx(r)
 		check(kind.." all-clear follows roster counts",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="All clear" end)~=nil)
 		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)

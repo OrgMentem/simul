@@ -1,22 +1,24 @@
 --!strict
--- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): four
--- lanes in two stacks, `a` (needs you above working) and `b` (idle above
--- fleet). The idle lane is in tiers (lib/snooze.luau); the fleet lane holds
--- the parked and exited agents, the care cards and the background rows
--- (0.84.0; from 0.79.0 to 0.83 they were the idle lane's last tiers). CSS
--- decides the layout: columns above 1100 px (idle above fleet in one with
--- the `stack` setting), two stacks to 641 px, one lane at a time at 640 px
+-- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): three
+-- lanes in two stacks, `a` (needs you above working) and `b` (idle). The
+-- idle lane is in tiers (lib/snooze.luau). There is no fleet lane (0.133.0;
+-- user, 2026-11-16: "I think Fleet is not actually a good lane"): a parked
+-- agent sits in its activity lane with the bring back icon, an agent of a
+-- closed window is a row in its lane (with `all_windows` on, or while a
+-- search finds it), an exited agent is history, and the care cards became
+-- marks (lib/v_marks.luau, the view switch's hold). CSS decides the layout:
+-- columns above 1100 px, two stacks to 641 px, one lane at a time at 640 px
 -- or less (root class is-lane-<lane>).
 --
 -- Node keys: `lanes` > `a` | `b` > `<lane>` > `head` | `body` > `a<pane>`
 -- (Contracts.path_card). Each lane body scrolls on its own. Agents come in
--- Model.lane order; the header shows the name, the count and Model.fact. When
--- nobody needs the user the needs-you body holds the all-clear panel and gives
--- its width to the others (root class is-all-clear). A working, idle or fleet
--- lane with nothing in it is `is-gone` (user, 2026-11-04: "a column should
--- probably hidden if it's empty, especially fleet, to allow the others to
--- expand"): the column layouts hide it, and a stack with no lane left too;
--- the one-lane layouts still show it when the lane toggle chooses it.
+-- Model.lane order; the header shows the name and the count. When nobody
+-- needs the user the needs-you body holds the all-clear panel and gives its
+-- width to the others (root class is-all-clear). A working or idle lane with
+-- nothing in it is `is-gone` (user, 2026-11-04: "a column should probably
+-- hidden if it's empty"): the column layouts hide it, and a stack with no
+-- lane left too; the one-lane layouts still show it when the lane toggle
+-- chooses it.
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -33,7 +35,7 @@ local Marks = require("./v_marks")
 local Lanes = {}
 
 -- Per block, not per render or pane. Do not save a reading hold across reloads.
-type Layout = { shown: { [string]: boolean }, stack: boolean, cols: number, clear: boolean }
+type Layout = { shown: { [string]: boolean }, cols: number, clear: boolean }
 local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
 
 function Lanes.release(ui: C.Ui)
@@ -53,24 +55,30 @@ function Lanes.prepare(ctx: C.ViewCtx)
 	if ui.view ~= "agents" or ui.open == nil or cols <= 136
 		or (ui.settings_rows or 99) <= 31 or ctx.matched_projects ~= nil
 		or leaving(ctx)
-		or (state ~= nil and (state.stack ~= ctx.settings.stack or state.cols ~= cols)) then
+		or (state ~= nil and state.cols ~= cols) then
 		layouts[ui] = nil
 	end
 end
 
-function Lanes.root_class(ctx: C.ViewCtx, class: string): string
-	local state = layouts[ctx.ui]
-	if state == nil then return class end
-	class = string.gsub(class, " is%-all%-clear", "")
-	return class .. (if state.clear then " is-all-clear" else "")
+-- How many cards the needs-you lane draws: with `all_windows` on (or under a
+-- search) a closed window's agent that needs you is one too.
+function Lanes.needs(ctx: C.ViewCtx, list: C.List): number
+	return Top.counts(list, Top.background(ctx, list)).needs
 end
 
--- A lane header: the count, the name, the open card's place in the lane
--- (`2 of 6`, the carousel) and, when the lane has two or more facts, those
--- facts at the right (Model.fact). A click moves the cursor to the lane (the
--- phone shows that lane).
+-- `is-all-clear` (Contracts.root_class) follows the lane's cards, and the
+-- open card's hold keeps it while the card stays open.
+function Lanes.root_class(ctx: C.ViewCtx, class: string): string
+	class = string.gsub(class, " is%-all%-clear", "")
+	local state = layouts[ctx.ui]
+	local clear = if state ~= nil then state.clear else ctx.list ~= nil and Lanes.needs(ctx, ctx.list :: C.List) == 0
+	return class .. (if clear then " is-all-clear" else "")
+end
+
+-- A lane header: the count, the name and the open card's place in the lane
+-- (`2 of 6`, the carousel). A click moves the cursor to the lane (the phone
+-- shows that lane).
 local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
-	local fact = if ctx.matched_projects == nil then Model.fact(list, lane) else nil
 	local class = "ar-lhead is-" .. lane
 	if ctx.ui.lane == lane then
 		class ..= " is-active"
@@ -79,9 +87,6 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 		class ..= " is-zero"
 	elseif lane == "needs" then
 		class ..= " is-hot"
-	end
-	if fact ~= nil then
-		class ..= " has-fact"
 	end
 	class ..= Snooze.lane_class(ctx, lane)
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
@@ -92,9 +97,6 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 		local tag = if lane == "idle" then Snooze.open_tag(ctx, list) else nil
 		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(Model.settled_place(ctx, list, lane, at)) .. " of " .. tostring(#Model.settled(ctx, list, lane)) .. (if tag ~= nil then " · " .. tag else ""), "pos"))
 	end
-	if fact ~= nil then
-		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
-	end
 	local node = U.el("button", { key = "head", class = class, actions = { click = "lane=" .. lane } }, {
 		U.text("ar-lhead-n", tostring(count), "n"),
 		U.div("ar-lhead-t", text, "t"),
@@ -103,104 +105,30 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 end
 
 
--- The version the older agents run: one when they agree, else a plain word.
-local function outdated_on(list: C.List): string
-	local found: string? = nil
-	for _, agent in list.agents do
-		local omp = agent.omp
-		if omp ~= nil and omp.outdated and omp.version ~= nil then
-			if found ~= nil and found ~= omp.version then
-				return "older versions"
-			end
-			found = omp.version
-		end
-	end
-	return found or "an older version"
-end
-
--- Care cards: they sit above the parked and exited agents and do not count.
-local function care_nodes(list: C.List): { any }
-	local out: { any } = {}
-	local outdated = list.facts.outdated
-	if outdated > 0 then
-		local text = string.format(
-			"%d %s on %s · %d idle can restart now",
-			outdated,
-			U.plural_word(outdated, "agent", "agents"),
-			outdated_on(list),
-			list.facts.restartable
-		)
-		table.insert(out, U.div("ar-care is-omp", {
-			U.text("ar-care-t", "Older omp", "t"),
-			U.text("ar-care-d", text, "d"),
-			U.button("restart", "Review restart", "sheet-restart", { caps = Card.key("sheet-restart", "cards") }),
-		}, "care-omp"))
-	end
-	local hot = Model.hot(list)
-	if #hot > 0 then
-		local percent = math.floor(C.THRESHOLD.context_bad * 100 + 0.5)
-		local kids: { any } = {
-			U.text("ar-care-t", "Context", "t"),
-			U.text("ar-care-d", string.format("%d %s at %d%%+ context", #hot, U.plural_word(#hot, "agent", "agents"), percent), "d"),
-		}
-		-- Each agent over the threshold, with its own jump, and for an omp
-		-- omp's /handoff (act `cmd`: as typed in its card's field, so a
-		-- working agent's waits for its turn to end; lib/commands.luau).
-		for _, agent in hot do
-			local row: { any } = {
-				U.text("ar-care-name", agent.title, "t"),
-				U.text("ar-care-pct", string.format("%d%%", math.floor((agent.context or 0) * 100 + 0.5)), "p"),
-			}
-			if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") then
-				table.insert(row, U.button("handoff", "hand off", "cmd=" .. agent.pane .. ":handoff"))
-			end
-			table.insert(row, U.button("jump", "Jump", "jump=" .. agent.pane))
-			table.insert(kids, U.div("ar-care-row", row, "r" .. agent.pane))
-		end
-		table.insert(out, U.div("ar-care is-context", kids, "care-context"))
-	end
-	return out
-end
-
 local EMPTY_TEXT: { [string]: string } = {
 	working = "No agent is working",
 	idle = "No idle agents",
-	fleet = "Nothing parked or exited",
 }
 
--- The window a background part's head names. The sheets say what Tern does
--- with it (it opens the window again at its next launch).
-local function window_head(key: string): string
-	local name = if key == "" then "The first window" else "Window " .. key
-	return name .. " is closed"
-end
-
--- The fleet lane's background part (user, 2026-11-04: "I think I ought to
--- have background jobs available somehow, perhaps under the idle or fleet
--- columns (a subsection?)"): the agents in the sessions of closed windows,
--- after the parked and exited rows, under a head per closed window.
-local function background_nodes(ctx: C.ViewCtx, list: C.List): { any }
+-- The agents of closed windows in this lane (Top.background: with
+-- `all_windows` on, or those a search found), each a row with its window's
+-- tag, after the lane's cards.
+local function background_nodes(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { any }
 	local out: { any } = {}
-	local shown: string? = nil
-	for _, row in list.background or {} do
-		if row.window ~= shown then
-			shown = row.window
-			table.insert(out, U.div("ar-bg-head", {
-				U.text("ar-bg-t", "In the background", "t"),
-				U.text("ar-bg-d", window_head(row.window), "d"),
-			}, "bg-" .. (if row.window == "" then "first" else row.window)))
+	for _, row in Top.background(ctx, list) do
+		if Top.background_lane(row) == lane then
+			table.insert(out, Card.background(ctx, row))
 		end
-		table.insert(out, Card.background(ctx, row))
 	end
 	return out
 end
 
-local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }, care: { any }): any
-	local kids: { any } = table.clone(care)
+local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
+	local kids: { any } = {}
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
-	local background = if lane == "fleet" then background_nodes(ctx, list) else {}
-	if #agents == 0 and not held and #care == 0 and #background == 0 then
+	local background = background_nodes(ctx, list, lane)
+	if #agents == 0 and not held and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
@@ -269,19 +197,16 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	return U.keep_scroll("ar-lane-body", kids, "body", ctx.ui.search_open == true or ctx.ui.editing ~= nil)
 end
 
--- A lane node, whether it is gone (no card, care card or background row, and
--- no filter: a filtered lane says the filter hides its cards) and whether it
--- has no card. Needs you never goes: with no card it holds the all-clear panel.
+-- A lane node, whether it is gone (no card or background row, and no filter:
+-- a filtered lane says the filter hides its cards) and whether it has no
+-- card. Needs you never goes: with no card it holds the all-clear panel.
 local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, boolean, boolean)
 	local agents = Model.lane(list, lane)
-	-- Care cards sit at the top of the fleet lane; a filter hides them.
-	local care: { any } = if lane == "fleet" and ctx.matched_projects == nil then care_nodes(list) else {}
-	-- The fleet lane counts its background rows (Top.counts). The header
-	-- shows the count without the cards on their way out
+	-- The header shows the count without the cards on their way out
 	-- (Model.settled_count); the lane stays while they still draw.
-	local count = Top.counts(list)[lane]
+	local count = Top.counts(list, Top.background(ctx, list))[lane]
 	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
-	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
+	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and not held
 	local layout = layouts[ctx.ui]
 	local wide = (ctx.ui.settings_cols or 0) >= 160 and (ctx.ui.settings_rows or 99) > 31
 	if lane == "working" and wide then gone = false end
@@ -296,7 +221,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	if gone then
 		class ..= " is-gone"
 	end
-	local kids = { head(ctx, list, lane, Model.settled_count(ctx, list, lane, count)), lane_body(ctx, list, lane, agents, care) }
+	local kids = { head(ctx, list, lane, Model.settled_count(ctx, list, lane, count)), lane_body(ctx, list, lane, agents) }
 	-- The rail of the lane that holds the open card (lib/rail.luau); the idle
 	-- lane's is always shown (lib/snooze.luau). `has-rail` gives the rail its
 	-- column (rail.css); a class, as the phone did not apply `:has()` there
@@ -315,13 +240,16 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	return U.div(class, kids, lane), gone, count == 0 and not held
 end
 
--- A stack of two lanes (key `a` or `b`) and how many of its lanes show.
--- `is-gone` when both lanes are gone; `is-clear` when the all-clear panel is
--- all it shows, so the two-stack layout keeps that column narrow; `is-both`
--- when both show, so a column of idle above fleet sizes fleet to its content.
-local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane, bottom: C.Lane): (any, number)
+-- A stack (key `a`: needs you above working; `b`: idle alone) and how many
+-- of its lanes show. `is-gone` when every lane of it is gone; `is-clear` when
+-- the all-clear panel is all it shows, so the two-stack layout keeps that
+-- column narrow; `is-both` when both of its two lanes show.
+local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane, bottom: C.Lane?): (any, number)
 	local upper, upper_gone, upper_empty = lane_node(ctx, list, top)
-	local lower, lower_gone = lane_node(ctx, list, bottom)
+	local lower: any, lower_gone = nil, true
+	if bottom ~= nil then
+		lower, lower_gone = lane_node(ctx, list, bottom)
+	end
 	local class = "ar-stack is-" .. key
 	if upper_gone and lower_gone then
 		class ..= " is-gone"
@@ -331,7 +259,7 @@ local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane
 		class ..= " is-both"
 	end
 	local shown = (if upper_gone then 0 else 1) + (if lower_gone then 0 else 1)
-	return U.div(class, { upper, lower }, key), shown
+	return U.div(class, if lower ~= nil then { upper, lower } else { upper }, key), shown
 end
 
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
@@ -345,7 +273,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 			U.node("skeleton", { key = "placeholder", shape = "rows", rows = 5, variant = "pulse", aria = "Loading agents" }),
 		}, "loading") }, "lanes")
 	end
-	if #list.agents == 0 and #(list.background or {}) == 0 then
+	if #list.agents == 0 and #Top.background(ctx, list) == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
@@ -357,25 +285,21 @@ function Lanes.render(ctx: C.ViewCtx): any
 	if layouts[ctx.ui] == nil and ctx.ui.open ~= nil and ctx.ui.view == "agents"
 		and (ctx.ui.settings_cols or 0) > 136 and (ctx.ui.settings_rows or 99) > 31
 		and ctx.matched_projects == nil and not leaving(ctx) then
-		layouts[ctx.ui] = { shown = {}, stack = ctx.settings.stack,
-			cols = ctx.ui.settings_cols or 0, clear = list.facts.counts.needs == 0 }
+		layouts[ctx.ui] = { shown = {}, cols = ctx.ui.settings_cols or 0,
+			clear = Lanes.needs(ctx, list) == 0 }
 	end
 	-- The hold keeps a lane that empties, never a narrow one that fills: a
 	-- needs-you card ends the all-clear part of it, so the lane takes its
 	-- column (user, 2026-11-15: an arrival under a card open since all
 	-- clear stayed in the 220 px panel, a few letters a line).
 	local held = layouts[ctx.ui]
-	if held ~= nil and list.facts.counts.needs > 0 then
+	if held ~= nil and Lanes.needs(ctx, list) > 0 then
 		held.clear = false
 	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
-	local b, in_b = stack_node(ctx, list, "b", "idle", "fleet")
+	local b, in_b = stack_node(ctx, list, "b", "idle", nil)
 	-- `n-<lanes shown>` lets lanes.css choose columns by width and count.
-	local class = "ar-lanes n-" .. tostring(in_a + in_b)
-	if ctx.settings.stack then
-		class ..= " is-stacked"
-	end
-	return U.div(class, { a, b }, "lanes")
+	return U.div("ar-lanes n-" .. tostring(in_a + in_b), { a, b }, "lanes")
 end
 
 return Lanes

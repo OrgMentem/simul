@@ -247,10 +247,9 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	border: 1px dashed var(--ar-fg3);
 	box-sizing: border-box;
 }
-.ar-lamp.is-exited {
-	background: none;
-	border: 1px solid var(--ar-fg3);
-	box-sizing: border-box;
+/* A closed window's agent that needs you (lib/v_card.luau Card.background). */
+.ar-lamp.is-needs {
+	background: var(--ar-warn);
 }
 
 /* Why an agent needs the user: an icon and a lowercase label. */

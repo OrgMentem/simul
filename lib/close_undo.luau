@@ -4,7 +4,7 @@
 -- shows an undo toast/banner momentarily"; of the prototype's designs: "I
 -- prefer B"; "6s").
 --
--- The close × (and `x`, and the menu's close) in needs you, idle and fleet
+-- The close × (and `x`, and the menu's close) in needs you, working and idle
 -- opens no sheet: the card folds at once to one line where it was (its title,
 -- Undo and a line that drains for the undo time; lib/v_card.luau draws it from
 -- ctx.held), and the next card opens, as after the sheet's confirm (0.94.2).

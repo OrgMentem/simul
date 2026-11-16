@@ -16,13 +16,15 @@ header sits on the plain band of a card header and shows the name, the
 earliest cache deadline while it is warm (`cold in 4m`; once it has passed,
 nothing, since cold is the normal state) and, at the top right, the
 **sliders** icon (the project's page, below) and an icon-only **plus**. It
-shows no older omp pill (user, 2026-11-10: the fleet card manages
-restarts). Under the header comes
-one line per agent: the lamp or spinner, the title, and what the agent says
-about itself (why it needs you, with the reason glyph; its progress; how long
-it has been idle, parked or exited). The cards have no count chips and no
-care notes: a line says its own state, and the lane headers of view 1 keep
-the counts. Pinned projects come first (0.76.0); then projects that have a
+shows no older omp pill (user, 2026-11-10: the pill took too much room).
+Use the restart review in the Mac dock, phone view switch's hold, or the
+agent's menu. Under the header comes one line per agent: the lamp or spinner,
+title, and why it needs you, its progress or how long it has been idle.
+Parked agents keep their bring back icon. Exited agents leave the list;
+their sessions remain in the card's history.
+The cards have no count chips: each line says its state, and view 1's lane
+headers keep the counts.
+Pinned projects come first (0.76.0); then projects that have a
 needs you agent, by their earliest deadline; then by agent count; ties by
 name. An `Unknown project`
 card holds agents without a directory and has no plus, no mark and no page.

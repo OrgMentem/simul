@@ -169,7 +169,9 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 		visiting[pane] = true
 		local a = agents[pane]
 		local res: Placement? = nil
-		if not live(a) then res = { lane = "fleet" }
+		-- A parked agent (no verbs reach it) keeps the lane radar.place gave it.
+		if a == nil then res = { lane = "idle" }
+		elseif not live(a) then res = { lane = a.lane }
 		elseif a.dismissed and a.state ~= "working" then res = { lane = "idle" }
 		elseif a.state == "waiting_input" or a.undrawn then res = { lane = "needs" }
 		elseif a.state == "working" then res = { lane = "working" }
@@ -318,7 +320,7 @@ function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boo
 			local a = agents[member]
 			a.crew, a.hidden_in_crew = crew.root, member ~= crew.root
 			a.own_lane, a.own_cache, a.own_reason = a.lane, a.cache, a.reason
-			if a.lane ~= crew.lane and a.lane ~= "fleet" then counts[a.lane] += 1 end
+			if a.lane ~= crew.lane then counts[a.lane] += 1 end
 		end
 		local root = agents[crew.root]
 		root.lane = crew.lane

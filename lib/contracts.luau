@@ -602,8 +602,12 @@ end
 
 -- Shapes ---------------------------------------------------------------------
 
-export type Lane = "needs" | "working" | "idle" | "fleet"
-Contracts.LANES = { "needs", "working", "idle", "fleet" } :: { Lane }
+-- Three lanes (0.133.0; user, 2026-11-16: "I think Fleet is not actually a
+-- good lane"): a parked agent or one in a closed window sits in its activity
+-- lane with a mark, an exited agent is history (Tern closes its pane), and
+-- the care cards became marks on the cards.
+export type Lane = "needs" | "working" | "idle"
+Contracts.LANES = { "needs", "working", "idle" } :: { Lane }
 export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- `finished`: a finished turn whose reason is not known yet (no classifier or
 -- rules answer for this turn so far); the card shows the plain label. `undrawn`:
@@ -883,6 +887,9 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
+	-- Its pane is in no tab (parked, 0.133.0: in its activity lane with the
+	-- bring back icon). No verb reaches it until it is back in a tab.
+	parked: boolean?,
 	-- The window whose sessions hold it, by name, when that is not the window
 	-- of this list: a roster with `all_windows` on lists the agents of the other
 	-- windows too, and their actions go to that window. Nil for an agent of the
@@ -894,7 +901,7 @@ export type Agent = {
 export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { areas: { string }, lane: Lane } }? }
 
 export type Facts = {
-	counts: { needs: number, working: number, idle: number, fleet: number }, -- add up to #agents
+	counts: { needs: number, working: number, idle: number }, -- add up to #agents
 	in_crews: { needs: number, working: number, idle: number }?,
 	next_cold_s: number?, -- until the queue head's cache goes cold
 	context_warm: number, -- agents from context_warn to context_bad
@@ -903,8 +910,6 @@ export type Facts = {
 	outdated: number, -- agents on an older omp
 	restartable: number, -- idle ones among them
 	latest: string?,
-	parked: number,
-	exited: number,
 	projects: number, -- the projects view's cards: the agents' projects and the places
 	others: { Other },
 	-- The slash commands the listed live agents' omp sessions know from
@@ -923,9 +928,10 @@ export type Place = { name: string, cwd: string, session: number }
 -- window's sessions and their programs running until its next launch, and no
 -- plugin call of another window reaches them (proven in a 0.9.10 sandbox,
 -- 2026-11-04); the host half finds them with `tern inspect --window <key>`.
--- The fleet lane lists them in its background part (user, 2026-11-04: "I
--- think I ought to have background jobs available somehow, perhaps under the
--- idle or fleet columns (a subsection?)").
+-- It is another window's agent (0.133.0): with `all_windows` on it is a row in
+-- its activity lane with its window's tag; off, the note counts it and find
+-- shows it. It needs you once it went quiet after the host half first saw it
+-- (or after you marked it done): a turn that ended with no window open.
 export type Background = {
 	pane: number,
 	window: string, -- the closed window's key, as `tern --window` takes it ("2")
@@ -935,6 +941,7 @@ export type Background = {
 	file: string, -- omp's session file, which bring here resumes
 	working: boolean,
 	since: number, -- epoch s it went quiet; for a working one, when it was seen working
+	needs: boolean, -- quiet since a turn that ended after `seen` (lib/background.luau)
 }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token
@@ -1277,9 +1284,6 @@ export type QuickAction = { label: string, prompt: string, when: { When }, mode:
 export type Settings = {
 	sound: boolean,
 	domain_focus: boolean?,
-	-- Idle above fleet in one column on a wide window (user, 2026-11-04: "the
-	-- option to double-stack idle and fleet in a single column"); lanes.css.
-	stack: boolean,
 	-- List the agents of the other Tern windows too, and act on them (user,
 	-- 2026-11-04: "its probably worth building the feature and having a user
 	-- toggle"). Each window then publishes its whole list.
@@ -1871,7 +1875,7 @@ export type ViewCtx = {
 -- resumed) | a<pane> | past (the last past session, with its `N older`
 -- button) (a card open in place has the key of its line, `a<pane>`, in the
 -- same parent).
-local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
+local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
 	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[lane], lane, pane)

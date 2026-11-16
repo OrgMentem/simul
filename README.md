@@ -20,6 +20,37 @@ give (user, 2026-11-08: "the human on the loop part of agent-human
 collaboration"). [What it is for](docs/concepts/purpose.md) explains the purpose and
 what the study measured.
 
+## The roster
+
+The agents view has three lanes: **needs you**, **working** and **idle**.
+Parked agents stay in their activity lane with a **Bring back** icon.
+Their open card says what the agent is and where it runs, with **Bring back**
+and **Close**. Exited agents leave the lanes; their sessions remain in the
+project card's history and the session explorer.
+
+**List the agents of every Tern window** (`all_windows`, off by default)
+includes closed windows too. Their agents show in their activity lane with a
+window tag, and count in the lanes, tab title and Agents tab.
+With the setting off, the Mac note or the phone view switch's hold names a
+closed window whose agents need you:
+`Window 2 is closed: 1 needs you · find its agents`.
+A tap searches for `window:2`; `window:first` finds the first window.
+Search shows matching closed-window agents with either setting.
+
+A closed window's agent needs you when it goes quiet after Radar first sees
+it or after you mark it done. Radar checks every five minutes because
+`tern inspect` gives only its working flag and quiet time.
+Its warning lamp and ✓ **Mark as done (until its next turn)** show that need.
+A tap on its row offers **Bring here**; its other icon closes it.
+
+A closed card marks context at 85 % or more with a red percentage, such as
+`88%`; open the card to hand off. The Mac dock's `r Restart review` reviews
+older omp agents. The phone view switch's hold has **Restart older omp · N**.
+A card's menu keeps **Review the restart**.
+
+See the [keys table](docs/reference/keys.md) and
+[settings list](docs/guide/sheets-and-forms.md) for the controls.
+
 ## Documentation
 
 The user documentation is in [`docs/`](docs/index.md), built as a site with

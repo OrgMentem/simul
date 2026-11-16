@@ -475,13 +475,31 @@ local function inspect(done: (info: any?) -> ())
 	end
 end
 
--- Stores the omp panes in no tab (`parked`) when they changed.
+-- Stores the omp panes in no tab (`parked`) when they changed. One Tern does
+-- not list needs you as a closed window's agent does (lib/background.luau):
+-- its entry carries `since` (when it went quiet), `seen` and `needs`.
 local function publish_parked(info: any)
 	if not primary.owns() then return end
+	local Background = require("./lib/background")
+	local ok_prev, prev = pcall(tern.kv.get, "parked")
+	local held: { [string]: any } = if ok_prev and type(prev) == "table" and type(prev.panes) == "table" then prev.panes else {}
+	Background.merge(held, Background.PARKED)
+	local now = os.time()
 	local panes: { [string]: any } = {}
-	for pane, found in radar.parked_panes(info) do
-		panes[tostring(pane)] = { title = found.title, cwd = found.cwd, file = found.file }
+	local found: { [number]: boolean } = {}
+	for pane, row in radar.parked_panes(info) do
+		local key = tostring(pane)
+		local quiet = now - math.floor(row.quiet_ms / 1000)
+		local was = held[key]
+		local since = if type(was) == "table" and type(was.since) == "number" and was.working == row.working
+				and (row.working or math.abs(was.since - quiet) <= 2)
+			then was.since
+			else (if row.working then now else quiet)
+		local seen, needs = Background.note(pane, now, row.working, if row.working then now else since, Background.PARKED)
+		panes[key] = { title = row.title, cwd = row.cwd, file = row.file, working = row.working, since = since, seen = seen, needs = needs }
+		found[pane] = true
 	end
+	Background.keep(found, { [Background.PARKED] = true })
 	local encoded = tern.json.encode(panes)
 	if encoded ~= parked_published then
 		parked_published = encoded
@@ -718,7 +736,7 @@ end
 
 -- Looks at the linked transcripts that can have changed (`wanted`; all of them
 -- every SWEEP_S) with one `stat`, and reads the tails of those whose size or
--- mtime changed. An idle fleet costs one small `stat` a minute.
+-- mtime changed. A quiet roster costs one small `stat` a minute.
 local function run_tails(now: number, since: { [string]: any })
 	local sweep = now - Stat.sweep_at >= SWEEP_S
 	local panes_of: { [string]: { number } } = {}
@@ -1979,6 +1997,12 @@ local function run_background(asked: boolean)
 			local found: { [string]: any } = {}
 			local closed: { string } = {}
 			local since: { [number]: { working: boolean, since: number } } = {}
+			local Background = require("./lib/background")
+			-- `seen` survives a reload and a change of primary in what the last
+			-- look stored: the later time wins.
+			local ok_raw, raw = pcall(tern.kv.get, BACKGROUND_KEY)
+			Background.merge(if ok_raw and type(raw) == "table" then raw.panes else nil)
+			local looked: { [string]: boolean } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
 				local key, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
 				local ok, info = false, nil
@@ -1987,18 +2011,25 @@ local function run_background(asked: boolean)
 				end
 				if ok then
 					table.insert(closed, key :: string)
+					looked[key :: string] = true
 					local n = tonumber(key)
 					if n ~= nil and n + BACKGROUND_PAST > background_high then
 						background_high = n + BACKGROUND_PAST
 					end
 					for _, row in radar.background_panes(info) do
 						-- Since when it works or is quiet stays put while that holds, so
-						-- the value (and the lists built on it) do not change each look.
+						-- the value (and the lists built on it) do not change each look;
+						-- a quiet time that moved means a turn ran between two looks.
 						local held = background_since[row.pane]
+						local quiet = now - math.floor(row.quiet_ms / 1000)
 						local began = if held ~= nil and held.working == row.working
+								and (row.working or math.abs(held.since - quiet) <= 2)
 							then held.since
-							else now - math.floor(row.quiet_ms / 1000)
+							else quiet
 						since[row.pane] = { working = row.working, since = began }
+						-- It needs you once it went quiet after it was first seen or
+						-- marked done (lib/background.luau).
+						local seen, needs = Background.note(row.pane, now, row.working, if row.working then now else began, key :: string)
 						found[tostring(row.pane)] = {
 							window = key,
 							title = row.title,
@@ -2006,11 +2037,17 @@ local function run_background(asked: boolean)
 							file = row.file,
 							working = row.working,
 							since = began,
+							seen = seen,
+							needs = needs,
 						}
 					end
 				end
 			end
 			background_since = since
+			local panes: { [number]: boolean } = {}
+			for pane in since do panes[pane] = true end
+			Background.keep(panes, looked, open)
+			Background.last = { found = found, closed = closed }
 			local published, failure = pcall(publish_background, found, closed, now, asked)
 			if not published then
 				warn_once("background-publish", "cannot store the background agents", tostring(failure))
@@ -2028,7 +2065,26 @@ end
 -- `note_windows`), and when a window asks. With no window open there is no
 -- roster to show them, and every window would count as closed: no look.
 local function check_background()
-	if not primary.owns() then return end
+	local Background = require("./lib/background")
+	if not primary.owns() then
+		-- Another host half looks now: this one starts clean if it is the
+		-- primary again (its next look merges what that one stored).
+		Background.reset()
+		return
+	end
+	-- A roster marked a closed window's agent done (kv `background_done`, from
+	-- any window): move its `seen` forward and store the last look again, so
+	-- its card leaves needs you now (lib/background.luau). Inline: this file
+	-- keeps its top-level locals few (Luau's register limit).
+	local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
+	local last = Background.last
+	if last ~= nil and ok_done and Background.apply_done(done) then
+		Background.refresh(last.found, os.time())
+		local stored, failure = pcall(publish_background, last.found, last.closed, os.time(), true)
+		if not stored then
+			warn_once("background-publish", "cannot store the background agents", tostring(failure))
+		end
+	end
 	if background_busy or not inspected or next(background_windows) == nil then
 		return
 	end

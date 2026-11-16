@@ -57,18 +57,15 @@ function Glide.apply(state: State, ui: C.Ui): string?
 	return C.path_card(move.to, move.pane)
 end
 
-local WIDE: { [string]: number } = { needs = 1, working = 2, idle = 3, fleet = 4 }
-local COL: { [string]: number } = { needs = 1, working = 1, idle = 2, fleet = 2 }
-local ROW: { [string]: number } = { needs = 0, working = 1, idle = 0, fleet = 1 }
+local WIDE: { [string]: number } = { needs = 1, working = 2, idle = 3 }
+local COL: { [string]: number } = { needs = 1, working = 1, idle = 2 }
+local ROW: { [string]: number } = { needs = 0, working = 1, idle = 0 }
 local function direction(x: number, y: number): string
 	if x < 0 then return "left" elseif x > 0 then return "right" end
 	return if y < 0 then "up" else "down"
 end
-local function dirs(move: Move, stacked: boolean): string
-	local from = if stacked and move.from == "fleet" then 3 else WIDE[move.from]
-	local to = if stacked and move.to == "fleet" then 3 else WIDE[move.to]
-	local y = (if stacked and move.to == "fleet" then 1 else 0) - (if stacked and move.from == "fleet" then 1 else 0)
-	return "glide-wide-" .. direction(to - from, y)
+local function dirs(move: Move): string
+	return "glide-wide-" .. direction(WIDE[move.to] - WIDE[move.from], 0)
 		.. " glide-narrow-" .. direction(COL[move.to] - COL[move.from], ROW[move.to] - ROW[move.from])
 		.. " glide-flat-" .. direction(WIDE[move.to] - WIDE[move.from], 0)
 		.. " glide-from-" .. move.from .. " glide-to-" .. move.to
@@ -93,7 +90,7 @@ function Glide.decorate(state: State, ctx: C.ViewCtx, now: number)
 		move.cancelled = true
 	end
 	if move.cancelled then return end
-	local classes = dirs(move, ctx.settings.stack == true)
+	local classes = dirs(move)
 	if age < Glide.LEAVE_MS then
 		local node = table.clone(move.node)
 		node.p = table.clone(move.node.p)

@@ -1,5 +1,16 @@
 # Limits
 
+- The three-lane change (0.133.0) has fixture sandbox checks on 2026-11-16:
+  Mac 1280 × 860, narrow 760 × 900, phone 402 × 874 and landscape 874 × 402.
+  They cover parked rows, the `88%` context mark, the closed-window note and
+  search, **Mark as done**, `all_windows`, and the phone's two holds.
+  The physical iPhone and a real closed window's turn ending remain unchecked.
+  `tern inspect` gives only working and quiet time for closed-window panes
+  (probed 2026-11-16). The five-minute check detects a turn ending after
+  Radar first sees the pane or after you mark it done; it cannot read its
+  requests. Closed-window rows have no open card or keys, and stay out of
+  the jump queue, hotkey and bar.
+
 - If no area has a projects folder, Radar uses the person's older root setting:
   `project_root` or `AGENT_RADAR_ROOTS`, else `~`.
   That setting can name the same folder as a `projects_folder: false` area.
@@ -68,7 +79,7 @@
   its row moved 4 px (y=166.45 to 170.45). Unit tests cover the remaining
   stored choices, changed lanes, unloaded historical lists, reordered rows
   and stale restore callbacks.
-  Arbitrary scrolling still fails: the fleet offset changed from 98 to 0 px.
+  Arbitrary scrolling still fails: an old layout's lane offset changed from 98 to 0 px.
   The fixed native-scroll probe loses 176 px even with identical view frames.
   No physical iPhone, real-agent change during restoration, daemon restart,
   or independent window-only restart was tested. Transient animation progress
@@ -78,8 +89,8 @@
   (`ctl tree` rects, frame captures 120 ms apart): the roll plays (a frame
   mid-step showed the new open card at scale 0.979 and opacity 0.87, the
   next at 0.998), the open card stays 218 px down its lane through a step,
-  the place says `4 of 6` after `j`, the quiet setting fades the other lanes
-  and the fleet notices, and an open loop tail shows its holder; at
+  the place says `4 of 6` after `j`, the quiet setting fades the other lanes,
+  and an open loop tail shows its holder; at
   1000 × 800 and 760 × 900 the cards keep their contents; at 390 × 844 the
   phone's tab says `4/6` and the reply and keyboard layouts hold. Not proven:
   the iPhone itself (its scroll snap, a fling), a wheel's snap on the Mac
@@ -278,8 +289,8 @@
   there, or another host"). A sandbox gives the same answers for a pane that
   another window parked, and no plugin call (move, unpark, float, arrange,
   close) reaches it: only that window, or Tern itself, can bring it back.
-  Agent Radar then shows its notice and keeps the row in the fleet lane; its
-  close still works, through `tern close` (proven 2026-11-02 in a 0.9.9 sandbox
+  Agent Radar then shows its notice and keeps the row in its activity lane;
+  its close still works, through `tern close` (proven 2026-11-02 in a 0.9.9 sandbox
   with a real omp parked by window "" and closed from a roster in window 2, and
   on the user's two panes by hand). A close of a parked agent does not check it
   again through the window first, so it relies on the host half's list, which
@@ -298,16 +309,19 @@
   without that variable, in Tern's own mode. An omp that never wrote its
   session file (lost before its first reply) cannot restart: quit it in its
   pane.
-- A roster shows its own window's agents only: Tern's agent list holds one
-  window's sessions, and the host half's `tern inspect` reads the first
-  window's. Agents in another open window show in that window's roster;
-  those in a closed window's sessions show in the fleet lane's background
-  part (**Agents in the background**). Tern lists a closed window's key
-  nowhere (`tern ls --window K` names the open windows only), so the host half
-  probes keys 2 to 12, and 4 past the highest one it has seen open: a window
-  with a higher key that closed before Agent Radar saw it open is not found.
-  Only omp agents with a session file show there (Tern names no other
-  agent's), and the projects view does not list them.
+- A roster lists its own window's agents by default.
+  **List the agents of every Tern window** (`all_windows`) adds other open
+  and closed windows to their activity lanes and counts.
+  With it off, the Mac note or phone view switch's hold names a closed
+  window whose agents need you and offers a search.
+  Search shows matching closed-window agents with either setting.
+  Tern lists a closed window's key nowhere (`tern ls --window K` names only
+  open windows), so the host probes keys 2 to 12, and four past the highest
+  key it has seen open. It cannot find a higher-key window that closed
+  before Radar saw it open.
+  Only omp agents with a session file show as closed-window rows.
+  Tern names no other agent's session file, and the projects view does not
+  list these rows. See [Agents in closed windows](../guide/agents.md#agents-in-closed-windows).
 - For an agent that is not omp, a time that Agent Radar first saw after a Tern
   or plugin start is when it first saw it, not when the state began.
 - A restart keeps the flags, the directory and the shell's environment, but

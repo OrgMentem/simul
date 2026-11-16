@@ -206,3 +206,9 @@ The field hints, dock and keys sheet resolve the bindings from `lib/keys.luau`.
 Auto uses pane size: fewer than 65 columns or 25 rows counts as touch.
 A small Mac pane therefore counts as touch too; the setting overrides that guess.
 The Mac sandbox checks these sizes, not the physical iPhone.
+
+Closed-window agents have row icons, not card keys.
+Use ✓ **Mark as done (until its next turn)** on a row that needs you.
+The other icons offer **Bring here** and **Close**; a tap on the row offers
+**Bring here** too. On the phone, hold the view switch for
+**Restart older omp · N** and a closed window's **find its agents** line.

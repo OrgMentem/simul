@@ -9,18 +9,38 @@ local U = require("./ui")
 
 local Top = {}
 
+
 -- Lane names as the bar, the lane toggle and the lane headers show them.
-Top.LABEL = { needs = "Needs you", working = "Working", idle = "Idle", fleet = "Fleet" } :: { [string]: string }
+Top.LABEL = { needs = "Needs you", working = "Working", idle = "Idle" } :: { [string]: string }
+
+-- The lane of a closed window's agent (0.133.0).
+function Top.background_lane(row: C.Background): C.Lane
+	return if row.needs then "needs" elseif row.working then "working" else "idle"
+end
+
+-- The agents of closed windows the lanes show: another window's agents, so
+-- all of them with `all_windows` on (user, 2026-11-16: the same rule as an
+-- open window's), else only those a search found (`list` is the search's
+-- then); the note counts the others.
+function Top.background(ctx: C.ViewCtx, list: C.List?): { C.Background }
+	if list == nil or (not ctx.settings.all_windows and ctx.matched_projects == nil) then
+		return {}
+	end
+	return list.background or {}
+end
 
 -- Agents per lane, from the agents themselves (the lane counts of the facts add
--- up to the same numbers); the fleet lane counts its background rows too.
-function Top.counts(list: C.List?): { [string]: number }
-	local out: { [string]: number } = { needs = 0, working = 0, idle = 0, fleet = 0 }
+-- up to the same numbers), and the closed windows' rows the lanes show.
+function Top.counts(list: C.List?, background: { C.Background }?): { [string]: number }
+	local out: { [string]: number } = { needs = 0, working = 0, idle = 0 }
 	if list ~= nil then
 		for _, agent in list.agents do
 			out[agent.own_lane or agent.lane] += 1
 		end
-		out.fleet += #(list.background or {})
+	end
+	for _, row in background or {} do
+		local lane = Top.background_lane(row)
+		out[lane] += 1
 	end
 	return out
 end
@@ -71,24 +91,74 @@ local function need_words(needs: number): string
 	return string.format("%d need you", needs)
 end
 
--- The other-window note (key `note`): a line for each other window that has
--- an agent that needs you, `window 2: 1 needs you · open the roster there`
--- (from `facts.others`; each roster lists only its own window's agents, so
--- this is the one sign of them). A window with nothing that needs you has no
--- line (user, 2026-11-04: "not sure if I need to know?"), and no bar
--- follower line either: a window with an empty queue holds the bar only while
--- no window has a longer one. Nil when no window has a line.
-function Top.note(ctx: C.ViewCtx): any?
+-- The windows the note names: each other open window that has an agent that
+-- needs you (from `facts.others`), and, while the lanes leave them out
+-- (`all_windows` off), each closed window whose agents need you (from the
+-- list's background rows). `closed`: a tap finds its agents (`w2`).
+export type NoteWindow = { window: string, needs: number, bar: boolean, closed: boolean }
+function Top.note_windows(ctx: C.ViewCtx): { NoteWindow }
+	local out: { NoteWindow } = {}
 	local list = ctx.list
 	if list == nil then
-		return nil
+		return out
 	end
-	local lines: { any } = {}
 	for _, other in ctx.focus_others or list.facts.others do
 		if other.needs > 0 then
-			table.insert(lines, U.text("ar-note-l", string.format("Window %s: %s · open the roster there", other.window, need_words(other.needs)), "w" .. other.window))
-			if other.bar then
-				table.insert(lines, U.text("ar-note-l is-bar", "The bar follows window " .. other.window, "bar" .. other.window))
+			table.insert(out, { window = other.window, needs = other.needs, bar = other.bar, closed = false })
+		end
+	end
+	if not ctx.settings.all_windows then
+		local by: { [string]: NoteWindow } = {}
+		for _, row in list.background or {} do
+			if row.needs then
+				local found = by[row.window]
+				if found == nil then
+					found = { window = row.window, needs = 0, bar = false, closed = true }
+					by[row.window] = found
+					table.insert(out, found)
+				end
+				found.needs += 1
+			end
+		end
+	end
+	return out
+end
+
+-- A closed window's name in the note: Tern's first window has the key "".
+function Top.window_name(key: string): string
+	return if key == "" then "The first window" else "Window " .. key
+end
+
+-- The search that finds a closed window's agents: Search.matches reads a
+-- background row's window as `window:<key>` (the first window's key is "",
+-- so it is `window:first`).
+function Top.window_query(key: string): string
+	return "window:" .. (if key == "" then "first" else key)
+end
+
+-- The other-window note (key `note`): a line for each window of
+-- Top.note_windows, `Window 2: 1 needs you · open the roster there`, or for a
+-- closed one `Window 3 is closed: 1 needs you · find its agents` (a tap runs
+-- that search). Each roster lists only its own window's agents unless
+-- `all_windows` is on, so this is the one sign of them. A window with
+-- nothing that needs you has no line (user, 2026-11-04: "not sure if I need
+-- to know?"), and no bar follower line either: a window with an empty queue
+-- holds the bar only while no window has a longer one. Nil when no window
+-- has a line.
+function Top.note(ctx: C.ViewCtx): any?
+	local lines: { any } = {}
+	for _, w in Top.note_windows(ctx) do
+		if w.closed then
+			table.insert(lines, U.el("button", {
+				key = "c" .. (if w.window == "" then "first" else w.window),
+				class = "ar-note-l is-closed",
+				title = "Find its agents",
+				actions = { click = "find-window=" .. w.window },
+			}, { U.text("", string.format("%s is closed: %s · find its agents", Top.window_name(w.window), need_words(w.needs)), "t") }))
+		else
+			table.insert(lines, U.text("ar-note-l", string.format("Window %s: %s · open the roster there", w.window, need_words(w.needs)), "w" .. w.window))
+			if w.bar then
+				table.insert(lines, U.text("ar-note-l is-bar", "The bar follows window " .. w.window, "bar" .. w.window))
 			end
 		end
 	end

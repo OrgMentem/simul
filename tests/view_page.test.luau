@@ -44,7 +44,7 @@ Page.api = {
 
 local SETTINGS: C.Settings = {
 	sound = true,
-	stack = false, all_windows = false, quiet = false, actions = C.default_actions(),
+	all_windows = false, quiet = false, actions = C.default_actions(),
 }
 
 local function ctx_of(name: string?, settings: { [string]: any }?, probes: any?): C.ViewCtx

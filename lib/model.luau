@@ -25,10 +25,8 @@ export type Project = {
 	needs: number,
 	working: number,
 	idle: number,
-	care: number, -- parked, exited or outdated agents
 	deadline: number?, -- the earliest cache deadline of its needs-you agents
 	outdated: number,
-	parked: number,
 }
 
 -- Reading ----------------------------------------------------------------------
@@ -75,7 +73,7 @@ local function read_areas(v: any): { string }?
 	return out
 end
 
-local LANES: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
+local LANES: { [string]: boolean } = { needs = true, working = true, idle = true }
 local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
 local KINDS: { [string]: boolean } = {
 	undrawn = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
@@ -443,6 +441,7 @@ local function read_agent(v: any): C.Agent?
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,
+		parked = if bool(t.parked) == true then true else nil,
 		window = str(t.window),
 	}
 end
@@ -554,6 +553,7 @@ local function read_background(raw: any): { C.Background }
 				cwd = str(row.cwd) or "",
 				file = file,
 				working = bool(row.working) == true,
+				needs = bool(row.needs) == true,
 				since = num(row.since) or 0,
 			})
 		end
@@ -602,7 +602,7 @@ function Model.read(raw: any): C.List?
 		return nil
 	end
 	local agents: { C.Agent } = {}
-	local by_lane: { [string]: number } = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	local by_lane: { [string]: number } = { needs = 0, working = 0, idle = 0 }
 	for i = 1, #raw_agents do
 		local agent = read_agent(raw_agents[i])
 		if agent ~= nil then
@@ -611,14 +611,14 @@ function Model.read(raw: any): C.List?
 		end
 	end
 	local f = raw_facts
-	local counts = { needs = by_lane.needs, working = by_lane.working, idle = by_lane.idle, fleet = by_lane.fleet }
+	local counts = { needs = by_lane.needs, working = by_lane.working, idle = by_lane.idle }
 	local in_crews = { needs = 0, working = 0, idle = 0 }
 	local crews = read_crews(t.crews, agents)
 	local crew_lanes: { [number]: C.Lane } = {}
 	for _, crew in crews do crew_lanes[crew.root] = crew.lane end
 	for _, a in agents do
 		local own = a.own_lane or a.lane
-		if a.crew and crew_lanes[a.crew] and own ~= crew_lanes[a.crew] and own ~= "fleet" then in_crews[own] += 1 end
+		if a.crew and crew_lanes[a.crew] and own ~= crew_lanes[a.crew] then in_crews[own] += 1 end
 	end
 	return {
 		schema = C.SCHEMA,
@@ -642,8 +642,6 @@ function Model.read(raw: any): C.List?
 			outdated = num(f.outdated) or 0,
 			restartable = num(f.restartable) or 0,
 			latest = str(f.latest),
-			parked = num(f.parked) or 0,
-			exited = num(f.exited) or 0,
 			projects = num(f.projects) or 0,
 			others = read_others(f.others),
 			commands = read_commands(f.commands),
@@ -782,19 +780,8 @@ local function in_lane(list: C.List, lane: C.Lane): { C.Agent }
 	return out
 end
 
-
-local function fleet_rank(agent: C.Agent): number
-	if agent.state == "parked" then
-		return 0
-	elseif agent.state == "exited" then
-		return 1
-	end
-	return 2
-end
-
 -- The idle lane's tier (0.79.0; lib/snooze.luau): 0 warm cache (and every
--- snoozed card), 1 cold. Parked and exited agents are the fleet lane's
--- (0.84.0).
+-- snoozed card), 1 cold.
 function Model.idle_tier(agent: C.Agent, now: number): number
 	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
@@ -802,9 +789,7 @@ end
 
 -- Card order: queue order, longest working; the idle lane in tiers: warm
 -- first, the soonest to go cold first (a cold snoozed card last of them),
--- then cold, newest first; the fleet lane parked, then exited, newest first
--- (0.84.0: the fleet is a lane again; user, 2026-11-10: "it was only ever
--- meant to be visually belong that lane on mac, not a subset of it").
+-- then cold, newest first.
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 	local members = in_lane(list, lane)
 	if lane == "needs" then
@@ -813,14 +798,6 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end)
 	elseif lane == "working" then
 		return sort_stable(members, since_asc)
-	elseif lane == "fleet" then
-		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
-			local ra, rb = fleet_rank(a), fleet_rank(b)
-			if ra ~= rb then
-				return ra < rb
-			end
-			return a.since > b.since
-		end)
 	end
 	local now = os.time()
 	local function left(agent: C.Agent): number
@@ -890,29 +867,10 @@ function Model.settled_place(ctx: C.ViewCtx, list: C.List, lane: C.Lane, at: num
 	return math.max(place, 1)
 end
 
--- Agents at or over the context threshold, in lane order: the fleet lane's
--- context card lists them (lib/v_lanes.luau).
-function Model.hot(list: C.List): { C.Agent }
-	local out: { C.Agent } = {}
-	for _, lane in C.LANES do
-		for _, agent in Model.lane(list, lane) do
-			if agent.context ~= nil and agent.context >= C.THRESHOLD.context_bad then
-				table.insert(out, agent)
-			end
-		end
-	end
-	return out
-end
-
--- Whether the fleet lane holds a care card (agents on an older omp, or over
--- the context threshold): one keeps the lane when it has no agent.
-function Model.has_care(list: C.List): boolean
-	return list.facts.outdated > 0 or #Model.hot(list) > 0
-end
 
 -- The note for agents dismissed out of the needs-you lane between two lists
 -- (user, 2026-10-31: a dismissed card seemed to vanish): where they went,
--- "moved to idle until it changes" (a parked agent goes to fleet). When every
+-- "moved to idle until it changes". When every
 -- one of them was dismissed automatically (the experimental `auto_dismiss`
 -- setting), the note says so: "a report moved to idle by itself". nil when no
 -- agent left the queue that way, or with no list before.
@@ -998,43 +956,6 @@ local function lifetime_label(seconds: number): string
 		return string.format("%dh", seconds // 3600)
 	end
 	return string.format("%dm", math.ceil(seconds / 60))
-end
-
--- The lane header's facts ("2 parked · 1 exited"), shown only when there are
--- two or more of them (user, 2026-11-01: "only show those facts when there
--- are multiple facts in a column. If there's only one fact then there should
--- be no fact divider, Because it doesn't provide any meaningful value"). Only
--- the fleet lane can hold two or more, its parked, exited and background
--- agents: a working lane's context share or an idle lane's oldest age is one
--- fact. Needs you has none either: each card carries its own cache line. nil
--- when there is no fact to show.
-function Model.fact(list: C.List, lane: C.Lane): string?
-	if lane ~= "fleet" then
-		return nil
-	end
-	local parked, exited = 0, 0
-	for _, agent in in_lane(list, lane) do
-		if agent.state == "parked" then
-			parked += 1
-		elseif agent.state == "exited" then
-			exited += 1
-		end
-	end
-	local parts: { string } = {}
-	if parked > 0 then
-		table.insert(parts, string.format("%d parked", parked))
-	end
-	if exited > 0 then
-		table.insert(parts, string.format("%d exited", exited))
-	end
-	local background = #(list.background or {})
-	if background > 0 then
-		table.insert(parts, string.format("%d in the background", background))
-	end
-	if #parts < 2 then
-		return nil
-	end
-	return table.concat(parts, " · ")
 end
 
 -- The cache clock ----------------------------------------------------------------
@@ -1157,10 +1078,8 @@ local function make_project(name: string, agents: { C.Agent }, dir: string?): Pr
 		needs = 0,
 		working = 0,
 		idle = 0,
-		care = 0,
 		deadline = nil,
 		outdated = 0,
-		parked = 0,
 	}
 	for _, agent in agents do
 		if agent.lane == "needs" then
@@ -1177,12 +1096,6 @@ local function make_project(name: string, agents: { C.Agent }, dir: string?): Pr
 		local outdated = agent.omp ~= nil and agent.omp.outdated
 		if outdated then
 			project.outdated += 1
-		end
-		if agent.state == "parked" then
-			project.parked += 1
-		end
-		if outdated or agent.state == "parked" or agent.state == "exited" then
-			project.care += 1
 		end
 	end
 	return project

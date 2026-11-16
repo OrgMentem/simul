@@ -103,14 +103,13 @@ do
 		mk(4, "idle", NOW - 100),
 		finished(5, NOW - 100, { dismissed = true }),
 		mk(6, "parked", NOW - 100, { parked = true }),
-		mk(7, "exited", NOW - 100),
 		mk(8, "unknown", NOW - 100),
 		finished(9, NOW - 100, { hands = { { to = 3, at = NOW - 50 } }, turn_started = NOW - 200, intent_kind = "awaits" }),
 		mk(10, "waiting_input", NOW - 100, { dismissed = true }),
 		mk(11, "waiting_input", NOW - 100, { parked = true }),
 	}
 	local list = build(agents)
-	local want = { [1] = "needs", [2] = "needs", [3] = "working", [4] = "idle", [5] = "idle", [6] = "fleet", [7] = "fleet", [8] = "idle", [9] = "working", [10] = "idle", [11] = "needs" }
+	local want = { [1] = "needs", [2] = "needs", [3] = "working", [4] = "idle", [5] = "idle", [6] = "idle", [8] = "idle", [9] = "working", [10] = "idle", [11] = "needs" }
 	local wrong: { string } = {}
 	for pane, lane in want do
 		local got = find(list, pane).lane
@@ -120,12 +119,24 @@ do
 	end
 	check("each agent is in its lane", #wrong == 0, table.concat(wrong, "; "))
 	local counts = list.facts.counts
-	check("the lane counts add up to the agents", counts.needs + counts.working + counts.idle + counts.fleet == #agents and #list.agents == #agents)
-	check("the lane counts match the lanes", counts.needs == 3 and counts.working == 2 and counts.idle == 4 and counts.fleet == 2, string.format("%d %d %d %d", counts.needs, counts.working, counts.idle, counts.fleet))
+	check("the lane counts add up to the agents", counts.needs + counts.working + counts.idle == #agents and #list.agents == #agents)
+	check("the lane counts match the lanes", counts.needs == 3 and counts.working == 2 and counts.idle == 5, string.format("%d %d %d", counts.needs, counts.working, counts.idle))
+	check("a parked agent keeps its row mark in idle", find(list, 6).parked == true and find(list, 6).lane == "idle")
 	check("an unknown state is idle", find(list, 8).state == "idle")
 	check("a member that waits keeps its own state", find(list, 9).state == "idle" and find(list, 9).queue == nil)
-	check("the list keeps the roster order", list.agents[1].pane == 1 and list.agents[11].pane == 11)
+	check("the list keeps the roster order", list.agents[1].pane == 1 and list.agents[#list.agents].pane == 11)
 	check("a built list has rev 0 and the poll's time", list.rev == 0 and list.at == NOW and list.schema == C.SCHEMA and list.window == "main" and list.gen == "g1")
+end
+
+-- Parked panes refuse verbs but keep their activity lane and finished-turn need.
+do
+	local working = mk(21, "parked", NOW - 100, { parked = true, parked_state = "working" })
+	local idle = mk(22, "parked", NOW - 100, { parked = true, parked_state = "idle" })
+	local done = mk(23, "parked", NOW - 100, { parked = true, parked_state = "idle", from = "working" })
+	local list = build({ working, idle, done })
+	check("parked activity follows the inspect state", radar.activity(working) == "working" and radar.activity(idle) == "idle")
+	check("parked working, quiet and finished agents keep their activity lanes", find(list, 21).lane == "working" and find(list, 22).lane == "idle" and find(list, 23).lane == "needs")
+	check("every parked row keeps its mark", find(list, 21).parked and find(list, 22).parked and find(list, 23).parked)
 end
 
 -- A finished turn stays in needs whatever its reason (plan acceptance 16).
@@ -197,7 +208,7 @@ end
 -- change of the list's key, a later look with the same rows is not.
 do
 	local function row(pane: number, working: boolean, since: number): C.Background
-		return { pane = pane, window = "2", title = string.rep("t", C.LIMIT.title + 20), project = "ledger-app", cwd = "/work/ledger-app", file = "/s" .. pane .. ".jsonl", working = working, since = since }
+		return { pane = pane, window = "2", title = string.rep("t", C.LIMIT.title + 20), project = "ledger-app", cwd = "/work/ledger-app", file = "/s" .. pane .. ".jsonl", working = working, needs = false, since = since }
 	end
 	local rows: { C.Background } = {}
 	for i = 1, C.LIMIT.background + 3 do
@@ -207,7 +218,7 @@ do
 	local carried = list.background or {}
 	check("a list carries at most LIMIT.background background rows", #carried == C.LIMIT.background, tostring(#carried))
 	check("a background title is cut as an agent's", #carried[1].title <= C.LIMIT.title + 3 and carried[1].file == "/s101.jsonl" and carried[1].window == "2")
-	check("background rows are in no lane count", list.facts.counts.fleet == 0 and #list.agents == 1)
+	check("background rows stay separate from the window's agent counts", list.facts.counts.needs == 0 and list.facts.counts.working == 0 and list.facts.counts.idle == 1 and #list.agents == 1)
 	local base = WModel.key(build({ mk(1, "idle", NOW - 100) }, nil, { background = { row(7, false, NOW - 60) } }))
 	local later = WModel.key(build({ mk(1, "idle", NOW - 100) }, nil, { background = { row(7, false, NOW - 20) } }))
 	local working = WModel.key(build({ mk(1, "idle", NOW - 100) }, nil, { background = { row(7, true, NOW - 60) } }))
@@ -517,19 +528,17 @@ do
 		mk(2, "working", NOW - 100, { project = "ledger", context = { value = 0.9 }, launch = launch("18.1.0"), latest = "18.2.0" }),
 		mk(3, "idle", NOW - 5000, { project = "", context = { value = 0.5 } }),
 		mk(4, "parked", NOW - 100, { project = "", parked = true }),
-		mk(5, "exited", NOW - 100, { project = "radar" }),
 		mk(6, "idle", NOW - 700, { project = "radar", launch = launch("18.2.0"), latest = "18.2.0" }),
 	}
 	local others: { C.Other } = { { window = "2", needs = 1, working = 0, idle = 2, bar = false } }
 	local list = build(agents, nil, { latest = "18.2.0", others = others })
 	local facts = list.facts
-	check("the counts per lane", facts.counts.needs == 1 and facts.counts.working == 1 and facts.counts.idle == 2 and facts.counts.fleet == 2)
+	check("the counts per lane", facts.counts.needs == 1 and facts.counts.working == 1 and facts.counts.idle == 3)
 	check("next_cold_s is the queue head's time left", facts.next_cold_s == 200, tostring(facts.next_cold_s))
 	check("context agents by threshold", facts.context_warm == 1 and facts.context_hot == 1)
 	check("the oldest idle agent's age", facts.oldest_idle_s == 5000, tostring(facts.oldest_idle_s))
 	check("older omp and restartable", facts.outdated == 2 and facts.restartable == 1, string.format("%d %d", facts.outdated, facts.restartable))
 	check("the newest omp", facts.latest == "18.2.0")
-	check("parked and exited", facts.parked == 1 and facts.exited == 1)
 	check("distinct projects count the unknown project once", facts.projects == 3, tostring(facts.projects))
 	check("the other window passes through", facts.others == others)
 
@@ -629,18 +638,16 @@ do
 		finished(12, NOW - 200, cached(1500)),
 		mk(13, "working", NOW - 900),
 		mk(14, "idle", NOW - 5000),
-		mk(15, "exited", NOW - 100),
 	}, nil, { window = "2", gen = "g-2" })
 	local merged = WModel.merge(main, { second }, NOW)
 
 	check("merge: no other list returns the list as it is", WModel.merge(main, {}, NOW) == main)
-	check("merge: every agent of both windows is in the list", #merged.agents == 8)
+	check("merge: every agent of both windows is in the list", #merged.agents == 7)
 	check("merge: an agent of another window names its window, one of this window has none", find(merged, 11).window == "2" and find(merged, 1).window == nil)
-	check("merge: the lanes count again", merged.facts.counts.needs == 3 and merged.facts.counts.working == 2 and merged.facts.counts.idle == 2 and merged.facts.counts.fleet == 1)
-	check("merge: the counts add up to the agents", merged.facts.counts.needs + merged.facts.counts.working + merged.facts.counts.idle + merged.facts.counts.fleet == #merged.agents)
+	check("merge: the lanes count again", merged.facts.counts.needs == 3 and merged.facts.counts.working == 2 and merged.facts.counts.idle == 2)
+	check("merge: the counts add up to the agents", merged.facts.counts.needs + merged.facts.counts.working + merged.facts.counts.idle == #merged.agents)
 	check("merge: the queue is ranked over both windows (the cache nearest its end first)", find(merged, 11).queue == 1 and find(merged, 12).queue == 2 and find(merged, 1).queue == 3)
 	check("merge: the queue head's cache sets the time until the cache goes cold", merged.facts.next_cold_s ~= nil and merged.facts.next_cold_s > 250 and merged.facts.next_cold_s <= 300, tostring(merged.facts.next_cold_s))
-	check("merge: roster order holds (waiting, working, idle, exited)", merged.agents[#merged.agents].pane == 15 and merged.agents[#merged.agents].state == "exited")
 	local last_working = 0
 	for i, agent in merged.agents do
 		if agent.state == "working" then
@@ -650,7 +657,7 @@ do
 	check("merge: working agents come before idle ones across windows", merged.agents[last_working + 1].state == "idle" and merged.agents[1].state == "working" and last_working == 2)
 	check("merge: the window's own list is not changed", find(main, 1).queue == 1 and #main.agents == 3 and main.facts.counts.needs == 1)
 	check("merge: the note of a merged window goes, that of another stays", #merged.facts.others == 1 and merged.facts.others[1].window == "3")
-	check("merge: the facts of the other list add up", merged.facts.outdated == main.facts.outdated + second.facts.outdated and merged.facts.exited == 1)
+	check("merge: the facts of the other list add up", merged.facts.outdated == main.facts.outdated + second.facts.outdated)
 	main.facts.commands, second.facts.commands = { "b-skill", "a-ext" }, { "c-prompt", "a-ext" }
 	local all = WModel.merge(main, { second }, NOW).facts.commands
 	check("merge: every window's commands in one sorted list", all ~= nil and table.concat(all, ",") == "a-ext,b-skill,c-prompt")
@@ -664,7 +671,7 @@ do
 	check("merge: a pane two windows list stays that of the first", #once.agents == 3 and find(once, 1).window == nil)
 	check("merge: the key of a merged list names the other window's agents", WModel.key(merged) ~= WModel.key(main))
 	local before = WModel.key(merged)
-	local moved = WModel.merge(main, { build({ finished(11, NOW - 400, cached(300)), finished(12, NOW - 200, cached(1500)), mk(13, "working", NOW - 900), mk(14, "idle", NOW - 5000), mk(15, "exited", NOW - 100) }, nil, { window = "2", gen = "g-2" }, NOW + 10) }, NOW + 10)
+	local moved = WModel.merge(main, { build({ finished(11, NOW - 400, cached(300)), finished(12, NOW - 200, cached(1500)), mk(13, "working", NOW - 900), mk(14, "idle", NOW - 5000) }, nil, { window = "2", gen = "g-2" }, NOW + 10) }, NOW + 10)
 	check("merge: the clock alone does not change the key", WModel.key(moved) == before)
 end
 
@@ -723,7 +730,7 @@ end
 
 -- The summary.
 do
-	local list = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100), mk(3, "working", NOW - 100), mk(4, "idle", NOW - 100), mk(5, "exited", NOW - 100) })
+	local list = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100), mk(3, "working", NOW - 100), mk(4, "idle", NOW - 100) })
 	local summary = WModel.summary(list)
 	check("the summary has the window's counts", summary.schema == C.SCHEMA and summary.window == "main" and summary.gen == "g1" and summary.at == NOW and summary.needs == 1 and summary.working == 2 and summary.idle == 1)
 	check("the summary names no list revs: the window fills them after the store", summary.lists == nil)

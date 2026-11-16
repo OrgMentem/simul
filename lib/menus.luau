@@ -169,7 +169,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	end
 	-- The x is on a working card, an open idle card, a needs-you card and an
 	-- exited row.
-	if agent.lane == "fleet" and agent.state == "parked" then
+	if agent.state == "parked" then
 		table.insert(out, "-")
 		table.insert(out, item("sheet-close=" .. pane, "Close the agent", "sheet-close", { danger = true }))
 	end

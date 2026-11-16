@@ -1,4 +1,4 @@
-/* Agent Radar 0.14: view 1, agents (lib/v_lanes.luau); four lanes in two stacks (0.84.0: fleet is a lane again). Only lane bodies scroll. */
+/* Agent Radar 0.14: view 1, agents (lib/v_lanes.luau); three lanes in two stacks (0.133.0: the fleet lane went). Only lane bodies scroll. */
 
 /* ------------------------------------------------------------------ wide */
 /* 1280px+: lanes are columns; needs you 1.5x wider. */
@@ -16,14 +16,6 @@
 }
 .ar-stack {
 	display: contents;
-}
-:where(.ar-lanes.is-stacked) .ar-stack.is-b {
-	display: flex;
-	flex: 2 1 0;
-	flex-direction: column;
-	gap: 10px;
-	min-width: 0;
-	min-height: 0;
 }
 .ar-stack.is-gone,
 .ar-lane.is-gone {
@@ -43,17 +35,8 @@
 	flex: 3 1 0;
 }
 .ar-lane.is-working,
-.ar-lane.is-idle,
-.ar-lane.is-fleet {
+.ar-lane.is-idle {
 	flex: 2 1 0;
-}
-/* Idle above fleet (`stack`): fleet takes content height, at most half (user, 2026-11-04). `:where()` keeps these weak. */
-:where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-idle {
-	flex: 1 1 0;
-}
-:where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-fleet {
-	flex: 0 1 auto;
-	max-height: 50%;
 }
 
 /* All clear: needs you shrinks to a small panel and the others take its width. */
@@ -103,14 +86,6 @@
 	flex: none;
 	font-weight: 600;
 }
-.ar-lhead-fact {
-	flex: 1 1 auto;
-	min-width: 0;
-	font-size: 11.5px;
-	color: var(--ar-fg2);
-	text-align: right;
-	overflow-wrap: anywhere;
-}
 
 /* Tern shows scrollbars only on hover, so the lane fades its bottom (user, 2026-10-31: "doesn't seem to have a scroller"). Padding and scroll-padding keep the last card and reply field clear of the fade. Right gutter separates the lane and card scrollbars. */
 .ar-lane-body {
@@ -127,12 +102,8 @@
 	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	scroll-padding-bottom: 24px;
 }
-.ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
+.ar-lane.is-idle .ar-lane-body {
 	gap: 2px;
-}
-/* Fleet basis is content; in a fixed-height lane it fills and scrolls. */
-.ar-lane.is-fleet .ar-lane-body {
-	flex: 1 1 auto;
 }
 .ar-lane.is-empty .ar-lane-body {
 	flex: 0 0 auto;
@@ -144,73 +115,6 @@
 [data-role='ar.native-empty'] .sf-empty-title,
 [data-role='ar.native-empty'] .sf-empty-text { white-space: normal; overflow: visible; }
 
-/* Fleet: care cards (they do not count), then the start card. */
-.ar-care {
-	display: flex;
-	flex: none;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 6px;
-	padding: 10px 12px;
-	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
-	border-radius: var(--ar-rc);
-	background: var(--ar-card);
-}
-.ar-care-t {
-	font-weight: 600;
-}
-.ar-care-d {
-	color: var(--ar-fg2);
-	font-size: 12px;
-	overflow-wrap: anywhere;
-}
-.ar-care.is-context {
-	border-color: var(--ar-bad);
-}
-.ar-care.is-context .ar-care-d {
-	color: var(--ar-bad-t);
-}
-/* One row per agent over the context threshold: name, percentage, own jump. */
-.ar-care-row {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	align-self: stretch;
-	min-width: 0;
-}
-.ar-care-name {
-	flex: 1 1 auto;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-.ar-care-pct {
-	flex: none;
-	color: var(--ar-bad-t);
-}
-/* The background rows (idle lane's foot): a head per closed window. */
-.ar-bg-head {
-	display: flex;
-	flex: none;
-	flex-direction: column;
-	gap: 2px;
-	padding: 10px 4px 4px;
-	border-top: 1px solid var(--ar-line);
-}
-.ar-lane-body > .ar-keep-inner > .ar-bg-head:first-child {
-	padding-top: 4px;
-	border-top: none;
-}
-.ar-bg-t {
-	font-size: 11.5px;
-	font-weight: 600;
-	color: var(--ar-fg2);
-}
-.ar-bg-d {
-	font-size: 11.5px;
-	color: var(--ar-fg3);
-	overflow-wrap: anywhere;
-}
 
 /* Loading stays a line; empty states separate the title and explanation. */
 .ar-lanes.is-loading,
@@ -256,17 +160,6 @@
 	.ar-lane.is-idle {
 		flex: 3 1 0;
 	}
-	.ar-lane.is-fleet {
-		flex: 2 1 0;
-	}
-	/* Idle above fleet: fleet as tall as its content, as in the wide stack. */
-	:where(.ar-stack.is-both) .ar-lane.is-idle {
-		flex: 1 1 0;
-	}
-	:where(.ar-stack.is-both) .ar-lane.is-fleet {
-		flex: 0 1 auto;
-		max-height: 50%;
-	}
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
@@ -277,8 +170,7 @@
 	}
 	:where(.ar-lanes.n-2) .ar-lane.is-needs,
 	:where(.ar-lanes.n-2) .ar-lane.is-working,
-	:where(.ar-lanes.n-2) .ar-lane.is-idle,
-	:where(.ar-lanes.n-2) .ar-lane.is-fleet {
+	:where(.ar-lanes.n-2) .ar-lane.is-idle {
 		flex: 1 1 0;
 		max-height: none;
 	}
@@ -309,23 +201,13 @@
 :where(.pw-1100) .ar-lane.is-idle {
 	flex: 3 1 0;
 }
-:where(.pw-1100) .ar-lane.is-fleet {
-	flex: 2 1 0;
-}
-:where(.pw-1100) :where(.ar-stack.is-both) .ar-lane.is-idle {
-	flex: 1 1 0;
-}
-:where(.pw-1100) :where(.ar-stack.is-both) .ar-lane.is-fleet {
-	flex: 0 1 auto;
-	max-height: 50%;
-}
 :where(.pw-1100) .ar-lane.is-empty, .ar-app.is-all-clear:where(.pw-1100) .ar-lane.is-needs {
 	flex: 0 0 auto;
 }
 :where(.pw-1100) :where(.ar-lanes.n-2) .ar-stack.is-a, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-stack.is-b {
 	display: contents;
 }
-:where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-needs, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-working, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-idle, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-fleet {
+:where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-needs, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-working, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-idle {
 	flex: 1 1 0;
 	max-height: none;
 }
@@ -362,20 +244,16 @@
 	}
 	.ar-app.is-lane-needs .ar-stack.is-b,
 	.ar-app.is-lane-working .ar-stack.is-b,
-	.ar-app.is-lane-idle .ar-stack.is-a,
-	.ar-app.is-lane-fleet .ar-stack.is-a {
+	.ar-app.is-lane-idle .ar-stack.is-a {
 		display: none;
 	}
 	.ar-app.is-lane-needs .ar-lane.is-working,
-	.ar-app.is-lane-working .ar-lane.is-needs,
-	.ar-app.is-lane-idle .ar-lane.is-fleet,
-	.ar-app.is-lane-fleet .ar-lane.is-idle {
+	.ar-app.is-lane-working .ar-lane.is-needs {
 		display: none;
 	}
 	.ar-lane.is-needs,
 	.ar-lane.is-working,
-	.ar-lane.is-idle,
-	.ar-lane.is-fleet {
+	.ar-lane.is-idle {
 		flex: 1 1 0;
 		max-height: none;
 	}
@@ -388,15 +266,8 @@
 		background: none;
 		border-radius: 0;
 	}
-	/* The toggle names the lane; header keeps only facts. */
-	.ar-lhead-n,
-	.ar-lhead-name {
-		display: none;
-	}
+	/* The toggle names the lane: no lane header. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
-		padding: 2px 2px 8px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead:not(.has-fact) {
 		display: none;
 	}
 }
@@ -457,20 +328,16 @@
 	}
 	.ar-app.is-lane-needs .ar-stack.is-b,
 	.ar-app.is-lane-working .ar-stack.is-b,
-	.ar-app.is-lane-idle .ar-stack.is-a,
-	.ar-app.is-lane-fleet .ar-stack.is-a {
+	.ar-app.is-lane-idle .ar-stack.is-a {
 		display: none;
 	}
 	.ar-app.is-lane-needs .ar-lane.is-working,
-	.ar-app.is-lane-working .ar-lane.is-needs,
-	.ar-app.is-lane-idle .ar-lane.is-fleet,
-	.ar-app.is-lane-fleet .ar-lane.is-idle {
+	.ar-app.is-lane-working .ar-lane.is-needs {
 		display: none;
 	}
 	.ar-lane.is-needs,
 	.ar-lane.is-working,
-	.ar-lane.is-idle,
-	.ar-lane.is-fleet {
+	.ar-lane.is-idle {
 		flex: 1 1 0;
 		max-height: none;
 	}
@@ -490,27 +357,23 @@
 		padding: 6px 12px 24px 4px;
 	}
 	.ar-lane.is-needs .ar-lane-body,
-	.ar-lane.is-idle .ar-lane-body,
-	.ar-lane.is-fleet .ar-lane-body {
+	.ar-lane.is-idle .ar-lane-body {
 		flex-direction: row;
 		flex-wrap: wrap;
 		align-content: flex-start;
 	}
 	.ar-lane.is-needs .ar-card,
-	.ar-lane.is-idle .ar-card,
-	.ar-lane.is-fleet .ar-card,
-	.ar-lane.is-fleet .ar-care {
+	.ar-lane.is-idle .ar-card {
 		flex: 1 1 45%;
 		min-width: 0;
 	}
-	/* A fleet row keeps its height. */
-	.ar-lane.is-fleet .ar-card {
+	/* A parked agent's or a closed window's row keeps its height. */
+	.ar-card:is(.is-parked, .is-background) {
 		align-self: flex-start;
 	}
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
-	[data-role='ar.native-empty'],
-	.ar-bg-head {
+	[data-role='ar.native-empty'] {
 		flex: 1 1 100%;
 	}
 }
@@ -529,23 +392,19 @@
 		padding-right: 0;
 	}
 	.ar-lane.is-needs .ar-lane-body,
-	.ar-lane.is-idle .ar-lane-body,
-	.ar-lane.is-fleet .ar-lane-body {
+	.ar-lane.is-idle .ar-lane-body {
 		flex-direction: column;
 		flex-wrap: nowrap;
 	}
 	.ar-lane.is-needs .ar-card,
 	.ar-lane.is-idle .ar-card,
-	.ar-lane.is-fleet .ar-card,
-	.ar-lane.is-fleet .ar-care,
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
-	[data-role='ar.native-empty'],
-	.ar-bg-head {
+	[data-role='ar.native-empty'] {
 		flex: none;
 	}
-	/* One column: a fleet row takes the full width again. */
-	.ar-lane.is-fleet .ar-card {
+	/* One column: a row takes the full width again. */
+	.ar-card:is(.is-parked, .is-background) {
 		align-self: stretch;
 	}
 }
@@ -566,8 +425,8 @@
 .ar-wake-chip.is-default::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 2px; background: currentColor; opacity: 0.7; }
 .ar-card-cache.has-wake { position: relative; }
 .ar-wake-tick { position: absolute; left: 0; bottom: -3px; z-index: 2; height: 10px; min-width: 3px; background: none; border-right: 2px solid var(--ar-fg); box-sizing: border-box; pointer-events: none; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-fleet.is-open { background: var(--ar-card); }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-fleet.is-open:not(.is-cursor) { border-color: var(--ar-line2); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-parked.is-open { background: var(--ar-card); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-parked.is-open:not(.is-cursor) { border-color: var(--ar-line2); }
 .ar-fl-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 12px; font-size: 12.5px; color: var(--ar-fg2); }
 .ar-fl-where { color: var(--ar-fg3); overflow-wrap: anywhere; }
 .ar-fl-acts { display: flex; gap: 8px; margin-top: 6px; }

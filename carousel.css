@@ -81,11 +81,9 @@
 }
 
 /* The `quiet` setting: while a card is open, every card of the other lanes
-   (and the fleet lane's notices) looks as a card next to the open one does,
-   with no nudge, at every width; the header alone only where the layout
-   holds (below). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-cs-quiet .ar-care {
+   looks as a card next to the open one does, with no nudge, at every width;
+   the header alone only where the layout holds (below). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
 	transform: scale(0.955);
 	opacity: 0.85;
 }
@@ -117,27 +115,27 @@
 	transform: translateY(-18px) scale(0.87);
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n1.cs-above {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs-n1.cs-above {
 	transform: translateY(2px) scale(0.955);
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n2.cs-above {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs-n2.cs-above {
 	transform: translateY(5px) scale(0.91);
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n3.cs-above {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs-n3.cs-above {
 	transform: translateY(9px) scale(0.87);
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n1.cs-below {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs-n1.cs-below {
 	transform: translateY(-2px) scale(0.955);
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n2.cs-below {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs-n2.cs-below {
 	transform: translateY(-5px) scale(0.91);
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n3.cs-below {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs-n3.cs-below {
 	transform: translateY(-9px) scale(0.87);
 	opacity: 0.85;
 }
@@ -257,85 +255,85 @@
 @keyframes ar-cs-card-b-b3 {
 	from { opacity: 0.85; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-o0.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-o0.cs-roll-a {
 	animation: ar-cs-idle-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-o0 {
 	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a1.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a1.cs-roll-a {
 	animation: ar-cs-idle-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a1 {
 	from { opacity: 0.85; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a2.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a2.cs-roll-a {
 	animation: ar-cs-idle-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a2 {
 	from { opacity: 0.85; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a3.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a3.cs-roll-a {
 	animation: ar-cs-idle-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a3 {
 	from { opacity: 0.85; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b1.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b1.cs-roll-a {
 	animation: ar-cs-idle-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b1 {
 	from { opacity: 0.85; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b2.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b2.cs-roll-a {
 	animation: ar-cs-idle-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b2 {
 	from { opacity: 0.85; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b3.cs-roll-a {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b3.cs-roll-a {
 	animation: ar-cs-idle-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b3 {
 	from { opacity: 0.85; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-o0.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-o0.cs-roll-b {
 	animation: ar-cs-idle-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-o0 {
 	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a1.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a1.cs-roll-b {
 	animation: ar-cs-idle-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a1 {
 	from { opacity: 0.85; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a2.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a2.cs-roll-b {
 	animation: ar-cs-idle-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a2 {
 	from { opacity: 0.85; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a3.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a3.cs-roll-b {
 	animation: ar-cs-idle-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a3 {
 	from { opacity: 0.85; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b1.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b1.cs-roll-b {
 	animation: ar-cs-idle-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b1 {
 	from { opacity: 0.85; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b2.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b2.cs-roll-b {
 	animation: ar-cs-idle-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b2 {
 	from { opacity: 0.85; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b3.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b3.cs-roll-b {
 	animation: ar-cs-idle-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b3 {
@@ -433,12 +431,12 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q2.cs-roll-b {
 	animation-duration: 100ms;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-q1.cs-roll-a,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-q1.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q1.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q1.cs-roll-b {
 	animation-duration: 150ms;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-q2.cs-roll-a,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-q2.cs-roll-b {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q2.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q2.cs-roll-b {
 	animation-duration: 100ms;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-q1.cs-roll-a,
@@ -474,20 +472,20 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b1.cs-roll-b,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b2.cs-roll-b,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b3.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-o0.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a1.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a2.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a3.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b1.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b2.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b3.cs-roll-a,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-o0.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a1.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a2.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a3.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b1.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b2.cs-roll-b,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b3.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-o0.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a1.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a2.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a3.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b1.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b2.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b3.cs-roll-a,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-o0.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a1.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a2.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a3.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b1.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b2.cs-roll-b,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b3.cs-roll-b,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-o0.cs-roll-a,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a1.cs-roll-a,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a2.cs-roll-a,
@@ -508,7 +506,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card {
 	--h: 44px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card {
 	--h: 34px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs {
@@ -607,7 +605,7 @@
 .ar-lane-body {
 	scroll-padding-top: 43px;
 }
-.ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
+.ar-lane.is-idle .ar-lane-body {
 	scroll-padding-top: 38px;
 }
 /* The open card is as tall as the lane body's content box leaves between
@@ -616,44 +614,44 @@
    lane's top edge and takes that room, and the last runs to the lane's
    bottom edge the same way (user, 2026-11-06: "give the same treatment
    to the bottom card, so it fills to the bottom"); a lone card takes the
-   whole lane. A parked or exited row has no open form. */
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
+   whole lane. A parked agent's row has no open form. */
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	height: calc(100% - 88px);
 }
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	height: calc(100% - 76px);
 }
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 	height: calc(100% - 44px);
 }
 /* Only the working lane spaces its cards with a margin (lanes.css). */
-.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 	margin-top: 0;
 }
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
 	height: calc(100% - 38px);
 }
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
 	height: calc(100% - 44px);
 }
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
 	height: calc(100% - 38px);
 }
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
 	height: 100%;
 }
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
 	height: 100%;
 }
-/* A short lane (a short window; the idle lane over fleet) would leave the
+/* A short lane (a short window) would leave the
    open card too little room for its header, text and reply field: it
    keeps 320 px (an idle card 226 px: its row, the text box at its 64 px
    floor, the context line, two rows of quick replies and the reply field)
    and the header after it goes below the fold. */
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
 	min-height: 320px;
 }
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	min-height: 226px;
 }
 /* The text box (a dialog's scroller) takes what the header, the context
@@ -677,7 +675,7 @@
    takes the band and centres its row; the rest of the
    card comes after it, past the card's edge, where the card (overflow
    hidden) clips it: no `display` changes, so the two stacks can undo it.
-   A one-line idle or fleet row is a header already. */
+   A one-line idle or parked row is a header already. */
 .ar-card.is-needs.cs-above,
 .ar-card.is-needs.cs-below,
 .ar-card.is-needs.cs-quiet,
@@ -737,40 +735,40 @@
 	.ar-lane-body {
 		scroll-padding-top: 0;
 	}
-	.ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
+	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 0;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 		margin-top: 8px;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
 		min-height: 0;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		min-height: 0;
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
@@ -840,40 +838,40 @@
 :where(.pw-1100) .ar-lane-body {
 	scroll-padding-top: 0;
 }
-:where(.pw-1100) .ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
+:where(.pw-1100) .ar-lane.is-idle .ar-lane-body {
 	scroll-padding-top: 0;
 }
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
+:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+:where(.pw-1100) .ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 	margin-top: 8px;
 }
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
+:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
+:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
+:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
+:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
 	height: auto;
 }
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
 	min-height: 0;
 }
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	min-height: 0;
 }
 :where(.pw-1100) :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
@@ -928,40 +926,40 @@
 	.ar-lane-body {
 		scroll-padding-top: 57px;
 	}
-	.ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
+	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 38px;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: calc(100% - 113px);
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: calc(100% - 80px);
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 		height: calc(100% - 56px);
 	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 		margin-top: 0;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
 		height: calc(100% - 42px);
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
 		height: calc(100% - 57px);
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
 		height: calc(100% - 38px);
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
 		height: 100%;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
 		height: 100%;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
 		min-height: 320px;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		min-height: 226px;
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
@@ -1040,7 +1038,7 @@
 		-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);
 		mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);
 	}
-	.ar-lane:is(.is-idle, .is-fleet) .cs-n1.cs-below {
+	.ar-lane.is-idle .cs-n1.cs-below {
 		-webkit-mask-image: none;
 		mask-image: none;
 	}
@@ -1059,37 +1057,37 @@
    the window (cards.css); while a reply is typed on the phone the card
    takes the lane but the next card's header (cards.css `is-replying`). */
 @media (max-height: 500px) {
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
 		margin-top: 8px;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
 		min-height: 0;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		min-height: 0;
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {

@@ -50,9 +50,9 @@ do
 	V.adopt(state, target, { agents = { { pane = 7, lane = "working" } } })
 	check("moved open card restores into the actual lane", target.lane == "working" and target.cursor.working == 7)
 	state, target = restored(source)
-	target.lane = "fleet"
+	target.lane = "idle"
 	V.adopt(state, target, { agents = { { pane = 7, lane = "needs" } } })
-	check("an intentionally empty phone lane stays selected", target.lane == "fleet" and target.open == 7)
+	check("an intentionally empty phone lane stays selected", target.lane == "idle" and target.open == 7)
 	state, target = restored(source)
 	V.adopt(state, target, { agents = {} })
 	check("a vanished agent loses its card and editor", target.open == nil and target.editing == nil)

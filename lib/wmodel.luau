@@ -180,10 +180,8 @@ local function lane_of(agent: radar.Agent): C.Lane
 	if agent.placed_lane ~= nil then return agent.placed_lane end
 	if radar.needs_you(agent) then
 		return "needs"
-	elseif agent.state == "working" then
+	elseif radar.activity(agent) == "working" then
 		return "working"
-	elseif agent.parked == true or agent.state == "parked" or agent.state == "exited" then
-		return "fleet"
 	end
 	return "idle"
 end
@@ -357,6 +355,7 @@ local function background_rows(rows: { C.Background }?): { C.Background }
 			cwd = row.cwd,
 			file = row.file,
 			working = row.working,
+			needs = row.needs == true,
 			since = row.since,
 		})
 	end
@@ -391,9 +390,9 @@ function WModel.build(input: Input): C.List
 		end
 	end
 
-	local counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	local counts = { needs = 0, working = 0, idle = 0 }
 	local context_warm, context_hot = 0, 0
-	local outdated, restartable, parked, exited = 0, 0, 0, 0
+	local outdated, restartable = 0, 0
 	local oldest_idle: number? = nil
 	local named: { [string]: boolean } = {}
 	local projects = 0
@@ -402,15 +401,8 @@ function WModel.build(input: Input): C.List
 		local d = memos[agent.pane]
 		local facts = d.facts
 		local lane = lane_of(agent)
-		if lane == "needs" then
-			counts.needs += 1
-		elseif lane == "working" then
-			counts.working += 1
-		elseif lane == "fleet" then
-			counts.fleet += 1
-		else
-			counts.idle += 1
-		end
+		local tally: { [string]: number } = counts
+		tally[lane] += 1
 		local seen = radar.seen(agent)
 		local row: C.Agent = {
 			pane = agent.pane,
@@ -448,6 +440,7 @@ function WModel.build(input: Input): C.List
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			undrawn = if agent.undrawn == true then true else nil,
+			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
 		if input.areas ~= nil then row.areas = input.areas[agent.pane] or {} end
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
@@ -484,12 +477,6 @@ function WModel.build(input: Input): C.List
 			if row.state == "idle" and radar.restart_blocker(agent) == nil then
 				restartable += 1
 			end
-		end
-		if agent.parked == true or agent.state == "parked" then
-			parked += 1
-		end
-		if agent.state == "exited" then
-			exited += 1
 		end
 		if lane == "idle" then
 			local age = math.max(0, now - agent.since)
@@ -544,8 +531,6 @@ function WModel.build(input: Input): C.List
 			outdated = outdated,
 			restartable = restartable,
 			latest = input.latest,
-			parked = parked,
-			exited = exited,
 			projects = projects,
 			others = WModel.others(input.others, input.focus),
 		},
@@ -693,9 +678,9 @@ function WModel.key(list: C.List): string
 	table.insert(
 		lines,
 		table.concat({
-			field(facts.counts.needs), field(facts.counts.working), field(facts.counts.idle), field(facts.counts.fleet),
+			field(facts.counts.needs), field(facts.counts.working), field(facts.counts.idle),
 			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable),
-			field(facts.latest), field(facts.parked), field(facts.exited), field(facts.projects),
+			field(facts.latest), field(facts.projects),
 			table.concat(others, ";"),
 			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
 		}, "\t")
@@ -708,7 +693,7 @@ function WModel.key(list: C.List): string
 	-- Background rows: no `since`, which moves only when a row changes anyway.
 	local background: { string } = {}
 	for _, row in list.background or {} do
-		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working) }, "\1"))
+		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs) }, "\1"))
 	end
 	table.insert(lines, table.concat(background, "\t"))
 	for _, crew in list.crews or {} do
@@ -724,7 +709,7 @@ end
 -- order kept (`radar.state_before`). `remotes` are the other windows' lists as
 -- they published them, read and fresh (the caller drops a stale one); an agent
 -- listed by two windows stays that of the first. The facts add up, so a pane
--- two windows list counts twice in the context, version and parked counts.
+-- two windows list counts twice in the context and version counts.
 -- Places and background rows stay this window's: a place's session is a
 -- session of this window. The notes of the merged windows go, since their
 -- agents are in the list.
@@ -747,7 +732,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		named[place.name] = true
 	end
 	local facts = table.clone(own.facts)
-	facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	facts.counts = { needs = 0, working = 0, idle = 0 }
 	-- Every merged window's own union of extension, skill and prompt commands
 	-- (lib/commands.luau); an agent of another window keeps its own commands.
 	local commands: { { string }? } = { own.facts.commands }
@@ -773,8 +758,6 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		facts.context_hot += other.context_hot
 		facts.outdated += other.outdated
 		facts.restartable += other.restartable
-		facts.parked += other.parked
-		facts.exited += other.exited
 		if other.oldest_idle_s ~= nil and (facts.oldest_idle_s == nil or other.oldest_idle_s > facts.oldest_idle_s) then
 			facts.oldest_idle_s = other.oldest_idle_s
 		end
@@ -805,16 +788,8 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 
 	local queued: { { agent: C.Agent, key: radar.QueueKey } } = {}
 	for _, agent in agents do
-		local counts = facts.counts
-		if agent.lane == "needs" then
-			counts.needs += 1
-		elseif agent.lane == "working" then
-			counts.working += 1
-		elseif agent.lane == "fleet" then
-			counts.fleet += 1
-		else
-			counts.idle += 1
-		end
+		local tally: { [string]: number } = facts.counts
+		tally[agent.lane] += 1
 		if agent.lane == "needs" then
 			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
 			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
@@ -883,7 +858,7 @@ function WModel.summary(list: C.List): C.Summary
 		for _, agent in list.agents do
 			local lane = agent.own_lane or agent.lane
 			table.insert(rows, { areas = agent.areas or {}, lane = lane })
-			if C.in_view(agent.areas, list.focus.view) and lane ~= "fleet" then
+			if C.in_view(agent.areas, list.focus.view) then
 				(summary :: any)[lane] += 1
 			end
 		end
@@ -901,7 +876,7 @@ function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
 		if other.focus_agents ~= nil or focus.view ~= nil then
 			row.needs, row.working, row.idle = 0, 0, 0
 			for _, agent in other.focus_agents or {} do
-				if agent.lane ~= "fleet" and C.in_view(agent.areas, focus.view) then
+				if C.in_view(agent.areas, focus.view) then
 					(row :: any)[agent.lane] += 1
 				end
 			end

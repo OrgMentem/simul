@@ -182,8 +182,7 @@ do
 	check("⇥ replies to an idle agent", act_of(route(make({ cursor = { needs = 101 } }), { name = "tab" })) == "reply")
 	check("⇥ is not the block's for a waiting agent", route(make({ cursor = { needs = 102 } }), { name = "tab" }) == nil)
 	check("⇥ replies to a working agent", act_of(route(make({ lane = "working", cursor = { working = 105 } }), { name = "tab" })) == "reply")
-	check("⇥ is not the block's for a parked agent", route(make({ lane = "fleet", cursor = { fleet = 110 } }), { name = "tab" }) == nil)
-	check("⇥ is not the block's for an exited agent", route(make({ lane = "fleet", cursor = { fleet = 111 } }), { name = "tab" }) == nil)
+	check("⇥ is not the block's for a parked agent", route(make({ lane = "idle", cursor = { idle = 110 } }), { name = "tab" }) == nil)
 	check("⌃1 sends a quick reply to an idle agent", route(make(), { name = "1", ctrl = true }).act == "quick" and route(make(), { name = "3", ctrl = true }).n == 3)
 	check("⌃1 on a working agent goes back to Tern", route(make({ lane = "working", cursor = { working = 105 } }), { name = "1", ctrl = true }) == nil)
 	check("⌃1 in the projects view with no open card goes back to Tern", route(make({ view = "projects", cursor = { projects = 101 } }), { name = "1", ctrl = true }) == nil)
@@ -292,7 +291,7 @@ do
 	local working = make({ lane = "working", cursor = { working = 105 } })
 	local open_working = make({ lane = "working", cursor = { working = 105 }, open = 105 })
 	check("brackets no longer change a working card", route(open_working, { name = "[", text = "[" }) == nil and route(open_working, { name = "]", text = "]" }) == nil)
-	local parked = make({ lane = "fleet", cursor = { fleet = 110 } })
+	local parked = make({ lane = "idle", cursor = { idle = 110 } })
 	local idle = make({ lane = "idle", cursor = { idle = 109 } })
 	local x = { name = "x", text = "x" }
 	check("x closes a needs-you card, as its header's x does", act_of(route(needs, x)) == "sheet-close")

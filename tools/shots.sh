@@ -109,7 +109,7 @@ open_title() {
 	sleep 2.2
 }
 # The one row's lane toggle (lib/v_row.luau) to needs or working: a tap goes
-# needs ⇄ working, and from idle or the fleet to needs.
+# needs ⇄ working, and from idle to needs.
 lane() {
 	local i
 	for i in 1 2 3; do
@@ -267,9 +267,9 @@ if [ "${1:-}" = rail ]; then
 fi
 # `tools/shots.sh active`: the active card (0.86.0), the baseline's crew card
 # with the keys and another lane's open card beside it: the accent ring at
-# wide dark and light, narrow, phone and on its side, the parked card open in
-# the fleet lane beside the context care card, then the Active card setting's
-# Spotlight at wide dark and light and phone (docs/assets/screenshots/active-<ring|spot>-*.png)
+# wide dark and light, narrow, phone and on its side, then a parked card open
+# in its activity lane. The Active card setting's Spotlight follows at wide
+# dark and light and phone (docs/assets/screenshots/active-<ring|spot>-*.png)
 # and its row in the settings sheet.
 if [ "${1:-}" = active ]; then
 	t start
@@ -300,8 +300,8 @@ if [ "${1:-}" = active ]; then
 	sleep 0.8
 	shot settings-active-card
 	set_choice Ring
-	for _ in 1 2 3; do t key l; done
-	shot active-ring-fleet-dark
+	t click '.ar-card.is-parked .ar-card-main'
+	shot active-ring-parked-dark
 	t log
 	exit
 fi
@@ -805,12 +805,17 @@ shot undrawn
 t key r
 shot undrawn-sheet
 t key escape
-# The fleet lane's background part: busy3 with two omps in a closed window's
-# sessions (one works), then the bring sheet of the working one.
+# Closed-window agents: search window 2 so its rows show with all_windows off,
+# then open the bring sheet of its working agent.
 scenario background
+t key /
+t type window:2
+t key enter
 shot background
-t click '.ar-card.is-background .ar-ibtn'
+t click ".ar-lane.is-working .ar-card.is-background [title^='Bring here']"
 shot background-sheet
+t key escape
+t key /
 t key escape
 scenario calm
 shot all-clear
@@ -826,26 +831,12 @@ scenario otherwindow
 shot other-window
 
 # --- Lane layouts (dark) --------------------------------------------------------
-# A lane with nothing in it takes no column: lean has nothing in the fleet lane,
-# quiet is all clear with nothing working. The stack setting (row 6 of the
-# settings sheet, on by default) puts idle above fleet in one column; it is
-# turned off for one shot, then on again.
+# Lean has no parked agents; quiet is all clear with nothing working.
 scenario lean
-shot no-fleet
+shot agents-lean
 scenario quiet
 shot quiet
 scenario baseline
-t key ,
-sleep 0.5 # The sheet's open transition swallows an input sent at once.
-# The stack row is the second settings row; its switch, not the row cursor.
-t click '.ar-set:nth-child(2) .sf-switch'
-t key escape
-shot agents-unstacked
-t key ,
-sleep 0.5
-t click '.ar-set:nth-child(2) .sf-switch'
-t key escape
-sleep 1
 
 # --- A dialog answered on its card (1728 x 1050, dark) ---------------------------
 # busy6's SHIP asks two questions, the second multi-select. Answers change only
@@ -896,7 +887,7 @@ t key cmd+enter
 shot dialog-note
 t key escape
 
-# --- 1200 x 860: four lanes in three columns, idle above fleet -------------------
+# --- 1200 x 860: three columns (needs you, working, idle) ------------------------
 scenario baseline
 t size 1200 860
 t key 1
@@ -915,7 +906,7 @@ scenario quiet
 shot quiet-1000
 scenario baseline
 
-# --- 760 x 900: two stacks, idle above fleet --------------------------------------
+# --- 760 x 900: needs you above working, beside idle -----------------------------
 t size 760 900
 t key 1
 shot agents-760
@@ -999,12 +990,15 @@ t key escape
 sleep 1
 t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot phone-undrawn
-# The fleet lane with two agents in the background: only the lane toggle's
-# hold reaches a fleet with no card (`h` / `l` step over it).
+# The view switch's closed-window row searches for its agents, even with
+# all_windows off. Show its working row in the working lane.
 scenario background
 sleep 1.5
-hold_row '.ar-row-lane' Fleet
+hold_row '.ar-row-views' 'Window 2 is closed'
+lane working
 shot phone-background
+t key /
+t key escape
 scenario baseline
 lane working
 shot phone-working
@@ -1034,8 +1028,8 @@ t key escape
 shot phone-side-needs
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-side-open
-for _ in 1 2 3; do t key l; done
-shot phone-side-fleet
+for _ in 1 2; do t key l; done
+shot phone-side-idle
 t key ,
 shot phone-side-settings
 t key escape
@@ -1114,8 +1108,8 @@ t key 2
 t click '.ar-prow'
 shot phone-side-projects
 # --- All windows (the `all_windows` setting, off by default): the baseline and
-# window 2's whole list, merged into the roster. The setting is the seventh
-# switch, turned on from the sheet.
+# window 2's whole list, merged into the roster. The same setting includes
+# closed windows; turn it on from the sheet.
 t size 1728 1050
 t theme dark
 t key 1
@@ -1123,8 +1117,8 @@ scenario windows
 t key ,
 sleep 0.5
 shot settings-windows-off
-# The all-windows row is the third settings row.
-t click '.ar-set:nth-child(3) .sf-switch'
+# The all-windows row follows sound.
+t click '.ar-set:nth-child(2) .sf-switch'
 sleep 2
 shot settings-windows-on
 t key escape
@@ -1137,7 +1131,7 @@ t size 390 844
 shot phone-windows
 
 # --- The carousel (0.52.0): busy6's third card open between the headers of
-# the cards around it, then the quiet setting (the eighth switch) on, then a
+# the cards around it, then the quiet setting on, then a
 # line of a project card open in place, the card's other lines faded by
 # distance. (The loop pair's open tail went with the loop pairs: crews hold
 # them since 0.67.0.)
@@ -1148,13 +1142,13 @@ t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot carousel-wide
 t key ,
 sleep 0.5
-# The quiet-carousel row is the fourth settings row.
-t click '.ar-set:nth-child(4) .sf-switch'
+# The quiet-carousel row follows all windows.
+t click '.ar-set:nth-child(3) .sf-switch'
 t key escape
 shot carousel-quiet
 t key ,
 sleep 0.5
-t click '.ar-set:nth-child(4) .sf-switch'
+t click '.ar-set:nth-child(3) .sf-switch'
 t key escape
 scenario baseline
 t key escape

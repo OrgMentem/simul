@@ -373,6 +373,7 @@ Contracts.TIME = {
 	receipt_poll_ms = 500,
 	leave_ms = 200, -- the closed new-agent form slides down this long (sheets.css `ar-new-out`)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
+	stop_wait_s = 30, -- "interrupt and send": a turn still running this long after the interrupt did not stop
 	receipt_last = 12, -- transcript messages read per receipt check
 	classify_total_s = 20, -- the host's call to the classifier (omp itself gets classify_omp_s there)
 	classify_omp_s = 14, -- GLM 5.3: median 1.9 s, p90 4.7 s (2026-11-08), plus omp's start (0.5 to 3.5 s)
@@ -1131,6 +1132,9 @@ export type Draft = {
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.
 	stopping: boolean?,
+	-- When this roster first saw the agent still working after the stop, so
+	-- a turn that does not stop gives up after TIME.stop_wait_s (not saved).
+	stop_at: number?,
 	-- A slash command omp refuses while it works (/handoff, /compact;
 	-- lib/commands.luau `check`) sent to a working agent: the text waits in
 	-- its field and goes once the agent is at its prompt.

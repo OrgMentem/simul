@@ -99,7 +99,7 @@ end
 -- Empties the field (the × in it); a prediction there stays out of it, and a
 -- text held for "interrupt and send" or for the turn's end is not sent.
 function Reply.clear(draft: C.Draft)
-	draft.stopping, draft.after_turn = nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images = nil
 	touched(draft)

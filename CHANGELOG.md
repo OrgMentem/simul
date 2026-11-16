@@ -1,5 +1,34 @@
 # Agent Radar changelog
 
+## Changes in 0.135.11
+
+Three more send fixes (user, 2026-11-16: "yes do 1 2 and 3"):
+
+- **A queued message omp gives back.** On esc (and its `⌥↑`) omp moves its
+  queued steers and follow-ups, and a prompt it held for a compaction, back
+  into its own field. The card kept waiting and said `Delivery not
+  confirmed` a minute after the turn. It now says `Not sent: omp put it back
+  in its composer`, with the pencil and the ×, once omp's field holds the
+  text and its queue does not (2 s or more after the send, so the composer's
+  own path does not count; never for a text omp's field held before the send).
+- **"Interrupt and send" that does not stop.** The card waited for the agent
+  to stop with no end, so a turn that went on (a tool that cannot stop, or
+  Tern still listing a refused prompt as working) left a stop glyph and an
+  unsent text. After 30 s the text stays, with `The turn did not stop`.
+- **Text typed in omp's own field.** A plain reply from the card went through
+  Tern's `ask`, which empties omp's field and keeps its text only in omp's
+  recall. With text there, the reply now goes through omp's composer, which
+  puts that text back (not with an attachment there, which the composer
+  would lose and omp's recall keeps).
+
+Proof: a Tern 0.9.22 sandbox with real omp 18.20.3 agents and a probe plugin
+that runs the new code: a follow-up queued during a long turn, then esc in
+the pane, left omp's field holding the text with an empty queue, and the new
+check said it was given back; a reply beside "my half typed draft" in omp's
+field arrived as a message and the draft stayed. A fixture sandbox whose
+interrupt leaves the agent working showed `The turn did not stop` with the
+text kept, 30 s after interrupt and send. Not seen on the iPhone.
+
 ## Changes in 0.135.10
 
 The lane toggle's hold (the agents you left) no longer writes each agent's

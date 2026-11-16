@@ -26,6 +26,7 @@ local Commands = require("./commands")
 local Feed = require("./feed")
 local Model = require("./model")
 local StartOptions = require("./start_options")
+local radar = require("../radar")
 
 local Actions = {}
 
@@ -33,6 +34,8 @@ local Actions = {}
 -- send's receipt start from: its top-level nodes (ids and roles), as many
 -- as Tern gives.
 local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
+-- The read of a pane's dock: omp's composer, its queue and its working label.
+local DOCK_READ = { as = "table", root = "dock", depth = 12, nodes = 300 }
 
 -- The calls that reach agents and panes. The window builds them from the
 -- callback's fresh `cx` (cx.agents:ask, transcript, interrupt, stop;
@@ -196,6 +199,13 @@ local dispatched: { [string]: boolean } = {}
 -- The text of a send between its `sending` ack and its `ask`; the dispatch
 -- record holds only a fingerprint.
 local pending_text: { [string]: string } = {}
+-- The text of a send this half asked omp to take, and when, while its
+-- receipt runs: omp may hand it back to its composer (`bounced`). `typed`:
+-- omp's composer already held that text before the send (typed there, or
+-- an earlier hand-back), so finding it there later proves nothing. Kept in
+-- memory only, so a reload checks such a send as before (the transcript and
+-- the deadline).
+local held_text: { [string]: { text: string, at: number, typed: boolean } } = {}
 -- The ack made for each record, so a record whose ack did not reach the key (a
 -- failed write) gets the same ack again, never a second effect.
 local memo: { [string]: C.Ack } = {}
@@ -226,7 +236,7 @@ Actions.FORM_S = 20
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, memo, making, waits, forms = {}, {}, {}, {}, {}, {}, {}
+	asked, dispatched, pending_text, held_text, memo, making, waits, forms = {}, {}, {}, {}, {}, {}, {}, {}
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -1306,6 +1316,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	prune(asked, live_drafts)
 	prune(dispatched, live_drafts)
 	prune(pending_text, live_drafts)
+	prune(held_text, live_drafts)
 	-- A waiting answer's state goes with its record (ids start with the
 	-- roster's pane, so another roster's stay).
 	local mine = tostring(ctx.roster_pane) .. "."
@@ -1481,6 +1492,13 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		asked[d.draft] = true
 		local text = pending_text[d.draft]
 		pending_text[d.draft] = nil
+		if text ~= nil then
+			-- An unread composer (no omp surface, a failed read) counts as
+			-- holding it: nothing found there later can then prove a hand-back.
+			local before = radar.composer(ctx.verbs.surface(cx, d.pane, DOCK_READ))
+			local want = trim(text)
+			held_text[d.draft] = { text = text, at = ctx.now, typed = before == nil or (want ~= "" and string.find(before.text, want, 1, true) ~= nil) }
+		end
 		local state: C.Status, detail: string?
 		if text == nil then
 			state, detail = "failed", "the text is gone"
@@ -1626,6 +1644,33 @@ local function shown(cx: any, ctx: Ctx, d: C.Dispatch): (boolean?, string?)
 	return false, nil
 end
 
+-- How long after the send a text in omp's composer counts as handed back:
+-- the composer path (`steer`, an `ask` beside typed text) puts the text there
+-- itself for the moment before omp's submit.
+local BOUNCE_S = 2
+
+-- Whether omp handed a send back to its composer (a dock read, the text as
+-- sent): its composer holds the text and its queue does not. On esc omp puts
+-- every queued steer and follow-up, and a prompt it held for a compaction,
+-- back in its composer, joined by blank lines before what was typed there
+-- (omp 18.20.3 `restoreQueuedMessagesToEditor`); Alt+Up does it for the
+-- newest. Such a send never arrives unless sent again. A long paste that omp
+-- folds into a marker in its composer is not found, and waits as before.
+function Actions.bounced(dock: any, text: string): boolean
+	local field = radar.composer(dock)
+	local want = trim(text)
+	if field == nil or want == "" or string.find(field.text, want, 1, true) == nil then
+		return false
+	end
+	local shown = radar.queue_text(text)
+	for _, item in radar.queue(dock) do
+		if item.text == shown then
+			return false
+		end
+	end
+	return true
+end
+
 -- One receipt step: checks at most one pending dispatch against omp's
 -- transcript (`shown`); returns the acks to write and whether they differ.
 -- The dispatch checked longest ago goes first, so one slow receipt never
@@ -1677,16 +1722,24 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	elseif refused ~= nil then
 		d.state, detail = "not_delivered", refused
 	else
+		local dock: any? = nil
+		local function read_dock(): any?
+			dock = dock or ctx.verbs.surface(cx, d.pane, DOCK_READ)
+			return dock
+		end
+		local held = held_text[d.draft]
 		local err = ctx.verbs.delivery_error(cx, d.pane)
 		if type(err) == "string" then
 			d.state, detail = "not_delivered", err
+		elseif held ~= nil and not held.typed and ctx.now - held.at >= BOUNCE_S and Actions.bounced(read_dock(), held.text) then
+			d.state, detail = "refused", "omp put it back in its composer"
 		else
 			-- While omp's dock shows it at work (a turn, or a compaction,
 			-- during which omp holds a prompt it was given and shows it only
 			-- after: `queueCompactionMessage`), the receipt waits too. A
 			-- compaction took 33 s in the user's session (2026-11-16), and that
 			-- prompt showed 47 s after omp resumed.
-			if ctx.now >= d.deadline and Commands.working(region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 }))) ~= nil then
+			if ctx.now >= d.deadline and Commands.working(region(read_dock())) ~= nil then
 				d.deadline = ctx.now + C.TIME.receipt_timeout_s
 			end
 			d.state = if ctx.now >= d.deadline then "unconfirmed" else "confirming"

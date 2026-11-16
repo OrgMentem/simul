@@ -68,7 +68,7 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 		-- it or leave its form permanently disabled after its outbox is gone.
 		if choices.sheet.pending ~= nil then
 			choices.sheet.pending = nil
-			choices.sheet.error = "the roster reloaded; check the result before trying again"
+			choices.sheet.error = "The roster reloaded; check the result before trying again"
 		end
 		choices.sheet.backspace_at = nil
 		-- An animation stamp (the failed start glyph's one shake) never survives a reload.

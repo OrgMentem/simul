@@ -12,7 +12,7 @@ local Top = {}
 Top.LANES = { "needs", "working", "idle", "fleet" } :: { C.Lane }
 
 -- Lane names as the bar, the lane toggle and the lane headers show them.
-Top.LABEL = { needs = "needs you", working = "working", idle = "idle", fleet = "fleet" } :: { [string]: string }
+Top.LABEL = { needs = "Needs you", working = "Working", idle = "Idle", fleet = "Fleet" } :: { [string]: string }
 
 -- Agents per lane, from the agents themselves (the lane counts of the facts add
 -- up to the same numbers); the fleet lane counts its background rows too.
@@ -28,13 +28,13 @@ function Top.counts(list: C.List?): { [string]: number }
 end
 
 local LAYERS = {
-	{ "git", "branch", "branch, changed files, commits to push" },
-	{ "rumen", "list-checks", "open beads and their priorities" },
-	{ "forge", "merge", "open pull requests and issues" },
-	{ "repos", "folder", "repositories without a project card" },
+	{ "git", "branch", "Branch, changed files, commits to push", "Git" },
+	{ "rumen", "list-checks", "Open beads and their priorities", "Rumen" },
+	{ "forge", "merge", "Open pull requests and issues", "Forge" },
+	{ "repos", "folder", "Repositories without a project card", "Repos" },
 }
 
-export type Layer = { name: string, icon: string, title: string, on: boolean }
+export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }
 
 -- Layers add project facts only; each roster remembers its own choices. A
 -- layer whose source this machine lacks (no rumen; no gh, Forgejo token or
@@ -47,7 +47,7 @@ function Top.layer_list(ctx: C.ViewCtx): { Layer }
 		if (spec[1] == "rumen" or spec[1] == "forge") and (have == nil or have[spec[1]] ~= true) then
 			continue
 		end
-		table.insert(out, { name = spec[1], icon = spec[2], title = spec[3], on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true })
+		table.insert(out, { name = spec[1], icon = spec[2], title = spec[3], label = spec[4], on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true })
 	end
 	return out
 end
@@ -60,7 +60,7 @@ function Top.layers(ctx: C.ViewCtx): any
 			class = "ar-lchip" .. (if layer.on then " is-on" else ""),
 			title = layer.title,
 			actions = { click = "layer=" .. layer.name },
-		}, { U.icon(layer.icon), U.text("ar-lchip-t", layer.name) })
+		}, { U.icon(layer.icon), U.text("ar-lchip-t", layer.label) })
 		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, "layer=" .. layer.name) else node)
 	end
 	return U.div("ar-layers", chips, "layers")
@@ -88,9 +88,9 @@ function Top.note(ctx: C.ViewCtx): any?
 	local lines: { any } = {}
 	for _, other in ctx.focus_others or list.facts.others do
 		if other.needs > 0 then
-			table.insert(lines, U.text("ar-note-l", string.format("window %s: %s · open the roster there", other.window, need_words(other.needs)), "w" .. other.window))
+			table.insert(lines, U.text("ar-note-l", string.format("Window %s: %s · open the roster there", other.window, need_words(other.needs)), "w" .. other.window))
 			if other.bar then
-				table.insert(lines, U.text("ar-note-l is-bar", "the bar follows window " .. other.window, "bar" .. other.window))
+				table.insert(lines, U.text("ar-note-l is-bar", "The bar follows window " .. other.window, "bar" .. other.window))
 			end
 		end
 	end

@@ -133,7 +133,7 @@ check(
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
 check("the header names the agent and the menu is tidy", menu[1].header == "agent 7" and tidy(menu))
-check("mark as done moves the agent to idle (dismiss), not danger", entry(menu, "dismiss=7").label == "mark as done" and entry(menu, "dismiss=7").danger == nil)
+check("mark as done moves the agent to idle (dismiss), not danger", entry(menu, "dismiss=7").label == "Mark as done" and entry(menu, "dismiss=7").danger == nil)
 check("no entry shows a letter cap (Tern writes letters in capitals)", (function(): boolean
 	for _, e in menu do
 		if type(e) == "table" and e.keys ~= nil then
@@ -191,7 +191,7 @@ check("no label holds agent text", (function(): boolean
 	end
 	return true
 end)())
-check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", "idle", { title = "  " }), "agents")[1].header == "agent")
+check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", "idle", { title = "  " }), "agents")[1].header == "Agent")
 
 -- Project and past-line menus -------------------------------------------------------
 
@@ -361,8 +361,8 @@ do
 	check(
 		"a toggle row offers no Reset; a row at its default says (default) under the switch",
 		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.by_key(Fake.by_key(layer, "row-2"), "reset") == nil
-			and string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(default)", 1, true) == nil
-			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(default)", 1, true) ~= nil
+			and string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(Default)", 1, true) == nil
+			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(Default)", 1, true) ~= nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.sw") == 2)
@@ -409,7 +409,7 @@ do
 			and Fake.by_key(classify_node :: Fake.Node, "d") ~= nil and Fake.by_key(classify_node :: Fake.Node, "list") == nil
 	)
 	local overlay = Fake.by_key(layer, "sheet")
-	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "settings" and overlay.p.icon == "sliders")
+	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "Settings" and overlay.p.icon == "sliders")
 	check("settings rows use their page body", C.path_sheet_row(1, "settings") == "layer.scrim.sheet.content.body.inner.row-1")
 	check("other sheets keep their original row path", C.path_sheet_row(1, "keys") == "layer.scrim.sheet.body.row-1" and C.path_sheet_row(2, "restart") == "layer.scrim.sheet.body.row-2")
 	sctx.ui.settings_cols, sctx.ui.settings_rows = 46, 42
@@ -426,7 +426,7 @@ do
 	check("the settings sheet has General, Replies and Areas", table.concat(Sheets.PAGES, ",") == "General,Replies,Areas")
 	Sheets.select_page(sctx, 3)
 	local areas = Sheets.render(sctx)
-	check("Areas: no row cursor, and with no areas file it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(areas), "read only", 1, true) ~= nil)
+	check("Areas: no row cursor, and with no areas file it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(areas), "Read only", 1, true) ~= nil)
 	Sheets.select_page(sctx, 4)
 	check("a hidden fourth page leaves Areas unchanged", Sheets.page(sctx.ui.sheet) == 3)
 end

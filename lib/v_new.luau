@@ -92,9 +92,9 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 	table.insert(top, U.div("ar-naf-fill", nil, "fill"))
 	table.insert(top, U.text("ar-naf-age", if p.last > 0 then Model.age(ctx.now - p.last) else "", "age"))
 	local text: { any } = { U.div("ar-naf-card-top", top, "top") }
-	local last = if p.custom then "a folder with no agents yet" else latest(p)
+	local last = if p.custom then "A folder with no agents yet" else latest(p)
 	if last == nil and #p.agents == 0 then
-		last = "nothing yet"
+		last = "Nothing yet"
 	end
 	if last ~= nil then
 		table.insert(text, U.text("ar-naf-card-last", last, "last"))
@@ -109,7 +109,7 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 	return U.el("button", {
 		key = "row" .. i,
 		class = "ar-naf-card" .. (if i == cursor then " is-cursor" else "") .. (if p.custom then " is-custom" else ""),
-		title = (if p.custom then "start in " else "new agent in ") .. p.cwd,
+		title = (if p.custom then "Start in " else "New agent in ") .. p.cwd,
 		actions = if inert then nil else { click = "new-pick=" .. p.cwd },
 	}, kids)
 end
@@ -119,20 +119,20 @@ end
 local function agent_state(agent: C.Agent): string
 	local reason = Model.reason_label(agent)
 	if agent.lane == "needs" or (agent.reason ~= nil and agent.reason.kind == "awaits") then
-		return reason or "needs you"
+		return reason or "Needs you"
 	end
 	local p = agent.progress
 	if agent.lane == "working" and p ~= nil then
 		if p.unavailable then
-			return "working"
+			return "Working"
 		end
-		local counts = if p.total > 0 then string.format("%d/%d", p.done, p.total) else "working"
+		local counts = if p.total > 0 then string.format("%d/%d", p.done, p.total) else "Working"
 		if p.phase_i ~= nil and p.phase_n ~= nil and p.phase_n > 1 then
-			return string.format("phase %d/%d · %s", p.phase_i, p.phase_n, counts)
+			return string.format("Phase %d/%d · %s", p.phase_i, p.phase_n, counts)
 		end
 		return counts
 	end
-	return agent.state
+	return U.sentence(agent.state)
 end
 
 -- The project's work, right above the composer: what runs there (a tap opens
@@ -162,12 +162,12 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 			table.insert(rows, U.el("button", {
 				key = "a" .. a.pane,
 				class = "ar-naf-line is-" .. a.lane,
-				title = "open " .. a.title .. " instead",
+				title = "Open " .. a.title .. " instead",
 			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {
 			U.div("ar-naf-section-head", {
-				U.text("ar-naf-section-name", "running here", "name"),
+				U.text("ar-naf-section-name", "Running here", "name"),
 				U.text("ar-naf-section-count", tostring(#p.agents), "count"),
 			}, "head"),
 			U.div("ar-naf-lines", rows, "lines"),
@@ -182,7 +182,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 			local kids: { any } = {
 				U.icon("history"),
 				U.text("ar-naf-line-title", past.title, "title"),
-				U.text("ar-naf-line-state", "resume", "state"),
+				U.text("ar-naf-line-state", "Resume", "state"),
 				U.text("ar-naf-age", Model.age(ctx.now - past.at), "age"),
 			}
 			if not inert then
@@ -191,12 +191,12 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 			table.insert(rows, U.el("button", {
 				key = "past" .. i,
 				class = "ar-naf-line is-past",
-				title = "resume " .. past.title,
+				title = "Resume " .. past.title,
 			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {
 			U.div("ar-naf-section-head", {
-				U.text("ar-naf-section-name", "pick up where you left off", "name"),
+				U.text("ar-naf-section-name", "Pick up where you left off", "name"),
 			}, "head"),
 			U.div("ar-naf-lines", rows, "lines"),
 		}, "past"))
@@ -214,7 +214,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 	if #sections > 0 then
 		table.insert(kids, U.div("ar-naf-sections", sections, "sections"))
 	else
-		table.insert(kids, U.text("ar-naf-quiet", quiet or (if p ~= nil and p.custom then "a new place: nothing has run here yet." else "nothing runs here yet."), "quiet"))
+		table.insert(kids, U.text("ar-naf-quiet", quiet or (if p ~= nil and p.custom then "A new place: nothing has run here yet" else "Nothing runs here yet"), "quiet"))
 	end
 	return U.div("ar-naf-work", { U.div("ar-naf-work-in", kids, "inner") }, "context")
 end
@@ -260,18 +260,18 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	if fresh ~= nil and fresh.kind == "project" then
 		-- A new project's `git init`, on unless turned off; a temp folder has none.
 		table.insert(pills, option("git", "commit", "git init", nil,
-			"run git init in the new folder · " .. chord_text(state, "new-option=git"), fresh.git == true, inert))
+			"Run git init in the new folder · " .. chord_text(state, "new-option=git"), fresh.git == true, inert))
 	end
 	-- A new folder has no commit (and a temp one no git), so omp's worktree
 	-- cannot be made there: no pill.
 	if fresh == nil then
-		table.insert(pills, option("worktree", "branch", "worktree", nil,
-			"start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
+		table.insert(pills, option("worktree", "branch", "Worktree", nil,
+			"Start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
 	end
 	table.insert(pills, option("model", "layers", role, if model ~= nil then "· " .. model else nil,
-		"model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous", role ~= "default", inert))
-	table.insert(pills, option("thinking", "sliders", if thinking == "auto" then "thinking" else "thinking " .. thinking, nil,
-		"thinking: auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert))
+		"Model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous", role ~= "default", inert))
+	table.insert(pills, option("thinking", "sliders", if thinking == "auto" then "Thinking" else "Thinking " .. thinking, nil,
+		"Thinking: auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert))
 	return U.div("ar-naf-opts", pills, "opts")
 end
 
@@ -308,8 +308,8 @@ local function also(inert: boolean, state: Route.State, root: string): any
 		return U.el("button", { key = key, class = "ar-naf-pill", title = title }, kids)
 	end
 	return U.div("ar-naf-also", {
-		pill("mk", "folder-plus", "new project", "a new folder in " .. root .. ", then the message · " .. chord_text(state, "new-project")),
-		pill("tmp", "timer", "temp, no project", "a throwaway folder in " .. NewFolder.TEMP .. ", no project · " .. chord_text(state, "new-temp")),
+		pill("mk", "folder-plus", "New project", "A new folder in " .. root .. ", then the message · " .. chord_text(state, "new-project")),
+		pill("tmp", "timer", "Temp, no project", "A throwaway folder in " .. NewFolder.TEMP .. ", no project · " .. chord_text(state, "new-temp")),
 	}, "also")
 end
 
@@ -326,9 +326,9 @@ local function making(ctx: C.ViewCtx, extra: any, root: string): any
 	-- count, so each ⏎ plays it again).
 	local nudged = extra.nudge ~= nil and U.fresh(ctx.now, extra.nudge_at)
 	return U.div("ar-naf-making", {
-		U.text("ar-naf-making-h", "new project", "h"),
+		U.text("ar-naf-making-h", "New project", "h"),
 		U.text("ar-naf-making-path" .. (if cwd == nil then " is-empty" else "") .. (if nudged then " is-nudge" else ""), cwd or (root .. "/name"), if nudged then "path" .. tostring(extra.nudge) else "path"),
-		U.text("ar-naf-making-t", "the start makes this folder and opens the agent there; it becomes a project card. A plain name goes under " .. root .. "; a path from / or ~ is used as typed.", "t"),
+		U.text("ar-naf-making-t", "The start makes this folder and opens the agent there; it becomes a project card; a plain name goes under " .. root .. "; a path from / or ~ is used as typed", "t"),
 	}, "making")
 end
 
@@ -339,8 +339,8 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 		U.el("button", {
 			key = "back",
 			class = "ar-naf-back",
-			title = if naming then "back to the projects (esc)" else "close (esc)",
-			attrs = { ["aria-label"] = if naming then "back to the projects" else "close" },
+			title = if naming then "Back to the projects (esc)" else "Close (esc)",
+			attrs = { ["aria-label"] = if naming then "Back to the projects" else "Close" },
 			actions = if inert then nil else { click = if naming then "new-name-off" else "sheet-cancel" },
 		}, { U.icon("arrow-left") }),
 		U.el("span", { key = "glass", class = "ar-naf-glass" }, { U.icon(if naming then "folder-plus" else "search") }),
@@ -348,7 +348,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 			key = "editor",
 			text = extra.filter.text,
 			cursor = TextEdit.cursor16(extra.filter),
-			placeholder = if naming then (require("./areas_editor").placeholder(extra) or "name the new project") else "find a project",
+			placeholder = if naming then (require("./areas_editor").placeholder(extra) or "Name the new project") else "Find a project",
 		}),
 	}
 	if naming then
@@ -361,8 +361,8 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 		table.insert(kids, U.el("button", {
 			key = "next",
 			class = "ar-naf-next" .. (if named then " is-on" else ""),
-			title = "next: the message (⏎)",
-			attrs = { ["aria-label"] = "next" },
+			title = "Next: the message (⏎)",
+			attrs = { ["aria-label"] = "Next" },
 		}, next_kids))
 	else
 		table.insert(kids, U.text("ar-naf-enter", "⏎", "enter"))
@@ -395,7 +395,7 @@ function V.form(ctx: C.ViewCtx): any
 		if form.prompt.text ~= "" then
 			table.insert(body, U.div("ar-naf-carry", {
 				U.icon("corner-down-right"),
-				U.text("ar-naf-carry-t", "your message goes with it", "t"),
+				U.text("ar-naf-carry-t", "Your message goes with it", "t"),
 			}, "carry"))
 		end
 		if not in_row then
@@ -410,7 +410,7 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		local inner: { any } = {}
 		if #rows == 0 then
-			table.insert(inner, U.text("ar-naf-quiet", "no project matches. type a full folder path to start somewhere new.", "empty"))
+			table.insert(inner, U.text("ar-naf-quiet", "No project matches. Type a full folder path to start somewhere new.", "empty"))
 		end
 		table.insert(inner, U.div("ar-naf-grid", cards, "rail"))
 		table.insert(body, U.div("ar-naf-scroll", inner, "cols"))
@@ -427,7 +427,7 @@ function V.form(ctx: C.ViewCtx): any
 		local fresh = form.fresh
 		local p = if fresh ~= nil then nil else New.project(ctx, form.cwd)
 		local folder = string.match(form.cwd, "([^/]+)$") or form.cwd
-		local name = if fresh ~= nil and fresh.kind == "temp" then "temp" elseif fresh ~= nil then folder elseif p ~= nil then p.name else "a project"
+		local name = if fresh ~= nil and fresh.kind == "temp" then "Temp" elseif fresh ~= nil then folder elseif p ~= nil then p.name else "A project"
 		local mark_node: any
 		if fresh ~= nil then
 			mark_node = U.div("ar-naf-chip-mark ar-naf-made-mark", { U.icon(if fresh.kind == "temp" then "timer" else "folder-plus") }, "mark")
@@ -441,7 +441,7 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		table.insert(head, U.text("ar-naf-proj-name", name, "name"))
 		if fresh ~= nil then
-			table.insert(head, U.text("ar-naf-made", if fresh.kind == "temp" then "no project" else "new", "made"))
+			table.insert(head, U.text("ar-naf-made", if fresh.kind == "temp" then "No project" else "New", "made"))
 		elseif p ~= nil and p.needs > 0 then
 			table.insert(head, U.text("ar-naf-head-needs", p.needs .. " needs you", "needs"))
 		end
@@ -449,9 +449,9 @@ function V.form(ctx: C.ViewCtx): any
 		local quiet: string? = nil
 		if fresh ~= nil then
 			quiet = if fresh.kind == "temp"
-				then "a throwaway folder: the agent belongs to no project, and the system clears the folder in time."
-				elseif fresh.git then "the start makes this folder and runs git init, then omp starts there."
-				else "the start makes this folder, then omp starts there."
+				then "A throwaway folder: the agent belongs to no project, and the system clears the folder in time."
+				elseif fresh.git then "The start makes this folder and runs git init, then omp starts there."
+				else "The start makes this folder, then omp starts there."
 		end
 		table.insert(body, work(ctx, p, inert, U.div("ar-naf-proj", head, "proj"), quiet))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
@@ -463,7 +463,7 @@ function V.form(ctx: C.ViewCtx): any
 				text = form.prompt.text,
 				cursor = TextEdit.cursor16(form.prompt),
 				decor = Images.decor(form.prompt.text),
-				placeholder = "what should the agent in " .. (if fresh ~= nil and fresh.kind == "temp" then "a temp folder" else name) .. " do?",
+				placeholder = "What should the agent in " .. (if fresh ~= nil and fresh.kind == "temp" then "a temp folder" else name) .. " do?",
 				maxLines = 99,
 			}),
 		}
@@ -480,12 +480,12 @@ function V.form(ctx: C.ViewCtx): any
 			U.el("button", {
 				key = "back",
 				class = "ar-naf-lead",
-				title = "back to the projects (⌫ on an empty message) · " .. form.cwd,
-				attrs = { ["aria-label"] = "back to the projects" },
+				title = "Back to the projects (⌫ on an empty message) · " .. form.cwd,
+				attrs = { ["aria-label"] = "Back to the projects" },
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
-			U.ibutton("send", "send", if extra.pending ~= nil then "starting the agent" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
+			U.ibutton("send", "send", if extra.pending ~= nil then "Starting the agent" else "Start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
 	end
@@ -497,7 +497,7 @@ function V.form(ctx: C.ViewCtx): any
 	if step == 2 and extra.error ~= nil then
 		table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
 			U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),
-			U.text("ar-naf-error-t", "could not start: " .. extra.error, "t"),
+			U.text("ar-naf-error-t", "Could not start: " .. extra.error, "t"),
 		}))
 	end
 	local class = if inert then " is-open is-leaving" elseif open then " is-open" else " is-closed"

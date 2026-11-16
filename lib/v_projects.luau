@@ -77,7 +77,7 @@ local function grouped(ctx: C.ViewCtx): boolean
 	return Projects.GROUP_BY_AREA and ctx.settings.domain_focus == true
 end
 
-local UNKNOWN = "unknown project"
+local UNKNOWN = "Unknown project"
 
 local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
 
@@ -447,7 +447,7 @@ local function deadline_label(deadline: number, now: number): string?
 	if left <= 0 then
 		return nil
 	end
-	return "cold in " .. Model.age(math.max(left, 60))
+	return "Cold in " .. Model.age(math.max(left, 60))
 end
 
 -- What the project's right-click menus (menus.luau) offer.
@@ -499,14 +499,14 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	if mark ~= nil then
 		if page ~= nil then
 			mark.p.actions = { click = page }
-			mark.p.title = "open the project's page"
+			mark.p.title = "Open the project's page"
 		end
 		table.insert(children, mark)
 	end
 	local name_node = U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name")
 	if page ~= nil then
 		name_node.p.actions = { click = page }
-		name_node.p.title = "open the project's page"
+		name_node.p.title = "Open the project's page"
 	end
 	table.insert(children, name_node)
 	local git = header_facts(project.cwd, project.working, ctx)
@@ -525,20 +525,20 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	-- on the project UI"), then the plus, which opens the form in the primary
 	-- folder; the unknown project has no page and no directory.
 	if page ~= nil then
-		table.insert(children, U.ibutton("page", "sliders", "settings for " .. project.name, page, "is-plus"))
+		table.insert(children, U.ibutton("page", "sliders", "Settings for " .. project.name, page, "is-plus"))
 	end
 	local primary = Page.primary(ctx, project)
 	if primary ~= nil then
 		table.insert(
 			children,
-			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. primary, "is-plus")
+			U.ibutton("plus", "plus", "New agent in " .. project.name, "new-here=" .. primary, "is-plus")
 		)
 	end
 	local node = U.el("div", {
 		-- `has-git`: the facts keep their counts whole (projects.css).
 		class = "ar-phead" .. (if git ~= nil then " has-git" else ""),
 		key = "head",
-		title = if fold then "expand the card" else "collapse the card",
+		title = if fold then "Expand the card" else "Collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
 		actions = { click = "fold=p:" .. project.name, menu = menu },
 	}, children)
@@ -550,21 +550,21 @@ end
 -- "phase 2 of 3 · 4/9". A single phase adds nothing, so only the counts show.
 local function progress_text(progress: C.Progress?): string
 	if progress == nil then
-		return "working"
+		return "Working"
 	end
 	if progress.unavailable then
-		return "progress unavailable"
+		return "Progress unavailable"
 	end
 	local parts: { string } = {}
 	local phase_i, phase_n = progress.phase_i, progress.phase_n
 	if phase_i ~= nil and phase_n ~= nil and phase_n >= 2 then
-		table.insert(parts, string.format("phase %d of %d", math.floor(phase_i), math.floor(phase_n)))
+		table.insert(parts, string.format("Phase %d of %d", math.floor(phase_i), math.floor(phase_n)))
 	end
 	if progress.total > 0 then
 		table.insert(parts, string.format("%d/%d", math.floor(progress.done), math.floor(progress.total)))
 	end
 	if #parts == 0 then
-		return "working"
+		return "Working"
 	end
 	return table.concat(parts, " · ")
 end
@@ -587,11 +587,11 @@ local function state_node(agent: C.Agent, now: number, palette: string?): any
 		end
 	end
 	if agent.lane == "needs" then
-		return U.text("ar-pstate", "needs you")
+		return U.text("ar-pstate", "Needs you")
 	elseif agent.lane == "working" then
 		return U.text("ar-pstate", progress_text(agent.progress))
 	elseif agent.lane == "fleet" then
-		return U.text("ar-pstate", agent.state .. " " .. age_of(agent, now))
+		return U.text("ar-pstate", U.sentence(agent.state) .. " " .. age_of(agent, now))
 	end
 	return U.text("ar-pstate", age_of(agent, now))
 end
@@ -661,7 +661,7 @@ local function older_button(cwd: string, n: number): any
 	return U.el("button", {
 		key = "older",
 		class = "ar-pold",
-		title = "explore the past sessions (o)",
+		title = "Explore the past sessions (o)",
 		actions = { click = "older=" .. cwd },
 	}, { U.text("ar-pold-l", tostring(n) .. " older", "l"), U.icon("chev-r") })
 end
@@ -689,7 +689,7 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 	local node = U.el("button", {
 		key = "past",
 		class = class,
-		title = "resume this session",
+		title = "Resume this session",
 		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts) },
 	}, kids)
 	return if ctx.ui.search_open then U.keep_tap(node, "resume=" .. session.file) else node
@@ -763,7 +763,7 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 	local lines: { any } = {
 		U.div("ar-phead is-static", {
 			U.el("span", { class = "ar-ptile is-repos" }, { U.icon("folder") }),
-			U.text("ar-pname", "repos", "name"),
+			U.text("ar-pname", "Repos", "name"),
 		}, "head"),
 	}
 	for _, repo in extra.repos do
@@ -774,12 +774,12 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		local git = header_facts(repo.c, 0, ctx)
 		if git ~= nil then table.insert(kids, git) end
 		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
-		table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
+		table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
 		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
 		local wrap: { any } = { U.el("div", {
 			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
 			key = "row",
-			title = "open " .. repo.n .. " in the git block",
+			title = "Open " .. repo.n .. " in the git block",
 			actions = { click = "git=" .. repo.c },
 		}, kids) }
 		table.insert(wrap, plus_overlay())
@@ -800,10 +800,10 @@ end
 -- The plan 3.8 states: no model yet, and no agent and no session project at all.
 local function empty_state(list: C.List?): any
 	if list == nil then
-		return U.div("ar-pempty", { U.text("ar-pempty-t", "loading agents…", "title") }, "empty")
+		return U.div("ar-pempty", { U.text("ar-pempty-t", "Loading agents…", "title") }, "empty")
 	end
 	return U.div("ar-pempty", {
-		U.text("ar-pempty-t", "no agents run", "title"),
+		U.text("ar-pempty-t", "No agents run", "title"),
 	}, "empty")
 end
 
@@ -822,7 +822,7 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 		if group.repos ~= nil then table.insert(body, repos_card(group.repos, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
-				U.text("ar-pgname", if group.name == "" then "no area" else group.name, "name"),
+				U.text("ar-pgname", if group.name == "" then "No area" else group.name, "name"),
 				U.text("ar-pgcount", plural(#group.boxes, "project", "projects"), "count"),
 			}, "head"),
 			U.div("ar-pgbody", body, "body"),
@@ -845,7 +845,7 @@ function Projects.render(ctx: C.ViewCtx): any
 		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
 	end
 	if #boxes == 0 and repos == nil then
-		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "the filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
+		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "The filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	local columns: { { any } } = {}
 	for k = 1, Projects.COLUMNS do

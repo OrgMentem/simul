@@ -32,31 +32,31 @@ export type Setting = { name: string, label: string, hint: string, default: bool
 -- The settings rows. The values live in `tern.kv` `settings` (the window
 -- writes them); the labels and hints live here with the sheet.
 Sheets.SETTINGS = {
-	{ name = "sound", label = "sound when an agent needs you", hint = "plays when an agent starts waiting or ends a turn that Tern did not announce: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
-	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
-	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
-	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
-	{ name = "auto_dismiss", label = "dismiss reports by themselves (experimental)", hint = "a finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
-	{ name = "ask_marks", label = "mark what a reply asks", hint = "the open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it. Needs the classifier", default = true },
-	{ name = "classify_model", label = "classifier model", hint = "the model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model },
+	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting or ends a turn that Tern did not announce: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
+	{ name = "stack", label = "Stack idle above fleet in one column", hint = "On a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
+	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
+	{ name = "quiet", label = "Quiet carousel: other lanes show headers only while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
+	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
+	{ name = "ask_marks", label = "Mark what a reply asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true },
+	{ name = "classify_model", label = "Classifier model", hint = "The model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
-	{ name = "palette", label = "Palette", hint = "the colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
-	{ name = "snooze_alert", label = "Snooze alert", hint = "how long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
-	{ name = "snooze_return", label = "Done cards at the alert", hint = "a card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
-	{ name = "thumb", label = "Thumb", hint = "on a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
-	{ name = "active_card", label = "Active card", hint = "how the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
-	{ name = "domain_focus", label = "show areas (experimental)", hint = "find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
+	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
+	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
+	{ name = "snooze_return", label = "Done cards at the alert", hint = "A card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
+	{ name = "thumb", label = "Thumb", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
+	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
+	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
-	views = "both views",
-	agents = "agents view",
-	projects = "projects view",
-	cards = "an open card (both views)",
-	answer = "a dialog with the keys (⇥ on its card)",
-	editor = "reply editor",
-	page = "a project's page",
-	focus = "areas",
+	views = "Both views",
+	agents = "Agents view",
+	projects = "Projects view",
+	cards = "An open card (both views)",
+	answer = "A dialog with the keys (⇥ on its card)",
+	editor = "Reply editor",
+	page = "A project's page",
+	focus = "Areas",
 }
 
 -- Lookups ---------------------------------------------------------------------------
@@ -215,7 +215,7 @@ end
 -- has the cursor.
 local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
 	local buttons = {
-		U.button("cancel", "cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") }),
+		U.button("cancel", "Cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") }),
 	}
 	if can_confirm then
 		-- A tap confirms whatever the cursor chose (`sheet-do`; ⏎ is `sheet-confirm`).
@@ -256,7 +256,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 				-- chosen one is the default: under the group it read as naming
 				-- the last button (user, 2026-11-16).
 				table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == options[1][1]
-					then { button, U.text("ar-set-d", "(default)", "d") }
+					then { button, U.text("ar-set-d", "(Default)", "d") }
 					else { button }))
 			end
 			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
@@ -266,7 +266,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			-- switch's event path). Backspace restores a row's default.
 			local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
 			table.insert(right, U.div("ar-set-sw", if on == field.default
-				then { toggle, U.text("ar-set-d", "(default)", "d") }
+				then { toggle, U.text("ar-set-d", "(Default)", "d") }
 				else { toggle }))
 		end
 		table.insert(body, U.el("div", {
@@ -299,16 +299,16 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local editing_field = extra.field == "quick" or areas_field or model_field
 	local buttons: { any } = if editing_field
 		then {
-			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
-			U.button("save", "save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
-			U.button("close", "close", "settings-close", { class = "ar-pref-close" }),
+			U.button("cancel", "Cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
+			U.button("save", "Save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
+			U.button("close", "Close", "settings-close", { class = "ar-pref-close" }),
 		}
-		else { U.button("close", "close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
+		else { U.button("close", "Close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
 		elseif areas_field then "⏎ saves · esc stops editing"
 		elseif model_field then "↑↓ choose · ⏎ picks · esc stops"
-		elseif page == 3 then "a tap edits a line · esc closes"
+		elseif page == 3 then "A tap edits a line · esc closes"
 		elseif page == 4 then "esc closes"
 		else "↑↓ choose · ⏎ changes · esc closes"
 	table.insert(buttons, 1, U.text("ar-sheet-note", note, "note"))
@@ -327,7 +327,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local side = if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then "bottom" else "right"
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == 4 then 1 else 0.85) else "lg",
-		head = "settings", icon = "sliders", meta = if page == 4 then nil else "shared by every window; a change applies within a few seconds",
+		head = "Settings", icon = "sliders", meta = if page == 4 then nil else "Shared by every window; a change applies within a few seconds",
 		foot = "layer.scrim.sheet.foot",
 	}, {
 		U.div("ar-pref-content", {
@@ -354,19 +354,19 @@ local function keys_sheet(ctx: C.ViewCtx): any
 			or row.when == "focus-ready" or row.when == "focus-search" or row.when == "focus-panel") then continue end
 		if row.scope ~= last then
 			last = row.scope
-			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or row.scope, "g-" .. index))
+			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or U.sentence(row.scope), "g-" .. index))
 		end
 		local now = valid[row.scope .. ":" .. row.label] == true
 		local children = { U.keycap(Route.binding(row, state.return_sends ~= false)), U.text("ar-key-l", row.label) }
 		if now then
-			table.insert(children, U.text("ar-key-now", "now"))
+			table.insert(children, U.text("ar-key-now", "Now"))
 		end
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
 	return sheet_node("keys", {
-		head("keyboard", "keys", "the keys that work on your active card or open sheet are marked now"),
+		head("keyboard", "Keys", "The keys that work on your active card or open sheet are marked now"),
 		U.div("ar-sheet-b", body, "body"),
-		foot({ U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
+		foot({ U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
 	})
 end
 
@@ -374,7 +374,7 @@ end
 
 local function title_of(list: C.List?, sheet: C.Sheet): string
 	local agent = find_agent(list, sheet.pane)
-	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "this agent")
+	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "This agent")
 end
 
 -- Why the agent a card's menu (or its restart, for an agent Tern no
@@ -382,21 +382,21 @@ end
 -- targets of the moment it opened).
 local function not_now(agent: C.Agent?): string
 	if agent == nil then
-		return "that agent is gone"
+		return "That agent is gone"
 	elseif agent.state == "parked" then
-		return "it is parked: bring it back first"
+		return "It is parked: bring it back first"
 	elseif agent.state == "exited" then
-		return "it has exited"
+		return "It has exited"
 	elseif agent.undrawn == true and agent.omp == nil then
 		return "Agent Radar has not found its omp process: quit it in its pane and start it again"
 	elseif agent.omp == nil or not agent.omp.outdated then
-		return "it runs the newest omp"
+		return "It runs the newest omp"
 	elseif agent.state == "working" then
-		return "it is working: it can restart once it is idle"
+		return "It is working: it can restart once it is idle"
 	elseif agent.state == "waiting_input" then
-		return "it waits for an answer: it can restart once it is idle"
+		return "It waits for an answer: it can restart once it is idle"
 	end
-	return "it can restart once it is idle"
+	return "It can restart once it is idle"
 end
 
 -- What stops with a target Tern no longer draws, which restarts in any live
@@ -405,9 +405,9 @@ local function stops_with(target: Route.Target): string?
 	if target.undrawn ~= true then
 		return nil
 	elseif target.identity.state == "working" then
-		return "it is working: its turn stops"
+		return "It is working: its turn stops"
 	elseif target.identity.state == "waiting_input" then
-		return "it waits for an answer: its question closes"
+		return "It waits for an answer: its question closes"
 	end
 	return nil
 end
@@ -431,7 +431,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
 	elseif #targets == 0 then
-		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
+		table.insert(body, U.text("ar-sheet-p", "No idle agents run an older omp right now", "none"))
 	end
 	local undrawn = false
 	for i, target in targets do
@@ -448,17 +448,17 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 	end
 	local title = if one
-		then (if #targets > 0 then "restart this agent?" else "restart this agent")
-		elseif #targets == 0 then "restart idle agents"
-		else string.format("restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
+		then (if #targets > 0 then "Restart this agent?" else "Restart this agent")
+		elseif #targets == 0 then "Restart idle agents"
+		else string.format("Restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
 	local note = if one and undrawn
 		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
-		elseif one then "it resumes its session in its pane, on the newest omp"
-		else "each agent resumes its session in its pane; working and waiting agents stay unchanged"
+		elseif one then "It resumes its session in its pane, on the newest omp"
+		else "Each agent resumes its session in its pane; working and waiting agents stay unchanged"
 	return sheet_node("restart", {
 		head("app-omp", title, note),
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "restart", false, #targets > 0),
+		confirm_foot(sheet, "Restart", false, #targets > 0),
 	})
 end
 
@@ -489,14 +489,14 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		where = window_of(row.window)
 		table.insert(body, background_line(row))
 		if row.working then
-			table.insert(body, U.text("ar-sheet-p", "it is working: its turn stops", "working"))
+			table.insert(body, U.text("ar-sheet-p", "It is working: its turn stops", "working"))
 		end
-		table.insert(body, U.text("ar-sheet-p", "to keep it as it is, restart Tern instead: closed windows open again", "restart"))
+		table.insert(body, U.text("ar-sheet-p", "To keep it as it is, restart Tern instead: closed windows open again", "restart"))
 	end
 	return sheet_node("bring", {
-		head("log-in", "bring " .. title_of(ctx.list, sheet) .. " here?", "it closes in " .. where .. " and resumes its session in a new tab here"),
+		head("log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?", "It closes in " .. where .. " and resumes its session in a new tab here"),
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "bring here", false, row ~= nil),
+		confirm_foot(sheet, "Bring here", false, row ~= nil),
 	})
 end
 
@@ -505,40 +505,40 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	if row ~= nil then
 		local body: { any } = { background_line(row) }
 		if row.working then
-			table.insert(body, U.text("ar-sheet-p", "it is working now; its turn stops with it", "working"))
+			table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 		end
 		return sheet_node("close", {
-			head("x", "close " .. row.title .. "?", "this ends its program in " .. window_of(row.window) .. "."),
+			head("x", "Close " .. row.title .. "?", "This ends its program in " .. window_of(row.window) .. "."),
 			U.div("ar-sheet-b", body, "body"),
-			confirm_foot(sheet, "close agent", true, true),
+			confirm_foot(sheet, "Close agent", true, true),
 		})
 	end
 	local agent = find_agent(ctx.list, sheet.pane)
 	local title = title_of(ctx.list, sheet)
 	local body: { any } = { agent_line(agent, title) }
 	if agent ~= nil and agent.state == "working" then
-		table.insert(body, U.text("ar-sheet-p", "it is working now; its turn stops with it", "working"))
+		table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 	end
 	local draft = if sheet.pane ~= nil then ctx.ui.drafts[tostring(sheet.pane)] else nil
 	if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
-		table.insert(body, U.text("ar-sheet-p", string.format("its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))
+		table.insert(body, U.text("ar-sheet-p", string.format("Its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))
 	end
 	return sheet_node("close", {
-		head("x", "close " .. title .. "?", "this ends its program."),
+		head("x", "Close " .. title .. "?", "This ends its program."),
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "close agent", true, true),
+		confirm_foot(sheet, "Close agent", true, true),
 	})
 end
 
 local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local title = title_of(ctx.list, sheet)
 	return sheet_node("interrupt", {
-		head("warning", "interrupt " .. title .. "?", "this sends ctrl-c to its turn."),
+		head("warning", "Interrupt " .. title .. "?", "This sends ctrl-c to its turn."),
 		U.div("ar-sheet-b", {
 			agent_line(find_agent(ctx.list, sheet.pane), title),
-			U.text("ar-sheet-p", "the agent keeps its partial output and waits for your next prompt", "keeps"),
+			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),
 		}, "body"),
-		confirm_foot(sheet, "interrupt", true, true),
+		confirm_foot(sheet, "Interrupt", true, true),
 	})
 end
 
@@ -572,7 +572,7 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	local backdrop = U.el("button", {
 		key = "backdrop",
 		class = if sheet.kind == "settings" then "ar-sheet-bg" else "ar-backdrop",
-		attrs = { ["aria-label"] = "close" },
+		attrs = { ["aria-label"] = "Close" },
 		actions = { click = if sheet.kind == "settings" then "settings-close" else "sheet-cancel" },
 	})
 	-- "layer" is the region's name in the path; the col carries no key.

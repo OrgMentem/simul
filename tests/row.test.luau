@@ -87,7 +87,7 @@ do
 	local rows = Row.left(ctx)
 	local want = "row-open=" .. needs[4].pane .. ",row-open=105,row-open=108,row-open=110"
 	check("＋'s hold skips the open card and the cards above and below it", ids(rows) == want, ids(rows))
-	check("a row says its agent's lane", rows[2].detail == "working" and rows[3].detail == "idle" and rows[4].detail == "fleet")
+	check("a row says its agent's lane", rows[2].detail == "Working" and rows[3].detail == "Idle" and rows[4].detail == "Fleet")
 	local gone = ctx_of({ open = open, recent = { 9999, 105 } })
 	check("an agent no longer listed is left out", ids(Row.left(gone)) == "row-open=105", ids(Row.left(gone)))
 	local many = ctx_of({ recent = { 101, 102, 103, 104, 105, 106, 107, 108 } })
@@ -125,7 +125,7 @@ do
 	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
 	local rows = Row.lane_rows(warm, counts, "needs")
 	check("idle in two tiers is the two tiers, each at its first card, then the fleet", ids(rows) == "row-open=109,row-open=108,lane=fleet", ids(rows))
-	check("the tier rows say their tier", rows[1].label == "idle: warm" and rows[2].label == "idle: cold")
+	check("the tier rows say their tier", rows[1].label == "Idle: warm" and rows[2].label == "Idle: cold")
 	check("from idle the tiers stay (they jump within it)", ids(Row.lane_rows(warm, counts, "idle")) == "row-open=109,row-open=108,lane=fleet", ids(Row.lane_rows(warm, counts, "idle")))
 end
 
@@ -134,7 +134,7 @@ end
 do
 	local ctx = ctx_of()
 	check("the agents view: another window's need, settings, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,row-thumb=left", ids(Row.view_rows(ctx)))
-	check("the other window's row names it", Row.view_rows(ctx)[1].label == "window 2: 1 needs you")
+	check("the other window's row names it", Row.view_rows(ctx)[1].label == "Window 2: 1 needs you")
 	local left = ctx_of({ thumb = "left" })
 	check("with the left thumb it offers the right", string.find(ids(Row.view_rows(left)), "row-thumb=right", 1, true) ~= nil)
 	local calm = ctx_of()
@@ -142,7 +142,7 @@ do
 	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
 	local projects = ctx_of({ view = "projects", layers = { git = true }, have = { have = { rumen = true } } })
 	local rows = Row.view_rows(projects)
-	check("the projects view adds the layers this machine has, each on or off", string.find(ids(rows), "layer=git,layer=rumen,layer=repos", 1, true) ~= nil and rows[#rows - 2].detail == "on" and rows[#rows - 1].detail == "off", ids(rows))
+	check("the projects view adds the layers this machine has, each on or off", string.find(ids(rows), "layer=git,layer=rumen,layer=repos", 1, true) ~= nil and rows[#rows - 2].detail == "On" and rows[#rows - 1].detail == "Off", ids(rows))
 end
 
 -- A sheet's font may lack omp's title icon (a private-use glyph); other text
@@ -208,7 +208,7 @@ do
 	local still = working_half(calm_ctx)
 	check("with nothing working, the starburst holds still", Fake.find(still, function(n) return n.k == "spinner" end) == nil and Fake.text(still) == "✳ 0", Fake.text(still))
 	local on = working_half(ctx_of({ lane = "working" }))
-	check("on the working lane, its half says working, no spinner", Fake.find(on, function(n) return n.k == "spinner" end) == nil and string.sub(Fake.text(on), 1, 7) == "working", Fake.text(on))
+	check("on the working lane, its half says working, no spinner", Fake.find(on, function(n) return n.k == "spinner" end) == nil and string.sub(Fake.text(on), 1, 7) == "Working", Fake.text(on))
 	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)
 	local open = ctx_of()
 	open.ui.search_open = true

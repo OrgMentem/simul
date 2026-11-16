@@ -631,6 +631,53 @@ if [ "${1:-}" = widget ]; then
 	t log
 	exit
 fi
+# Sentence-case proof: the main roster, settings pages, keys and new-agent flow.
+# All state comes from the fixture; no message is sent and no folder is made.
+if [ "${1:-}" = case ]; then
+	t start
+	scenario baseline
+	t theme dark
+	case_shot() {
+		if [ "$phone" = on ]; then t ctl phone on; fi
+		shot "$1"
+		t ctl phone off
+	}
+	for layout in wide-dark wide-light narrow phone side; do
+		t ctl phone off
+		phone=off
+		case "$layout" in
+			wide-dark) t size 1280 860; t theme dark; label=agents-wide-dark ;;
+			wide-light) t size 1280 860; t theme light; label=agents-wide-light ;;
+			narrow) t size 760 900; t theme dark; label=agents-760 ;;
+			phone) t size 390 844; phone=on; label=phone-needs ;;
+			side) t size 874 402; phone=on; label=phone-side-needs ;;
+		esac
+		t key 1
+		case_shot "$label"
+		t key 2
+		case_shot "case-projects-$layout"
+		t key 1
+		t key '?'
+		case_shot "case-keys-$layout"
+		t key escape
+		t key ,
+		for page in 1 2 3; do
+			t key "$page"
+			case "$page" in 1) page_label=general ;; 2) page_label=replies ;; 3) page_label=areas ;; esac
+			case_shot "settings-$page_label-$layout"
+		done
+		t key escape
+		t key n
+		case_shot "case-new-project-$layout"
+		t key enter
+		t type 'Tidy the release notes'
+		case_shot "case-new-message-$layout"
+		t key escape
+	done
+	t log
+	exit
+fi
+
 t start
 sleep 2
 
@@ -655,12 +702,12 @@ t theme dark
 
 # --- Layer chips: git in the header, rumen and forge a line under it, repos --
 t key 2
-for chip in branch 'open beads' 'open pull' repositories; do t click "[title^='$chip']"; done
+for chip in Branch 'Open beads' 'Open pull' Repositories; do t click "[title^='$chip']"; done
 shot projects-layers
 t size 390 844
 shot phone-projects-layers
 t size 1728 1050
-for chip in branch 'open beads' 'open pull' repositories; do t click "[title^='$chip']"; done
+for chip in Branch 'Open beads' 'Open pull' Repositories; do t click "[title^='$chip']"; done
 t key 1
 
 # --- Search: the kept filter, the one row's field on the phone, projects ----
@@ -941,9 +988,9 @@ t key escape
 t click '.ar-lane.is-needs .ar-card:nth-child(4) .ar-card-main'
 shot phone-carousel
 # The left thumb: the row and the rail mirrored, from the view switch's hold.
-hold_row '.ar-row-views' 'left thumb'
+hold_row '.ar-row-views' 'Left thumb'
 shot phone-left-thumb
-hold_row '.ar-row-views' 'right thumb'
+hold_row '.ar-row-views' 'Right thumb'
 # TOUCH, which Tern no longer draws, open in the carousel: its restart. The
 # new scenario's list lands a moment after the switch, so the tap waits.
 scenario undrawn
@@ -956,7 +1003,7 @@ shot phone-undrawn
 # hold reaches a fleet with no card (`h` / `l` step over it).
 scenario background
 sleep 1.5
-hold_row '.ar-row-lane' fleet
+hold_row '.ar-row-lane' Fleet
 shot phone-background
 scenario baseline
 lane working
@@ -1038,7 +1085,7 @@ shot projects-open
 t key escape
 # The plus opens step 2 of the shared form, before any agent starts. Its title
 # names it: the project page's icon before it is an `is-plus` button too.
-t click ".ar-ibtn[title^='new agent in']"
+t click ".ar-ibtn[title^='New agent in']"
 t type 'start with the export'
 shot projects-new-agent
 t key cmd+enter
@@ -1057,7 +1104,7 @@ t key 2
 t click '.ar-prow'
 shot phone-projects-open
 t key escape
-t click ".ar-ibtn[title^='new agent in']"
+t click ".ar-ibtn[title^='New agent in']"
 t type 'start with the export'
 shot phone-projects-new
 t key cmd+enter
@@ -1119,7 +1166,7 @@ t key 1
 
 # --- Glide: a quick action moves the open fixture card into working -------------
 t size 1280 860
-t click '[title="agents"]'
+t click '[title="Agents"]'
 scenario baseline
 t key escape
 t ctl move 100 220

@@ -81,7 +81,7 @@ do
 	-- Six tools of about 30 KB of JSON against about 4 KB of prompt: tools lead.
 	check("tools are the biggest part of the sample", by.tools > by.main and by.tools > by.files, tostring(by.tools))
 	check("the skill list is a part of its own", by.skills > 0 and by.skills < by.main)
-	check("labels are set", p.parts[1].label == "main prompt" and p.parts[3].label == "tool definitions")
+	check("labels are set", p.parts[1].label == "Main prompt" and p.parts[3].label == "Tool definitions")
 end
 check("loaded files in the prompt's order", #p.loaded == 2 and p.loaded[1] == USER_FILE and p.loaded[2] == MINE, table.concat(p.loaded, ","))
 check("each loaded file has tokens", (p.tokens[USER_FILE] or 0) > 0 and (p.tokens[MINE] or 0) > 0)

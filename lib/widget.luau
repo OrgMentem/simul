@@ -119,7 +119,7 @@ function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: C
 	local also = string.format("Also: %d working · %d idle", counts.working, counts.idle)
 	if n == 0 then
 		return {
-			text = "all clear",
+			text = "All clear",
 			tone = "muted",
 			title = "Queue: nothing needs you\n" .. also .. "\nClick: show Agent Radar",
 			command = commands.open,

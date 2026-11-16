@@ -177,7 +177,7 @@ check("the home folder and / are never a projects folder", B.valid_path("~") == 
 -- Settings › Areas, list mode.
 local body = page(ctx)
 check("list mode: a line per area with its name and projects folder fields", Fake.by_key(body, "bxf-name-1") ~= nil and Fake.by_key(body, "bxf-path-2") ~= nil and string.find(Fake.text(body), "~/@research", 1, true) ~= nil)
-check("list mode: the projects folder used last is marked", string.find(Fake.text(body), "last used", 1, true) ~= nil)
+check("list mode: the projects folder used last is marked", string.find(Fake.text(body), "Last used", 1, true) ~= nil)
 check("list mode: move, remove and the add line", Fake.find(body, function(n) return Fake.act(n) == "bx-del=1" end) ~= nil and Fake.by_key(body, "bxf-add") ~= nil)
 local function has_path(tree: any, id: string): boolean
 	local full = B.field_path(id)
@@ -237,7 +237,7 @@ local t3 = tree()
 check("the pattern's folders become areas marked from pattern; the pattern is stored", J.get(Areas.find(t3, "dev"), "from") == "pattern" and J.get(Areas.find(t3, "pim"), "from") == nil and Areas.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
 local pbody = page(ctx)
 check("pattern mode: the pattern field's path names its editor", has_path(pbody, "pattern"))
-check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "valid: 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
+check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Valid: 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
 
 -- The repos layer reads every projects folder.
 check("the repos layer reads every area's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
@@ -322,7 +322,7 @@ files[REG] = '{\n  "version": 1,\n  "owner": "hand",\n  "areas": [\n    { "name"
 Store.forget()
 local before = files[REG]
 local hbody = page(ctx)
-check("owner hand: the page says read only and why", string.find(Fake.text(hbody), "read only", 1, true) ~= nil and string.find(Fake.text(hbody), "hand", 1, true) ~= nil)
+check("owner hand: the page says read only and why", string.find(Fake.text(hbody), "Read only", 1, true) ~= nil and string.find(Fake.text(hbody), "hand", 1, true) ~= nil)
 check("owner hand: no mode switch, no remove, no add line, no agent", Fake.find(hbody, function(n) return Fake.act(n) == "bx-del=1" end) == nil and Fake.by_key(hbody, "bxf-add") == nil and Fake.by_key(hbody, "go") == nil and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
 B.act(ctx, nil, "bx-del", "1", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)

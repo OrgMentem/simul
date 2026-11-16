@@ -225,8 +225,8 @@ local function tile(ctx: C.ViewCtx, path: string, label: string, act: string, ke
 		U.node("image", { blob = shown.blob, aria = path }),
 		U.div("ar-attach-meta", meta, "meta"),
 		if string.match(act, "^unattach=r%d+") ~= nil
-			then U.keep_tap(U.ibutton("x", "x", "remove this image", nil, "ar-attach-x"), act)
-			else U.ibutton("x", "x", "remove this image", act, "ar-attach-x"),
+			then U.keep_tap(U.ibutton("x", "x", "Remove this image", nil, "ar-attach-x"), act)
+			else U.ibutton("x", "x", "Remove this image", act, "ar-attach-x"),
 	}, key)
 end
 

@@ -40,11 +40,11 @@ function F.no_area(counts: any): boolean
 end
 
 local function words(view: any, counts: any): string
-	if view.kind == "all" or (view.kind == "follow" and not follow_present(view)) then return "all" end
+	if view.kind == "all" or (view.kind == "follow" and not follow_present(view)) then return "All" end
 	if view.kind == "follow" then return mode(view).name end
 	local names = {}
 	for _, row in counts.areas do if row.in_view then table.insert(names, row.name) end end
-	if #names == 0 then return "choose" end
+	if #names == 0 then return "Choose" end
 	if #names > 3 then return names[1] .. ", " .. names[2] .. " +" .. tostring(#names - 2) end
 	return table.concat(names, ", ")
 end
@@ -69,8 +69,8 @@ function F.scope(ctx: any): any?
 	table.insert(kids, U.icon(if F.open(ctx) then "chev-up" else "chev"))
 	local button = U.el("button", {
 		key = "scope", class = "ar-fc-scope" .. (if counts.need > 0 then " has-need" else "") .. (if F.open(ctx) then " is-on" else ""),
-		title = "areas: " .. label,
-		attrs = { ["aria-label"] = "areas: " .. label, ["aria-expanded"] = tostring(F.open(ctx)), ["aria-haspopup"] = "dialog" },
+		title = "Areas: " .. label,
+		attrs = { ["aria-label"] = "Areas: " .. label, ["aria-expanded"] = tostring(F.open(ctx)), ["aria-haspopup"] = "dialog" },
 	}, kids)
 	-- Even at rest the finger lands on a field: opening search raises the keyboard.
 	return U.keep_tap(button, "fc-open")
@@ -86,9 +86,9 @@ end
 local function info(view: any): string
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " maps to no area. Every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
-		elseif not follow_present(view) then "No Focus is set. \"all\" shows every agent."
+		elseif not follow_present(view) then "No Focus is set. \"All\" shows every agent."
 		else "The checks show the areas that this roster shows."
-	return reason .. " Agents in no area always show. With \"choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"follow Focus\", when you turn off \"show areas (experimental)\", or when Radar reloads. Add an area in settings › Areas to get area rows."
+	return reason .. " Agents in no area always show. With \"Choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Radar reloads. Add an area in Settings › Areas to get area rows."
 end
 
 local function stack(projects: { any }, logos: any): any
@@ -108,7 +108,7 @@ function F.panel(ctx: any): any?
 	local parts, lit = F.parts(view)
 	local lens = {}
 	for _, part in parts do
-		local label = if part == "follow" then "follow Focus" elseif part == "all" then "all" else "choose"
+		local label = if part == "follow" then "Follow Focus" elseif part == "all" then "All" else "Choose"
 		local kids = {}
 		if part == "follow" then table.insert(kids, Identity.badge(mode(view))) end
 		table.insert(kids, U.text("ar-fc-label", label, "label"))
@@ -120,11 +120,11 @@ function F.panel(ctx: any): any?
 	end
 	local top = U.div("ar-fc-top", {
 		U.div("ar-fc-lens", lens, "lens"),
-		control("info", "ar-fc-info" .. (if ui.focus_info then " is-on" else ""), "about shown areas", "fc-info", { U.icon("info") }, ui.focus_info == true),
+		control("info", "ar-fc-info" .. (if ui.focus_info then " is-on" else ""), "About shown areas", "fc-info", { U.icon("info") }, ui.focus_info == true),
 	}, "top")
 	local rows = {}
 	local function row(data: any, index: number, none: boolean)
-		local name = if none then "no area" else data.name
+		local name = if none then "No area" else data.name
 		table.insert(rows, control("r" .. tostring(index), "ar-fc-row" .. (if data.in_view then " is-on" else "") .. (if none then " is-none" else "") .. (if cur == index then " is-cur" else ""), name,
 			if none then "focus-toggle-all" else "focus-area=" .. name, {
 				U.div("ar-fc-check", if data.in_view then { U.icon("check") } else {}, "check"),
@@ -137,19 +137,19 @@ function F.panel(ctx: any): any?
 	local body = {}
 	if ui.focus_info then table.insert(body, U.text("ar-fc-note", info(view), "info")) end
 	for _, node in rows do table.insert(body, node) end
-	return U.el("div", { key = "focus-panel", class = "ar-fc-panel", attrs = { role = "dialog", ["aria-label"] = "areas" } }, {
+	return U.el("div", { key = "focus-panel", class = "ar-fc-panel", attrs = { role = "dialog", ["aria-label"] = "Areas" } }, {
 		U.div("ar-keep-back", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "keep-stay"),
 		top,
 		U.keep_scroll("ar-fc-list", body, "list", true),
-		control("foot", "ar-fc-foot" .. (if cur == #rows + 1 then " is-cur" else ""), "settings › Focus", "fc-map", {
-			U.icon("sliders"), U.text("ar-fc-area", "edit mapping", "label"), U.icon("arrow-right"),
+		control("foot", "ar-fc-foot" .. (if cur == #rows + 1 then " is-cur" else ""), "Settings › Focus", "fc-map", {
+			U.icon("sliders"), U.text("ar-fc-area", "Edit mapping", "label"), U.icon("arrow-right"),
 		}),
 	})
 end
 
 function F.scrim(ctx: any): any?
 	if not F.open(ctx) then return nil end
-	return control("focus-scrim", "ar-fc-scrim", "close areas", "fc-close", {})
+	return control("focus-scrim", "ar-fc-scrim", "Close areas", "fc-close", {})
 end
 
 -- The roster provides its existing action, field-focus and reveal paths.

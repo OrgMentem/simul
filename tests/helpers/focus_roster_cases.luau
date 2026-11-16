@@ -549,12 +549,12 @@ function Cases.override_surfaces(R)
 		for _,a in quiet.agents do a.lane="idle"; a.own_lane=nil end
 		quiet.facts.counts={needs=0,working=0,idle=11,fleet=0}
 		R.adopt(r,quiet,os.time()); r.ui.view="agents"; ctx=R.ctx(r)
-		check(kind.." all-clear follows roster counts",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="all clear" end)~=nil)
+		check(kind.." all-clear follows roster counts",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="All clear" end)~=nil)
 		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)
 		r.ui.open=nil; r.ui.cursor={}; r.ui.lane="needs"
 		ctx=R.ctx(r)
 		check(kind.." empty Choose all-clear counts",Top.counts(ctx.list).needs==0 and #ctx.list.agents==0)
-		check(kind.." empty Choose drawing",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="no agents running" end)~=nil)
+		check(kind.." empty Choose drawing",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="No agents running" end)~=nil)
 	end
 	Past.set({}); Layers.reset()
 end

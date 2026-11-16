@@ -56,7 +56,7 @@ local HIGH: { [string]: boolean } = {
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works
 -- in the editor). `save`: a quick reply is being edited, so "change it" saves it.
 local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean): any
-	local label = if save then "save" else short(row.label)
+	local label = if save then "Save" else short(row.label)
 	local children: { any } = {}
 	if row.scope == "focus" and row.act == nil then
 		local act = if row.keys[1] == "↑" then "fc-move" else "fc-lens"

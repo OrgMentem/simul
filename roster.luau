@@ -204,7 +204,7 @@ local function blank(text: string): boolean
 end
 
 local function notice(roster: Roster, text: string)
-	roster.ui.notice = { text = text, expires = os.time() + NOTICE_S }
+	roster.ui.notice = { text = U.sentence(text), expires = os.time() + NOTICE_S }
 end
 
 -- Saves the block state now (drafts included), instead of at the end of the hook.
@@ -1077,7 +1077,7 @@ local function advance_resumes(roster: Roster, now: number): boolean
 		elseif now - resume.at > C.TIME.resume_wait_s then
 			resumes[file] = nil
 			Past.release(file)
-			notice(roster, "the session did not resume")
+			notice(roster, "The session did not resume")
 			changed = true
 		end
 	end
@@ -1416,7 +1416,7 @@ end
 -- refuses (the notice says so); it never drops a record.
 local function append(roster: Roster, record: C.Action): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
-		notice(roster, "busy, try again")
+		notice(roster, "Busy, try again")
 		return false
 	end
 	-- An agent of another window is served by that window, not by this roster's
@@ -1428,14 +1428,14 @@ local function append(roster: Roster, record: C.Action): boolean
 	table.insert(roster.outbox, record)
 	if #tern.json.encode(outbox_value(roster)) > C.LIMIT.out_bytes then
 		table.remove(roster.outbox)
-		notice(roster, if #roster.outbox == 0 then "too long to send" else "busy, try again")
+		notice(roster, if #roster.outbox == 0 then "Too long to send" else "Busy, try again")
 		return false
 	end
 	if not write_outbox(roster) then
 		-- Not on disk: the record leaves memory too, so the draft does not sit
 		-- in `sending` for an action no window will ever see.
 		table.remove(roster.outbox)
-		notice(roster, "could not store the action, try again")
+		notice(roster, "Could not store the action, try again")
 		return false
 	end
 	roster.out_dirty = false
@@ -1447,7 +1447,7 @@ end
 -- while the list is stale.
 local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?): C.Action?
 	if stale_now(roster) then
-		notice(roster, "not updating, try again later")
+		notice(roster, "Not updating, try again later")
 		return nil
 	end
 	local ui = roster.ui
@@ -1535,7 +1535,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		end
 		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" then
 			if status == "refused" or status == "failed" then
-				notice(roster, "not done: " .. (detail or status))
+				notice(roster, "Not done: " .. (detail or status))
 			end
 		end
 		-- A queued send taken back from omp returns to the field; a refusal
@@ -1553,7 +1553,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 						queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
 					end
 				else
-					notice(roster, "not taken back: " .. (detail or status))
+					notice(roster, "Not taken back: " .. (detail or status))
 				end
 			end
 		end
@@ -1602,7 +1602,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			end
 			if status ~= "done" then
-				notice(roster, "not answered: " .. (detail or status))
+				notice(roster, "Not answered: " .. (detail or status))
 			end
 		end
 		if record.act == "close" then
@@ -1642,25 +1642,25 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				require("./lib/fx").started(roster, tonumber(detail) :: number)
 			end
 			if status == "refused" then
-				notice(roster, "not started: " .. (detail or status))
+				notice(roster, "Not started: " .. (detail or status))
 			end
 		elseif record.act == "omp-screen" or record.act == "open-file" then
 			-- The new tab or the opened file is the feedback.
 			if status ~= "done" then
-				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "the file did not open: ") .. (detail or status))
+				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "The file did not open: ") .. (detail or status))
 			end
 		elseif record.act == "terminal" then
 			-- The new tab is the feedback of a shell that opened.
 			if status ~= "done" then
-				notice(roster, "no terminal: " .. (detail or status))
+				notice(roster, "No terminal: " .. (detail or status))
 			end
 		elseif record.act == "git" then
 			if status ~= "done" then
-				notice(roster, "no git block: " .. (detail or status))
+				notice(roster, "No git block: " .. (detail or status))
 			end
 		elseif record.act == "files" then
 			if status ~= "done" then
-				notice(roster, "no Files pane: " .. (detail or status))
+				notice(roster, "No Files pane: " .. (detail or status))
 			end
 		elseif record.act == "resume" then
 			-- A past session being resumed: the agent's pane, or the session's
@@ -2151,7 +2151,7 @@ local function revive(roster: Roster, record: C.Revive)
 	end
 	tern.log.warn("agent-radar roster: the window half stopped writing the list; reloading the plugin", string.format("list %d s old, reload %d", now - record.list_at, record.tries))
 	pcall(function()
-		roster.cx:toast("info", "Agent Radar stopped updating", "reloading it")
+		roster.cx:toast("info", "Agent Radar stopped updating", "Reloading it")
 	end)
 	local started, err = pcall(tern.process.run, { cli, "plugin", "reload", tern.plugin.id }, { timeout_ms = 30000 }, function(result: ProcessResult, _cx: any)
 		if result.status ~= 0 then
@@ -2565,11 +2565,11 @@ end
 local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
 	local agent = find_agent(roster.list, pane)
 	if agent == nil then
-		notice(roster, "that agent is gone")
+		notice(roster, "That agent is gone")
 		return
 	end
 	if kind == "interrupt" and agent.state ~= "working" then
-		notice(roster, "nothing to interrupt: it is not working")
+		notice(roster, "Nothing to interrupt: it is not working")
 		return
 	end
 	local sheet = Route.sheet(kind, agent.pane)
@@ -2589,7 +2589,7 @@ local function open_background(roster: Roster, kind: C.SheetKind, pane: number?)
 		end
 	end
 	if row == nil then
-		notice(roster, "that agent is gone")
+		notice(roster, "That agent is gone")
 		return
 	end
 	leave_editor(roster)
@@ -2828,7 +2828,7 @@ local function save_actions(roster: Roster, list: { C.QuickAction }): boolean
 	-- to LIMIT.actions_bytes encoded.
 	local bytes = #tern.json.encode(list)
 	if bytes > C.LIMIT.actions_bytes then
-		notice(roster, string.format("the quick actions are too long to save (%d of %d bytes): shorten a prompt or remove an action", bytes, C.LIMIT.actions_bytes))
+		notice(roster, string.format("The quick actions are too long to save (%d of %d bytes): shorten a prompt or remove an action", bytes, C.LIMIT.actions_bytes))
 		return false
 	end
 	if make_action(roster, "settings", nil, nil, { name = "actions", value = list }) == nil then
@@ -3270,7 +3270,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local outcome = Route.outcome(sheet, roster.list)
 	if outcome == nil then
 		if sheet.kind == "new" then
-			notice(roster, "a directory and a prompt are needed")
+			notice(roster, "A directory and a prompt are needed")
 		else
 			close_sheet(roster)
 		end
@@ -3371,12 +3371,12 @@ end
 -- (no store, or the answers are already on their way).
 local function form_change(roster: Roster, agent: C.Agent, change: { [string]: any }): string?
 	if Model.answering(roster.ui, agent) ~= nil then
-		notice(roster, "the answers are on their way")
+		notice(roster, "The answers are on their way")
 		return nil
 	end
 	local state = form_store(roster, agent)
 	if state == nil then
-		notice(roster, "answer this form in its pane")
+		notice(roster, "Answer this form in its pane")
 		return nil
 	end
 	local FormAnswers = require("./lib/form_answers")
@@ -3430,7 +3430,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local ui = roster.ui
 	local agent = find_agent(roster.list, pane)
 	if agent == nil then
-		notice(roster, "that agent is gone")
+		notice(roster, "That agent is gone")
 		return
 	end
 	if prompt == nil then
@@ -3440,7 +3440,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 	end
 	if stale_now(roster) then
-		notice(roster, "not updating, try again later")
+		notice(roster, "Not updating, try again later")
 		return
 	end
 	if prompt == nil and form_text(roster, agent) then
@@ -3457,7 +3457,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		local field = if live.form then tonumber(string.match(Model.answer_input_key(ui, agent), "^f(%d+)$")) else nil
 		answer = { question = dialog.question, step = if opening == "note" then "note" elseif opening == "other" then "custom" else live.step :: string, field = field }
 	elseif not Model.can_send(agent) then
-		notice(roster, "cannot take a reply now")
+		notice(roster, "Cannot take a reply now")
 		return
 	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
@@ -3530,19 +3530,19 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(text) and Reply.duplicate(draft)))
 	if again and roster.armed[pane] ~= text then
 		roster.armed[pane] = text
-		notice(roster, if draft.state == "unconfirmed" then "may have arrived: send again to confirm" else "same as the last send: send again to confirm")
+		notice(roster, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm")
 		return
 	end
 	roster.armed[pane] = nil
 	if #roster.outbox >= C.LIMIT.out_records then
-		notice(roster, "busy, try again")
+		notice(roster, "Busy, try again")
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
 	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode)
 	if record == nil then
 		if prompt ~= nil or Reply.in_flight(draft) then
-			notice(roster, "the last send is still on its way")
+			notice(roster, "The last send is still on its way")
 		end
 		return
 	end
@@ -3637,11 +3637,11 @@ local function dialog_target(roster: Roster, value: string?): (C.Agent?, C.Dialo
 	end
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil then
-		notice(roster, "the question is gone")
+		notice(roster, "The question is gone")
 		return nil, nil, nil
 	end
 	if Model.answering(roster.ui, agent) ~= nil then
-		notice(roster, "an answer is on its way")
+		notice(roster, "An answer is on its way")
 		return nil, nil, nil
 	end
 	return agent, dialog, live
@@ -3769,7 +3769,7 @@ end
 local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	local state = form_store(roster, agent)
 	if state == nil then
-		notice(roster, "answer this form in its pane")
+		notice(roster, "Answer this form in its pane")
 		return
 	end
 	require("./lib/form_answers").show(state, agent)
@@ -3801,7 +3801,7 @@ local function answer_other(roster: Roster, value: string?)
 	end
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil then
-		notice(roster, "the question is gone")
+		notice(roster, "The question is gone")
 		return
 	end
 	if live.step == "question" then
@@ -3835,7 +3835,7 @@ local function answer_note(roster: Roster, value: string?)
 		local agent = find_agent(roster.list, tonumber(form_pane))
 		local state = if agent ~= nil then form_store(roster, agent) else nil
 		if agent == nil or state == nil then
-			notice(roster, "answer this form in its pane")
+			notice(roster, "Answer this form in its pane")
 			return
 		end
 		require("./lib/form_answers").show(state, agent)
@@ -3863,7 +3863,7 @@ local function answer_note(roster: Roster, value: string?)
 	-- A note whose text is still on its way: a field opened now would hold
 	-- that text, which the send's ack then clears (Reply.on_ack).
 	if Reply.in_flight(Reply.draft(roster.ui, agent, os.time())) then
-		notice(roster, "the last note is still on its way")
+		notice(roster, "The last note is still on its way")
 		return
 	end
 	send_answer(roster, agent, dialog, live, { note = at, label = label }, "note", at)
@@ -4172,9 +4172,9 @@ local function paste_image(roster: Roster, key: any): boolean
 		if result.status == 0 and saved ~= nil then
 			attach_image(roster, buf, draft, saved)
 		elseif result.status == 2 then
-			notice(roster, "the clipboard holds no image")
+			notice(roster, "The clipboard holds no image")
 		else
-			notice(roster, "could not save the clipboard's image")
+			notice(roster, "Could not save the clipboard's image")
 			tern.log.warn("agent-radar roster: clip-image.sh failed", result.status, result.stderr)
 		end
 		pcall(function()
@@ -4183,7 +4183,7 @@ local function paste_image(roster: Roster, key: any): boolean
 		end)
 	end)
 	if not started then
-		notice(roster, "could not save the clipboard's image")
+		notice(roster, "Could not save the clipboard's image")
 		warn_once("clip-image", "cannot run clip-image.sh", tostring(err))
 	end
 	return true
@@ -4241,7 +4241,7 @@ local function jump_to(roster: Roster, pane: number)
 		roster.cx:open(url)
 	end)
 	if not ok then
-		notice(roster, "cannot jump: " .. tostring(err))
+		notice(roster, "Cannot jump: " .. tostring(err))
 	end
 end
 
@@ -4801,7 +4801,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				copy_text(roster, text)
 				-- A cut message changes what a paste gives: that stays a notice.
 				if shortened then
-					notice(roster, "message copied (shortened)")
+					notice(roster, "Message copied (shortened)")
 				else
 					require("./lib/fx").copied(roster, "a" .. tostring(agent.pane))
 				end
@@ -4924,7 +4924,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local key = C.report_key(agent.omp_session :: string)
 			local ok, raw = pcall(tern.kv.get, key)
 			if not ok then
-				notice(roster, "could not read the crew choice, try again")
+				notice(roster, "Could not read the crew choice, try again")
 				return
 			end
 			local old = C.read_report(raw)
@@ -4942,7 +4942,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				end
 				local ok_ledger, ledger = pcall(tern.kv.get, C.LINKS_KEY)
 				if not ok_ledger then
-					notice(roster, "could not read the open messages, try again")
+					notice(roster, "Could not read the open messages, try again")
 					return
 				end
 				for _, e in Links.read(ledger) do add(e) end
@@ -4954,7 +4954,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local row = { reports_to = if leaving then "user" else "parent", at = os.time() + 1,
 				cancelled = if #cancelled > 0 then cancelled else nil }
 			if not pcall(require("./lib/kv").shared, tern, key, row) then
-				notice(roster, "could not save the crew change")
+				notice(roster, "Could not save the crew change")
 			end
 		end
 	elseif act == "snooze-alert" then
@@ -5648,7 +5648,7 @@ tern.block.define("roster", {
 		if roster.excess then
 			return {
 				main = U.node("col", nil, {
-					U.div("ar-app", { U.text("ar-muted", "one roster per window") }, "app"),
+					U.div("ar-app", { U.text("ar-muted", "One roster per window") }, "app"),
 				}),
 			}
 		end

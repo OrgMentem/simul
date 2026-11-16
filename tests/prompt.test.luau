@@ -89,7 +89,7 @@ check("a short prompt over a long response is whole, with no tap", not Fake.has_
 local cut = bubble_of(BIG_PROMPT, LONG)
 check("a long prompt over a long response is cut, and a tap opens it",
 	Fake.has_class(cut, "is-cut") and Fake.act(cut) == "stream-toggle=5:p880"
-		and string.find(Fake.text(Fake.by_key(cut, "meta")), "you", 1, true) ~= nil, Fake.act(cut))
+		and string.find(Fake.text(Fake.by_key(cut, "meta")), "You", 1, true) ~= nil, Fake.act(cut))
 local opened = bubble_of(BIG_PROMPT, LONG, { ["5:p880"] = true })
 check("once opened it shows whole, and the next tap cuts it", Fake.has_class(opened, "is-open") and not Fake.has_class(opened, "is-cut")
 	and Fake.act(opened) == "stream-toggle=5:p880")

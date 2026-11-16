@@ -263,7 +263,7 @@ do
 	for _, row in Route.rows(Route.state(asking)) do
 		asking_rows[row.label] = true
 	end
-	check("the dock lists the dialog keys, not the lanes'", asking_rows["send the answer"] == true and asking_rows["option (also ↑ ↓)"] == true and asking_rows["card (also ↑ ↓)"] == nil)
+	check("the dock lists the dialog keys, not the lanes'", asking_rows["Send the answer"] == true and asking_rows["Option (also ↑ ↓)"] == true and asking_rows["Card (also ↑ ↓)"] == nil)
 	check("⌃ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", ctrl = true }) == nil)
 	-- The field for your own answer is an editor without quick replies.
 	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
@@ -278,12 +278,12 @@ do
 	for _, row in Route.rows(state) do
 		acts[row.label] = true
 	end
-	check("its dock lists no quick replies", acts["send a quick reply; the draft stays"] == nil and acts["send"] == true)
+	check("its dock lists no quick replies", acts["Send a quick reply; the draft stays"] == nil and acts["Send"] == true)
 	local dock = {}
 	for _, row in Route.rows(Route.state(at(single))) do
 		dock[row.label] = true
 	end
-	check("a dialog card's dock lists its keys", dock["answer with that option"] == true and dock["answer with the keys"] == true and dock["send the answers"] == nil)
+	check("a dialog card's dock lists its keys", dock["Answer with that option"] == true and dock["Answer with the keys"] == true and dock["Send the answers"] == nil)
 end
 
 -- x, b, i, X, r, n and esc follow `when` ---------------------------------------------------
@@ -406,7 +406,7 @@ do
 	for _, row in Route.rows(Route.state(explorer)) do
 		sheet_rows[row.label] = true
 	end
-	check("explorer: the dock lists its own keys only", sheet_rows["resume it"] == true and sheet_rows["close"] == true and sheet_rows["session (also ↑ ↓)"] == true and sheet_rows["resume the session"] == nil)
+	check("explorer: the dock lists its own keys only", sheet_rows["Resume it"] == true and sheet_rows["Close"] == true and sheet_rows["Session (also ↑ ↓)"] == true and sheet_rows["Resume the session"] == nil)
 end
 
 
@@ -825,7 +825,7 @@ do
 			table.insert(labels, row.label)
 		end
 		local joined = table.concat(labels, "|")
-		return string.find(joined, "after the turn", 1, true) ~= nil and string.find(joined, "leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
+		return string.find(joined, "After the turn", 1, true) ~= nil and string.find(joined, "Leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
 	end)())
 	local plain = editing_of(105, "working")
 	check("⌃1 in a working agent's field is no quick reply", act_of(route(plain, { name = "1", ctrl = true })) == "edit")
@@ -886,7 +886,7 @@ do
 	end
 	local one = Route.targets(list, 105)
 	check("its card's restart keeps that agent, working and on the newest omp", #one == 1 and one[1].pane == 105 and one[1].undrawn == true and one[1].identity.state == "working")
-	check("its review row says `not drawn`", one[1] ~= nil and one[1].versions == "not drawn")
+	check("its review row says `not drawn`", one[1] ~= nil and one[1].versions == "Not drawn")
 	check("an undrawn agent whose omp the window has not found cannot restart", #Route.targets(list, 102) == 0)
 	check("the whole review still lists only idle agents on an older omp", #Route.targets(list) == 1 and Route.targets(list)[1].pane == 108)
 	local r = { name = "r", text = "r" }
@@ -896,7 +896,7 @@ do
 	for _, row in Route.rows(Route.state(lost)) do
 		labels[row.label] = true
 	end
-	check("the dock offers its restart, not the review, on that card", labels["restart it (Tern stopped drawing it)"] == true and labels["restart review"] == nil)
+	check("the dock offers its restart, not the review, on that card", labels["Restart it (Tern stopped drawing it)"] == true and labels["Restart review"] == nil)
 end
 
 -- A start in flight is asked once (S6) ------------------------------------------------------------------

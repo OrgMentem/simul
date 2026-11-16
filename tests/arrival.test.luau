@@ -333,7 +333,7 @@ do
 	local fx = card_fx(ctx, agent, 1)
 	local chip = Arrival.head_chip(ctx, agent)
 	check("the next card itself gets no banner and no split", #classes(fx, "ar-ld-ban") == 0 and not string.find(Arrival.card_class(ctx, agent, 1), "split", 1, true))
-	check("its own header is marked: an edge and a wash, and new before its pill", #classes(fx, "ar-ld-own") == 1 and chip ~= nil and chip.p.text == "new")
+	check("its own header is marked: an edge and a wash, and new before its pill", #classes(fx, "ar-ld-own") == 1 and chip ~= nil and chip.p.text == "New")
 	clock = 100 + 30000
 	ctx = ctx_of(roster)
 	ctx.arrival = Arrival.view(roster, ctx)

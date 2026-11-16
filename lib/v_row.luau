@@ -56,7 +56,7 @@ Row.SHOWN = 5
 -- A lane's icon where only a name fits (the hold sheet's rows); the lane
 -- toggle draws working as Tern's spinner instead (`lane_mark`).
 local ICON: { [string]: string } = { needs = "bell", working = "run", idle = "pause", fleet = "stash" }
-local SHORT: { [string]: string } = { needs = "needs", working = "working", idle = "idle", fleet = "fleet" }
+local SHORT: { [string]: string } = { needs = "Needs", working = "Working", idle = "Idle", fleet = "Fleet" }
 local TIER_ICON: { [number]: string } = { [0] = "sun", [1] = "pause" }
 
 -- Whether a pane of this size is narrow: the narrow (640 px) and short (500
@@ -169,7 +169,7 @@ function Row.lane_rows(ctx: C.ViewCtx, counts: { [string]: number }, cur: string
 	local tiers = if list ~= nil then Snooze.tiers(list, ctx.now) else {}
 	if #tiers > 1 then
 		for _, tier in tiers do
-			table.insert(out, { id = "row-open=" .. tostring(tier.agents[1].pane), label = "idle: " .. Snooze.TAG[tier.n], icon = TIER_ICON[tier.n] or "pause", detail = tostring(#tier.agents) })
+			table.insert(out, { id = "row-open=" .. tostring(tier.agents[1].pane), label = "Idle: " .. (if tier.n == 0 then "warm" else "cold"), icon = TIER_ICON[tier.n] or "pause", detail = tostring(#tier.agents) })
 		end
 	elseif cur ~= "idle" and counts.idle > 0 then
 		table.insert(out, { id = "lane=idle", label = Top.LABEL.idle, icon = ICON.idle, detail = tostring(counts.idle) })
@@ -247,8 +247,8 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "lane",
 		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
-		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and the other lanes" else "idle and the fleet") else ""),
-		attrs = { ["aria-label"] = if agents then "lanes: show " .. Top.LABEL[next_lane] else "agents" },
+		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and the other lanes" else "idle and the fleet") else ""),
+		attrs = { ["aria-label"] = if agents then "Lanes: show " .. (if next_lane == "working" then "working" else "needs you") else "Agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
 	}, kids)
 end
@@ -263,16 +263,16 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	if list ~= nil then
 		for _, other in ctx.focus_others or list.facts.others do
 			if other.needs > 0 then
-				table.insert(rows, { id = "row-note", label = "window " .. tostring(other.window) .. ": " .. need_words(other.needs), icon = "bell" })
+				table.insert(rows, { id = "row-note", label = "Window " .. tostring(other.window) .. ": " .. need_words(other.needs), icon = "bell" })
 			end
 		end
 	end
-	table.insert(rows, { id = "sheet-settings", label = "settings", icon = "sliders" })
+	table.insert(rows, { id = "sheet-settings", label = "Settings", icon = "sliders" })
 	local other = if ctx.settings.thumb == "left" then "right" else "left"
-	table.insert(rows, { id = "row-thumb=" .. other, label = other .. " thumb", icon = "arrow-" .. other })
+	table.insert(rows, { id = "row-thumb=" .. other, label = (if other == "right" then "Right" else "Left") .. " thumb", icon = "arrow-" .. other })
 	if ctx.ui.view == "projects" then
 		for _, layer in Top.layer_list(ctx) do
-			table.insert(rows, { id = "layer=" .. layer.name, label = layer.name, icon = layer.icon, detail = if layer.on then "on" else "off" })
+			table.insert(rows, { id = "layer=" .. layer.name, label = layer.label, icon = layer.icon, detail = if layer.on then "On" else "Off" })
 		end
 	end
 	return rows
@@ -284,8 +284,8 @@ local function view_switch(ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "views",
 		class = "ar-row-btn ar-row-views" .. (if others then " has-dot" else ""),
-		title = (if projects then "agents (1)" else "projects (2)") .. " · touch and hold for settings and the thumb side",
-		attrs = { ["aria-label"] = if projects then "agents" else "projects" },
+		title = (if projects then "Agents (1)" else "Projects (2)") .. " · touch and hold for settings and the thumb side",
+		attrs = { ["aria-label"] = if projects then "Agents" else "Projects" },
 		actions = { click = if projects then "view-agents" else "view-projects", hold = Row.view_rows(ctx) },
 	}, { U.icon(if projects then "users" else "folder") })
 end
@@ -315,7 +315,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	if not open then
 		table.insert(kids, U.div("ar-row-look", {
 			U.icon(if active then "funnel" else "search"),
-			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "find/filter", "t"),
+			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "Find/filter", "t"),
 		}, "look"))
 	end
 	-- The Mac's closed pill shows its key (CSS hides it on a narrow screen).
@@ -325,9 +325,9 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	end
 	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "find/filter" else "", not open))
 	if open and buf.text ~= "" then
-		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "clear the text", "row-clear", "ar-row-x"), "row-clear"))
+		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear"))
 	elseif not open and active then
-		table.insert(kids, U.ibutton("x", "x", "clear the search (esc)", "search-clear", "ar-row-x"))
+		table.insert(kids, U.ibutton("x", "x", "Clear the search (esc)", "search-clear", "ar-row-x"))
 	end
 	table.insert(kids, FocusControls.panel(ctx))
 	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil then " has-focus" else ""), kids, "find")
@@ -339,7 +339,7 @@ end
 -- focus opens the form, roster.luau `on_focus`), and no click of its own (a
 -- mouse click would fire both). The Mac shows its word and key too.
 local function plus(): any
-	local kids: { any } = { U.icon("plus"), U.text("ar-row-wl", "new agent", "wl") }
+	local kids: { any } = { U.icon("plus"), U.text("ar-row-wl", "New agent", "wl") }
 	local cap = Card.key("sheet-new", "agents")
 	if cap ~= nil then
 		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
@@ -348,8 +348,8 @@ local function plus(): any
 	return U.el("button", {
 		key = "new",
 		class = "ar-row-btn ar-row-new",
-		title = "start an agent (n)",
-		attrs = { ["aria-label"] = "start an agent" },
+		title = "Start an agent (n)",
+		attrs = { ["aria-label"] = "Start an agent" },
 	}, kids)
 end
 
@@ -364,14 +364,14 @@ local function new_row(sheet: C.Sheet): { any }
 		U.el("button", {
 			key = "back",
 			class = "ar-row-btn",
-			title = if naming then "back to the projects (esc)" else "close (esc)",
-			attrs = { ["aria-label"] = if naming then "back to the projects" else "close" },
+			title = if naming then "Back to the projects (esc)" else "Close (esc)",
+			attrs = { ["aria-label"] = if naming then "Back to the projects" else "Close" },
 			actions = { click = if naming then "new-name-off" else "sheet-cancel" },
 		}, { U.icon("arrow-left") }),
 	}
-	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./areas_editor").placeholder(sheet) or "name the new project") else "find a project", false) }
+	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./areas_editor").placeholder(sheet) or "Name the new project") else "Find a project", false) }
 	if not naming and buf.text ~= "" then
-		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
+		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "Clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
 	end
 	table.insert(kids, U.div("ar-row-find is-open" .. (if buf.text ~= "" then " is-active" else ""), inner, "new"))
 	if naming then
@@ -379,8 +379,8 @@ local function new_row(sheet: C.Sheet): { any }
 		table.insert(kids, U.keep_tap(U.el("button", {
 			key = "next",
 			class = "ar-row-btn" .. (if named then " is-on" else ""),
-			title = "next: the message (⏎)",
-			attrs = { ["aria-label"] = "next" },
+			title = "Next: the message (⏎)",
+			attrs = { ["aria-label"] = "Next" },
 			actions = { click = "new-next" },
 		}, { U.icon("arrow-right") }), "new-next"))
 	end
@@ -398,14 +398,14 @@ local function view_tabs(ctx: C.ViewCtx): any
 		if cap ~= nil then
 			table.insert(inner, U.keycap(cap))
 		end
-		table.insert(inner, U.text("ar-row-l", v.id, "l"))
+		table.insert(inner, U.text("ar-row-l", if v.id == "agents" then "Agents" else "Projects", "l"))
 		if list ~= nil then
 			table.insert(inner, U.text("ar-row-n", tostring(if v.id == "agents" then #list.agents else list.facts.projects), "n"))
 		end
 		local node = U.el("button", {
 			key = v.id,
 			class = "ar-row-half ar-row-tab" .. (if ctx.ui.view == v.id then " is-on" else ""),
-			title = v.id,
+			title = if v.id == "agents" then "Agents" else "Projects",
 			actions = { click = v.act },
 		}, inner)
 		table.insert(kids, if ctx.ui.search_open then U.keep_tap(node, v.act) else node)
@@ -431,8 +431,8 @@ function Row.render(ctx: C.ViewCtx): any
 		table.insert(kids, U.el("button", {
 			key = "back",
 			class = "ar-row-btn ar-row-back",
-			title = "done: close the keyboard, keep the search (⏎)",
-			attrs = { ["aria-label"] = "done" },
+			title = "Done: close the keyboard, keep the search (⏎)",
+			attrs = { ["aria-label"] = "Done" },
 			actions = { click = "row-back" },
 		}, { U.icon("arrow-left") }))
 	end
@@ -445,7 +445,7 @@ function Row.render(ctx: C.ViewCtx): any
 	table.insert(kids, U.div("ar-fill ar-row-fill", {}, "fill"))
 	table.insert(kids, plus())
 	table.insert(kids, lane_toggle(ctx))
-	table.insert(kids, U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))
+	table.insert(kids, U.ibutton("cfg", "sliders", "Settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))
 	local idle = not open and not Search.active(ui)
 	return U.div("ar-row" .. (if open then " is-open" else "") .. (if idle then " is-find-idle" else ""), kids, "row")
 end

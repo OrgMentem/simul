@@ -118,7 +118,7 @@ function Pick.prefetch(api: Api, now: number)
 	end)
 	if not started then
 		cat.loading = false
-		cat.failed = "cannot start omp models"
+		cat.failed = "Cannot start omp models"
 		tern.log.warn("agent-radar: cannot read omp's model catalogue", tostring(err))
 	end
 end
@@ -140,7 +140,7 @@ function Pick.roles(record: { [string]: string }?): { { string } }
 	local seen: { [string]: boolean } = {}
 	for _, role in FIRST do
 		if type(roles[role]) == "string" or role == "smol" then
-			table.insert(out, { role, if type(roles[role]) == "string" then roles[role] else "not set in omp" })
+			table.insert(out, { role, if type(roles[role]) == "string" then roles[role] else "Not set in omp" })
 			seen[role] = true
 		end
 	end
@@ -387,7 +387,7 @@ local function resolves(roles: { [string]: string }?, value: string): string?
 		return nil
 	end
 	local model = (roles or {})[role]
-	return if type(model) == "string" then model elseif role == "smol" then "not set in omp" else nil
+	return if type(model) == "string" then model elseif role == "smol" then "Not set in omp" else nil
 end
 
 -- The settings row `i` (Sheets.SETTINGS) for the classifier's model.
@@ -399,7 +399,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	if e == nil then
 		local to = resolves(ctx.model_roles, current)
 		table.insert(field_kids, U.el("span", { key = "preview", class = "ar-set-preview ar-mp-chip" }, {
-			U.text("ar-mp-v", if current == "off" then "off: phrase rules only" else current, "v"),
+			U.text("ar-mp-v", if current == "off" then "Off: phrase rules only" else current, "v"),
 			if to ~= nil then U.text("ar-mp-to", to, "to") else nil,
 			U.icon("chevron-down"),
 		}))
@@ -407,19 +407,19 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	local buf = if e ~= nil then e.buf else { text = "", cursor = 0 }
 	table.insert(field_kids, U.node("editor", {
 		key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf),
-		placeholder = "find a role or model", maxLines = 1,
+		placeholder = "Find a role or model", maxLines = 1,
 	}))
 	local right: { any } = {
 		U.div("ar-mp-combo", {
 			U.div("ar-field ar-pref-field ar-mp-f" .. (if e ~= nil then " is-active" else "") .. (if e ~= nil and e.bad then " is-bad" else ""), field_kids, "mpf"),
-			U.button("off", "off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-primary" else ""), title = if current == "off" then "turn the classifier on again" else "the phrase rules only" }),
+			U.button("off", "Off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-primary" else ""), title = if current == "off" then "Turn the classifier on again" else "The phrase rules only" }),
 		}, "combo"),
 	}
 	if e ~= nil and e.bad then
-		table.insert(right, U.text("ar-mp-bad", "a role is @name and a model is provider/id, with no spaces", "bad"))
+		table.insert(right, U.text("ar-mp-bad", "A role is @name and a model is provider/id, with no spaces", "bad"))
 	end
 	if current == DEFAULT then
-		table.insert(right, U.text("ar-set-d", "(default)", "d"))
+		table.insert(right, U.text("ar-set-d", "(Default)", "d"))
 	end
 	local list: any = nil
 	if e ~= nil then
@@ -437,7 +437,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 			if row.section ~= section then
 				after_models()
 				section = row.section
-				table.insert(kids, U.text("ar-mp-sec", if section == "roles" then "omp roles" elseif section == "models" then "models" else "as typed", "s-" .. section))
+				table.insert(kids, U.text("ar-mp-sec", if section == "roles" then "omp roles" elseif section == "models" then "Models" else "As typed", "s-" .. section))
 			end
 			table.insert(kids, U.el("button", {
 				key = "o" .. n,
@@ -450,9 +450,9 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 			}))
 		end
 		after_models()
-		local status = if cat.list == nil and cat.loading then "reading omp's models…"
+		local status = if cat.list == nil and cat.loading then "Reading omp's models…"
 			elseif cat.list == nil and cat.failed ~= nil then cat.failed .. ": type a model as omp names it"
-			elseif cat.list ~= nil and string.find(e.buf.text, "%S") == nil then string.format("type to find one of omp's %d models", #cat.list)
+			elseif cat.list ~= nil and string.find(e.buf.text, "%S") == nil then string.format("Type to find one of omp's %d models", #cat.list)
 			else nil
 		if status ~= nil then
 			table.insert(kids, U.text("ar-mp-more", status, "status"))

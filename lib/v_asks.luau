@@ -151,7 +151,7 @@ local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string },
 		local on = if c.toggle then set[c.option :: number] == true else picks[it.n] == c.id
 		local act = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, c.id)
 		local writes = c.id == "answer" or c.id == "fails"
-		local title = (if on then "picked: a tap takes it back · " else "puts in the field: ") .. Asks.words(it) .. ": " .. (if c.id == "answer" then "(you write)" else Asks.word(it, c.id) or c.label)
+		local title = (if on then "Picked: a tap takes it back · " else "Puts in the field: ") .. Asks.words(it) .. ": " .. (if c.id == "answer" then "(you write)" else Asks.word(it, c.id) or c.label)
 			.. (if c.rec then " · the agent recommends it" else "")
 		if c.option ~= nil then
 			table.insert(kids, option_node(c, on, act, title))
@@ -186,12 +186,12 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 		U.el("button", {
 			key = "w",
 			class = "ar-mk-need",
-			title = "the agent's words",
+			title = "The agent's words",
 			actions = { click = string.format("ask-quote=%d:%d", agent.pane, it.n) },
-		}, { U.text("ar-mk-need-t", it.need or "the agent asks:", "t") }),
+		}, { U.text("ar-mk-need-t", it.need or "The agent asks:", "t") }),
 	}
 	if not it.required then
-		table.insert(top, U.text("ar-mk-opt", "optional", "opt"))
+		table.insert(top, U.text("ar-mk-opt", "Optional", "opt"))
 	end
 	local pick = picks[it.n]
 	-- One of several keeps its toggles, so more can be picked.
@@ -199,7 +199,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 		table.insert(top, U.el("button", {
 			key = "a",
 			class = "ar-mk-pick is-on",
-			title = "take this answer back",
+			title = "Take this answer back",
 			actions = { click = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, pick) },
 		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick, typed[it.n]), "l") }))
 		return U.div("ar-mk-item is-done", { U.div("ar-mk-top", top, "top") }, "i" .. it.n)
@@ -261,7 +261,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 		U.el("button", {
 			key = "fold",
 			class = "ar-mk-fold",
-			title = if folded then "show what it asks" else "fold it away",
+			title = if folded then "Show what it asks" else "Fold it away",
 			actions = { click = "ask-fold=" .. agent.pane },
 		}, {
 			U.icon(if folded then "chev" else "chev-up"),
@@ -269,10 +269,10 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 		}),
 	}
 	if layout ~= nil and Asks.next_open(layout, answered, nil) ~= nil then
-		table.insert(head, U.el("button", { key = "next", class = "ar-mk-link", title = "answer the first marked request with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "next ›", "t") }))
+		table.insert(head, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked request with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next ›", "t") }))
 	end
 	if #items > 1 and done < #items then
-		table.insert(head, U.el("button", { key = "all", class = "ar-mk-link", title = "your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "your call on all", "t") }))
+		table.insert(head, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
 	end
 	local kids: { any } = { U.div("ar-mk-bar", head, "head") }
 	if not folded then
@@ -285,7 +285,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 		if #list > 0 then
 			table.insert(kids, U.div("ar-mk-items", list, "items"))
 		else
-			table.insert(kids, U.text("ar-mk-sub", "each one is marked in the reply: a tap on it answers it", "sub"))
+			table.insert(kids, U.text("ar-mk-sub", "Each one is marked in the reply: a tap on it answers it", "sub"))
 		end
 	end
 	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else ""), kids, "asks")
@@ -313,18 +313,18 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	end
 	local picks, typed = Asks.read(items, field_of(ctx, agent))
 	local at = table.find(layout.order, pop.n) or 1
-	local top: { any } = { group_chip(it), U.text("ar-mk-pop-need", it.need or "the agent asks this", "need") }
+	local top: { any } = { group_chip(it), U.text("ar-mk-pop-need", it.need or "The agent asks this", "need") }
 	if not it.required then
-		table.insert(top, U.text("ar-mk-opt", "optional", "opt"))
+		table.insert(top, U.text("ar-mk-opt", "Optional", "opt"))
 	end
-	table.insert(top, U.ibutton("x", "x", "close · esc", "ask-close=" .. agent.pane, "ar-mk-x"))
+	table.insert(top, U.ibutton("x", "x", "Close · esc", "ask-close=" .. agent.pane, "ar-mk-x"))
 	local nav: any? = nil
 	if #layout.order > 1 then
 		local prev, nxt = layout.order[at - 1], layout.order[at + 1]
 		nav = U.div("ar-mk-steps", {
-			U.ibutton("prev", "arrow-left", "the request before", if prev ~= nil then string.format("ask-open=%d:%d", agent.pane, prev) else nil, "ar-mk-step" .. (if prev ~= nil then "" else " is-off")),
+			U.ibutton("prev", "arrow-left", "The request before", if prev ~= nil then string.format("ask-open=%d:%d", agent.pane, prev) else nil, "ar-mk-step" .. (if prev ~= nil then "" else " is-off")),
 			U.text("ar-mk-pos", at .. " of " .. #layout.order, "pos"),
-			U.ibutton("next", "arrow-right", "the next request", if nxt ~= nil then string.format("ask-open=%d:%d", agent.pane, nxt) else nil, "ar-mk-step" .. (if nxt ~= nil then "" else " is-off")),
+			U.ibutton("next", "arrow-right", "The next request", if nxt ~= nil then string.format("ask-open=%d:%d", agent.pane, nxt) else nil, "ar-mk-step" .. (if nxt ~= nil then "" else " is-off")),
 		}, "nav")
 	end
 	local kids: { any } = { U.div("ar-mk-top", top, "top"), chips(agent, it, picks, typed) }

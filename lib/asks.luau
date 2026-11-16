@@ -122,32 +122,32 @@ function Asks.choices(it: Item): { Choice }
 			table.insert(out, { id = "o" .. k, label = o, option = k, toggle = it.answer == "several", rec = it.rec == k })
 		end
 		if it.answer == "choice" and it.rec == nil then
-			table.insert(out, { id = "call", label = "your call" })
-			table.insert(out, { id = "advise", label = "advise me" })
+			table.insert(out, { id = "call", label = "Your call" })
+			table.insert(out, { id = "advise", label = "Advise me" })
 		end
-		table.insert(out, { id = "answer", label = "write" })
+		table.insert(out, { id = "answer", label = "Write" })
 		return out
 	elseif it.group == "decide" and it.answer == "choice" then
-		return { { id = "call", label = "your call" }, { id = "advise", label = "advise me" }, { id = "answer", label = "write" } }
+		return { { id = "call", label = "Your call" }, { id = "advise", label = "Advise me" }, { id = "answer", label = "Write" } }
 	elseif (it.group == "decide" or it.group == "tell") and (it.answer == "open" or it.answer == "several") then
-		return { { id = "answer", label = "write" }, { id = "call", label = "your call" }, { id = "later", label = "later" } }
+		return { { id = "answer", label = "Write" }, { id = "call", label = "Your call" }, { id = "later", label = "Later" } }
 	elseif it.group == "decide" then
-		return { { id = "yes", label = "yes", rec = it.rec_yn == "yes" }, { id = "no", label = "no", rec = it.rec_yn == "no" }, { id = "answer", label = "write" } }
+		return { { id = "yes", label = "Yes", rec = it.rec_yn == "yes" }, { id = "no", label = "No", rec = it.rec_yn == "no" }, { id = "answer", label = "Write" } }
 	elseif it.group == "tell" then
-		local list: { Choice } = { { id = "answer", label = "answer" } }
+		local list: { Choice } = { { id = "answer", label = "Answer" } }
 		if it.agent_can then
-			table.insert(list, { id = "call", label = "your call" })
+			table.insert(list, { id = "call", label = "Your call" })
 		end
-		table.insert(list, { id = "later", label = "later" })
+		table.insert(list, { id = "later", label = "Later" })
 		return list
 	elseif it.group == "step" and it.kind == "check" then
-		return { { id = "works", label = "looks good" }, { id = "fails", label = "problem" }, { id = "later", label = "later" } }
+		return { { id = "works", label = "Looks good" }, { id = "fails", label = "Problem" }, { id = "later", label = "Later" } }
 	elseif it.group == "step" and it.agent_can then
-		return { { id = "you", label = "you do it" }, { id = "done", label = "done" }, { id = "later", label = "later" } }
+		return { { id = "you", label = "You do it" }, { id = "done", label = "Done" }, { id = "later", label = "Later" } }
 	elseif it.group == "wait" then
-		return { { id = "ok", label = "ok" } }
+		return { { id = "ok", label = "Ok" } }
 	end
-	return { { id = "done", label = "done" }, { id = "later", label = "later" } }
+	return { { id = "done", label = "Done" }, { id = "later", label = "Later" } }
 end
 
 local function clip(text: string, n: number): string

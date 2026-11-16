@@ -51,16 +51,16 @@ function Marks.of(ctx: C.ViewCtx, agent: C.Agent): any?
 		local parent = find(list, function(o) return o.omp_session == session and o.pane ~= agent.pane end)
 		if parent ~= nil then
 			local to = if agent.reports_to == "parent" then short(parent) else "you"
-			local tip = "spawned by " .. parent.title .. "; reports to " .. to .. ": open its card"
+			local tip = "Spawned by " .. parent.title .. "; reports to " .. to .. ": open its card"
 			return U.el("button", {
 				key = "origin", class = "ar-origin", title = tip, attrs = { ["aria-label"] = tip },
 				actions = { click = "head=" .. tostring(parent.pane) },
 			}, { U.icon("corner-down-right"), U.text("ar-origin-n", short(parent), "n") })
 		end
 		if agent.loose then
-			local tip = "its lead closed: land its work or close it"
+			local tip = "Its lead closed: land its work or close it"
 			return U.el("span", { key = "origin", class = "ar-origin is-loose", title = tip, attrs = { ["aria-label"] = tip } },
-				{ U.icon("corner-down-right"), U.text("ar-origin-n", "lead closed", "n") })
+				{ U.icon("corner-down-right"), U.text("ar-origin-n", "Lead closed", "n") })
 		end
 	end
 	local from = agent.prompt_sender
@@ -71,7 +71,7 @@ function Marks.of(ctx: C.ViewCtx, agent: C.Agent): any?
 	if sender == nil then
 		return nil
 	end
-	local tip = "started by " .. sender.title .. ": open its card"
+	local tip = "Started by " .. sender.title .. ": open its card"
 	return U.el("button", {
 		key = "origin", class = "ar-origin", title = tip, attrs = { ["aria-label"] = tip },
 		actions = { click = "head=" .. tostring(sender.pane) },

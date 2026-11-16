@@ -31,10 +31,10 @@ local U = require("./ui")
 
 local Snooze = {}
 
--- The tiers' tags, lower case as the lane names are. Tier 1 is "cold" (0.83.3;
+-- The tiers' tags use sentence case, as the lane names do. Tier 1 is "Cold" (0.83.3;
 -- user, 2026-11-10: "is it correct to say "cold" rather than idle?"): the
 -- lane already says idle, and what sets it apart from warm is its cache.
-Snooze.TAG = { [0] = "warm", [1] = "cold" }
+Snooze.TAG = { [0] = "Warm", [1] = "Cold" }
 
 -- The wake times on offer, in minutes (the `snooze_alert` choices).
 local ALERTS = { "2", "5", "10", "15" }
@@ -99,7 +99,7 @@ end
 -- its `warm` tag went in 0.106.0, the cache line says it).
 function Snooze.corner(agent: C.Agent, corner: { any }, now: number): { any }
 	if agent.crew == nil and not agent.snoozed and Snooze.can(agent, now) then
-		table.insert(corner, 1, U.ibutton("snooze", "moon", "snooze (s)", "snooze=" .. agent.pane, "ar-card-x is-snooze"))
+		table.insert(corner, 1, U.ibutton("snooze", "moon", "Snooze (s)", "snooze=" .. agent.pane, "ar-card-x is-snooze"))
 	end
 	return corner
 end
@@ -199,19 +199,19 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 			table.insert(chips, U.el("button", {
 				key = "n" .. n,
 				class = "ar-wake-chip" .. (if n == m then " is-on" else "") .. (if n == default then " is-default" else ""),
-				title = "wake " .. n .. " min before the cache goes cold" .. (if n == default then " (the default, in settings)" else ""),
+				title = "Wake " .. n .. " min before the cache goes cold" .. (if n == default then " (the default, in settings)" else ""),
 				actions = { click = "snooze-alert=" .. agent.pane .. ":" .. n },
 			}, { U.text("ar-wake-chip-t", n, "t") }))
 		end
 	end
 	local when = if left ~= nil
-		then "wakes in " .. Model.age(math.max(0, left - (tonumber(m) or 5) * 60)) .. ", " .. m .. " min before its cache goes cold"
-		else "its cache is cold: it wakes when its state changes"
+		then "Wakes in " .. Model.age(math.max(0, left - (tonumber(m) or 5) * 60)) .. ", " .. m .. " min before its cache goes cold"
+		else "Its cache is cold: it wakes when its state changes"
 	return U.div("ar-wake", {
 		U.el("span", { key = "moon", class = "ar-wake-i", title = when }, { U.icon("moon") }),
-		U.text("ar-wake-l", "wake", "l"),
+		U.text("ar-wake-l", "Wake", "l"),
 		U.div("ar-wake-seg", chips, "when"),
-		U.text("ar-wake-l", "min before cold", "l2"),
+		U.text("ar-wake-l", "Min before cold", "l2"),
 	}, "wake")
 end
 

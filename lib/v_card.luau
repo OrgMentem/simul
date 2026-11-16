@@ -73,11 +73,11 @@ function Card.key(act: string, scope: string?, ctx: C.ViewCtx?): Keys.Key?
 end
 
 local STATE_WORD: { [string]: string } = {
-	working = "working",
-	waiting_input = "waiting",
-	idle = "idle",
-	parked = "parked",
-	exited = "exited",
+	working = "Working",
+	waiting_input = "Waiting",
+	idle = "Idle",
+	parked = "Parked",
+	exited = "Exited",
 }
 
 -- "waiting 3m", "working 12m": the time in the state. A needs-you card shows
@@ -127,7 +127,7 @@ local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	if not has_text(draft_text(ctx, agent.pane)) then
 		return nil
 	end
-	return U.el("span", { class = "ar-draft", key = "draft", title = "draft", attrs = { ["aria-label"] = "draft" } }, { U.icon("pen") })
+	return U.el("span", { class = "ar-draft", key = "draft", title = "Draft", attrs = { ["aria-label"] = "Draft" } }, { U.icon("pen") })
 end
 
 local function title_node(agent: C.Agent): any
@@ -180,15 +180,15 @@ end
 -- working card with no reply field keeps it at the top right; a folded card
 -- has none (open it, or `i`).
 local function stop_icon(agent: C.Agent, class: string): any
-	return U.ibutton("interrupt", "stop", "stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, class)
+	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, class)
 end
 
 local function close_icon(agent: C.Agent): any
-	return U.ibutton("close", "x", "close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close")
+	return U.ibutton("close", "x", "Close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close")
 end
 
 local function unpark_icon(agent: C.Agent): any
-	return U.ibutton("unpark", "log-in", "bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
+	return U.ibutton("unpark", "log-in", "Bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
 end
 
 -- A close waiting for its undo time (lib/close_undo.luau, ctx.held): the card
@@ -201,7 +201,7 @@ local function held_line(ctx: C.ViewCtx, agent: C.Agent, held: { title: string, 
 		-- carousel's header slot next to the open card.
 		U.div("ar-card-main is-row", {
 			U.text("ar-card-title", held.title, "title"),
-			U.button("undo", "Undo", "close-undo=" .. agent.pane, { class = "is-primary", caps = Card.key("close-undo", "cards", ctx), title = "undo the close" }),
+			U.button("undo", "Undo", "close-undo=" .. agent.pane, { class = "is-primary", caps = Card.key("close-undo", "cards", ctx), title = "Undo the close" }),
 		}, "main"),
 		U.el("span", { key = "drain" .. held.gen, class = "ar-held-drain" }),
 	})
@@ -216,13 +216,13 @@ local function dismissed_mark(agent: C.Agent): any?
 		return nil
 	end
 	if agent.auto_dismissed then
-		local label = "dismissed by itself: the classifier found no request; back in the queue when it changes"
+		local label = "Dismissed by itself: the classifier found no request; back in the queue when it changes"
 		return U.el("span", { class = "ar-card-dismissed is-auto", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, {
-			U.text("ar-card-auto", "auto", "auto"),
+			U.text("ar-card-auto", "Auto", "auto"),
 			U.icon("check"),
 		})
 	end
-	local label = "dismissed: back in the queue when it changes"
+	local label = "Dismissed: back in the queue when it changes"
 	return U.el("span", { class = "ar-card-dismissed", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, { U.icon("check") })
 end
 
@@ -307,7 +307,7 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 		table.insert(lead, U.el("span", {
 			class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)),
 			key = "mark",
-			title = "project: " .. agent.project,
+			title = "Project: " .. agent.project,
 		}, { tile }))
 	end
 	local age = Model.age(math.max(0, ctx.now - agent.since))
@@ -420,7 +420,7 @@ local DIALOG_LOAD_S = 6
 -- while the read may still come, else where to answer it.
 local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
 	local loading = ctx.now - agent.since < DIALOG_LOAD_S
-	return U.text("ar-card-note", if loading then "loading the question…" else "answer in its pane", "answer")
+	return U.text("ar-card-note", if loading then "Loading the question…" else "Answer in its pane", "answer")
 end
 
 local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent): { any }
@@ -431,7 +431,7 @@ local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent): { any }
 		table.insert(out, U.text("ar-card-text", question, "question"))
 	end
 	if dialog ~= nil and #dialog.options > 0 then
-		table.insert(out, U.text("ar-card-opts", "options: " .. table.concat(dialog.options, " · "), "options"))
+		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · "), "options"))
 	end
 	if agent.undrawn ~= true then
 		table.insert(out, pane_line(ctx, agent))
@@ -474,13 +474,13 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	end
 	local kids: { any } = { mark(picked, answer, chosen), U.el("span", { key = "txt", class = "ar-ask-txt" }, text) }
 	if live.recommended == n then
-		table.insert(kids, U.text("ar-ask-rec", "recommended", "rec"))
+		table.insert(kids, U.text("ar-ask-rec", "Recommended", "rec"))
 	end
-	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌃", tostring(n) }, label = "option " .. n }))
+	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌃", tostring(n) }, label = "Option " .. n }))
 	return U.el("button", {
 		key = "o" .. n,
 		class = class,
-		title = if live.multi then "check: " .. label else "answer: " .. label,
+		title = if live.multi then "Check: " .. label else "Answer: " .. label,
 		actions = if act ~= nil then { click = act } else nil,
 	}, kids)
 end
@@ -505,7 +505,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	}
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
-		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "add note" else "answer", if busy then nil else "send=" .. agent.pane, {
+		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
 			class = if busy then "is-primary is-off" else "is-primary",
 			caps = Card.key("send", "editor", ctx),
 		}))
@@ -533,15 +533,15 @@ end
 -- ⌥⏎, or the Return key setting's send key while the dialog has the keys.
 local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
-	local node = U.button("go", string.lower(label), if answer ~= nil then nil else "answer-go=" .. agent.pane, {
+	local node = U.button("go", label, if answer ~= nil then nil else "answer-go=" .. agent.pane, {
 		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
 		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
-		title = if mine then "sending your answer" else nil,
+		title = if mine then "Sending your answer" else nil,
 	})
 	if mine then
-		node.p.attrs = { ["aria-label"] = "sending your answer" }
+		node.p.attrs = { ["aria-label"] = "Sending your answer" }
 		-- At the end, so the label and the key caps keep their places.
-		table.insert(node.c, U.wait_glyph("send", "sending your answer", "wait"))
+		table.insert(node.c, U.wait_glyph("send", "Sending your answer", "wait"))
 	end
 	return node
 end
@@ -555,10 +555,10 @@ local function nav_row(ctx: C.ViewCtx, agent: C.Agent, live: C.Live, answer: C.A
 	if not back then
 		return go
 	end
-	local prev = U.button("prev", "back", if answer == nil then "answer-prev=" .. agent.pane else nil, {
+	local prev = U.button("prev", "Back", if answer == nil then "answer-prev=" .. agent.pane else nil, {
 		class = if answer ~= nil then "is-off" else nil,
 		caps = if AskKeys.active(ctx.ui, agent) then ({ keys = { "h" } } :: any) else nil,
-		title = if live.step == "review" then "back to the last question" else "back to the previous question",
+		title = if live.step == "review" then "Back to the last question" else "Back to the previous question",
 	})
 	return U.div("ar-ask-nav", if go ~= nil then { prev, go } else { prev }, "nav")
 end
@@ -622,14 +622,14 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			-- Each option's pencil opens its note, as a plain ask's row does
 			-- (the phone has no `n`: user, 2026-11-13); the card keeps it.
 			local noting = open_key == "note" .. n and Model.answer_input_group(ctx.ui, agent) == fi
-			table.insert(group, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", noting, note, row))
+			table.insert(group, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", noting, note, row))
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then
-			local node = dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "your answer") .. "…", open_key == key, field.value)
+			local node = dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "Your answer") .. "…", open_key == key, field.value)
 			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
 		elseif field.other then
-			local node = dialog_field(ctx, agent, key, "your own answer…", open_key == key, field.own)
+			local node = dialog_field(ctx, agent, key, "Your own answer…", open_key == key, field.own)
 			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
 		end
 		-- What omp found wrong with the field at Submit ("Enter a number"),
@@ -661,22 +661,22 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		-- omp's notice: "All set · …", or "1 answer needs a fix · Submit opens
 		-- the first" in the warning colour.
 		local fix = live.notice ~= nil and string.find(live.notice, "a fix", 1, true) ~= nil
-		table.insert(head, U.text(if fix then "ar-card-text ar-reason-i" else "ar-card-text", live.notice or "the answers", "question"))
+		table.insert(head, U.text(if fix then "ar-card-text ar-reason-i" else "ar-card-text", live.notice or "The answers", "question"))
 		for i, row in live.answers or {} do
 			table.insert(rows, U.div("ar-ask-row", { U.text("ar-ask-q", row.k, "k"), U.text("ar-ask-a", row.v, "v") }, "r" .. i))
 		end
-		local go = go_button(ctx, agent, live.submit or "submit", answer)
+		local go = go_button(ctx, agent, live.submit or "Submit", answer)
 		table.insert(rows, nav_row(ctx, agent, live, answer, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go))
 	elseif step == "hidden" then
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
-		table.insert(head, U.text("ar-card-note", "hidden in its pane", "hidden"))
-		local go = go_button(ctx, agent, "show", answer)
+		table.insert(head, U.text("ar-card-note", "Hidden in its pane", "hidden"))
+		local go = go_button(ctx, agent, "Show", answer)
 		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
 	else
 		-- omp's field shows no place line, so the card's field step shows none.
 		local field_step = step == "custom" or step == "note"
 		if not field_step and live.at ~= nil and live.of ~= nil and live.of > 1 then
-			local place = string.format("question %d of %d", live.at, live.of)
+			local place = string.format("Question %d of %d", live.at, live.of)
 			if live.tab ~= nil and live.tab ~= "" then
 				place ..= " · " .. live.tab
 			end
@@ -690,15 +690,15 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		elseif field_step then
 			local note = step == "note"
 			local option = Model.note_for(ctx.ui, agent)
-			local what = if note then "a note on " .. (if option ~= nil and option ~= "" then option else "the answer") else "your own answer"
+			local what = if note then "A note on " .. (if option ~= nil and option ~= "" then option else "The answer") else "Your own answer"
 			table.insert(head, U.text("ar-card-note", what, "custom"))
 			local field_key = Model.answer_input_key(ctx.ui, agent)
-			local open = dialog_field(ctx, agent, field_key, if note then "your note on " .. (option or "the answer") .. "…" else "your answer…", true)
+			local open = dialog_field(ctx, agent, field_key, if note then "Your note on " .. (option or "The answer") .. "…" else "Your answer…", true)
 			-- A form option's note keeps its field's group around it, so the
 			-- tapped editor keeps its path (and the phone its keyboard).
 			local group = Model.answer_input_group(ctx.ui, agent)
 			table.insert(rows, if group ~= nil then U.div("ar-ask", { open }, "g" .. group) else open)
-			table.insert(rows, U.button("back", "back to the options", if answer == nil then "answer-back=" .. agent.pane else nil, {
+			table.insert(rows, U.button("back", "Back to the options", if answer == nil then "answer-back=" .. agent.pane else nil, {
 				class = if answer ~= nil then "is-off" else nil,
 			}))
 		else
@@ -707,13 +707,13 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			for n, label in dialog.options do
 				local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 				local row = option_row(agent, n, label, live, picked[n] == true, answer)
-				table.insert(rows, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
+				table.insert(rows, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
 			end
 			if live.more ~= nil and live.more > 0 then
 				table.insert(rows, U.text("ar-card-note", string.format("%d more option%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
 			end
 			if live.other then
-				local other = dialog_field(ctx, agent, "other", "your own answer…", false, live.own)
+				local other = dialog_field(ctx, agent, "other", "Your own answer…", false, live.own)
 				table.insert(rows, if at_stop(stop, "other") then cursor_on(other) else other)
 			end
 			local go = if live.multi then go_button(ctx, agent, live.submit or "next", answer) else nil
@@ -728,7 +728,7 @@ end
 
 -- What made omp write a later reply of the turn, as a line before it.
 local function after_line(kinds: { string }, key: string): any
-	return U.text("ar-card-after", "after " .. C.after_label(kinds), key)
+	return U.text("ar-card-after", "After " .. C.after_label(kinds), key)
 end
 
 -- The whole message of the open card, from the detail the block read for it.
@@ -759,13 +759,13 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
 		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text"))
 		if detail.cut then
-			table.insert(out, U.text("ar-card-note", if blank then "the rest shows in its pane after a restart" else "the rest is in the pane", "cut"))
+			table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
 		end
 		return out
 	elseif detail.unavailable then
-		return if blank then {} else { U.text("ar-card-note", "question unavailable · open the pane", "text") }
+		return if blank then {} else { U.text("ar-card-note", "Question unavailable · open the pane", "text") }
 	elseif detail.pending then
-		return { U.text("ar-card-note", "loading the question…", "text") }
+		return { U.text("ar-card-note", "Loading the question…", "text") }
 	end
 	return {}
 end
@@ -862,7 +862,7 @@ local function todo_nodes(tasks: { C.Task }): any
 			local done = closed == #phase.tasks
 			table.insert(rows, U.div("ar-phase" .. (if done then " is-done" else " is-later"), {
 				todo_mark(if done then "check" else ""),
-				U.text("ar-phase-t", if phase.name ~= "" then phase.name else "to-dos", "t"),
+				U.text("ar-phase-t", if phase.name ~= "" then phase.name else "To-dos", "t"),
 				U.text("ar-phase-n", count, "n"),
 			}, "p" .. i))
 		end
@@ -894,10 +894,10 @@ local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confir
 -- How omp holds a send to a working agent (C.Mode), as the short word beside
 -- the clock: omp takes a steer at its next step and a follow-up when the turn
 -- ends. No glyph pair tells them apart, so the two words stay.
-local QUEUE_WAIT: { [string]: string } = { steer = "next step", follow_up = "end of turn" }
+local QUEUE_WAIT: { [string]: string } = { steer = "Next step", follow_up = "End of turn" }
 local QUEUE_TITLE: { [string]: string } = {
-	steer = "queued: omp takes it at its next step",
-	follow_up = "queued: omp takes it when this turn ends",
+	steer = "Queued: omp takes it at its next step",
+	follow_up = "Queued: omp takes it when this turn ends",
 }
 
 -- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
@@ -944,17 +944,17 @@ end
 -- What the glyph of a send on its way says (its title and accessible name).
 local function pending_label(draft: C.Draft): string
 	if draft.stopping then
-		return "stopping its turn, then sending"
+		return "Stopping its turn, then sending"
 	elseif draft.after_turn then
 		return "omp refuses this while it works: it goes when this turn ends"
 	elseif pending_glyph(draft) == "clock" then
-		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "queued: omp has it and has not taken it yet"
+		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
 	elseif draft.state == "confirming" and commanding(draft) then
-		return "sent: waiting for what omp shows"
+		return "Sent: waiting for what omp shows"
 	elseif draft.state == "confirming" then
-		return "sent: waiting for omp to confirm"
+		return "Sent: waiting for omp to confirm"
 	end
-	return "sending"
+	return "Sending"
 end
 
 -- One line for a draft that is not a plain draft. In flight: the glyph that
@@ -973,7 +973,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		end
 		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
 		if draft.after_turn then
-			table.insert(kids, U.text("ar-qwait", "after this turn", "mode"))
+			table.insert(kids, U.text("ar-qwait", "After this turn", "mode"))
 		elseif draft.detail ~= nil and state == "confirming" then
 			-- What omp shows while it works on a slash command.
 			table.insert(kids, U.text("ar-draft-text", draft.detail, "t"))
@@ -989,11 +989,11 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		return U.text("ar-draft-state is-ok", draft.detail or "", "state")
 	end
 	if state == "unconfirmed" then
-		return U.text("ar-draft-state is-bad", draft.detail or "delivery not confirmed", "state")
+		return U.text("ar-draft-state is-bad", U.sentence(draft.detail or "Delivery not confirmed"), "state")
 	end
 	return U.el("div", { class = "ar-draft-state is-bad", key = "state" }, {
 		U.fail_glyph(U.fresh(now, draft.failed_at), draft.failed_at),
-		U.text("ar-draft-text", draft.detail or "not sent", "t"),
+		U.text("ar-draft-text", U.sentence(draft.detail or "Not sent"), "t"),
 	})
 end
 
@@ -1003,13 +1003,13 @@ end
 -- follow-up, and interrupt stops the turn first. ⌘⏎ again steers; esc goes
 -- back to the text.
 local MODES: { { mode: C.Mode, label: string, title: string, n: number } } = {
-	{ mode = "steer", label = "steer", title = "omp takes it at its next step, after the running tool (⏎ in omp)", n = 1 },
-	{ mode = "follow_up", label = "after the turn", title = "omp takes it when this turn ends (⌃Q in omp)", n = 2 },
-	{ mode = "interrupt", label = "interrupt and send", title = "stops the turn now (Ctrl-C), then sends it", n = 3 },
+	{ mode = "steer", label = "Steer", title = "omp takes it at its next step, after the running tool (⏎ in omp)", n = 1 },
+	{ mode = "follow_up", label = "After the turn", title = "omp takes it when this turn ends (⌃Q in omp)", n = 2 },
+	{ mode = "interrupt", label = "Interrupt and send", title = "Stops the turn now (Ctrl-C), then sends it", n = 3 },
 }
 
 local function mode_row(agent: C.Agent): any
-	local kids: { any } = { U.text("ar-modes-l", "how should omp take it?", "label") }
+	local kids: { any } = { U.text("ar-modes-l", "How should omp take it?", "label") }
 	for _, choice in MODES do
 		local row: Keys.Key = { scope = "editor", keys = { "⌃", tostring(choice.n) }, label = choice.label }
 		table.insert(kids, U.button(choice.mode, choice.label, string.format("send=%d:%s", agent.pane, choice.mode), {
@@ -1018,7 +1018,7 @@ local function mode_row(agent: C.Agent): any
 			title = choice.title,
 		}))
 	end
-	table.insert(kids, U.keep_tap(U.button("back", "back", nil, { caps = Card.key("unchoose", "editor") }), "unchoose=" .. agent.pane))
+	table.insert(kids, U.keep_tap(U.button("back", "Back", nil, { caps = Card.key("unchoose", "editor") }), "unchoose=" .. agent.pane))
 	return U.div("ar-modes", kids, "modes")
 end
 
@@ -1047,7 +1047,7 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): any?
 		-- known failure, so it keeps the plain corner arrow.
 		local lead: any
 		if held then
-			local title = if flight.mode ~= nil and QUEUE_TITLE[flight.mode] ~= nil then QUEUE_TITLE[flight.mode] else "queued: omp holds it"
+			local title = if flight.mode ~= nil and QUEUE_TITLE[flight.mode] ~= nil then QUEUE_TITLE[flight.mode] else "Queued: omp holds it"
 			lead = U.wait_glyph("clock", title, "g")
 		elseif flight.state == "unconfirmed" then
 			lead = U.icon("corner-down-right")
@@ -1062,12 +1062,12 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): any?
 				table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[flight.mode], "wait"))
 			end
 			if newest ~= nil and newest.id == flight.id then
-				table.insert(kids, U.ibutton("edit", "pen", if taking then "taking it back" else "take it back to edit", "recall=" .. value, pencil_class))
+				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Take it back to edit", "recall=" .. value, pencil_class))
 			end
 		else
-			table.insert(kids, U.text("ar-qwait is-bad", flight.detail or "not sent", "wait"))
-			table.insert(kids, U.ibutton("edit", "pen", if taking then "taking it back" else "back to the field", "recall=" .. value, pencil_class))
-			table.insert(kids, U.ibutton("drop", "x", "drop it", "unqueue=" .. value, "ar-qbtn"))
+			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or "Not sent"), "wait"))
+			table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
+			table.insert(kids, U.ibutton("drop", "x", "Drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
 		-- Keyed by its send, so a row omp just took is the node that drops in,
 		-- whatever its place in omp's order.
@@ -1115,7 +1115,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			decor = Images.decor(text),
 			-- omp's guess, once an edit or the × took it out, waits here for ⇥
 			-- (Reply.ghost), as omp's composer shows its ghost text.
-			placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "message it while it works…" else "reply to this agent…"),
+			placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else "Reply to this agent…"),
 			maxLines = 4,
 		})
 	)
@@ -1124,7 +1124,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		table.insert(kids, images)
 	end
 	if filled and not flying then
-		local label = if draft.stopping or draft.after_turn then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
+		local label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
 		-- A transparent field over the × owns the tap (roster.luau `on_focus`
 		-- clears and gives the focus back to the reply): a tap on a plain
 		-- button drops the phone's keyboard mid-edit. No click act, or the
@@ -1147,7 +1147,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		table.insert(kids, state)
 	end
 	if filled and Reply.duplicate(draft) then
-		table.insert(kids, U.text("ar-draft-state is-bad", "you sent this text before", "dup"))
+		table.insert(kids, U.text("ar-draft-state is-bad", "You sent this text before", "dup"))
 	end
 	if choosing then
 		table.insert(kids, mode_row(agent))
@@ -1155,7 +1155,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
-		local glyph, label = "send", Route.editor_hint(ctx)
+		local glyph, label = "Send", Route.editor_hint(ctx)
 		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
 			send_class ..= " is-flying"
 			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
@@ -1172,7 +1172,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			-- that pulsed is the one that leaves) and stays gone until you type.
 			-- Only while the send is new: stepping between cards draws the
 			-- reply area again, which would replay the flight.
-			table.insert(kids, U.ibutton("send", "send", "sent", nil, "ar-reply-send is-sent"))
+			table.insert(kids, U.ibutton("send", "send", "Sent", nil, "ar-reply-send is-sent"))
 		end
 	end
 	local class = "ar-reply"
@@ -1205,7 +1205,7 @@ end
 local function undrawn_area(agent: C.Agent): any
 	return U.div("ar-undrawn", {
 		U.text("ar-card-note", "Tern stopped drawing this agent, so its pane looks blank. A restart resumes its session in its pane.", "why"),
-		U.button("restart", "restart", "sheet-restart=" .. agent.pane, { class = "is-primary", caps = Card.key("sheet-restart", "cards") }),
+		U.button("restart", "Restart", "sheet-restart=" .. agent.pane, { class = "is-primary", caps = Card.key("sheet-restart", "cards") }),
 	}, "undrawn")
 end
 
@@ -1214,9 +1214,9 @@ end
 -- that closes it for good (user, 2026-11-04: "I'd like to show the btw
 -- answer on the card (dismissible)").
 local BTW_STATE: { [string]: string } = {
-	cancelled = "cancelled",
-	error = "failed",
-	interrupted = "stopped",
+	cancelled = "Cancelled",
+	error = "Failed",
+	interrupted = "Stopped",
 }
 
 local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
@@ -1226,7 +1226,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	end
 	local record = shown.record
 	local head: { any } = {
-		U.text("ar-btw-tag", "btw", "tag"),
+		U.text("ar-btw-tag", "Btw", "tag"),
 		U.text("ar-btw-q", record.question, "q"),
 	}
 	-- Tern's spinner while omp writes (the word goes to the title); the
@@ -1235,8 +1235,8 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		table.insert(head, U.el("span", {
 			key = "state",
 			class = "ar-btw-state is-running",
-			title = "answering",
-			attrs = { ["aria-label"] = "answering" },
+			title = "Answering",
+			attrs = { ["aria-label"] = "Answering" },
 		}, { U.node("spinner", { style = "braille", tone = "accent" }) }))
 	elseif BTW_STATE[record.status] ~= nil then
 		local kids: { any } = {}
@@ -1249,10 +1249,10 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		-- omp finished the turn with no text (user, 2026-11-12: "the /btw
 		-- response never came through"): say so rather than show nothing.
 		table.insert(head, U.el("span", { key = "state", class = "ar-btw-state is-bad", title = "omp finished this side question without any text: ask it again" }, {
-			U.text("ar-btw-word", "no answer", "t"),
+			U.text("ar-btw-word", "No answer", "t"),
 		}))
 	end
-	table.insert(head, U.ibutton("close", "x", "close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
+	table.insert(head, U.ibutton("close", "x", "Close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
 	local kids: { any } = { U.div("ar-btw-head", head, "head") }
 	local answer = record.answer
 	if record.error ~= nil and answer == "" then
@@ -1331,7 +1331,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			reason_node(ctx, agent),
 			project_node(agent),
 			U.text("ar-card-time", Model.age(math.max(0, ctx.now - agent.since)), "time"),
-			if reason ~= nil and reason.source == "rules" then U.chip("by rules", nil, "rules") else nil
+			if reason ~= nil and reason.source == "rules" then U.chip("By rules", nil, "rules") else nil
 		))
 	end
 	local body: { any } = {}
@@ -1392,7 +1392,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		-- agent was: its current to-do.
 		local current = if agent.progress ~= nil then agent.progress.current else nil
 		if need == nil and said == nil and current ~= nil and current ~= "" then
-			table.insert(main_kids, U.text("ar-card-todo", "to-do: " .. current, "todo"))
+			table.insert(main_kids, U.text("ar-card-todo", "To-do: " .. current, "todo"))
 		end
 		if open then
 			body = open_text(ctx, agent)
@@ -1414,7 +1414,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			if #earlier > 0 then
 				local at = if agent.reason ~= nil and agent.reason.earlier ~= nil then agent.reason.earlier.at else nil
 				local age = if at ~= nil then Model.age(math.max(0, ctx.now - at), true) else nil
-				local label = if age == nil then "asked earlier" else "asked earlier · " .. age
+				local label = if age == nil then "Asked earlier" else "Asked earlier · " .. age
 				local rows = request_rows(earlier)
 				table.insert(rows, 1, U.text("ar-req-h", label, "h"))
 				table.insert(body, U.div("ar-card-reqs is-earlier", rows, "earlier"))
@@ -1483,11 +1483,11 @@ end
 
 local function progress_line(progress: C.Progress): string
 	if progress.unavailable then
-		return "progress unavailable"
+		return "Progress unavailable"
 	end
 	local counts = string.format("%d/%d", progress.done, progress.total)
 	if progress.phase_i ~= nil and progress.phase_n ~= nil then
-		return string.format("phase %d of %d · %s", progress.phase_i, progress.phase_n, counts)
+		return string.format("Phase %d of %d · %s", progress.phase_i, progress.phase_n, counts)
 	end
 	return counts
 end
@@ -1513,7 +1513,7 @@ local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	local detail = ctx.detail
 	local text = if detail ~= nil and detail.pane == agent.pane and detail.text ~= nil then detail.text else agent.text
 	if text ~= nil and string.find(text, "%S") then
-		table.insert(kids, U.text("ar-fill-label" .. (if #kids > 0 then " is-after" else ""), "its last message", "ml"))
+		table.insert(kids, U.text("ar-fill-label" .. (if #kids > 0 then " is-after" else ""), "Its last message", "ml"))
 		table.insert(kids, U.text("ar-card-text", last_lines(text, 3), "said"))
 	end
 	if #kids == 0 then
@@ -1570,8 +1570,8 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		end
 		local outcome = if wrapping then Steps.outcome(agent.step) else nil
 		local line = if outcome ~= nil
-			then string.format("all %d to-dos done · %s", progress.total, outcome)
-			elseif wrapping then string.format("all %d to-dos done · wrapping up", progress.total)
+			then string.format("All %d to-dos done · %s", progress.total, outcome)
+			elseif wrapping then string.format("All %d to-dos done · wrapping up", progress.total)
 			else progress_line(progress)
 		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end
@@ -1654,16 +1654,16 @@ end
 -- its folder and its two actions.
 local function fleet_open(agent: C.Agent, now: number): any
 	local lines: { any } = {
-		U.text("ar-fl-what", if agent.state == "parked" then "parked: in no tab, still running" else "exited " .. Model.age(math.max(0, now - agent.since), true), "what"),
+		U.text("ar-fl-what", if agent.state == "parked" then "Parked: in no tab, still running" else "Exited " .. Model.age(math.max(0, now - agent.since), true), "what"),
 	}
 	if agent.project ~= "" or agent.cwd ~= "" then
 		table.insert(lines, U.text("ar-fl-where", agent.project .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
 	end
 	local buttons: { any } = {}
 	if agent.state == "parked" then
-		table.insert(buttons, U.button("bring", "bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }))
+		table.insert(buttons, U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }))
 	end
-	table.insert(buttons, U.button("close", "close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }))
+	table.insert(buttons, U.button("close", "Close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }))
 	table.insert(lines, U.div("ar-fl-acts", buttons, "acts"))
 	return U.div("ar-fl-body", lines, "fleet")
 end
@@ -1682,7 +1682,7 @@ local function fleet_card(agent: C.Agent, now: number, open: boolean?): { any }
 		table.insert(row, unpark_icon(agent))
 		return if open then { row_area(agent, row), fleet_open(agent, now) } else { row_area(agent, row) }
 	end
-	table.insert(row, U.text("ar-card-time", "exited", "time"))
+	table.insert(row, U.text("ar-card-time", "Exited", "time"))
 	table.insert(row, close_icon(agent))
 	return if open then { row_area(agent, row), fleet_open(agent, now) } else { row_area(agent, row) }
 end
@@ -1888,8 +1888,8 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	if not row.working then
 		table.insert(kids, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
 	end
-	table.insert(kids, U.ibutton("bring", "log-in", "bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
-	table.insert(kids, U.ibutton("close", "x", "close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
+	table.insert(kids, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
+	table.insert(kids, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
 	local children: { any } = {
 		U.el("button", { key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, kids),
 	}

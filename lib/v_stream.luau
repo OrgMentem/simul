@@ -182,7 +182,7 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 			end
 		end
 	end
-	local parts: { string } = { (if live then "working" else "worked") .. (if timed then " " .. span(secs) else "") }
+	local parts: { string } = { (if live then "Working" else "Worked") .. (if timed then " " .. span(secs) else "") }
 	-- Counts in plain words ("3 commands", "2 edits"; lib/steps.luau).
 	for _, name in order do
 		table.insert(parts, Steps.count_words(name, by[name]) or (if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name))
@@ -215,7 +215,7 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 		U.text("ar-s-call-t", line, "t"),
 	}
 	if item.failed then
-		table.insert(kids, U.text("ar-s-bad", "failed", "x"))
+		table.insert(kids, U.text("ar-s-bad", "Failed", "x"))
 	end
 	local secs = if item.started ~= nil and item.ended ~= nil then item.ended - item.started else nil
 	if not live and secs ~= nil and secs >= 5 then
@@ -231,11 +231,11 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 	end
 	local io: { any } = {}
 	if item.full ~= nil then
-		table.insert(io, U.text("ar-s-io-k", "input", "ik"))
+		table.insert(io, U.text("ar-s-io-k", "Input", "ik"))
 		table.insert(io, U.text("ar-s-io", item.full :: string, "in"))
 	end
 	if item.out ~= nil then
-		table.insert(io, U.text("ar-s-io-k", if live then "output so far" else "output", "ok"))
+		table.insert(io, U.text("ar-s-io-k", if live then "Output so far" else "Output", "ok"))
 		table.insert(io, U.text("ar-s-io" .. (if item.failed then " is-failed" else ""), item.out :: string, "out"))
 	end
 	return U.div("ar-s-callw", { row, U.div("ar-s-io-box", io, "io") }, "i" .. tostring(i))
@@ -248,7 +248,7 @@ end
 local function think_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem): any
 	local id = "t" .. tostring(i)
 	local isopen = is_open(ui, pane, id)
-	local line = item.title or "thought"
+	local line = item.title or "Thought"
 	if isopen and item.text ~= nil then
 		local whole = string.match((string.gsub(item.text, "%*%*", "")), "^%s*(.-)%s*$")
 		if whole ~= nil and whole ~= "" then
@@ -496,11 +496,11 @@ local function segments(detail: C.Detail, agent: C.Agent): { Segment }
 	local segs: { Segment } = {}
 	if has_plan(detail) then
 		local p = agent.progress
-		table.insert(segs, { id = "plan", icon = "list-checks", label = "plan", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
+		table.insert(segs, { id = "plan", icon = "list-checks", label = "Plan", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
 	end
 	local a, j = running(detail)
 	if a + j > 0 then
-		table.insert(segs, { id = "activity", icon = "users", label = "agents & jobs", count = tostring(a + j) })
+		table.insert(segs, { id = "activity", icon = "users", label = "Agents & jobs", count = tostring(a + j) })
 	end
 	return segs
 end
@@ -561,7 +561,7 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 		U.el("button", {
 			key = "x",
 			class = "ar-s-hc-x",
-			title = "close",
+			title = "Close",
 			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. (id :: string) },
 		}, { U.icon("x") }),
 	}
@@ -580,7 +580,7 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): 
 	local stream = detail.stream
 	local kids = stream_nodes(ctx, agent.pane, stream, kit, agent.state == "working")
 	if stream.omitted > 0 then
-		table.insert(kids, 1, U.text("ar-s-note", "earlier: " .. plural(stream.omitted, "item", "items"), "earlier"))
+		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. plural(stream.omitted, "item", "items"), "earlier"))
 	end
 	local segs = segments(detail, agent)
 	table.insert(out, U.el("div", {

@@ -175,37 +175,37 @@ end
 
 local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 	if session == nil then
-		return U.div("ar-ses-detail", { U.text("ar-ses-none", "no past sessions", "none") }, "detail")
+		return U.div("ar-ses-detail", { U.text("ar-ses-none", "No past sessions", "none") }, "detail")
 	end
 	local kids: { any } = {
-		U.el("button", { key = "back", class = "ar-ses-back", title = "back to the list", actions = { click = "sessions-back" } }, {
+		U.el("button", { key = "back", class = "ar-ses-back", title = "Back to the list", actions = { click = "sessions-back" } }, {
 			U.icon("arrow-left"),
-			U.text("ar-ses-back-l", "sessions", "l"),
+			U.text("ar-ses-back-l", "Sessions", "l"),
 		}),
 		U.text("ar-ses-title", session.title, "title"),
 	}
 	local summary = summary_of(ctx, session)
 	if summary == nil then
 		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0), true), "facts"))
-		table.insert(kids, U.text("ar-ses-none", "reading the session…", "none"))
+		table.insert(kids, U.text("ar-ses-none", "Reading the session…", "none"))
 	elseif summary == false then
 		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0), true), "facts"))
-		table.insert(kids, U.text("ar-ses-none", "no summary", "none"))
+		table.insert(kids, U.text("ar-ses-none", "No summary", "none"))
 	else
 		table.insert(kids, U.text("ar-ses-facts", Sessions.facts(session, summary, ctx.now), "facts"))
 		local prompt = summary.prompt
 		if prompt ~= nil then
-			table.insert(kids, U.text("ar-ses-k", "asked", "k-prompt"))
+			table.insert(kids, U.text("ar-ses-k", "Asked", "k-prompt"))
 			table.insert(kids, U.text("ar-ses-prompt", cut(prompt, PROMPT_CHARS), "prompt"))
 		end
 		local outcome = summary.outcome
 		if outcome ~= nil then
-			table.insert(kids, U.text("ar-ses-k", "outcome", "k-outcome"))
+			table.insert(kids, U.text("ar-ses-k", "Outcome", "k-outcome"))
 			table.insert(kids, U.div("ar-ses-outcome", { U.md(outcome, "md") }, "outcome"))
 		end
 		local files = summary.files
 		if files ~= nil and #files > 0 then
-			table.insert(kids, U.text("ar-ses-k", "files", "k-files"))
+			table.insert(kids, U.text("ar-ses-k", "Files", "k-files"))
 			local chips: { any } = {}
 			for i, path in files do
 				if i > FILE_CHIPS then
@@ -219,7 +219,7 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 			end
 			local more = #files - math.min(#files, FILE_CHIPS)
 			if more > 0 or summary.more == true then
-				table.insert(chips, U.text("ar-ses-more", if more > 0 then "+" .. tostring(more) .. (if summary.more == true then "+" else "") .. " more" else "more", "more"))
+				table.insert(chips, U.text("ar-ses-more", if more > 0 then "+" .. tostring(more) .. (if summary.more == true then "+" else "") .. " more" else "More", "more"))
 			end
 			table.insert(kids, U.div("ar-ses-files", chips, "files"))
 		end
@@ -262,12 +262,12 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 		U.div("ar-ses-pane", { detail(ctx, current, extra.cwd or "") }, "d" .. tostring(sheet.sel)),
 	}, "body")
 	local foot = U.div("ar-sheet-f", {
-		U.button("resume", "resume", if current ~= nil then "sheet-change" else nil, {
+		U.button("resume", "Resume", if current ~= nil then "sheet-change" else nil, {
 			class = "is-primary" .. (if current == nil then " is-off" else ""),
 			caps = caps("sheet-change"),
-			title = "resume the selected session in a new tab",
+			title = "Resume the selected session in a new tab",
 		}),
-		U.button("close", "close", "sheet-cancel", { caps = caps("sheet-cancel") }),
+		U.button("close", "Close", "sheet-cancel", { caps = caps("sheet-cancel") }),
 		U.text("ar-sheet-note", "j k move", "note"),
 	}, "foot")
 	return U.div("ar-sheet is-sessions" .. (if extra.detail == true then " is-detail" else ""), { head, body, foot }, "sheet")

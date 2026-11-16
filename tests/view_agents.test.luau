@@ -267,14 +267,14 @@ do
 
 	local cut = ctx_of({ open = 101, detail = { pane = 101, text = LONG, cut = true, unavailable = false, pending = false } })
 	local cut_card = card_of(app_of(cut), by_pane(cut.list, 101))
-	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "the rest is in the pane", 1, true) ~= nil)
+	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "The rest is in the pane", 1, true) ~= nil)
 
 	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
 	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
-	check("an unavailable question says so", string.find(text_of(gone_card), "question unavailable · open the pane", 1, true) ~= nil)
+	check("an unavailable question says so", string.find(text_of(gone_card), "Question unavailable · open the pane", 1, true) ~= nil)
 
 	local wait = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = false, pending = true } })
-	check("a pending question says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "loading the question…", 1, true) ~= nil)
+	check("a pending question says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "Loading the question…", 1, true) ~= nil)
 
 	local other = ctx_of({ open = 101, detail = { pane = 999, text = "elsewhere", cut = false, unavailable = false, pending = false } })
 	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)
@@ -290,8 +290,8 @@ do
 			return n.k == "editor" and n.p.class ~= nil
 		end) == 0)
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
-		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
-		check(label .. " says to answer in its pane", string.find(text_of(card), "answer in its pane", 1, true) ~= nil)
+		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "Options: yes · no", 1, true) ~= nil)
+		check(label .. " says to answer in its pane", string.find(text_of(card), "Answer in its pane", 1, true) ~= nil)
 		check(label .. " has the close icon", Fake.act(Fake.by_key(card, "close")) == "sheet-close=102" and Fake.act(Fake.by_key(card, "main")) == "head=102")
 		check(label .. " has no md body", #Fake.all(card, function(n)
 			return n.k == "md"
@@ -340,28 +340,28 @@ do
 	local ask = Fake.by_key(card, "ask")
 	check("a live dialog's rows sit under the header, out of its tap area", ask ~= nil and Fake.by_key(Fake.by_key(card, "main"), "o1") == nil)
 	check("a tap on an option answers with it", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
-	check("the own-answer trigger is already an editor", Fake.by_key(Fake.by_key(ask, "other"), "editor").p.placeholder == "your own answer…")
+	check("the own-answer trigger is already an editor", Fake.by_key(Fake.by_key(ask, "other"), "editor").p.placeholder == "Your own answer…")
 	-- A tap on a closed card's field focuses it and opens the card: the field
 	-- must keep its node, or the focus (and the phone's keyboard) is lost.
 	local closed_path = Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor")
 	ctx.ui.open = 102
 	check("a dialog field keeps its path when its card opens", closed_path ~= nil and Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor") ~= nil)
 	ctx.ui.open = nil
-	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "recommended", 1, true) == nil)
-	check("a live dialog does not send you to its pane", string.find(text_of(card), "answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
+	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "Recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "Recommended", 1, true) == nil)
+	check("a live dialog does not send you to its pane", string.find(text_of(card), "Answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
 	check("a single-select question has no button: a tap sends", not has_act(card, "answer-go=102"))
 	check("one question shows no place", string.find(text_of(card), "question 1 of", 1, true) == nil)
 
 	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }))
 	card = card_of(app_of(ctx), agent)
-	check("several questions show the place and name", string.find(text_of(card), "question 2 of 3 · channel", 1, true) ~= nil)
+	check("several questions show the place and name", string.find(text_of(card), "Question 2 of 3 · channel", 1, true) ~= nil)
 
 	-- Checks: the card's own (made since the first tap) over the list's.
 	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = QUESTION, picked = { false, true } } } })
 	card = card_of(app_of(ctx), agent)
 	ask = Fake.by_key(card, "ask")
 	check("a multi-select option is a check", Fake.act(Fake.by_key(ask, "o1")) == "answer-check=102:1" and Fake.has_class(ask, "is-multi"))
-	check("its button sends the checks with the dialog's label", Fake.act(Fake.by_key(ask, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(ask, "go")), "next", 1, true) ~= nil)
+	check("its button sends the checks with the dialog's label", Fake.act(Fake.by_key(ask, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(ask, "go")), "Next", 1, true) ~= nil)
 	check("the card's own checks show", not Fake.has_class(Fake.by_key(ask, "o1"), "is-picked") and Fake.has_class(Fake.by_key(ask, "o2"), "is-picked"))
 	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = "An older question?", picked = { false, true } } } })
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
@@ -386,15 +386,15 @@ do
 	ctx, agent = live_ctx({ step = "review", multi = false, picked = {}, other = false, submit = "Submit", notice = "All answered · Submit sends them", answers = { { k = "push", v = "Not yet" }, { k = "notes", v = "“after the merge”" } } }, { question = "push · notes", options = {} })
 	card = card_of(app_of(ctx), agent)
 	check("the review shows its line and each answer", string.find(text_of(card), "All answered · Submit sends them", 1, true) ~= nil and string.find(text_of(card), "Not yet", 1, true) ~= nil and string.find(text_of(card), "after the merge", 1, true) ~= nil)
-	check("the review's button submits", Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "submit", 1, true) ~= nil)
+	check("the review's button submits", Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "Submit", 1, true) ~= nil)
 	-- The button keeps its label while its own answer is on its way: an arrow in it breathes.
 	local review = { step = "review", multi = false, picked = {}, other = false, submit = "Submit", notice = "All answered", answers = { { k = "push", v = "Not yet" } } }
 	ctx, agent = live_ctx(review, { question = "push", options = {}, answers = { ["102"] = { id = "900.g1.6", question = "push", step = "review", pick = nil, done = false, at = NOW } } })
 	local go = Fake.by_key(card_of(app_of(ctx), agent), "go")
-	check("the review's button keeps its label and breathes an arrow while its answer goes", go ~= nil and string.find(text_of(go), "submit", 1, true) ~= nil and string.find(text_of(go), "sending", 1, true) == nil and #Fake.by_class(go, "ar-wait") == 1 and Fake.act(go) == nil)
+	check("the review's button keeps its label and breathes an arrow while its answer goes", go ~= nil and string.find(text_of(go), "Submit", 1, true) ~= nil and string.find(text_of(go), "Sending", 1, true) == nil and #Fake.by_class(go, "ar-wait") == 1 and Fake.act(go) == nil)
 	ctx, agent = live_ctx({ step = "hidden", multi = false, picked = {}, other = false }, { options = {} })
 	card = card_of(app_of(ctx), agent)
-	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "hidden in its pane", 1, true) ~= nil and Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "show", 1, true) ~= nil)
+	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "Hidden in its pane", 1, true) ~= nil and Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "Show", 1, true) ~= nil)
 
 	-- omp's own field is open: the open card's field takes the answer.
 	local custom = { step = "custom", multi = false, picked = {}, other = false, text = "" }
@@ -406,9 +406,9 @@ do
 	fill(draft, "after the merge")
 	local root = app_of(ctx)
 	local editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor")
-	check("the open card's field takes your answer", editor ~= nil and editor.p.placeholder == "your answer…")
+	check("the open card's field takes your answer", editor ~= nil and editor.p.placeholder == "Your answer…")
 	card = card_of(root, agent)
-	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "answer", 1, true) ~= nil)
+	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "Answer", 1, true) ~= nil)
 	check("the open card offers no field button, only back", Fake.by_key(card, "own") == nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	check("an answer's field offers no quick replies", Fake.by_key(card, "quick") == nil)
 
@@ -418,7 +418,7 @@ do
 	root = app_of(ctx)
 	card = card_of(root, agent)
 	check("Other… on its way keeps the same editor path", Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor") ~= nil)
-	check("Other… on its way drops the options, not its field", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") ~= nil and string.find(text_of(card), "your own answer", 1, true) ~= nil)
+	check("Other… on its way drops the options, not its field", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") ~= nil and string.find(text_of(card), "Your own answer", 1, true) ~= nil)
 	check("the field's step has no place line, as omp's field has none", Fake.by_key(card, "of") == nil and string.find(text_of(card), "question 2 of 3", 1, true) == nil)
 	check("back waits until omp's field is open", Fake.by_key(card, "back") ~= nil and Fake.act(Fake.by_key(card, "back")) == nil)
 	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
@@ -462,27 +462,27 @@ do
 	local note2 = noted(Fake.by_key(ask, "o2"))
 	check("the note shows under its option behind a pen, and only there", note2 ~= nil and text_of(note2) == "after the tag" and Fake.find(note2, function(n) return n.k == "icon" and n.p.name == "pen" end) ~= nil and noted(Fake.by_key(ask, "o1")) == nil)
 	local note_target = Fake.by_key(Fake.by_key(ask, "note2"), "target")
-	check("the closed note editor covers a pencil and keeps an empty placeholder", Fake.by_key(note_target, "editor").p.placeholder == "" and Fake.by_key(note_target, "pen").p.title == "add a note on Not yet…" and Fake.has_class(Fake.by_key(note_target, "pen"), "is-noted"))
+	check("the closed note editor covers a pencil and keeps an empty placeholder", Fake.by_key(note_target, "editor").p.placeholder == "" and Fake.by_key(note_target, "pen").p.title == "Add a note on Not yet…" and Fake.has_class(Fake.by_key(note_target, "pen"), "is-noted"))
 	check("notes do not add rows between the options", #(ask.c or {}) == 3 and Fake.by_key(ask.c[1], "o1") ~= nil and Fake.by_key(ask.c[2], "o2") ~= nil)
 	local noting = { ["102"] = { id = "900.g1.6", question = QUESTION, step = "question", pick = "note", note = 2, done = false, at = NOW } }
 	ctx, agent = live_ctx(question(), { open = 102, answers = noting, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	root = app_of(ctx)
 	card = card_of(root, agent)
-	check("a note on its way shows the note's step at once, naming the option", Fake.by_key(card, "o2") == nil and string.find(text_of(card), "a note on Not yet", 1, true) ~= nil and #answer_acts(card) == 0)
+	check("a note on its way shows the note's step at once, naming the option", Fake.by_key(card, "o2") == nil and string.find(text_of(card), "A note on Not yet", 1, true) ~= nil and #answer_acts(card) == 0)
 	editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.note2.target.editor")
 	check("the note focus operation uses the persistent pencil wrapper", Model.editor_suffix(ctx.ui, agent) == ".scroll.inner.ask.note2.target")
-	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "your note on Not yet…")
+	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "Your note on Not yet…")
 	local field = { step = "note", multi = false, picked = {}, other = false, text = "", note_for = "Not yet" }
 	ctx, agent = live_ctx(field, { options = {}, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	card = card_of(app_of(ctx), agent)
-	check("omp's field open for a note says which option", string.find(text_of(card), "a note on Not yet", 1, true) ~= nil)
+	check("omp's field open for a note says which option", string.find(text_of(card), "A note on Not yet", 1, true) ~= nil)
 	check("the note path survives the asynchronous pane update", Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.note2.target.editor") ~= nil and Model.editor_suffix(ctx.ui, agent) == ".scroll.inner.ask.note2.target")
 	check("a closed card keeps the note field and back", Fake.by_key(Fake.by_key(card, "note2"), "editor") ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	ctx, agent = live_ctx(field, { options = {}, open = 102, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	draft = Reply.draft(ctx.ui, agent, NOW)
 	fill(draft, "after the tag")
 	card = card_of(app_of(ctx), agent)
-	check("the open card's field adds the note", Fake.act(Fake.by_key(Fake.by_key(card, "note2"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "note2")), "add note", 1, true) ~= nil)
+	check("the open card's field adds the note", Fake.act(Fake.by_key(Fake.by_key(card, "note2"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "note2")), "Add note", 1, true) ~= nil)
 end
 
 -- A sendable card: the editor at path_editor, the draft states and the send button.
@@ -491,7 +491,7 @@ do
 	local root = app_of(ctx)
 	local editor = Fake.path(root, C.path_editor("needs", 101))
 	check("a sendable open card's editor resolves at path_editor", editor ~= nil and editor.k == "editor")
-	check("the editor has the placeholder and an empty text", editor ~= nil and editor.p.placeholder == "reply to this agent…" and editor.p.text == "" and editor.p.cursor == 0)
+	check("the editor has the placeholder and an empty text", editor ~= nil and editor.p.placeholder == "Reply to this agent…" and editor.p.text == "" and editor.p.cursor == 0)
 	check("the editor is not active until it has the focus", not Fake.has_class(editor, "is-active") and not Fake.has_class(Fake.path(root, C.path_card("needs", 101) .. ".reply"), "is-active"))
 	check("an empty draft offers no send button", not has_act(card_of(root, by_pane(ctx.list, 101)), "send=101"))
 	check("a closed card has no editor", Fake.path(app_of(ctx_of()), C.path_editor("needs", 101)) == nil)
@@ -521,9 +521,9 @@ do
 	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
 
 	local flows = {
-		{ "not_sent", "not sent: the agent changed", "not sent: the agent changed" },
-		{ "not_delivered", "not delivered: no pane", "not delivered: no pane" },
-		{ "unconfirmed", "delivery not confirmed", "delivery not confirmed" },
+		{ "not_sent", "not sent: the agent changed", "Not sent: the agent changed" },
+		{ "not_delivered", "not delivered: no pane", "Not delivered: no pane" },
+		{ "unconfirmed", "delivery not confirmed", "Delivery not confirmed" },
 	}
 	for _, flow in flows do
 		local c2 = ctx_of({ open = 101 })
@@ -573,7 +573,7 @@ do
 	local stale = arrow_of("sent", "", nil, nil, NOW - 60)
 	check("an old sent reply's arrow does not fly off again", stale == nil)
 	local _, held = arrow_of("confirming", "continue", "steer")
-	check("a send omp holds for a mode shows a clock and the short word, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "next step")
+	check("a send omp holds for a mode shows a clock and the short word, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "Next step")
 	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
 	check("a sent slash command keeps its line, and no arrow", detail_line ~= nil and said == nil)
 	-- A quick reply shows on its chip: it pulses on its way and flashes once
@@ -615,7 +615,7 @@ do
 		fill(d2, "continue")
 		d2.last_sent = "continue"
 		local dup = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup")
-		check("the same text as the last send warns", dup ~= nil and dup.p.text == "you sent this text before")
+		check("the same text as the last send warns", dup ~= nil and dup.p.text == "You sent this text before")
 		d2.last_sent = "something else"
 		check("another text does not warn", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup") == nil)
 	end
@@ -648,7 +648,7 @@ do
 		return quick, table.concat(acts, ","), table.concat(labels, "|"), table.concat(chips, ",")
 	end
 	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
-	check("an idle card that asks shows yes, no, simplify and the any-turn actions, in list order", labels == "yes|no|continue|simplify|recap", labels)
+	check("an idle card that asks shows yes, no, simplify and the any-turn actions, in list order", labels == "Yes|No|Continue|Simplify|Recap", labels)
 	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:6,quick=101:9,quick=101:10", acts)
 	check("the row goes while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
@@ -656,7 +656,7 @@ do
 	end)
 	check("the first four buttons show ⌃1..⌃4", #caps == 4 and caps[4].p.keys[1] == "⌃" and caps[4].p.keys[2] == "4")
 	local _, _, working, chips = buttons(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } }), 105)
-	check("a working card shows the working actions, with their chips: btw, steer, and a clock for the one set to go after its turn", working == "recap|status|wrap up|then test" and chips == "btw,btw,steer,clock", working .. " " .. chips)
+	check("a working card shows the working actions, with their chips: btw, steer, and a clock for the one set to go after its turn", working == "Recap|Status|Wrap up|Then test" and chips == "btw,btw,Steer,clock", working .. " " .. chips)
 	check("a working card's buttons have no keys", #Fake.all(Fake.by_key(card_of(app_of(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } })), by_pane(ctx_of().list, 105)), "quick") :: Fake.Node, function(n) return n.k == "kbd" end) == 0)
 	local none = buttons(ctx_of({ open = 101, settings = with_actions({ { label = "x", prompt = "x", when = { "failed" } } }) }))
 	check("no action whose states hold, no row", none == nil)
@@ -694,7 +694,7 @@ do
 		end
 	end
 	check("every reason kind shows its icon (finished a dot) and label in the header's pill, in its tone, the whole label in its tooltip", all_ok, detail)
-	local expected = { dialog = { "diamond", "dialog" }, waiting = { "hand", "waiting" }, failed = { "x-circle", "failed" }, blocked = { "slash-circle", "blocked" }, asks = { "help", "asks" }, offers = { "arrow-right", "offers" }, done = { "check", "done" } }
+	local expected = { dialog = { "diamond", "Dialog" }, waiting = { "hand", "Waiting" }, failed = { "x-circle", "Failed" }, blocked = { "slash-circle", "Blocked" }, asks = { "help", "Asks" }, offers = { "arrow-right", "Offers" }, done = { "check", "Done" } }
 	local plan_ok = true
 	for kind, want in expected do
 		local ctx = ctx_of()
@@ -709,13 +709,13 @@ do
 	check("the plan's reasons show their icon and label on the card", plan_ok)
 	local ctx = ctx_of()
 	local blocked = pill_of(card_of(app_of(ctx), by_pane(ctx.list, 104))) :: Fake.Node
-	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
+	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "Blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "Blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
 	local counted = ctx_of()
 	local agent = by_pane(counted.list, 104)
 	agent.progress = { done = 2, total = 6, current = "x" }
 	agent.reason = { kind = "asks", source = "classifier", open_todos = 4 }
 	local four = pill_of(card_of(app_of(counted), agent)) :: Fake.Node
-	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
+	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "Asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
 end
 
 -- A classified turn (0.71.0): the pill says the main request's group with a
@@ -742,14 +742,14 @@ do
 	local ctx, agent = classified(101, three, "Replace the old rules or keep both?")
 	local card = card_of(app_of(ctx), agent)
 	local pill = pill_of(card) :: Fake.Node
-	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "decide" and Fake.find(Fake.by_key(pill, "i"), function(n) return n.k == "icon" and n.p.name == "flow" end) ~= nil, text_of(pill))
+	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "Decide" and Fake.find(Fake.by_key(pill, "i"), function(n) return n.k == "icon" and n.p.name == "flow" end) ~= nil, text_of(pill))
 	check("with two more requests the pill has a quiet +2", Fake.by_key(pill, "m") ~= nil and Fake.by_key(pill, "m").p.text == "+2" and Fake.has_class(Fake.by_key(pill, "m"), "ar-hd-rm"))
-	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
+	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "Decide", pill.p.title)
 	check("the signal palette: a decide request is your answer", Fake.has_class(pill, "is-t-you"))
 	check("the need sentence is the main request's quote", Fake.by_key(card, "need").p.text == "Replace the old rules or keep both?")
 	local reqs = Fake.by_key(card, "reqs")
 	local rows = if reqs ~= nil then reqs.c else {}
-	check("the open card lists the other requests in the agent's order, group word then quote", #rows == 2 and Fake.by_key(rows[1], "g").p.text == "do" and Fake.by_key(rows[1], "q").p.text == "Restart the daemon." and Fake.by_key(rows[2], "g").p.text == "tell" and Fake.by_key(rows[2], "q").p.text == "Tell me the account.")
+	check("the open card lists the other requests in the agent's order, group word then quote", #rows == 2 and Fake.by_key(rows[1], "g").p.text == "Do" and Fake.by_key(rows[1], "q").p.text == "Restart the daemon." and Fake.by_key(rows[2], "g").p.text == "Tell" and Fake.by_key(rows[2], "q").p.text == "Tell me the account.")
 	local closed_ctx = ctx_of({ open = 102 })
 	local closed_agent = by_pane(closed_ctx.list, 101)
 	closed_agent.reason = { kind = "asks", source = "classifier", need = "Replace the old rules or keep both?", requests = three }
@@ -769,7 +769,7 @@ do
 	local one_ctx, one = classified(101, { { quote = "Run make deploy.", kind = "run" } }, "Run make deploy.")
 	local one_card = card_of(app_of(one_ctx), one)
 	local one_pill = pill_of(one_card) :: Fake.Node
-	check("one request: the group is do, muted in signal, with no +N and no list", Fake.by_key(one_pill, "l").p.text == "do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute") and Fake.by_key(one_card, "reqs") == nil)
+	check("one request: the group is do, muted in signal, with no +N and no list", Fake.by_key(one_pill, "l").p.text == "Do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute") and Fake.by_key(one_card, "reqs") == nil)
 	-- Empty quotes are skipped; the list holds at most LIMIT.requests.
 	local blanks = {
 		{ quote = "Pick one.", kind = "decide" }, { quote = "", kind = "inform" }, { quote = "Run it.", kind = "run" },
@@ -788,7 +788,7 @@ do
 	local rules_ctx = ctx_of({ open = 101 })
 	local rules_card = card_of(app_of(rules_ctx), by_pane(rules_ctx.list, 101))
 	local rules_pill = pill_of(rules_card) :: Fake.Node
-	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
+	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "Asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
 	-- A reminder lists what it points back to (C.Reason.earlier): a heading
 	-- with how long ago, then the earlier requests; a closed card does not.
 	local reminder = "The decisions in my last message still need your answer."
@@ -797,8 +797,8 @@ do
 	local back_card = card_of(app_of(back_ctx), back)
 	local earlier = Fake.by_key(back_card, "earlier")
 	local erows = if earlier ~= nil then earlier.c else {}
-	check("a reminder's open card lists the earlier requests under when they were asked", #erows == 3 and erows[1].p.text == "asked earlier · 40m ago"
-		and Fake.by_key(erows[2], "g").p.text == "decide" and Fake.by_key(erows[2], "q").p.text == "Write the ADR?" and Fake.by_key(erows[3], "g").p.text == "do"
+	check("a reminder's open card lists the earlier requests under when they were asked", #erows == 3 and erows[1].p.text == "Asked earlier · 40m ago"
+		and Fake.by_key(erows[2], "g").p.text == "Decide" and Fake.by_key(erows[2], "q").p.text == "Write the ADR?" and Fake.by_key(erows[3], "g").p.text == "Do"
 		and Fake.by_key(back_card, "need").p.text == reminder, text_of(back_card))
 	local shut_ctx = ctx_of({ open = 102 })
 	local shut = by_pane(shut_ctx.list, 101)
@@ -806,7 +806,7 @@ do
 	check("a closed reminder card does not list them", Fake.by_key(card_of(app_of(shut_ctx), shut), "earlier") == nil)
 	back.reason.earlier.at = back_ctx.now - 20
 	local fresh = Fake.by_key(card_of(app_of(back_ctx), back), "earlier")
-	check("a reminder asked under a minute ago reads now, not just now", fresh ~= nil and fresh.c[1].p.text == "asked earlier · now", if fresh ~= nil then text_of(fresh) else "no list")
+	check("a reminder asked under a minute ago reads now, not just now", fresh ~= nil and fresh.c[1].p.text == "Asked earlier · now", if fresh ~= nil then text_of(fresh) else "no list")
 end
 
 -- The header parts in the agents view (0.53.0; the user: "A - mark. but no
@@ -825,12 +825,12 @@ do
 	check("the header is an `ar-hd` row and the card has no meta line", Fake.has_class(head, "ar-hd") and Fake.by_key(needs, "meta") == nil)
 	local mark = Fake.by_key(head, "mark")
 	local agent = by_pane(ctx.list, 101)
-	check("the mark is the project's tile in its colour, the project in its tooltip", mark.p.title == "project: " .. agent.project and Fake.has_class(mark, "is-c" .. tostring(Model.color(agent.project))) and #Fake.by_class(mark, "ar-ptile") == 1)
+	check("the mark is the project's tile in its colour, the project in its tooltip", mark.p.title == "Project: " .. agent.project and Fake.has_class(mark, "is-c" .. tostring(Model.color(agent.project))) and #Fake.by_class(mark, "ar-ptile") == 1)
 	local wctx = ctx_of({ lane = "working", cursor = { working = 105 } })
 	local working = card_of(app_of(wctx), by_pane(wctx.list, 105))
 	local whead = Fake.by_key(Fake.by_key(working, "main"), "head")
 	check("a working card: spinner, mark, title; no reason pill and no meta line", whead.c[1].k == "spinner" and whead.c[2].p.key == "mark" and whead.c[3].p.key == "title" and pill_of(working) == nil and Fake.by_key(working, "meta") == nil)
-	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "working 12m")
+	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "Working 12m")
 	local fresh = ctx_of({ lane = "working", cursor = { working = 105 } })
 	by_pane(fresh.list, 105).since = fresh.now - 20
 	local fhead = Fake.by_key(Fake.by_key(card_of(app_of(fresh), by_pane(fresh.list, 105)), "main"), "head")
@@ -900,7 +900,7 @@ do
 	local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
 	check("a needs card shows the need sentence", Fake.by_key(card, "need").p.text == "Which do you want: migrate now, or keep both readers for a week?")
 	check("a needs card without a need shows its text", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "text").p.text == "The index build failed: the disk is full.")
-	check("a judged card's pill does not say by rules", string.find((pill_of(card) :: Fake.Node).p.title, "by rules", 1, true) == nil)
+	check("a judged card's pill does not say by rules", string.find((pill_of(card) :: Fake.Node).p.title, "By rules", 1, true) == nil)
 	local agent = by_pane(ctx.list, 101)
 	agent.reason.source = "rules"
 	local rules = pill_of(card_of(app_of(ctx), agent)) :: Fake.Node
@@ -908,8 +908,8 @@ do
 	check(
 		"a needs card's header shows no age and no state word (its cache bar has the time)",
 		Fake.by_key(card, "age") == nil
-			and string.find(text_of(card), "finished", 1, true) == nil
-			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting", 1, true) == nil
+			and string.find(text_of(card), "Finished", 1, true) == nil
+			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "Waiting", 1, true) == nil
 	)
 	local cache = Fake.by_key(card, "cache")
 	local meter = Fake.by_key(cache, "line")
@@ -939,7 +939,7 @@ do
 	quiet.text = nil
 	quiet.progress = { done = 2, total = 6, current = "Open the bank site" }
 	local todo = Fake.by_key(card_of(app_of(stopped), quiet), "todo")
-	check("a needs card with neither a need nor a text shows its current to-do", todo ~= nil and todo.p.text == "to-do: Open the bank site")
+	check("a needs card with neither a need nor a text shows its current to-do", todo ~= nil and todo.p.text == "To-do: Open the bank site")
 	local asking = by_pane(stopped.list, 101)
 	asking.progress = { done = 2, total = 6, current = "Wait for the choice" }
 	check("a needs card with a need sentence shows no to-do line", Fake.by_key(card_of(app_of(stopped), asking), "todo") == nil)
@@ -951,12 +951,12 @@ do
 	local root = app_of(ctx)
 	local card = card_of(root, by_pane(ctx.list, 105))
 	check("a working card shows its step", Fake.by_key(card, "step").p.text == "Edit lanes.css")
-	check("a working card shows the phase and the to-do counts", Fake.by_key(card, "progress").p.text == "phase 2 of 2 · 6/9")
+	check("a working card shows the phase and the to-do counts", Fake.by_key(card, "progress").p.text == "Phase 2 of 2 · 6/9")
 	check("a working card has a meter at 6 of 9", #Fake.by_class(card, "ar-meter") == 1 and #Fake.by_class(card, "ar-w-65") == 1)
 	check("a working card has omp's spinner", Fake.find(Fake.by_key(Fake.by_key(card, "main"), "head"), function(n)
 		return n.k == "spinner" and n.p.style == "starburst" and n.p.tone == "accent"
 	end) ~= nil and #Fake.by_class(card, "ar-lamp") == 0)
-	check("a working card shows the time in its state in its age's tooltip", Fake.by_key(card, "age").p.title == "working 12m")
+	check("a working card shows the time in its state in its age's tooltip", Fake.by_key(card, "age").p.title == "Working 12m")
 	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
 	local head = Fake.by_key(Fake.by_key(card, "main"), "head")
 	check("a folded working card's header ends with close and has no stop", Fake.act(head.c[#head.c]) == "sheet-close=105" and Fake.by_key(card, "interrupt") == nil)
@@ -1008,7 +1008,7 @@ do
 	local body = Fake.by_key(open_card, "body")
 	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
 	check("stream: messages stay whole", Fake.find(Fake.by_key(body, "i2"), function(n) return n.k == "md" and n.p.text == LONG end) ~= nil)
-	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
+	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
 	local scroller = Fake.by_key(body, "s")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.s.inner") ~= nil)
 	local stream_children = Fake.by_key(body, "inner").c
@@ -1039,7 +1039,7 @@ do
 	table.remove(c.detail.stream.items, 1)
 	table.remove(c.detail.stream.items, 1)
 	body = Fake.by_key(open_card_of(c), "body")
-	check("stream: a bounded tail retains original turn indexes", Fake.text(Fake.by_key(body, "earlier")) == "earlier: 2 items" and Fake.by_key(Fake.by_key(body, "i6"), "out") ~= nil)
+	check("stream: a bounded tail retains original turn indexes", Fake.text(Fake.by_key(body, "earlier")) == "Earlier: 2 items" and Fake.by_key(Fake.by_key(body, "i6"), "out") ~= nil)
 	-- The window drops the open fold's first item: the fold keeps its id and
 	-- stays open (user, 2026-11-09).
 	c.detail.stream.omitted = 3
@@ -1071,7 +1071,7 @@ do
 	local together = open_ctx()
 	table.insert(together.detail.stream.items, { k = "call", name = "bash", target = "true", started = NOW - 2, ended = NOW - 1 })
 	local together_body = Fake.by_key(open_card_of(together), "body")
-	check("stream: a call still runs after a later call ended", Fake.by_key(Fake.by_key(together_body, "i8"), "r") ~= nil and Fake.has_class(Fake.by_key(Fake.by_key(together_body, "i8"), "r"), "is-live") and string.sub(Fake.text(Fake.by_key(together_body, "g8")), 1, 7) == "working")
+	check("stream: a call still runs after a later call ended", Fake.by_key(Fake.by_key(together_body, "i8"), "r") ~= nil and Fake.has_class(Fake.by_key(Fake.by_key(together_body, "i8"), "r"), "is-live") and string.sub(Fake.text(Fake.by_key(together_body, "g8")), 1, 7) == "Working")
 	check("stream: conditional foot segments, no prompt segment", Fake.by_key(open_card, "s-prompt") == nil and Fake.text(Fake.by_key(open_card, "s-plan")) == "6/9" and Fake.text(Fake.by_key(open_card, "s-activity")) == "2")
 	Stream.pick(c.ui, "105:plan")
 	local panel = Fake.by_key(open_card_of(c), "hc")
@@ -1112,7 +1112,7 @@ do
 	-- The prompt sits at the top of the card's text, the response after it.
 	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "inner").c
 	check("prompt: first in the open card's text", top[1].p.key == "p-prompt"
-		and Fake.text(Fake.by_key(top[1], "md")) == "Fix the totals." and Fake.text(Fake.by_key(top[1], "meta")) == "you · 1m ago")
+		and Fake.text(Fake.by_key(top[1], "md")) == "Fix the totals." and Fake.text(Fake.by_key(top[1], "meta")) == "You · 1m ago")
 	local blank = open_ctx()
 	blank.detail.stream.prompt = "  "
 	check("prompt: a blank prompt draws nothing", Fake.by_key(open_card_of(blank), "p-prompt") == nil)
@@ -1132,7 +1132,7 @@ do
 	envelope.detail.stream.prompt = "[handoff id: h2; from: 9; title: ; reply: no; re: -]\r\nRun the release tests."
 	envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
 	check("prompt: unnamed envelope sender falls back to pane and keeps the first task line",
-		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "pane 9 · 1m ago"
+		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "Pane 9 · 1m ago"
 		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests."
 		and Fake.has_class(envelope_prompt, "is-agent"))
 	local quiet = open_ctx()
@@ -1151,7 +1151,7 @@ do
 	local wrap_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
 	by_pane(wrap_ctx.list, 105).progress = { done = 18, total = 18, phase_i = 6, phase_n = 6 }
 	local wrap_main = Fake.by_key(card_of(app_of(wrap_ctx), by_pane(wrap_ctx.list, 105)), "main")
-	check("every to-do closed while it works: no full bar, it says it is wrapping up", Fake.by_key(wrap_main, "progress").p.text == "all 18 to-dos done · wrapping up" and #Fake.by_class(wrap_main, "ar-meter") == 0)
+	check("every to-do closed while it works: no full bar, it says it is wrapping up", Fake.by_key(wrap_main, "progress").p.text == "All 18 to-dos done · wrapping up" and #Fake.by_class(wrap_main, "ar-meter") == 0)
 	local open_head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
 	local close = open_head.c[#open_head.c]
 	check("an open working card offers close at its top right, not stop", Fake.by_key(open_head, "interrupt") == nil and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
@@ -1178,7 +1178,7 @@ do
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
-	check("a card whose progress is cut says progress unavailable", Fake.by_key(card_of(app_of(unavailable), by_pane(unavailable.list, 105)), "progress").p.text == "progress unavailable")
+	check("a card whose progress is cut says progress unavailable", Fake.by_key(card_of(app_of(unavailable), by_pane(unavailable.list, 105)), "progress").p.text == "Progress unavailable")
 	local tool_only = ctx_of()
 	by_pane(tool_only.list, 105).progress = nil
 	check("a working card falls back to the tool call in plain words for its step", Fake.by_key(card_of(app_of(tool_only), by_pane(tool_only.list, 105)), "step").p.text == "Editing lanes.css")
@@ -1209,7 +1209,7 @@ do
 	local auto_mark = Fake.by_key(Fake.by_key(card_of(app_of(by_itself), by_pane(by_itself.list, 109)), "main"), "dismissed")
 	check(
 		"an automatic dismissal reads auto before the check and says why",
-		auto_mark ~= nil and Fake.has_class(auto_mark, "is-auto") and Fake.text(auto_mark) == "auto"
+		auto_mark ~= nil and Fake.has_class(auto_mark, "is-auto") and Fake.text(auto_mark) == "Auto"
 			and string.find(auto_mark.p.title or "", "the classifier found no request", 1, true) ~= nil
 	)
 	check("a dismissal by hand has no auto word", Fake.text(check_mark) == "" and not Fake.has_class(check_mark, "is-auto"))
@@ -1254,7 +1254,7 @@ do
 	check("a parked card has nothing under its row", #parked.c == 1)
 	local exited = card_of(root, by_pane(ctx.list, 111))
 	local exited_row = Fake.by_key(exited, "main")
-	check("an exited card says exited and closes from the × at the end of its row", Fake.by_key(exited, "time").p.text == "exited" and Fake.act(exited_row.c[#exited_row.c]) == "sheet-close=111" and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
+	check("an exited card says exited and closes from the × at the end of its row", Fake.by_key(exited, "time").p.text == "Exited" and Fake.act(exited_row.c[#exited_row.c]) == "sheet-close=111" and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
 end
 
 -- The idle lane in tiers; the fleet lane: its care cards, then the parked and
@@ -1284,7 +1284,7 @@ do
 	local cap_r = Fake.find(review, function(n)
 		return n.k == "kbd"
 	end)
-	check("the older omp card offers review restart with the cap r", Fake.act(review) == "sheet-restart" and cap_r ~= nil and cap_r.p.keys[1] == "r" and string.find(text_of(review), "review restart", 1, true) ~= nil)
+	check("the older omp card offers review restart with the cap r", Fake.act(review) == "sheet-restart" and cap_r ~= nil and cap_r.p.keys[1] == "r" and string.find(text_of(review), "Review restart", 1, true) ~= nil)
 	local context = Fake.by_key(fleet, "care-context")
 	check("the context card counts agents at 85%+ and names each with its own jump", string.find(text_of(context), "1 agent at 85%+ context", 1, true) ~= nil and Fake.act(Fake.by_key(Fake.by_key(context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(context, "r109"), "p").p.text == "88%")
 	check("care cards do not count: idle and the fleet count their agents", Fake.path(root, "main.app.body.lanes.b.idle.head.n").p.text == "2" and Fake.path(root, "main.app.body.lanes.b.fleet.head.n").p.text == "2")
@@ -1374,7 +1374,7 @@ do
 	local closed = lost()
 	local closed_card = card_of(app_of(closed), by_pane(closed.list, 101))
 	local chip = pill_of(closed_card)
-	check("an undrawn card's reason reads `not drawn` behind an eye-off", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
+	check("an undrawn card's reason reads `not drawn` behind an eye-off", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(text_of(chip), "Not drawn", 1, true) ~= nil, chip and text_of(chip))
 	check("a closed undrawn card has no restart yet", Fake.by_key(closed_card, "undrawn") == nil)
 	local open = lost({ open = 101 })
 	local root = app_of(open)
@@ -1386,7 +1386,7 @@ do
 	check("it has no reply field and no quick replies", Fake.path(root, C.path_editor("needs", 101)) == nil and Fake.by_key(card, "reply") == nil and Fake.by_key(card, "quick") == nil)
 	local waiting = lost({ open = 102 })
 	local waiting_card = card_of(app_of(waiting), by_pane(waiting.list, 102))
-	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)
+	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "Answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)
 end
 
 -- An agent of another Tern window (`all_windows`) has a window tag in its
@@ -1524,7 +1524,7 @@ do
 	local _, troot = drawn(107)
 	local fill_box = Fake.by_class(card_of(troot, tail), "ar-fill")[1]
 	local fill_text = if fill_box ~= nil then Fake.text(fill_box) else ""
-	check("rich carousel: then the end of its last message", string.find(fill_text, "its last message", 1, true) ~= nil and string.find(fill_text, tail.text, 1, true) ~= nil, fill_text)
+	check("rich carousel: then the end of its last message", string.find(fill_text, "Its last message", 1, true) ~= nil and string.find(fill_text, tail.text, 1, true) ~= nil, fill_text)
 	check("rich carousel: the fill is the card's text box, a tap jumps", fill_box ~= nil and Fake.act(fill_box) == "card=107" and Fake.has_class(fill_box, "ar-card-body"))
 	local _, closed_root = drawn(needs[1].pane)
 	check("rich carousel: a closed tail has no fill", #Fake.by_class(card_of(closed_root, tail), "ar-fill") == 0)
@@ -1585,7 +1585,7 @@ do
 	local clear_root = app_of(all_clear)
 	check("with nobody waiting the root is all clear", string.find(Fake.by_key(clear_root, "app").p.class, "is-all-clear", 1, true) ~= nil)
 	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner.empty")
-	check("the all-clear panel says nothing waits on you", clear ~= nil and clear.p.title == "all clear" and clear.p.text == "nothing waits on you")
+	check("the all-clear panel says nothing waits on you", clear ~= nil and clear.p.title == "All clear" and clear.p.text == "Nothing waits on you")
 	check("the all-clear needs lane holds only its panel and backdrop", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner").c == 2 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
 	check("a busy roster has no all-clear panel and is not all clear", Fake.path(busy, "main.app.body.lanes.a.needs.body.inner.empty") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
@@ -1753,10 +1753,10 @@ end
 do
 	local ctx = ctx_of()
 	local note = Top.note(ctx)
-	check("another window shows one line in the note", note ~= nil and note.p.key == "note" and #note.c == 1 and note.c[1].p.text == "window 2: 1 needs you · open the roster there", note and text_of(note))
+	check("another window shows one line in the note", note ~= nil and note.p.key == "note" and #note.c == 1 and note.c[1].p.text == "Window 2: 1 needs you · open the roster there", note and text_of(note))
 	ctx.list.facts.others = { { window = "2", needs = 1, working = 0, idle = 0, bar = true }, { window = "3", needs = 3, working = 0, idle = 0, bar = false } }
 	local two = Top.note(ctx)
-	check("every other window gets a line and the bar follower says so", #two.c == 3 and two.c[2].p.text == "the bar follows window 2" and two.c[3].p.text == "window 3: 3 need you · open the roster there", text_of(two))
+	check("every other window gets a line and the bar follower says so", #two.c == 3 and two.c[2].p.text == "The bar follows window 2" and two.c[3].p.text == "Window 3: 3 need you · open the roster there", text_of(two))
 	-- A window with nothing that needs you has no line, and its bar follower
 	-- line goes with it (a holder with an empty queue keeps the bar only while
 	-- no window has a longer one).
@@ -1765,13 +1765,13 @@ do
 	check("windows with nothing that needs you give no note", clear == nil, clear and text_of(clear))
 	ctx.list.facts.others = { { window = "2", needs = 0, working = 0, idle = 1, bar = true }, { window = "3", needs = 3, working = 0, idle = 0, bar = false } }
 	local mixed = Top.note(ctx)
-	check("only a window that needs you has a line, a clear one has none", mixed ~= nil and #mixed.c == 1 and mixed.c[1].p.text == "window 3: 3 need you · open the roster there", mixed and text_of(mixed))
+	check("only a window that needs you has a line, a clear one has none", mixed ~= nil and #mixed.c == 1 and mixed.c[1].p.text == "Window 3: 3 need you · open the roster there", mixed and text_of(mixed))
 	ctx.list.facts.others = {}
 	check("no other window, no note", Top.note(ctx) == nil)
 	check("no list, no note", Top.note(ctx_of({ list = false })) == nil)
 
 	local toggle = Fake.path(app_of(ctx_of({ lane = "idle" })), "main.app.row.lane")
-	check("the toggle's lit half says its lane and its count", Fake.by_key(Fake.by_key(toggle, "idle"), "l").p.text == "idle" and Fake.by_key(Fake.by_key(toggle, "idle"), "n").p.text == "2")
+	check("the toggle's lit half says its lane and its count", Fake.by_key(Fake.by_key(toggle, "idle"), "l").p.text == "Idle" and Fake.by_key(Fake.by_key(toggle, "idle"), "n").p.text == "2")
 	check("the root carries the lane class the CSS chooses by", string.find(Fake.by_key(app_of(ctx_of({ lane = "idle" })), "app").p.class, "is-lane-idle", 1, true) ~= nil)
 	-- A count that went up is a new node that pops (keyed by the count).
 	local bumped = ctx_of({ lane = "idle" })
@@ -1838,7 +1838,7 @@ do
 	local d3 = Reply.draft(c3.ui, by_pane(c3.list, 101), NOW)
 	d3.state, d3.detail, d3.failed_at = "unconfirmed", "delivery not confirmed", NOW
 	local unsure = Fake.by_key(Fake.by_key(card_of(app_of(c3), by_pane(c3.list, 101)), "reply"), "state")
-	check("an unconfirmed delivery keeps its words and draws no failed glyph", unsure ~= nil and Fake.text(unsure) == "delivery not confirmed" and icon_named(unsure, "x-circle") == nil)
+	check("an unconfirmed delivery keeps its words and draws no failed glyph", unsure ~= nil and Fake.text(unsure) == "Delivery not confirmed" and icon_named(unsure, "x-circle") == nil)
 
 	-- The queue: a clock leads a held send; a failed one leads with the x-circle.
 	local c4 = ctx_of({ open = 101 })
@@ -1850,12 +1850,12 @@ do
 	local queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	local held_row = Fake.find(queue, function(n) return n.p.key == "qf1" end)
 	local lost_row = Fake.find(queue, function(n) return n.p.key == "qf2" end)
-	check("a held send is led by a breathing clock and the short word for its mode", held_row ~= nil and icon_named(held_row, "clock") ~= nil and #Fake.by_class(held_row, "ar-wait") == 1 and Fake.text(held_row) == "one next step")
-	check("a send that did not go through is led by a shaking x-circle and keeps its cause", lost_row ~= nil and icon_named(lost_row, "x-circle") ~= nil and #Fake.by_class(lost_row, "is-shake") == 1 and string.find(Fake.text(lost_row), "not delivered: no pane", 1, true) ~= nil)
+	check("a held send is led by a breathing clock and the short word for its mode", held_row ~= nil and icon_named(held_row, "clock") ~= nil and #Fake.by_class(held_row, "ar-wait") == 1 and Fake.text(held_row) == "one Next step")
+	check("a send that did not go through is led by a shaking x-circle and keeps its cause", lost_row ~= nil and icon_named(lost_row, "x-circle") ~= nil and #Fake.by_class(lost_row, "is-shake") == 1 and string.find(Fake.text(lost_row), "Not delivered: no pane", 1, true) ~= nil)
 	d4.recalling = "f1"
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
-	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "taking it back" end)
-	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one next step two not delivered: no pane")
+	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "Taking it back" end)
+	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one Next step two Not delivered: no pane")
 
 	-- Started and copied marks come from the roster's stamps only.
 	local c5 = ctx_of()
@@ -1872,13 +1872,13 @@ do
 	check("a side question writing shows Tern's spinner and no word", running ~= nil and Fake.text(running) == "" and Fake.find(running, function(n) return n.k == "spinner" end) ~= nil)
 	c6.btw.record.status, c6.btw.record.updated = "error", NOW - 1
 	local broke = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
-	check("a failed side question keeps its word and shakes its x-circle once", broke ~= nil and Fake.text(broke) == "failed" and #Fake.by_class(broke, "is-shake") == 1)
+	check("a failed side question keeps its word and shakes its x-circle once", broke ~= nil and Fake.text(broke) == "Failed" and #Fake.by_class(broke, "is-shake") == 1)
 	c6.btw.record.status = "cancelled"
 	local stopped = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
-	check("a cancelled side question keeps its word and no glyph", stopped ~= nil and Fake.text(stopped) == "cancelled" and icon_named(stopped, "x-circle") == nil)
+	check("a cancelled side question keeps its word and no glyph", stopped ~= nil and Fake.text(stopped) == "Cancelled" and icon_named(stopped, "x-circle") == nil)
 	c6.btw.record.status = "complete"
 	local blank = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
-	check("a side question omp finished with no text says no answer", blank ~= nil and Fake.text(blank) == "no answer")
+	check("a side question omp finished with no text says no answer", blank ~= nil and Fake.text(blank) == "No answer")
 	c6.btw.record.answer = "Four."
 	local answered = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
 	check("an answered side question has no state word", answered == nil)
@@ -1887,13 +1887,13 @@ end
 -- Loading and no agents.
 do
 	local loading = Lanes.render(ctx_of({ list = false }))
-	check("before the first list the lanes say loading agents…", loading.p.key == "lanes" and string.find(text_of(loading), "loading agents…", 1, true) ~= nil)
+	check("before the first list the lanes say loading agents…", loading.p.key == "lanes" and string.find(text_of(loading), "Loading agents…", 1, true) ~= nil)
 	check("first load draws native placeholder rows", Fake.by_key(loading, "placeholder").p.shape == "rows")
 	local empty = ctx_of()
 	empty.list.agents = {}
 	empty.list.facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	local none = Lanes.render(empty)
-	check("with no agents the lanes say how to start one", Fake.by_key(none, "empty").p.text == "use ＋ new agent to begin")
+	check("with no agents the lanes say how to start one", Fake.by_key(none, "empty").p.text == "Use ＋ new agent to begin")
 	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
 end
 
@@ -1974,7 +1974,7 @@ do
 	check("no act uses one of Tern's own event names", #reserved == 0, table.concat(reserved, ","))
 end
 
--- Interface labels are lowercase; agent text keeps its case.
+-- Interface labels use sentence case; literal user text and key caps keep their case.
 do
 	local known = {}
 	local function know(value)
@@ -2030,18 +2030,11 @@ do
 	for _, text in { "Write the CSS", "Read the sheet", "Check the phone", "Draft reply", "Continue" } do
 		know(text)
 	end
-	table.sort(known, function(a, b)
-		return #a > #b
-	end)
-	local function strip(text)
+	local function literal(text)
 		for _, value in known do
-			local at = string.find(text, value, 1, true)
-			while at ~= nil do
-				text = string.sub(text, 1, at - 1) .. string.sub(text, at + #value)
-				at = string.find(text, value, 1, true)
-			end
+			if string.sub(text, 1, #value) == value then return true end
 		end
-		return text
+		return false
 	end
 
 	local offenders = {}
@@ -2063,7 +2056,7 @@ do
 				return
 			end
 			for _, field in { p.text or false, p.title or false, p.placeholder or false, (p.attrs and p.attrs["aria-label"]) or false } do
-				if type(field) == "string" and string.find(strip(field), "%u") ~= nil then
+				if type(field) == "string" and string.match(field, "^[a-z]") ~= nil and not literal(field) and not string.match(field, "^omp[%s']") and not string.match(field, "^[a-z]$") and not string.match(field, "^esc ") and not string.match(field, "^j k ") and field ~= "now" and field ~= "git init" and field ~= "btw" then
 					table.insert(offenders, field)
 				end
 			end
@@ -2096,7 +2089,7 @@ do
 	for _, ctx in variants do
 		scan(app_of(ctx))
 	end
-	check("interface labels have no capitals outside agent text and the X cap", #offenders == 0, table.concat(offenders, " | "))
+	check("interface labels use sentence case outside literal values and key caps", #offenders == 0, table.concat(offenders, " | "))
 end
 
 do
@@ -2113,7 +2106,7 @@ do
 	working = card_of(app_of(sent), by_pane(sent.list, 105))
 	check("a sent detail shows on that card", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "ran in omp: what it opens is in its pane" and Fake.has_class(Fake.by_key(working, "state"), "is-ok"))
 	draft.state, draft.detail = "not_sent", "not sent: the agent changed"
-	check("a failed send shows its reason on that card", Fake.text(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state")) == "not sent: the agent changed")
+	check("a failed send shows its reason on that card", Fake.text(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state")) == "Not sent: the agent changed")
 	draft.state, draft.detail = "confirming", nil
 	check("a send in flight shows on the card as its send glyph", Fake.find(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state"), function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
 	local closed = ctx_of()
@@ -2150,7 +2143,7 @@ do
 	local idle_lane = Fake.path(root, "main.app.body.lanes.b.fleet")
 	local body = Fake.by_key(idle_lane, "body")
 	local head = Fake.by_key(body, "bg-2")
-	check("a closed window's agents sit under its head", head ~= nil and string.find(text_of(head), "window 2 is closed", 1, true) ~= nil, if head then text_of(head) else "no head")
+	check("a closed window's agents sit under its head", head ~= nil and string.find(text_of(head), "Window 2 is closed", 1, true) ~= nil, if head then text_of(head) else "no head")
 	local working = Fake.by_key(body, "g4294967298")
 	local idle = Fake.by_key(body, "g4294967302")
 	check("each background agent is one row", working ~= nil and idle ~= nil and Fake.has_class(working, "is-background"))
@@ -2259,7 +2252,7 @@ do
 	local landed = Fake.by_class(app_of(ctx), "ar-crew-acts")[1]
 	local rtag = Crew.short(root)
 	check("with a live parent, land asks that parent by its tag", table.find(acts_under(landed), "crew-land=104") ~= nil
-		and string.find(Fake.text(landed), "ask " .. rtag .. " to land", 1, true) ~= nil)
+		and string.find(Fake.text(landed), "Ask " .. rtag .. " to land", 1, true) ~= nil)
 	local copy = table.clone(root); copy.pane, copy.state = 999, "exited"
 	table.insert(ctx.list.agents, 1, copy)
 	check("an exited copy of the parent's session is not the parent", Crew.parent(ctx.list, w2) ~= nil and Crew.parent(ctx.list, w2).pane == 106)
@@ -2270,7 +2263,7 @@ do
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }
 	check("a closed crew with no need shows the lead's step", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Draft the changelog", 1, true) ~= nil)
 	root.state, root.progress, w2.own_lane = "idle", nil, "working"
-	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "waits on", 1, true) ~= nil)
+	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Waits on", 1, true) ~= nil)
 	-- A one-line idle row keeps its mark after the title.
 	local ictx = ctx_of({ lane = "idle" })
 	local row, parent = by_pane(ictx.list, 109), by_pane(ictx.list, 101)

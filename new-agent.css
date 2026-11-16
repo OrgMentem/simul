@@ -342,8 +342,6 @@
 .ar-naf-making-h {
 	color: var(--ar-fg3);
 	font: 600 11.5px/1.2 var(--sans);
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
 }
 .ar-naf-making-path {
 	color: var(--ar-fg);

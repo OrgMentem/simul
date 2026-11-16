@@ -87,7 +87,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | 4 | Cache already **cold**, by importance | grey |
 
   Where the cache does not decide (3 and 4), the reason on the card does, most
-  important first: `not drawn`, a dialog or another wait for input, then
+  important first: `Not drawn`, a dialog or another wait for input, then
   `asks`, `offers`, `blocked` or `failed`, an unanswered handoff or `unsure`, then
   `done` or a plain finished turn. A classified `asks` (0.71.0) weighs as `asks`
   when its main request is to decide, to tell or to sign in, and as `offers`
@@ -218,15 +218,15 @@ The glimpse uses Tern's own chrome, including its translucent background.
   meant to be visually belong that lane on mac, not a subset of it"); from
   0.79.0 to 0.83 its agents were the idle lane's last tiers.
 
-  With nothing in needs you, the lane shrinks to a small `all clear` panel,
-  with `nothing waits on you` below it, and the other lanes take its width. A working, idle or
+  With nothing in needs you, the lane shrinks to a small `All clear` panel,
+  with `Nothing waits on you` below it, and the other lanes take its width. A working, idle or
   fleet lane with nothing in it (no card, care card or background row) takes
   no column, so the lanes that hold something share its width (0.38.0; user,
   2026-11-04: "an agent radar column should probably hidden if it's empty,
   especially fleet, to allow the others to expand"); with a search filter
   each empty lane says the filter hides its cards. If the search hides every
-  agent, the view says `no matching agents` and explains how to change the
-  search. With no agent at all it says `no agents running`, with a separate
+  agent, the view says `No matching agents` and explains how to change the
+  search. With no agent at all it says `No agents running`, with a separate
   explanation pointing to the start-an-agent control.
 
   **What a card shows.** Its colours come from Tern's theme, in light and dark:
@@ -240,7 +240,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     as a pill, an icon and a label in the reason's tone, set by the first
     signal that applies (see [Why an agent needs you](#why-an-agent-needs-you)),
     with open to-dos as `4/6` (asks · 4/6); the whole label, the age and
-    `by rules` are in its tooltip. Then the age as small text (`3m`). A
+    `By rules` are in its tooltip. Then the age as small text (`3m`). A
     working card has no pill (its lane says working): mark, title and age.
     The title takes at most two lines (the open card wraps in full).
     The meta line under the title
@@ -279,7 +279,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step: the in-progress
     task, else a recent thought heading or short message, else the last
-    tool call in plain words (0.87.0). `progress unavailable` when a cap
+    tool call in plain words (0.87.0). `Progress unavailable` when a cap
     stopped the reader. With every to-do closed while the turn goes on, the
     bar goes and the line says what is done (`all 7 to-dos done · 2 files
     changed · tests pass`), else `all 18 to-dos done · wrapping up`
@@ -323,7 +323,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     shows your newest answers instead, laid out as omp's own result: each
     question over its answer with a check (a multi-select's picks joined
     with `, `, typed text as `Other: …`, a notes field's lines as written, a
-    password masked), `(no answer)` for a field left empty, and
+    password masked), `(No answer)` for a field left empty, and
     `you answered · 1m ago` under it; when omp's timeout submitted the
     form, its note and `timed out · 1m ago` (0.81.0).
 
@@ -336,7 +336,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
       the agent's progress. The panel groups to-dos by phase. While the
       stream shows, the header has no step, bar or phase line (0.64.4): the
       stream ends with the call it runs.
-    - **agents & jobs** appears only while a subagent or an omp background
+    - **Agents & jobs** appears only while a subagent or an omp background
       job runs. Running rows come first, then recent finished rows. Each
       row shows time, state, name and work. Running times tick; finished
       times show duration; unknown times stay blank. A job opens to its
@@ -372,12 +372,12 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | working | the agent works |
     | any turn | the agent is idle |
 
-    The defaults are **yes** (`yes`), **no**, **you decide** and
-    **advise me** (choice), **keep going**
+    The defaults are **yes** (`yes`), **no**, **You decide** and
+    **Advise me** (choice), **Keep going**
     (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
     through it** (stuck, failed), **simplify** (a `/btw` for a low-context
-    reader; long reply, asks), **recap** (any turn, working), **hand off**
-    (`/handoff`, context 60%+), **status**, **wrap up** and **then test**
+    reader; long reply, asks), **recap** (any turn, working), **Hand off**
+    (`/handoff`, context 60%+), **status**, **Wrap up** and **Then test**
     (working). Several prompts follow Anthropic's "Prompting Claude Fable 5.2".
     An action sends its text as written, so **yes** sends `yes` (0.91.1;
     the user: "have yes quick reply always just be \"yes\"").
@@ -385,11 +385,11 @@ The glimpse uses Tern's own chrome, including its translucent background.
     (omp answers it beside the turn), another command's name unless the
     label names it, `steer` (text to a working agent), or a clock (it waits
     for the turn's end: a command omp refuses while it works, such as
-    `/handoff`, or text set to go **after its turn**, which goes to omp's
+    `/handoff`, or text set to go **After its turn**, which goes to omp's
     follow-up queue). When the classifier finds two or more requests in the
     turn, the actions that show only when it asks (**yes**, **no**) leave the
     row, so a plain `yes` never answers an unnamed request: the marks
-    (**mark what a reply asks**), or your own words, answer each one.
+    (**Mark what a reply asks**), or your own words, answer each one.
     0.90.0's four quick replies and three steer chips migrate once: a user
     who left them at their defaults gets the defaults above; a changed slot
     is kept after them (a quick reply on any turn, a steer chip while it works).
@@ -415,7 +415,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     seconds.
 
   Only the open card shows the whole message, as Markdown, under its header
-  (up to 64 KiB, then `the rest is in the pane`); the quick replies and the
+  (up to 64 KiB, then `The rest is in the pane`); the quick replies and the
   reply field follow along the bottom. The open card's text
   box (the message, or a working card's to-do list and tool calls) has a
   clamped height and scrolls on its own, so the quick replies and the reply
@@ -489,7 +489,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   care notes: a line says its own state, and the lane headers of view 1 keep
   the counts. Pinned projects come first (0.76.0); then projects that have a
   needs you agent, by their earliest deadline; then by agent count; ties by
-  name. An `unknown project`
+  name. An `Unknown project`
   card holds agents without a directory and has no plus, no mark and no page.
   The project is the name of the nearest folder at or above the agent's
   directory that holds `.git`, else the directory's own name.
@@ -509,23 +509,23 @@ The glimpse uses Tern's own chrome, including its translucent background.
     tokens or 20% of the start (tighten with agent); a probe that failed. *Fix
     with agent* opens the new-agent form in the folder with a brief in its
     message; nothing is sent until you send it.
-  - **the start of a new agent**: the tokens omp puts in front of a new
+  - **The start of a new agent**: the tokens omp puts in front of a new
     agent's first message, its share of the model's window, the parts (main
     prompt, skills, tools, context files, other: an estimate by characters,
-    scaled to omp's own total), the five largest items and **what changed**
+    scaled to omp's own total), the five largest items and **What changed**
     since earlier probes (a context file that now loads or grew, a tool, an
     omp update). A probe runs `omp --mode rpc --no-session` with one
     `get_state` call in the folder (no model turn, about a second;
     `tools/probe.sh`) when the page opens and the last probe is a day old,
     and on **probe**. The host keeps 12 snapshots per folder
     (`probe_history_v1`) and publishes `probes_v1`.
-  - **in Radar**: pin to the top, the logo path (the settings sheet's old
+  - **In Radar**: pin to the top, the logo path (the settings sheet's old
     Logos page), the tile's colour.
   - **folders**: the folders the project knows (its agents', its card's, its
     Tern sessions'), one spelling each (`/private/tmp` is `/tmp`); the
     **primary** one is where the plus on the card, the page's plus and `n`
-    start omp, and `make primary` picks another.
-  - **in omp**: `/extensions`, `/context`, `/model` and `/settings`, each
+    start omp, and `Make primary` picks another.
+  - **In omp**: `/extensions`, `/context`, `/model` and `/settings`, each
     opening omp's own screen in a new full-width tab in the primary folder
     (`cx.agents:start` with the command as its prompt: Tern sends it once omp's
     composer can, and omp runs it as if typed). The tab opens on the Mac; a
@@ -584,9 +584,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   with a back control. `j`/`k` or `↑`/`↓` move, `⏎` or the **resume** button
   resumes the selected session as a tap on a line does and closes the sheet,
   `esc` closes it. A session whose file gives no first message and no reply
-  shows its title, age and `no summary`. A card whose directory has one past
+  shows its title, age and `No summary`. A card whose directory has one past
   session has no button; one with none has no last line, and the
-  `unknown project` card never has one.
+  `Unknown project` card never has one.
 
   A tap on the last line, or ⏎ or **resume** in the explorer, **resumes** that session: Agent
   Radar runs `omp --resume <file>` in a new tab of the session you are in, without
@@ -699,8 +699,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   or one started before 0.119.0, reports to you and is in no crew: Radar
   never guesses a parent.
 
-  A worker's menu has **leave the crew (it reports to you)**; a spawned
-  agent that reports to you has **join its parent's crew**. The choice is
+  A worker's menu has **Leave the crew (it reports to you)**; a spawned
+  agent that reports to you has **Join its parent's crew**. The choice is
   kept in one kv key per omp session (`reports_v1.<session>`, so two windows
   never merge one map) and counts while it is newer than the spawn. Leaving
   cancels the lead's messages to the worker that are open at the tap: the
@@ -771,10 +771,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   | Order | Signal | Icon and label |
   | --- | --- | --- |
-  | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | eye-off `not drawn` (see **Agents Tern stops drawing**) |
+  | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | eye-off `Not drawn` (see **Agents Tern stops drawing**) |
   | 2 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | diamond `dialog`, else hand `waiting` |
   | 3 | The turn failed (Tern's `agent_finished` result `failed`) | red x-circle `failed` |
-  | 4 | An open handoff needs attention | `not started` or `finished without replying` |
+  | 4 | An open handoff needs attention | `Not started` or `finished without replying` |
   | 5 | A finished turn explicitly awaits a visible receiver | waits within its crew |
   | 6 | A to-do item is blocked with a reason | slash-circle `blocked: <reason>` |
   | 7 | The turn's text, classified, else phrase rules | help `asks` (with its requests), clock `awaits`, check `done`; the phrase rules also set arrow-right `offers` and slash-circle `blocked` |
@@ -782,7 +782,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   The classifier (0.71.0) is one chat-model call per finished turn, made by
   `tools/classify.sh`, which sends it to `omp auth-gateway stdio`: your omp
   picks the credentials for the model, and Agent Radar holds no key. The model
-  is the **classifier model** setting (0.126.0): any of omp's roles (`@smol`,
+  is the **Classifier model** setting (0.126.0): any of omp's roles (`@smol`,
   the default, `@task`, …), any model omp can reach (`provider/id`), or `off`
   (phrase rules only). The settings row is a field over omp's roles and
   model catalogue; see *settings* under **Sheets and forms**. The prompt holds the
@@ -848,7 +848,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   **Reports that leave by themselves** (experimental, 0.70.0, off by default;
   User, 2026-11-07: "default stay, experimental dismiss setting"; "evidence
   will decide"). A finished turn stays in the queue until you prompt or
-  dismiss it. With **dismiss reports by themselves (experimental)** on, a
+  dismiss it. With **Dismiss reports by themselves (experimental)** on, a
   finished turn in which the classifier found no request (`done`, source
   classifier: no request, and no wait on someone else either) leaves the queue
   at once, as `d` would: it moves to idle, and its row reads `auto` before the
@@ -863,7 +863,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   (a short new turn whose facts have not arrived yet), but none of those
   leaves by itself. Never a wait for input, a failed turn, a restart's idle,
   an agent Tern no longer draws, a reason from the phrase rules, a handoff
-  that crews mark `not started` or `unanswered`, or a spell whose working start
+  that crews mark `Not started` or `unanswered`, or a spell whose working start
   no window saw. It comes back to the queue when its state changes, as any
   dismissed agent does. Tern's own alert for it stays (clearing it would pass
   the focus through its pane). Evidence (verb study, 2026-11-08, 400 of
@@ -912,13 +912,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *A working agent* (0.34.0; the user: "I want to be able to respond to working
     agents, and after send present an option with omp's different injection
     methods"): its open card has the field too, and no quick replies (they
-    answer a finished turn). Its send asks **how should omp take it?**:
+    answer a finished turn). Its send asks **How should omp take it?**:
 
     | Choice | Keys | What omp does |
     | --- | --- | --- |
     | **steer** | `⌃1`, or `⌘⏎` again | omp's own `⏎` while it works: the text joins its Steering queue and goes in at the next step, after the running tool (`interruptMode: wait`; with `immediate`, omp sends a running command to the background and takes it at once) |
-    | **after the turn** | `⌃2` | omp's follow-up (`⌃Q`): the text waits under After yield and goes in when the turn ends |
-    | **interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send glyph turns into a breathing `stop` (title `stopping its turn, then sending`) and then the send glyph, and the × cancels |
+    | **After the turn** | `⌃2` | omp's follow-up (`⌃Q`): the text waits under After yield and goes in when the turn ends |
+    | **Interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send glyph turns into a breathing `stop` (title `Stopping its turn, then sending`) and then the send glyph, and the × cancels |
     | back | `esc` | the send button again; the text stays |
 
     Steer and follow-up go through omp's composer as one call: the text goes
@@ -937,7 +937,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     items to the queue, or edit/recall older ones"): once omp holds a steer or
     follow-up, it leaves the field for a row over it, in omp's own order
     (steers, then follow-ups, each oldest first), with how omp takes it as an
-    accent chip (`next step`, `end of turn`; 0.43.1), and the field empties and
+    accent chip (`Next step`, `End of turn`; 0.43.1), and the field empties and
     keeps the keys for the next one. A row goes when the transcript shows its
     text. One row has a pencil: the one omp's own Edit on its queue
     (`queue.edit`, its `⌥↑`) gives back, which is its last steer, else its
@@ -951,7 +951,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     `/name` (`/btw …`, `/handoff`) runs in omp the moment its composer submits
     it, beside a running turn, and never shows as a message (the user: "the
     steering message remains in the compose, even though /btw has popped in
-    the agent pane"). So it skips **how should omp take it?** (the user: "sending
+    the agent pane"). So it skips **How should omp take it?** (the user: "sending
     a /btw message is async so the queueing options shouldn't apply") and goes
     through omp's composer for an idle agent too (never as a prompt).
 
@@ -985,14 +985,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
     *Held and refused.* omp refuses `/handoff` and `/compact` while a turn
     runs, so a working agent's card holds them: the field keeps the text, a
-    clock and `after this turn` show under it, its × drops it, and it goes
+    clock and `After this turn` show under it, its × drops it, and it goes
     once the agent is at its prompt. `/model NAME` never goes: omp's `/model`
     takes no name, and omp sent `/model haiku` to the model as a message; the
     notice names `/switch NAME`, which sets this session's model.
 
     *From the menu* (0.88.0): an omp card's menu (right-click, or touch and
     hold), for an agent at its prompt or working, has **hand off the context
-    (/handoff)**, **compact the context (/compact)** and **this session on
+    (/handoff)**, **Compact the context (/compact)** and **this session on
     default / smol / slow: MODEL** (omp's model roles, `/switch MODEL`; read
     from omp's config at most every 30 s). The context care card has **hand
     off** beside each omp's jump. Each goes as typed in the card's field (an
@@ -1022,7 +1022,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     every 5 s, for a follow-up asked in omp's sheet)
     and shows the newest question over the reply field: a `btw` tag, the
     question, omp's answer as Markdown, growing while omp writes it
-    (Tern's spinner, no word; `cancelled`, `stopped` and `failed` keep theirs, `failed` with a x-circle that shakes once; `no answer` when omp finished the turn with no text), and a × that closes it for good (kept in the block's
+    (Tern's spinner, no word; `cancelled`, `stopped` and `failed` keep theirs, `failed` with a x-circle that shakes once; `No answer` when omp finished the turn with no text), and a × that closes it for good (kept in the block's
     save). A question asked in the pane shows too, and a follow-up (omp 18.19's
     `followUps`) shows as its topic's latest turn; one unchanged for an hour
     goes. On the phone the answer takes the height it needs and the message gives
@@ -1108,16 +1108,16 @@ The glimpse uses Tern's own chrome, including its translucent background.
     their question may be the wrong one. With two or more requests, or one
     that a plain yes or no does not answer (the classifier's `answer` is
     `choice`, `several` or `open`), the quick actions that show only when it
-    asks leave the row; a single pick between options shows **you decide**
-    and **advise me** in their place (0.96.0). Since 0.128.0 a single pick
+    asks leave the row; a single pick between options shows **You decide**
+    and **Advise me** in their place (0.96.0). Since 0.128.0 a single pick
     with options puts the options first on the row, each sending its own
     words at once (user, 2026-11-15: "keep send at once"); a phone shows
     only the agent's label of each (`★ 1`, `2`, `3`) when every option has
     one, since the reply's list says what each is, and a wider screen its
-    words too. When the agent recommends one, **you decide** and **advise
+    words too. When the agent recommends one, **You decide** and **advise
     me** leave the row (the starred option says the same, by name) and
     `⌃1`–`⌃4` go to the buttons left. A single "which of these" gets
-    **pick some…**, which opens its toggles. A tap on an option drawn for
+    **Pick some…**, which opens its toggles. A tap on an option drawn for
     another pick (the card now asks another question, or offers other
     options) sends nothing.
     Checked in a fixture sandbox with the classifier's answers for four
@@ -1138,9 +1138,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | `queued` | `ask` took the text |
   | `confirming` | the window waits for the text to show in the transcript |
   | `sent` | the transcript shows the text; a sent typed text leaves the editor, and a quick reply leaves it as it was |
-  | `not sent: the agent changed` | the identity check failed; nothing was sent |
+  | `Not sent: the agent changed` | the identity check failed; nothing was sent |
   | `not delivered: …` | Tern reported a `delivery_error` |
-  | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
+  | `Delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
 
   A plain send shows these states on the field's send glyph, not as a line
   (0.46.1; the user: "I'd rather see a quick sending animation or something
@@ -1292,7 +1292,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   Every palette draws the rail as bars (0.73.2); the icons are on the card's
   pill and in the projects view.
   Mono tells seen from unseen by brightness alone. A classified turn's pill
-  says its main request's group (`decide`, `tell`, `sign in`, `do`, `wait`)
+  says its main request's group (`decide`, `tell`, `Sign in`, `do`, `wait`)
   with a quiet `+N` when it has N more requests; the need sentence is the
   main request's copied quote and the open card lists the other requests under
   it (group word and quote). Reasons from the phrase rules keep their labels.
@@ -1316,8 +1316,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   The roster never sends a reply to an agent in `waiting_input`: its dialog
   card answers the dialog instead (see **Answering a dialog**), and a dialog
-  the roster cannot read in the pane says `answer in its pane`. Sending the
-  same typed text again shows `you sent this text before` and asks once more;
+  the roster cannot read in the pane says `Answer in its pane`. Sending the
+  same typed text again shows `You sent this text before` and asks once more;
   a quick reply may repeat (**continue** again after the next turn).
 - **Answering a dialog** (0.24.0; the user: "I'd like to be able to answer the
   ask tool in agent radar"). An agent that waits on omp's `ask` dialog shows
@@ -1341,24 +1341,24 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *Checks:* on a multi-select question a tap checks or unchecks an option,
     and the button (**next**, or **submit** on the last question) sends the
     checks.
-  - *Your own answer:* tap the visible **your own answer…** field. The same
+  - *Your own answer:* tap the visible **Your own answer…** field. The same
     editor stays in place while omp opens its own field in the pane; ⌘⏎ or
-    **answer** sends and submits the text. **back to the options** closes
+    **answer** sends and submits the text. **Back to the options** closes
     omp's field again. A field opened directly in omp also shows on the card.
     The tap turns the card into the field's step at once (the question,
-    `your own answer`, **back to the options** and the field), before omp's
+    `Your own answer`, **Back to the options** and the field), before omp's
     field opens, so the card takes its final height in one change (0.29.1;
     the user: "the input field appears, then the card contracts to a smaller
     height"); the note field does the same.
   - *A note on an option* (0.29.0; the user: "I don't think the radar ask
     feature allows me to add notes to response options"): tap the pencil at
     the end of the option. A transparent editor covers it, then grows into
-    the note field without changing its path. ⌘⏎ or **add note** sends the note,
+    the note field without changing its path. ⌘⏎ or **Add note** sends the note,
     and the card shows it under its option, behind a pen (*with oat milk*).
     Then answer as usual: omp keeps one note per question and sends it only
     with its option picked, so a tap on another option drops it. On a
     multi-select question the note field also checks its option on the card.
-    **back to the options** closes the field without a note. omp's Note
+    **Back to the options** closes the field without a note. omp's Note
     button notes the highlighted row, and no click moves the highlight
     without answering, so the window types the arrow keys and `n` into the
     agent's pane (`cx:run`); this works with the agent's tab in the
@@ -1366,7 +1366,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *The review:* with several questions omp shows the answers before it
     sends them; the card lists them, and **submit** sends them.
   - *Hidden:* a dialog hidden in its pane (omp's Hide) shows its question,
-    `hidden in its pane` and **show**, which brings it back into view.
+    `Hidden in its pane` and **show**, which brings it back into view.
 
   While an answer is on its way the chosen option shows a spinner and the
   other options fade; once omp took it the option shows a check until the card
@@ -1415,16 +1415,16 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
   - *settings* (`,` or the sliders icon): a native glass side sheet on wide
     panes, or a bottom drawer at 60 columns or less or 22 rows or less.
-    **General** holds the eight switches and the **classifier model** and **Return key** choices
+    **General** holds the eight switches and the **Classifier model** and **Return key** choices
     (0.56.0). **Replies** holds the quick actions (0.91.0): first what a
     card shows in each state (each button with its key and chip; a tap on
     one edits its line), then one line per action (the button as it looks,
     what it sends, its states as pills, `↑` `↓` to move it, a trash), then
-    **＋ add an action**. The edited line holds the button as it will look,
+    **＋ Add an action**. The edited line holds the button as it will look,
     its text field and an ⓘ, the states as chips that toggle, what it sends
     and omp's notes on it (an unknown command, or one omp refuses while it
     works), and, for text, how it goes to a working agent: **now, as a
-    steer** or **after its turn**. A command no omp knows warns once the
+    steer** or **After its turn**. A command no omp knows warns once the
     feeds list the omps' extension, skill and prompt commands (`commands`,
     omp/FEED.md). A button text that another line has warns too. Two empty
     texts, or the trash, remove an action; **undo** in the page's first line
@@ -1439,7 +1439,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
     toggles a switch, steps a choice or edits text. Only the choices take
     `←→` or `h/l`; switches do not change on those keys.
-    A row at its default shows a quiet **(default)** line under its switch,
+    A row at its default shows a quiet **(Default)** line under its switch,
     under the chosen button of a choice, or under the model field; a changed
     row shows nothing. Backspace restores
     the selected row's default when no field is open.
@@ -1457,14 +1457,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
     | Setting | Default |
     | --- | --- |
-    | sound when an agent needs you | off |
+    | Sound when an agent needs you | off |
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
-    | show areas (experimental) (`domain_focus`) | off |
+    | Show areas (experimental) (`domain_focus`) | off |
     | mark what a reply asks (needs the classifier; see **What a reply asks, marked on it**) | on |
-    | classifier model: one of omp's roles, a model, or off (see **Why an agent needs you**) | `@smol` (omp's smol role) |
+    | Classifier model: one of omp's roles, a model, or off (see **Why an agent needs you**) | `@smol` (omp's smol role) |
     | Return key | Auto |
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
     | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
@@ -1486,7 +1486,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     confirmation, as omp's own interrupt does (the TSP `interrupt` action on
     omp's composer; the running tool is aborted, a queued steer goes back
     into omp's field). Before 0.34.0 it sent Ctrl-C (`cx.agents:interrupt`),
-    which omp 18.16 takes as "clear the field": the turn went on and what you
+    which omp 18.16 takes as "Clear the field": the turn went on and what you
     had typed in omp was lost. An agent with no omp composer (Claude Code,
     Codex) still gets Ctrl-C. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
@@ -1515,9 +1515,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     sits right above the pills and the search. The form scrolls that list to
     its foot 320 ms after it opens (a reveal during the 260 ms rise did not
     scroll it) and again when the window resizes. Right above the search are
-    two dashed pills, **new project** and **temp, no project**; each carries
+    two dashed pills, **New project** and **Temp, no project**; each carries
     an invisible field, so a tap keeps or raises the phone's keyboard. The
-    foot row is `←` (close) and the search pill ("find a project"), which
+    foot row is `←` (close) and the search pill ("Find a project"), which
     looks idle until a tap, or a key on the Mac, searches. Type to filter
     project names or paths; `↑↓←→` choose adjacent cards and `⏎` continues.
     CSS chooses columns per client, so all arrows move one card in list
@@ -1546,7 +1546,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     shows the name (the folder's), a **new** tag and the folder; `←` there
     returns to the name as typed. An empty name shakes the folder line.
     **Temp, no project.** Straight to step 2 in `/tmp/omp-scratch/<MMDD-HHMMSS>-p<pane>-<n>`,
-    headed **temp** and tagged **no project** (the user: "the session isn't saved
+    headed **temp** and tagged **No project** (the user: "the session isn't saved
     there, just it's outputs"). No `git init`.
     **Step 2, what.** The project's tile and name head the details (to read;
     nothing there is a control), with its directory in mono and its needs-you
@@ -1710,7 +1710,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
-  the number of agents and the **review restart** button (`r`), which review
+  the number of agents and the **Review restart** button (`r`), which review
   every idle one. No agent card and no project card shows an omp version
   pill or a restart button (user, 2026-11-10: the pill took too much of the
   header; the fleet card manages restarts). A card's right-click menu reviews
@@ -1732,8 +1732,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Parked agents:** omp agents of this machine in no tab, still running (⌃⇧↓
   parks a pane; closing a tab or a session can also leave its agents so). They
   show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
-  row (**bring back**) moves one into the current session as a new tab and
-  focuses it. `x` or the row's right-click menu (**close the agent**) closes
+  row (**Bring back**) moves one into the current session as a new tab and
+  focuses it. `x` or the row's right-click menu (**Close the agent**) closes
   one (with its undo time, 0.97.0), also one that bring back cannot reach.
 - **Agents Tern stops drawing** (0.35.0; user, 2026-11-04: "can you
   differentiate between agents that stopped drawing (prob a tern bug or
@@ -1747,11 +1747,11 @@ The glimpse uses Tern's own chrome, including its translucent background.
   has no surface (`cx.session:surface` answers nil) for 30 s is `◌ not
   drawn`: it is in the queue, whatever Tern says it does.
   Its open card says why its pane looks blank and has **restart** (`r`) where
-  the reply field would be. The restart sheet names it (`not drawn`, and `it
+  the reply field would be. The restart sheet names it (`Not drawn`, and `it
   is working: its turn stops` for a working one), and the restart resumes its
   session in its pane on the newest omp, also while it works or waits (the
   older omp restart leaves those alone), so Tern draws it again. A session you
-  closed is never `not drawn`: quitting omp leaves no agent in Tern's list
+  closed is never `Not drawn`: quitting omp leaves no agent in Tern's list
   (its shell is back at its prompt and Tern names no session file), and
   closing its pane, tab or session removes the pane. Dismissed (`d`), the card
   goes to its state's lane, and its right-click menu keeps the restart.
@@ -1762,9 +1762,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   again as it was. No window call reaches them, so the host half looks for
   them with `tern inspect --window <key>` every 30 s, and at once when a
   window opens or closes. Their omp agents show in the fleet lane after the
-  parked and exited ones, under a head per closed window (`in the background`,
+  parked and exited ones, under a head per closed window (`In the background`,
   `window 2 is closed`), one row each: the lamp (Tern's spinner while it
-  works), title, how long an idle one has been quiet, then **bring here** (the
+  works), title, how long an idle one has been quiet, then **Bring here** (the
   arrow) and **close** (the x); its sheets name its project. A tap on the row
   asks to bring it here too. They count in the fleet lane (its header, and
   the lane toggle's hold on a narrow screen), and
@@ -1821,7 +1821,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   claim in `tern.kv`, as for the sound). The roster shows nothing
   about it (no banner, no status in the header) and keeps the last good lanes;
   a list that stays stale for 30 s turns the roster's actions off, and a try
-  says `not updating, try again later` in the notice.
+  says `Not updating, try again later` in the notice.
 - **A stopped window half:** Tern drops a plugin's window half whose load runs
   past its 500 ms limit (a busy Mac), and loads it again only at the next
   reload of the plugin. On 2026-11-02 that stopped Agent Radar's list for 2.5
@@ -1830,7 +1830,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   without a fresh list or summary beat, with 10 s of continuous observation.
   A sleep restarts that watch. A hook pause, including a load pause, holds
   recovery until its published end plus 30 s. The toast says
-  `Agent Radar stopped updating` / `reloading it`. Recovery permits three
+  `Agent Radar stopped updating` / `Reloading it`. Recovery permits three
   attempts per stale spell, with 10-minute gaps (`revive_v1`, `Model.revive_next`).
 
 ### Roster keys
@@ -1866,8 +1866,8 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | views | `,` | settings |
 | views | `?` | keys |
 | show areas on, open find field | `⇥` | open the areas panel on its options |
-| show areas on, at rest or in the panel | `e` | switch "all" and "follow Focus"; in find with the panel closed, type `e` |
-| areas panel | `↑` `↓` | walk the options, areas, "no area" and "edit mapping" |
+| show areas on, at rest or in the panel | `e` | switch "all" and "Follow Focus"; in find with the panel closed, type `e` |
+| areas panel | `↑` `↓` | walk the options, areas, "No area" and "Edit mapping" |
 | areas panel | `←` `→` | change the options from any row |
 | areas panel | `space` | activate the row and stay |
 | areas panel | `⏎` | activate the row and close |
@@ -1899,7 +1899,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `i` | interrupt |
 | open card, both views | `g` | its folder in the git block (also on a selected card) |
 | open card, both views | `r` | restart review (an agent runs an older omp) |
-| open card, both views | `r` | restart it (Tern stopped drawing it: its card says `not drawn`) |
+| open card, both views | `r` | restart it (Tern stopped drawing it: its card says `Not drawn`) |
 | open card, both views | `esc` | close the card |
 | open card, both views | `⌃1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
@@ -2002,13 +2002,13 @@ replies opened the agent's menu.
 A menu that would hold only its header is not attached (a working agent with no
 folder; the unknown project with fewer than two agents that need you).
 
-- **open a terminal here** opens a shell tab in the agent's, project's or
+- **Open a terminal here** opens a shell tab in the agent's, project's or
   session's folder (`cx.layout:new_tab({ cwd })`, by the window half as the
   `terminal` action). The focus moves to the new tab; no notice says so. A folder that is gone gives an error toast.
-- **open in the git block** shows the project's folder in Tern's git block,
+- **Open in the git block** shows the project's folder in Tern's git block,
   as a tap on the card's git facts does; the menu entry also works while the
   git chip is off or the repo is clean, when the header has no facts.
-- **show its folder in the Files pane** (0.100.5) shows Tern's own Files pane,
+- **Show its folder in the Files pane** (0.100.5) shows Tern's own Files pane,
   the file tree, with the agent's folder: the agent's pane comes forward and
   takes the focus, then the pane shows, and it lists the focused block's
   folder. This works outside a repository, where the git block entry refuses.
@@ -2017,14 +2017,14 @@ folder; the unknown project with fewer than two agents that need you).
   and the roster says `no Files pane: no pane … in this window`. The Files
   pane is Tern's own surface, so it shows only on a Mac or Linux/Windows
   desktop window, not on the phone, which runs no window half.
-- **dismiss all that need you** runs the ✓ of each needs-you card of the
+- **Dismiss all that need you** runs the ✓ of each needs-you card of the
   project (the agents leave the queue until their state changes; the panes
   stay open).
-- **copy the last message** copies the whole message when the roster can read
+- **Copy the last message** copies the whole message when the roster can read
   it (an idle agent's transcript, or the full text an open card asked for),
   else the list's own copy, which is cut at 600 characters, and the dock says
-  `message copied (shortened)` (the one copy notice left: a cut message changes what a paste gives).
-- **copy the resume command** copies `cd -- <folder> && omp --resume <file>`,
+  `Message copied (shortened)` (the one copy notice left: a cut message changes what a paste gives).
+- **Copy the resume command** copies `cd -- <folder> && omp --resume <file>`,
   quoted for a POSIX shell (the command the resume tab runs). A live agent has
   no entry: the roster does not hold its session file.
 
@@ -2168,7 +2168,7 @@ are unchanged, so each window can show the segments, the widget or both.
   title's tag, else the clipped title) with the card's reason word, and the
   minutes left of the head's warm prompt cache (left out when the cache is
   cold or unknown). `· 2 failed` counts failed turns behind the head; a head
-  whose own turn failed says `failed` as its reason. `all clear` when nothing
+  whose own turn failed says `failed` as its reason. `All clear` when nothing
   needs you.
 - **Styles:** `ring` (the default) and `text`. The ring is the head's warm
   cache life left: full just after its last request, empty when cold or
@@ -2191,10 +2191,10 @@ and the iPhone, whose shell draws no widget bar.
 
 ## Shown areas and Focus
 
-Settings › General has **show areas (experimental)** (`domain_focus`), off by default.
+Settings › General has **Show areas (experimental)** (`domain_focus`), off by default.
 With it on, Radar shows areas: follow Focus, all, or choose.
 The projects-folder rule stands alone: `"projects_folder": false` removes an area from new-project
-places, `+ folder` targets and repos roots, with either switch value.
+places, `+ Folder` targets and repos roots, with either switch value.
 When no area gives a projects folder, both the new-project step and the repos layer
 use the older roots, as they do with an empty areas file.
 
@@ -2250,7 +2250,7 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
 1. Unmapped Focus names and direct names with no known area show everything.
    At rest the scope is absent. Open search shows the Focus badge and name,
    or the direct area names with a neutral badge, a muted `warn` and no count.
-   The "follow Focus" option repeats that mark; all area rows show.
+   The "Follow Focus" option repeats that mark; all area rows show.
    Only `info` explains the reason.
 2. The phone scope drops its name when the hidden-needs count shows.
    The badge keeps the identity without squeezing the field.
@@ -2265,11 +2265,11 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    Card text must not show through its rows, even with window glass.
 4. Sheets and project pages keep priority. The open panel owns its keys
    before search. Tab opens it only from search, never from a card or reply.
-   Plain `e` switches "all"/"follow Focus" at rest and in the panel; in search it types.
+   Plain `e` switches "all"/"Follow Focus" at rest and in the panel; in search it types.
    Panel arrows, space, Return, Escape and Tab never reach a card or editor.
    Other text closes the panel and edits search, as prototype `D.key` does.
    Native selection replacements follow the same rule: space activates,
-   `e` toggles "all"/"follow Focus", and other text closes the panel before it edits find.
+   `e` toggles "all"/"Follow Focus", and other text closes the panel before it edits find.
    Native events from other fields cannot change a field behind the panel.
 
 The controls own only panel open/cursor/info state in `ui`.
@@ -2278,18 +2278,18 @@ The roster owns every override transition, including "choose" initialization.
 The panel adds `focus-choose` to 2b2b's roster actions because design D's
 arrows pass through "all". "all" remembers the previous set in `focus_override`.
 "choose" restores that set, including an empty set; without one, it selects
-every area in the areas file. "no area" is not a choice: its agents show in every view. A Focus change or a change
-to the focus file's areas, "follow Focus", switch off or reload clears both the override and its memory.
+every area in the areas file. "No area" is not a choice: its agents show in every view. A Focus change or a change
+to the focus file's areas, "Follow Focus", switch off or reload clears both the override and its memory.
 
 ### First use without an areas file or focus file
 
-1. Turn on **show areas (experimental)** in settings › General.
+1. Turn on **Show areas (experimental)** in settings › General.
    With no areas file or focus file, every agent stays visible.
    The scope stays absent until you open find.
 2. Open find, then tap its **"all"** scope or press Tab.
-   The panel has **"all"**, **"choose"**, `info` and **edit mapping**.
-   It has no area rows. A dim **no area** row appears if agents or
-   projects exist. Its tap switches "all" and "follow Focus".
+   The panel has **"all"**, **"choose"**, `info` and **Edit mapping**.
+   It has no area rows. A dim **No area** row appears if agents or
+   projects exist. Its tap switches "all" and "Follow Focus".
 3. Open settings › Areas and save your first change.
    Areas writes the areas file with your areas. Returning to the panel now
    shows those area rows. With "choose" you pick this roster's areas by hand.
@@ -2297,7 +2297,7 @@ to the focus file's areas, "follow Focus", switch off or reload clears both the 
    adds its writer. Radar never changes the Mac's Focus.
 4. Open the projects view (`2`). Area names label the groups that have
    cards, beside them on wide panes and above them on narrow panes.
-   Unmatched cards appear under **no area**.
+   Unmatched cards appear under **No area**.
 5. To restore the flat projects view while still showing selected areas, change
    `Projects.GROUP_BY_AREA = true` to `Projects.GROUP_BY_AREA = false`
    in `lib/v_projects.luau`.
@@ -2316,18 +2316,18 @@ event dispatch with the phone shell.
 The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
 
 1. **Each roster owns its override.** `roster.focus_override` holds nil for
-   "follow Focus", `{all = true}`, or `{areas = {...}}` for "choose".
+   "Follow Focus", `{all = true}`, or `{areas = {...}}` for "choose".
    Its Mac and phone views share that record; other rosters do not.
-   A reload rebuilds the records and returns to "follow Focus".
+   A reload rebuilds the records and returns to "Follow Focus".
    The override lives only in memory, never in `ui`, kv or a file.
    `Search.refresh` resolves `roster.focus_view` before any projection.
    Every roster consumer uses this value; "all" returns `roster.list` itself.
 2. **The focus file's identity ends an override.** A changed `mode`,
-   including none, or a changed direct `areas` list returns to "follow Focus".
+   including none, or a changed direct `areas` list returns to "Follow Focus".
    Direct names retain file order and unknown names for this comparison.
    Areas file mapping changes do not end "choose" while the person edits the matrix.
-   Metadata and looks do not end it. "follow Focus" ends it explicitly.
-   Switching off clears the override and counts; switching on starts at "follow Focus".
+   Metadata and looks do not end it. "Follow Focus" ends it explicitly.
+   Switching off clears the override and counts; switching on starts at "Follow Focus".
 3. **A area toggle starts from the view shown.** From plain "all", it starts
    with every areas file area and then applies the toggle.
    "choose" does not list “no area”: its agents stay in every view (0.122.1).
@@ -2357,7 +2357,7 @@ The view context carries these counts and the resolved view for the panel.
 It also carries `focus_others`: "all" needs raw area rows to rebuild other-window
 totals without changing `roster.list` or the window's published summary.
 
-Fixture tests cover "follow Focus", "all" and "choose" on every roster surface, two rosters,
+Fixture tests cover "Follow Focus", "all" and "choose" on every roster surface, two rosters,
 override lifetime, raw identity, file-write counters, merged counts and engaged input.
 Window-entry tests keep "all" active in a roster while they check the export,
 widget, lease, chrome, notices, sound calls and outside jumps.
@@ -2560,7 +2560,7 @@ Set `radar.config.focus` before `radar.start()`:
 
 | Value | Behaviour |
 | --- | --- |
-| `"auto"` (default) | Follow the fresh, live export's `focus` key. The export is always on; **show areas (experimental)** must be on. |
+| `"auto"` (default) | Follow the fresh, live export's `focus` key. The export is always on; **Show areas (experimental)** must be on. |
 | `true` | Read macOS without waiting for the export's `focus` key. |
 | `false` | Do not read macOS, start focus watchers or timers, or write the focus file. Use this with another writer. |
 
@@ -2686,7 +2686,7 @@ There is no lock: the last writer wins.
 #### For the user: check the released hook
 
 These are manual checks, not steps the test suite performs.
-With no setup, **show areas (experimental)** is off and every agent stays visible.
+With no setup, **Show areas (experimental)** is off and every agent stays visible.
 Radar creates neither an areas file nor a focus file just by loading.
 Before turning on the two switches below, open settings › Areas.
 Add your projects folder in **add an area: ~/… or /…**, then press Return.
@@ -2694,11 +2694,11 @@ Radar creates `~/.config/agent-areas/areas.json`; the first folder is the area's
 After the hook supplies Focus names, settings › Focus maps each Focus to the areas you want to show.
 
 
-1. After the release, reload Hammerspoon with **show areas (experimental)** off.
+1. After the release, reload Hammerspoon with **Show areas (experimental)** off.
    The console should show `Focus: gate closed`.
    If the export folder does not exist, the waiting line above appears first.
    Hyper+A, the URL and the kanata layer should work as before.
-   Turn on **show areas (experimental)** in General.
+   Turn on **Show areas (experimental)** in General.
    Expect the readable or unreadable line above.
    Normally the export takes one three-second poll and the watcher reacts in about one second.
    Without watcher delivery, allow five seconds after the export changes, plus 0.5 seconds for a failed-read retry.
@@ -2722,7 +2722,7 @@ After the hook supplies Focus names, settings › Focus maps each Focus to the a
    Repeat with a place or automation if you use one.
    Confirm that the Mac writes an assertion and that the hook reports the same name.
    The hook deliberately does not guess activation from configured triggers.
-8. Turn **show areas (experimental)** off.
+8. Turn **Show areas (experimental)** off.
    Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
    No further macOS read or focus write should occur.
    If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.
@@ -2808,7 +2808,7 @@ versions and the restart use `tern process`, `tern wait --until idle=MS` and
 since 0.5.0, a host half that runs in the session daemon. Its only network
 use is the classifier (0.71.0): the agent's visible text of a finished turn
 (at most 20,000 characters) and the prompt that began it go to the provider of
-the model in the **classifier model** setting (see [Limits](#limits)). omp
+the model in the **Classifier model** setting (see [Limits](#limits)). omp
 needs a credential for that model: the default is omp's `@smol` role, so
 `omp` must be logged in to the provider of the model your omp gives that role;
 the same holds for any other role or model you choose.
@@ -2886,7 +2886,7 @@ now runs Tern 0.9.12 and draws the chip too.
       (the path for each install form is there).
    2. In System Settings › Privacy & Security › Full Disk Access, turn on
       Hammerspoon. Without it the module cannot read which Focus is on.
-   3. In Radar's settings › General, turn on **show areas (experimental)**.
+   3. In Radar's settings › General, turn on **Show areas (experimental)**.
       The module writes the focus file only while it is on.
    4. Reload Hammerspoon. Its console should print
       `Focus: gate open; macOS files readable`, and
@@ -2908,6 +2908,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.131.0
+
+User, 2026-11-16: "sentence case across all plugins".
+
+Every label, button, chip, hint and toast now follows kit C9 sentence case.
+The change includes settings, keys, menus, areas, projects and the new-agent form.
+The settings marker now reads **(Default)**.
+Source strings provide the case; text styles no longer force capitals or add caps spacing.
+Acronyms, proper names, paths, ids, model names and user or agent text keep their case.
+Saved quick-action labels stay unchanged; new defaults use sentence case.
+Key caps stay unchanged, and key-led hints keep their verbs lowercase.
+Run `bash tools/shots.sh case` for the five-size fixture proof.
+
 
 ## Changes in 0.128.0
 

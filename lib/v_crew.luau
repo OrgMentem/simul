@@ -82,7 +82,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		local need = Crew.agent(ctx.list, crew.needs[1])
 		if need ~= nil then
 			local ask = if need.dialog ~= nil then need.dialog.question elseif need.reason ~= nil then need.reason.need else nil
-			local preview = { U.text("ar-crew-ask", Crew.short(need) .. ": " .. (ask or need.text or "needs you"), "ask") }
+			local preview = { U.text("ar-crew-ask", Crew.short(need) .. ": " .. (ask or need.text or "Needs you"), "ask") }
 			if #crew.needs > 1 then table.insert(preview, U.text("ar-crew-more", "+" .. (#crew.needs - 1) .. " more", "more")) end
 			table.insert(head, U.div("ar-crew-preview", preview, "preview"))
 		end
@@ -183,7 +183,7 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent): any?
 			local member = if pane ~= crew.root then Crew.agent(ctx.list, pane) else nil
 			if member ~= nil and (member.own_lane or member.lane) == "working" then table.insert(busy, Crew.short(member)) end
 		end
-		if #busy > 0 then text = "waits on " .. table.concat(busy, ", ") end
+		if #busy > 0 then text = "Waits on " .. table.concat(busy, ", ") end
 	end
 	if text == nil then
 		return nil
@@ -213,12 +213,12 @@ function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent): any
 	local pane = tostring(member.pane)
 	local kids = {
 		U.el("button", { key = "close", class = "ar-crew-act", actions = { click = "sheet-close=" .. pane } },
-			{ U.icon("x"), U.text("", "close " .. name, "t") }),
+			{ U.icon("x"), U.text("", "Close " .. name, "t") }),
 	}
 	local parent = Crew.parent(ctx.list, member)
 	if parent ~= nil then
 		table.insert(kids, U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. pane } },
-			{ U.icon("check"), U.text("", "ask " .. Crew.short(parent) .. " to land " .. name, "t") }))
+			{ U.icon("check"), U.text("", "Ask " .. Crew.short(parent) .. " to land " .. name, "t") }))
 	end
 	return U.div("ar-crew-acts", kids, "acts")
 end

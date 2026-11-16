@@ -43,6 +43,16 @@ function U.text(class: string, value: string, key: string?): any
 	return U.el("span", { class = class, key = key, text = value })
 end
 
+-- Machine errors can also follow a colon; keep their stored spelling and only
+-- capitalise a standalone display. Never use this for paths or user text.
+function U.sentence(value: string): string
+	if string.match(value, "^omp[%s:’']") ~= nil or string.match(value, "^[a-z]") == nil then
+		return value
+	end
+	return string.upper(string.sub(value, 1, 1)) .. string.sub(value, 2)
+end
+
+
 function U.icon(name: string): any
 	return U.node("icon", { name = name })
 end
@@ -152,7 +162,7 @@ end
 -- (cards.css `ar-copied`); the roster drops the node a moment later.
 function U.copied_mark(stamp: number): any
 	-- Keyed by the copy's stamp: a second copy is a new node, so the pop plays again.
-	return U.el("span", { key = "copied" .. tostring(math.floor(stamp)), class = "ar-copied", title = "copied", attrs = { ["aria-label"] = "copied" } }, { U.icon("check") })
+	return U.el("span", { key = "copied" .. tostring(math.floor(stamp)), class = "ar-copied", title = "Copied", attrs = { ["aria-label"] = "Copied" } }, { U.icon("check") })
 end
 
 -- A field owns a keep-typing tap. The focus handler dispatches its action;
@@ -210,7 +220,7 @@ function U.window_tag(window: string?): any?
 		class = "ar-chip ar-card-win",
 		key = "window",
 		text = if string.match(window, "^%d+$") ~= nil then "w" .. window else window,
-		title = "this agent is in window " .. window,
+		title = "This agent is in window " .. window,
 	})
 end
 
@@ -280,8 +290,8 @@ function U.cache_line(cache: C.Cache?, now: number, act: string?): any?
 		class ..= " is-seen"
 	end
 	local title = if line.lifetime ~= nil
-		then string.format("prompt cache: %s left of %s", line.left, line.lifetime)
-		else string.format("prompt cache: %s left", line.left)
+		then string.format("Prompt cache: %s left of %s", line.left, line.lifetime)
+		else string.format("Prompt cache: %s left", line.left)
 	return U.el("div", { class = class, key = "cache", actions = if act ~= nil then { click = act } else nil }, {
 		U.node("meter", { key = "line", role = "ar.cache", style = "bar", value = line.value, label = line.left, total = line.lifetime, title = title }),
 	})

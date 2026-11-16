@@ -16,7 +16,7 @@ local index
 for i, field in Sheets.SETTINGS do
 	if field.name == "domain_focus" then
 		assert(index == nil, "one experimental focus row")
-		assert(field.label == "show areas (experimental)" and field.default == false)
+		assert(field.label == "Show areas (experimental)" and field.default == false)
 		index = i
 	end
 end
@@ -47,11 +47,11 @@ for _, on in { false, true, false } do
 	local tree = Sheets.render(ctx)
 	local row = assert(Fake.by_key(tree, "row-" .. index))
 	assert(Fake.act(row) == "set=domain_focus", "uses the existing setting action")
-	assert(string.find(Fake.text(row), "show areas (experimental)", 1, true))
+	assert(string.find(Fake.text(row), "Show areas (experimental)", 1, true))
 	local switch = assert(Fake.by_key(row, "sw"))
-	assert(switch.k == "switch" and switch.p.on == on and switch.p.aria == "show areas (experimental)")
+	assert(switch.k == "switch" and switch.p.on == on and switch.p.aria == "Show areas (experimental)")
 	assert(Fake.by_key(row, "reset") == nil, "a toggle row offers no Reset button")
-	assert((string.find(Fake.text(row), "(default)", 1, true) ~= nil) == (on == false), "(default) sits under the switch only at the default")
+	assert((string.find(Fake.text(row), "(Default)", 1, true) ~= nil) == (on == false), "(default) sits under the switch only at the default")
 	local event_id
 	Fake.walk(tree, function(node, parents)
 		if node == switch then

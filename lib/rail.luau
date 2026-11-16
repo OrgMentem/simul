@@ -80,7 +80,7 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 			open = agent.pane == ctx.ui.open,
 			tone = mark.tone,
 			unseen = unseen,
-			title = agent.title .. (if label ~= nil then " · " .. label else "") .. (if unseen then " · not seen" else ""),
+			title = agent.title .. (if label ~= nil then " · " .. string.lower(label) else "") .. (if unseen then " · not seen" else ""),
 		})
 	end
 	return out

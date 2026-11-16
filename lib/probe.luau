@@ -63,11 +63,11 @@ Probe.KEEP_S = 30 * 86400 -- a published probe older than this is dropped
 Probe.NAMES = { "AGENTS.md", "CLAUDE.md", ".omp/AGENTS.md", ".claude/CLAUDE.md" }
 
 local PART_LABELS: { [string]: string } = {
-	main = "main prompt",
-	skills = "skill list",
-	tools = "tool definitions",
-	files = "context files",
-	other = "other prompt blocks",
+	main = "Main prompt",
+	skills = "Skill list",
+	tools = "Tool definitions",
+	files = "Context files",
+	other = "Other prompt blocks",
 }
 local PART_ORDER = { "main", "skills", "tools", "files", "other" }
 

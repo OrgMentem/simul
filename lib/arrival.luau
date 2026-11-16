@@ -430,7 +430,7 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	local title = short_title(agent.title)
 	local mark = Palette.mark(ctx.settings.palette, agent.reason)
 	local label = Model.reason_label(agent)
-	local word = if label ~= nil then (string.match(label, "^(.-) · ") or label) else "needs you"
+	local word = if label ~= nil then (string.match(label, "^(.-) · ") or label) else "Needs you"
 	local spark = b.fl == "spark"
 	local box: { any } = {}
 	if spark then
@@ -477,8 +477,8 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 		table.insert(out, U.el("button", {
 			key = "hit-" .. sd .. stamp,
 			class = "ar-ld-hit is-" .. sd,
-			title = "open " .. title,
-			attrs = { ["aria-label"] = "open " .. title },
+			title = "Open " .. title,
+			attrs = { ["aria-label"] = "Open " .. title },
 			actions = { click = "head=" .. tostring(b.pane) },
 		}))
 	end
@@ -622,7 +622,7 @@ function Arrival.head_chip(ctx: C.ViewCtx, agent: C.Agent): any?
 	return U.el("span", {
 		class = "ar-ld-new is-t-" .. item.tone .. (if item.own_out then " is-out" else ""),
 		key = "ld-new" .. tostring(item.owned_at),
-		text = "new",
+		text = "New",
 	})
 end
 

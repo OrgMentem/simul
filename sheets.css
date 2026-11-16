@@ -897,7 +897,7 @@
 	border-radius: 8px;
 	background: var(--ar-bg);
 }
-.ar-mp-sec { padding: 6px 8px 2px; font: 600 10.5px var(--sans); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ar-fg3); }
+.ar-mp-sec { padding: 6px 8px 2px; font: 600 11.5px var(--sans); color: var(--ar-fg3); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mp-opt {
 	display: flex;
 	flex: none;

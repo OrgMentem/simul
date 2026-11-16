@@ -41,20 +41,20 @@ Page.WAIT_S = 120 -- "probing…" shows at most this long after an ask
 
 -- omp's own screens, in the order the page lists them.
 Page.SCREENS = {
-	{ cmd = "extensions", hint = "skills, rules, MCP servers, hooks: on and off" },
-	{ cmd = "context", hint = "what a session loads, item by item" },
-	{ cmd = "model", hint = "model roles, for this project or every project" },
-	{ cmd = "settings", hint = "thinking, worktrees and the rest" },
+	{ cmd = "extensions", hint = "Skills, rules, MCP servers, hooks: on and off" },
+	{ cmd = "context", hint = "What a session loads, item by item" },
+	{ cmd = "model", hint = "Model roles, for this project or every project" },
+	{ cmd = "settings", hint = "Thinking, worktrees and the rest" },
 }
 
 -- The parts of the start, in the order the probe names them: the colour of
 -- the bar's segment and its label.
 local PARTS: { [string]: { colour: number, label: string } } = {
-	main = { colour = 1, label = "main prompt" },
-	skills = { colour = 3, label = "skills" },
-	tools = { colour = 4, label = "tools" },
-	files = { colour = 2, label = "context files" },
-	other = { colour = 7, label = "other" },
+	main = { colour = 1, label = "Main prompt" },
+	skills = { colour = 3, label = "Skills" },
+	tools = { colour = 4, label = "Tools" },
+	files = { colour = 2, label = "Context files" },
+	other = { colour = 7, label = "Other" },
 }
 
 -- Folders ---------------------------------------------------------------------------
@@ -162,7 +162,7 @@ local function signed(n: number): string
 end
 
 local function probed(now: number, at: number): string
-	return "probed " .. Model.age(now - at, true)
+	return "Probed " .. Model.age(now - at, true)
 end
 
 local FIX_ICONS: { [string]: string } = {
@@ -221,7 +221,7 @@ local function check_row(page: C.PageUi, check: any, i: number): any
 		local confirm = fix.kind == "remove-worktree" and page.confirm == id
 		table.insert(acts, button(
 			"f" .. j,
-			if confirm then "remove? tap again" else fix.label,
+			if confirm then "Remove? tap again" else fix.label,
 			"page-fix=" .. id,
 			if confirm then "is-danger" else nil,
 			FIX_ICONS[fix.kind]
@@ -248,9 +248,9 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?): any
 	local passes = 0
 	local shown: { any } = {}
 	if type(probe) ~= "table" then
-		table.insert(rows, U.text("ar-pg-m", "not probed yet", "none"))
+		table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none"))
 	elseif probe.ok ~= true then
-		table.insert(rows, U.text("ar-pg-m", "the probe failed: " .. tostring(probe.error or "no reason given"), "none"))
+		table.insert(rows, U.text("ar-pg-m", "The probe failed: " .. tostring(probe.error or "no reason given"), "none"))
 	else
 		local checks = Page.checks(probe, cwd)
 		local failing = 0
@@ -264,7 +264,7 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?): any
 			end
 		end
 		if failing == 0 then
-			table.insert(rows, U.text("ar-pg-m", "every check passes", "none"))
+			table.insert(rows, U.text("ar-pg-m", "Every check passes", "none"))
 		end
 		if page.passing then
 			for _, row in shown do
@@ -277,9 +277,9 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?): any
 	end
 	local right: { any }? = nil
 	if passes > 0 then
-		right = { button("pass", string.format("%s %d passing", if page.passing then "hide" else "show", passes), "page-pass") }
+		right = { button("pass", string.format("%s %d passing", if page.passing then "Hide" else "Show", passes), "page-pass") }
 	end
-	return block("checks", "checks", rows, right)
+	return block("checks", "Checks", rows, right)
 end
 
 -- The start --------------------------------------------------------------------------
@@ -291,9 +291,9 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 	if ready then
 		local total = probe.total :: number
 		local window = if type(probe.window) == "number" and probe.window > 0 then probe.window :: number else nil
-		local label = "tokens"
+		local label = "Tokens"
 		if window ~= nil then
-			label = string.format("tokens · %.1f%% of %s's %s", total / window * 100, tostring(probe.model or "the model"), tokens(window))
+			label = string.format("Tokens · %.1f%% of %s's %s", total / window * 100, tostring(probe.model or "the model"), tokens(window))
 		end
 		table.insert(rows, U.div("ar-pg-big", { U.text("ar-pg-bv", tokens(total), "v"), U.text("ar-pg-bl", label, "l") }, "big"))
 		if type(probe.parts) == "table" and total > 0 then
@@ -315,30 +315,30 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 			table.insert(largest, item.name .. " " .. tokens(item.tokens))
 		end
 		if #largest > 0 then
-			table.insert(rows, U.text("ar-pg-m", "largest: " .. table.concat(largest, " · "), "largest"))
+			table.insert(rows, U.text("ar-pg-m", "Largest: " .. table.concat(largest, " · "), "largest"))
 		end
 	elseif type(probe) == "table" and probe.ok ~= true then
-		table.insert(rows, U.text("ar-pg-m", "the last probe failed", "failed"))
+		table.insert(rows, U.text("ar-pg-m", "The last probe failed", "failed"))
 	else
-		table.insert(rows, U.text("ar-pg-m", "not probed yet", "none"))
+		table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none"))
 	end
 	local when = if busy then "probing…" elseif type(probe) == "table" and type(probe.at) == "number" then probed(now, probe.at) else nil
 	if when ~= nil then
 		table.insert(rows, U.text("ar-pg-m", when, "when"))
 	end
 	if ready and type(probe.changes) == "table" and #probe.changes > 0 then
-		table.insert(rows, U.text("ar-pg-sub", "what changed", "ch"))
+		table.insert(rows, U.text("ar-pg-sub", "What changed", "ch"))
 		local changes: { any } = {}
 		for i, change in probe.changes do
 			table.insert(changes, U.div("ar-pg-chg", {
 				U.text("ar-pg-cw", os.date("%b %d", change.at), "w"),
-				U.text("ar-pg-ct", change.text, "t"),
+				U.text("ar-pg-ct", U.sentence(change.text), "t"),
 				U.text("ar-pg-cd", signed(change.tokens), "d"),
 			}, "c" .. i))
 		end
 		table.insert(rows, U.div("ar-pg-chgs", changes, "chgs"))
 	end
-	return block("start", "the start of a new agent", rows, { button("probe", "probe", "page-probe", if busy then "is-off" else nil, "refresh") })
+	return block("start", "The start of a new agent", rows, { button("probe", "Probe", "page-probe", if busy then "is-off" else nil, "refresh") })
 end
 
 -- In Radar -------------------------------------------------------------------------------
@@ -350,30 +350,30 @@ local function look_card(ctx: C.ViewCtx, page: C.PageUi, project: Model.Project?
 	local editing = page.edit ~= nil
 	local buf = if editing then page.edit else { text = path or "", cursor = 0 }
 	local field = U.div("ar-field ar-pref-field ar-pg-f" .. (if editing then " is-active" else ""), {
-		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then "none" else buf.text, "preview"),
+		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then "None" else buf.text, "preview"),
 		U.node("editor", {
-			key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = "the path of a png file", maxLines = 4,
+			key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = "The path of a png file", maxLines = 4,
 		}),
 	}, "f")
 	local logo_right: { any } = { field }
 	if editing then
-		table.insert(logo_right, button("save", "save", "page-logo-save", "is-primary"))
-		table.insert(logo_right, button("cancel", "cancel", "page-edit-cancel"))
+		table.insert(logo_right, button("save", "Save", "page-logo-save", "is-primary"))
+		table.insert(logo_right, button("cancel", "Cancel", "page-edit-cancel"))
 	else
-		table.insert(logo_right, button("edit", if path ~= nil then "change" else "set", "page-logo"))
+		table.insert(logo_right, button("edit", if path ~= nil then "Change" else "Set", "page-logo"))
 	end
 	local current = Model.color(name)
 	local swatches: { any } = {}
 	for n = 1, 8 do
 		table.insert(swatches, U.el("button", {
-			key = "c" .. n, class = "ar-pg-sw is-c" .. n .. (if current == n then " is-on" else ""), title = "colour " .. n,
+			key = "c" .. n, class = "ar-pg-sw is-c" .. n .. (if current == n then " is-on" else ""), title = "Colour " .. n,
 			actions = { click = "page-colour=" .. n },
 		}, { U.text("ar-ptile", string.match(name, "%w") or "?", "t") }))
 	end
-	return block("look", "in Radar", {
-		setting("pin", "pin to the top", "a pinned project's card comes first in the projects view", { U.node("switch", { key = "sw", on = pinned, aria = "pin" }) }, "page-pin"),
-		setting("logo", "logo", "a png; none shows the letter", logo_right),
-		setting("colour", "colour", nil, { U.div("ar-pg-sws", swatches, "sws") }),
+	return block("look", "In Radar", {
+		setting("pin", "Pin to the top", "A pinned project's card comes first in the projects view", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin"),
+		setting("logo", "Logo", "A png; none shows the letter", logo_right),
+		setting("colour", "Colour", nil, { U.div("ar-pg-sws", swatches, "sws") }),
 	})
 end
 
@@ -383,14 +383,14 @@ local function folders_card(folders: { string }): any
 	local rows: { any } = {}
 	for i, folder in folders do
 		table.insert(rows, setting(
-			"f" .. i, folder, if i == 1 then "the + on this project's card starts omp here" else nil,
-			{ if i == 1 then U.el("span", { class = "ar-pg-chip", key = "p", text = "primary" }) else button("p", "make primary", "page-primary=" .. folder) }
+			"f" .. i, folder, if i == 1 then "The + on this project's card starts omp here" else nil,
+			{ if i == 1 then U.el("span", { class = "ar-pg-chip", key = "p", text = "Primary" }) else button("p", "Make primary", "page-primary=" .. folder) }
 		))
 	end
 	if #folders == 0 then
-		table.insert(rows, U.text("ar-pg-m", "no folder known yet", "none"))
+		table.insert(rows, U.text("ar-pg-m", "No folder known yet", "none"))
 	end
-	return block("folders", "folders", rows)
+	return block("folders", "Folders", rows)
 end
 
 local function omp_card(cwd: string?): any
@@ -399,15 +399,15 @@ local function omp_card(cwd: string?): any
 	-- (the user's iPhone, 2026-11-09; Tern cannot move the phone's view: issue
 	-- 24 of tern-bug-notes.md).
 	local rows: { any } = {
-		U.div("ar-pg-phone", { U.icon("info"), U.text("ar-pg-phone-t", "Each opens in a new omp tab. On the phone, pick it in the sidebar.", "t") }, "phone"),
+		U.div("ar-pg-phone", { U.icon("info"), U.text("ar-pg-phone-t", "Each opens in a new omp tab; on the phone, pick it in the sidebar", "t") }, "phone"),
 	}
 	for i, screen in Page.SCREENS do
 		table.insert(rows, setting(
 			"s" .. i, "/" .. screen.cmd, screen.hint,
-			{ button("open", "open", if cwd ~= nil then "omp-screen=" .. screen.cmd .. ":" .. cwd else nil, if cwd == nil then "is-off" else nil, "terminal") }
+			{ button("open", "Open", if cwd ~= nil then "omp-screen=" .. screen.cmd .. ":" .. cwd else nil, if cwd == nil then "is-off" else nil, "terminal") }
 		))
 	end
-	return block("omp", "in omp", rows)
+	return block("omp", "In omp", rows)
 end
 
 -- The page ----------------------------------------------------------------------------------------
@@ -424,11 +424,11 @@ function Page.render(ctx: C.ViewCtx): any?
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
 	local name = page.name
 	local head = U.div("ar-pg-head", {
-		U.ibutton("back", "arrow-left", "back to the projects", "page-close", "ar-pg-back"),
+		U.ibutton("back", "arrow-left", "Back to the projects", "page-close", "ar-pg-back"),
 		U.el("span", { class = "ar-pg-mark is-c" .. Model.color(name), key = "mark", title = cwd }, { U.tile(name, ctx.logos) }),
 		U.el("span", { class = "ar-pg-name", key = "n", text = name, title = cwd }),
 		U.div("ar-pg-fill", nil, "fill"),
-		if cwd ~= nil then U.ibutton("new", "plus", "new agent in " .. name, "new-here=" .. cwd, "ar-pg-back") else nil,
+		if cwd ~= nil then U.ibutton("new", "plus", "New agent in " .. name, "new-here=" .. cwd, "ar-pg-back") else nil,
 	}, "head")
 	local body = U.div("ar-pg-cols", {
 		U.div("ar-pg-main", { checks_card(page, probe, cwd), start_card(page, probe, ctx.now) }, "main"),

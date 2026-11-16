@@ -135,16 +135,16 @@ local function care_nodes(list: C.List): { any }
 			list.facts.restartable
 		)
 		table.insert(out, U.div("ar-care is-omp", {
-			U.text("ar-care-t", "older omp", "t"),
+			U.text("ar-care-t", "Older omp", "t"),
 			U.text("ar-care-d", text, "d"),
-			U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "cards") }),
+			U.button("restart", "Review restart", "sheet-restart", { caps = Card.key("sheet-restart", "cards") }),
 		}, "care-omp"))
 	end
 	local hot = Model.hot(list)
 	if #hot > 0 then
 		local percent = math.floor(C.THRESHOLD.context_bad * 100 + 0.5)
 		local kids: { any } = {
-			U.text("ar-care-t", "context", "t"),
+			U.text("ar-care-t", "Context", "t"),
 			U.text("ar-care-d", string.format("%d %s at %d%%+ context", #hot, plural(#hot, "agent", "agents"), percent), "d"),
 		}
 		-- Each agent over the threshold, with its own jump, and for an omp
@@ -156,9 +156,9 @@ local function care_nodes(list: C.List): { any }
 				U.text("ar-care-pct", string.format("%d%%", math.floor((agent.context or 0) * 100 + 0.5)), "p"),
 			}
 			if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") then
-				table.insert(row, U.button("handoff", "hand off", "cmd=" .. agent.pane .. ":handoff"))
+				table.insert(row, U.button("handoff", "Hand off", "cmd=" .. agent.pane .. ":handoff"))
 			end
-			table.insert(row, U.button("jump", "jump", "jump=" .. agent.pane))
+			table.insert(row, U.button("jump", "Jump", "jump=" .. agent.pane))
 			table.insert(kids, U.div("ar-care-row", row, "r" .. agent.pane))
 		end
 		table.insert(out, U.div("ar-care is-context", kids, "care-context"))
@@ -167,15 +167,15 @@ local function care_nodes(list: C.List): { any }
 end
 
 local EMPTY_TEXT: { [string]: string } = {
-	working = "no agent is working",
-	idle = "no idle agents",
-	fleet = "nothing parked or exited",
+	working = "No agent is working",
+	idle = "No idle agents",
+	fleet = "Nothing parked or exited",
 }
 
 -- The window a background part's head names. The sheets say what Tern does
 -- with it (it opens the window again at its next launch).
 local function window_head(key: string): string
-	local name = if key == "" then "the first window" else "window " .. key
+	local name = if key == "" then "The first window" else "Window " .. key
 	return name .. " is closed"
 end
 
@@ -190,7 +190,7 @@ local function background_nodes(ctx: C.ViewCtx, list: C.List): { any }
 		if row.window ~= shown then
 			shown = row.window
 			table.insert(out, U.div("ar-bg-head", {
-				U.text("ar-bg-t", "in the background", "t"),
+				U.text("ar-bg-t", "In the background", "t"),
 				U.text("ar-bg-d", window_head(row.window), "d"),
 			}, "bg-" .. (if row.window == "" then "first" else row.window)))
 		end
@@ -209,8 +209,8 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
 			icon = if filtered then "search" elseif lane == "needs" then "check" else "inbox",
-			title = if filtered then "no matching agents" elseif lane == "needs" then "all clear" else EMPTY_TEXT[lane],
-			text = if filtered then "the filter hides this lane's cards" elseif lane == "needs" then "nothing waits on you" else nil,
+			title = if filtered then "No matching agents" elseif lane == "needs" then "All clear" else EMPTY_TEXT[lane],
+			text = if filtered then "The filter hides this lane's cards" elseif lane == "needs" then "Nothing waits on you" else nil,
 			variant = "center",
 		}))
 	end
@@ -345,7 +345,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
 	if list == nil then
 		return U.div("ar-lanes is-loading", { U.div("ar-loading", {
-			U.text("ar-empty-t", "loading agents…", "label"),
+			U.text("ar-empty-t", "Loading agents…", "label"),
 			U.node("skeleton", { key = "placeholder", shape = "rows", rows = 5, variant = "pulse", aria = "Loading agents" }),
 		}, "loading") }, "lanes")
 	end
@@ -353,8 +353,8 @@ function Lanes.render(ctx: C.ViewCtx): any
 		local filtered = ctx.matched_projects ~= nil
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
-			title = if filtered then "no matching agents" else "no agents running",
-			text = if filtered then "search hides the agents · clear or change the search" else "use ＋ new agent to begin",
+			title = if filtered then "No matching agents" else "No agents running",
+			text = if filtered then "Search hides the agents · clear or change the search" else "Use ＋ new agent to begin",
 			variant = "center", grow = 1,
 		}) }, "lanes", ctx.ui.search_open == true)
 	end

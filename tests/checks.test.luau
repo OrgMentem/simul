@@ -68,14 +68,14 @@ end
 
 do
 	local none = Checks.of(nil, CWD)
-	check("no probe: one failing check", #none == 1 and none[1].id == "probe" and not none[1].ok and none[1].text == "not probed yet", ids(none))
-	check("no probe: the fix is a probe", #none[1].fixes == 1 and none[1].fixes[1].kind == "probe" and none[1].fixes[1].label == "probe")
+	check("no probe: one failing check", #none == 1 and none[1].id == "probe" and not none[1].ok and none[1].text == "Not probed yet", ids(none))
+	check("no probe: the fix is a probe", #none[1].fixes == 1 and none[1].fixes[1].kind == "probe" and none[1].fixes[1].label == "Probe")
 	local busy = Checks.of({ at = 1, ok = true, busy = true }, CWD)
-	check("a placeholder that is busy is the same", #busy == 1 and busy[1].text == "not probed yet")
+	check("a placeholder that is busy is the same", #busy == 1 and busy[1].text == "Not probed yet")
 
 	local failed = Checks.of({ at = 1, ok = false, error = "omp took too long" }, CWD)
 	check("a failed probe with no numbers: one check", #failed == 1 and failed[1].id == "probe" and not failed[1].ok, ids(failed))
-	check("a failed probe: text, error and `probe again`", failed[1].text == "omp could not be probed" and failed[1].sub == "omp took too long" and failed[1].fixes[1].kind == "probe" and failed[1].fixes[1].label == "probe again")
+	check("a failed probe: text, error and `probe again`", failed[1].text == "omp could not be probed" and failed[1].sub == "omp took too long" and failed[1].fixes[1].kind == "probe" and failed[1].fixes[1].label == "Probe again")
 	local stale = Checks.of(probe(function(value: Probe.ProbeValue)
 		value.ok, value.error = false, "omp took too long"
 	end), CWD)
@@ -87,7 +87,7 @@ end
 do
 	local good = Checks.of(probe(), CWD)
 	check("a healthy probe: three passing checks", #good == 3 and ids(good) == "shadowed+ worktrees+ big-file+", ids(good))
-	check("passing texts", (find(good, "shadowed") :: Checks.Check).text == "context files load" and (find(good, "worktrees") :: Checks.Check).text == "no leftover worktrees" and (find(good, "big-file") :: Checks.Check).text == "no context file over 4k tokens")
+	check("passing texts", (find(good, "shadowed") :: Checks.Check).text == "Context files load" and (find(good, "worktrees") :: Checks.Check).text == "No leftover worktrees" and (find(good, "big-file") :: Checks.Check).text == "No context file over 4k tokens")
 	local fixes = 0
 	for _, item in good do
 		fixes += #item.fixes
@@ -114,10 +114,10 @@ do
 	local one = item :: Checks.Check
 	check("a shadowed file: its text", one.text == "CLAUDE.md does not load: .omp/AGENTS.md wins", one.text)
 	local agent = fix_of(one, "agent") :: Checks.Fix
-	check("a shadowed file: fix with agent", agent ~= nil and agent.label == "fix with agent" and #one.fixes == 2)
+	check("a shadowed file: fix with agent", agent ~= nil and agent.label == "Fix with agent" and #one.fixes == 2)
 	check("the brief names both files and waits for a go-ahead", agent.brief ~= nil and (agent.brief :: string):find("CLAUDE.md", 1, true) ~= nil and (agent.brief :: string):find(".omp/AGENTS.md", 1, true) ~= nil and (agent.brief :: string):find("go-ahead", 1, true) ~= nil and (agent.brief :: string):find("diff", 1, true) ~= nil, agent.brief)
 	local open = fix_of(one, "open-file") :: Checks.Fix
-	check("a shadowed file: open the file", open.label == "open" and open.path == CWD .. "/CLAUDE.md")
+	check("a shadowed file: open the file", open.label == "Open" and open.path == CWD .. "/CLAUDE.md")
 
 	local lone = Checks.of(probe(function(value: Probe.ProbeValue)
 		(value.files :: Probe.Files).shadowed = { { path = CWD .. "/CLAUDE.md" } }
@@ -141,7 +141,7 @@ do
 	local item = find(one, "worktrees") :: Checks.Check
 	check("one leftover: text", not item.ok and item.text == "1 leftover worktree of this repo", item.text)
 	check("one leftover: sub is its path", item.sub == "~/.omp/wt/t012345678", tostring(item.sub))
-	check("one leftover: one remove fix", #item.fixes == 1 and item.fixes[1].kind == "remove-worktree" and item.fixes[1].label == "remove t012345678" and item.fixes[1].path == "/Users/me/.omp/wt/t012345678")
+	check("one leftover: one remove fix", #item.fixes == 1 and item.fixes[1].kind == "remove-worktree" and item.fixes[1].label == "Remove t012345678" and item.fixes[1].path == "/Users/me/.omp/wt/t012345678")
 
 	local many = Checks.of(probe(function(value: Probe.ProbeValue)
 		local list = {}
@@ -152,7 +152,7 @@ do
 	end), CWD)
 	local five = find(many, "worktrees") :: Checks.Check
 	check("five leftovers: text and sub", five.text == "5 leftover worktrees of this repo" and five.sub == "/w/t1 and 4 more", tostring(five.sub))
-	check("five leftovers: remove fixes stop at three", #five.fixes == 3 and five.fixes[3].label == "remove t3" and five.fixes[3].path == "/w/t3")
+	check("five leftovers: remove fixes stop at three", #five.fixes == 3 and five.fixes[3].label == "Remove t3" and five.fixes[3].path == "/w/t3")
 	check("a worktree check is single: no passing twin", ids(many) == "worktrees- shadowed+ big-file+", ids(many))
 end
 
@@ -171,7 +171,7 @@ do
 	local big = item :: Checks.Check
 	check("its text names the file, its size and its share", big.text == ".omp/AGENTS.md is 4k tokens, 4% of the start", big.text)
 	local tighten = fix_of(big, "agent") :: Checks.Fix
-	check("fix: tighten with agent, with a brief", tighten ~= nil and tighten.label == "tighten with agent" and #big.fixes == 1 and (tighten.brief :: string):find("diff", 1, true) ~= nil and (tighten.brief :: string):find(".omp/AGENTS.md", 1, true) ~= nil and (tighten.brief :: string):find("without losing", 1, true) ~= nil, tostring(tighten.brief))
+	check("fix: tighten with agent, with a brief", tighten ~= nil and tighten.label == "Tighten with agent" and #big.fixes == 1 and (tighten.brief :: string):find("diff", 1, true) ~= nil and (tighten.brief :: string):find(".omp/AGENTS.md", 1, true) ~= nil and (tighten.brief :: string):find("without losing", 1, true) ~= nil, tostring(tighten.brief))
 	check("exactly 4,000 tokens is fine", find(with(4000, 100000), "big-file") ~= nil)
 	check("over 20% of the start is big", find(with(2100, 10000), "big-file:" .. MINE) ~= nil)
 	check("exactly 20% of the start is fine", find(with(2000, 10000), "big-file") ~= nil)

@@ -140,7 +140,7 @@ check("reply: the quote is a mark with its number, and a tap opens it", mark3 ~=
 TextEdit.set(draft.buf, "3. “" .. REPLACE .. "”: yes")
 local answered = Fake.by_key(VAsks.reply(ctx, agent, "text"), "m3")
 local badge = Fake.by_key(answered, "badge")
-check("reply: an answered mark says its answer behind a check", Fake.has_class(answered, "is-done") and Fake.text(badge) == "yes" and Fake.find(badge, function(n) return n.k == "icon" and n.p.name == "check" end) ~= nil)
+check("reply: an answered mark says its answer behind a check", Fake.has_class(answered, "is-done") and Fake.text(badge) == "Yes" and Fake.find(badge, function(n) return n.k == "icon" and n.p.name == "check" end) ~= nil)
 check("reply: none with the marks off", VAsks.reply((ctx_of({ ask_marks = false })), agent, "text") == nil and VAsks.reply((ctx_of({ classify_model = "off" })), agent, "text") == nil)
 local tray = VAsks.tray(ctx, agent)
 check("tray: what it asks and how much is answered, next and your call on all", tray ~= nil and string.find(Fake.text(tray), "4 questions (1 answered):", 1, true) ~= nil

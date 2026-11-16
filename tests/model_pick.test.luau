@@ -47,7 +47,7 @@ local roles = Pick.roles({ task = "openai-codex/gpt-6.1-sol", default = "anthrop
 local names = {}
 for _, r in roles do table.insert(names, r[1]) end
 check("roles: smol first even when omp sets none, then default, then the rest by name; a bad name is left out",
-	table.concat(names, ",") == "smol,default,commit,task" and roles[1][2] == "not set in omp", table.concat(names, ","))
+	table.concat(names, ",") == "smol,default,commit,task" and roles[1][2] == "Not set in omp", table.concat(names, ","))
 
 local list = {}
 local function model(selector: string, name: string)

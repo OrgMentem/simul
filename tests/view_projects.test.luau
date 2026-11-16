@@ -154,7 +154,7 @@ do
 	local names = box_names(sample_root)
 	check(
 		"sample: box order",
-		table.concat(names, ",") == "ledger-app,papyrus,radar-kit,browser-kit,homebase,unknown project",
+		table.concat(names, ",") == "ledger-app,papyrus,radar-kit,browser-kit,homebase,Unknown project",
 		table.concat(names, ",")
 	)
 end
@@ -182,7 +182,7 @@ do
 	local names = box_names(many_root)
 	check(
 		"order: needs you by deadline, then count, then name; unknown last",
-		table.concat(names, ",") == "charlie,bravo,alpha,delta,echo,foxtrot,golf,hotel,unknown project",
+		table.concat(names, ",") == "charlie,bravo,alpha,delta,echo,foxtrot,golf,hotel,Unknown project",
 		table.concat(names, ",")
 	)
 	check("order: eight projects and the unknown one", #names == 9, tostring(#names))
@@ -198,7 +198,7 @@ local function appears_once(root: Fake.Node, list: C.List, label: string)
 			local row = row_at(root, i, a.pane)
 			if row ~= nil then
 				hits += 1
-				local want = if a.project == "" then "unknown project" else a.project
+				local want = if a.project == "" then "Unknown project" else a.project
 				if name ~= want then
 					table.insert(bad, string.format("%d in %s", a.pane, name))
 				end
@@ -246,7 +246,7 @@ do
 	local first = Fake.path(many_root, box_path(many_root, 1) .. ".head.plus")
 	local head1 = Fake.path(many_root, box_path(many_root, 1) .. ".head") :: Fake.Node
 	check("plus: a project with a directory has it at the top right of its header", first ~= nil and Fake.act(first) == "new-here=/work/charlie" and head1.c[#head1.c] == first, first and tostring(Fake.act(first)))
-	check("plus: it is an icon-only button", first ~= nil and Fake.has_class(first, "is-plus") and first.p.attrs["aria-label"] == "new agent in charlie" and Fake.find(first, function(n)
+	check("plus: it is an icon-only button", first ~= nil and Fake.has_class(first, "is-plus") and first.p.attrs["aria-label"] == "New agent in charlie" and Fake.find(first, function(n)
 		return n.k == "icon" and n.p.name == "plus"
 	end) ~= nil)
 	local with_plus = 0
@@ -290,13 +290,13 @@ do
 		return if node then node.p.text else nil
 	end
 	check("deadline: a past one shows nothing (cold is the normal state)", header_text(sample_root, 1, "deadline") == nil, tostring(header_text(sample_root, 1, "deadline")))
-	check("deadline: under a minute reads 1m", header_text(sample_root, 2, "deadline") == "cold in 1m", tostring(header_text(sample_root, 2, "deadline")))
+	check("deadline: under a minute reads 1m", header_text(sample_root, 2, "deadline") == "Cold in 1m", tostring(header_text(sample_root, 2, "deadline")))
 	check("deadline: none known shows nothing", header_text(sample_root, 3, "deadline") == nil)
 	local in_four = list_of({ needs(1, "alpha", 1, 240) })
 	local four_root = tree(ctx_of(in_four))
-	check("deadline: cold in 4m", header_text(four_root, 1, "deadline") == "cold in 4m", tostring(header_text(four_root, 1, "deadline")))
+	check("deadline: cold in 4m", header_text(four_root, 1, "deadline") == "Cold in 4m", tostring(header_text(four_root, 1, "deadline")))
 
-	check("header: unknown project is named so", header_text(sample_root, 6, "name") == "unknown project")
+	check("header: unknown project is named so", header_text(sample_root, 6, "name") == "Unknown project")
 end
 
 -- Rows: what each state says.
@@ -314,15 +314,15 @@ do
 		local got = if row then state_of(row) else nil
 		check(string.format("row %d says %q", pane, want), got == want, tostring(got))
 	end
-	says(101, "ledger-app", "asks")
-	says(104, "radar-kit", "blocked · 2 to-dos open")
-	says(105, "radar-kit", "phase 2 of 2 · 6/9")
+	says(101, "ledger-app", "Asks")
+	says(104, "radar-kit", "Blocked · 2 to-dos open")
+	says(105, "radar-kit", "Phase 2 of 2 · 6/9")
 	says(106, "browser-kit", "3/5")
-	says(107, "browser-kit", "awaits")
+	says(107, "browser-kit", "Awaits")
 	says(108, "homebase", "40m")
 	says(109, "homebase", "2d")
-	says(110, "papyrus", "parked 2h")
-	says(111, "unknown project", "exited 5m")
+	says(110, "papyrus", "Parked 2h")
+	says(111, "Unknown project", "Exited 5m")
 
 	-- An awaiting crew member says whom it waits on in a muted chip, not "working"
 	-- (it is idle); unanswered work keeps the warning colour.
@@ -341,7 +341,7 @@ do
 	local stopped_chips = if stopped then Fake.by_class(stopped, "ar-reason") else {}
 	check(
 		"row: unanswered work has a chip with its own glyph (a handoff state is muted in the signal palette)",
-		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-t-mute") and state_of(stopped :: Fake.Node) == "unanswered"
+		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-t-mute") and state_of(stopped :: Fake.Node) == "Unanswered"
 	)
 	local asking = row_at(sample_root, i_of("ledger-app"), 101)
 	local asking_chips = if asking then Fake.by_class(asking, "ar-reason") else {}
@@ -431,7 +431,7 @@ end
 do
 	local loading = tree(ctx_of(nil))
 	check("loading: the projects node stays", Fake.path(loading, "main.app.body.projects") ~= nil)
-	check("loading: says so", Fake.text(loading) == "loading agents…", Fake.text(loading))
+	check("loading: says so", Fake.text(loading) == "Loading agents…", Fake.text(loading))
 	check("loading: no card or start button", box_count(loading) == 0 and Fake.by_key(loading, "start") == nil)
 	check("loading: nothing to move over", #Projects.order(ctx_of(nil)) == 0)
 
@@ -439,7 +439,7 @@ do
 	local empty = tree(empty_ctx)
 	check("no agents: the projects node stays", Fake.path(empty, "main.app.body.projects") ~= nil and box_count(empty) == 0)
 	local title = Fake.path(empty, "main.app.body.projects.inner.empty.title")
-	check("no agents: the copy", title ~= nil and title.p.text == "no agents run")
+	check("no agents: the copy", title ~= nil and title.p.text == "No agents run")
 	check("no agents: the common inline form owns the launcher", Fake.path(empty, "main.app.body.projects.inner.empty.start") == nil)
 	check("no agents: nothing to move over", #Projects.order(empty_ctx) == 0)
 end
@@ -658,11 +658,11 @@ do
 	end
 	check("acts: every act is in the wave 2 table", #bad == 0 and seen > 0, table.concat(bad, "; "))
 
-	-- Labels are lowercase; agent titles and project names keep their case.
+	-- Labels use sentence case; literal ages, agent titles and project names keep their case.
 	local classes = { "ar-chip", "ar-pdl", "ar-pstate", "ar-btn-l", "ar-reason-l" }
 	local upper: { string } = {}
 	local function lower(text: any)
-		if type(text) == "string" and string.sub(text, 1, 11) ~= "waiting on " and string.find(text, "%u") ~= nil then
+		if type(text) == "string" and string.match(text, "^[a-z]") ~= nil and text ~= "now" and not string.match(text, "^omp[%s']") then
 			table.insert(upper, text)
 		end
 	end
@@ -676,7 +676,7 @@ do
 			end
 		end
 	end
-	check("labels: lowercase", #upper == 0, table.concat(upper, "; "))
+	check("labels: sentence case", #upper == 0, table.concat(upper, "; "))
 end
 
 -- A card opened in place (0.20.0): the line becomes the full card inside its
@@ -798,7 +798,7 @@ do
 	local at = table.find(names, "radar-kit") :: number
 	local head = Fake.path(root, box_path(root, at) .. ".head") :: Fake.Node
 	local icon = Fake.by_key(head, "page") :: Fake.Node
-	check("page: the header has a sliders icon that opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=radar-kit" and icon.p.title == "settings for radar-kit")
+	check("page: the header has a sliders icon that opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=radar-kit" and icon.p.title == "Settings for radar-kit")
 	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=radar-kit")
 	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=radar-kit")
 	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:radar-kit")
@@ -860,7 +860,7 @@ do
 	check("new form: closed, an empty panel with no field", Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed") and Fake.path(form_tree(), "main.app.new.body.prompt") == nil)
 	ctx.ui.sheet = New.create(ctx)
 	local filter = Fake.path(form_tree(), path)
-	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "find a project" and NewView.app_class(ctx) == " is-new-step1")
+	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "Find a project" and NewView.app_class(ctx) == " is-new-step1")
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
@@ -872,7 +872,7 @@ do
 	check("new form: back is bottom-left in the foot row and closes the form", Fake.act(back) == "sheet-cancel" and assert((Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node).c)[1].p.key == "back")
 	local also = Fake.path(form_tree(), "main.app.new.body.also") :: Fake.Node
 	local project_pill, temp_pill = Fake.by_key(also, "mk") :: Fake.Node, Fake.by_key(also, "tmp") :: Fake.Node
-	check("new form: new project and temp sit right above the search, each with a keyboard tap field and no click", project_pill ~= nil and temp_pill ~= nil and Fake.act(project_pill) == nil and Fake.act(temp_pill) == nil and Fake.by_key(Fake.by_key(project_pill, "tap"), "editor") ~= nil and Fake.by_key(Fake.by_key(temp_pill, "tap"), "editor") ~= nil and string.find(Fake.text(also), "new project", 1, true) ~= nil and string.find(Fake.text(also), "temp, no project", 1, true) ~= nil)
+	check("new form: new project and temp sit right above the search, each with a keyboard tap field and no click", project_pill ~= nil and temp_pill ~= nil and Fake.act(project_pill) == nil and Fake.act(temp_pill) == nil and Fake.by_key(Fake.by_key(project_pill, "tap"), "editor") ~= nil and Fake.by_key(Fake.by_key(temp_pill, "tap"), "editor") ~= nil and string.find(Fake.text(also), "New project", 1, true) ~= nil and string.find(Fake.text(also), "Temp, no project", 1, true) ~= nil)
 	local cards = assert(rail.c)
 	check("new form: the first card shows the cursor until a message is typed", Fake.has_class(cards[1], "is-cursor"))
 	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "fix the flaky test")
@@ -891,7 +891,7 @@ do
 	local naming = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
 	local next_button = Fake.by_key(naming, "next") :: Fake.Node
 	check("new form: naming shows the folder the name makes, under the root", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node), "~/demo-app", 1, true) ~= nil)
-	check("new form: the name field has its glass, its next arrow (a tap field) and a back to the list", Fake.has_class(naming, "is-naming") and Fake.path(form_tree(), path).p.placeholder == "name the new project" and Fake.act(next_button) == nil and Fake.by_key(Fake.by_key(next_button, "tap"), "editor") ~= nil and Fake.act(Fake.by_key(naming, "back") :: Fake.Node) == "new-name-off" and Fake.has_class(next_button, "is-on"))
+	check("new form: the name field has its glass, its next arrow (a tap field) and a back to the list", Fake.has_class(naming, "is-naming") and Fake.path(form_tree(), path).p.placeholder == "Name the new project" and Fake.act(next_button) == nil and Fake.by_key(Fake.by_key(next_button, "tap"), "editor") ~= nil and Fake.act(Fake.by_key(naming, "back") :: Fake.Node) == "new-name-off" and Fake.has_class(next_button, "is-on"))
 	check("new form: naming has no pills and no project list", Fake.path(form_tree(), "main.app.new.body.also") == nil and Fake.path(form_tree(), "main.app.new.body.cols.rail") == nil)
 	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "***")
 	check("new form: a name that makes no folder leaves the arrow off and the line empty", not Fake.has_class(Fake.by_key(Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node, "next") :: Fake.Node, "is-on") and #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node, "is-empty") == 1)
@@ -900,7 +900,7 @@ do
 	check("new form: the root is the sheet's own (a sandbox's)", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node), "/tmp/fixture-root/demo-app", 1, true) ~= nil)
 	New.finish_name(ctx.ui.sheet :: any, "/tmp/fixture-root")
 	local head = Fake.path(form_tree(), "main.app.new.body.context.inner.proj") :: Fake.Node
-	check("new form: a new project's step two names the folder, tags it new and offers git init", string.find(Fake.text(head), "demo-app", 1, true) ~= nil and string.find(Fake.text(head), "new", 1, true) ~= nil and string.find(Fake.text(head), "/tmp/fixture-root/demo-app", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") ~= nil)
+	check("new form: a new project's step two names the folder, tags it new and offers git init", string.find(Fake.text(head), "demo-app", 1, true) ~= nil and string.find(Fake.text(head), "New", 1, true) ~= nil and string.find(Fake.text(head), "/tmp/fixture-root/demo-app", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") ~= nil)
 	check("new form: a new project's bar has no worktree pill", Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.worktree") == nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.model") ~= nil)
 	check("new form: its details say what the start does", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.context") :: Fake.Node), "runs git init", 1, true) ~= nil)
 	;(ctx.ui.sheet :: any).form.fresh.git = false
@@ -910,7 +910,7 @@ do
 	New.begin_temp(ctx.ui.sheet :: any, ctx, "1109-142507")
 	local temp_head = Fake.path(form_tree(), "main.app.new.body.context.inner.proj") :: Fake.Node
 	check("new form: temp's bar has no worktree pill", Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.worktree") == nil)
-	check("new form: temp's step two is headed temp, tagged no project, with its folder and no git init", string.find(Fake.text(temp_head), "temp", 1, true) ~= nil and string.find(Fake.text(temp_head), "no project", 1, true) ~= nil and string.find(Fake.text(temp_head), "/tmp/omp-scratch/1109-142507", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") == nil)
+	check("new form: temp's step two is headed temp, tagged no project, with its folder and no git init", string.find(Fake.text(temp_head), "Temp", 1, true) ~= nil and string.find(Fake.text(temp_head), "No project", 1, true) ~= nil and string.find(Fake.text(temp_head), "/tmp/omp-scratch/1109-142507", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") == nil)
 	New.back(ctx.ui.sheet :: any, ctx)
 	local new_sheet = New.create(ctx, "/work/ledger-app", true)
 	ctx.ui.sheet = new_sheet
@@ -942,7 +942,7 @@ do
 	send = Fake.path(form_tree(), "main.app.new.body.prompt.bar.send") :: Fake.Node
 	check("new form: a start on its way breathes the arrow and takes no tap", Fake.has_class(send, "is-flying") and Fake.act(send) == nil and not Fake.has_class(send, "is-off") and Fake.path(form_tree(), "main.app.new.body.state") == nil and not string.find(Fake.text(form_tree()), "starting", 1, true))
 	pending.pending, pending.error, pending.error_at = nil, "no such folder", ctx.now
-	check("new form: a failed start keeps its cause and shakes its x-circle once", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node), "could not start: no such folder", 1, true) ~= nil and #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node, "is-shake") == 1)
+	check("new form: a failed start keeps its cause and shakes its x-circle once", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node), "Could not start: no such folder", 1, true) ~= nil and #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node, "is-shake") == 1)
 	pending.error_at = ctx.now - 60
 	check("new form: an old failure plays nothing", #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node, "is-shake") == 0)
 	pending.error, pending.error_at = nil, nil

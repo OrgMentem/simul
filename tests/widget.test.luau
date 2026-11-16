@@ -43,7 +43,7 @@ end
 -- Empty queue: all clear, muted, an empty ring, a click opens Radar.
 do
 	local v = W.view({}, COUNTS, NOW, COMMANDS)
-	check("empty: all clear", v.text == "all clear", v.text)
+	check("empty: all clear", v.text == "All clear", v.text)
 	check("empty: muted", v.tone == "muted", v.tone)
 	check("empty: ring empty", v.value == 0, tostring(v.value))
 	check("empty: click opens Radar", v.command == COMMANDS.open, v.command)

@@ -212,10 +212,10 @@ do
 	check("sent clears the text and keeps last_sent", draft.state == "sent" and Reply.text(draft) == "" and draft.last_sent == "go on" and draft.detail == nil)
 
 	local cases = {
-		{ status = "not_sent", detail = nil, copy = "not sent: the agent changed" },
-		{ status = "not_delivered", detail = "the pane closed", copy = "not delivered: the pane closed" },
-		{ status = "unconfirmed", detail = nil, copy = "delivery not confirmed" },
-		{ status = "refused", detail = nil, copy = "not sent: the agent changed" },
+		{ status = "not_sent", detail = nil, copy = "Not sent: the agent changed" },
+		{ status = "not_delivered", detail = "the pane closed", copy = "Not delivered: the pane closed" },
+		{ status = "unconfirmed", detail = nil, copy = "Delivery not confirmed" },
+		{ status = "refused", detail = nil, copy = "Not sent: the agent changed" },
 	}
 	for _, case in cases do
 		local failed = sending()
@@ -344,7 +344,7 @@ do
 	Reply.action(ui2, failed, 3, 1)
 	Reply.on_ack(failed, { status = "unconfirmed", gen = "g1", at = 2 })
 	local restored = Reply.restore(Reply.dump(failed))
-	check("a failed send restores with its detail", restored ~= nil and restored.state == "unconfirmed" and restored.detail == "delivery not confirmed" and Reply.text(restored) == "go")
+	check("a failed send restores with its detail", restored ~= nil and restored.state == "unconfirmed" and restored.detail == "Delivery not confirmed" and Reply.text(restored) == "go")
 
 	check("a string is not a draft", Reply.restore("x") == nil)
 	check("nil is not a draft", Reply.restore(nil) == nil)
@@ -522,7 +522,7 @@ do
 	local third = Reply.action(ui, draft, 3, 2006, nil, nil, "steer")
 	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2007, dispatch = { draft = third.id } })
 	Reply.on_ack(draft, { status = "not_delivered", gen = "g1", at = 2008, detail = "omp quit", dispatch = { draft = third.id } })
-	check("failed: a queued send that failed says why", draft.flights[1].state == "not_delivered" and draft.flights[1].detail == "not delivered: omp quit" and Reply.newest_held(draft) == nil)
+	check("failed: a queued send that failed says why", draft.flights[1].state == "not_delivered" and draft.flights[1].detail == "Not delivered: omp quit" and Reply.newest_held(draft) == nil)
 	Reply.drop(draft, third.id)
 	check("drop: the × takes it away", draft.flights == nil)
 	-- A plain send to an idle agent keeps its text in the field until it shows.

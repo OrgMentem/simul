@@ -162,18 +162,18 @@ check("Choose group ignores file view",placement(chosen_tree,"shared")=="oss")
 overridden.roster.focus_override = {all=true}
 local all_tree = inspect("All override",overridden.context())
 check("All group restores first areas file area",placement(all_tree,"shared")=="dev")
-check("All group restores no-area project",placement(all_tree,"scratch")=="no area")
+check("All group restores no-area project",placement(all_tree,"scratch")=="No area")
 
 local all = fixture(nil)
 local ctx = all.context()
 local root, repos = inspect("no focus", ctx)
-check("areas file order then no area", names(root) == "dev,oss,pim,empty,no area")
+check("areas file order then no area", names(root) == "dev,oss,pim,empty,No area")
 check("area header rejects old public text", string.find(names(root), "no domain", 1, true) == nil)
 check("two areas choose areas file not deepest order", placement(root, "shared") == "dev")
 check("union of agent memberships", placement(root, "union") == "dev")
 check("past-only uses folder", placement(root, "past-only") == "dev")
 check("worktree uses poll membership", placement(root, "worktree") == "dev")
-check("no-area and remote are last", placement(root, "scratch") == "no area" and placement(root, "remote") == "no area")
+check("no-area and remote are last", placement(root, "scratch") == "No area" and placement(root, "remote") == "No area")
 check("repo excludes existing project", not repos["/work/shared"])
 check("all repo groups present", repos["/work/repo"] and repos["/oss/repo"] and repos["/personal/repo"] and repos["/unlisted"])
 local function repo_group(root, cwd)
@@ -186,7 +186,7 @@ local function repo_group(root, cwd)
 end
 check("repo shared membership follows areas file order", repo_group(root, "/work/shared/repo") == "dev")
 check("repo own area", repo_group(root, "/oss/repo") == "oss")
-check("repo no area", repo_group(root, "/unlisted") == "no area")
+check("repo no area", repo_group(root, "/unlisted") == "No area")
 local empty = Fake.by_key(root, "g-empty")
 check("old-only repo group has a real more card", Fake.by_key(empty, "more").p.text == "1 more")
 all.ui.repos_all = true
@@ -200,14 +200,14 @@ for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 	local f = fixture(view)
 	local focused, shown = inspect("focus " .. table.concat(view, ","), f.context())
 	if #view == 0 then
-		check("empty view keeps only the no-area group", names(focused) == "no area" and placement(focused, "scratch") == "no area" and placement(focused, "shared") == nil)
+		check("empty view keeps only the no-area group", names(focused) == "No area" and placement(focused, "scratch") == "No area" and placement(focused, "shared") == nil)
 	elseif view[1] == "oss" then
 		check("first matching areas file area in view", placement(focused, "shared") == (if #view == 1 then "oss" else "dev"))
 		check("past folder follows view", placement(focused, "past-only") == (if #view == 1 then "oss" else "dev"))
-		check("focused no-area cards stay", placement(focused, "scratch") == "no area" and placement(focused, "remote") == "no area")
+		check("focused no-area cards stay", placement(focused, "scratch") == "No area" and placement(focused, "remote") == "No area")
 		check("focused repo outside view hides, no-area repo stays", not shown["/personal/repo"] and shown["/unlisted"])
 	else
-		check("only personal group and no area", names(focused) == "pim,no area" and placement(focused, "shared") == nil)
+		check("only personal group and no area", names(focused) == "pim,No area" and placement(focused, "shared") == nil)
 	end
 end
 
@@ -231,7 +231,7 @@ engaged.ui.page = { name = "personal", edit = "path" }
 check("page edit retains target", placement(inspect("page target", engaged.context()), "personal") == "pim")
 engaged.ui.page = nil
 engaged.ui.editing = 4
-check("engaged unknown stays in no area", placement(inspect("engaged no area", engaged.context()), "scratch") == "no area")
+check("engaged unknown stays in no area", placement(inspect("engaged no area", engaged.context()), "scratch") == "No area")
 
 local filtered = fixture(nil)
 filtered.ui.search = { text = "past-only", cursor = 9 }
@@ -239,13 +239,13 @@ local searched = inspect("search", filtered.context())
 check("search omits empty area headers and repo cards", names(searched) == "dev" and #Fake.by_class(searched, "is-repos") == 0)
 filtered.ui.search.text = "nothing-matches"
 local no_match = inspect("empty search", filtered.context())
-check("empty search retains existing empty state", string.find(Fake.text(no_match), "the filter hides projects", 1, true) ~= nil)
+check("empty search retains existing empty state", string.find(Fake.text(no_match), "The filter hides projects", 1, true) ~= nil)
 
 local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }
 pinned.ui.folded = { shared = true }
 local pinned_root = inspect("pinned and folded", pinned.context())
-check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,empty,no area")
+check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,empty,No area")
 check("fold keeps same grouping", placement(pinned_root, "shared") == "dev")
 for _, entry in Projects.order(pinned.context()) do check("fold removes navigation line", entry.pane ~= 1) end
 
@@ -254,7 +254,7 @@ local before = fixture(nil)
 before.list.focus, before.list.focus_areas_file, before.list.folder_areas = nil, nil, nil
 for _, a in before.list.agents do a.areas = nil end
 local before_root = inspect("before first poll", before.context())
-check("absent areas file has only no-area header", names(before_root) == "no area")
+check("absent areas file has only no-area header", names(before_root) == "No area")
 
 -- Cached areas file/folders must suffice: all rendering/navigation calls reject Areas.which.
 local original_read, original_which = Areas.read, Areas.which
@@ -285,7 +285,7 @@ inspect("duplicate repo input", duplicates.context())
 -- Areas file areas without cards never acquire a header just by existing.
 local cards_only = fixture(nil)
 cards_only.ui.layers.repos = nil
-check("empty areas file area omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,no area")
+check("empty areas file area omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,No area")
 
 -- Group ownership comes from all the live rows, not the project's folder.
 -- Repos and past-only cards use the prepared folder cache, not the poll's
@@ -299,7 +299,7 @@ local cached_root = inspect("prepared folder cache", cached_ctx)
 check("prepared past folder wins", placement(cached_root, "past-only") == "pim")
 local pim = Fake.by_key(cached_root, "g-pim")
 check("prepared repo folder wins", Fake.find(pim, function(node) return Fake.act(node) == "git=/work/repo" end) ~= nil)
-check("live rows do not use folder fallback", placement(cached_root, "remote") == "no area")
+check("live rows do not use folder fallback", placement(cached_root, "remote") == "No area")
 
 local per_group = fixture(nil)
 local per_group_ctx = per_group.context()

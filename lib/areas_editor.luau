@@ -439,22 +439,22 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	if S.adding then
 		local p, why = B.valid_path(text)
 		if p == nil then
-			return { why = if text == "" then "type the folder's path" else why or "" }
+			return { why = if text == "" then "Type the folder's path" else why or "" }
 		end
 		return { why = "⏎ adds an area with this projects folder (settings › Areas keeps it) and chooses it", adding = p }
 	end
 	if NewFolder.is_path(text) then
 		local cwd, name = NewFolder.resolve(text, "~")
-		return { cwd = cwd, name = name, why = "a path from / or ~ is used as typed" }
+		return { cwd = cwd, name = name, why = "A path from / or ~ is used as typed" }
 	end
 	local areas = B.areas(view)
 	local d = chosen(view, areas)
 	if d == nil then
-		return { why = "no areas" }
+		return { why = "No areas" }
 	end
-	local why = if d.name == view.last then "the area you used last"
-		elseif d == areas[1] then "the first area"
-		else "the area you picked"
+	local why = if d.name == view.last then "The area you used last"
+		elseif d == areas[1] then "The first area"
+		else "The area you picked"
 	local name = NewFolder.slug(text)
 	local root = short(norm(projects_folder_of(d) :: string) :: string)
 	if name == "" then
@@ -485,7 +485,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 		local path = r.adding :: string
 		local have = Areas.find_projects_folder(view.reg.tree or Areas.fresh(), path, B.home())
 		if have ~= nil and J.get(have, "projects_folder") == false then
-			S.error = { row = ROW.add, why = "this area has no projects folder" }
+			S.error = { row = ROW.add, why = "This area has no projects folder" }
 			return "nudge", nil
 		end
 		if have ~= nil then
@@ -550,7 +550,7 @@ end
 
 function B.placeholder(sheet: any): string?
 	local s = by_sheet[sheet]
-	return if s ~= nil and s.adding then "path of the folder, e.g. ~/work/acme" else nil
+	return if s ~= nil and s.adding then "Path of the folder, e.g. ~/work/acme" else nil
 end
 
 local function chip(key: string, label: string, act: string, class: string, title: string): any
@@ -587,16 +587,16 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
 	end
 	if view.mode == "list" and view.writable then
-		table.insert(kids, chip("add", "+ folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "add an area (settings › Areas keeps it)"))
+		table.insert(kids, chip("add", "+ Folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "Add an area (Settings › Areas keeps it)"))
 	end
 	local lines: { any } = {
-		U.text("ar-naf-making-h", if S.adding then "add an area" else "new project", "h"),
+		U.text("ar-naf-making-h", if S.adding then "Add an area" else "New project", "h"),
 		U.text("ar-naf-making-path" .. (if empty then " is-empty" else "") .. (if nudged then " is-nudge" else ""), path, if nudged then "path" .. tostring(extra.nudge) else "path"),
-		U.text("ar-set-h", r.why, "why"),
+		U.text("ar-set-h", U.sentence(r.why), "why"),
 		U.div("ar-bx-chips", kids, "chips"),
 	}
 	if S.error ~= nil and S.error.row == ROW.add then
-		table.insert(lines, U.text("ar-set-h ar-bx-bad", S.error.why, "err"))
+		table.insert(lines, U.text("ar-set-h ar-bx-bad", U.sentence(S.error.why), "err"))
 	end
 	return U.div("ar-naf-making ar-bx-making", lines, "making")
 end
@@ -1161,7 +1161,7 @@ local function error_line(at: number): any?
 	local S = B.S
 	local e = S.error
 	if e ~= nil and e.row == at then
-		return U.text("ar-set-h ar-bx-bad", "not saved: " .. e.why, "err")
+		return U.text("ar-set-h ar-bx-bad", "Not saved: " .. e.why, "err")
 	end
 	return nil
 end
@@ -1174,7 +1174,7 @@ local function held_line(ctx: C.ViewCtx, path: string, walk: Walk.Result?): any
 		sess = " · " .. n .. (if n == 1 then " omp session" else " omp sessions")
 	end
 	if #held == 0 then
-		return U.text("ar-set-h", "holds no known project yet" .. sess, "held")
+		return U.text("ar-set-h", "Holds no known project yet" .. sess, "held")
 	end
 	return U.text("ar-set-h", #held .. (if #held == 1 then " project: " else " projects: ") .. some(held, 6) .. sess, "held")
 end
@@ -1194,22 +1194,22 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local list = view.mode == "list"
 	local button: any
 	if working then
-		button = U.el("button", { key = "go", class = "ar-btn ar-bx-agent is-cancel", title = "stop your agent", actions = { click = "bx-cancel" } }, {
+		button = U.el("button", { key = "go", class = "ar-btn ar-bx-agent is-cancel", title = "Stop your agent", actions = { click = "bx-cancel" } }, {
 			U.node("spinner", { style = "starburst", tone = "accent" }),
-			U.text("ar-btn-l", "cancel", "l"),
+			U.text("ar-btn-l", "Cancel", "l"),
 		})
 	else
 		button = U.el("button", {
 			key = "go",
 			class = "ar-btn ar-bx-agent" .. (if can then " is-primary" else " is-off"),
-			title = if blocked ~= nil then blocked elseif can then "your omp, in the background, with Radar's prompt and your text; it has no tools: Radar's walk of your home folder is in its prompt" else "describe your folders first",
+			title = if blocked ~= nil then blocked elseif can then "Your omp, in the background, with Radar's prompt and your text; it has no tools: Radar's walk of your home folder is in its prompt" else "Describe your folders first",
 			actions = if can and f == nil then { click = "bx-agent" } else nil,
-		}, { U.icon("sparkle"), U.text("ar-btn-l", if list then "fill it" else "write it", "l") })
+		}, { U.icon("sparkle"), U.text("ar-btn-l", if list then "Fill it" else "Write it", "l") })
 	end
 	local ask: { any } = {
-		U.text("ar-set-l", "ask your agent", "l"),
-		U.text("ar-set-h", "describe where your projects live; your agent " .. (if list then "fills the list" else "writes the pattern") .. " from Radar's walk of your home folder (no hidden folders) and your omp session counts. It has no tools, so it reads nothing itself; ⏎ in the field asks too", "h"),
-		U.div("ar-set-r", { edit_field("describe", "e.g. code in ~/code, client work in ~/work/<client>", describe), button }, "a"),
+		U.text("ar-set-l", "Ask your agent", "l"),
+		U.text("ar-set-h", "Describe where your projects live; your agent " .. (if list then "fills the list" else "writes the pattern") .. " from Radar's walk of your home folder (no hidden folders) and your omp session counts; it has no tools, so it reads nothing itself; ⏎ in the field asks too", "h"),
+		U.div("ar-set-r", { edit_field("describe", "E.g. code in ~/code, client work in ~/work/<client>", describe), button }, "a"),
 	}
 	local function meta(r: any): string
 		local parts: { string } = { (r.took or (os.time() - r.started)) .. " s" }
@@ -1225,34 +1225,34 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 		return table.concat(parts, " · ")
 	end
 	if blocked ~= nil and not working then
-		table.insert(ask, U.text("ar-set-h ar-bx-bad", blocked, "st"))
+		table.insert(ask, U.text("ar-set-h ar-bx-bad", U.sentence(blocked), "st"))
 	elseif working then
-		table.insert(ask, U.text("ar-set-h", "your agent is reading Radar's list of your folders… " .. meta(run) .. string.format(" · stops at %d s or $%.2f", Agent.MAX_TIME_S, Agent.MAX_COST), "st"))
+		table.insert(ask, U.text("ar-set-h", "Your agent is reading Radar's list of your folders… " .. meta(run) .. string.format(" · stops at %d s or $%.2f", Agent.MAX_TIME_S, Agent.MAX_COST), "st"))
 	elseif run ~= nil and run.state == "done" then
-		table.insert(ask, U.text("ar-set-h", "from your agent: " .. (if run.reply ~= nil and type(run.reply.why) == "string" then run.reply.why else "done"), "st"))
+		table.insert(ask, U.text("ar-set-h", "From your agent: " .. (if run.reply ~= nil and type(run.reply.why) == "string" then run.reply.why else "done"), "st"))
 		table.insert(ask, U.text("ar-set-h", meta(run), "meta"))
 	elseif run ~= nil and run.state == "failed" then
-		table.insert(ask, U.text("ar-set-h ar-bx-bad", run.why or "failed", "st"))
+		table.insert(ask, U.text("ar-set-h ar-bx-bad", U.sentence(run.why or "Failed"), "st"))
 		table.insert(ask, U.text("ar-set-h", meta(run), "meta"))
 	end
 	if st.from_pane ~= nil then
 		local fp = st.from_pane
-		table.insert(ask, U.text("ar-set-h" .. (if fp.refused ~= nil then " ar-bx-bad" else ""), (if fp.refused ~= nil then "your pane session's reply was refused: " .. fp.refused else "from your pane session: " .. tostring(fp.why or "updated")) .. " (" .. os.date("%H:%M:%S", fp.at) .. ")", "pane-st"))
+		table.insert(ask, U.text("ar-set-h" .. (if fp.refused ~= nil then " ar-bx-bad" else ""), (if fp.refused ~= nil then "Your pane session's reply was refused: " .. fp.refused else "From your pane session: " .. tostring(fp.why or "updated")) .. " (" .. os.date("%H:%M:%S", fp.at) .. ")", "pane-st"))
 	end
 	local links: { any } = {}
 	if st.session ~= nil and not working then
-		table.insert(links, U.el("button", { key = "pane", class = "ar-btn ar-bx-pane", title = "open this session in a tab to go on with your agent (it can only write its reply, and asks you first); Radar follows the reply", actions = { click = "bx-pane" } }, {
+		table.insert(links, U.el("button", { key = "pane", class = "ar-btn ar-bx-pane", title = "Open this session in a tab to go on with your agent (it can only write its reply, and asks you first); Radar follows the reply", actions = { click = "bx-pane" } }, {
 			U.icon("arrow-up"),
-			U.text("ar-btn-l", if st.pane ~= nil then "open the pane again" else "continue in a pane", "l"),
+			U.text("ar-btn-l", if st.pane ~= nil then "Open the pane again" else "Continue in a pane", "l"),
 		}))
 	end
 	table.insert(links, U.el("button", { key = "show", class = "ar-qa-link ar-bx-show", actions = { click = "bx-prompt" } }, {
 		U.icon(if st.show_prompt then "chev-up" else "chev-r"),
-		U.text("ar-qa-link-t", if st.show_prompt then "hide the prompt your agent gets" else "show the prompt your agent gets", "t"),
+		U.text("ar-qa-link-t", if st.show_prompt then "Hide the prompt your agent gets" else "Show the prompt your agent gets", "t"),
 	}))
 	table.insert(ask, U.div("ar-bx-chips", links, "links"))
 	if st.pane_error ~= nil then
-		table.insert(ask, U.text("ar-set-h ar-bx-bad", "no pane: " .. st.pane_error, "pane-err"))
+		table.insert(ask, U.text("ar-set-h ar-bx-bad", "No pane: " .. st.pane_error, "pane-err"))
 	end
 	local err = error_line(ROW.ask)
 	if err ~= nil then
@@ -1278,13 +1278,13 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	if S.replaced ~= nil and writable then
 		local rp = S.replaced
 		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "your agent's list: " .. rp.count .. (if rp.count == 1 then " folder" else " folders") .. " first" .. (if rp.note ~= nil then " · " .. rp.note else ""), "t"),
-			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-restore" } }, { U.text("ar-qa-link-t", "put the old list back", "t") }),
+			U.text("ar-qa-head-t", "Your agent's list: " .. rp.count .. (if rp.count == 1 then " folder" else " folders") .. " first" .. (if rp.note ~= nil then " · " .. rp.note else ""), "t"),
+			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-restore" } }, { U.text("ar-qa-link-t", "Put the old list back", "t") }),
 		}))
 	elseif S.removed ~= nil and writable then
 		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "removed " .. S.removed.name, "t"),
-			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "undo", "t") }),
+			U.text("ar-qa-head-t", "Removed " .. S.removed.name, "t"),
+			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
 		}))
 	end
 	local areas = B.areas(view)
@@ -1295,27 +1295,27 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		local projects_folder = projects_folder_of(d)
 		local left: { any } = {
 			U.div("ar-set-r", {
-				edit_field("name-" .. n, "name", d.name, true, not writable),
+				edit_field("name-" .. n, "Name", d.name, true, not writable),
 				edit_field("path-" .. n, "~/…", projects_folder or "", true, not writable),
 			}, "pair"),
 		}
 		if f ~= nil and (f.id == "name-" .. n or f.id == "path-" .. n) and f.bad then
-			table.insert(left, U.text("ar-set-h ar-bx-bad", f.bad, "bad"))
+			table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 		elseif projects_folder == nil then
-			table.insert(left, U.text("ar-set-h ar-bx-bad", "no valid folder: it matches nothing", "bad"))
+			table.insert(left, U.text("ar-set-h ar-bx-bad", "No valid folder: it matches nothing", "bad"))
 		else
 			table.insert(left, held_line(ctx, projects_folder, walk_cache and walk_cache.result))
 		end
 		local notes: { string } = {}
 		if view.pending[d.name] then
-			table.insert(notes, "from your new-projects folder setting or AGENT_RADAR_ROOTS: saved with your first change")
+			table.insert(notes, "From your new-projects folder setting or AGENT_RADAR_ROOTS: saved with your first change")
 		elseif d.from == "pattern" then
-			table.insert(notes, "made by the pattern")
+			table.insert(notes, "Made by the pattern")
 		elseif d.from == "seed" then
-			table.insert(notes, "brought from your older setting")
+			table.insert(notes, "Brought from your older setting")
 		end
 		if #d.paths > 1 then
-			table.insert(notes, "also " .. table.concat(table.move(d.paths, 2, #d.paths, 1, {}), ", "))
+			table.insert(notes, "Also " .. table.concat(table.move(d.paths, 2, #d.paths, 1, {}), ", "))
 		end
 		if #d.grants > 0 or #d.limits > 0 then
 			table.insert(notes, "omp: " .. (if #d.grants > 0 then "allow " .. table.concat(d.grants, ", ") else "") .. (if #d.grants > 0 and #d.limits > 0 then " · " else "") .. (if #d.limits > 0 then "deny " .. table.concat(d.limits, ", ") else ""))
@@ -1332,12 +1332,12 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(side, retained_info())
 		end
 		if def ~= nil and def.name == d.name then
-			table.insert(side, U.chip(if view.last == d.name then "last used" else "default", nil, "d"))
+			table.insert(side, U.chip(if view.last == d.name then "Last used" else "Default", nil, "d"))
 		end
 		if writable then
-			table.insert(side, U.ibutton("up", "arrow-up", "move it up", if n > 1 then "bx-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
-			table.insert(side, U.ibutton("down", "arrow-down", "move it down", if n < count then "bx-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
-			table.insert(side, U.ibutton("del", "trash", "remove the area (the folder stays)", "bx-del=" .. n, "ar-qa-del"))
+			table.insert(side, U.ibutton("up", "arrow-up", "Move it up", if n > 1 then "bx-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
+			table.insert(side, U.ibutton("down", "arrow-down", "Move it down", if n < count then "bx-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
+			table.insert(side, U.ibutton("del", "trash", "Remove the area (the folder stays)", "bx-del=" .. n, "ar-qa-del"))
 		end
 		-- The controls go on a line of their own under the fields, so a phone
 		-- keeps the fields wide.
@@ -1349,10 +1349,10 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		}))
 	end
 	if writable then
-		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ add an area: ~/… or /…", nil, true) }, "w") }
+		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ Add an area: ~/… or /…", nil, true) }, "w") }
 		local f = S.field
 		if f ~= nil and f.id == "add" and f.bad then
-			table.insert(add_kids, U.text("ar-set-h ar-bx-bad", f.bad, "bad"))
+			table.insert(add_kids, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 		end
 		local err = error_line(ROW.add)
 		if err ~= nil then
@@ -1374,7 +1374,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #outside > 0 then
-		table.insert(body, U.text("ar-set-h", "known projects in no area (" .. #outside .. "): " .. some(outside, 12), "outside"))
+		table.insert(body, U.text("ar-set-h", "Known projects in no area (" .. #outside .. "): " .. some(outside, 12), "outside"))
 	end
 end
 
@@ -1385,15 +1385,15 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local draft = if f ~= nil and f.id == "pattern" then f.buf.text else (S.draft or view.pattern)
 	local c = B.check(ctx, draft, walk)
 	local left: { any } = {
-		U.text("ar-set-l", "pattern", "l"),
-		U.div("ar-set-r", { edit_field("pattern", "a pattern, e.g. ~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
+		U.text("ar-set-l", "Pattern", "l"),
+		U.div("ar-set-r", { edit_field("pattern", "A pattern, e.g. ~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
 	}
 	if f ~= nil and f.id == "pattern" and f.bad then
-		table.insert(left, U.text("ar-set-h ar-bx-bad", f.bad, "bad"))
+		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 	elseif c.error ~= nil then
-		table.insert(left, U.text("ar-set-h ar-bx-bad", c.error, "err"))
+		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(c.error), "err"))
 	else
-		table.insert(left, U.text("ar-set-h", "valid: " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · ⏎ writes them as areas" else ""), "ok"))
+		table.insert(left, U.text("ar-set-h", "Valid: " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · ⏎ writes them as areas" else ""), "ok"))
 		for i, w in c.warns do
 			table.insert(left, U.text("ar-set-h", w, "w" .. i))
 		end
@@ -1415,7 +1415,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 				text = m .. " · " .. held .. " · " .. n,
 			}))
 		end
-		table.insert(left, U.text("ar-set-h", "each folder · known projects · omp sessions; in colour: an area already", "legend"))
+		table.insert(left, U.text("ar-set-h", "Each folder · known projects · omp sessions; in colour: an area already", "legend"))
 		table.insert(left, U.div("ar-bx-chips", chips, "m"))
 		if trim(draft) == view.pattern and have < #c.matches and view.writable then
 			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = { click = "bx-sync" } }, {
@@ -1423,7 +1423,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			}))
 		end
 		if #c.outside > 0 then
-			table.insert(left, U.text("ar-set-h", "known projects it misses (" .. #c.outside .. "): " .. some(c.outside, 12), "out"))
+			table.insert(left, U.text("ar-set-h", "Known projects it misses (" .. #c.outside .. "): " .. some(c.outside, 12), "out"))
 		end
 	end
 	local err = error_line(ROW.pattern)
@@ -1442,9 +1442,9 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #others > 0 then
-		table.insert(left, U.text("ar-set-h", "also areas, not from the pattern (list mode edits them): " .. some(others, 8), "others"))
+		table.insert(left, U.text("ar-set-h", "Also areas, not from the pattern (list mode edits them): " .. some(others, 8), "others"))
 	end
-	table.insert(left, U.text("ar-set-h ar-bx-dialect", "the dialect: . [a-z] [^/] \\w \\d * + ? ( | ); the whole path must match; ~ is the home folder", "dia"))
+	table.insert(left, U.text("ar-set-h ar-bx-dialect", "The dialect: . [a-z] [^/] \\w \\d * + ? ( | ); the whole path must match; ~ is the home folder", "dia"))
 	table.insert(left, U.el("button", { key = "walk", class = "ar-qa-link", actions = { click = "bx-walk" } }, {
 		U.text("ar-qa-link-t", "Radar's walk: " .. #walk.folders .. " folders, " .. Walk.DEPTH .. " levels" .. (if walk.cut then ", cut at " .. Walk.MAX else "") .. " · walk again", "t"),
 	}))
@@ -1457,27 +1457,27 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	local view = B.view(ctx)
 	local body: { any } = {}
 	table.insert(body, U.el("div", { key = "note", class = "ar-qa-head" }, {
-		U.text("ar-qa-head-t", "a new project goes in an area’s projects folder: the one you used last unless you pick another. The areas file also serves omp and your scripts; the repos layer reads every area with a projects folder", "t"),
+		U.text("ar-qa-head-t", "A new project goes in an area’s projects folder: the one you used last unless you pick another; the areas file also serves omp and your scripts; the repos layer reads every area with a projects folder", "t"),
 	}))
 	if view.path == nil or not view.writable then
-		local why = view.readonly or view.off or "the areas file is off"
+		local why = view.readonly or view.off or "The areas file is off"
 		table.insert(body, row(ROW.ro, "ar-bx-rule ar-bx-ro", {
 			U.div("ar-set-b ar-bx-col", {
-				U.text("ar-set-l", "read only", "l"),
-				U.text("ar-set-h", why, "why"),
-				U.text("ar-set-h", "edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " yourself, or give it \"owner\": \"tools\" to let Radar change it", "how"),
+				U.text("ar-set-l", "Read only", "l"),
+				U.text("ar-set-h", U.sentence(why), "why"),
+				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " yourself, or give it \"owner\": \"tools\" to let Radar change it", "how"),
 			}, "r"),
 		}))
 	end
 	if view.writable then
 		table.insert(body, row(ROW.mode, "ar-bx-rule", {
 			U.div("ar-set-b", {
-				U.text("ar-set-l", "the areas are", "l"),
-				U.text("ar-set-h", if view.mode == "list" then "the folders you type here, in order" else "the folders a pattern matches, written as areas on ⏎", "h"),
+				U.text("ar-set-l", "The areas are", "l"),
+				U.text("ar-set-h", if view.mode == "list" then "The folders you type here, in order" else "The folders a pattern matches, written as areas on ⏎", "h"),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
-				U.button("list", "a list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-primary" else ""), title = "type the folders" }),
-				U.button("pattern", "a pattern", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-primary" else ""), title = "the folders a pattern matches" }),
+				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-primary" else ""), title = "Type the folders" }),
+				U.button("pattern", "A pattern", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-primary" else ""), title = "The folders a pattern matches" }),
 			}, "seg") }, "r"),
 		}))
 		local err = error_line(ROW.mode)
@@ -1491,7 +1491,7 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	else
 		pattern_page(ctx, view, body)
 	end
-	local foot = "the areas file: " .. (if view.path ~= nil then short(view.path) else "off") .. (if not view.exists and view.path ~= nil then " (no file yet: your first change makes it)" else "") .. (if S.saving then " · saving…" else "")
+	local foot = "The areas file: " .. (if view.path ~= nil then short(view.path) else "off") .. (if not view.exists and view.path ~= nil then " (no file yet: your first change makes it)" else "") .. (if S.saving then " · saving…" else "")
 	table.insert(body, U.text("ar-set-h", foot, "foot"))
 	return body
 end

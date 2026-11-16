@@ -937,10 +937,10 @@ function Model.dismissed_note(before: C.List?, after: C.List): string?
 		return nil
 	elseif auto == count and not mixed then
 		return if count == 1
-			then "a report moved to " .. (lane :: C.Lane) .. " by itself"
+			then "A report moved to " .. (lane :: C.Lane) .. " by itself"
 			else string.format("%d reports moved to %s by themselves", count, lane :: C.Lane)
 	elseif count == 1 then
-		return "moved to " .. (lane :: C.Lane) .. " until it changes"
+		return "Moved to " .. (lane :: C.Lane) .. " until it changes"
 	elseif mixed then
 		return string.format("%d left the queue until they change", count)
 	end
@@ -1241,19 +1241,19 @@ end
 -- Cards ---------------------------------------------------------------------------
 
 local LABELS: { [string]: string } = {
-	undrawn = "not drawn",
-	dialog = "dialog",
-	waiting = "waiting",
-	failed = "failed",
-	blocked = "blocked",
-	asks = "asks",
-	offers = "offers",
-	done = "done",
-	unsure = "unsure",
-	finished = "finished",
-	awaits = "awaits",
-	not_taken = "not started",
-	unanswered = "unanswered",
+	undrawn = "Not drawn",
+	dialog = "Dialog",
+	waiting = "Waiting",
+	failed = "Failed",
+	blocked = "Blocked",
+	asks = "Asks",
+	offers = "Offers",
+	done = "Done",
+	unsure = "Unsure",
+	finished = "Finished",
+	awaits = "Awaits",
+	not_taken = "Not started",
+	unanswered = "Unanswered",
 }
 
 -- The reason label, followed by the open to-do count when known.

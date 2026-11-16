@@ -105,15 +105,15 @@ local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?
 			U.text("ar-ans-q", string.gsub(one.question, "%s+", " "), "q"),
 			if given
 				then U.div("ar-ans-a", { U.icon("check"), U.text("ar-ans-t", one.answer, "t") }, "a")
-				else U.text("ar-ans-a is-none", "(no answer)", "a"),
+				else U.text("ar-ans-a is-none", "(No answer)", "a"),
 		}, "a" .. i))
 	end
 	if timed_out then
-		table.insert(rows, U.text("ar-ans-note", "auto-selected after timeout — not a user choice", "note"))
+		table.insert(rows, U.text("ar-ans-note", "Auto-selected after timeout — not a user choice", "note"))
 	end
 	return U.div("ar-prompt is-answers" .. (if timed_out then " is-timed-out" else ""), {
 		U.div("ar-prompt-b", rows, "b"),
-		U.text("ar-prompt-meta", (if timed_out then "timed out" else "you answered") .. ago(ctx, at), "meta"),
+		U.text("ar-prompt-meta", (if timed_out then "Timed out" else "You answered") .. ago(ctx, at), "meta"),
 	}, "p-prompt")
 end
 
@@ -139,7 +139,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		local envelope = Transcript.envelope(prompt)
 		local from = Transcript.prefix(prompt)
 		if envelope ~= nil then
-			from = if string.find(envelope.from_title, "%S") then envelope.from_title else "pane " .. envelope.from_pane
+			from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
 			prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
 			local first = string.match(prompt, "^([^\n]*)") or ""
 			if string.match(first, "^Answer with handoff%([^\r\n]*%)%.\r?$") then
@@ -150,7 +150,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		end
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 			U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
-			U.text("ar-prompt-meta", (from or "you") .. ago(ctx, stream.started), "meta"),
+			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 	end
 	-- A long response: a bubble of more than CLAMP_LINES lines is cut, and a

@@ -553,15 +553,15 @@ do
 		return copy
 	end
 	local idle1 = { lane = "idle", dismissed = true }
-	check("dismissed_note: one dismissed card says where it went", Model.dismissed_note(before, after({ [1] = idle1 })) == "moved to idle until it changes")
-	check("dismissed_note: a dismissed parked agent goes to fleet", Model.dismissed_note(before, after({ [2] = { lane = "fleet", dismissed = true } })) == "moved to fleet until it changes")
+	check("dismissed_note: one dismissed card says where it went", Model.dismissed_note(before, after({ [1] = idle1 })) == "Moved to idle until it changes")
+	check("dismissed_note: a dismissed parked agent goes to fleet", Model.dismissed_note(before, after({ [2] = { lane = "fleet", dismissed = true } })) == "Moved to fleet until it changes")
 	check("dismissed_note: two in one list are counted", Model.dismissed_note(before, after({ [1] = idle1, [3] = idle1 })) == "2 moved to idle until they change")
 	check("dismissed_note: two that went to different lanes", Model.dismissed_note(before, after({ [1] = idle1, [2] = { lane = "fleet", dismissed = true } })) == "2 left the queue until they change")
 	check("dismissed_note: an answered agent that starts working is no dismissal", Model.dismissed_note(before, after({ [1] = { lane = "working", state = "working" } })) == nil)
 	check("dismissed_note: an agent dismissed before says nothing again", Model.dismissed_note(before, after({ [4] = { since = NOW } })) == nil)
 	check("dismissed_note: no note for the first list", Model.dismissed_note(nil, before) == nil)
 	local auto1 = { lane = "idle", dismissed = true, auto_dismissed = true }
-	check("dismissed_note: a report that left by itself says so", Model.dismissed_note(before, after({ [1] = auto1 })) == "a report moved to idle by itself")
+	check("dismissed_note: a report that left by itself says so", Model.dismissed_note(before, after({ [1] = auto1 })) == "A report moved to idle by itself")
 	check("dismissed_note: two that left by themselves are counted", Model.dismissed_note(before, after({ [1] = auto1, [3] = auto1 })) == "2 reports moved to idle by themselves")
 	check("dismissed_note: one by hand and one by itself read as plain dismissals", Model.dismissed_note(before, after({ [1] = idle1, [3] = auto1 })) == "2 moved to idle until they change")
 end
@@ -824,8 +824,8 @@ end
 
 do
 	local kinds: { { string } } = {
-		{ "dialog", "dialog" }, { "waiting", "waiting" }, { "failed", "failed" }, { "blocked", "blocked" }, { "asks", "asks" },
-		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "awaits", "awaits" }, { "not_taken", "not started" }, { "unanswered", "unanswered" },
+		{ "dialog", "Dialog" }, { "waiting", "Waiting" }, { "failed", "Failed" }, { "blocked", "Blocked" }, { "asks", "Asks" },
+		{ "offers", "Offers" }, { "done", "Done" }, { "unsure", "Unsure" }, { "finished", "Finished" }, { "awaits", "Awaits" }, { "not_taken", "Not started" }, { "unanswered", "Unanswered" },
 	}
 	for _, pair in kinds do
 		local a = agent(1, "needs", "idle", NOW, { reason = { kind = pair[1], source = "rules" } })
@@ -838,15 +838,15 @@ do
 		reason = { kind = "asks", source = "classifier", open_todos = 4 },
 		progress = { done = 2, total = 6 },
 	})
-	check("reason_label: open to-dos with known progress", Model.reason_label(with_progress) == "asks · 4 of 6 to-dos open", tostring(Model.reason_label(with_progress)))
+	check("reason_label: open to-dos with known progress", Model.reason_label(with_progress) == "Asks · 4 of 6 to-dos open", tostring(Model.reason_label(with_progress)))
 	local no_progress = agent(6, "needs", "idle", NOW, { reason = { kind = "offers", source = "classifier", open_todos = 2 } })
-	check("reason_label: open to-dos without progress", Model.reason_label(no_progress) == "offers · 2 to-dos open", tostring(Model.reason_label(no_progress)))
+	check("reason_label: open to-dos without progress", Model.reason_label(no_progress) == "Offers · 2 to-dos open", tostring(Model.reason_label(no_progress)))
 	local one = agent(7, "needs", "idle", NOW, { reason = { kind = "done", source = "classifier", open_todos = 1 } })
-	check("reason_label: one open to-do", Model.reason_label(one) == "done · 1 to-do open", tostring(Model.reason_label(one)))
+	check("reason_label: one open to-do", Model.reason_label(one) == "Done · 1 to-do open", tostring(Model.reason_label(one)))
 	local none = agent(8, "needs", "idle", NOW, { reason = { kind = "done", source = "classifier", open_todos = 0 }, progress = { done = 3, total = 3 } })
-	check("reason_label: no open to-dos adds nothing", Model.reason_label(none) == "done")
+	check("reason_label: no open to-dos adds nothing", Model.reason_label(none) == "Done")
 	local stale_progress = agent(9, "needs", "idle", NOW, { reason = { kind = "blocked", source = "classifier", open_todos = 5 }, progress = { done = 0, total = 3 } })
-	check("reason_label: progress smaller than the open count is not used", Model.reason_label(stale_progress) == "blocked · 5 to-dos open", tostring(Model.reason_label(stale_progress)))
+	check("reason_label: progress smaller than the open count is not used", Model.reason_label(stale_progress) == "Blocked · 5 to-dos open", tostring(Model.reason_label(stale_progress)))
 end
 
 do
@@ -879,7 +879,7 @@ do
 	local defaults = C.read_actions(nil)
 	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 14)
 	defaults[1].label = "changed"
-	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "yes" and C.ACTIONS[1].label == "yes")
+	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "Yes" and C.ACTIONS[1].label == "Yes")
 	local old_defaults = {
 		quick = { { label = "yes", prompt = "yes" }, { label = "continue", prompt = "." }, { label = "explain", prompt = "/btw give a concise plain language explanation" }, { label = "", prompt = "" } },
 		steers = { { label = "status?", prompt = "Give me a one-line status: what you are doing now and what is left." }, { label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." }, { label = "", prompt = "" } },
@@ -920,12 +920,12 @@ do
 		{ label = "ship it", prompt = "Ship it.", when = { "turn" } },
 	} }
 	check("actions: a list saved before revision 2 gets the pick buttons once, after its no (found by its prompt), its own lines kept",
-		labels(C.read_actions(saved_095)) == "Yes|nope|you decide|advise me|ship it", labels(C.read_actions(saved_095)))
-	check("actions: a list without the defaults before them gets them at the end", labels(C.read_actions({ actions = { { label = "go", prompt = "go" } } })) == "go|you decide|advise me")
+		labels(C.read_actions(saved_095)) == "Yes|nope|You decide|Advise me|ship it", labels(C.read_actions(saved_095)))
+	check("actions: a list without the defaults before them gets them at the end", labels(C.read_actions({ actions = { { label = "go", prompt = "go" } } })) == "go|You decide|Advise me")
 	check("actions: a list at this revision keeps a removed default removed",
 		labels(C.read_actions({ actions = saved_095.actions, actions_rev = C.ACTIONS_REV })) == "Yes|nope|ship it")
 	check("actions: a list that has a new default's button text already gets no second one",
-		labels(C.read_actions({ actions = { { label = "You decide", prompt = "pick for me" } } })) == "You decide|advise me")
+		labels(C.read_actions({ actions = { { label = "You decide", prompt = "pick for me" } } })) == "You decide|Advise me")
 end
 
 -- A classified reason (0.71.0): requests read with their limits, the label of its
@@ -939,16 +939,16 @@ do
 	end
 	local agent = reason_of({ { quote = "Run it.", kind = "run" }, { quote = "Which?", kind = "decide" }, { quote = "Name it.", kind = "inform" } })
 	check("read: a classified reason keeps its requests in the agent's order", agent ~= nil and agent.reason ~= nil and agent.reason.source == "classifier" and #agent.reason.requests == 3 and agent.reason.requests[1].quote == "Run it." and agent.reason.requests[2].kind == "decide")
-	check("label: the main request's group, not asks", Model.reason_label(agent) == "decide")
+	check("label: the main request's group, not asks", Model.reason_label(agent) == "Decide")
 	check("more: the requests besides the main one", Model.more_requests(agent) == 2)
 	local others = Model.other_requests(agent)
 	check("other requests: all but the main one, with their group", #others == 2 and others[1].group == "step" and others[1].quote == "Run it." and others[2].group == "tell")
 	agent = reason_of({ { quote = "Run it.", kind = "run" } })
-	check("one request: nothing more, nothing to list", Model.more_requests(agent) == 0 and #Model.other_requests(agent) == 0 and Model.reason_label(agent) == "do")
+	check("one request: nothing more, nothing to list", Model.more_requests(agent) == 0 and #Model.other_requests(agent) == 0 and Model.reason_label(agent) == "Do")
 	agent = reason_of({ { quote = "Wait.", kind = "wait" }, { quote = "", kind = "wait" }, { quote = "Open it.", kind = "use" } })
 	check("a request with no quote is not listed", #Model.other_requests(agent) == 1 and Model.other_requests(agent)[1].group == "wait")
 	check("an unknown kind or a bad entry is dropped", #reason_of({ { quote = "x", kind = "magic" }, { quote = 5, kind = "run" }, "nope", { quote = "Fine.", kind = "run" } }).reason.requests == 1)
-	check("requests of no use leave a plain asks reason", reason_of({ { quote = "x", kind = "magic" } }).reason.requests == nil and Model.reason_label(reason_of({})) == "asks" and Model.more_requests(reason_of({})) == 0)
+	check("requests of no use leave a plain asks reason", reason_of({ { quote = "x", kind = "magic" } }).reason.requests == nil and Model.reason_label(reason_of({})) == "Asks" and Model.more_requests(reason_of({})) == 0)
 	local many = {}
 	for i = 1, C.LIMIT.requests + 4 do
 		table.insert(many, { quote = "Step " .. i, kind = "run" })
@@ -958,7 +958,7 @@ do
 	check("a quote is cut at LIMIT.need characters, not in the middle of one", utf8.len(long.reason.requests[1].quote) == C.LIMIT.need)
 	local rules = clone(sample.list)
 	local plain = Model.read(rules)
-	check("a reason from the rules or a signal keeps today's label", plain ~= nil and Model.reason_label(plain.agents[1]) == "dialog" and Model.more_requests(plain.agents[1]) == 0)
+	check("a reason from the rules or a signal keeps today's label", plain ~= nil and Model.reason_label(plain.agents[1]) == "Dialog" and Model.more_requests(plain.agents[1]) == 0)
 	local back: any = clone(sample.list)
 	back.agents[1].reason = { kind = "asks", source = "classifier", need = "See my last message.", requests = { { quote = "See my last message.", kind = "decide" } },
 		earlier = { at = 50, requests = { { quote = "Write the ADR?", kind = "decide" }, { quote = "x", kind = "magic" }, { quote = "Push it?", kind = "change" } } } }

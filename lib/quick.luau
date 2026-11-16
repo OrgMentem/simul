@@ -225,7 +225,7 @@ function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 	if working and Quick.waits(a) then
 		return {
 			text = "", tone = "held", held = true,
-			title = if name ~= nil then "omp refuses this while it works: it goes when the turn ends" else "goes when this turn ends (omp's queue)",
+			title = if name ~= nil then "omp refuses this while it works: it goes when the turn ends" else "Goes when this turn ends (omp's queue)",
 		}
 	end
 	local cmd = command_chip(name, a.label)
@@ -233,7 +233,7 @@ function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 		return { text = cmd, tone = if cmd == "btw" then "btw" else "cmd", held = false }
 	end
 	if name == nil and working then
-		return { text = "steer", tone = "steer", held = false }
+		return { text = "Steer", tone = "steer", held = false }
 	end
 	return nil
 end
@@ -256,7 +256,7 @@ function Quick.notes(prompt: string, known: { string }?): { Note }
 	end
 	if not listed then
 		if known ~= nil then
-			table.insert(out, { tone = "warn", text = "no omp here lists /" .. name .. ": unless a command file of yours adds it, the model gets it as text" })
+			table.insert(out, { tone = "warn", text = "No omp here lists /" .. name .. ": unless a command file of yours adds it, the model gets it as text" })
 		else
 			table.insert(out, { tone = "info", text = "/" .. name .. " is not one of omp's own commands, and no omp here lists its extensions yet: unless one adds it, the model gets it as text" })
 		end
@@ -301,14 +301,14 @@ function Quick.sample(when: C.When, ruled: boolean): C.Agent
 		a.reason = {
 			kind = "asks",
 			source = "classifier",
-			need = "the agent's question",
-			requests = { { quote = "the agent's question", kind = "decide", need = "pick one of its options", required = true, only_user = true, answer = "choice" } },
+			need = "The agent's question",
+			requests = { { quote = "The agent's question", kind = "decide", need = "Pick one of its options", required = true, only_user = true, answer = "choice" } },
 		}
 	elseif when ~= "turn" then
 		a.reason = {
 			kind = when,
 			source = if when == "blocked" then "signal" elseif ruled and Quick.RULED[when] then "rules" else "classifier",
-			need = "the agent's question",
+			need = "The agent's question",
 		}
 	end
 	return a :: C.Agent

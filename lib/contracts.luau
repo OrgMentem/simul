@@ -495,7 +495,7 @@ Contracts.REQUEST_KINDS = {
 -- Decide, tell and sign in held 75 % of the blocking requests (43 % of all).
 Contracts.REQUEST_GROUPS = { "decide", "tell", "sign_in", "step", "wait" }
 -- The card's words for the groups (`step` shows as "do"; `do` is a Luau keyword).
-Contracts.GROUP_LABEL = { decide = "decide", tell = "tell", sign_in = "sign in", step = "do", wait = "wait" }
+Contracts.GROUP_LABEL = { decide = "Decide", tell = "Tell", sign_in = "Sign in", step = "Do", wait = "Wait" }
 
 -- A classifier's `answer` word, or nil for anything else.
 function Contracts.request_answer(v: any): RequestAnswer?
@@ -1436,34 +1436,34 @@ end
 -- "Prompting Claude Fable 5.2" (approvals say what they agree to, finish the
 -- whole task, keep users informed, reports for a low-context reader).
 Contracts.ACTIONS = {
-	{ label = "yes", prompt = "yes", when = { "asks" } },
-	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
-	{ label = "you decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
-	{ label = "advise me", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
-	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
-	{ label = "continue", prompt = ".", when = { "turn" } },
-	{ label = "retry", prompt = "/retry", when = { "failed" } },
-	{ label = "work through it", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "blocked", "failed" } },
-	{ label = "simplify", prompt = "/btw explain your last response for an intelligent but low-context reader. The person reading has not seen your tool calls, your reasoning or the files you opened. Write mostly in the style of ASD-STE100 Simplified Technical English.", when = { "long", "asks" } },
-	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn", "working" } },
-	{ label = "hand off", prompt = "/handoff", when = { "context" } },
-	{ label = "status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
-	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
-	{ label = "then test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
+	{ label = "Yes", prompt = "yes", when = { "asks" } },
+	{ label = "No", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
+	{ label = "You decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
+	{ label = "Advise me", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
+	{ label = "Keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
+	{ label = "Continue", prompt = ".", when = { "turn" } },
+	{ label = "Retry", prompt = "/retry", when = { "failed" } },
+	{ label = "Work through it", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "blocked", "failed" } },
+	{ label = "Simplify", prompt = "/btw explain your last response for an intelligent but low-context reader. The person reading has not seen your tool calls, your reasoning or the files you opened. Write mostly in the style of ASD-STE100 Simplified Technical English.", when = { "long", "asks" } },
+	{ label = "Recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn", "working" } },
+	{ label = "Hand off", prompt = "/handoff", when = { "context" } },
+	{ label = "Status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
+	{ label = "Wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
+	{ label = "Then test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
 } :: { QuickAction }
 
 -- The states in the order the settings show them: key, short name, and what
 -- it means.
 Contracts.WHEN = {
-	{ key = "asks", short = "asks", long = "the agent asks you something" },
-	{ key = "choice", short = "choice", long = "it asks one thing: to pick one of its options" },
-	{ key = "offers", short = "offers", long = "it offers more or stops early" },
-	{ key = "failed", short = "failed", long = "the turn failed" },
-	{ key = "blocked", short = "stuck", long = "it says it is stuck" },
-	{ key = "long", short = "long reply", long = "its reply is long" },
-	{ key = "context", short = "context 60%+", long = "the context is 60% full or more" },
-	{ key = "working", short = "working", long = "while it works" },
-	{ key = "turn", short = "any turn", long = "after any finished turn" },
+	{ key = "asks", short = "Asks", long = "the agent asks you something" },
+	{ key = "choice", short = "Choice", long = "it asks one thing: to pick one of its options" },
+	{ key = "offers", short = "Offers", long = "it offers more or stops early" },
+	{ key = "failed", short = "Failed", long = "the turn failed" },
+	{ key = "blocked", short = "Stuck", long = "it says it is stuck" },
+	{ key = "long", short = "Long reply", long = "its reply is long" },
+	{ key = "context", short = "Context 60%+", long = "the context is 60% full or more" },
+	{ key = "working", short = "Working", long = "while it works" },
+	{ key = "turn", short = "Any turn", long = "after any finished turn" },
 } :: { { key: When, short: string, long: string } }
 
 local KNOWN_WHEN: { [string]: boolean } = {}
@@ -1519,7 +1519,7 @@ end
 -- default you remove after that stays removed, since the list then saves at
 -- this revision (window.luau change_setting writes it with every setting).
 Contracts.ACTIONS_REV = 2
-local ADDED_IN: { [string]: number } = { ["you decide"] = 2, ["advise me"] = 2 }
+local ADDED_IN: { [string]: number } = { ["You decide"] = 2, ["Advise me"] = 2 }
 
 -- Adds to a saved list the defaults that came after revision `rev`, each
 -- after the default before it that the list still has (else at the end),

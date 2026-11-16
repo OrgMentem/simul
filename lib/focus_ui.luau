@@ -139,18 +139,18 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local columns = F.columns(reg, focus)
 	local state = AreasEditor.state(ctx.ui)
 	local ex = extra(ctx)
-	local status = if not view.writable then "read only"
-		elseif not view.exists then "no file yet: your first change makes it"
-		elseif #columns == 0 then "no Focus known" else ""
+	local status = if not view.writable then "Read only"
+		elseif not view.exists then "No file yet: your first change makes it"
+		elseif #columns == 0 then "No Focus known" else ""
 	local info = "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything."
 	info ..= " A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted."
 	if not view.writable then info ..= ' Edit the areas file yourself, or give it "owner": "tools" to let Radar change it.'
-	elseif not view.exists then info ..= " Add an area in settings › Areas to create the areas file."
+	elseif not view.exists then info ..= " Add an area in Settings › Areas to create the areas file."
 	elseif #columns == 0 then info ..= " Neither the focus file nor the areas file names a Focus yet." end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then
-		table.insert(body, U.text("ar-fmap-status", view.readonly or view.off or "the areas file is read only", "readonly-reason"))
+		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
 	end
 	if ex.focus_info then table.insert(body, U.text("ar-fmap-note", info, "info")) end
 	local names: { any } = { U.div("ar-fmap-corner", {
@@ -174,7 +174,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 			local on = col.areas[area.name] == true
 			local pending = ex.focus_pending == area.name .. "|" .. col.mode.name and state.saving
 			local failed = ex.focus_target == area.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
-			local label = (if on then "stop " else "start ") .. col.mode.name .. " showing " .. area.name
+			local label = (if on then "Stop " else "Start ") .. col.mode.name .. " showing " .. area.name
 			table.insert(cells, U.el("button", {
 				key = "d-" .. area.name,
 				class = "ar-fmap-cell" .. (if on then " is-on" else "") .. (if not view.writable then " is-readonly" else "") .. (if pending then " is-pending" else "") .. (if failed then " is-failed" else ""),
@@ -191,7 +191,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	}, "matrix"))
 	if state.error ~= nil and state.error.row == 1000 then
 		-- A cause is necessary feedback, not success prose (C11).
-		table.insert(body, U.text("ar-fmap-error", state.error.why, "error"))
+		table.insert(body, U.text("ar-fmap-error", U.sentence(state.error.why), "error"))
 	end
 	return { U.div("ar-focus-settings", body, "focus") }
 end

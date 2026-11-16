@@ -19,10 +19,10 @@ local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confir
 
 -- States an ack can leave on a draft whose send did not go through.
 local KEPT: { [string]: string } = {
-	not_sent = "not sent: the agent changed",
-	unconfirmed = "delivery not confirmed",
-	refused = "not sent: the agent changed",
-	failed = "not sent",
+	not_sent = "Not sent: the agent changed",
+	unconfirmed = "Delivery not confirmed",
+	refused = "Not sent: the agent changed",
+	failed = "Not sent",
 }
 
 local STATES: { [string]: boolean } = { draft = true, sent = true, not_sent = true, not_delivered = true, unconfirmed = true, refused = true, failed = true, done = true }
@@ -298,10 +298,10 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 		draft.last_sent = flight.text
 	elseif status == "not_delivered" then
 		flight.state, flight.failed_at = status, os.time()
-		flight.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
+		flight.detail = if ack.detail then "Not delivered: " .. ack.detail else "Not delivered"
 	elseif KEPT[status] then
 		flight.state = status
-		flight.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "not sent: " .. ack.detail else KEPT[status]
+		flight.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "Not sent: " .. ack.detail else KEPT[status]
 		if status ~= "unconfirmed" then
 			flight.failed_at = os.time()
 		end
@@ -348,12 +348,12 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
 	elseif status == "not_delivered" then
 		draft.state, draft.failed_at = status, os.time()
-		draft.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
+		draft.detail = if ack.detail then "Not delivered: " .. ack.detail else "Not delivered"
 	elseif KEPT[status] then
 		draft.state = status
 		-- A refusal says why (an answer's: "the question changed", …), not
 		-- the generic line (user, 2026-11-13: "not sent: the agent changed").
-		draft.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "not sent: " .. ack.detail else KEPT[status]
+		draft.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "Not sent: " .. ack.detail else KEPT[status]
 		if status ~= "unconfirmed" then
 			draft.failed_at = os.time()
 		end

@@ -71,8 +71,8 @@ ctx.ui.sheet.focus_target=nil
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"hand writes nothing")
 assert(ctx.ui.sheet.focus_target==nil,"readonly action leaves no pending target")
 tree=render()
-assert(string.find(Fake.text(tree),"read only",1,true))
-assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==AreasEditor.view(ctx).readonly,"readonly reason shows without info")
+assert(string.find(Fake.text(tree),"Read only",1,true))
+assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==U.sentence(AreasEditor.view(ctx).readonly),"readonly reason shows without info")
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
 F.act(ctx,"focus-info",nil)
 assert(string.find(Fake.text(render()),'Edit the areas file yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
@@ -86,12 +86,12 @@ assert(#Fake.by_class(tree,"ar-fmap-col")==3 and #Fake.by_class(tree,"is-missing
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
 files[path]='{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
-assert(string.find(Fake.text(tree),"no Focus known",1,true))
+assert(string.find(Fake.text(tree),"No Focus known",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
 ctx.list.focus=focus
 ctx.ui.sheet.focus_target=nil
-assert(string.find(Fake.text(tree),"no file yet: your first change makes it",1,true))
+assert(string.find(Fake.text(tree),"No file yet: your first change makes it",1,true))
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"no areas file write")
 assert(ctx.ui.sheet.focus_target==nil,"absent areas file action leaves no pending target")
 assert(not F.act(ctx,"unrelated",nil),"unrelated action belongs to its caller")

@@ -94,7 +94,7 @@ do
 	local ctx = ctx_of("radar-kit")
 	local root = tree(ctx)
 	check("page: it takes the body's place under a node keyed pg", Fake.path(root, "main.app.body.pg") ~= nil)
-	check("page: with no probe it says so", string.find(Fake.text(root), "not probed yet", 1, true) ~= nil)
+	check("page: with no probe it says so", string.find(Fake.text(root), "Not probed yet", 1, true) ~= nil)
 	check("page: the header has back, the mark, the name and the plus in the primary folder",
 		Fake.act(Fake.path(root, "main.app.body.pg.head.back") :: Fake.Node) == "page-close"
 		and Fake.by_key(Fake.path(root, "main.app.body.pg.head") :: Fake.Node, "tile") ~= nil
@@ -111,10 +111,10 @@ do
 	local text = Fake.text(root)
 	check("start: the total and its share of the window", string.find(text, "24.3k", 1, true) ~= nil and string.find(text, "2.4%", 1, true) ~= nil, text)
 	check("start: the parts bar has a segment per part", #Fake.by_class(root, "ar-pg-seg") == 5)
-	check("start: the largest items", string.find(text, "largest: eval 9.1k", 1, true) ~= nil)
-	check("start: how long ago it was probed", string.find(text, "probed 4m ago", 1, true) ~= nil, text)
+	check("start: the largest items", string.find(text, "Largest: eval 9.1k", 1, true) ~= nil)
+	check("start: how long ago it was probed", string.find(text, "Probed 4m ago", 1, true) ~= nil, text)
 	local fresh_text = Fake.text(tree(ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { at = NOW - 30 }) })))
-	check("start: a probe under a minute reads now", string.find(fresh_text, "probed now", 1, true) ~= nil, fresh_text)
+	check("start: a probe under a minute reads now", string.find(fresh_text, "Probed now", 1, true) ~= nil, fresh_text)
 	check("start: what changed, with signed deltas", string.find(text, "+420", 1, true) ~= nil and string.find(text, "−540", 1, true) ~= nil)
 	local fails = Fake.by_class(root, "ar-pg-fix")
 	check("checks: a failing check shows with its fixes beside it", #fails >= 1 and #Fake.by_class(fails[1], "ar-btn") >= 1)
@@ -125,7 +125,7 @@ do
 	end)
 	check("checks: a fix's act names its check and its place", #acts >= 1 and string.match(acts[1], "^page%-fix=%d+%.%d+$") ~= nil, table.concat(acts, ","))
 	local passing = Fake.by_key(root, "pass")
-	check("checks: passing checks fold behind a button", passing ~= nil and string.find(Fake.text(passing), "show %d+ passing") ~= nil)
+	check("checks: passing checks fold behind a button", passing ~= nil and string.find(Fake.text(passing), "Show %d+ passing") ~= nil)
 	local open = ctx_of("radar-kit", nil, { [CWD] = probe(CWD) })
 	open.ui.page.passing = true
 	check("checks: the button opens them", #Fake.by_class(tree(open), "ar-pg-pass") > 0)
@@ -135,7 +135,7 @@ do
 	asked.ui.page.asked = NOW - 5
 	check("start: right after an ask it says probing… too", string.find(Fake.text(tree(asked)), "probing…", 1, true) ~= nil)
 	local failed = ctx_of("radar-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
-	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "the probe failed: omp is not installed", 1, true) ~= nil)
+	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "The probe failed: omp is not installed", 1, true) ~= nil)
 	local noted = ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { note = "git refused: dirty" }) })
 	check("checks: the host's note shows", string.find(Fake.text(tree(noted)), "git refused: dirty", 1, true) ~= nil)
 end
@@ -159,7 +159,7 @@ do
 		and Fake.act(Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.save") :: Fake.Node) == "page-logo-save")
 
 	local folders = Fake.path(root, "main.app.body.pg.scroll.cols.side.folders") :: Fake.Node
-	check("folders: the primary one carries the chip and the hint", string.find(Fake.text(Fake.by_key(folders, "f1") :: Fake.Node), "primary", 1, true) ~= nil and string.find(Fake.text(folders), "the + on this project's card starts omp here", 1, true) ~= nil)
+	check("folders: the primary one carries the chip and the hint", string.find(Fake.text(Fake.by_key(folders, "f1") :: Fake.Node), "Primary", 1, true) ~= nil and string.find(Fake.text(folders), "The + on this project's card starts omp here", 1, true) ~= nil)
 	local omp = Fake.path(root, "main.app.body.pg.scroll.cols.side.omp") :: Fake.Node
 	local screens: { string } = {}
 	Fake.walk(omp, function(node)
@@ -299,7 +299,7 @@ do
 	check("fix agent: the new-agent form opens in the folder with the brief", log[#log] == "new " .. CWD .. " true", log[#log])
 	Page.act(roster, "page-fix", found["remove-worktree"], hooks)
 	check("fix remove: the first tap asks again and writes nothing", roster.ui.page.confirm == found["remove-worktree"] and store.probe_actions == nil)
-	check("fix remove: the button then says so", string.find(Fake.text(tree(ctx)), "remove? tap again", 1, true) ~= nil)
+	check("fix remove: the button then says so", string.find(Fake.text(tree(ctx)), "Remove? tap again", 1, true) ~= nil)
 	Page.act(roster, "page-fix", found["remove-worktree"], hooks)
 	local action = if store.probe_actions ~= nil then store.probe_actions[1] else nil
 	check("fix remove: the second tap appends the action for the host", action ~= nil and action.cwd == CWD and action.op == "remove-worktree" and string.find(action.path, "/wt/", 1, true) ~= nil and type(action.at) == "number" and roster.ui.page.confirm == nil)

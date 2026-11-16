@@ -61,8 +61,8 @@ local function shadowed_check(entry: Probe.Shadowed, probe: Probe.ProbeValue, cw
 		ok = false,
 		text = name .. " does not load" .. (if by ~= nil then ": " .. by .. " wins" else ""),
 		fixes = {
-			{ kind = "agent", label = "fix with agent", brief = brief },
-			{ kind = "open-file", label = "open", path = entry.path },
+			{ kind = "agent", label = "Fix with agent", brief = brief },
+			{ kind = "open-file", label = "Open", path = entry.path },
 		},
 	}
 end
@@ -81,7 +81,7 @@ local function worktree_check(orphans: { Probe.Orphan }, cwd: string): Check
 		if i > Checks.REMOVE_FIXES then
 			break
 		end
-		table.insert(fixes, { kind = "remove-worktree", label = "remove " .. basename(orphan.path), path = orphan.path })
+		table.insert(fixes, { kind = "remove-worktree", label = "Remove " .. basename(orphan.path), path = orphan.path })
 	end
 	return {
 		id = "worktrees",
@@ -102,7 +102,7 @@ local function big_file_check(path: string, tokens: number, total: number?, cwd:
 		fixes = {
 			{
 				kind = "agent",
-				label = "tighten with agent",
+				label = "Tighten with agent",
 				brief = name
 					.. " is "
 					.. Probe.k(tokens)
@@ -118,7 +118,7 @@ end
 function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 	local out: { Check } = {}
 	if probe == nil or (probe.total == nil and probe.error == nil) then
-		table.insert(out, { id = "probe", ok = false, text = "not probed yet", fixes = { { kind = "probe", label = "probe" } } })
+		table.insert(out, { id = "probe", ok = false, text = "Not probed yet", fixes = { { kind = "probe", label = "Probe" } } })
 		return out
 	end
 	if probe.ok == false then
@@ -127,7 +127,7 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 			ok = false,
 			text = "omp could not be probed",
 			sub = probe.error,
-			fixes = { { kind = "probe", label = "probe again" } },
+			fixes = { { kind = "probe", label = "Probe again" } },
 		})
 	end
 	local passing: { Check } = {}
@@ -135,7 +135,7 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 	local files = probe.files
 	if files ~= nil then
 		if #files.shadowed == 0 then
-			table.insert(passing, { id = "shadowed", ok = true, text = "context files load", fixes = {} })
+			table.insert(passing, { id = "shadowed", ok = true, text = "Context files load", fixes = {} })
 		else
 			for _, entry in files.shadowed do
 				table.insert(out, shadowed_check(entry, probe, cwd))
@@ -146,7 +146,7 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 	local orphans = probe.orphans
 	if orphans ~= nil then
 		if #orphans == 0 then
-			table.insert(passing, { id = "worktrees", ok = true, text = "no leftover worktrees", fixes = {} })
+			table.insert(passing, { id = "worktrees", ok = true, text = "No leftover worktrees", fixes = {} })
 		else
 			table.insert(out, worktree_check(orphans, cwd))
 		end
@@ -162,7 +162,7 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 			end
 		end
 		if big == 0 then
-			table.insert(passing, { id = "big-file", ok = true, text = "no context file over 4k tokens", fixes = {} })
+			table.insert(passing, { id = "big-file", ok = true, text = "No context file over 4k tokens", fixes = {} })
 		end
 	end
 

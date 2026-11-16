@@ -104,46 +104,46 @@ end
 -- agent's row). Nil when only the header would be left.
 function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?): { Entry }?
 	local pane = tostring(agent.pane)
-	local out: { Entry } = { { header = Menus.clip(agent.title, "agent") } }
+	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	if agent.cwd ~= "" and view ~= "projects" then
-		table.insert(out, item("sheet-new=" .. agent.cwd, "new agent in this project", "sheet-new"))
+		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent in this project", "sheet-new"))
 	end
 	-- The restart review lists idle agents on an older omp (Route.restartable).
 	local omp = agent.omp
 	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
-		table.insert(out, item("sheet-restart=" .. pane, "restart it (Tern stopped drawing it)"))
+		table.insert(out, item("sheet-restart=" .. pane, "Restart it (Tern stopped drawing it)"))
 	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
-		table.insert(out, item("sheet-restart=" .. pane, "review the restart"))
+		table.insert(out, item("sheet-restart=" .. pane, "Review the restart"))
 	end
 	if agent.cwd ~= "" then
-		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "copy the path"))
-		table.insert(out, item("terminal=" .. agent.cwd, "open a terminal here"))
+		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "Copy the path"))
+		table.insert(out, item("terminal=" .. agent.cwd, "Open a terminal here"))
 		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
 		-- to lighten the header; `g` stays). Outside a repository the window
 		-- refuses before the view moves and the roster says so.
 		if string.sub(agent.cwd, 1, 1) == "/" then
-			table.insert(out, item("git-agent=" .. pane, "open its folder in the git block", "git-agent"))
+			table.insert(out, item("git-agent=" .. pane, "Open its folder in the git block", "git-agent"))
 			-- Tern's Files pane (the file tree), which also works outside a
 			-- repository: it follows the focused block, so the agent's pane
 			-- comes forward first.
-			table.insert(out, item("files-agent=" .. pane, "show its folder in the Files pane", "files-agent"))
+			table.insert(out, item("files-agent=" .. pane, "Show its folder in the Files pane", "files-agent"))
 		end
 	end
 	if agent.text ~= nil and agent.text ~= "" then
-		table.insert(out, item("copy-text=" .. pane, "copy the last message"))
+		table.insert(out, item("copy-text=" .. pane, "Copy the last message"))
 	end
 	-- omp's own commands, sent as typed in the card's field: what they did
 	-- shows under it (lib/commands.luau). A handoff or a compaction to a
 	-- working agent waits for its turn to end.
 	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
 		table.insert(out, "-")
-		table.insert(out, item("cmd=" .. pane .. ":handoff", "hand off the context (/handoff)"))
-		table.insert(out, item("cmd=" .. pane .. ":compact", "compact the context (/compact)"))
+		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off the context (/handoff)"))
+		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact the context (/compact)"))
 		-- omp's /model takes no name; /switch sets this session's model.
 		for _, role in Menus.SWITCH_ROLES do
 			local model = if roles ~= nil then roles[role] else nil
 			if type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
-				table.insert(out, item("cmd=" .. pane .. ":switch " .. model, "this session on " .. role .. ": " .. Menus.clip(model, "model")))
+				table.insert(out, item("cmd=" .. pane .. ":switch " .. model, "This session on " .. role .. ": " .. Menus.clip(model, "Model")))
 			end
 		end
 	end
@@ -155,27 +155,27 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- Snooze (0.79.0): on a phone the header has no room for its icon; not
 		-- for a cold card (0.83.0).
 		if require("./snooze").can(agent, now) then
-			table.insert(out, item("snooze=" .. pane, "snooze", "snooze"))
+			table.insert(out, item("snooze=" .. pane, "Snooze", "snooze"))
 		end
-		table.insert(out, item("dismiss=" .. pane, "mark as done", "dismiss"))
+		table.insert(out, item("dismiss=" .. pane, "Mark as done", "dismiss"))
 	elseif agent.snoozed then
-		table.insert(out, item("wake=" .. pane, "wake: back to needs you", "wake"))
+		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
 	end
 	-- Leave crew and join crew (CONTEXT.md): only for an agent that something
 	-- spawned. One that reports to you joins its parent's crew; one that
 	-- reports to its parent leaves it.
 	if agent.lineage ~= nil and agent.omp_session ~= nil then
 		if agent.reports_to == "user" then
-			table.insert(out, item("crew-join=" .. pane, "join its parent's crew"))
+			table.insert(out, item("crew-join=" .. pane, "Join its parent's crew"))
 		else
-			table.insert(out, item("crew-leave=" .. pane, "leave the crew (it reports to you)"))
+			table.insert(out, item("crew-leave=" .. pane, "Leave the crew (it reports to you)"))
 		end
 	end
 	-- The x is on a working card, an open idle card, a needs-you card and an
 	-- exited row.
 	if agent.lane == "fleet" and agent.state == "parked" then
 		table.insert(out, "-")
-		table.insert(out, item("sheet-close=" .. pane, "close the agent", "sheet-close", { danger = true }))
+		table.insert(out, item("sheet-close=" .. pane, "Close the agent", "sheet-close", { danger = true }))
 	end
 	out = tidy(out)
 	return if #out > 1 then out else nil
@@ -185,10 +185,10 @@ end
 -- what its icons do not reach, the path and a shell tab in its folder. Nil
 -- when only the header would be left.
 function Menus.background(row: C.Background): { Entry }?
-	local out: { Entry } = { { header = Menus.clip(row.title, "agent") } }
+	local out: { Entry } = { { header = Menus.clip(row.title, "Agent") } }
 	if row.cwd ~= "" then
-		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "copy the path"))
-		table.insert(out, item("terminal=" .. row.cwd, "open a terminal here"))
+		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "Copy the path"))
+		table.insert(out, item("terminal=" .. row.cwd, "Open a terminal here"))
 	end
 	return if #out > 1 then out else nil
 end
@@ -215,15 +215,15 @@ end
 -- agents that need you, dismiss them all (the check of each card, one by
 -- one). Nil when only the header would be left.
 function Menus.project(facts: ProjectFacts): { Entry }?
-	local out: { Entry } = { { header = Menus.clip(facts.name, "unknown project") } }
+	local out: { Entry } = { { header = Menus.clip(facts.name, "Unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "copy the path"))
-		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
-		table.insert(out, item("git=" .. cwd, "open in the git block"))
+		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy the path"))
+		table.insert(out, item("terminal=" .. cwd, "Open a terminal here"))
+		table.insert(out, item("git=" .. cwd, "Open in the git block"))
 	end
 	if facts.needs >= 2 then
-		table.insert(out, item("dismiss-all=p:" .. facts.name, "dismiss all that need you"))
+		table.insert(out, item("dismiss-all=p:" .. facts.name, "Dismiss all that need you"))
 	end
 	out = tidy(out)
 	return if #out > 1 then out else nil
@@ -232,16 +232,16 @@ end
 -- A past session's line: copy its file's path, the project's, then a shell tab
 -- in the project's folder and the command that resumes the session.
 function Menus.past(session: C.PastSession, facts: ProjectFacts): { Entry }
-	local out: { Entry } = { { header = Menus.clip(session.title, "past session") } }
-	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "copy the session file's path"))
+	local out: { Entry } = { { header = Menus.clip(session.title, "Past session") } }
+	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "Copy the session file's path"))
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("copy-path=" .. origin("s", facts) .. cwd, "copy the path"))
+		table.insert(out, item("copy-path=" .. origin("s", facts) .. cwd, "Copy the path"))
 	end
 	table.insert(out, "-")
-	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "copy the resume command"))
+	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "Copy the resume command"))
 	if cwd ~= nil then
-		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
+		table.insert(out, item("terminal=" .. cwd, "Open a terminal here"))
 	end
 	return tidy(out)
 end

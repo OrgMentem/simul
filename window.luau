@@ -4026,7 +4026,7 @@ local active_verbs: any = if fixture.enabled then fixture_verbs else real_verbs
 -- sessions, so no call of this window reaches it).
 function Cross.jump(cx: WindowCx, pane: number, window: string)
 	if fixture.enabled then
-		cx:toast("info", "Stub agent", "in window " .. window)
+		cx:toast("info", "Stub agent", "In window " .. window)
 		return
 	end
 	local cli = tern_cli()

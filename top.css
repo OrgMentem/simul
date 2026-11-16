@@ -141,6 +141,7 @@
 
 /* Narrow: the phone's set at the foot. */
 @media (max-width: 640px) {
+	/* + short: tools/short_css.py */
 	.ar-app > .ar-note { display: none; }
 	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
@@ -156,6 +157,7 @@
 	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
 	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app > .ar-note { display: none; }
 	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
@@ -172,9 +174,19 @@
 	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
 	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
 }
+/* end short copy */
+
 /* Narrow, nothing found: find is a round magnifier like ＋. */
-@media (max-width: 640px) {.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}}
-@media (max-height: 500px) {.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}}
+@media (max-width: 640px) {
+	/* + short: tools/short_css.py */
+	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}
+}
+/* end short copy */
+
 @keyframes ar-count-up {
 	0% { transform: scale(1); color: var(--ar-accent); }
 	35% { transform: scale(1.45); color: var(--ar-accent); }
@@ -208,12 +220,16 @@
 .ar-app .ar-row .ar-row-hist { display: flex; flex: none; align-items: center; color: var(--ar-info-t); }
 .ar-app .ar-row .ar-row-find.is-open:has(.ar-row-closed) .ar-row-field .sf-input { padding-right: 4px; }
 @media (max-width: 640px) {
+	/* + short: tools/short_css.py */
 	.ar-row-closed-l { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app .ar-row-closed { height: 34px; padding: 0 10px; border-radius: 17px; }
 	.ar-app .ar-row .ar-row-closed .sf-icon { width: 15px; height: 15px; }
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-row-closed-l { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app .ar-row-closed { height: 34px; padding: 0 10px; border-radius: 17px; }
 	.ar-app .ar-row .ar-row-closed .sf-icon { width: 15px; height: 15px; }
 }
+/* end short copy */
+

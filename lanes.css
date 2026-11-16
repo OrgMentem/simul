@@ -220,10 +220,10 @@
 /* One lane at a time (lane toggle); root class is-lane-<lane>. */
 
 @media (max-width: 640px) {
+	/* + short: tools/short_css.py */
 	.ar-lanes {
 		flex-direction: column;
 		gap: 0;
-		padding: 8px;
 	}
 	.ar-stack {
 		flex: 1 1 0;
@@ -271,49 +271,17 @@
 		display: none;
 	}
 }
-
-/* ------------------------------------------------ phone (max-width 520px) */
-/* The phone keeps the start-agent editor and inline form below either view. */
-
-@media (max-width: 520px) {
-	/* No padding under lanes (user, 2026-11-01). */
-	.ar-lanes {
-		padding: 6px 0 0;
-	}
-	/* Cards run edge to edge (user, 2026-11-09; docs/guide/phone.md); a card keeps edge and corners (flush read as cut off). */
-	.ar-lane-body {
-		padding: 0;
-		scrollbar-width: none;
-	}
-	/* While replying the card's header is the lane's top. */
-	.ar-app.is-replying .ar-lane-body,
-	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body {
-		scroll-padding-top: 0;
-	}
-	/* The header follows the lane body's padding (see .ar-lhead). */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
-		margin: 0;
-	}
-}
-
-/* ------------------------------------------------ short (max-height 500px) */
-/* One lane, two columns; the open card spans both. */
-
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-lanes {
 		flex-direction: column;
 		gap: 0;
-		padding: 6px 8px;
 	}
 	.ar-stack {
-		display: flex;
 		flex: 1 1 0;
-		flex-direction: column;
 		gap: 0;
-		min-width: 0;
-		min-height: 0;
 	}
-	/* As at 640 px: one lane fills the roster, also a gone one. */
+	/* The chosen lane fills, even when gone. */
 	.ar-stack.is-a,
 	.ar-stack.is-b,
 	.ar-stack.is-clear {
@@ -345,13 +313,60 @@
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
 	}
-	/* One lane at a time, as at 640 px: no lane panel. */
+	/* No lane panel under the chips (user, 2026-11-06: "not in mobile mode when there are chips instead of lanes"). */
 	.ar-lane {
 		background: none;
 		border-radius: 0;
 	}
+	/* The toggle names the lane: no lane header. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 		display: none;
+	}
+}
+/* end short copy */
+
+@media (max-width: 640px) {
+	.ar-lanes {
+		padding: 8px;
+	}
+}
+
+/* ------------------------------------------------ phone (max-width 520px) */
+/* The phone keeps the start-agent editor and inline form below either view. */
+
+@media (max-width: 520px) {
+	/* No padding under lanes (user, 2026-11-01). */
+	.ar-lanes {
+		padding: 6px 0 0;
+	}
+	/* Cards run edge to edge (user, 2026-11-09; docs/guide/phone.md); a card keeps edge and corners (flush read as cut off). */
+	.ar-lane-body {
+		padding: 0;
+		scrollbar-width: none;
+	}
+	/* While replying the card's header is the lane's top. */
+	.ar-app.is-replying .ar-lane-body,
+	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body {
+		scroll-padding-top: 0;
+	}
+	/* The header follows the lane body's padding (see .ar-lhead). */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
+		margin: 0;
+	}
+}
+
+/* ------------------------------------------------ short (max-height 500px) */
+/* One lane, two columns; the open card spans both. */
+
+@media (max-height: 500px) {
+	.ar-lanes {
+		padding: 6px 8px;
+	}
+	.ar-stack {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
 	}
 	.ar-lane-body {
 		padding: 6px 12px 24px 4px;

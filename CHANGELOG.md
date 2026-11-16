@@ -1,5 +1,29 @@
 # Agent Radar changelog
 
+## Changes in 0.135.1
+
+A phone on its side (or any window 500 px high or less) now uses the
+upright phone's touch sizes where the two had drifted apart with no reason
+(user, 2026-11-16: "go ahead per your recommendations"):
+
+- quick replies 34 px high with 12 px side padding (were 36 px and 10 px);
+- a question's options 40 px high with their padding (were 36 px, no padding);
+- the icon buttons, such as a project header's, 40 × 36 (were 36 × 32), so
+  a project header there is 44 px high, as upright;
+- the notice bar under a sheet 8 px × 12 px padding (was 6 px × 12 px).
+
+The rules both layouts share are now written once: a width block marked
+`/* + short: tools/short_css.py */` gets a generated `max-height: 500px`
+copy (Tern ignores a comma between media queries, so one rule cannot carry
+both), and tests/styles.test.sh fails when a copy is stale. One rule stays
+hand-written, with its reason in a comment (`.ar-sheet .kbds`). The reply
+field and a question's own-answer field build their text field with one
+helper (`field_editor`); neither looks different.
+
+Checked in a sandbox: a dump of every node at 874 × 402, 390 × 844,
+390 × 460, 1280 × 860 and 760 × 900 against 0.135.0 differs only in the four
+items above (and what they push down by 2 px or 4 px) and in animations.
+
 ## Changes in 0.135.0
 
 An open card cuts the turn's earlier replies (user, 2026-11-16: "the prior

@@ -489,6 +489,25 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	}, kids)
 end
 
+-- The text field of the reply area and of a dialog's own answer or note: one
+-- line when empty, growing a line at a time up to four, then scrolling inside
+-- itself with the caret in view, so it never grows over the card's text or
+-- quick replies (user, 2026-11-07). `live` says the draft's caret applies (a
+-- closed dialog field shows a preview with the caret at its start); `decor`
+-- marks pasted images in the reply field.
+local function field_editor(draft: any, editing: boolean, text: string, placeholder: string, live: boolean, decor: any?): any
+	return U.node("editor", {
+		key = "editor",
+		class = if editing then "ar-editor is-active" else "ar-editor",
+		text = text,
+		cursor = if live then TextEdit.cursor16(draft.buf) else 0,
+		anchor = if live then TextEdit.anchor16(draft.buf) else nil,
+		decor = decor,
+		placeholder = placeholder,
+		maxLines = 4,
+	})
+end
+
 -- Own answers stay visible. A note editor covers its pencil while closed;
 -- ask.<key>.target.editor keeps the tap focus while omp changes its step.
 local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?): any
@@ -497,15 +516,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	local note = string.match(key, "^note%d+$") ~= nil
 	local text = if active then Reply.text(draft) else preview or ""
 	local kids: { any } = {
-		U.node("editor", {
-			key = "editor",
-			class = if editing then "ar-editor is-active" else "ar-editor",
-			text = text,
-			cursor = if active then TextEdit.cursor16(draft.buf) else 0,
-			anchor = if active then TextEdit.anchor16(draft.buf) else nil,
-			placeholder = if note and not active then "" else placeholder,
-			maxLines = 4,
-		}),
+		field_editor(draft, editing, text, if note and not active then "" else placeholder, active),
 	}
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
@@ -1135,23 +1146,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	if queue ~= nil then
 		table.insert(kids, queue)
 	end
-	table.insert(kids,
-		-- One line when empty; it grows a line at a time with the text up to
-		-- four lines, then scrolls inside itself with the caret in view, so it
-		-- never grows over the card's text or quick replies (user, 2026-11-07).
-		U.node("editor", {
-			key = "editor",
-			class = if editing then "ar-editor is-active" else "ar-editor",
-			text = text,
-			cursor = TextEdit.cursor16(draft.buf),
-			anchor = TextEdit.anchor16(draft.buf),
-			decor = Images.decor(text),
-			-- omp's guess, once an edit or the × took it out, waits here for ⇥
-			-- (Reply.ghost), as omp's composer shows its ghost text.
-			placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else "Reply to this agent…"),
-			maxLines = 4,
-		})
-	)
+	-- omp's guess, once an edit or the × took it out, waits as the placeholder
+	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text.
+	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else "Reply to this agent…")
+	table.insert(kids, field_editor(draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)

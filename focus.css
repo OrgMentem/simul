@@ -49,17 +49,21 @@
 .ar-fmap-error { display: block; margin-top: 8px; color: var(--bad); font: 400 13px/1.4 var(--sans); }
 @keyframes ar-fmap-wait { to { opacity: 0.55; transform: translateY(-3px); } }
 @media (max-width: 640px) {
+	/* + short: tools/short_css.py */
 	.ar-fmap { --fm-head: 62px; }
 	.ar-fmap-col { width: 56px; }
 	.ar-fmap-mode { display: none; }
 	.ar-fmap-check { width: 22px; height: 22px; }
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-fmap { --fm-head: 62px; }
 	.ar-fmap-col { width: 56px; }
 	.ar-fmap-mode { display: none; }
 	.ar-fmap-check { width: 22px; height: 22px; }
 }
+/* end short copy */
+
 @media (prefers-reduced-motion: reduce) {
 	.ar-fmap-cell.is-pending .ar-fmap-check { animation: none; opacity: 0.55; }
 }
@@ -79,17 +83,20 @@
 .ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
 .ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
 @media (max-width: 640px) {
+	/* + short: tools/short_css.py */
 	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 1 auto; width: auto; min-width: 44px; }
 	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 38px; padding: 0; }
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 1 auto; width: auto; min-width: 44px; }
 	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 38px; padding: 0; }
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }
+/* end short copy */
 
 /* Design D uses the opaque popup token: modal-bg belongs to the layer.
    The body keeps its own stacking context below the panel and scrim. */
@@ -139,6 +146,7 @@
 /* Touch: anchor to the app, not the 58px foot row. Percent height is the
    actual block, so keyboard and phone chrome cannot push the sheet outside. */
 @media (max-width: 640px) {
+	/* + short: tools/short_css.py */
 	.ar-app.has-focus-panel > .ar-row, .ar-app .ar-row-find.has-focus.is-open { position: static; }
 	.ar-fc-panel { top: auto; bottom: 64px; left: 6px; right: 6px; width: calc(100% - 12px); max-width: none; max-height: calc(100% - 76px); }
 	.ar-fc-lens { height: 48px; }
@@ -148,6 +156,7 @@
 	.ar-app .ar-fc-row.ar-fc-row, .ar-app .ar-fc-foot.ar-fc-foot { min-height: 44px; }
 	.ar-app .ar-fc-scrim.ar-fc-scrim { background: rgb(from var(--page) r g b / 45%); }
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app.has-focus-panel > .ar-row, .ar-app .ar-row-find.has-focus.is-open { position: static; }
 	.ar-fc-panel { top: auto; bottom: 64px; left: 6px; right: 6px; width: calc(100% - 12px); max-width: none; max-height: calc(100% - 76px); }
@@ -158,6 +167,8 @@
 	.ar-app .ar-fc-row.ar-fc-row, .ar-app .ar-fc-foot.ar-fc-foot { min-height: 44px; }
 	.ar-app .ar-fc-scrim.ar-fc-scrim { background: rgb(from var(--page) r g b / 45%); }
 }
+/* end short copy */
+
 @media (prefers-reduced-motion: reduce) {
 	.ar-fc-panel { animation: none; }
 }

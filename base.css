@@ -306,6 +306,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 /* ----------------------------------------------------------------- phone */
 
 @media (max-width: 520px) {
+	/* + short: tools/short_css.py */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn {
 		width: 40px;
 		height: 36px;
@@ -313,21 +314,23 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 		min-height: 34px;
 	}
-	/* Drop Tern's 6px region padding (user, 2026-11-01: "use more of the space at the bottom"); one class stronger than its rule. */
-	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.agent-radar.roster'] {
-		padding-bottom: 0;
-	}
 }
-
-/* ----------------------------------------------------------------- short */
-
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn {
-		width: 36px;
-		height: 32px;
+		width: 40px;
+		height: 36px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 		min-height: 34px;
+	}
+}
+/* end short copy */
+
+@media (max-width: 520px) {
+	/* Drop Tern's 6px region padding (user, 2026-11-01: "use more of the space at the bottom"); one class stronger than its rule. */
+	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.agent-radar.roster'] {
+		padding-bottom: 0;
 	}
 }
 

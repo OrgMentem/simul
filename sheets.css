@@ -697,20 +697,85 @@
 /* Sheets fill the width. No dock: each verb is on the card or in the sheet. */
 
 @media (max-width: 520px) {
+	/* + short: tools/short_css.py */
 	.sf-layer[data-surface='plugin.agent-radar.roster'] {
 		& .ar-sheet-layer { bottom: 0; }
 		& .ar-sheet-layer .kbds { display: none; }
 		& .ar-sheet-layer .ar-btn { min-height: 34px; }
+	}
+	/* No dock below: the scrim reaches the bottom edge. */
+	.ar-scrim {
+		bottom: 0;
+	}
+	.ar-sheet-note {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet .ar-btn {
+		min-height: 34px;
+		padding: 0 14px;
+	}
+	/* No dock but while a notice lasts. */
+	.ar-dock {
+		display: none;
+	}
+	.ar-dock.has-notice {
+		display: flex;
+		padding: 8px 12px;
+	}
+	.ar-dock.has-notice .ar-fill,
+	.ar-dock.has-notice .ar-hints {
+		display: none;
+	}
+	.ar-dock.has-notice .ar-dock-summary {
+		font-size: 13px;
+		white-space: normal;
+	}
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	.sf-layer[data-surface='plugin.agent-radar.roster'] {
+		& .ar-sheet-layer { bottom: 0; }
+		& .ar-sheet-layer .kbds { display: none; }
+		& .ar-sheet-layer .ar-btn { min-height: 34px; }
+	}
+	/* No dock below: the scrim reaches the bottom edge. */
+	.ar-scrim {
+		bottom: 0;
+	}
+	.ar-sheet-note {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet .ar-btn {
+		min-height: 34px;
+		padding: 0 14px;
+	}
+	/* No dock but while a notice lasts. */
+	.ar-dock {
+		display: none;
+	}
+	.ar-dock.has-notice {
+		display: flex;
+		padding: 8px 12px;
+	}
+	.ar-dock.has-notice .ar-fill,
+	.ar-dock.has-notice .ar-hints {
+		display: none;
+	}
+	.ar-dock.has-notice .ar-dock-summary {
+		font-size: 13px;
+		white-space: normal;
+	}
+}
+/* end short copy */
+
+@media (max-width: 520px) {
+	.sf-layer[data-surface='plugin.agent-radar.roster'] {
 		& .ar-pref-tabs { gap: 6px; }
 		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
 		/* Choices drop under their text on a phone and keep the right edge, as the switches do. */
 		& .ar-sheet-layer .ar-choice-setting .ar-set-r { align-self: flex-end; }
 		/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
 		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
-	}
-	/* No dock below: the scrim reaches the bottom edge. */
-	.ar-scrim {
-		bottom: 0;
 	}
 	.ar-sheet,
 	.ar-sheet.is-keys {
@@ -719,7 +784,6 @@
 		max-height: calc(100% - 96px);
 	}
 	/* The footer key notes and the key caps go. */
-	.ar-sheet-note,
 	.ar-sheet .kbds {
 		display: none;
 	}
@@ -752,10 +816,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ses-back {
 		display: inline-flex;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet .ar-btn {
-		min-height: 34px;
-		padding: 0 14px;
-	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-set {
 		min-height: 44px;
 		align-items: flex-start;
@@ -780,25 +840,9 @@
 		min-width: 0;
 	}
 
-	/* No dock but while a notice lasts. */
-	.ar-dock {
-		display: none;
-	}
-	.ar-dock.has-notice {
-		display: flex;
-		padding: 8px 12px;
-	}
 	/* Replying hides lane facts too (user, 2026-11-04: "see more of the card as they respond"). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-lhead {
 		display: none;
-	}
-	.ar-dock.has-notice .ar-fill,
-	.ar-dock.has-notice .ar-hints {
-		display: none;
-	}
-	.ar-dock.has-notice .ar-dock-summary {
-		font-size: 13px;
-		white-space: normal;
 	}
 }
 
@@ -807,17 +851,11 @@
 
 @media (max-height: 500px) {
 	.sf-layer[data-surface='plugin.agent-radar.roster'] {
-		& .ar-sheet-layer { bottom: 0; }
 		& .ar-sheet-layer .sf-ov-head { padding: 8px 12px; }
 		& .ar-sheet-layer .sf-ov-meta { display: none; }
-		& .ar-sheet-layer .kbds { display: none; }
-		& .ar-sheet-layer .ar-btn { min-height: 34px; }
 		& .ar-sheet-layer .sf-ov-body { overflow-y: auto; padding-bottom: 24px; scroll-padding-bottom: 24px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 		& .ar-pref-content { flex: none; overflow: visible; }
 		& .ar-pref-scroll { flex: none; overflow: visible; padding-bottom: 0; mask-image: none; }
-	}
-	.ar-scrim {
-		bottom: 0;
 	}
 	.ar-sheet,
 	.ar-sheet.is-keys {
@@ -829,28 +867,9 @@
 	.ar-sheet-f {
 		padding: 8px 14px 10px;
 	}
-	.ar-sheet-note,
+	/* Keep this after the phone's .ar-key-row .kbds override. */
 	.ar-sheet .kbds {
 		display: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet .ar-btn {
-		min-height: 34px;
-		padding: 0 14px;
-	}
-	.ar-dock {
-		display: none;
-	}
-	.ar-dock.has-notice {
-		display: flex;
-		padding: 6px 12px;
-	}
-	.ar-dock.has-notice .ar-fill,
-	.ar-dock.has-notice .ar-hints {
-		display: none;
-	}
-	.ar-dock.has-notice .ar-dock-summary {
-		font-size: 13px;
-		white-space: normal;
 	}
 }
 

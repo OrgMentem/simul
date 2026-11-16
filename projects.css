@@ -407,26 +407,13 @@
 /* ------------------------------------------------ phone (max-width 520px) */
 
 @media (max-width: 520px) {
+	/* + short: tools/short_css.py */
 	.ar-projects {
-		gap: 14px 8px;
-		padding: 8px 8px 24px;
 		scroll-padding-top: 44px;
 	}
-	.ar-phead {
-		min-height: 44px;
-		padding: 4px 4px 4px 10px;
-	}
 	.ar-pnew.is-closed {
-		top: 4px;
-		right: 4px;
 		width: 40px;
 		height: 36px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
-		min-height: 36px;
-	}
-	.ar-pres {
-		min-height: 36px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
 		height: 30px;
@@ -436,6 +423,47 @@
 	/* A column grows with an opened card, so it keeps the Mac's clamp. */
 	.ar-pbox > .ar-card.is-open {
 		max-height: none;
+	}
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	.ar-projects {
+		scroll-padding-top: 44px;
+	}
+	.ar-pnew.is-closed {
+		width: 40px;
+		height: 36px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 15px;
+	}
+	/* A column grows with an opened card, so it keeps the Mac's clamp. */
+	.ar-pbox > .ar-card.is-open {
+		max-height: none;
+	}
+}
+/* end short copy */
+
+@media (max-width: 520px) {
+	.ar-projects {
+		gap: 14px 8px;
+		padding: 8px 8px 24px;
+	}
+	.ar-phead {
+		min-height: 44px;
+		padding: 4px 4px 4px 10px;
+	}
+	.ar-pnew.is-closed {
+		top: 4px;
+		right: 4px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
+		min-height: 36px;
+	}
+	.ar-pres {
+		min-height: 36px;
 	}
 	.ar-pbox > .ar-card .ar-card-body {
 		max-height: var(--ar-body-h);
@@ -456,27 +484,9 @@
 	.ar-phead {
 		min-height: 40px;
 	}
-	.ar-projects {
-		scroll-padding-top: 44px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
-		height: 30px;
-		padding: 0 12px;
-		border-radius: 15px;
-	}
-	.ar-pbox > .ar-card.is-open {
-		max-height: none;
-	}
 	.ar-pbox > .ar-card .ar-card-body,
 	.ar-pbox > .ar-card > .ar-card-scroll {
 		max-height: var(--ar-tall-h);
-	}
-}
-
-@media (max-height: 500px) {
-	.ar-pnew.is-closed {
-		width: 36px;
-		height: 32px;
 	}
 }
 
@@ -591,6 +601,7 @@
 }
 /* Tern's git API is Mac only, so no tap on iOS (user, 2026-11-04). */
 @media (max-width: 520px) {
+	/* + short: tools/short_css.py */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
 	.ar-pfacts-go,
@@ -598,6 +609,7 @@
 	.ar-pfacts-go:hover { background: none; }
 	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
@@ -606,6 +618,7 @@
 	.ar-pfacts-go:hover { background: none; }
 	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }
+/* end short copy */
 
 /* Focus structure: plain area words in a left margin; each group owns one
    masonry grid. Its repos card follows that grid, never a wrapped last row. */

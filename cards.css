@@ -1946,8 +1946,12 @@
 		width: 34px;
 		height: 34px;
 	}
-	/* 34 px touch targets inside the 40 px one-line field (the new-agent
-	   prompt's too). */
+}
+@media (max-width: 520px) {
+	/* + short: tools/short_css.py */
+	/* 34 px touch targets inside the one-line field (the new-agent prompt's
+	   too), upright and on its side: on its side the icon buttons' 40 px
+	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
@@ -1966,6 +1970,34 @@
 	[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
 		padding-right: 42px;
 	}
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	/* 34 px touch targets inside the one-line field (the new-agent prompt's
+	   too), upright and on its side: on its side the icon buttons' 40 px
+	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+		width: 34px;
+		height: 34px;
+		margin: 0 -37px 0 3px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
+		width: 34px;
+		height: 34px;
+		border-radius: 17px;
+		margin: 0 3px 0 -37px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+		padding-left: 42px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
+		padding-right: 42px;
+	}
+}
+/* end short copy */
+
+@media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;
 		justify-content: center;

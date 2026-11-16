@@ -1,5 +1,15 @@
 # Agent Radar changelog
 
+## Changes in 0.135.2
+
+On a phone on its side, the reply field's × stays inside the field again
+(user, 2026-11-16: "in landscape the x escapes the composer and takes its
+own row"). 0.135.1 gave the icon buttons there 40 px, and the ×, sized
+only by that rule on its side, no longer fit beside the text. The field's ×
+and send arrow now take the upright phone's 34 px everywhere small, with the
+text padded to clear them. Checked in a sandbox at 874 × 402 with text in
+the field: ×, text and arrow on one row; 390 × 844 unchanged.
+
 ## Changes in 0.135.1
 
 A phone on its side (or any window 500 px high or less) now uses the

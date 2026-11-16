@@ -1439,7 +1439,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
     toggles a switch, steps a choice or edits text. Only the choices take
     `←→` or `h/l`; switches do not change on those keys.
-    A row at its default shows a quiet **(Default)** line under its switch,
+    A row at its default shows a quiet **(default)** line under its switch,
     under the chosen button of a choice, or under the model field; a changed
     row shows nothing. Backspace restores
     the selected row's default when no field is open.
@@ -2909,13 +2909,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.131.1
+
+The settings marker reads **(default)** again, in lowercase (user, 2026-11-16:
+"\"(Default)\" looks wrong, keep it lowercase (default)"). It is a quiet
+parenthetical note under a control, not a label, so kit C9 leaves it lowercase.
+
 ## Changes in 0.131.0
 
 User, 2026-11-16: "sentence case across all plugins".
 
 Every label, button, chip, hint and toast now follows kit C9 sentence case.
 The change includes settings, keys, menus, areas, projects and the new-agent form.
-The settings marker now reads **(Default)**.
+The settings marker read **(Default)** (0.131.1 puts it back in lowercase).
 Source strings provide the case; text styles no longer force capitals or add caps spacing.
 Acronyms, proper names, paths, ids, model names and user or agent text keep their case.
 Saved quick-action labels stay unchanged; new defaults use sentence case.

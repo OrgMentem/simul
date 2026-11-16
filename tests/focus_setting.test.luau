@@ -51,7 +51,7 @@ for _, on in { false, true, false } do
 	local switch = assert(Fake.by_key(row, "sw"))
 	assert(switch.k == "switch" and switch.p.on == on and switch.p.aria == "Show areas (experimental)")
 	assert(Fake.by_key(row, "reset") == nil, "a toggle row offers no Reset button")
-	assert((string.find(Fake.text(row), "(Default)", 1, true) ~= nil) == (on == false), "(default) sits under the switch only at the default")
+	assert((string.find(Fake.text(row), "(default)", 1, true) ~= nil) == (on == false), "(default) sits under the switch only at the default")
 	local event_id
 	Fake.walk(tree, function(node, parents)
 		if node == switch then

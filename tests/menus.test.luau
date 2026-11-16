@@ -361,8 +361,8 @@ do
 	check(
 		"a toggle row offers no Reset; a row at its default says (default) under the switch",
 		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.by_key(Fake.by_key(layer, "row-2"), "reset") == nil
-			and string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(Default)", 1, true) == nil
-			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(Default)", 1, true) ~= nil
+			and string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(default)", 1, true) == nil
+			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(default)", 1, true) ~= nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.sw") == 2)

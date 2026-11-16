@@ -419,7 +419,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 		table.insert(right, U.text("ar-mp-bad", "A role is @name and a model is provider/id, with no spaces", "bad"))
 	end
 	if current == DEFAULT then
-		table.insert(right, U.text("ar-set-d", "(Default)", "d"))
+		table.insert(right, U.text("ar-set-d", "(default)", "d"))
 	end
 	local list: any = nil
 	if e ~= nil then

@@ -256,7 +256,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 				-- chosen one is the default: under the group it read as naming
 				-- the last button (user, 2026-11-16).
 				table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == options[1][1]
-					then { button, U.text("ar-set-d", "(Default)", "d") }
+					then { button, U.text("ar-set-d", "(default)", "d") }
 					else { button }))
 			end
 			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
@@ -266,7 +266,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			-- switch's event path). Backspace restores a row's default.
 			local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
 			table.insert(right, U.div("ar-set-sw", if on == field.default
-				then { toggle, U.text("ar-set-d", "(Default)", "d") }
+				then { toggle, U.text("ar-set-d", "(default)", "d") }
 				else { toggle }))
 		end
 		table.insert(body, U.el("div", {

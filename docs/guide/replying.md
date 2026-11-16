@@ -51,7 +51,10 @@ answer a finished turn). Its send asks **How should omp take it?**:
 
 Steer and follow-up go through omp's composer as one call: the text goes
 into omp's field, omp's own submit or `⌃Q` takes it, and whatever you had
-typed in omp's field goes back there. They never use `cx.agents:ask`: on
+typed in omp's field goes back there, as words only: with an attachment
+there (an image, a video, a folded paste), which omp would drop, the send
+does not go and says `An attachment waits in omp's field: send or clear it
+in the pane first` (0.135.13). They never use `cx.agents:ask`: on
 Tern 0.9.10 an `ask` to a working omp is delivered, but Tern then holds a
 pending prompt for the pane that refuses every later `ask` and keeps it
 listed as working (probed 2026-11-04). The receipt waits while the agent

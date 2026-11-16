@@ -1,5 +1,33 @@
 # Agent Radar changelog
 
+## Changes in 0.135.13
+
+Two more send fixes (user, 2026-11-16: "yes do 1 and 2"):
+
+- **An attachment in omp's own field.** A steer, a follow-up, a slash
+  command or code from the card goes through omp's composer and puts back
+  only the words that were typed there; omp drops any image, video or folded
+  paste whose marker the sent text lacks (`#compactDraftImages`). With an
+  attachment there, the send now does not go, keeps its text on the card,
+  and says `An attachment waits in omp's field: send or clear it in the pane
+  first`. A plain reply to an idle agent still goes through `ask`, which
+  keeps the whole draft in omp's recall.
+- **A new agent's first message that omp refuses.** The start ended as soon
+  as Tern took the message, so a refusal (no key for the model, a login that
+  expired) left a quiet card and the text in omp's own field. For 2 minutes
+  the window now watches the first message: once omp shows an error and the
+  text back in its field, one toast says `The new agent did not take its
+  first message`, with omp's first sentence (`No API key found for groq.`)
+  and where the text is.
+
+Proof: a Tern 0.9.22 sandbox with a real omp 18.20.3 that has no key for
+its model: after `ask`, an `omp.notice.error` row ("No API key found for
+groq."), no user row, and the text in omp's field with an empty queue, the
+watch's three conditions. Tests cover the toast, an error at omp's start with
+no text handed back, a message that arrives, the 2-minute end, and omp's
+attachment markers. The attachment refusal was not run against a real omp
+draft with an image. Not seen on the iPhone.
+
 ## Changes in 0.135.12
 
 Ship the three choices from the open-items prototype (user, 2026-11-16:

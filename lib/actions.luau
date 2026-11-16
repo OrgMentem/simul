@@ -226,6 +226,9 @@ local waits: { [string]: number } = {}
 -- How far each form answer in one go got (lib/ask.luau `Ask.Progress`, and
 -- when it started), by record id.
 local forms: { [string]: { done: { [number]: boolean }, submitted: boolean, at: number } } = {}
+-- The first message of each agent this half started (by pane), and when it
+-- went, while omp may still refuse it (`watch_starts`).
+local starts: { [number]: { text: string, at: number } } = {}
 
 -- How long an answer's text waits for omp to open its field, in seconds
 -- (whole seconds of `ctx.now`: 3 to 4 s).
@@ -233,10 +236,13 @@ Actions.WAIT_S = 4
 -- How long a form's answers in one go may take, from its first step to omp's
 -- Submit: a few reads per tab (each 40 to 300 ms), and omp's Submit check.
 Actions.FORM_S = 20
+-- How long a new agent's first message is watched for omp's refusal: Tern
+-- holds it until omp can take it, which a slow start delays.
+Actions.START_WATCH_S = 120
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, held_text, memo, making, waits, forms = {}, {}, {}, {}, {}, {}, {}, {}
+	asked, dispatched, pending_text, held_text, memo, making, waits, forms, starts = {}, {}, {}, {}, {}, {}, {}, {}, {}
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -312,8 +318,9 @@ end
 -- sent, yet "Delivery not confirmed"; the 12-message transcript window before
 -- 0.135.6 lost the old copy, and a repeat looked old). With `after` gone or
 -- nil, the rows among the newest REDRAWN_ROWS, and `redrawn` is true: they
--- may be older than the send. Nil when the read has no transcript.
-function Actions.new_rows(tree: any, after: string?): ({ users: { string }, errors: { string } }?, boolean)
+-- may be older than the send; with `every`, all rows (a fresh omp's whole
+-- transcript). Nil when the read has no transcript.
+function Actions.new_rows(tree: any, after: string?, every: boolean?): ({ users: { string }, errors: { string } }?, boolean)
 	local main = if type(tree) == "table" then tree.main else nil
 	if type(main) ~= "table" or type(main.c) ~= "table" then
 		return nil, false
@@ -329,7 +336,7 @@ function Actions.new_rows(tree: any, after: string?): ({ users: { string }, erro
 		end
 	end
 	local users: { string }, errors: { string } = {}, {}
-	for i = from or math.max(1, #kids - REDRAWN_ROWS + 1), #kids do
+	for i = from or (if every then 1 else math.max(1, #kids - REDRAWN_ROWS + 1)), #kids do
 		local row = kids[i]
 		local role = if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" then row.p.role else nil
 		if role == "omp.user" then
@@ -694,6 +701,9 @@ local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: a
 		ctx.verbs.stop(cx, pane)
 		return start_failed(cx, ctx, why or "the first message did not go")
 	end
+	-- omp may refuse it yet (no key for its model, a login that expired):
+	-- `watch_starts` says so.
+	starts[pane] = { text = prompt, at = ctx.now }
 	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
 	if session == nil and origin ~= nil and ctx.verbs.current_session ~= nil and ctx.verbs.current_session(cx) ~= origin then
 		-- A new folder has no project session: the tab opened in the session
@@ -1669,6 +1679,59 @@ function Actions.bounced(dock: any, text: string): boolean
 		end
 	end
 	return true
+end
+
+-- Whether a new agent's first message is still watched (`watch_starts`).
+function Actions.watching(): boolean
+	return next(starts) ~= nil
+end
+
+-- Looks at each new agent's first message, after BOUNCE_S and for
+-- START_WATCH_S: once omp shows it as a message the watch ends; when omp
+-- refused it, a toast says so in omp's words. The start's ack is long done
+-- (the sheet closed at it), and omp keeps the text in its own field. A fresh
+-- omp has no node to anchor on, so its newest rows count. A refusal needs
+-- both an error among them and the text back in omp's composer, not queued
+-- (`Actions.bounced`): an error omp showed at its start is not one. A
+-- sandbox omp 18.20.3 with no key for its model showed "No API key found for
+-- groq." as an error row and put the text back in its composer (2026-11-16);
+-- an expired login gave the user the same words.
+function Actions.watch_starts(cx: any, ctx: Ctx)
+	for pane, start in starts do
+		local age = ctx.now - start.at
+		if age > Actions.START_WATCH_S then
+			starts[pane] = nil
+			continue
+		end
+		if age < BOUNCE_S then
+			continue
+		end
+		-- A fresh omp: every row of it counts, so a first message taken a
+		-- dozen rows ago is still found.
+		local rows = Actions.new_rows(ctx.verbs.surface(cx, pane, MAIN_ROWS), nil, true)
+		if rows == nil then
+			continue
+		end
+		local fp = Actions.fingerprint(start.text)
+		local taken = false
+		for _, id in rows.users do
+			local text = Actions.row_text(ctx.verbs.surface(cx, pane, { as = "table", root = id, depth = 1, nodes = 40 }))
+			if text ~= nil and Actions.fingerprint(text) == fp then
+				taken = true
+				break
+			end
+		end
+		if taken then
+			starts[pane] = nil
+		elseif #rows.errors > 0 and Actions.bounced(ctx.verbs.surface(cx, pane, DOCK_READ), start.text) then
+			starts[pane] = nil
+			local words = Commands.text_of(region(ctx.verbs.surface(cx, pane, { as = "table", root = rows.errors[#rows.errors], depth = 8, nodes = 400 })), Commands.TEXT)
+			if ctx.toast ~= nil then
+				local said = if words ~= "" then (string.match(words, "^(.-%.)%s") or words) .. " " else ""
+				ctx.toast(cx, "The new agent did not take its first message", said .. "The text is back in omp's field.")
+			end
+		end
+	end
 end
 
 -- One receipt step: checks at most one pending dispatch against omp's

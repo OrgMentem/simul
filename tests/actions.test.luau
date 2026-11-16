@@ -1677,6 +1677,72 @@ do
 	check("start: a failed open moves nothing", count(world, "move") == 2)
 end
 
+-- A new agent's first message: omp's refusal (an error, and the text back in
+-- its composer) gives one toast in omp's words; the message shown as yours,
+-- or an error omp showed at its start with no text handed back, gives none.
+do
+	local function started(world, ctx)
+		ctx.toast = function(_cx, text, detail)
+			table.insert(world.toasts, { text = text, detail = detail })
+		end
+		world.toasts = {}
+		world.messages[7001] = {}
+		world.composer = { [7001] = "" }
+		cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), nil, ctx)
+		check("watch: a start is watched", Actions.watching())
+	end
+
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	started(world, ctx)
+	table.insert(world.messages[7001], { role = "error", text = "No API key found for groq.\n\nUse /login, set an API key environment variable." })
+	world.composer[7001] = "build the importer"
+	ctx.now = NOW + 1
+	Actions.watch_starts(nil, ctx)
+	check("watch: not before BOUNCE_S", #world.toasts == 0 and Actions.watching())
+	ctx.now = NOW + 3
+	Actions.watch_starts(nil, ctx)
+	check("watch: omp's refusal is one toast in its words", #world.toasts == 1 and world.toasts[1].detail == "No API key found for groq. The text is back in omp's field." and not Actions.watching(), show(world.toasts))
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	started(world, ctx)
+	table.insert(world.messages[7001], { role = "error", text = "Failed to load an extension." })
+	ctx.now = NOW + 3
+	Actions.watch_starts(nil, ctx)
+	check("watch: an error with no text handed back is not a refusal", #world.toasts == 0 and Actions.watching())
+	table.insert(world.messages[7001], user("build the importer"))
+	ctx.now = NOW + 4
+	Actions.watch_starts(nil, ctx)
+	check("watch: the message shown as yours ends the watch", #world.toasts == 0 and not Actions.watching())
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	started(world, ctx)
+	ctx.now = NOW + Actions.START_WATCH_S + 1
+	Actions.watch_starts(nil, ctx)
+	check("watch: it ends after START_WATCH_S", #world.toasts == 0 and not Actions.watching())
+
+	-- The first message taken, then many rows, an error and the same words in
+	-- a new draft: still taken, no toast.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	started(world, ctx)
+	table.insert(world.messages[7001], user("build the importer"))
+	for _ = 1, 20 do
+		table.insert(world.messages[7001], assistant(""))
+	end
+	table.insert(world.messages[7001], { role = "error", text = "Rate limited." })
+	world.composer[7001] = "build the importer again"
+	ctx.now = NOW + 3
+	Actions.watch_starts(nil, ctx)
+	check("watch: a first message taken many rows ago is found", #world.toasts == 0 and not Actions.watching(), show(world.toasts))
+end
+
 do
 	Actions.reset()
 	local world = new_world()

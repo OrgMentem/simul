@@ -1565,6 +1565,37 @@ function radar.composer(tree: any): Composer?
 	return nil
 end
 
+-- Whether a composer text holds an attachment: an image, a video or a folded
+-- paste, as omp 18.20.3 shows it there: its `[Image #1…]`, `[Video #1…]` or
+-- `[Paste #1…]` marker, or the chip of its icon presets (`chip.image`,
+-- `chip.video`, `chip.paste` in `symbols.ts`: 🖼 🎞 📄, the nerd font's
+-- U+F03E U+F008 U+F15C, the ASCII preset's `img`, `vid`, `txt`) and ` #1`. A
+-- send through the composer replaces the text and puts back the words only,
+-- and omp drops at its submit every attachment whose marker the submitted
+-- text lacks (`#compactDraftImages`), so such a draft would lose it.
+function radar.attached(text: string): boolean
+	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
+		return true
+	end
+	for _, chip in { "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
+		local at = string.find(text, chip, 1, true)
+		while at ~= nil do
+			local rest = string.sub(text, at + #chip)
+			-- An emoji may carry its presentation selector (U+FE0F).
+			if string.sub(rest, 1, 3) == "\u{FE0F}" then
+				rest = string.sub(rest, 4)
+			end
+			if string.match(rest, "^ #[1-9]") ~= nil then
+				return true
+			end
+			at = string.find(text, chip, at + 1, true)
+		end
+	end
+	return string.find(text, "%f[%w]img #[1-9]") ~= nil
+		or string.find(text, "%f[%w]vid #[1-9]") ~= nil
+		or string.find(text, "%f[%w]txt #[1-9]") ~= nil
+end
+
 -- The Close button of omp's BTW history sheet in a pane's surface tree, or
 -- nil when no sheet is open. Under Tern, omp 18.19 shows a /btw answer in a
 -- modal `overlay` with the role `omp.overlay.btwHistory` in the `layer`

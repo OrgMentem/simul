@@ -1148,7 +1148,11 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	if ctx.answered ~= nil then
 		ctx.answered(cx, pane)
 	end
-	return make_ack(ctx, "done", nil)
+	-- omp gives an answer no receipt: `check_answers` waits to see the dialog
+	-- change, and says so when it does not.
+	local ack = make_ack(ctx, "confirming", nil)
+	ack.check = { pane = pane, sig = Ask.signature(read :: Ask.Read), at = ctx.now }
+	return ack
 end
 
 -- Restart: only the targets the sheet froze that still match, by the window's
@@ -1409,10 +1413,16 @@ local function not_omp(ctx: Ctx, pane: number): boolean
 end
 
 -- What omp runs at once in its pane instead of sending it as a message (a
--- slash command, or code: Contracts.is_command). Another agent has no omp
--- composer: its code goes as a plain text (C.runs_code), as Tern takes it.
-local function omp_runs(ctx: Ctx, pane: number, text: string): boolean
-	return C.is_command(text) and not (C.runs_code(text) ~= nil and not_omp(ctx, pane))
+-- slash command, code, or its continue shortcut: Contracts.is_command).
+-- Another agent has no omp composer: its code or lone `c` goes as a plain
+-- text, as Tern takes it. A lone `c` picked to go after the turn waits in
+-- omp's queue as before: omp takes the shortcut only at its submit, where it
+-- would stop the running turn (`resume`).
+local function omp_runs(ctx: Ctx, pane: number, text: string, mode: C.Mode?): boolean
+	if C.continues(text) and mode == "follow_up" then
+		return false
+	end
+	return C.is_command(text) and not ((C.runs_code(text) ~= nil or C.continues(text)) and not_omp(ctx, pane))
 end
 
 -- Hands one send to its agent: a plain prompt to an idle agent (`ask`), or
@@ -1421,7 +1431,7 @@ end
 -- or working (Tern's `ask` would send a command as a prompt, and hold code
 -- as a pending prompt that refuses every later `ask`).
 local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?): (boolean, string?)
-	if omp_runs(ctx, pane, text) then
+	if omp_runs(ctx, pane, text, mode) then
 		return ctx.verbs.steer(cx, pane, text)
 	elseif mode == "follow_up" then
 		return ctx.verbs.follow_up(cx, pane, text)
@@ -1524,10 +1534,12 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 			if not fresh then
 				state, detail = "not_sent", why
 			else
-				-- What a slash command or code did comes after the transcript's
-				-- newest node now (lib/commands.luau), read before the send.
-				local runs = omp_runs(ctx, d.pane, text)
-				local name = if runs then (Commands.parse(text) or C.runs_code(text)) else nil
+				-- What a slash command, code or omp's continue shortcut did
+				-- comes after the transcript's newest node now
+				-- (lib/commands.luau), read before the send.
+				local how: C.Mode? = if busy then d.mode elseif now_state == "working" then "steer" else nil
+				local runs = omp_runs(ctx, d.pane, text, how)
+				local name = if runs then (Commands.parse(text) or C.runs_code(text) or (if C.continues(text) then "continue" else nil)) else nil
 				if name ~= nil and Commands.kind(name) ~= "side" then
 					d.command = {
 						name = name,
@@ -1538,7 +1550,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 					}
 				end
 				-- An agent that stopped working takes a plain prompt.
-				local ok, err = deliver(cx, ctx, d.pane, text, if busy then d.mode elseif now_state == "working" then "steer" else nil)
+				local ok, err = deliver(cx, ctx, d.pane, text, how)
 				if ok and d.command ~= nil then
 					-- What it did shows in omp's surface: `tick` reads it until
 					-- omp shows an outcome (user, 2026-11-11: "if i use
@@ -1734,6 +1746,67 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 	end
 end
 
+-- How long an answer's dialog may stay as it was before the card says omp
+-- did not take it: omp takes an answer's events at once and draws the change
+-- within a look or two.
+Actions.ANSWER_CHECK_S = 5
+
+-- Each answer that went to omp's dialog (`act_answer`'s `check`): `done` once
+-- the dialog changed or closed, `failed` ("omp did not take the answer") once
+-- it stayed as it was for ANSWER_CHECK_S. A later answer to the same pane is
+-- proof enough for an earlier one: the card built it on the dialog that came
+-- after, and two quick answers (Next, then Previous) can bring the first
+-- dialog back before a look saw the change. Returns whether an ack changed.
+local function check_answers(cx: any, ctx: Ctx, out: C.Acks): boolean
+	local changed = false
+	local newest: { [number]: { id: string, at: number } } = {}
+	-- Action ids are `<roster pane>.<block gen>.<counter>`: within one second
+	-- the counter orders them (as a number: `.10` after `.9`).
+	local function after(a: string, b: string): boolean
+		local pa, na = string.match(a, "^(.*)%.(%d+)$")
+		local pb, nb = string.match(b, "^(.*)%.(%d+)$")
+		if pa ~= nil and pa == pb then
+			return (tonumber(na) :: number) > (tonumber(nb) :: number)
+		end
+		return a > b
+	end
+	for id, ack in out.acks do
+		local check = ack.check
+		if check ~= nil then
+			local seen = newest[check.pane]
+			if seen == nil or check.at > seen.at or (check.at == seen.at and after(id, seen.id)) then
+				newest[check.pane] = { id = id, at = check.at }
+			end
+		end
+	end
+	for id, ack in out.acks do
+		local check = ack.check
+		if ack.status ~= "confirming" or check == nil then
+			continue
+		end
+		local status: C.Status?, detail: string? = nil, nil
+		if newest[check.pane].id ~= id then
+			status = "done"
+		else
+			local read = ctx.verbs.dialog(cx, check.pane)
+			if read == nil or Ask.signature(read) ~= check.sig then
+				status = "done"
+			elseif ctx.now - check.at >= Actions.ANSWER_CHECK_S then
+				status, detail = "failed", "omp did not take the answer"
+			end
+		end
+		if status ~= nil then
+			local updated: C.Ack = { status = status, gen = ctx.gen, at = ctx.now, detail = detail }
+			out.acks[id] = updated
+			if memo[id] ~= nil then
+				memo[id] = updated
+			end
+			changed = true
+		end
+	end
+	return changed
+end
+
 -- One receipt step: checks at most one pending dispatch against omp's
 -- transcript (`shown`); returns the acks to write and whether they differ.
 -- The dispatch checked longest ago goes first, so one slow receipt never
@@ -1741,6 +1814,7 @@ end
 function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local out = working(acks, ctx)
 	local changed = stale_header(acks, ctx)
+	changed = check_answers(cx, ctx, out) or changed
 	local pick: string? = nil
 	for id, ack in out.acks do
 		local d = ack.dispatch

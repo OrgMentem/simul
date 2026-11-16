@@ -985,6 +985,36 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 	return { { ev = "select", id = read.tabs_id, item = review } }, "wait", nil
 end
 
+-- What an answer can change in the dialog of `read`, as one string: the
+-- step, the question, the open tab, omp's field and note, its notice, and
+-- each option's pick, note and answer of your own. Every answer the card
+-- sends changes one of them (a pick moves on or closes the dialog, a check
+-- toggles, a note or Other opens omp's field, Show, Back, a tab and Submit
+-- move the step or tab), so a dialog with the same signature some seconds
+-- later did not take it (lib/actions.luau `check_answers`).
+function Ask.signature(read: Read): string
+	local parts: { string } = {
+		read.step,
+		read.question,
+		tostring(read.active),
+		read.text or "",
+		read.note_for or "",
+		read.notice or "",
+		read.field or "",
+	}
+	for _, item in read.items do
+		table.insert(parts, item.id .. (if item.picked then "+" else "-") .. (item.note or "") .. "|" .. (item.detail or ""))
+	end
+	-- A form's shown fields: each one's picks, value, live text and error.
+	for _, field in read.fields or {} do
+		table.insert(parts, field.label .. "=" .. (field.value or "") .. "|" .. (field.text or "") .. "|" .. (field.error or ""))
+		for _, item in field.items do
+			table.insert(parts, item.id .. (if item.picked then "+" else "-"))
+		end
+	end
+	return table.concat(parts, "\n")
+end
+
 -- The events that answer the dialog of `read` as the card asked, or nil and
 -- why not. The payload names the question and step the card showed, and one
 -- of:

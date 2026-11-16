@@ -1092,6 +1092,37 @@ do
 	check("code: a pasted shell prompt is a plain prompt", count(world, "ask", 5) == 1 and ack_of(acks, "900.b1.1").status == "queued", show(ack_of(acks, "900.b1.1")))
 end
 
+-- omp's continue shortcut (`c` or `.` alone) goes through its composer and is
+-- sent once omp works on the turn again; another agent gets it through `ask`.
+do
+	check("continues: a lone c or dot", C.continues("c") and C.continues(" . ") and not C.continues("cc") and not C.continues("c.") and not C.continues("C") and C.is_command("c"))
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first"), assistant("done") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "c") }), nil, ctx)
+	check("continue: through omp's composer, waiting to see it go on", count(world, "ask") == 0 and count(world, "steer", 5) == 1 and ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.1").dispatch.command.name == "continue", show(ack_of(acks, "900.b1.1")))
+	table.insert(world.messages[5], assistant("Going on with the parser."))
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("continue: omp's new reply is the receipt", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == "omp continues", show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5, "idle", 100, { program = "claude" }) })
+	acks = cycle(box({ send_rec("900.b1.1", 5, "c") }), nil, ctx)
+	check("continue: another agent gets it through ask", count(world, "ask", 5) == 1 and count(world, "steer") == 0 and ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+
+	-- A lone `c` picked to go after the turn waits in omp's queue as before
+	-- (omp takes the shortcut only at its submit, where it stops the turn).
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("start") }
+	ctx = make_ctx(world, { row(5, "working") })
+	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "c", draft = "900.b1.1", mode = "follow_up" } }) }), nil, ctx)
+	check("continue: after the turn it is a follow-up", count(world, "follow_up", 5) == 1 and count(world, "steer") == 0 and ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.1").dispatch.command == nil, show(ack_of(acks, "900.b1.1")))
+end
+
 -- The new prompt pushes the one old user message out of the last 12
 -- messages (a turn of tool calls is a message per step): it is still sent.
 -- The user's session, 2026-11-16: the prompt, 11 step messages, then the send.
@@ -1352,7 +1383,7 @@ do
 	world.dialogs[5] = read("single")
 	local ctx = make_ctx(world, { row(5, "waiting_input"), row(6) })
 	local acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	check("answer: a pick goes as one select and acks done", ack_of(acks, "900.b1.1").status == "done" and events(world) == "select 20.q0/option:1", events(world))
+	check("answer: a pick goes as one select and waits to see the dialog change", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.1").check ~= nil and ack_of(acks, "900.b1.1").check.pane == 5 and events(world) == "select 20.q0/option:1", events(world))
 	local order = {}
 	for _, call in world.calls do
 		table.insert(order, call.verb)
@@ -1392,7 +1423,7 @@ do
 	world.dialogs[5] = read("multi_q1")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
-	check("answer: checks toggle, then Next", ack_of(acks, "900.b1.1").status == "done" and events(world) == "select 1p.q1/option:0 | select 1p.q1/option:2 | action submit", events(world))
+	check("answer: checks toggle, then Next", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "select 1p.q1/option:0 | select 1p.q1/option:2 | action submit", events(world))
 	Actions.reset()
 	world = new_world()
 	world.dialogs[5] = read("multi_q1")
@@ -1407,7 +1438,7 @@ do
 	world.dialogs[5] = read("custom")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should the radar answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
-	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "done" and events(world) == "edit nil | action submit", events(world))
+	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "edit nil | action submit", events(world))
 	check("answer: own text is never sent with ask", count(world, "ask") == 0)
 
 	-- A note: the keys that highlight its option and press Note go to the
@@ -1424,9 +1455,53 @@ do
 		end
 	end
 	check(
-		"answer: a note types its keys into the pane and acks done",
-		ack_of(acks, "900.b1.1").status == "done" and typed == string.rep("\27[A", 5) .. "\27[Bn" and count(world, "event") == 0 and count(world, "ask") == 0
+		"answer: a note types its keys into the pane and waits to see the dialog change",
+		ack_of(acks, "900.b1.1").status == "confirming" and typed == string.rep("\27[A", 5) .. "\27[Bn" and count(world, "event") == 0 and count(world, "ask") == 0
 	)
+
+	-- omp gives an answer no receipt: the dialog that changed or closed is
+	-- one; one that stays as it was for ANSWER_CHECK_S did not take it.
+	for _, case in {
+		{ "closed", function(w) w.dialogs[5] = nil end, NOW + 1, "done", nil },
+		{ "moved on", function(w) w.dialogs[5] = read("multi_q1") end, NOW + 1, "done", nil },
+		{ "the same, not yet", function(_w) end, NOW + Actions.ANSWER_CHECK_S - 1, "confirming", nil },
+		{ "the same", function(_w) end, NOW + Actions.ANSWER_CHECK_S, "failed", "omp did not take the answer" },
+	} do
+		Actions.reset()
+		world = new_world()
+		world.dialogs[5] = read("single")
+		ctx = make_ctx(world, { row(5, "waiting_input") })
+		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+		case[2](world)
+		ctx.now = case[3]
+		acks = tick(acks, ctx)
+		local got = ack_of(acks, "900.b1.1")
+		check("answer check: " .. case[1] .. " is " .. case[4], got.status == case[4] and got.detail == case[5] and count(world, "event") == 1, show(got))
+	end
+
+	-- Two quick answers to one pane (Next, then Previous): the later one
+	-- proves the first, even when the first dialog is back.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("single")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+	ctx.now = NOW + 1
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }), answer_rec("900.b1.2", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), acks, ctx)
+	ctx.now = NOW + 1 + Actions.ANSWER_CHECK_S
+	acks = tick(acks, ctx)
+	check("answer check: a later answer to the pane settles the earlier one", ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2").status == "failed", show(acks))
+
+	-- In the same second the counter orders them, as a number (`.10` after `.9`).
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("single")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.9", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.9", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }), answer_rec("900.b1.10", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), acks, ctx)
+	ctx.now = NOW + Actions.ANSWER_CHECK_S
+	acks = tick(acks, ctx)
+	check("answer check: .10 is later than .9 in the same second", ack_of(acks, "900.b1.9").status == "done" and ack_of(acks, "900.b1.10").status == "failed", show(acks))
 end
 
 -- A form's answers in one go (`payload.form`, lib/form_answers.luau
@@ -1592,7 +1667,7 @@ do
 	check("note: its text waits while omp's note has not opened", ack_of(acks, "900.b1.6") == nil and count(world, "event") == 0)
 	world.dialogs[5] = noting()
 	acks = cycle(box({ note_rec }), acks, ctx)
-	check("note: once omp's note opens, the text goes in and saves", ack_of(acks, "900.b1.6") ~= nil and ack_of(acks, "900.b1.6").status == "done"
+	check("note: once omp's note opens, the text goes in and saves", ack_of(acks, "900.b1.6") ~= nil and ack_of(acks, "900.b1.6").status == "confirming"
 		and events(world) == "edit nil | action save-note", events(world))
 
 end

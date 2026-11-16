@@ -480,8 +480,13 @@
   (`note`, `noteOption`); from the probe, a note on the second question's
   check after the first question was answered (the arrows clear omp's "the
   one just picked"), and a note's text after an option's description. omp
-  gives an answer no receipt: the card shows a check once the events went,
-  and omp's next question (or its reply) is the proof. Not tried: your own
+  gives an answer no receipt: since 0.135.15 the window reads the dialog
+  again and waits for it to change (step, question, tab, picks, omp's field,
+  a form's shown fields) or close; one that stays as it was for 5 s says
+  `Not answered: omp did not take the answer`. A form's answers in one go
+  already wait for omp's Submit (below). The check was run as tests; on a
+  real omp form only its signature was read (it stayed the same across reads
+  with no answer). Not tried: your own
   agents, a phone tap on a real dialog, a parked agent's dialog, and a note
   while you type in omp's composer (the card then refuses: `the question
   takes no note now`).

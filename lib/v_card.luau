@@ -960,9 +960,10 @@ local function quiet_send(draft: C.Draft): boolean
 end
 
 -- Whether the send in flight is a slash command: omp runs it beside the
--- turn, never from its queue (lib/commands.luau).
+-- turn, never from its queue (lib/commands.luau). A lone `c` sent to go after
+-- the turn waits in omp's queue like any follow-up.
 local function commanding(draft: C.Draft): boolean
-	return draft.sent_text ~= nil and C.is_command(draft.sent_text)
+	return draft.sent_text ~= nil and C.is_command(draft.sent_text) and not (draft.mode == "follow_up" and C.continues(draft.sent_text))
 end
 
 -- The glyph a send on its way breathes as, nil when it is not on its way.

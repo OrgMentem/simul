@@ -372,12 +372,12 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | working | the agent works |
     | any turn | the agent is idle |
 
-    The defaults are **yes** (`yes`), **no**, **You decide** and
-    **Advise me** (choice), **Keep going**
+    The defaults are **yes** (`yes`), **no**, **you decide** and
+    **advise me** (choice), **keep going**
     (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
     through it** (stuck, failed), **simplify** (a `/btw` for a low-context
     reader; long reply, asks), **recap** (any turn, working), **hand off**
-    (`/handoff`, context 60%+), **status**, **Wrap up** and **Then test**
+    (`/handoff`, context 60%+), **status**, **wrap up** and **then test**
     (working). Several prompts follow Anthropic's "Prompting Claude Fable 5.2".
     An action sends its text as written, so **yes** sends `yes` (0.91.1;
     the user: "have yes quick reply always just be \"yes\"").
@@ -1108,13 +1108,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
     their question may be the wrong one. With two or more requests, or one
     that a plain yes or no does not answer (the classifier's `answer` is
     `choice`, `several` or `open`), the quick actions that show only when it
-    asks leave the row; a single pick between options shows **You decide**
-    and **Advise me** in their place (0.96.0). Since 0.128.0 a single pick
+    asks leave the row; a single pick between options shows **you decide**
+    and **advise me** in their place (0.96.0). Since 0.128.0 a single pick
     with options puts the options first on the row, each sending its own
     words at once (user, 2026-11-15: "keep send at once"); a phone shows
     only the agent's label of each (`★ 1`, `2`, `3`) when every option has
     one, since the reply's list says what each is, and a wider screen its
-    words too. When the agent recommends one, **You decide** and **advise
+    words too. When the agent recommends one, **you decide** and **advise
     me** leave the row (the starred option says the same, by name) and
     `⌃1`–`⌃4` go to the buttons left. A single "which of these" gets
     **Pick some…**, which opens its toggles. A tap on an option drawn for

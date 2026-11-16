@@ -1,5 +1,14 @@
 # Agent Radar changelog
 
+## Changes in 0.131.5
+
+The default quick-action buttons are lowercase again (user, 2026-11-16:
+"revert all the buttons to lower case"): **yes**, **no**, **you decide**,
+**advise me**, **keep going**, **continue**, **retry**, **work through it**,
+**simplify**, **recap**, **hand off**, **status**, **wrap up** and **then
+test**. Saved quick actions keep the text you gave them; other buttons keep
+sentence case.
+
 ## Changes in 0.131.4
 
 An answer picked on a marked request replaces omp's guess in the reply field

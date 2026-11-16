@@ -879,7 +879,7 @@ do
 	local defaults = C.read_actions(nil)
 	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 14)
 	defaults[1].label = "changed"
-	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "Yes" and C.ACTIONS[1].label == "Yes")
+	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "yes" and C.ACTIONS[1].label == "yes")
 	local old_defaults = {
 		quick = { { label = "yes", prompt = "yes" }, { label = "continue", prompt = "." }, { label = "explain", prompt = "/btw give a concise plain language explanation" }, { label = "", prompt = "" } },
 		steers = { { label = "status?", prompt = "Give me a one-line status: what you are doing now and what is left." }, { label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." }, { label = "", prompt = "" } },
@@ -920,12 +920,12 @@ do
 		{ label = "ship it", prompt = "Ship it.", when = { "turn" } },
 	} }
 	check("actions: a list saved before revision 2 gets the pick buttons once, after its no (found by its prompt), its own lines kept",
-		labels(C.read_actions(saved_095)) == "Yes|nope|You decide|Advise me|ship it", labels(C.read_actions(saved_095)))
-	check("actions: a list without the defaults before them gets them at the end", labels(C.read_actions({ actions = { { label = "go", prompt = "go" } } })) == "go|You decide|Advise me")
+		labels(C.read_actions(saved_095)) == "Yes|nope|you decide|advise me|ship it", labels(C.read_actions(saved_095)))
+	check("actions: a list without the defaults before them gets them at the end", labels(C.read_actions({ actions = { { label = "go", prompt = "go" } } })) == "go|you decide|advise me")
 	check("actions: a list at this revision keeps a removed default removed",
 		labels(C.read_actions({ actions = saved_095.actions, actions_rev = C.ACTIONS_REV })) == "Yes|nope|ship it")
 	check("actions: a list that has a new default's button text already gets no second one",
-		labels(C.read_actions({ actions = { { label = "You decide", prompt = "pick for me" } } })) == "You decide|Advise me")
+		labels(C.read_actions({ actions = { { label = "You decide", prompt = "pick for me" } } })) == "You decide|advise me")
 end
 
 -- A classified reason (0.71.0): requests read with their limits, the label of its

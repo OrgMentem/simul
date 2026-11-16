@@ -57,18 +57,18 @@ end
 do
 	local list = C.default_actions()
 	local ask = agent({ reason = asks("Ship it?", { { quote = "Ship it?", kind = "decide", required = true } }), text = string.rep("x", 600) })
-	check("a long reply that asks: yes, no, continue, simplify, recap, in list order", labels(Quick.items(list, ask)) == "Yes|No|Continue|Simplify|Recap", labels(Quick.items(list, ask)))
-	check("with two or more requests, yes and no stay off; simplify (asks or long) stays", labels(Quick.items(list, ask, true)) == "Continue|Simplify|Recap", labels(Quick.items(list, ask, true)))
+	check("a long reply that asks: yes, no, continue, simplify, recap, in list order", labels(Quick.items(list, ask)) == "yes|no|continue|simplify|recap", labels(Quick.items(list, ask)))
+	check("with two or more requests, yes and no stay off; simplify (asks or long) stays", labels(Quick.items(list, ask, true)) == "continue|simplify|recap", labels(Quick.items(list, ask, true)))
 	local keys = Quick.keys(ask, Quick.items(list, ask))
 	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[6] == 3 and keys[9] == 4 and keys[10] == nil)
 	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 6 and Quick.at_key(list, ask, true, 1) == 6 and Quick.at_key(list, ask, false, 5) == nil)
 	local working = agent({ state = "working", context = 0.7 })
-	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "Recap|hand off|Status|Wrap up|Then test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
+	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "recap|hand off|status|wrap up|then test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
 end
 
 -- yes ---------------------------------------------------------------------------------
 do
-	check("the default yes sends yes", C.ACTIONS[1].label == "Yes" and C.ACTIONS[1].prompt == "yes")
+	check("the default yes sends yes", C.ACTIONS[1].label == "yes" and C.ACTIONS[1].prompt == "yes")
 	local saved = C.read_actions({ actions = {
 		{ label = "yes", prompt = "Yes, go ahead: {ask}", when = { "asks" } },
 		{ label = "ok", prompt = "Fine - {ask}", when = { "asks" } },
@@ -88,28 +88,28 @@ do
 	local function row(a: C.Agent): string
 		return labels(Quick.items(list, a, VQuick.no_plain(a)))
 	end
-	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "Yes|No|Continue|Simplify|Recap" and row(one_of(nil)) == "Yes|No|Continue|Simplify|Recap", row(one_of("yes_no")))
-	check("one pick between options: you decide and advise me instead of yes and no", row(one_of("choice")) == "You decide|Advise me|Continue|Simplify|Recap", row(one_of("choice")))
-	check("one open question: neither yes and no nor the pick buttons", row(one_of("open")) == "Continue|Simplify|Recap", row(one_of("open")))
+	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "yes|no|continue|simplify|recap" and row(one_of(nil)) == "yes|no|continue|simplify|recap", row(one_of("yes_no")))
+	check("one pick between options: you decide and advise me instead of yes and no", row(one_of("choice")) == "you decide|advise me|continue|simplify|recap", row(one_of("choice")))
+	check("one open question: neither yes and no nor the pick buttons", row(one_of("open")) == "continue|simplify|recap", row(one_of("open")))
 	local pick_and_more = agent({ reason = asks("Keep it or drop it?", {
 		{ quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice" },
 		{ quote = "Give the name.", kind = "inform", required = true, answer = "open" },
 	}) })
 	check("a pick among two requests: no pick buttons, they would not say which they answer", not Quick.holds("choice", pick_and_more))
-	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), VQuick.no_plain(Quick.sample("choice", false)))) == "You decide|Advise me|Continue|Simplify|Recap")
+	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), VQuick.no_plain(Quick.sample("choice", false)))) == "you decide|advise me|continue|simplify|recap")
 	-- 0.128.0: the agent's options lead the row; one it recommends stands
 	-- for you decide and advise me, and ⌃n follows the row as drawn.
 	local starred = agent({ since = 42, reason = asks("Keep it or drop it?", { { quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice",
 		options = { "1. Keep it", "2. Drop it" }, recommended = "1. Keep it" } }) })
-	check("a pick the agent recommends: you decide and advise me leave, ⌃1 goes to the first button left", row(starred) == "Continue|Simplify|Recap"
-		and C.ACTIONS[Quick.at_key(list, starred, VQuick.no_plain(starred), 1) :: number].label == "Continue", row(starred))
+	check("a pick the agent recommends: you decide and advise me leave, ⌃1 goes to the first button left", row(starred) == "continue|simplify|recap"
+		and C.ACTIONS[Quick.at_key(list, starred, VQuick.no_plain(starred), 1) :: number].label == "continue", row(starred))
 	local drawn = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, starred)
 	local first = if drawn ~= nil then Fake.by_key(drawn, "o1") else nil
 	local fp = require("../lib/asks").pick_key(require("../lib/asks").items(starred)[1], 1)
 	check("the row's first buttons are the options, each sends its words for the pick it was drawn for",
 		first ~= nil and Fake.act(first) == "quick-opt=7:1:" .. fp and Fake.by_key(drawn, "o2") ~= nil and Fake.has_class(first, "is-rec") and Fake.has_class(first, "is-tagged"))
 	local several = agent({ reason = asks("Which?", { { quote = "Which?", kind = "decide", required = true, answer = "several", options = { "a", "b" } } }) })
-	check("which of these: neither yes and no nor the pick buttons", row(several) == "Continue|Simplify|Recap", row(several))
+	check("which of these: neither yes and no nor the pick buttons", row(several) == "continue|simplify|recap", row(several))
 	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
 end
 
@@ -165,7 +165,7 @@ do
 		end
 		return table.concat(out, "|")
 	end
-	check("the preview shows what a card in each state shows, in card order", mini("working") == "Recap|Status|Wrap up|Then test" and mini("failed") == "Continue|retry|Work through it|Recap", mini("working") .. " / " .. mini("failed"))
+	check("the preview shows what a card in each state shows, in card order", mini("working") == "recap|status|wrap up|then test" and mini("failed") == "continue|retry|work through it|recap", mini("working") .. " / " .. mini("failed"))
 	check("a line per action and the add line after the last", Fake.by_key(root, "row-34") ~= nil and Fake.has_class(Fake.by_key(root, "row-35") :: Fake.Node, "is-add") and Fake.by_key(root, "row-36") == nil)
 	check("the first line moves only down, the last only up", Fake.act(Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "down") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "up") :: Fake.Node) == "qa-up=14")
 	local off = page(ctx_of({ classify_model = "off" }))
@@ -186,7 +186,7 @@ do
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node
 	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-primary") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "nothing ticked, so it never shows", 1, true) ~= nil)
 	local undo = page(ctx_of(), nil, { removed = { a = C.ACTIONS[2], n = 2 } })
-	check("after a removal the first line offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and string.find(Fake.text(Fake.by_key(undo, "note") :: Fake.Node), "Removed “No”", 1, true) ~= nil)
+	check("after a removal the first line offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and string.find(Fake.text(Fake.by_key(undo, "note") :: Fake.Node), "Removed “no”", 1, true) ~= nil)
 end
 
 if failures > 0 then

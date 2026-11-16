@@ -1140,7 +1140,10 @@ class Feed {
 
 	// A repeating check that stops with this feed.
 	watch(callback: () => void, ms: number): void {
-		this.#watchTimer = this.ctx.setInterval?.(callback, ms);
+		this.#watchTimer = this.ctx.setInterval?.(() => {
+			if (this.#watchModel()) this.dirty();
+			callback();
+		}, ms);
 	}
 
 	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
@@ -1863,20 +1866,19 @@ class Feed {
 
 	// The live model, compared with the one seen last: a switch after the last
 	// cache-using request resets the cache, as a `model_change` entry does.
-	#watchModel(): void {
+	#watchModel(): boolean {
 		let key: string | null = null;
 		try {
 			const model = this.ctx.model;
 			const id = str(model?.id);
 			const provider = str(model?.provider);
-			if (id !== null) key = provider !== null ? `${provider}/${id}` : id;
+			if (id !== null && provider !== null) key = `${provider}/${id}`;
 		} catch {}
-		if (this.#modelKey === undefined) {
-			this.#modelKey = key;
-			return;
-		}
-		if (key !== null && key !== this.#modelKey) this.modelChange(key, nowS());
+		const previous = this.#modelKey;
 		this.#modelKey = key;
+		if (previous === undefined || previous === key) return false;
+		this.modelChange(key, nowS());
+		return true;
 	}
 
 	// The session entry id of the last ended turn (what the transcript reader
@@ -2069,6 +2071,7 @@ class Feed {
 					}
 				: null,
 			usage: this.usage,
+			model: this.#modelKey ?? null,
 			cache: cache
 				? {
 						at: round3(cache.at),

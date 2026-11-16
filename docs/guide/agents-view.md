@@ -288,7 +288,7 @@ working and the selected card.
   open card has a plain rule there. Since 0.132.0 the line floats over the
   foot of the text on a short band that fades from clear to the card's
   colour, so the text runs down to it, and the quick replies sit right under
-  it; the text also runs up to the header under a small blur (user,
+  it; the text also runs up to the header and fades under it (user,
   2026-11-16: "reclaim vertical space").
 - *The header band:* the card has the fill of an omp agent block (Tern's
   pane background), a step below its lane, and its title row (with the

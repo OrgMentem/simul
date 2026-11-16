@@ -1,5 +1,12 @@
 # Agent Radar changelog
 
+## Changes in 0.132.1
+
+Under an open card's header, the text now fades out on a 10 px transparency
+gradient, the same as the band at the context line, in place of the small blur
+(user, 2026-11-16: "change the under-header to match the bottom"). The quick
+replies sit 2 px lower again, so the top edge of their `btw` corners shows.
+
 ## Changes in 0.132.0
 
 An open card gives more room to the agent's text (user, 2026-11-16:

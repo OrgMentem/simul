@@ -46,34 +46,99 @@ function VAsks.active(ctx: C.ViewCtx, agent: C.Agent): boolean
 	return Asks.on(ctx.settings) and C.open_pane(ctx.ui) == agent.pane and #Asks.items(agent) > 0
 end
 
--- Inline markdown in a run, as elements: **strong**, `code`, a link as its
--- text; the rest plain.
-local INLINE = {
-	{ "%*%*(.-)%*%*", "strong" },
-	{ "`([^`]+)`", "code" },
-	{ "%[([^%]]+)%]%b()", "span" },
+-- Inline Markdown in a marked line or cell (0.138.0): code, ***both***,
+-- **strong** (also __strong__), ~~strike~~, *em* (also _em_), a link as its
+-- text and a backslash escape. A span's content is read again, so marks
+-- nest (`**bold _em_ inside**`). Each rule's pattern captures its content's
+-- first byte, the content and the byte after it. `ok` refuses a match that
+-- GFM would not read as emphasis: content that starts or ends with white
+-- space (`2 * 3 * 4`), or `_` inside a word (`snake_case_name`).
+type Rule = { pat: string, tags: { string }, flat: boolean?, ok: ((src: string, s: number, e: number, c: string) -> boolean)? }
+
+local function flank(_src: string, _s: number, _e: number, c: string): boolean
+	return string.match(c, "^%s") == nil and string.match(c, "%s$") == nil
+end
+
+local function word_edge(src: string, s: number, e: number, c: string): boolean
+	return flank(src, s, e, c) and string.match(string.sub(src, s - 1, s - 1), "%w") == nil and string.match(string.sub(src, e + 1, e + 1), "%w") == nil
+end
+
+local INLINE: { Rule } = {
+	{ pat = "\\()(%p)()", tags = {}, flat = true },
+	{ pat = "`+()([^`]+)()`+", tags = { "code" }, flat = true },
+	{ pat = "%*%*%*()([^%*\n]+)()%*%*%*", tags = { "strong", "em" }, ok = flank },
+	{ pat = "%*%*()(.-)()%*%*", tags = { "strong" }, ok = flank },
+	{ pat = "__()([^_\n]+)()__", tags = { "strong" }, ok = word_edge },
+	{ pat = "~~()(.-)()~~", tags = { "s" }, ok = flank },
+	{ pat = "%*()([^%*\n]+)()%*", tags = { "em" }, ok = flank },
+	{ pat = "_()([^_\n]+)()_", tags = { "em" }, ok = word_edge },
+	{ pat = "%[()([^%]]+)()%]%b()", tags = {} },
 }
 
-local function inline(text: string, out: { any })
-	local i = 1
-	while i <= #text do
-		local best_s, best_e, best_c, best_tag = nil :: number?, 0, "", "span"
-		for _, p in INLINE do
-			local s, e, c = string.find(text, p[1], i)
-			if s ~= nil and (best_s == nil or s < (best_s :: number)) then
-				best_s, best_e, best_c, best_tag = s, e :: number, c :: string, p[2]
+-- A piece of a line's text as drawn: bytes `s` to `e` of the source, inside
+-- the elements `tags` (outermost first).
+type Seg = { s: number, e: number, tags: { string } }
+
+-- The visible pieces of bytes `from` to `to` of `src`, in order; the
+-- Markdown marks themselves are in no piece.
+local function parse(src: string, from: number, to: number, tags: { string }, out: { Seg })
+	local i = from
+	while i <= to do
+		local best: { s: number, e: number, cs: number, ce: number, rule: Rule }? = nil
+		for _, rule in INLINE do
+			local at = i
+			while true do
+				local s, e, cs, c, ce = string.find(src, rule.pat, at)
+				if s == nil or (e :: number) > to then
+					break
+				end
+				if c ~= "" and (rule.ok == nil or (rule.ok :: any)(src, s, e, c)) then
+					if best == nil or s < best.s then
+						best = { s = s :: number, e = e :: number, cs = (cs :: any) :: number, ce = (ce :: any) - 1, rule = rule }
+					end
+					break
+				end
+				at = (s :: number) + 1
 			end
 		end
-		if best_s == nil then
-			table.insert(out, U.el("span", { text = string.sub(text, i) }))
-			return
+		if best == nil then
+			break
 		end
-		if (best_s :: number) > i then
-			table.insert(out, U.el("span", { text = string.sub(text, i, (best_s :: number) - 1) }))
+		local b = best :: { s: number, e: number, cs: number, ce: number, rule: Rule }
+		if b.s > i then
+			table.insert(out, { s = i, e = b.s - 1, tags = tags })
 		end
-		table.insert(out, U.el(best_tag, { text = best_c }))
-		i = best_e + 1
+		local inner = table.clone(tags)
+		for _, t in b.rule.tags do
+			table.insert(inner, t)
+		end
+		if b.rule.flat then
+			table.insert(out, { s = b.cs, e = b.ce, tags = inner })
+		else
+			parse(src, b.cs, b.ce, inner, out)
+		end
+		i = b.e + 1
 	end
+	if i <= to then
+		table.insert(out, { s = i, e = to, tags = tags })
+	end
+end
+
+-- `text` inside the elements `tags` (a plain span with none). Tern draws an
+-- `s` element as a block with no line, so strike is a span with a class.
+local function styled(text: string, tags: { string }): any
+	local function el(tag: string, props: { [string]: any }, kids: { any }?): any
+		if tag == "s" then
+			props.class = "ar-mk-strike"
+			return U.el("span", props, kids)
+		end
+		return U.el(tag, props, kids)
+	end
+	local node = el(tags[#tags] or "span", { text = text })
+	for k = #tags - 1, 1, -1 do
+		node = el(tags[k], {}, { node })
+	end
+	return node
 end
 
 -- The reply with each request marked where the agent wrote it, with a
@@ -88,27 +153,69 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 	local done = Asks.answered(picks, typed)
 	local pop = ctx.ui.ask_pop
 	local open_n = if pop ~= nil and pop.pane == agent.pane then pop.n else nil
-	-- A line's or a cell's runs into `out`: plain text, and each request's
-	-- quote as a mark with its badge.
+	-- A line's or a cell's runs into `out`. The runs are read as one text, so
+	-- Markdown that a mark cuts through (`*please approve this today*`, the
+	-- quote `approve this`) still draws; each request's quote is a mark
+	-- around its pieces, with its badge.
 	local function draw_runs(runs: { Asks.Run }, out: { any })
+		local texts: { string } = {}
+		local ranges: { { s: number, e: number, n: number } } = {}
+		local pos = 1
 		for _, run in runs do
-			if run.mark == nil then
-				inline(run.text, out)
+			table.insert(texts, run.text)
+			if run.mark ~= nil then
+				table.insert(ranges, { s = pos, e = pos + #run.text - 1, n = run.mark :: number })
+			end
+			pos += #run.text
+		end
+		local src = table.concat(texts)
+		local function mark_at(p: number): number?
+			for _, r in ranges do
+				if p >= r.s and p <= r.e then
+					return r.n
+				end
+			end
+			return nil
+		end
+		local segs: { Seg } = {}
+		parse(src, 1, #src, {}, segs)
+		-- Each piece split where a mark starts or ends.
+		local pieces: { { text: string, tags: { string }, mark: number? } } = {}
+		for _, sg in segs do
+			local a = sg.s
+			while a <= sg.e do
+				local m = mark_at(a)
+				local z = a
+				while z < sg.e and mark_at(z + 1) == m do
+					z += 1
+				end
+				table.insert(pieces, { text = string.sub(src, a, z), tags = sg.tags, mark = m })
+				a = z + 1
+			end
+		end
+		local i = 1
+		while i <= #pieces do
+			local m = pieces[i].mark
+			if m == nil then
+				table.insert(out, styled(pieces[i].text, pieces[i].tags))
+				i += 1
 			else
-				local it = items[run.mark :: number]
+				local marked: { any } = {}
+				while i <= #pieces and pieces[i].mark == m do
+					table.insert(marked, styled(pieces[i].text, pieces[i].tags))
+					i += 1
+				end
+				local it = items[m :: number]
 				local pick = if done[it.n] then picks[it.n] else nil
 				local said = if pick ~= nil then Asks.label(it, pick :: string, typed[it.n]) else nil
-				local marked: { any } = {}
-				inline(run.text, marked)
 				table.insert(marked, U.el("span", {
 					key = "badge",
 					class = "ar-mk-n" .. (if pick ~= nil then " is-done" else ""),
 					text = if pick ~= nil then nil else tostring(it.n),
 				}, if pick ~= nil then { U.icon("check"), U.text("ar-mk-n-t", said :: string, "t") } else nil))
-				local is_open = open_n == it.n
 				table.insert(out, U.el("mark", {
 					key = "m" .. it.n,
-					class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if is_open then " is-open" else "") .. (if not it.required then " is-optional" else ""),
+					class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if open_n == it.n then " is-open" else "") .. (if not it.required then " is-optional" else ""),
 					title = (if it.need ~= nil then (it.need :: string) .. " · " else "")
 						.. (if pick ~= nil then "answered: " .. (said :: string) .. " · a tap changes it" else "a tap answers it"),
 					actions = { click = string.format("ask-open=%d:%d", agent.pane, it.n) },
@@ -157,13 +264,17 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 			local lines: { any } = {}
 			for _, line in part.lines or {} do
 				local out: { any } = {}
-				if line.item then
+				if line.task ~= nil then
+					table.insert(out, U.el("span", { class = "ar-mk-task" .. (if line.task == "done" then " is-done" else "") }, if line.task == "done" then { U.icon("check") } else nil))
+				elseif line.item then
 					table.insert(out, U.el("span", { class = "ar-mk-dot", text = if line.num ~= nil then line.num .. " " else "• " }))
 				end
 				draw_runs(line.runs, out)
-				table.insert(lines, U.el("p", { key = line.key, class = "ar-mk-line" .. (if line.head then " is-head" else "") }, out))
+				local depth = math.min(line.depth or 0, 4)
+				table.insert(lines, U.el("p", { key = line.key, class = "ar-mk-line" .. (if line.head then " is-head" else "")
+					.. (if depth > 0 then " is-d" .. depth else "") .. (if line.cont then " is-cont" else "") .. (if line.task == "done" then " is-done" else "") }, out))
 			end
-			table.insert(kids, U.el("div", { key = part.key, class = "ar-mk-block" }, lines))
+			table.insert(kids, U.el("div", { key = part.key, class = "ar-mk-block" .. (if part.quote then " is-quote" else "") }, lines))
 		end
 	end
 	return U.el("div", { key = key, class = "ar-mk-reply" }, kids)

@@ -246,9 +246,11 @@ Markdown inside it, or in a code block), each with its answers. On a
 phone (≤ 520 px wide) the folded tray takes no row: a round orange
 button over the right end of the quick-reply bar, its face the count
 of requests not answered yet (a check once all are), folds it open and
-shut; the quick replies scroll under it and fade out before it. Only
-the blocks that hold a mark draw as plain lines (with bold, code and
-link text); the rest of the reply stays Markdown. A table that holds a
+shut; the quick replies scroll under it and fade out before it. A
+block that holds a mark draws as Tern's Markdown draws it, the mark on
+its words: bold, italic, strike, code and link text (also where a mark
+cuts through them), nested list items with their depth, task boxes and
+block quotes (0.138.0); the rest of the reply stays Markdown. A table that holds a
 mark keeps its rows, columns and alignment, as Tern draws a table, with
 the mark in its cell (0.136.0); a quote across two cells is not marked.
 An option the classifier copies with Markdown marks

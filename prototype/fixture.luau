@@ -1614,6 +1614,14 @@ local function askshape(): { Spec }
 		{ quote = "Which one should I build?", kind = "decide", need = "Choose which sync option to build", required = true, only_user = true, answer = "choice",
 			options = { "**A. Plain files**", "**B. SQLite**", "**C. Automerge**" }, recommended = "**A. Plain files**" },
 	})
+	-- Marked lines with Markdown in them (0.138.0): emphasis a mark cuts
+	-- through, strike, a nested list with task boxes, and a quote. Each block
+	-- that holds a mark draws as Tern's Markdown draws it.
+	local plan = "The migration plan, *mostly done*:\n\n- [x] Copy the ~~old~~ tables\n- [ ] Switch the readers\n  - *Approve the cut-over window* before Friday\n    - the window is 02:00 to 04:00\n  - keep the old reader as a fallback\n\n> The vendor wrote: *Please confirm the new endpoint by Monday.* We need this for the SLA."
+	add(9510, "PLAN: Migration checklist", "ledger-app", 4800, plan, "Approve the cut-over window", {
+		{ quote = "Approve the cut-over window", kind = "decide", need = "Approve the cut-over window", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Please confirm the new endpoint by Monday.", kind = "contact", need = "Confirm the endpoint to the vendor", required = true, only_user = true, answer = "open" },
+	})
 	return specs
 end
 

@@ -1,5 +1,28 @@
 # Agent Radar changelog
 
+## Changes in 0.138.0
+
+The marked lines' last Markdown gaps (user, 2026-11-16: "fix the remaining
+marked line gaps too: italic, strike, nested lists, quotes"). A block that
+holds a mark used to draw only bold, code and link text, and flat:
+
+- **Inline Markdown.** Italic (`*x*`, `_x_`), strike (`~~x~~`), bold and
+  italic together, `__bold__` and backslash escapes now draw, and spans nest.
+  The line is read as one text before the marks cut it, so emphasis a mark
+  cuts through (`*please approve this today*`, the quote `approve this`)
+  still draws, the mark around its pieces. As in GFM, `snake_case_name` and
+  `2 * 3 * 4` stay text. Tern draws an `s` element as a block, so strike is
+  a span with `.ar-mk-strike`.
+- **Nested lists and task boxes.** Each item keeps its depth from its
+  indent and steps in 2 cells a level, as Tern's lists do; `+` items count;
+  a line under an item draws under its text; `- [ ]` and `- [x]` draw a box
+  (a done one with a check, its text dimmed).
+- **Block quotes.** A marked quote keeps its bar and quote colour, its `>`
+  marks gone, nested `> >` and lists in it included.
+
+Fixture: `askshape`'s PLAN card. Seen in a sandbox at 1280 px and on the
+phone shell (390 px); not seen on the iPhone.
+
 ## Changes in 0.137.0
 
 Cold returns, from prototype design S (user, 2026-11-16: "land it on main

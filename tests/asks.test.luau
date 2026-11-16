@@ -305,6 +305,54 @@ check("reply: a marked table draws as a table, its mark where the path says, in 
 		and at_path(treply, ".b2.t.hd.r0.c1").p.tag == "th"
 		and Fake.find(at_path(treply, ".b2.t.bd.r2.c2"), function(n) return Fake.has_class(n, "ar-mk-sev") and Fake.has_class(n, "is-low") end) ~= nil)
 
+-- Marked lines: inline Markdown, nested lists, task boxes, quotes ---------------------
+
+local function marked_reply(text: string, quotes: { string }): (Asks.Layout?, any)
+	local reqs = {}
+	for _, q in quotes do
+		table.insert(reqs, { quote = q, kind = "decide", need = "decide", required = true, only_user = true })
+	end
+	local a = agent_of({ text = text, reason = { kind = "asks", source = "classifier", requests = reqs } })
+	local d = Reply.draft({ drafts = {}, gen = "g", counter = 0 } :: any, a, 100)
+	local c = { ui = { view = "agents", lane = "needs", cursor = {}, open = 7, drafts = { ["7"] = d }, gen = "g", counter = 0 }, settings = {}, now = 200, detail = { pane = 7, text = text } }
+	return Asks.layout(Asks.items(a), text), VAsks.reply(c :: any, a, "text")
+end
+local function tags_of(root: any, tag: string): { string }
+	local out = {}
+	for _, n in Fake.all(root, function(n) return n.p.tag == tag end) do
+		table.insert(out, Fake.text(n))
+	end
+	return out
+end
+local _, iview = marked_reply("Note: *please approve this today*, ~~old plan~~, **bold _em_ inside**, snake_case_name, 2 * 3 * 4, a \\*star.", { "approve this" })
+local imark = Fake.by_key(iview, "m1")
+check("reply: a marked line draws italic, strike and nested emphasis, also where a mark cuts through it; snake_case, a spaced * and an escaped * stay text",
+	imark ~= nil and table.concat(tags_of(imark, "em"), "|") == "approve this"
+		and table.concat(tags_of(iview, "em"), "|") == "please |approve this| today|em"
+		and Fake.text(Fake.find(iview, function(n) return Fake.has_class(n, "ar-mk-strike") end)) == "old plan" and table.concat(tags_of(iview, "strong"), "|") == "bold |em| inside"
+		and string.find(Fake.text(iview), "snake_case_name, 2 * 3 * 4, a", 1, true) ~= nil and Fake.find(iview, function(n) return n.p.text == "*" end) ~= nil
+		and string.find(Fake.text(iview), "~", 1, true) == nil, Fake.text(iview))
+local NEST = "Plan:\n- top item\n  - Pick the nested one.\n    - deeper\n- [x] done task\n  more of it\n- [ ] open task"
+local nlay, nview = marked_reply(NEST, { "Pick the nested one." })
+local nl = if nlay ~= nil then nlay.parts[1].lines else {}
+check("layout: a nested list keeps each item's depth, task boxes and the lines under an item",
+	#nl == 7 and not nl[1].item and nl[2].depth == 0 and nl[3].depth == 1 and nl[3].runs[1].mark == 1 and nl[4].depth == 2
+		and nl[5].depth == 0 and nl[5].task == "done" and nl[5].runs[1].text == "done task" and nl[6].cont and not nl[6].item
+		and nl[7].task == "open" and (nlay :: any).paths[1] == ".b1.l3.m1")
+check("reply: nested items step in, a task item draws its box, a done one with a check",
+	Fake.has_class(Fake.by_key(nview, "l3") :: any, "is-d1") and Fake.has_class(Fake.by_key(nview, "l4") :: any, "is-d2")
+		and Fake.find(Fake.by_key(nview, "l5"), function(n) return Fake.has_class(n, "ar-mk-task") and Fake.has_class(n, "is-done") end) ~= nil
+		and Fake.has_class(Fake.by_key(nview, "l6") :: any, "is-cont"))
+local qlay, qview = marked_reply("> Please confirm the deploy.\n> It runs at *02:00*.", { "Please confirm the deploy." })
+check("layout: a marked quote is a quote block, its > marks gone from the lines",
+	qlay ~= nil and qlay.parts[1].quote == true and #qlay.parts[1].lines == 1 and qlay.paths[1] == ".b1.l1.m1"
+		and string.find(Fake.text(qview), ">", 1, true) == nil and Fake.has_class(Fake.by_key(qview, "b1") :: any, "is-quote")
+		and table.concat(tags_of(qview, "em"), "|") == "02:00")
+local QUOTE = "> Please confirm the deploy.\n> It runs at 02:00.\n> > - a quoted item"
+local qlist = Asks.layout(Asks.items(agent_of({ text = QUOTE, reason = { kind = "asks", source = "classifier", requests = { { quote = "a quoted item", kind = "decide" } } } })), QUOTE)
+check("layout: a list in a quote, under nested quote marks, keeps its item",
+	qlist ~= nil and qlist.parts[1].quote == true and qlist.parts[1].lines[3].item and qlist.parts[1].lines[3].runs[1].mark == 1)
+
 -- What the classifier gives ----------------------------------------------------------
 
 check("request_options: strings only, trimmed, each once, two or more, only for a pick",

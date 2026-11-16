@@ -409,8 +409,10 @@ end
 export type Run = { text: string, mark: number? }
 -- A line of a marked block (a paragraph is one line; a list, one per item).
 -- `num`: an ordered item's own number ("1."), which the agent's options
--- refer to (a bullet before 0.128.0).
-export type Line = { key: string, item: boolean, head: boolean, runs: { Run }, num: string? }
+-- refer to (a bullet before 0.128.0). `depth`: a list line's nesting, 0 at
+-- the top; `cont`: a line inside an item that is no item of its own (drawn
+-- under the item's text); `task`: an item's task box, "open" or "done".
+export type Line = { key: string, item: boolean, head: boolean, runs: { Run }, num: string?, depth: number?, cont: boolean?, task: string? }
 -- A cell of a marked table; `sev`: the cell is one of the words low, medium
 -- or high and nothing else, which Tern's Markdown draws with a dot (the
 -- word as written stays in the runs).
@@ -421,7 +423,8 @@ export type Cell = { key: string, runs: { Run }, sev: string? }
 export type Table = { align: { string }, head: { Cell }, rows: { { Cell } } }
 -- The reply in parts: markdown as it was, a block that holds marks, or a
 -- table that holds marks.
-export type Part = { key: string, md: string?, lines: { Line }?, table: Table? }
+-- `quote`: the block is a block quote (its `>` marks gone from the lines).
+export type Part = { key: string, md: string?, lines: { Line }?, table: Table?, quote: boolean? }
 export type Layout = {
 	parts: { Part },
 	-- Each marked request's node path after the reply's own node.
@@ -680,6 +683,30 @@ function Asks.layout(items: { Item }, text: string): Layout?
 			local key = "b" .. bi
 			local body = string.sub(text, b.s, b.e)
 			local lines: { Line } = {}
+			-- The block's lines, each from its first byte after any quote
+			-- marks (`>`, `> >`) when every line of the block has one.
+			local quoted = true
+			local rows: { { s: number, e: number, line: string } } = {}
+			for ls, raw, le in string.gmatch(body .. "\n", "()([^\n]*)()\n") do
+				local line = raw :: string
+				if string.match(line, "^%s*>") == nil then
+					quoted = false
+				end
+				table.insert(rows, { s = b.s + (ls :: number) - 1, e = b.s + (le :: number) - 2, line = line })
+			end
+			if quoted then
+				for _, row in rows do
+					local prefix = string.match(row.line, "^%s*>%s?") :: string
+					while prefix ~= nil do
+						row.s += #prefix
+						row.line = string.sub(row.line, #prefix + 1)
+						prefix = string.match(row.line, "^%s*>%s?") :: string
+					end
+				end
+			end
+			local function lead_of(line: string): string?
+				return string.match(line, "^(%s*[%-%*+] )") or string.match(line, "^(%s*%d+[%.%)] )")
+			end
 			-- A list under a line of its own ("Your decision:\n1. …") keeps
 			-- its items, as one that starts the block, unless a mark runs
 			-- over a line break there: a line holds only whole marks.
@@ -689,23 +716,59 @@ function Asks.layout(items: { Item }, text: string): Layout?
 					spans = true
 				end
 			end
-			local listed = not spans and (string.match(body, "^%s*[%-%*] ") ~= nil or string.match(body, "^%s*%d+[%.%)] ") ~= nil
-				or string.find(body, "\n%s*[%-%*] ") ~= nil or string.find(body, "\n%s*%d+[%.%)] ") ~= nil)
+			local listed = false
+			for _, row in rows do
+				listed = listed or lead_of(row.line) ~= nil
+			end
+			listed = listed and not spans
 			if listed then
-				local li = 0
-				for ls, raw, le in string.gmatch(body .. "\n", "()([^\n]*)()\n") do
-					local line = raw :: string
-					li += 1
-					local lead = string.match(line, "^(%s*[%-%*] )") or string.match(line, "^(%s*%d+[%.%)] )") or ""
+				-- Each item's depth from its indent: an indent deeper than
+				-- the item above nests under it; a shallower one goes back to
+				-- the level that had it.
+				local indents: { number } = {}
+				local seen = false
+				for li, row in rows do
 					local lkey = "l" .. li
-					local num = string.match(lead, "(%d+[%.%)])")
-					table.insert(lines, { key = lkey, item = lead ~= "", head = false, num = num, runs = runs(b.s + (ls :: number) - 1 + #lead, b.s + (le :: number) - 2, "." .. key .. "." .. lkey) })
+					local lead = lead_of(row.line)
+					if lead ~= nil then
+						seen = true
+						local indent = #(string.match(lead, "^(%s*)") :: string)
+						while #indents > 0 and indents[#indents] > indent do
+							table.remove(indents)
+						end
+						if #indents == 0 or indents[#indents] < indent then
+							table.insert(indents, indent)
+						end
+						local after = string.sub(row.line, #lead + 1)
+						local box = string.match(after, "^%[([ xX])%] ")
+						local skip = #lead + (if box ~= nil then 4 else 0)
+						table.insert(lines, { key = lkey, item = true, head = false, num = string.match(lead, "(%d+[%.%)])"), depth = #indents - 1,
+							task = if box == nil then nil elseif box == " " then "open" else "done",
+							runs = runs(row.s + skip, row.e, "." .. key .. "." .. lkey) })
+					else
+						local pad = #(string.match(row.line, "^(%s*)") :: string)
+						table.insert(lines, { key = lkey, item = false, head = false, depth = if seen then math.max(#indents - 1, 0) else nil, cont = seen or nil,
+							runs = runs(row.s + pad, row.e, "." .. key .. "." .. lkey) })
+					end
 				end
+			elseif quoted then
+				-- A quoted paragraph: its lines' runs, joined by spaces.
+				local head = string.match(rows[1].line, "^(#+%s+)") or ""
+				local joined: { Run } = {}
+				for i, row in rows do
+					if i > 1 then
+						table.insert(joined, { text = " " })
+					end
+					for _, run in runs(row.s + (if i == 1 then #head else 0), row.e, "." .. key .. ".l1") do
+						table.insert(joined, run)
+					end
+				end
+				table.insert(lines, { key = "l1", item = false, head = head ~= "", runs = joined })
 			else
 				local head = string.match(body, "^(#+%s+)") or ""
 				table.insert(lines, { key = "l1", item = false, head = head ~= "", runs = runs(b.s + #head, b.e, "." .. key .. ".l1") })
 			end
-			table.insert(out.parts, { key = key, lines = lines })
+			table.insert(out.parts, { key = key, lines = lines, quote = quoted or nil })
 		end
 	end
 	flush("c" .. (#blocks + 1))

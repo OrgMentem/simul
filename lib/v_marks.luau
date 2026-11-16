@@ -9,11 +9,12 @@
 -- (lib/v_prompt.luau) instead.
 local C = require("./contracts")
 local U = require("./ui")
+local radar = require("../radar")
 
 local Marks = {}
 
 local function short(agent: C.Agent): string
-	return string.match(agent.title, "([%w_%-]+):") or agent.title
+	return radar.short_title(agent.title)
 end
 
 -- An agent that has answered its sender works for itself for the rest of the

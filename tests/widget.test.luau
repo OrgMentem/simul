@@ -123,6 +123,12 @@ do
 	check("short name clipped", has(v.text, "A very long a…"), v.text)
 end
 
+do
+	local title = "note: fix the build"
+	check("short name keeps a lowercase colon prefix", W.short(agent(1, title)) == "note: fix the…")
+	check("short name drops an icon without losing the title", W.short(agent(1, "\u{2605} " .. title)) == "note: fix the…")
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

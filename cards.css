@@ -1210,8 +1210,9 @@
 	flex: 0 0 100%;
 	order: 2;
 }
-/* One line high, growing a line at a time (user, 2026-10-31). */
-[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
+/* The reply, settings and project fields share one field style, previews too. */
+[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor,
+[data-surface^='plugin.agent-radar.'] .ar-set-preview {
 	align-self: stretch;
 	width: 100%;
 	padding: 7px 10px;
@@ -1225,19 +1226,18 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor .sf-text,
-[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor span {
+[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor :is(.sf-text,span) {
 	font-family: var(--sans);
 	font-size: 13px;
 	line-height: 1.5;
 }
-/* Four lines then scroll (user, 2026-11-07). `maxLines = 4` uses Tern's 16.5px line; this is four 19.5px lines. */
-[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor.capped > .sf-ed-scroll {
+/* Four 19.5px lines, then scroll with the caret (`maxLines = 4`). */
+[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor.capped .sf-caret {
+[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f,.ar-naf-field.is-message) .sf-editor.capped .sf-caret {
 	box-sizing: content-box;
 	border-bottom: 3px solid transparent;
 	background-clip: content-box;
@@ -2048,11 +2048,15 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
 	}
-	/* Text box sized to the window; carousel fill stops. */
+	/* On its side the card scrolls, while the reply stays at its bottom. */
+	.ar-app { --ar-tall-h: calc(100vh - 200px); }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main { flex: none; }
 	.ar-card-body,
 	.ar-card.is-open > .ar-card-scroll {
 		max-height: var(--ar-tall-h);
 	}
+	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: none; }
+	.ar-card.is-open > .ar-reply { position: sticky; bottom: 0; z-index: 3; padding-top: 4px; background: var(--ar-surface); }
 	.ar-quicks {
 		gap: 6px;
 	}
@@ -2079,6 +2083,11 @@
 /* ------------------------------ phone with its keyboard up (520 × 500 or less) */
 /* Keyboard up (~390 x 460): replying, the card takes the lane but the next header. */
 @media (max-width: 520px) and (max-height: 500px) {
+	/* The portrait phone with its keyboard keeps its existing card layout. */
+	.ar-app { --ar-tall-h: calc(100vh - 300px); }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
+	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: 1 1 auto; }
+	.ar-card.is-open > .ar-reply { position: relative; bottom: auto; z-index: auto; padding-top: 0; background: none; }
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
 		height: calc(100% - 50px);
 	}

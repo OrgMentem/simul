@@ -1,5 +1,37 @@
 # Agent Radar changelog
 
+## Changes in 0.135.12
+
+Ship the three choices from the open-items prototype (user, 2026-11-16:
+"ship all"):
+
+- **One field style.** Settings, project-page fields and their previews take
+  the card reply field's 12 px corners, 13 px text and foreground caret.
+  Their editors keep the 78 px text cap. The new-agent fields use that look
+  too; its message keeps its 55 % share of the form, or 50 % in a short
+  window, with a 19.5 px caret box and its 3 px transparent border.
+- **Reading on its side.** Above 520 px wide, a window at most 500 px high
+  gives the open card the whole lane. The card scrolls inside itself, its
+  text cap is `calc(100vh - 200px)`, and its reply stays at the card's
+  bottom while the header and shortcuts scroll. A portrait phone with its
+  keyboard keeps its existing layout and `100vh - 300px` cap.
+- **One short name.** The closed card's ↳ mark and the queue widget call
+  the same title parser: a title tag, or the title without its icon,
+  clipped to 14 characters. `note: fix the build` gives `note: fix the…`,
+  not `note`. No prototype classes, switches or hooks ship.
+
+Checks: `bash tests/run.sh` passes, including the generated CSS and size
+gates. Fixture screenshots cover settings and the new-agent form at
+402 × 874 and 1280 × 860, the sideways card before and after scrolling
+at 874 × 402, and the closed-card mark. The screenshots were read beside
+the prototype's shots. The prototype's 34 px bar is absent, so its
+viewport-based text cap is 34 px taller than the shipped card's cap at
+the same named size. These are Mac phone-shell checks, not iPhone checks.
+The 40-screen layout comparison against `main` changes 15 screens:
+the settings and new-agent screens at all five sizes (A), plus the five
+sideways open-card states (B). The other 25 screens keep their layout,
+including all portrait-keyboard card states. Separate mark shots check C.
+
 ## Changes in 0.135.11
 
 Three more send fixes (user, 2026-11-16: "yes do 1 2 and 3"):

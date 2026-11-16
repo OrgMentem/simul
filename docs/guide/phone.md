@@ -174,8 +174,12 @@ iPhone.
   frames that come close together). Each render that reveals the open card's
   prompt anchor places the card after it too: the anchor's reveal scrolls the
   lane when the text box cannot scroll that far. With the
-  keyboard up the card keeps its own height and the text box is sized to the
-  window instead, as on its side.
+  keyboard up the card keeps its existing height and text cap.
+  On its side, above 520 px wide, the open card fills the lane.
+  Its body cap is `calc(100vh - 200px)`, rather than `100vh - 300px`.
+  The card scrolls inside itself; its reply stays at the card's bottom.
+  Its header and shortcuts can scroll out of view.
+  The portrait phone with its keyboard keeps the `100vh - 300px` cap.
 - **The lane runs to the bottom** of the roster: the 12 px that the lanes
   and Tern's region kept under it go (user, 2026-11-01). The band that stays
   under it is Tern's: the pane's 10 px inset and the iPhone's home bar

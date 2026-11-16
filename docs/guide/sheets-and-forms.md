@@ -1,6 +1,13 @@
 # Sheets and forms
 
 sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
+
+Settings fields, project-page fields and their previews share the card reply
+field's 12 px corners, 13 px text and foreground caret.
+Their text scrolls after four 19.5 px lines (78 px).
+The new-agent fields use the same corners, text size and caret.
+Its message keeps its share-based height, not the 78 px cap.
+
 - *settings* (`,` or the sliders icon): a native glass side sheet on wide
   panes, or a bottom drawer at 60 columns or less or 22 rows or less.
   **General** holds the switches, model field and choices.

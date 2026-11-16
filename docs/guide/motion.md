@@ -1,6 +1,8 @@
 # Motion, the carousel and the rail
 
-**Motion** (0.47.0; user, after a list of moments that changed with no
+## Motion
+
+(0.47.0; user, after a list of moments that changed with no
 motion: "all of them"). Each plays once as its node appears, and only for
 what changed a moment ago, so a reload plays nothing; reduced motion plays
 none:
@@ -22,7 +24,9 @@ Tern's engine animates only transform and opacity smoothly (probed
 box-shadow, so a fold is a step at the end and a highlight holds, then
 goes.
 
-**Glide** (0.50.0; the user chose it from the lane-move prototype). The open
+## Glide
+
+(0.50.0; the user chose it from the lane-move prototype). The open
 card keeps its exact rendered content while it leaves, including Markdown
 and its reply field. Its destination starts entering after 140 ms and keeps
 an accent border for 1.1 s. The selection stays in the old lane while it
@@ -46,7 +50,9 @@ The state belongs to one roster and does not survive a reload.
 Fixture stills: [before the reply](../assets/screenshots/glide-before.png) and
 [after the move](../assets/screenshots/glide-after.png).
 
-**The carousel** (0.52.0; the user chose it from the radar-trio prototype:
+## The carousel
+
+(0.52.0; the user chose it from the radar-trio prototype:
 "i think F as default, and G as a toggle"). In the agents view, at every
 size, the open card fills its lane between the header of the card before
 it and the header of the card after it (at least 320 px, an idle card
@@ -86,7 +92,9 @@ its place keep their distances while it leaves.
 Fixture stills: [the carousel](../assets/screenshots/carousel-wide.png),
 [quiet](../assets/screenshots/carousel-quiet.png), and [the projects view](../assets/screenshots/projects-carousel.png).
 
-**The rail and the palette** (0.73.0; user, of the carousel prototype's
+## The rail and the palette
+
+(0.73.0; user, of the carousel prototype's
 design C: "i like rail"). The neighbours of the open card are slim, 36 px
 headers (59 px before), so the open card gains 46 px; on the phone they are
 50 px, an easier tap (0.85.0, see [Phone](phone.md)). The lane with the

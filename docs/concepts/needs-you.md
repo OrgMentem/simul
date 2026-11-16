@@ -82,8 +82,10 @@ request. It reads at most 20,000 characters of text, the end kept. The open
 card shows every reply in
 order, each later one under a hairline that says what came before it.
 
-**Reports that leave by themselves** (experimental, 0.70.0, off by default;
-User, 2026-11-07: "default stay, experimental dismiss setting"; "evidence
+## Reports that leave by themselves
+
+(experimental, 0.70.0, off by default;
+user, 2026-11-07: "default stay, experimental dismiss setting"; "evidence
 will decide"). A finished turn stays in the queue until you prompt or
 dismiss it. With **Dismiss reports by themselves (experimental)** on, a
 finished turn in which the classifier found no request (`done`, source

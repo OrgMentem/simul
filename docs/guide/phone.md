@@ -169,7 +169,9 @@ Closing or submitting returns focus to `main.app`; deleting the last
 character does not close a field. The pattern is proven on the user's iPhone
 with Rumen 0.5.2. Agent Radar's own phone check for these changes is pending.
 
-**On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
+## On its side
+
+(500 px high or less, wider than 520 px: an iPhone in landscape
 is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 
 - **The one row** at the foot, as in portrait; the find pill takes the

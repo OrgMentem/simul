@@ -29,7 +29,9 @@ card holds agents without a directory and has no plus, no mark and no page.
 The project is the name of the nearest folder at or above the agent's
 directory that holds `.git`, else the directory's own name.
 
-**The project's page** (0.76.0; user, 2026-11-09: "a new per project
+## The project's page
+
+(0.76.0; user, 2026-11-09: "a new per project
 config UI, not in settings", then "i want to avoid reconstructing omp's own
 surfaces"). The sliders icon on a project card, or a tap on its tile or
 name, replaces the view with that project's page; `esc` or the back arrow
@@ -89,7 +91,9 @@ the agent (a quick tap on another line opens that one). One card is open at a ti
 shows a card opened in the projects view as the open card of its lane, and
 the projects view shows none for a card the agents view opened.
 
-**The plus.** The project card's plus opens step 2 of the common new-agent
+## The plus
+
+The project card's plus opens step 2 of the common new-agent
 form, with that project selected. A transparent editor covers the plus, so
 the tap opens the phone keyboard. Focus then moves to the shared form field
 as the form hides the roster. `n` in projects opens the same
@@ -98,7 +102,9 @@ No agent runs until you send the message. The form's send glyph breathes
 while the request runs (no word); a failure keeps the project and message and shows why.
 The project card has no separate input or pending-start line.
 
-**Past sessions** (0.22.0; the user: "the last line of each card show the last
+## Past sessions
+
+(0.22.0; the user: "the last line of each card show the last
 closed session (via omp session history?) and a button (same line) to open
 older sessions"). A card's last line is the project's last closed session:
 the newest omp session of the project's directory that no pane writes now,
@@ -144,7 +150,9 @@ it, and `o` opens the session explorer of the cursor's card; with the
 cursor on a past line the dock names the session and how long ago it was
 written.
 
-**Projects with no agent** (0.23.0; the user: "what about projects with no
+## Projects with no agent
+
+(0.23.0; the user: "what about projects with no
 active agents? perhaps derive from tern's own session list?"). Each named
 Tern session gives its project a card, also while no agent runs there: the
 header with the plus, then the last closed session and its older button; a
@@ -163,7 +171,9 @@ beside a known project's folder, when that folder holds `.git` (a session
 `Default` names no folder, so it has no card. The plus and a resume on such
 a card open the agent in that Tern session.
 
-**Folding** (0.26.0; the user: "I'd also like to collapse a project card by
+## Folding
+
+(0.26.0; the user: "I'd also like to collapse a project card by
 tapping its header"). A tap or click on a card's header, anywhere but its
 buttons, folds the card to its header; a second one unfolds it. A folded
 header says what it hides after the name: how many agents (`3 agents`) and,

@@ -23,7 +23,9 @@ On a screen 640 px wide or less, or 500 px high or less (the phone), the
 note goes and the row moves to the roster's foot with the phone's set of
 controls, in one thumb's reach (0.84.0; see [Phone](phone.md)).
 
-**Search:** click the find field (on a narrow screen, the one row's find
+## Search
+
+Click the find field (on a narrow screen, the one row's find
 pill) or press `/` in either view. Each typed key
 filters the roster. Search ignores case and splits the query into words;
 every word must occur in the card title, project name or folder. Message
@@ -42,7 +44,9 @@ Projects whose name or folder matches stay whole. Otherwise their matching
 agent and past-session lines stay, with the project's plus.
 A project with no match disappears. Both views share the query.
 
-**View 1, agents.** Four lanes. Every agent is in exactly one lane.
+## View 1, agents
+
+Four lanes. Every agent is in exactly one lane.
 Without a search filter, the lane counts add up to the number of agents. Each lane header shows the count
 and the name as text that lines up with the cards (no band). A lane with two
 or more facts shows them at the right end of the row; one fact alone shows
@@ -103,7 +107,9 @@ agent, the view says `No matching agents` and explains how to change the
 search. With no agent at all it says `No agents running`, with a separate
 explanation pointing to the start-an-agent control.
 
-**What a card shows.** Its colours come from Tern's theme, in light and dark:
+## What a card shows
+
+Its colours come from Tern's theme, in light and dark:
 the theme's warning colour means needs you, and only that; its accent marks
 working and the selected card.
 - *The header* (0.53.0; user, 2026-11-05, after the radar-trio prototype:
@@ -321,7 +327,9 @@ field moves typing there. Changing a settings page saves and ends the edit.
 Reply images use a horizontal scroller, so later images stay reachable when
 the keyboard leaves too little height for several rows.
 
-**Pasted images** (0.37.0; user, 2026-11-04: "I'd like to be able to paste
+## Pasted images
+
+(0.37.0; user, 2026-11-04: "I'd like to be able to paste
 images into the response and new agent fields, including iOS"). `⌘V` with an
 image on the clipboard, in the reply field (or a dialog's own answer) or the
 new-agent message, saves the image to

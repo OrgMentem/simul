@@ -10,7 +10,9 @@ last used) and a lifetime (how long it lives after that).
 | cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey in the bar; a card has no cache line |
 | unknown | The clock or the lifetime cannot be told | as warm in the bar, never red; a card has no cache line |
 
-**The lifetime.** In this order, and the shorter one when unsure:
+## The lifetime
+
+In this order, and the shorter one when unsure:
 
 1. *Measured.* omp's transcript says how long the cache it wrote lives
    (`usage.cttl`: `ephemeral1h` is 3600 s, `ephemeral5m` is 300 s; both in one turn
@@ -33,7 +35,9 @@ last used) and a lifetime (how long it lives after that).
 3. *Unknown.* A provider no rule covers (Muse, Command Code, xAI, …) has no
    lifetime unless the transcript measured one; its agent is `unknown`.
 
-**The clock.** For an omp agent, the start of its last request that used the
+## The clock
+
+For an omp agent, the start of its last request that used the
 cache (`message.timestamp` of the last assistant turn that read or wrote cache
 tokens; Anthropic counts the lifetime from the start of the request). A compaction
 or a switch to a different model after that turn marks the cache cold at once:
@@ -45,7 +49,8 @@ applies, counted from when the agent stopped or began to wait (an estimate, a
 little generous by the length of the last answer); a model no rule covers is
 `unknown`.
 
-**Which transcript.**
+## Which transcript
+
 
 - *Exact:* Tern itself says which session file an omp agent writes
   (`tern inspect --json`, `omp_session_file`). That is the link.

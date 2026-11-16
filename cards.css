@@ -269,14 +269,15 @@
 	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
 /* Give short card scrollers a 1px range so keys cannot reach the lane. */
-.ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view::after,
-.ar-card.is-open > .ar-s-body .sf-scroll-view > .ar-keep-inner::after {
+.ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view::after {
 	content:""; position:absolute; top:100%; height:1px; width:1px; pointer-events:none;
 }
 .ar-card > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] { flex:1 1 auto; min-height:0; gap:inherit; }
 [data-role=ar-card-text] > .sf-scroll-view { position:relative; gap:inherit; overscroll-behavior:contain; }
-.ar-card-body > [data-role=ar-card-text] { margin-right:-12px; }
-.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:12px; }
+/* The scroller spans the card's full width (its bar and `↓ N new` sit on the
+   card, not on the text column); the padding goes back inside it. */
+.ar-card-body > [data-role=ar-card-text] { margin:0 -12px; }
+.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:12px; padding-right:12px; }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--ar-scroll); }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
@@ -606,21 +607,11 @@
 
 /* ---------------------------------------------------------- the stream */
 
-/* Tern's `scroll` node scrolls, so padding and fades move onto it. */
+/* The stream shares the text box (`[data-role=ar-card-text]`, lib/v_card.luau);
+   its items sit closer and smaller than a reply's text. */
 .ar-card-body.ar-s-body {
-	overflow: hidden;
-	padding: 0;
-	mask-image: none;
+	gap: 2px;
 	font-size: 13px;
-}
-.ar-s-body > .sf-scroll {
-	flex: 1 1 auto;
-	min-height: 0;
-	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
-}
-.ar-s-body > .sf-scroll > .sf-scroll-view {
-	padding: 12px;
-	overscroll-behavior: contain;
 }
 
 /* A fold: Tern's quiet work line, a chevron at its end. */
@@ -894,10 +885,6 @@
 	height: 5px;
 	border-radius: 3px;
 	background: var(--accent);
-}
-/* Room under the last item for the pill, inside the scroller. */
-.ar-card-body.ar-s-body.has-pill > .sf-scroll > .sf-scroll-view {
-	padding-bottom: 40px;
 }
 
 /* --------------------------------------------- the panel as a hovercard */
@@ -1788,12 +1775,8 @@
 		padding-left: 10px;
 		padding-right: 10px;
 	}
-	.ar-card-body > [data-role=ar-card-text] { margin-right:-10px; }
-	.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:10px; }
-	.ar-s-body > .sf-scroll > .sf-scroll-view {
-		padding-left: 10px;
-		padding-right: 10px;
-	}
+	.ar-card-body > [data-role=ar-card-text] { margin:0 -10px; }
+	.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:10px; padding-right:10px; }
 }
 /* pane copy (tools/pane_css.py) */
 .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card-main {
@@ -1807,12 +1790,8 @@
 	padding-left: 10px;
 	padding-right: 10px;
 }
-:where(.pw-1100) .ar-card-body > [data-role=ar-card-text] { margin-right:-10px; }
-:where(.pw-1100) .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:10px; }
-:where(.pw-1100) .ar-s-body > .sf-scroll > .sf-scroll-view {
-	padding-left: 10px;
-	padding-right: 10px;
-}
+:where(.pw-1100) .ar-card-body > [data-role=ar-card-text] { margin:0 -10px; }
+:where(.pw-1100) .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:10px; padding-right:10px; }
 /* end pane copy */
 
 /* ----------------------------------------------- narrow (max-width 640px) */
@@ -2463,9 +2442,9 @@
    gradient, no blur: "instead of a blur, can that just be a transparency
    gradient"), its percentage over the text, with no gap to the quick replies.
    The scroller's 16px bottom padding lets the last line clear the band.
-   0.132.2: a working card's stream (lib/v_stream.luau: `.ar-s-body`, Tern's
-   `scroll` node, then the HUD pill's `.ar-s-box` before the line) gets the
-   same room; the line follows either (Tern matches no `~`). */
+   0.132.2: the HUD pill's `.ar-s-box` can sit between the text box and the
+   line (Tern matches no `~`). 0.132.3: the working stream uses the same text
+   box as every other card, so these rules cover it with no copies. */
 /* No strip under any open card's header (the needs card had this alone). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main:not(.is-row) {
 	padding-bottom: 0;
@@ -2479,15 +2458,8 @@
 	padding-top: 8px;
 	padding-bottom: 16px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body > .sf-scroll {
-	mask-image: none;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body > .sf-scroll > .sf-scroll-view {
-	padding-top: 8px;
-	padding-bottom: 16px;
-}
 /* The HUD pill sits 4px over the band; the stream's foot clears both. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body.has-pill > .sf-scroll > .sf-scroll-view {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body.has-pill > [data-role=ar-card-text] > .sf-scroll-view {
 	padding-bottom: 54px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-box .ar-s-pill {

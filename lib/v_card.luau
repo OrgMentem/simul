@@ -1763,24 +1763,24 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
 			-- The turn's prompt first, above the response (lib/v_prompt.luau).
 			if open then Prompt.decorate(ctx, agent, child) end
-			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 			if open and scroll_box ~= nil then
-				scroll_box.suffix = if stream then ".body.s" else "." .. child.p.key .. ".inner.keep-stay"
+				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end
 			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
 			wrapped.p.actions = child.p.actions
-			-- The working stream scrolls in Tern's own scroller, which keeps to
-			-- its end as the turn grows until the user scrolls up, then offers
-			-- `↓ N new` (user, 2026-11-09: "can the open working card also
-			-- auto scroll to follow new activity?"). The body stays the sized
-			-- box (cards.css); the scroller fills it.
-			if stream then
-				wrapped.c = { U.node("scroll", { key = "s", stick = "end", gap = "xs", bar = bar }, wrapped.c) }
-			else
-				-- Keep `inner` and its children's paths stable while Tern owns the scrollbar.
-				local inner = wrapped.c[1]
-				wrapped.c[1] = U.node("scroll", { key = "inner", role = "ar-card-text", bar = bar }, inner.c)
-			end
+			-- One text box for every card: Tern's scroller, keyed `inner` so its
+			-- children's paths stay stable while Tern owns the scrollbar. The
+			-- working stream's box also keeps to its end as the turn grows until
+			-- the user scrolls up, then offers `↓ N new` (user, 2026-11-09: "can
+			-- the open working card also auto scroll to follow new activity?").
+			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
+			local inner = wrapped.c[1]
+			wrapped.c[1] = U.node("scroll", {
+				key = "inner",
+				role = "ar-card-text",
+				stick = if stream then "end" else nil,
+				bar = bar,
+			}, inner.c)
 			kids[i] = wrapped
 		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)

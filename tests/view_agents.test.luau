@@ -1011,8 +1011,8 @@ do
 	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
 	check("stream: messages stay whole", Fake.find(Fake.by_key(body, "i2"), function(n) return n.k == "md" and n.p.text == LONG end) ~= nil)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
-	local scroller = Fake.by_key(body, "s")
-	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.s.inner") ~= nil)
+	local scroller = Fake.by_key(body, "inner")
+	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)
 	local stream_children = Fake.by_key(body, "inner").c
 	check("stream: the running call is last, before the backdrop", stream_children[#stream_children - 1].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
 	check("stream: only the running call has a spinner", #Fake.all(body, function(n) return n.k == "spinner" end) == 1)

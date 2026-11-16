@@ -1,5 +1,18 @@
 # Agent Radar changelog
 
+## Changes in 0.132.3
+
+The open working card's text box is now the same box as every other card's
+(user, 2026-11-16: "Do we need two different modes or methods of drawing
+these cards ... reduce the chance of drift"). Before, the live stream of a
+working card had its own scroller with its own padding, fades and gap rules,
+so 0.132.0's changes missed it. Now one scroller serves both; the stream only
+adds "keep to the end" and its tighter, smaller text. cards.css loses about 30
+lines. Nothing moves on a working card. On every card, the scrollbar and the
+`↓ N new` button now sit on the card's full width, so on a needs card that
+button is about 5 px further left, centred on the card like the working
+card's.
+
 ## Changes in 0.132.2
 
 An open working card now gets the same room as a needs card (user,

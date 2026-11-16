@@ -1,5 +1,32 @@
 # Agent Radar changelog
 
+## Changes in 0.135.6
+
+Two more ways a reply that reached its agent ended `Delivery not confirmed`
+(user, 2026-11-16: "yes do both"):
+
+- **A repeated text.** A quick reply such as **continue** sent again, when
+  its old copy was the only user message in the last 12 transcript
+  messages, looked like that old copy, and the receipt never confirmed it.
+  The receipt no longer reads a window of messages: right before the send
+  it notes omp's newest transcript node, and it then looks for the text in
+  the user messages omp adds after that node. omp keeps its node ids, so a
+  repeat and any number of tool-call steps between are no trouble. If omp
+  draws the transcript again (a compaction), the newest 12 rows count, and
+  only for a text the transcript did not hold before the send.
+- **An agent that is not omp.** Tern keeps no transcript of Claude Code or
+  Codex, so a reply to one could never confirm. It is now `sent` once Tern
+  takes it.
+
+Proof: a Tern 0.9.22 sandbox with a real omp 18.20.3 (haiku) and a probe
+plugin that runs the new code: **continue, reply OK** sent twice, each
+confirmed by its own new node and not by the old copy. The node shape (an
+`omp.user` card whose `md` holds the text as sent, line breaks kept) comes
+from the same sandbox. Tests cover both cases, a redrawn transcript and
+failed reads. Not checked on the iPhone, and not with a real Claude Code
+agent. A send still waiting for its receipt when this version loads ends
+`Delivery not confirmed`: its record has no anchor; it is never sent twice.
+
 ## Changes in 0.135.5
 
 Cleanup with nothing changed on screen (user, 2026-11-16: "yes", to the

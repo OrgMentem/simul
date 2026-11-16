@@ -29,8 +29,9 @@ local StartOptions = require("./start_options")
 
 local Actions = {}
 
--- The read of a pane's transcript region that a command's outcome starts
--- from: its top-level nodes (ids and roles), as many as Tern gives.
+-- The read of a pane's transcript region that a command's outcome and a
+-- send's receipt start from: its top-level nodes (ids and roles), as many
+-- as Tern gives.
 local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 
 -- The calls that reach agents and panes. The window builds them from the
@@ -251,62 +252,76 @@ function Actions.fingerprint(text: string): string
 	return string.format("%d:%s", #body, string.sub(Actions.sha256(body), 1, 16))
 end
 
-local function user_fingerprints(messages: { Message }): { string }
-	local out = {}
-	for _, message in messages do
-		if message.role == "user" and type(message.text) == "string" then
-			table.insert(out, Actions.fingerprint(message.text))
-		end
-	end
-	return out
-end
-
--- Whether the user messages now show `text_fp` as new after `baseline` (lists
--- aligned by their overlap); nil when that cannot be told.
-function Actions.delivered(baseline: { string }?, users: { string }, text_fp: string): boolean?
-	if baseline == nil then
+-- Whether a transcript read (`cx.agents:transcript`) holds the text among
+-- its user messages; nil when the read failed.
+local function holds(messages: { Message }?, text_fp: string): boolean?
+	if messages == nil then
 		return nil
 	end
-	local old, new = #baseline, #users
-	-- The old list's tail is the new list's head, as far as the 12-message
-	-- window kept it; the longest such overlap is the right one when a text
-	-- repeats. An empty old list overlaps with nothing and every message is new.
-	local overlap = 0
-	if old > 0 then
-		local found = false
-		for n = math.min(old, new), 1, -1 do
-			local same = true
-			for i = 1, n do
-				if baseline[old - n + i] ~= users[i] then
-					same = false
-					break
-				end
-			end
-			if same then
-				overlap, found = n, true
-				break
-			end
-		end
-		-- No overlap: every old user message left the window. The window reads
-		-- the last 12 messages of any role, and one turn of tool calls is a
-		-- message per step, so the new prompt alone can push the one old user
-		-- message out (user, 2026-11-16: sent, yet "Delivery not confirmed").
-		-- The transcript only grows, so each user message left is new. A text
-		-- the old list holds stays unknown: a copy of it may be an old one.
-		if not found then
-			for _, fp in baseline do
-				if fp == text_fp then
-					return nil
-				end
-			end
-		end
-	end
-	for i = overlap + 1, new do
-		if users[i] == text_fp then
+	for _, message in messages do
+		if message.role == "user" and type(message.text) == "string" and Actions.fingerprint(message.text) == text_fp then
 			return true
 		end
 	end
 	return false
+end
+
+-- The rows a receipt looks through when its anchor is gone (omp drew the
+-- transcript again, as after a compaction) or was never read: the newest.
+local REDRAWN_ROWS = 12
+
+-- The ids of omp's user messages (top-level nodes with role `omp.user`) in a
+-- read of the transcript region (MAIN_ROWS) after node `after`, oldest first.
+-- omp only adds nodes, and their ids stay until it draws the transcript
+-- again, so each of these came after the send, whatever its text and however
+-- many rows came between: a repeated quick reply is told from its old copy
+-- (user, 2026-11-16: a reply sent, yet "Delivery not confirmed"; the 12-message
+-- transcript window before 0.135.6 lost the old copy, and a repeat looked
+-- old). With `after` gone or nil, the user rows among the newest
+-- REDRAWN_ROWS, and `redrawn` is true: they may be older than the send. Nil
+-- when the read has no transcript.
+function Actions.user_rows(tree: any, after: string?): ({ string }?, boolean)
+	local main = if type(tree) == "table" then tree.main else nil
+	if type(main) ~= "table" or type(main.c) ~= "table" then
+		return nil, false
+	end
+	local kids = main.c
+	local from: number? = nil
+	if after ~= nil then
+		for i = #kids, 1, -1 do
+			if type(kids[i]) == "table" and kids[i].id == after then
+				from = i + 1
+				break
+			end
+		end
+	end
+	local out: { string } = {}
+	for i = from or math.max(1, #kids - REDRAWN_ROWS + 1), #kids do
+		local row = kids[i]
+		if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" and row.p.role == "omp.user" then
+			table.insert(out, row.id)
+		end
+	end
+	return out, from == nil
+end
+
+-- The text of a user message from a read of its row (`root` = the row's
+-- id): its `md` node's source, as sent. Probed in a Tern 0.9.22 sandbox with
+-- a real omp 18.20.3 (2026-11-16): a `card` with role `omp.user` holds a row
+-- of tools (copy, rewind, time), then an `md` whose `p.text` is the message
+-- with its line breaks, the text `cx.agents:transcript` gives too. Nil when
+-- the read has none.
+function Actions.row_text(tree: any): string?
+	local card = if type(tree) == "table" then tree.main else nil
+	if type(card) ~= "table" or type(card.c) ~= "table" then
+		return nil
+	end
+	for _, child in card.c do
+		if type(child) == "table" and child.k == "md" and type(child.p) == "table" and type(child.p.text) == "string" then
+			return child.p.text
+		end
+	end
+	return nil
 end
 
 -- Identity ---------------------------------------------------------------------
@@ -362,7 +377,8 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		pane = d.pane,
 		identity = d.identity,
 		text_fp = d.text_fp,
-		baseline = d.baseline,
+		known = d.known,
+		after = d.after,
 		deadline = d.deadline,
 		gen = d.gen,
 		state = d.state,
@@ -559,14 +575,20 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if dispatched[draft] then
 		return make_ack(ctx, "unconfirmed", "already dispatched")
 	end
-	-- A failed read is nil, never an empty list: nil can prove nothing later.
+	-- The receipt's evidence, read before the send and written with the
+	-- dispatch record, so a reload that adopts the record keeps it: the
+	-- transcript's newest node (the receipt reads the user rows after it),
+	-- and whether the transcript already holds the text (a failed read is
+	-- nil), since a transcript omp draws again proves only a new text.
+	local text_fp = Actions.fingerprint(text)
 	local before = ctx.verbs.transcript(cx, record.pane, C.TIME.receipt_last)
 	local dispatch: C.Dispatch = {
 		draft = draft,
 		pane = record.pane,
 		identity = identity,
-		text_fp = Actions.fingerprint(text),
-		baseline = if before ~= nil then user_fingerprints(before) else nil,
+		text_fp = text_fp,
+		known = holds(before, text_fp),
+		after = Commands.baseline(ctx.verbs.surface(cx, record.pane, MAIN_ROWS)),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
@@ -1349,6 +1371,14 @@ end
 -- Whether a text is an omp slash command (Contracts.is_command).
 Actions.command = C.is_command
 
+-- Whether the agent in `pane` is listed with another program than omp
+-- (Claude Code, Codex, Copilot). An agent with no program is taken for omp.
+local function not_omp(ctx: Ctx, pane: number): boolean
+	local agent = Model.by_pane(ctx.agents, pane)
+	local program = if agent ~= nil then agent.program else nil
+	return type(program) == "string" and program ~= "omp"
+end
+
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
 -- (run it after the window wrote handle's acks), after a fresh read of its agent,
 -- and moves it to `queued`; to `not_sent` when the read fails or the agent no
@@ -1460,6 +1490,11 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 					-- even though /btw has popped in the agent pane"); its
 					-- answer shows on the card (lib/btw.luau).
 					state = "sent"
+				elseif ok and not_omp(ctx, d.pane) then
+					-- Tern keeps no transcript of another agent (Claude Code,
+					-- Codex: `cx.agents:transcript` gives {}), so no receipt
+					-- can come: Tern taking the text is all there is to know.
+					state = "sent"
 				elseif ok then
 					state = "queued"
 				end
@@ -1520,10 +1555,29 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string
 	return outcome.state, outcome.detail
 end
 
--- One receipt step: checks at most one pending dispatch against the transcript
--- (Contracts.TIME.receipt_last messages); returns the acks to write and whether
--- they differ. The dispatch checked longest ago goes first, so one slow receipt
--- never starves the others.
+-- Whether omp's transcript shows the send: a user message after the anchor
+-- (`Actions.user_rows`) whose text is the sent text. A transcript omp drew
+-- again proves it only for a text the transcript did not hold before the
+-- send. Nil when that cannot be told (no transcript, or a redrawn one and a
+-- known or unread text).
+local function shown(cx: any, ctx: Ctx, d: C.Dispatch): boolean?
+	local ids, redrawn = Actions.user_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), d.after)
+	if ids == nil or (redrawn and d.known ~= false) then
+		return nil
+	end
+	for _, id in ids do
+		local text = Actions.row_text(ctx.verbs.surface(cx, d.pane, { as = "table", root = id, depth = 1, nodes = 40 }))
+		if text ~= nil and Actions.fingerprint(text) == d.text_fp then
+			return true
+		end
+	end
+	return false
+end
+
+-- One receipt step: checks at most one pending dispatch against omp's
+-- transcript (`shown`); returns the acks to write and whether they differ.
+-- The dispatch checked longest ago goes first, so one slow receipt never
+-- starves the others.
 function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local out = working(acks, ctx)
 	local changed = stale_header(acks, ctx)
@@ -1558,11 +1612,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		end
 		return out, true
 	end
-	local messages = ctx.verbs.transcript(cx, d.pane, C.TIME.receipt_last)
-	local seen: boolean? = nil
-	if messages ~= nil then
-		seen = Actions.delivered(d.baseline, user_fingerprints(messages), d.text_fp)
-	end
+	local seen = shown(cx, ctx, d)
 	local detail: string? = nil
 	-- omp shows a steered message after the running tool and a follow-up
 	-- after the turn: while the agent works, the receipt waits.

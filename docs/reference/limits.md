@@ -393,12 +393,22 @@
 - **Sends.** The roster never sends a reply to an agent in `waiting_input`:
   probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
   open and the text arrives as a new prompt after the dialog closes. Tern gives no
-  receipt, so `sent` is confirmed only from the transcript. A timed-out
+  receipt, so `sent` is confirmed only from omp's transcript surface (0.135.6:
+  the user rows after the newest node before the send). That depends on omp
+  18.20.3's nodes: a user message is a card with role `omp.user` whose `md`
+  holds the text. A later omp that draws them another way leaves every send
+  `delivery not confirmed`. Tern's surface read stops at 5000 nodes; a session
+  whose transcript has more top-level nodes than that cannot be confirmed (a
+  5.5-hour session with about 440 tool calls had 708, measured 2026-11-16). A
+  reply to an agent that is not omp (Claude Code, Codex) is `sent` once Tern
+  takes it: Tern keeps no transcript of it, and this was not run with a real
+  one. A timed-out
   receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
   from it, and a resend is a new send of the same text with a duplicate
   warning. The probe sent to a sandbox haiku omp (the text showed as a new
   user message 513 ms after the send). The receipt and dispatch logic is
-  tested with a fake agents API; it was not run against your own agents.
+  tested with a fake agents API and a probe of the new code on a sandbox omp
+  (2026-11-16); it was not run against your own agents.
 - **Answers depend on omp's dialog as omp 18.15 draws it** (Tern 0.9.9,
   2026-11-02): the node roles (`omp.editor.ask`, `omp.ask.options`, …), the
   row keys, the `Custom answer` and `Note for …` labels of its own field, the

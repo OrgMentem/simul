@@ -69,7 +69,8 @@ local function new_world()
 	return {
 		calls = {},
 		messages = {},
-		fail_reads = 0,
+		fail_reads = 0, -- transcript reads that fail
+		fail_surface = 0, -- surface reads that fail
 		ask_error = nil,
 		delivery_error = nil,
 		fresh = {},
@@ -97,6 +98,28 @@ local function last_call(world, verb: string)
 	for i = #world.calls, 1, -1 do
 		if world.calls[i].verb == verb then
 			return world.calls[i]
+		end
+	end
+	return nil
+end
+
+-- The reads of omp's transcript region (a receipt check's first read), and
+-- the pane of the newest one.
+local function main_reads(world): number
+	local n = 0
+	for _, call in world.calls do
+		if call.verb == "surface" and call.root == "main" then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function last_main_pane(world): number?
+	for i = #world.calls, 1, -1 do
+		local call = world.calls[i]
+		if call.verb == "surface" and call.root == "main" then
+			return call.pane
 		end
 	end
 	return nil
@@ -268,10 +291,48 @@ local function make_verbs(world)
 			log("keys", pane, { text = text })
 			return true, nil
 		end,
-		-- A pane's surface: `world.surface(pane, opts)` when the test gives one.
+		-- A pane's surface: `world.surface(pane, opts)` when the test gives
+		-- one, else omp's transcript region drawn from `world.messages`, as
+		-- omp 18.20.3 draws it: one top-level node per message (id `m.id`,
+		-- else its place), a user message a card with role `omp.user` whose
+		-- `md` child holds the text.
 		surface = function(_cx, pane, opts)
 			log("surface", pane, { root = opts.root })
-			return if world.surface ~= nil then world.surface(pane, opts) else nil
+			if world.surface ~= nil then
+				return world.surface(pane, opts)
+			end
+			local all = world.messages[pane]
+			if all == nil then
+				return nil
+			end
+			if world.fail_surface > 0 then
+				world.fail_surface -= 1
+				return nil
+			end
+			local function node(i: number, whole: boolean)
+				local m = all[i]
+				local id = m.id or tostring(i)
+				local user = m.role == "user"
+				return {
+					id = id,
+					k = if user then "card" else "col",
+					p = { role = if user then "omp.user" else "omp.assistant" },
+					c = if whole then { { id = id .. ".tools", k = "row", p = { role = "omp.user.tools" } }, { id = id .. ".1", k = "md", p = { text = m.text } } } else nil,
+				}
+			end
+			if opts.root == "main" then
+				local rows = {}
+				for i in all do
+					table.insert(rows, node(i, false))
+				end
+				return { main = { id = "main", k = "col", c = rows } }
+			end
+			for i, m in all do
+				if (m.id or tostring(i)) == opts.root then
+					return { main = node(i, true) }
+				end
+			end
+			return nil
 		end,
 	}
 end
@@ -425,9 +486,9 @@ do
 	check("recall: omp's Edit gets the text as sent", count(world, "recall", 5) == 1 and last_call(world, "recall").text == "use the cache" and ack_of(acks, "900.b1.3").status == "done", show(ack_of(acks, "900.b1.3")))
 	local held = ack_of(acks, "900.b1.2")
 	check("recall: the recalled send's receipt stops", held.status == "done" and held.detail == "recalled" and held.dispatch.state == "done", show(held))
-	local reads = count(world, "transcript")
+	local reads = main_reads(world)
 	acks = tick(acks, ctx)
-	check("recall: a recalled send is never read again", count(world, "transcript") == reads)
+	check("recall: a recalled send is never read again", main_reads(world) == reads)
 	world.recall_fails = true
 	local refused = cycle(box({ rec("900.b1.4", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.9", text = "x" } }) }), acks, ctx)
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
@@ -525,20 +586,21 @@ do
 		and d.identity.pane == 5 and d.identity.since == 100
 		and d.text_fp == Actions.fingerprint("hello there")
 		and d.deadline == NOW + C.TIME.receipt_timeout_s
-		and d.baseline ~= nil and #d.baseline == 1 and d.baseline[1] == Actions.fingerprint("first question"), show(d))
-	check("send: baseline read asks the transcript for the receipt window", last_call(world, "transcript").last == C.TIME.receipt_last)
+		and d.known == false and d.after == "2", show(d))
+	check("send: the transcript read before it covers the receipt window", last_call(world, "transcript").last == C.TIME.receipt_last)
 	check("send: handle never calls ask", count(world, "ask") == 0)
 	check("send: acks carry the schema, window and gen", acks.schema == C.SCHEMA and acks.window == "main" and acks.gen == "g1")
 
 	-- Before its own ask a dispatch is not receipt-checked.
-	local reads = count(world, "transcript")
+	local reads = main_reads(world)
 	acks = tick(roundtrip(acks), ctx)
-	check("send: a dispatch waiting for its ask is not checked", count(world, "transcript") == reads and ack_of(acks, "900.b1.1").status == "sending")
+	check("send: a dispatch waiting for its ask is not checked", main_reads(world) == reads and ack_of(acks, "900.b1.1").status == "sending")
 
 	acks = roundtrip(acks)
 	acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
 	ack = ack_of(acks, "900.b1.1")
 	check("send: dispatch asks once and queues", count(world, "ask") == 1 and ack.status == "queued" and ack.dispatch.state == "queued", show(ack))
+	check("send: the transcript's newest node before the ask is the anchor", ack.dispatch.after == "2", show(ack.dispatch))
 	check("send: ask gets the pane and the text", last_call(world, "ask").pane == 5 and last_call(world, "ask").text == "hello there")
 
 	-- Asking again from the same acks does not ask again.
@@ -557,11 +619,25 @@ do
 	ack = ack_of(acks, "900.b1.1")
 	check("send: the new user message gives sent", ack.status == "sent" and ack.dispatch.state == "sent", show(ack))
 
-	reads = count(world, "transcript")
+	reads = main_reads(world)
 	ctx.now = NOW + 3
 	acks = tick(acks, ctx)
 	acks = cycle(outbox, acks, ctx)
-	check("send: a sent dispatch is never read, asked or handled again", count(world, "transcript") == reads and count(world, "ask") == 1 and ack_of(acks, "900.b1.1").status == "sent")
+	check("send: a sent dispatch is never read, asked or handled again", main_reads(world) == reads and count(world, "ask") == 1 and ack_of(acks, "900.b1.1").status == "sent")
+end
+
+-- An agent that is not omp (Claude Code) has no transcript in Tern: a send
+-- it takes is sent at once, and no receipt waits for it.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "claude" }), row(6, "idle", 100, { program = "omp" }) })
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there"), send_rec("900.b1.2", 6, "hello there") }), nil, ctx)
+	check("not omp: sent once Tern takes it", ack_of(acks, "900.b1.1").status == "sent" and count(world, "ask", 5) == 1, show(ack_of(acks, "900.b1.1")))
+	check("not omp: an omp still waits for its receipt", ack_of(acks, "900.b1.2").status == "queued", show(ack_of(acks, "900.b1.2")))
+	world.ask_error = "no prompt"
+	local failed = cycle(box({ send_rec("900.b1.3", 5, "again") }), nil, ctx)
+	check("not omp: a refused ask still fails", ack_of(failed, "900.b1.3").status == "failed", show(ack_of(failed, "900.b1.3")))
 end
 
 -- An identity change gives not_sent before any ask or read.
@@ -623,10 +699,10 @@ do
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	check("ask failure: failed with the error", ack.status == "failed" and ack.detail == "omp needs updating" and ack.dispatch.state == "failed", show(ack))
-	local reads = count(world, "transcript")
+	local reads = main_reads(world)
 	acks = tick(acks, ctx)
 	acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), acks, ctx)
-	check("ask failure: no read and no second ask", count(world, "transcript") == reads and count(world, "ask") == 1)
+	check("ask failure: no read and no second ask", main_reads(world) == reads and count(world, "ask") == 1)
 end
 
 -- Tern's own alert (its inbox entry) is cleared for the agent a send or an
@@ -675,11 +751,14 @@ do
 end
 
 -- A reload: a new generation adopts the dispatch, never asks, and confirms.
+-- The text is already in the transcript once, so only the anchor written
+-- with the record before the ask can tell the new copy from the old one
+-- (a sent dispatch whose `queued` ack was lost comes back as `sending`).
 do
 	for _, stage in { "sending", "queued" } do
 		Actions.reset()
 		local world = new_world()
-		world.messages[5] = { user("first") }
+		world.messages[5] = { user("hello there"), assistant("hi") }
 		local ctx1 = make_ctx(world, nil, "g1")
 		local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
 		local acks = Actions.handle(nil, roundtrip(outbox), nil, ctx1)
@@ -714,7 +793,7 @@ do
 	world.messages[5] = { user("go on"), assistant("working on it"), user("hello there"), assistant("done") }
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	check("repeat: the baseline already holds the text", ack_of(acks, "900.b1.1").dispatch.baseline[2] == Actions.fingerprint("hello there"))
+	check("repeat: the transcript already holds the text", ack_of(acks, "900.b1.1").dispatch.known == true)
 	for i = 1, 3 do
 		ctx.now = NOW + i
 		acks = tick(acks, ctx)
@@ -730,7 +809,34 @@ do
 	check("repeat: the new copy confirms", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
 end
 
--- A failed first read leaves a nil baseline: nothing proves a delivery.
+-- A repeated quick reply whose old copy was the only user message among
+-- the last 12: the new copy confirms (user, 2026-11-16; before 0.135.6 the
+-- old copy left the transcript window and the new one looked old).
+do
+	Actions.reset()
+	local world = new_world()
+	local turn = { user("continue") }
+	for _ = 1, 10 do
+		table.insert(turn, assistant(""))
+	end
+	table.insert(turn, assistant("Done."))
+	world.messages[5] = turn
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "continue") }), nil, ctx)
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("repeat slid out: the old copy does not confirm", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+	table.insert(world.messages[5], user("continue"))
+	for _ = 1, 14 do
+		table.insert(world.messages[5], assistant(""))
+	end
+	ctx.now = NOW + 2
+	acks = tick(acks, ctx)
+	check("repeat slid out: the new copy confirms, rows after it or not", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
+end
+
+-- A transcript read that fails before the send costs nothing while the
+-- anchor holds; with the anchor's read failed too, nothing proves a delivery.
 do
 	Actions.reset()
 	local world = new_world()
@@ -739,37 +845,53 @@ do
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
-	check("failed first read: dispatch goes ahead with a nil baseline", ack.status == "queued" and ack.dispatch.baseline == nil and count(world, "ask") == 1, show(ack))
+	check("failed first read: dispatch goes ahead, the text unknown", ack.status == "queued" and ack.dispatch.known == nil and ack.dispatch.after == "1" and count(world, "ask") == 1, show(ack))
+	table.insert(world.messages[5], user("hello there"))
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("failed first read: the anchor still confirms", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("first") }
+	world.fail_reads, world.fail_surface = 1, 1
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	ack = ack_of(acks, "900.b1.1")
+	check("failed first reads: dispatch goes ahead with no anchor", ack.status == "queued" and ack.dispatch.after == nil and count(world, "ask") == 1, show(ack))
 	table.insert(world.messages[5], user("hello there"))
 	for i = 1, 5 do
 		ctx.now = NOW + i * 10
 		acks = tick(acks, ctx)
 		if i < 5 then
-			check("failed first read: no sent without a baseline (check " .. i .. ")", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+			check("failed first reads: no sent without either (check " .. i .. ")", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
 		end
 	end
 	ctx.now = NOW + C.TIME.receipt_timeout_s
 	acks = tick(acks, ctx)
-	check("failed first read: ends unconfirmed", ack_of(acks, "900.b1.1").status == "unconfirmed", ack_of(acks, "900.b1.1").status)
-	check("failed first read: still one ask", count(world, "ask") == 1)
+	check("failed first reads: ends unconfirmed", ack_of(acks, "900.b1.1").status == "unconfirmed", ack_of(acks, "900.b1.1").status)
+	check("failed first reads: still one ask", count(world, "ask") == 1)
 end
 
--- A baseline that cannot be aligned proves nothing for a text it holds: a
--- copy of it may be the old one.
+-- omp drew the transcript again (new node ids, as after a compaction): the
+-- newest user messages prove a text the transcript did not hold before the
+-- send, never one it held.
 do
-	Actions.reset()
-	local world = new_world()
-	world.messages[5] = { user("hello there"), user("first") }
-	local ctx = make_ctx(world)
-	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	world.messages[5] = { user("something else"), user("hello there") }
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("no overlap, a text the baseline holds: no sent", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+	for _, case in { { "a new text", "hello there", "sent" }, { "a known text", "first", "confirming" } } do
+		Actions.reset()
+		local world = new_world()
+		world.messages[5] = { { role = "user", text = "first", id = "a" } }
+		local ctx = make_ctx(world)
+		local acks = cycle(box({ send_rec("900.b1.1", 5, case[2]) }), nil, ctx)
+		world.messages[5] = { { role = "assistant", text = "summary", id = "x" }, { role = "user", text = "first", id = "y" }, { role = "user", text = "hello there", id = "z" } }
+		ctx.now = NOW + 1
+		acks = tick(acks, ctx)
+		check("redrawn, " .. case[1] .. ": " .. case[3], ack_of(acks, "900.b1.1").status == case[3], ack_of(acks, "900.b1.1").status)
+	end
 end
 
--- The new prompt pushes the one old user message out of the 12-message
--- window (a turn of tool calls is a message per step): it is still sent.
+-- The new prompt pushes the one old user message out of the last 12
+-- messages (a turn of tool calls is a message per step): it is still sent.
 -- The user's session, 2026-11-16: the prompt, 11 step messages, then the send.
 do
 	Actions.reset()
@@ -782,7 +904,6 @@ do
 	world.messages[5] = turn
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "any other improvements?") }), nil, ctx)
-	check("slid out: the baseline holds the old prompt", #ack_of(acks, "900.b1.1").dispatch.baseline == 1)
 	table.insert(world.messages[5], user("any other improvements?"))
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
@@ -796,7 +917,7 @@ do
 	world.messages[5] = { user("first") }
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	world.fail_reads = 2
+	world.fail_surface = 2
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
 	check("failed receipt read: stays confirming", ack_of(acks, "900.b1.1").status == "confirming")
@@ -821,9 +942,9 @@ do
 	acks = tick(acks, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	check("delivery_error: not_delivered with the reason", ack.status == "not_delivered" and ack.detail == "omp needs updating" and ack.dispatch.state == "not_delivered", show(ack))
-	local asks, reads = count(world, "ask"), count(world, "transcript")
+	local asks, reads = count(world, "ask"), main_reads(world)
 	acks = tick(acks, ctx)
-	check("delivery_error: nothing retries", count(world, "ask") == asks and count(world, "transcript") == reads)
+	check("delivery_error: nothing retries", count(world, "ask") == asks and main_reads(world) == reads)
 end
 
 -- The deadline gives unconfirmed, once, and never a retry.
@@ -839,11 +960,11 @@ do
 	ctx.now = NOW + C.TIME.receipt_timeout_s
 	acks = tick(acks, ctx)
 	check("deadline: unconfirmed at it", ack_of(acks, "900.b1.1").status == "unconfirmed" and ack_of(acks, "900.b1.1").dispatch.state == "unconfirmed")
-	local reads = count(world, "transcript")
+	local reads = main_reads(world)
 	ctx.now = NOW + 500
 	acks = tick(acks, ctx)
 	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), acks, ctx)
-	check("deadline: no retry, no more reads", count(world, "ask") == 1 and count(world, "transcript") == reads and ack_of(acks, "900.b1.1").status == "unconfirmed")
+	check("deadline: no retry, no more reads", count(world, "ask") == 1 and main_reads(world) == reads and ack_of(acks, "900.b1.1").status == "unconfirmed")
 
 	-- The last read before the deadline still counts.
 	Actions.reset()
@@ -869,16 +990,16 @@ do
 	check("one check: both dispatches queued", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.2").status == "queued")
 	local order = {}
 	for i = 1, 4 do
-		local before = count(world, "transcript")
+		local before = main_reads(world)
 		ctx.now = NOW + i
 		acks = tick(acks, ctx)
-		check("one check: tick " .. i .. " reads once", count(world, "transcript") - before == 1, tostring(count(world, "transcript") - before))
-		table.insert(order, last_call(world, "transcript").pane)
+		check("one check: tick " .. i .. " reads once", main_reads(world) - before == 1, tostring(main_reads(world) - before))
+		table.insert(order, last_main_pane(world))
 	end
 	check("one check: the panes take turns", order[1] == 5 and order[2] == 6 and order[3] == 5 and order[4] == 6, show(order))
-	local before = count(world, "transcript")
+	local before = main_reads(world)
 	local idle = tick(roundtrip(cycle(box({}), nil, ctx)), ctx)
-	check("one check: nothing pending reads nothing", count(world, "transcript") == before and final_count(idle) == 0)
+	check("one check: nothing pending reads nothing", main_reads(world) == before and final_count(idle) == 0)
 end
 
 -- Close and interrupt: identity first, then exactly one call per record.
@@ -2086,21 +2207,50 @@ do
 	check("escaping: room again after one is consumed", ack_of(freed, "900.b1.new") ~= nil and ack_of(freed, "900.b1.new").status == "done")
 end
 
--- delivered: the old and new lists align by their overlap.
+-- user_rows and row_text read omp's transcript region as omp 18.20.3 draws
+-- it (probed in a Tern 0.9.22 sandbox, 2026-11-16).
 do
-	check("delivered: no baseline cannot tell", Actions.delivered(nil, { "a" }, "a") == nil)
-	check("delivered: an empty baseline makes every message new", Actions.delivered({}, { "a" }, "a") == true)
-	check("delivered: an empty baseline and no match is false", Actions.delivered({}, { "b" }, "a") == false)
-	check("delivered: the text among the new messages", Actions.delivered({ "a", "b" }, { "a", "b", "c" }, "c") == true)
-	check("delivered: no new message is false", Actions.delivered({ "a", "b" }, { "a", "b" }, "c") == false)
-	check("delivered: a window that slid still aligns", Actions.delivered({ "a", "b" }, { "b", "c" }, "c") == true)
-	check("delivered: no overlap makes every message new", Actions.delivered({ "a", "b" }, { "x", "y" }, "x") == true)
-	check("delivered: no overlap and no match is false", Actions.delivered({ "a", "b" }, { "x", "y" }, "z") == false)
-	check("delivered: no overlap and a text the baseline holds cannot tell", Actions.delivered({ "x", "b" }, { "y", "x" }, "x") == nil)
-	check("delivered: nothing now cannot tell", Actions.delivered({ "a" }, {}, "a") == nil)
-	check("delivered: an old copy is not new", Actions.delivered({ "c", "a" }, { "c", "a" }, "c") == false)
-	check("delivered: a repeat after the overlap is new", Actions.delivered({ "a", "c" }, { "a", "c", "c" }, "c") == true)
-	check("delivered: a repeat that is missing is false", Actions.delivered({ "a", "c" }, { "a", "c" }, "c") == false)
+	local function tree(ids: { string })
+		local rows = { { id = "m", k = "spacer" }, { id = "1", k = "card", p = { role = "omp.welcome" } } }
+		for _, id in ids do
+			local user = string.sub(id, 1, 1) == "u"
+			table.insert(rows, { id = id, k = if user then "card" else "col", p = { role = if user then "omp.user" else "omp.assistant" } })
+		end
+		return { main = { id = "main", k = "col", c = rows }, surface = { id = "s:1", role = "omp.session" } }
+	end
+	local function same(a: { string }?, b: { string }): boolean
+		return a ~= nil and table.concat(a, ",") == table.concat(b, ",")
+	end
+	local after, redrawn = Actions.user_rows(tree({ "u1", "a1", "u2", "a2", "u3" }), "a1")
+	check("user_rows: the user rows after the anchor, oldest first", same(after, { "u2", "u3" }) and redrawn == false, show(after))
+	after, redrawn = Actions.user_rows(tree({ "u1", "a1" }), "a1")
+	check("user_rows: none after the anchor", same(after, {}) and redrawn == false, show(after))
+	local many = { "u0" }
+	for i = 1, 20 do
+		table.insert(many, "a" .. i)
+	end
+	table.insert(many, "u9")
+	after, redrawn = Actions.user_rows(tree(many), "u0")
+	check("user_rows: any number of rows between", same(after, { "u9" }) and redrawn == false, show(after))
+	after, redrawn = Actions.user_rows(tree(many), "gone")
+	check("user_rows: an anchor that is gone gives the newest rows, redrawn", same(after, { "u9" }) and redrawn == true, show(after))
+	after, redrawn = Actions.user_rows(tree({ "u1", "a1" }), nil)
+	check("user_rows: no anchor gives the newest rows, redrawn", same(after, { "u1" }) and redrawn == true, show(after))
+	check("user_rows: no transcript is nil", Actions.user_rows(nil, "a1") == nil and Actions.user_rows({ main = { id = "dock", k = "col" } }, "a1") == nil)
+
+	local card = {
+		main = {
+			id = "r",
+			k = "card",
+			p = { role = "omp.user", tone = "user" },
+			c = {
+				{ id = "r.tools", k = "row", p = { role = "omp.user.tools" }, c = { { id = "r.tools/3", k = "text", p = { role = "omp.user.time", spans = { { s = "dim mono", t = "06:39 PM" } } } } } },
+				{ id = "r.1", k = "md", p = { text = "say OK\nand nothing else" } },
+			},
+		},
+	}
+	check("row_text: the md node's source, line breaks kept", Actions.row_text(card) == "say OK\nand nothing else", tostring(Actions.row_text(card)))
+	check("row_text: a row with no md is nil", Actions.row_text({ main = { id = "t", k = "col", c = { { id = "t.1", k = "text", p = { text = "OK" } } } } }) == nil)
 end
 
 -- fingerprint and identity_ok.

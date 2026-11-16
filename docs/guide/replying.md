@@ -276,7 +276,7 @@ Before each send the window checks the agent's identity (see
 | `sending` | the window took the send |
 | `queued` | `ask` took the text |
 | `confirming` | the window waits for the text to show in the transcript |
-| `sent` | the transcript shows the text; a sent typed text leaves the editor, and a quick reply leaves it as it was |
+| `sent` | the transcript shows the text (an agent that is not omp, such as Claude Code: Tern took it); a sent typed text leaves the editor, and a quick reply leaves it as it was |
 | `Not sent: the agent changed` | the identity check failed; nothing was sent |
 | `not delivered: …` | Tern reported a `delivery_error` |
 | `Delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |

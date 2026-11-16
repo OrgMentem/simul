@@ -1050,7 +1050,14 @@ export type Dispatch = {
 	pane: number,
 	identity: Identity,
 	text_fp: string,
-	baseline: { string }?, -- fingerprints of the user messages before the send; nil when that read failed
+	-- Whether the transcript held the text among its user messages before the
+	-- send (nil: that read failed): a transcript omp draws again during the
+	-- receipt then proves nothing.
+	known: boolean?,
+	-- The id of the transcript's newest top-level node before the send (nil:
+	-- no transcript, or that read failed); the receipt looks for the text in
+	-- the user messages after it (Actions.user_rows).
+	after: string?,
 	deadline: number,
 	gen: string, -- the window generation that sent it
 	state: Status,

@@ -70,11 +70,17 @@ local function count(shown: number, accepted: number)
 	})
 end
 
+local function restore_text(roster: any, pane: number, text: string)
+	local draft = roster.ui.drafts[tostring(pane)]
+	if draft ~= nil and draft.buf.text == "" then Reply.replace(draft, text) end
+end
+
 function V.cancel(roster: any, pane: number)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
 	if pending ~= nil and pending.offer ~= nil and not pending.chosen then log(roster, pending.offer, "choice", "cancel") end
 	if pending ~= nil then
+		restore_text(roster, pane, pending.text)
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 	end
@@ -106,7 +112,8 @@ local function deliver(roster: any, pane: number, pending: any)
 	local s = state(roster.ui)
 	if s.held[pane] ~= pending then return end
 	s.held[pane], s.bypass[pane] = nil, pending.text
-	pending.send()
+	restore_text(roster, pane, pending.text)
+	pending.send(pending.text)
 	redraw(roster)
 end
 
@@ -164,7 +171,7 @@ end
 
 -- Called before Reply.action creates a send record. The recommender runs in
 -- the window, not the block that the phone shares with the Mac.
-function V.hold(roster: any, agent: any, text: string, send: () -> (), run: (string) -> ()): boolean
+function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> ()): boolean
 	local s, pane = state(roster.ui), agent.pane
 	if s.bypass[pane] == text then s.bypass[pane] = nil; return false end
 	if C.is_command(text) or string.find(text, "%S") == nil or agent.state ~= "idle" then return false end

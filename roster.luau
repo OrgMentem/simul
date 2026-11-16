@@ -3447,14 +3447,14 @@ end
 -- keeps its text in the card's answers until Submit (`form_text`).
 -- A send to a working agent (Model.steers) needs `mode`: without one, its card
 -- shows the modes first (`ui.choosing`), and the pick sends.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?)
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?)
 	local ui = roster.ui
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
 		return
 	end
-	if prompt == nil then
+	if prompt == nil and submitted == nil then
 		local typed = ui.drafts[tostring(pane)]
 		if typed == nil or blank(typed.buf.text) then
 			return
@@ -3483,7 +3483,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	-- A text that omp runs as code (`!…` bash, `$ …` Python; C.runs_code)
 	-- does something in the agent's pane: it goes on a second send only.
-	local wanted = prompt or Reply.text(Reply.draft(ui, agent, os.time()))
+	local wanted = submitted or prompt or Reply.text(Reply.draft(ui, agent, os.time()))
 	local code = if answer == nil then C.runs_code(wanted) else nil
 	if code ~= nil and roster.armed[pane] ~= wanted then
 		roster.armed[pane] = wanted
@@ -3555,10 +3555,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		leave_editor(roster)
 		return
 	end
-	local text = prompt or draft.buf.text
+	local text = submitted or prompt or draft.buf.text
 	-- A slash command often repeats (/compact again): only a plain text asks
 	-- once more for a resend.
-	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(text) and Reply.duplicate(draft)))
+	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(text) and draft.last_sent == text))
 	if again and roster.armed[pane] ~= text then
 		roster.armed[pane] = text
 		notice(roster, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm")
@@ -3570,14 +3570,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, text,
-		function() do_send(roster, pane, prompt, mode) end,
+		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text) end,
 		function(command) do_send(roster, pane, "/" .. command, nil) end) then
 		save_now(roster)
 		leave_editor(roster)
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
-	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode)
+	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode, submitted)
 	if record == nil then
 		if prompt ~= nil or Reply.in_flight(draft) then
 			notice(roster, "The last send is still on its way")

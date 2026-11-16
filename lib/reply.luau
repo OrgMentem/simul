@@ -221,10 +221,11 @@ end
 -- the agent's dialog (act `answer`).
 -- `mode` is how a working agent takes it (C.Mode). A prediction sent from
 -- the field does not fill it again.
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?): C.Action?
+-- `submitted` freezes a delayed field send and keeps its normal image handling.
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?, submitted: string?): C.Action?
 	-- `sent_text` is the field's own text (its image tokens), which `sent`
 	-- clears; the payload names the images as omp's mentions (Images.expand).
-	local sent = text or draft.buf.text
+	local sent = submitted or text or draft.buf.text
 	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
 	local wire = if text == nil then Images.expand(sent, draft.buf.images) else sent
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter

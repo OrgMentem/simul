@@ -2,6 +2,8 @@
 -- Synthetic receipts and clocks; no process, session or network access.
 local V = require("../lib/v_cold")
 local Reply = require("../lib/reply")
+local Bridge = require("../lib/cold_window")
+local Cold = require("../lib/cold")
 local failures = 0
 local function check(name: string, ok: boolean)
 	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
@@ -22,7 +24,7 @@ local function make()
 		process = { run = function(argv, opts, cb) table.insert(writes, { argv = argv, opts = opts }); cb({ status = 0 }) end },
 	}
 	getfenv(V.act).tern = api
-	local agent = { pane = 7, omp_session = "session", state = "idle", since = 1, cwd = "/fixture", title = "Fixture",
+	local agent = { pane = 7, omp_session = "session", session_file = "/fixture/session.jsonl", state = "idle", since = 1, cwd = "/fixture", title = "Fixture",
 		model_key = OPUS, current_model = OPUS, model = "claude-opus-5-5", context = 0.037, context_total = "1M", context_tokens = 37000,
 		cache = { tone = "cold", ttl = 3600 }, compaction = { id = "summary", method = "remote", reason = "idle", at = 1,
 			before = 369000, after = 37000, goals = {}, cover = 0.22, user_since = 0, undo = "ok" } }
@@ -94,5 +96,60 @@ do
 	agent.model = "claude-sonnet-5-5"
 	advance(450)
 	check("old feed can confirm through Tern's model id", #calls == 2)
+end
+
+do
+	local roster, agent, calls, advance, _, _, store = make()
+	local submitted = "Use the earlier decision and preserve the field names in the agreed plan."
+	agent.prediction = submitted
+	local draft = Reply.draft(roster.ui, agent, 1)
+	local received = nil
+	check("the submitted prediction is not typed text", draft.buf.text == submitted and Reply.typed(draft) == "")
+	check("a prediction waits for the recommendation", V.hold(roster, agent, submitted, function(text)
+		received = text
+		local record = Reply.action(roster.ui, draft, roster.pane, 1, nil, nil, nil, text)
+		if record ~= nil then table.insert(calls, record) end
+	end, function() end))
+	agent.prediction = nil
+	Reply.sync(draft, nil)
+	check("omp can remove the prediction during the wait", draft.buf.text == "" and Reply.typed(draft) == "")
+	local request = store[Bridge.request_key(roster.pane)]
+	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, submitted, { ok = true, unrecoverable = 0.65 }) }
+	advance(100)
+	V.choose(roster, agent.pane, "keep")
+	check("the held send uses the captured prediction", received == submitted and #calls == 1 and calls[1].payload.text == submitted)
+	check("the send keeps the captured text until its receipt", draft.sent_text == submitted and draft.buf.text == submitted)
+end
+
+do
+	local roster, agent, calls, advance = make()
+	local submitted = "Keep the earlier decision and its exact field names."
+	agent.prediction = submitted
+	local draft = Reply.draft(roster.ui, agent, 1)
+	V.hold(roster, agent, submitted, function(text) table.insert(calls, text) end, function() end)
+	agent.prediction = nil
+	Reply.sync(draft, nil)
+	V.cancel(roster, agent.pane)
+	check("cancelling restores a vanished prediction as user text", draft.buf.text == submitted and draft.predicted == nil)
+	advance(8000)
+	check("a cancelled prediction never sends", #calls == 0)
+	Reply.clear(draft)
+	agent.prediction = submitted
+	Reply.sync(draft, submitted)
+	V.hold(roster, agent, submitted, function(text) table.insert(calls, text) end, function() end)
+	Reply.replace(draft, "My new draft")
+	V.cancel(roster, agent.pane)
+	check("cancelling keeps a later edit", draft.buf.text == "My new draft")
+end
+
+do
+	local roster, agent = make()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	local submitted = "See " .. require("../lib/images").ICON .. "#1"
+	Reply.replace(draft, "A newer field value")
+	draft.buf.images = { "/fixture/image.png" }
+	local record = Reply.action(roster.ui, draft, roster.pane, 1, nil, nil, nil, submitted)
+	check("a frozen field send does not read the current field text", record ~= nil and record.payload.text == "See @/fixture/image.png")
+	check("a frozen field send keeps normal image expansion", draft.sent_text == submitted)
 end
 if failures > 0 then error(tostring(failures) .. " failures") end

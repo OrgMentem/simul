@@ -1964,7 +1964,7 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "turns")
 	part()
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
@@ -1975,7 +1975,7 @@ local function poll(cx: WindowCx)
 			rows[i] = item
 		end
 		local extra = item :: any
-		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true })
+		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true })
 	end
 	local stored = load_since()
 	if prev == nil then
@@ -2018,6 +2018,7 @@ local function poll(cx: WindowCx)
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
+		agent.alerted = entry.alerted
 		agent.result = entry.result
 		-- A listed pane in no tab: parked, unless it waits for input, which still
 		-- toasts and queues (its card brings it back all the same).
@@ -2062,11 +2063,16 @@ local function poll(cx: WindowCx)
 		waited = true
 	end
 	-- After a safe point, take dismissals and finished turns from fresh state.
+	-- A card built before another window stored the pane's exit acts on the
+	-- spell the exit holds (`radar.acted`).
 	local current = times
 	if waited then
 		current = load_since()
 		for _, agent in list do
 			local entry = current[tostring(agent.pane)]
+			if entry ~= nil and agent.state ~= "exited" then
+				entry = radar.acted(entry)
+			end
 			if entry ~= nil then
 				agent.dismissed = entry.dismissed
 				agent.auto_dismissed = entry.auto

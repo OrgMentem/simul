@@ -6,6 +6,19 @@
   This is an accepted edge: Radar takes the path from the person's setting,
   not from the area's first path.
 
+- Finished turns through a Tern update (0.132.4): `tests/radar.test.luau`
+  replays what the user's window listed on 2026-11-16 at 12:49 (idle panes listed
+  as exited for 2 to 3 s, then idle), and fails without the fix. Tern
+  0.9.22 sandbox probes with real haiku omps (2026-11-16) gave the rest. A
+  daemon stopped with SIGTERM made the app list no agent for 0.6 s; it then
+  started a new daemon, which ran each omp again with `--restore` in the same
+  pane, and the alerts stayed. An app relaunch cleared every alert. An omp that
+  quit at a shell prompt left the list and was never listed as exited. Not
+  proven: the fix on the user's Tern through a real update (the app restarts the
+  daemon itself only when its build changes). A turn that the restart cuts
+  short (working or waiting) is not kept: omp's `--restore` runs it again or
+  leaves it aborted, and the card then shows what omp does.
+
 - The rail and the palettes (0.73.0) were checked in a Tern 0.9.12 sandbox on
   the `palette` fixture (16 cards in the needs lane): shots at wide 1280 × 860
   dark and light, narrow 760 × 900, phone 390 × 844 and on its side 874 × 402
@@ -159,8 +172,9 @@
 - Tern clears every alert when its window opens again (a sandbox omp that
   finished behind the roster had `alert = true` before the window closed and
   `false` after it reopened, 2026-11-03). After a relaunch an agent's finished
-  turn therefore rests on `since` alone: one Tern lists more than two minutes
-  after the window opened has lost it.
+  turn therefore rests on `since` alone: its `from`, or since 0.132.4 the
+  `alerted` mark that a window put on its spell while the alert stood. One Tern
+  lists more than two minutes after the window opened has lost it.
 - For agents on a remote host (a pane that `cx.hosts:list()` does not place
   on the local machine), the project is the directory name: the `.git` check
   reads only this machine; the cache state is not read (the host half sees the

@@ -1,5 +1,27 @@
 # Agent Radar changelog
 
+## Changes in 0.132.4
+
+A Tern update no longer moves the cards that need you to the idle lane
+(user, 2026-11-16: "After a restart of the tern daemon the cards that were
+in needs you were then in idle"). The update relaunches Tern's app, which
+clears every Tern alert, and then restarts the session daemon, which runs each
+omp again in its pane. Two things lost finished turns:
+
+- A card that needed you only because of Tern's alert went idle when the
+  alert went. Now the alert on an idle agent is kept with its state
+  (`alerted` in `since`), so the card stays until you prompt or dismiss it,
+  as a finished turn does.
+- While the old daemon stopped, the window listed some idle agents as exited
+  for 2 to 3 s. When they came back idle, they began a new state with no
+  finished turn. Now an exit keeps the idle state it cut short, and that
+  state comes back whole (its start, the finished turn, whether you looked,
+  a dismissal) when the agent is idle again within two minutes. A dismissal,
+  snooze or wake on the card during the exit comes back with it.
+
+An alert that follows an omp's exit is not kept, nor any alert while an agent
+that came back after an exit stays idle: Tern alerts for an exit too.
+
 ## Changes in 0.132.3
 
 The open working card's text box is now the same box as every other card's

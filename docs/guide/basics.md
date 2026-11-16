@@ -56,8 +56,9 @@ claims the wait or the finished turn first (see [How it works](../contributing/h
 The agents that need you are those that wait for input, plus
 those that finished a turn and were not prompted again, plus those Tern no
 longer draws (see **Agents Tern stops drawing**). A finished agent
-stays in the queue while you look at it and after, and through a restart on
-a newer omp; it leaves when it works again, exits or its pane closes. A
+stays in the queue while you look at it and after, through a restart on
+a newer omp, and through a Tern update or restart (0.132.4); it leaves when it
+works again, exits or its pane closes. A
 failed command is not one of them. On the bar, the marker of an agent you
 have seen is dimmed. The queue is ordered by what waiting costs you now, and
 the first agent is its head:

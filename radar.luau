@@ -47,6 +47,10 @@ export type Agent = {
 	-- The restart came during a finished turn that had no new prompt yet: the
 	-- restarted spell still counts as that turn.
 	turn: boolean?,
+	-- Tern raised its own alert during this idle spell: a turn ended out of
+	-- sight. The spell keeps it, because Tern clears every alert when its app
+	-- starts again (a Tern update), and the turn must stay in the queue.
+	alerted: boolean?,
 	last_message: string?,
 	-- The focused pane of this window: the user can see it.
 	focused: boolean,
@@ -143,24 +147,31 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- and `auto` with it when the dismissal was automatic (`auto_dismiss`);
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
 -- when that restart came during a finished turn (see `radar.settle_restarts`).
--- `result` is how the last finished turn ended (`radar.finish`).
-export type Since = {
-	[string]: {
-		state: string,
-		at: number,
-		seen: number,
-		from: string?,
-		from_at: number?,
-		looked: boolean?,
-		dismissed: boolean?,
-		auto: boolean?,
-		snoozed: boolean?,
-		snooze_alert: string?,
-		restarted: boolean?,
-		turn: boolean?,
-		result: string?,
-	},
+-- `alerted` once Tern raised its alert during an idle spell (`radar.track`),
+-- and `returned` when the spell came back after an exit (Tern's alerts during
+-- it are not kept). `result` is how the last finished turn ended
+-- (`radar.finish`). `held`, on an `exited` spell only, is the idle spell the
+-- exit cut short, which comes back when the pane is idle again
+-- (`radar.track`).
+export type Spell = {
+	state: string,
+	at: number,
+	seen: number,
+	from: string?,
+	from_at: number?,
+	looked: boolean?,
+	dismissed: boolean?,
+	auto: boolean?,
+	snoozed: boolean?,
+	snooze_alert: string?,
+	restarted: boolean?,
+	turn: boolean?,
+	alerted: boolean?,
+	returned: boolean?,
+	result: string?,
+	held: Spell?,
 }
+export type Since = { [string]: Spell }
 
 -- How often a listed pane's `seen` is renewed, and how long an unlisted entry
 -- is kept, in seconds. Each renewal rewrites the shared `since` map (and the
@@ -215,6 +226,32 @@ function radar.count(agents: { Agent }): Counts
 	return counts
 end
 
+-- One stored spell: known keys of the right type, else nil. `held` is read
+-- one level deep only.
+local function read_spell(entry: any, nested: boolean): Spell?
+	if type(entry) ~= "table" or type(entry.state) ~= "string" or type(entry.at) ~= "number" then
+		return nil
+	end
+	return {
+		state = entry.state,
+		at = entry.at,
+		seen = if type(entry.seen) == "number" then entry.seen else entry.at,
+		from = if type(entry.from) == "string" then entry.from else nil,
+		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
+		looked = if entry.looked == true then true else nil,
+		dismissed = if entry.dismissed == true then true else nil,
+		auto = if entry.dismissed == true and entry.auto == true then true else nil,
+		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
+		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
+		restarted = if entry.restarted == true then true else nil,
+		turn = if entry.turn == true then true else nil,
+		alerted = if entry.alerted == true then true else nil,
+		returned = if entry.returned == true then true else nil,
+		result = if type(entry.result) == "string" then entry.result else nil,
+		held = if nested then nil else read_spell(entry.held, true),
+	}
+end
+
 -- The persisted entry times from what `tern.kv` holds: known keys of the right
 -- type, else nothing.
 function radar.since(raw: any): Since
@@ -223,22 +260,9 @@ function radar.since(raw: any): Since
 		return out
 	end
 	for key, entry in raw do
-		if type(key) == "string" and type(entry) == "table" and type(entry.state) == "string" and type(entry.at) == "number" then
-			out[key] = {
-				state = entry.state,
-				at = entry.at,
-				seen = if type(entry.seen) == "number" then entry.seen else entry.at,
-				from = if type(entry.from) == "string" then entry.from else nil,
-				from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
-				looked = if entry.looked == true then true else nil,
-				dismissed = if entry.dismissed == true then true else nil,
-				auto = if entry.dismissed == true and entry.auto == true then true else nil,
-				snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
-				snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
-				restarted = if entry.restarted == true then true else nil,
-				turn = if entry.turn == true then true else nil,
-				result = if type(entry.result) == "string" then entry.result else nil,
-			}
+		local spell = if type(key) == "string" then read_spell(entry, false) else nil
+		if spell ~= nil then
+			out[key] = spell
 		end
 	end
 	return out
@@ -256,9 +280,29 @@ end
 -- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. Returns the
 -- new map and whether it changed. The `result` of a finished turn stays while
 -- the pane is idle or exited and goes when it works or waits for input.
+--
+-- A Tern restart must not take a finished turn out of the queue (user,
+-- 2026-11-16: "After a restart of the tern daemon the cards that were in
+-- needs you were then in idle"). A Tern update relaunches the app, which
+-- clears every alert, and then restarts the session daemon, which runs each
+-- omp again in its pane with `--restore` (pane ids stay). So:
+--   * Tern's alert on an idle pane marks the spell `alerted`, which outlasts
+--     the alert (`radar.finished`). Not after an exit: Tern also alerts for an
+--     omp that exits, and that is no turn.
+--   * An idle spell that goes `exited` is held on the exited spell, and comes
+--     back whole (start, `from`, `looked`, dismissal) when the pane is idle
+--     again within `KEEP_UNSEEN` seconds. On the user's Tern, 2026-11-16 12:49,
+--     the window listed idle panes as exited for 2 to 3 s while the old
+--     daemon stopped, then idle under the new one. An omp that quits at a
+--     shell prompt leaves the list instead (sandbox, Tern 0.9.22), so a pane
+--     goes from exited to idle only when its omp runs again in place. The
+--     spell that comes back is `returned`: an alert during it is the exit's
+--     (a new turn begins a new spell), so it marks nothing. A latch that
+--     cleared with the alert would let a window that read the alert before
+--     a safe point mark the spell after another window saw it clear.
 function radar.track(
 	since: Since,
-	panes: { { pane: number, state: string, focused: boolean? } },
+	panes: { { pane: number, state: string, focused: boolean?, alert: boolean? } },
 	now: number,
 	watching: number?
 ): (Since, boolean)
@@ -267,37 +311,45 @@ function radar.track(
 	for _, row in panes do
 		local key = tostring(row.pane)
 		local entry = since[key]
+		local before = if entry ~= nil then entry.state else nil
 		if entry and entry.state == row.state then
 			local looked = entry.looked or row.focused == true
-			if now - entry.seen >= SEEN_EVERY or looked ~= (entry.looked or false) then
-				out[key] = {
-					state = entry.state,
-					at = entry.at,
-					seen = now,
-					from = entry.from,
-					from_at = entry.from_at,
-					looked = if looked then true else nil,
-					dismissed = entry.dismissed,
-					auto = entry.auto,
-					snoozed = entry.snoozed,
-					snooze_alert = entry.snooze_alert,
-					restarted = entry.restarted,
-					turn = entry.turn,
-					result = entry.result,
-				}
+			local marked = entry.alerted == true
+				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
+			if now - entry.seen >= SEEN_EVERY or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) then
+				local renewed = table.clone(entry)
+				renewed.seen = now
+				renewed.looked = if looked then true else nil
+				renewed.alerted = if marked then true else nil
+				out[key] = renewed
 				changed = true
 			else
 				out[key] = entry
 			end
+		elseif entry and entry.state == "exited" and row.state == "idle" and entry.held ~= nil and now - entry.at < KEEP_UNSEEN then
+			local back = table.clone(entry.held :: Spell)
+			back.seen = now
+			back.looked = if back.looked or row.focused == true then true else nil
+			back.returned = true
+			out[key] = back
+			changed = true
 		else
+			local held: Spell? = nil
+			if row.state == "exited" and entry ~= nil and entry.state == "idle" then
+				local spell = table.clone(entry)
+				spell.held = nil
+				held = spell
+			end
 			out[key] = {
 				state = row.state,
 				at = now,
 				seen = now,
-				from = if entry then entry.state else nil,
+				from = before,
 				from_at = if entry then entry.at else nil,
 				looked = if row.focused == true then true else nil,
+				alerted = if row.state == "idle" and row.alert == true and before ~= "exited" then true else nil,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
+				held = held,
 			}
 			changed = true
 		end
@@ -322,6 +374,28 @@ function radar.began(since: Since, pane: number, state: string, now: number): nu
 	return if entry ~= nil and entry.state == state then entry.at else now
 end
 
+-- The spell a card acts on: the idle spell an exit holds, whose card is the
+-- one the user still saw while the exit lasted, else the pane's entry. A
+-- dismissal made on that card then comes back with the spell (`radar.track`),
+-- and a poll that reads the stored dismissals again reads them here.
+function radar.acted(entry: Spell): Spell
+	return if entry.state == "exited" and entry.held ~= nil then entry.held :: Spell else entry
+end
+local acted = radar.acted
+
+-- `since` with the acted spell of the pane at `key` replaced by `spell`.
+local function put_acted(since: Since, key: string, entry: Spell, spell: Spell): Since
+	local out = table.clone(since)
+	if entry.state == "exited" and entry.held ~= nil then
+		local outer = table.clone(entry)
+		outer.held = spell
+		out[key] = outer
+	else
+		out[key] = spell
+	end
+	return out
+end
+
 -- `since` with the pane's current spell marked dismissed: it leaves the queue
 -- until its state changes. `auto` marks a dismissal the experimental
 -- `auto_dismiss` setting made, so the idle card can say so. With `spell`, only
@@ -329,21 +403,24 @@ end
 -- spell (another window recorded a new one while a poll waited), nothing
 -- changes. A spell is its state, its start and the start of the state before
 -- it, so two spells that begin in the same second still differ. Unchanged
--- when the pane has no entry.
+-- when the pane has no entry. During an exit, the held idle spell is the one
+-- dismissed (`acted`).
 function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?): Since
 	local key = tostring(pane)
 	local entry = since[key]
-	if entry == nil or (spell ~= nil and (entry.state ~= spell.state or entry.at ~= spell.at or entry.from_at ~= spell.from_at)) then
+	if entry == nil then
 		return since
 	end
-	local out = table.clone(since)
-	local marked = table.clone(entry)
+	local target = acted(entry)
+	if spell ~= nil and (target.state ~= spell.state or target.at ~= spell.at or target.from_at ~= spell.from_at) then
+		return since
+	end
+	local marked = table.clone(target)
 	marked.dismissed = true
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil
 	marked.snooze_alert = nil
-	out[key] = marked
-	return out
+	return put_acted(since, key, entry, marked)
 end
 
 -- `since` with a snoozed pane's own wake time (minutes of cache left, or nil
@@ -351,14 +428,12 @@ end
 function radar.snooze_alert(since: Since, pane: number, alert: string?): Since
 	local key = tostring(pane)
 	local entry = since[key]
-	if entry == nil or entry.snoozed ~= true then
+	if entry == nil or acted(entry).snoozed ~= true then
 		return since
 	end
-	local out = table.clone(since)
-	local marked = table.clone(entry)
+	local marked = table.clone(acted(entry))
 	marked.snooze_alert = alert
-	out[key] = marked
-	return out
+	return put_acted(since, key, entry, marked)
 end
 
 -- `since` with the pane's dismissal (or snooze) taken back: it is in the
@@ -366,14 +441,12 @@ end
 function radar.wake(since: Since, pane: number): Since
 	local key = tostring(pane)
 	local entry = since[key]
-	if entry == nil or entry.dismissed ~= true then
+	if entry == nil or acted(entry).dismissed ~= true then
 		return since
 	end
-	local out = table.clone(since)
-	local marked = table.clone(entry)
+	local marked = table.clone(acted(entry))
 	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert = nil, nil, nil, nil
-	out[key] = marked
-	return out
+	return put_acted(since, key, entry, marked)
 end
 
 -- `since` with how the pane's last turn ended (`agent_finished`'s result):
@@ -382,13 +455,25 @@ end
 -- pane no window has listed yet gets an entry at `now`, so the result is not
 -- lost before the first poll; it counts as exited for "exited" and "closed",
 -- else idle (a wrong guess is replaced by the next poll's state).
+--
+-- A turn that ends ("done" or "failed") while the pane holds the spell from
+-- before an exit is a new turn that no poll saw work, so it ends that spell
+-- with its dismissal and marks: stored as exited with a held spell (omp ran
+-- again and ended a turn before a poll saw it idle), the pane is stored as
+-- working since the exit, and the next idle spell is a finished turn; in a
+-- spell that came back (`returned`), a new idle spell after a turn begins.
 function radar.finish(since: Since, pane: number, result: string, now: number): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	local out = table.clone(since)
+	local turn = result == "done" or result == "failed"
 	if entry == nil then
 		local state = if result == "exited" or result == "closed" then "exited" else "idle"
 		out[key] = { state = state, at = now, seen = now, result = result }
+	elseif turn and entry.state == "exited" and entry.held ~= nil then
+		out[key] = { state = "working", at = now, seen = now, from = entry.state, from_at = entry.at, result = result }
+	elseif turn and entry.returned == true then
+		out[key] = { state = entry.state, at = now, seen = now, from = "working", from_at = now, result = result }
 	else
 		local marked = table.clone(entry)
 		marked.result = result
@@ -620,11 +705,11 @@ function radar.next_agent(agents: { Agent }, state: string, focused: number?): A
 end
 
 -- A finished turn nobody has looked at yet: the agent is idle, was working
--- before, and no window has had its pane focused since (or Tern's own alert
--- for it still stands). The pane in front of the user is never unseen. The
--- idle after a restart is unseen only as the turn it carries (`turn`), when
--- nobody had looked at that turn: Tern's alert for the old omp's exit is not
--- one.
+-- before (or Tern alerted it during this spell), and no window has had its
+-- pane focused since (or Tern's own alert for it still stands). The pane in
+-- front of the user is never unseen. The idle after a restart is unseen only
+-- as the turn it carries (`turn`), when nobody had looked at that turn: Tern's
+-- alert for the old omp's exit is not one.
 function radar.unseen(agent: Agent): boolean
 	if agent.state ~= "idle" or agent.focused then
 		return false
@@ -632,7 +717,7 @@ function radar.unseen(agent: Agent): boolean
 	if agent.restarted then
 		return agent.turn == true and agent.looked ~= true
 	end
-	return agent.alert or (agent.from == "working" and agent.looked ~= true)
+	return agent.alert or ((agent.from == "working" or agent.alerted == true) and agent.looked ~= true)
 end
 
 -- Whether the user has seen an agent that needs them, for the bar, which dims
@@ -711,10 +796,11 @@ function radar.reason_weight(kind: string?, state: string): number
 end
 
 -- A finished turn the agent has not been given a new prompt for: the agent is
--- idle and was working before (or Tern's own alert for it still stands). It
--- stays so while the user looks at it, and ends when the agent works again or
--- exits, or its pane closes. The idle after a restart is one only when the
--- restart came during a finished turn (`turn`).
+-- idle and was working before, or Tern alerted it during this spell (its alert
+-- stands, or `alerted` kept it through a Tern restart). It stays so while the
+-- user looks at it, and ends when the agent works again or exits, or its pane
+-- closes. The idle after a restart is one only when the restart came during a
+-- finished turn (`turn`).
 function radar.finished(agent: Agent): boolean
 	if agent.state ~= "idle" then
 		return false
@@ -722,7 +808,7 @@ function radar.finished(agent: Agent): boolean
 	if agent.restarted then
 		return agent.turn == true
 	end
-	return agent.from == "working" or agent.alert
+	return agent.from == "working" or agent.alert or agent.alerted == true
 end
 
 -- Placement decides attention before the queue and roster count agents.

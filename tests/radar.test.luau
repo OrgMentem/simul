@@ -174,6 +174,111 @@ do
 	check("then it goes", gone["2"] == nil and gone["3"] == nil)
 end
 
+-- track through a Tern update (user, 2026-11-16 12:49): the app starts again,
+-- which clears every Tern alert, and the session daemon starts again, which
+-- runs each omp again in its pane. The window listed idle panes as exited
+-- for 2 to 3 s, then idle, and their finished turns left the queue.
+do
+	local function card(pane: number, s: radar.Spell, extra: { [string]: any }?): radar.Agent
+		local a = agent(pane, s.state, s.at, { from = s.from, looked = s.looked, dismissed = s.dismissed, restarted = s.restarted, turn = s.turn, alerted = s.alerted })
+		for key, value in extra or {} do
+			(a :: any)[key] = value
+		end
+		return a
+	end
+	local since: radar.Since = {
+		["1"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800, looked = true, result = "done" },
+		["2"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800, dismissed = true },
+		["3"] = { state = "idle", at = 900, seen = 990 }, -- never in the queue
+		["4"] = { state = "working", at = 950, seen = 990, from = "idle" },
+	}
+	local exited = radar.track(since, {
+		{ pane = 1, state = "exited" }, { pane = 2, state = "exited" }, { pane = 3, state = "exited" }, { pane = 4, state = "exited" },
+	}, 1001)
+	check("an exit holds the idle spell it cuts short", exited["1"].held ~= nil and exited["1"].held.at == 900 and exited["1"].held.held == nil and exited["4"].held == nil)
+	local gone = radar.track(radar.since(exited), {}, 1002)
+	local back = radar.track(gone, {
+		{ pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" }, { pane = 4, state = "idle" },
+	}, 1004)
+	local one = back["1"]
+	check(
+		"a finished turn comes back whole when its omp runs again in place",
+		one.at == 900 and one.from == "working" and one.from_at == 800 and one.looked == true and one.result == "done" and one.held == nil
+			and radar.needs_you(card(1, one)) and not radar.unseen(card(1, one))
+	)
+	check("a dismissed turn stays dismissed", back["2"].dismissed == true and back["2"].at == 900 and not radar.needs_you(card(2, back["2"])))
+	check("an idle agent that did not need you still does not", back["3"].at == 900 and not radar.needs_you(card(3, back["3"])))
+	check("a turn cut short by the exit is a new spell", back["4"].from == "exited" and back["4"].at == 1004 and not radar.needs_you(card(4, back["4"])))
+	local late = radar.track(exited, { { pane = 1, state = "idle" } }, 1001 + 120)
+	check("an exit longer than an unlisted pane is kept ends the spell", late["1"].from == "exited" and late["1"].at == 1121 and not radar.finished(card(1, late["1"])))
+
+	-- Tern's alert outlasts the app: a turn that only the alert marked (its
+	-- spell began while no window watched) stays in the queue.
+	local alerted = radar.track({ ["5"] = { state = "idle", at = 900, seen = 990 } }, { { pane = 5, state = "idle", alert = true } }, 1000)
+	check("an alert on an idle spell is kept on it", alerted["5"].alerted == true and alerted["5"].at == 900)
+	local relaunched = radar.track(radar.since(alerted), { { pane = 5, state = "idle", alert = false } }, 1100)
+	local five = relaunched["5"]
+	check("the turn stays in the queue and unseen after Tern clears its alerts", five.alerted == true and radar.needs_you(card(5, five)) and radar.unseen(card(5, five)))
+	local looked = radar.track(relaunched, { { pane = 5, state = "idle", focused = true } }, 1110)
+	check("once looked at it stays, as a finished turn does", radar.needs_you(card(5, looked["5"])) and not radar.unseen(card(5, looked["5"])))
+	check("a new state ends it", radar.track(looked, { { pane = 5, state = "working" } }, 1120)["5"].alerted == nil)
+	local exit_alert = radar.track({ ["6"] = { state = "exited", at = 900, seen = 990 } }, { { pane = 6, state = "idle", alert = true } }, 1200)
+	local kept_exit = radar.track(exit_alert, { { pane = 6, state = "idle", alert = true } }, 1210)
+	check("Tern's alert for an omp's exit is kept on no spell", exit_alert["6"].alerted == nil and kept_exit["6"].alerted == nil)
+	local restarted = card(7, { state = "idle", at = 900, seen = 990, restarted = true, alerted = true })
+	check("a restart's spell counts only the turn it carries", not radar.finished(restarted) and not radar.unseen(restarted))
+
+	-- An alert during a spell that came back after an exit is the exit's: it
+	-- marks nothing, before or after the focus clears it, and a window that
+	-- read the alert before another saw it clear marks nothing either.
+	local plain: radar.Since = { ["8"] = { state = "idle", at = 900, seen = 990 } }
+	local out8 = radar.track(plain, { { pane = 8, state = "exited", alert = true } }, 1000)
+	local back8 = radar.track(out8, { { pane = 8, state = "idle", alert = true } }, 1002)
+	local still8 = radar.track(back8, { { pane = 8, state = "idle", alert = true } }, 1005)
+	local seen8 = radar.track(still8, { { pane = 8, state = "idle", focused = true } }, 1010)
+	local stale8 = radar.track(radar.since(seen8), { { pane = 8, state = "idle", alert = true } }, 1011)
+	check(
+		"the exit's alert on a spell that comes back is kept on nothing",
+		back8["8"].at == 900 and back8["8"].returned == true and still8["8"].alerted == nil and seen8["8"].alerted == nil
+			and stale8["8"].alerted == nil and not radar.needs_you(card(8, stale8["8"]))
+	)
+	check("a new turn's spell is no longer returned", radar.track(stale8, { { pane = 8, state = "working" } }, 1020)["8"].returned == nil)
+	local quick = radar.finish(stale8, 8, "done", 1030)
+	check(
+		"a turn no poll saw work ends the spell that came back, and its alert is kept",
+		quick["8"].returned == nil and quick["8"].at == 1030 and quick["8"].from == "working" and radar.needs_you(card(8, quick["8"]))
+			and radar.track(quick, { { pane = 8, state = "idle", alert = true } }, 1031)["8"].alerted == true
+			and radar.finish(stale8, 8, "exited", 1030)["8"].returned == true
+	)
+	local dismissed8 = radar.dismiss(stale8, 8, nil, nil)
+	local renewed8 = radar.finish(dismissed8, 8, "failed", 1040)["8"]
+	check("it ends the dismissal that came back too", renewed8.dismissed == nil and radar.needs_you(card(8, renewed8)))
+	local quick_exit = radar.finish(out8, 8, "done", 1001)
+	local after_exit = radar.track(quick_exit, { { pane = 8, state = "idle", alert = true } }, 1002)
+	check(
+		"a turn that ends before a poll sees the pane idle again ends the held spell",
+		quick_exit["8"].state == "working" and quick_exit["8"].held == nil and after_exit["8"].from == "working" and after_exit["8"].returned == nil
+			and after_exit["8"].alerted == true and radar.needs_you(card(8, after_exit["8"])) and after_exit["8"].result == "done"
+	)
+	check("an exit result keeps the hold", radar.finish(out8, 8, "exited", 1001)["8"].held ~= nil)
+	local alerted9 = radar.track({ ["9"] = { state = "idle", at = 900, seen = 990, alerted = true } }, { { pane = 9, state = "exited" } }, 1000)
+	check("an alert from before the exit comes back with the spell", radar.track(alerted9, { { pane = 9, state = "idle", alert = true } }, 1002)["9"].alerted == true)
+
+	-- A card acted on while the exit lasts acts on the spell the exit holds.
+	local held: radar.Since = radar.track({ ["10"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800 } }, { { pane = 10, state = "exited" } }, 1000)
+	local dismissed = radar.dismiss(held, 10, nil, nil)
+	local back10 = radar.track(dismissed, { { pane = 10, state = "idle" } }, 1002)
+	check("a dismissal made during the exit comes back with the spell", back10["10"].dismissed == true and not radar.needs_you(card(10, back10["10"])))
+	local auto = radar.dismiss(held, 10, true, { state = "idle", at = 900, from_at = 800 })
+	check("an automatic dismissal of the held spell's card is kept", auto["10"].held.dismissed == true and auto["10"].held.auto == true)
+	check("a dismissal of another spell changes nothing", radar.dismiss(held, 10, true, { state = "idle", at = 950, from_at = 800 }) == held)
+	local woke = radar.track(radar.wake(radar.dismiss(held, 10, nil, nil, true), 10), { { pane = 10, state = "idle" } }, 1002)
+	check("a wake during the exit comes back too", woke["10"].dismissed == nil and woke["10"].snoozed == nil and radar.needs_you(card(10, woke["10"])))
+	local snoozed = radar.since(radar.dismiss(held, 10, nil, nil, true))["10"]
+	check("a poll that reads the stored state again sees the held spell's snooze", radar.acted(snoozed).snoozed == true and radar.acted(snoozed).at == 900 and radar.acted(back10["10"]) == back10["10"])
+	check("since reads alerted and held back", radar.since({ ["1"] = { state = "exited", at = 1, alerted = true, held = { state = "idle", at = 0, held = { state = "idle", at = 0 } } } })["1"].held.held == nil)
+end
+
 -- track: remembers the state a pane left, and that a window had it focused.
 do
 	local first = radar.track({}, { { pane = 1, state = "working" } }, 100)

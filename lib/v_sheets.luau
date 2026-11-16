@@ -163,14 +163,14 @@ end
 
 -- Parts ---------------------------------------------------------------------------------
 
-local function head(icon: string, title: string, sub: string): any
+function Sheets.head(icon: string, title: string, sub: string): any
 	return U.div("ar-sheet-h", {
 		U.icon(icon),
 		U.div("ar-sheet-t", { U.text("ar-sheet-title", title, "title"), U.text("ar-sheet-sub", sub, "sub") }, "t"),
 	}, "head")
 end
 
-local function foot(buttons: { any }, note: string?): any
+function Sheets.foot(buttons: { any }, note: string?): any
 	local children = table.clone(buttons)
 	if note ~= nil then
 		table.insert(children, U.text("ar-sheet-note", note, "note"))
@@ -210,7 +210,7 @@ local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_
 			caps = row_for("sheet-confirm", "sheet:confirm"),
 		}))
 	end
-	return foot(buttons, nil)
+	return Sheets.foot(buttons, nil)
 end
 
 -- Settings ------------------------------------------------------------------------------
@@ -351,9 +351,9 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
 	return sheet_node("keys", {
-		head("keyboard", "Keys", "The keys that work on your active card or open sheet are marked now"),
+		Sheets.head("keyboard", "Keys", "The keys that work on your active card or open sheet are marked now"),
 		U.div("ar-sheet-b", body, "body"),
-		foot({ U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
+		Sheets.foot({ U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
 	})
 end
 
@@ -443,7 +443,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		elseif one then "It resumes its session in its pane, on the newest omp"
 		else "Each agent resumes its session in its pane; working and waiting agents stay unchanged"
 	return sheet_node("restart", {
-		head("app-omp", title, note),
+		Sheets.head("app-omp", title, note),
 		U.div("ar-sheet-b", body, "body"),
 		confirm_foot(sheet, "Restart", false, #targets > 0),
 	})
@@ -481,7 +481,7 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, U.text("ar-sheet-p", "To keep it as it is, restart Tern instead: closed windows open again", "restart"))
 	end
 	return sheet_node("bring", {
-		head("log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?", "It closes in " .. where .. " and resumes its session in a new tab here"),
+		Sheets.head("log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?", "It closes in " .. where .. " and resumes its session in a new tab here"),
 		U.div("ar-sheet-b", body, "body"),
 		confirm_foot(sheet, "Bring here", false, row ~= nil),
 	})
@@ -495,7 +495,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 		end
 		return sheet_node("close", {
-			head("x", "Close " .. row.title .. "?", "This ends its program in " .. window_of(row.window) .. "."),
+			Sheets.head("x", "Close " .. row.title .. "?", "This ends its program in " .. window_of(row.window) .. "."),
 			U.div("ar-sheet-b", body, "body"),
 			confirm_foot(sheet, "Close agent", true, true),
 		})
@@ -511,7 +511,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, U.text("ar-sheet-p", string.format("Its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))
 	end
 	return sheet_node("close", {
-		head("x", "Close " .. title .. "?", "This ends its program."),
+		Sheets.head("x", "Close " .. title .. "?", "This ends its program."),
 		U.div("ar-sheet-b", body, "body"),
 		confirm_foot(sheet, "Close agent", true, true),
 	})
@@ -520,7 +520,7 @@ end
 local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local title = title_of(ctx.list, sheet)
 	return sheet_node("interrupt", {
-		head("warning", "Interrupt " .. title .. "?", "This sends ctrl-c to its turn."),
+		Sheets.head("warning", "Interrupt " .. title .. "?", "This sends ctrl-c to its turn."),
 		U.div("ar-sheet-b", {
 			agent_line(Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
 			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),

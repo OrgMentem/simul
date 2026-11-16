@@ -234,6 +234,8 @@ end
 
 -- The sheet's node (the layer adds the scrim).
 function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
+	-- Loaded at render time: v_sheets dispatches sessions to this module.
+	local Sheets = require("./v_sheets")
 	local extra = Route.extra(sheet)
 	local list = Sessions.list(ctx, sheet)
 	if ViewState.sessions(sheet, ctx.past) then
@@ -245,27 +247,21 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	local current = list[sheet.sel]
 	local name = basename(extra.cwd or "")
-	local head = U.div("ar-sheet-h", {
-		U.icon("history"),
-		U.div("ar-sheet-t", {
-			U.text("ar-sheet-title", name .. " · past sessions", "title"),
-			U.text("ar-sheet-sub", U.plural(#list, "session", "sessions") .. ", newest first; resume opens it in a new tab", "sub"),
-		}, "t"),
-	}, "head")
+	local head = Sheets.head("history", name .. " · past sessions",
+		U.plural(#list, "session", "sessions") .. ", newest first; resume opens it in a new tab")
 	local body = U.div("ar-ses-panes", {
 		U.div("ar-ses-list", rows, "list"),
 		-- Keyed by the selection, so a new one starts at the top of the pane.
 		U.div("ar-ses-pane", { detail(ctx, current, extra.cwd or "") }, "d" .. tostring(sheet.sel)),
 	}, "body")
-	local foot = U.div("ar-sheet-f", {
+	local foot = Sheets.foot({
 		U.button("resume", "Resume", if current ~= nil then "sheet-change" else nil, {
 			class = "is-primary" .. (if current == nil then " is-off" else ""),
 			caps = caps("sheet-change"),
 			title = "Resume the selected session in a new tab",
 		}),
 		U.button("close", "Close", "sheet-cancel", { caps = caps("sheet-cancel") }),
-		U.text("ar-sheet-note", "j k move", "note"),
-	}, "foot")
+	}, "j k move")
 	return U.div("ar-sheet is-sessions" .. (if extra.detail == true then " is-detail" else ""), { head, body, foot }, "sheet")
 end
 

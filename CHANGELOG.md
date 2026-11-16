@@ -1,5 +1,25 @@
 # Agent Radar changelog
 
+## Changes in 0.138.1
+
+More rules written once, nothing changed on screen (user, 2026-11-16: "go
+ahead with your suggestion"):
+
+- The card's side inset is `--ar-inset` (12 px, 10 px in a window or pane
+  1100 px wide or less) in place of about 25 hand-typed values and their
+  negative margins; the scrollers' 24 px bottom fade is `--ar-scroll-fade`.
+- One thin-scrollbar rule serves the 11 roster scrollers; eight pill classes
+  (chips, the reason pill, lane chips, `N older`, picks, quick-row pills,
+  new-agent pills, session files) share one base; the projects view's three
+  row kinds share one rule. The styles are 551 bytes smaller.
+- The session explorer uses the sheets' own head and foot (`Sheets.head`,
+  `Sheets.foot`), as every other sheet does.
+- `tools/layout-diff.sh` now records 70 screens: also the keys sheet, an open
+  idle card, a project's page, a crew and a light-theme pass. Against
+  0.135.14's code: 0 of 70 screens differ. One screen (390 × 460, text in the
+  reply field) moves by 6 px between two runs of the same code, so a change
+  there alone is not proof.
+
 ## Changes in 0.138.0
 
 The marked lines' last Markdown gaps (user, 2026-11-16: "fix the remaining

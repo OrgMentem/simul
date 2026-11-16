@@ -178,8 +178,6 @@
 	min-height: 0;
 	padding: 4px 18px 14px;
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 }
 .ar-sheet-b > * {
 	flex: none;
@@ -252,8 +250,6 @@
 	padding: 8px 8px 12px;
 	border-right: 1px solid var(--ar-line);
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 }
 .ar-ses-list > * {
 	flex: none;
@@ -313,8 +309,6 @@
 	box-sizing: border-box;
 	padding: 12px 18px 16px;
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 }
 .ar-ses-detail {
 	display: flex;
@@ -361,7 +355,6 @@
 	border-radius: 9px;
 	background: var(--ar-card2);
 	font: 11.5px var(--mono, monospace);
-	color: var(--ar-fg2);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ses-file.is-glimpse {
 	color: var(--accent);

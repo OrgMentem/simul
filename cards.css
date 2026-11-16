@@ -43,7 +43,7 @@
 	gap: 4px;
 	width: 100%;
 	min-width: 0;
-	padding: 10px 12px;
+	padding: 10px var(--ar-inset);
 	box-sizing: border-box;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main:hover {
@@ -57,8 +57,8 @@
 }
 /* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
-	margin: -10px -12px 0;
-	padding: 10px 12px 8px;
+	margin: -10px calc(-1 * var(--ar-inset)) 0;
+	padding: 10px var(--ar-inset) 8px;
 	background: var(--ar-head);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row {
@@ -137,17 +137,8 @@
 }
 /* The reason pill: a chip tinted in its palette tone (rail.css). */
 .ar-hd-reason {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	flex: none;
-	height: 20px;
-	padding: 0 7px;
 	box-sizing: border-box;
-	border-radius: var(--ar-rp);
-	font-size: 11.5px;
 	font-weight: 500;
-	white-space: nowrap;
 	background: color-mix(in srgb, var(--ar-warn) 16%, transparent);
 	color: var(--ar-warn-t);
 }
@@ -312,7 +303,7 @@
 	min-width: 0;
 	max-height: var(--ar-body-h);
 	overflow: hidden;
-	padding: 12px 12px;
+	padding: 12px var(--ar-inset);
 	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
 /* Give short card scrollers a 1px range so keys cannot reach the lane. */
@@ -323,8 +314,8 @@
 [data-role=ar-card-text] > .sf-scroll-view { position:relative; gap:inherit; overscroll-behavior:contain; }
 /* The scroller spans the card's full width (its bar and `↓ N new` sit on the
    card, not on the text column); the padding goes back inside it. */
-.ar-card-body > [data-role=ar-card-text] { margin:0 -12px; }
-.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:12px; padding-right:12px; }
+.ar-card-body > [data-role=ar-card-text] { margin:0 calc(-1 * var(--ar-inset)); }
+.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:var(--ar-inset); padding-right:var(--ar-inset); }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--ar-scroll); }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
@@ -1164,7 +1155,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	padding: 0 12px 8px;
+	padding: 0 var(--ar-inset) 8px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
 	display: inline-flex;
@@ -1198,7 +1189,7 @@
 	align-items: flex-start;
 	gap: 6px;
 	min-width: 0;
-	padding: 0 12px 10px;
+	padding: 0 var(--ar-inset) 10px;
 }
 .ar-reply:not(.ar-ask-field) {
 	flex-direction: row;
@@ -1234,8 +1225,6 @@
 /* Four 19.5px lines, then scroll with the caret (`maxLines = 4`). */
 [data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 }
 [data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f,.ar-naf-field.is-message) .sf-editor.capped .sf-caret {
 	box-sizing: content-box;
@@ -1576,7 +1565,7 @@
 	align-items: flex-start;
 	gap: 6px;
 	min-width: 0;
-	padding: 0 12px 10px;
+	padding: 0 var(--ar-inset) 10px;
 }
 
 .ar-card .ar-btn .kbds {
@@ -1605,7 +1594,7 @@
 	align-items: stretch;
 	gap: 6px;
 	min-width: 0;
-	padding: 2px 12px 12px;
+	padding: 2px var(--ar-inset) 12px;
 }
 /* A dialog's question under the message, same scroller, no rule (2026-11-06). */
 .ar-ask-head {
@@ -1613,7 +1602,7 @@
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
-	padding: 4px 12px 6px;
+	padding: 4px var(--ar-inset) 6px;
 }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
@@ -1794,12 +1783,13 @@
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {
+	.ar-app { --ar-inset: 10px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
-		padding: 9px 10px;
+		padding: 9px var(--ar-inset);
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
-		margin: -9px -10px 0;
-		padding: 9px 10px 8px;
+		margin: -9px calc(-1 * var(--ar-inset)) 0;
+		padding: 9px var(--ar-inset) 8px;
 	}
 	.ar-card-body,
 	.ar-quicks,
@@ -1807,26 +1797,23 @@
 	.ar-undrawn,
 	.ar-ask-head,
 	.ar-ask {
-		padding-left: 10px;
-		padding-right: 10px;
+		padding-left: var(--ar-inset);
+		padding-right: var(--ar-inset);
 	}
-	.ar-card-body > [data-role=ar-card-text] { margin:0 -10px; }
-	.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:10px; padding-right:10px; }
 }
 /* pane copy (tools/pane_css.py) */
+.ar-app:where(.pw-1100) { --ar-inset: 10px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card-main {
-	padding: 9px 10px;
+	padding: 9px var(--ar-inset);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card-main > .ar-card-head {
-	margin: -9px -10px 0;
-	padding: 9px 10px 8px;
+	margin: -9px calc(-1 * var(--ar-inset)) 0;
+	padding: 9px var(--ar-inset) 8px;
 }
 :where(.pw-1100) .ar-card-body, :where(.pw-1100) .ar-quicks, :where(.pw-1100) .ar-reply, :where(.pw-1100) .ar-undrawn, :where(.pw-1100) .ar-ask-head, :where(.pw-1100) .ar-ask {
-	padding-left: 10px;
-	padding-right: 10px;
+	padding-left: var(--ar-inset);
+	padding-right: var(--ar-inset);
 }
-:where(.pw-1100) .ar-card-body > [data-role=ar-card-text] { margin:0 -10px; }
-:where(.pw-1100) .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:10px; padding-right:10px; }
 /* end pane copy */
 
 /* ----------------------------------------------- narrow (max-width 640px) */
@@ -2530,7 +2517,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--ar-fg);font:13px/1.35 var(--sans)}
 .ar-mk-quote{padding-left:8px;border-left:2px solid var(--ar-warn);font:italic 12px/1.4 var(--sans);color:var(--ar-fg2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--ar-line2);border-radius:99px;background:none;color:var(--ar-fg);font:12px var(--sans);cursor:pointer}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{gap:5px;height:24px;padding:0 9px;border:1px solid var(--ar-line2);border-radius:99px;background:none;color:var(--ar-fg);font:12px var(--sans);cursor:pointer}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-on{border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 .ar-mk-pop{display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px}
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--ar-fg3)}

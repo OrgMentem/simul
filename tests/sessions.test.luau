@@ -1,0 +1,67 @@
+--!nonstrict
+-- Run with: luau tests/sessions.test.luau
+-- The explorer keeps the common sheet head and foot, including empty and
+-- loading lists and every summary state. Requiring Sessions first also
+-- covers its render-time access to the sheet builders.
+local Sessions = require("../lib/v_sessions")
+local C = require("../lib/contracts")
+local Fake = require("./helpers/fake_ui")
+local Route = require("../lib/route")
+local U = require("../lib/ui")
+local sample = require("./samples/model")
+U.use(Fake.ui)
+
+local function check(name, ok)
+	assert(ok, name)
+	print("ok   sessions: " .. name)
+end
+
+local cwd = "/work/ledger-app"
+local sheet = Sessions.open({ ui = {} }, cwd)
+local ctx = {
+	ui = { view = "projects", cursor = {}, drafts = {}, sheet = sheet },
+	settings = { actions = C.default_actions() }, now = sample.now,
+}
+local function render()
+	return Sessions.render(ctx, sheet)
+end
+local unloaded = render()
+check("unloaded list has an inert resume", Fake.act(Fake.by_key(unloaded, "resume")) == nil
+	and Fake.has_class(Fake.by_key(unloaded, "resume"), "is-off") and Fake.text(Fake.by_key(unloaded, "detail")) == "No past sessions")
+ctx.past = { [cwd] = {
+	{ file = "/s/ledger-1.jsonl", title = "Ship the ledger", at = sample.now - 120 },
+	{ file = "/s/ledger-2.jsonl", title = "Audit the tables", at = sample.now - 3600 },
+} }
+local reading = render()
+check("loaded list enables resume", Fake.act(Fake.by_key(reading, "resume")) == "sheet-change"
+	and not Fake.has_class(Fake.by_key(reading, "resume"), "is-off"))
+check("head names the folder and count", Fake.text(Fake.by_key(reading, "head"))
+	== "ledger-app · past sessions 2 sessions, newest first; resume opens it in a new tab")
+check("summary waits for the host", Fake.by_key(reading, "none").p.text == "Reading the session…")
+
+ctx.summaries = { ["/s/ledger-1.jsonl"] = false }
+check("missing summary keeps its message", Fake.by_key(render(), "none").p.text == "No summary")
+local files = {}
+for i = 1, 14 do files[i] = "lib/file" .. i .. ".luau" end
+ctx.summaries["/s/ledger-1.jsonl"] = {
+	started = sample.now - 1800, ended = sample.now - 120, turns = 4, model = "test-model",
+	prompt = string.rep("é", 1201), outcome = "**Done.**", files = files, more = true,
+}
+local full = render()
+check("full summary keeps its text and file controls", Fake.by_key(full, "prompt").p.text == string.rep("é", 1200) .. "…"
+	and Fake.act(Fake.by_key(full, "f1")) == "session-glimpse=" .. cwd .. "/lib/file1.luau"
+	and Fake.by_key(full, "f13") == nil and Fake.by_key(full, "more").p.text == "+2+ more")
+
+Sessions.act(sheet, "sessions-pick", "2", 2)
+local selected = render()
+check("phone selection shows its detail and keeps the pane key", Fake.has_class(selected, "is-detail")
+	and Fake.by_key(selected, "d2") ~= nil and Fake.has_class(Fake.by_key(selected, "row-2"), "is-sel")
+	and Fake.act(Fake.by_key(selected, "back")) == "sessions-back")
+Sessions.act(sheet, "sessions-back", nil, 2)
+check("back returns to the list", not Fake.has_class(render(), "is-detail"))
+
+local Sheets = require("../lib/v_sheets")
+local layer = Sheets.render(ctx)
+check("sheet dispatch keeps the scrim and backdrop", Fake.has_class(Fake.by_key(layer, "scrim"), "is-sessions")
+	and Fake.act(Fake.by_key(layer, "backdrop")) == "sheet-cancel")
+print("all checks passed")

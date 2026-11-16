@@ -41,6 +41,7 @@
 	/* Tern's thumb (--l3) is too faint here. */
 	--ar-scroll: var(--t3);
 	--ar-scroll-track: var(--l1);
+	--ar-scroll-fade: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	--ar-lane: var(--well);
 	--ar-accent: var(--accent);
 	--ar-cursor: var(--accent);
@@ -52,6 +53,7 @@
 	--ar-rp: 999px;
 	--ar-rf: 12px;
 	--ar-rt: 7px;
+	--ar-inset: 12px;
 	/* Open-card text boxes keep the same clamps in every view. */
 	--ar-body-h: 260px;
 	--ar-scroll-h: 440px;
@@ -153,19 +155,52 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 
 /* ---------------------------------------------------------- shared parts */
 
-.ar-chip {
+/* Shared pill declarations keep each selector's original specificity. */
+.ar-chip, .ar-hd-reason,
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-pold,.ar-mk-pick) {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
 	flex: none;
+}
+.ar-chip, .ar-hd-reason,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
 	height: 20px;
-	padding: 0 7px;
+	font-size: 11.5px;
+}
+.ar-chip, .ar-hd-reason,
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-pold) {
 	border-radius: var(--ar-rp);
+}
+.ar-chip, .ar-hd-reason {
+	gap: 4px;
+	padding: 0 7px;
+	white-space: nowrap;
+}
+.ar-chip, .ar-qa-pill-t, .ar-ses-file, .ar-ses-more,
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-naf-pill) {
+	color: var(--ar-fg2);
+}
+
+/* The carousel's short-window-only scrollbar stays with its media rule. */
+.ar-lane-body,
+.ar-projects,
+.ar-sheet-b,
+.ar-ses-list,
+.ar-ses-pane,
+.ar-app .ar-naf-scroll,
+.ar-app .ar-naf-work,
+.ar-app .ar-naf-field.is-message > .sf-editor,
+[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll,
+[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll,
+.ar-pg-scroll,
+.ar-qa-scroll {
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) transparent;
+}
+
+.ar-chip {
 	border: 0;
 	background: var(--chip-bg);
-	font-size: 11.5px;
-	color: var(--ar-fg2);
-	white-space: nowrap;
 }
 .ar-chip.is-warn {
 	color: var(--ar-warn-t);

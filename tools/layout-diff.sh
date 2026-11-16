@@ -5,15 +5,19 @@
 # record uses the current checkout, or a temporary detached worktree of GITREF.
 # It writes every node under .ar-app and .sf-layer as class, rect (0.1 px), and
 # text (digits replaced by #, at most 60 characters), plus one PNG per screen.
-# Screens: needs-open, needs-reply (typed text and its clear button), working-open,
-# projects, settings, new-agent, dialog-options, and dialog-own-answer at:
+# Screens (70 total): needs-open, needs-reply (typed text and its clear button),
+# working-open, projects, project-page, settings, keys, new-agent, crew-open,
+# idle-open, dialog-options, dialog-own-answer, needs-open-light, settings-light at:
 #   874x402, 390x844, 390x460: phone client on (460 simulates keyboard height);
-#   1280x860, 760x900: phone client off. All screens use the dark theme.
+#   1280x860, 760x900: phone client off. Only the two *-light screens use light.
 # Tern enables hold menus only while its <=600 px phone shell draws. Landscape
-# opens Settings at 390 px through the hold menu, then restores 874 px to record.
+# opens Settings and idle at 390 px through hold menus, then restores 874 px.
+# The phone has no keys-sheet control: open it through the Mac client, then
+# restore the phone client before recording. Every screen exists at every size.
 # Own-answer setup opens the field at 1280x860, then restores the recorded size:
 # Tern can miss an editor whose centre lies below its lane's clip.
-# The actions fixture supplies the first six states; baseline supplies dialogs.
+# The actions fixture supplies the forms and project page; baseline supplies
+# the dialogs, open idle card, and open release crew.
 # compare ignores spinner strips/glyph spans, sf-spin, sf-mt-fill, sf-caret,
 # and ar-ld-* decorations (including their icons): animation or clocks move them.
 # Class-token order is irrelevant to CSS and is canonicalized during comparison.
@@ -21,7 +25,7 @@
 # It does not compare PNG pixels; PNGs support visual review. Other node changes
 # fail, including position-only changes; size changes get a separate list.
 # Dependencies: Python 3, jq, Git, Tern, and the shared tern-sandbox tool.
-# Run time: about 5 minutes per record (40 screens); compare takes <1 second.
+# Run time: about 6.5 minutes per record (70 screens); compare takes <1 second.
 # Each record stops its sandbox and removes its temporary worktree on exit.
 set -euo pipefail
 
@@ -61,6 +65,7 @@ name=layout-${scratch##*.}
 plugin=$here
 worktree=
 sandbox_started=0
+screens=0
 cleanup() {
 	local status=$? failed=0
 	trap - EXIT
@@ -125,29 +130,32 @@ needs_lane() {
 		fi
 	fi
 }
+phone_hold() {
+	local selector=$1 label=$2 point x y
+	if [ "$width" -gt 600 ]; then
+		t size 390 "$height" >/dev/null
+		sleep 1
+	fi
+	point=$(t ctl tree "$selector" | jq -er '.nodes[0].rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
+	read -r x y <<< "$point"
+	t ctl touch down 1 "$x" "$y" >/dev/null
+	sleep 1
+	t ctl touch up 1 "$x" "$y" >/dev/null
+	wait_for '.sf-hold-row' "any(.nodes[]; .text | startswith(\"$label\"))"
+	point=$(t ctl tree '.sf-hold-row' | jq -er --arg label "$label" '[.nodes[] | select(.text | startswith($label))][0].rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
+	read -r x y <<< "$point"
+	t ctl click "$x" "$y" >/dev/null
+	if [ "$width" -gt 600 ]; then
+		t size "$width" "$height" >/dev/null
+	fi
+}
 settings() {
-	local point x y
 	if [ "$phone" = off ]; then
 		t key , >/dev/null
 	else
-		if [ "$width" -gt 600 ]; then
-			t size 390 "$height" >/dev/null
-			sleep 1
-		fi
-		point=$(t ctl tree '.ar-row-views' | jq -er '.nodes[0].rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
-		read -r x y <<< "$point"
-		t ctl touch down 1 "$x" "$y" >/dev/null
-		sleep 1
-		t ctl touch up 1 "$x" "$y" >/dev/null
-		wait_for '.sf-hold-row' 'any(.nodes[]; .text == "Settings")'
-		point=$(t ctl tree '.sf-hold-row' | jq -er '.nodes[] | select(.text == "Settings") | .rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
-		read -r x y <<< "$point"
-		t ctl click "$x" "$y" >/dev/null
+		phone_hold '.ar-row-views' Settings
 	fi
 	wait_for '.ar-pref-close' '.count > 0'
-	if [ "$phone" = on ] && [ "$width" -gt 600 ]; then
-		t size "$width" "$height" >/dev/null
-	fi
 }
 dump() {
 	local screen=$tag-$1
@@ -163,6 +171,7 @@ dump() {
 	sleep 0.2
 	t shot "$out/$screen.png" >/dev/null
 	printf '%s: %s nodes\n' "$screen" "$(wc -l < "$out/$screen.txt" | tr -d ' ')"
+	screens=$((screens + 1))
 }
 
 sandbox_started=1
@@ -193,6 +202,9 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	fi
 	wait_for '.ar-card.is-needs.is-open .ar-reply' '.count > 0'
 	dump needs-open
+	t ctl plugins run appearance:light >/dev/null
+	dump needs-open-light
+	t ctl plugins run appearance:dark >/dev/null
 
 	t click '.ar-card.is-open .ar-reply .sf-editor'
 	t type 'layout proof' >/dev/null
@@ -202,6 +214,19 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	t click '.ar-card.is-open .ar-reply-clear'
 	wait_for '.ar-card.is-open .ar-reply-clear' '.count == 0'
 	leave_reply
+
+	# The phone's row has no keys-sheet control and ignores roster key presses.
+	if [ "$phone" = on ]; then t ctl phone off >/dev/null; fi
+	t key '?' >/dev/null
+	if [ "$phone" = on ]; then
+		t ctl phone on >/dev/null
+		# The Mac client can clamp the window to its 720 px minimum width.
+		t size "$width" "$height" >/dev/null
+	fi
+	wait_for '.ar-sheet.is-keys' '.count == 1'
+	dump keys
+	t click '.ar-sheet.is-keys .ar-btn'
+	wait_for '.ar-sheet.is-keys' '.count == 0'
 
 	if [ "$phone" = on ]; then
 		t click '.ar-row-lane'
@@ -218,10 +243,24 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	if [ "$phone" = on ]; then t click '.ar-row-views'; else t key 2 >/dev/null; fi
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-projects")'
 	dump projects
+	t click '.ar-phead [title="Settings for ledger-app"]'
+	wait_for '.ar-pg-name' 'any(.nodes[]; .text == "ledger-app")'
+	wait_for '.ar-pg-big' '.count == 1'
+	dump project-page
+	t click '.ar-pg-back[title="Back to the projects"]'
+	wait_for '.ar-pg' '.count == 0'
 	if [ "$phone" = on ]; then t click '.ar-row-views'; else t key 1 >/dev/null; fi
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-agents")'
+	# Keep the sheet's backdrop clear of the working prompt's now/1m boundary.
+	if t ctl tree '.ar-card.is-working.is-open' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-card.is-working.is-open .ar-card-head'
+		wait_for '.ar-card.is-working.is-open' '.count == 0'
+	fi
 	settings
 	dump settings
+	t ctl plugins run appearance:light >/dev/null
+	dump settings-light
+	t ctl plugins run appearance:dark >/dev/null
 	t click '.ar-pref-close'
 	wait_for '.ar-pref-close' '.count == 0'
 
@@ -233,6 +272,23 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 
 	t ctl plugins run plugin.agent-radar.fixture-baseline >/dev/null
 	sleep 2
+	needs_lane
+	wait_for '.ar-crew' 'any(.nodes[]; .text | contains("release · Ship the release"))'
+	if ! t ctl tree '.ar-crew.is-open' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-crew .ar-crew-head'
+	fi
+	wait_for '.ar-crew.is-open' '.count == 1'
+	dump crew-open
+
+	if [ "$phone" = on ]; then
+		phone_hold '.ar-row-lane' Idle
+		wait_for '.ar-app' '.nodes[0].class | contains("is-lane-idle")'
+	fi
+	if ! t ctl tree '.ar-card.is-idle.is-open' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-card.is-idle .ar-card-main'
+	fi
+	wait_for '.ar-card.is-idle.is-open' '.count == 1'
+	dump idle-open
 	needs_lane
 	if ! t ctl tree '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew)' | jq -e '.count > 0' >/dev/null; then
 		t click '.ar-card.is-needs.is-dialog:not(.ar-crew) .ar-card-main'
@@ -249,4 +305,4 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 done
 t stop >/dev/null
 sandbox_started=0
-printf 'Recorded 40 screens in %ss: %s\n' "$((SECONDS - started))" "$out"
+printf 'Recorded %s screens in %ss: %s\n' "$screens" "$((SECONDS - started))" "$out"

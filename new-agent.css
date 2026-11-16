@@ -138,8 +138,6 @@
 	overflow-y: auto;
 	margin-right: -10px;
 	padding: 2px 10px 2px 0;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 	overscroll-behavior: contain;
 }
 .ar-naf-quiet {
@@ -317,7 +315,6 @@
 	border: 1px dashed var(--ar-line2);
 	border-radius: 19px;
 	background: transparent;
-	color: var(--ar-fg2);
 	font: 500 13px/1 var(--sans);
 	white-space: nowrap;
 }
@@ -595,8 +592,6 @@
 	background: transparent;
 	color: var(--ar-fg);
 	font: 13px/1.5 var(--sans);
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 }
 /* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). Tern scrolls a 16.5px box, so a transparent border makes up the line. */
 [data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped {
@@ -605,8 +600,6 @@
 }
 [data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll {
 	max-height: none !important;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 }
 .ar-app .ar-naf-images {
 	flex: none;

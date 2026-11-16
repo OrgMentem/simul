@@ -14,11 +14,9 @@
 	min-width: 0;
 	padding: 10px 10px 24px;
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
 	/* Keep the last project clear of the dock's faded scroll edge. */
-	-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
-	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+	-webkit-mask-image: var(--ar-scroll-fade);
+	mask-image: var(--ar-scroll-fade);
 	scroll-padding-bottom: 24px;
 	box-sizing: border-box;
 	/* A tapped line, its open card or the new-agent field comes to the top under its
@@ -220,16 +218,20 @@
 }
 
 /* One line per agent. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow,
+.ar-pres,
+.ar-player {
 	display: flex;
 	align-items: center;
-	gap: 8px;
 	width: 100%;
 	min-width: 0;
 	min-height: 28px;
 	box-sizing: border-box;
 	padding: 3px 10px;
 	border-top: 1px solid var(--ar-line);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
+	gap: 8px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow:hover {
 	background: var(--ar-card);
@@ -297,15 +299,7 @@
 
 /* A session being resumed: spinner, title and state until its agent appears. */
 .ar-pres {
-	display: flex;
-	align-items: center;
 	gap: 8px;
-	width: 100%;
-	min-width: 0;
-	min-height: 28px;
-	box-sizing: border-box;
-	padding: 3px 10px;
-	border-top: 1px solid var(--ar-line);
 	color: var(--ar-fg2);
 }
 .ar-pres .sf-spinner {
@@ -330,15 +324,9 @@
 }
 /* `N older ›` chip (0.53.0) opens the session explorer. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
-	display: inline-flex;
-	align-items: center;
 	gap: 3px;
-	flex: none;
-	height: 20px;
 	padding: 0 6px 0 9px;
-	border-radius: var(--ar-rp);
 	background: var(--ar-card2);
-	font-size: 11.5px;
 	color: var(--ar-fg);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold:hover {
@@ -550,15 +538,7 @@
 }
 /* rumen and forge groups; rumen cut first. */
 .ar-player {
-	display: flex;
-	align-items: center;
 	gap: 14px;
-	width: 100%;
-	min-width: 0;
-	min-height: 28px;
-	box-sizing: border-box;
-	padding: 3px 10px;
-	border-top: 1px solid var(--ar-line);
 	font-size: 11.5px;
 	background: color-mix(in srgb, var(--ar-fg) 3%, transparent);
 }

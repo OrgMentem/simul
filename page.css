@@ -7,7 +7,7 @@
 .ar-pg-mark .ar-ptile,.ar-pg-mark .sf-image,.ar-pg-mark .sf-img-frame{width:30px;height:30px;border-radius:8px;font:600 15px var(--sans)}
 .ar-pg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 16px var(--sans);color:var(--ar-fg)}
 .ar-pg-fill{flex:1 1 auto}
-.ar-pg-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--ar-scroll) transparent;padding:14px 14px 28px 4px}
+.ar-pg-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;padding:14px 14px 28px 4px}
 .ar-pg-cols{display:flex;gap:14px;align-items:flex-start;width:100%;max-width:1360px}
 .ar-pg-main,.ar-pg-side{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ar-pg-main{flex:3 1 0}

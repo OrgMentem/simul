@@ -96,10 +96,8 @@
 	min-height: 0;
 	padding: 0 14px 24px 8px;
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
-	-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
-	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+	-webkit-mask-image: var(--ar-scroll-fade);
+	mask-image: var(--ar-scroll-fade);
 	scroll-padding-bottom: 24px;
 }
 .ar-lane.is-idle .ar-lane-body {
@@ -407,7 +405,7 @@
 		padding-left: 0;
 		padding-right: 0;
 		padding-bottom: 24px;
-		mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+		mask-image: var(--ar-scroll-fade);
 	}
 	.ar-lane.is-needs .ar-lane-body,
 	.ar-lane.is-idle .ar-lane-body {

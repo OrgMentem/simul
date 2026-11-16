@@ -4413,14 +4413,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	elseif string.sub(act, 1, 4) == "ask-" then
 		-- What a reply asks, marked on it (lib/asks.luau): a pick writes its
-		-- line into the field; "write" gives the field the keys.
+		-- line into the field; "write" gives the field the keys. omp's guess
+		-- is not your text: a pick replaces it (Reply.typed).
 		local pane = tonumber(string.match(value or "", "^(%d+)") or "")
 		-- As the card draws it: a crew root with its own reason.
 		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
 		if agent ~= nil then
 			local Asks = require("./lib/asks")
 			local draft = Reply.draft(ui, agent, os.time())
-			local effect = Asks.act(ui, agent, act, value, Reply.text(draft), Asks.text(build_detail(roster), agent))
+			local effect = Asks.act(ui, agent, act, value, Reply.typed(draft), Asks.text(build_detail(roster), agent))
 			if effect.text ~= nil then
 				Reply.replace(draft, effect.text)
 				if effect.cursor ~= nil then

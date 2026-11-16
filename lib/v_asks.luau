@@ -12,7 +12,7 @@ local VAsks = {}
 
 local function field_of(ctx: C.ViewCtx, agent: C.Agent): string
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
-	return if draft ~= nil then Reply.text(draft) else ""
+	return if draft ~= nil then Reply.typed(draft) else ""
 end
 
 -- The marks of the open card's reply, when it has any.

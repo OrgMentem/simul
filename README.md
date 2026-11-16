@@ -2909,6 +2909,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.131.4
+
+An answer picked on a marked request replaces omp's guess in the reply field
+(user, 2026-11-16: "it adds the text to the input field along with the
+guess. rather, it should replace the guess"). Before, the guess stayed under
+the answer's line. Your own typed text still stays. The tray also no longer
+reads the guess as your answers.
+
 ## Changes in 0.131.3
 
 Buttons that run an omp command use omp's lowercase word too (user,

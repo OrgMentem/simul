@@ -491,6 +491,9 @@ local Cross: {
 	-- Tern 0.9.17's widget bar: Radar's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 	Cold: typeof(require("./lib/cold_window")),
+	-- A new agent's first message is still watched (lib/actions.luau
+	-- `watch_starts`): `act_for` looks at it while its roster holds nothing.
+	starting: boolean?,
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 
 function Cross.visible(): { Agent }
@@ -3370,6 +3373,12 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	if field == nil then
 		return false, "its pane shows no omp composer"
 	end
+	-- What omp's field holds goes back after the send as words only, and omp
+	-- drops an attachment whose marker the sent text lacks: the send waits,
+	-- with the text kept on the card (`radar.attached`).
+	if radar.attached(field.text) then
+		return false, "an attachment waits in omp's field: send or clear it in the pane first"
+	end
 	return attempt(function()
 		close_btw(cx, pane)
 		local saved = field.text
@@ -3429,20 +3438,12 @@ local real_verbs = {
 	-- `clearDraftForRecall`): a text you began in the pane left the screen.
 	-- With text there, the send goes through the composer instead, which puts
 	-- that text back after the submit (`through_composer`). Not when that text
-	-- holds an attachment (an image, a video or a folded paste: omp's
-	-- `[Image #1]` marker, its `<icon> #1` chip, or the ASCII preset's
-	-- `img #1`, `vid #1`, `txt #1`): the composer path puts back the words
-	-- only, and omp drops the attachment, while `ask` keeps all of it in omp's
-	-- recall.
+	-- holds an attachment (`radar.attached`): the composer path would refuse,
+	-- and `ask` keeps all of it in omp's recall.
 	ask = function(cx: any, pane: number, text: string): (boolean, string?)
 		local field = read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
-		local attached = string.find(typed, "%[[IVP][a-z]+ #[1-9]") ~= nil
-			or string.find(typed, "[\128-\255] #[1-9]") ~= nil
-			or string.find(typed, "%f[%w]img #[1-9]") ~= nil
-			or string.find(typed, "%f[%w]vid #[1-9]") ~= nil
-			or string.find(typed, "%f[%w]txt #[1-9]") ~= nil
-		if string.find(typed, "%S") ~= nil and not attached then
+		if string.find(typed, "%S") ~= nil and not radar.attached(typed) then
 			return through_composer(cx, pane, text, function(composer: radar.Composer)
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit" })
 			end)
@@ -4419,6 +4420,11 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	local records = outbox ~= nil and #outbox.records > 0
 	if not records and (held == nil or next(held.acks) == nil) then
+		if Cross.starting then
+			local Actions = require("./lib/actions")
+			Actions.watch_starts(cx, make_ctx(cx, pane, remote))
+			Cross.starting = Actions.watching()
+		end
 		return
 	end
 	local Actions = require("./lib/actions")
@@ -4438,6 +4444,8 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 		Cross.wake_roster(cx, pane)
 	end
 	tick_receipts(cx, key, acks, ctx)
+	Actions.watch_starts(cx, ctx)
+	Cross.starting = Actions.watching()
 end
 
 -- The statuses of a send that has no final answer yet.

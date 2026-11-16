@@ -703,6 +703,15 @@ do
 	check("no composer, no guess", radar.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and radar.composer("text") == nil and radar.prediction(nil, "idle") == nil)
 end
 
+-- attached: omp's attachment markers and chips in its composer text (omp
+-- 18.20.3 `composer-attachments.ts`, `symbols.ts`), which a send through the
+-- composer would lose.
+do
+	check("attached: omp's markers", radar.attached("look [Image #1, 800x600] here") and radar.attached("[Paste #2 +40 lines]") and radar.attached("[Video #1]"))
+	check("attached: unicode, nerd and ASCII chips", radar.attached("see \u{1F5BC} #1 now") and radar.attached("\u{1F5BC}\u{FE0F} #2") and radar.attached("\u{F03E} #3") and radar.attached("img #1 then") and radar.attached("a txt #2") and radar.attached("vid #1"))
+	check("attached: plain text is not", not radar.attached("fix issue #12 and #3") and not radar.attached("check [Issue #12]") and not radar.attached("[Paste] #1") and not radar.attached("café #12") and not radar.attached("→ #3") and not radar.attached("img#1") and not radar.attached("bigimg #1") and not radar.attached(""))
+end
+
 -- btw_close: the Close of omp's BTW sheet in the layer region, as omp 18.19
 -- draws it under Tern 0.9.18 (probed 2026-11-12); any other sheet is left.
 do

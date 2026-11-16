@@ -216,9 +216,13 @@ Its message keeps its share-based height, not the 78 px cap.
   new tab.) A typed path may start with `~/` (your home folder); it must be a
   full path to a folder that exists, else nothing starts, and the form and
   one error toast say why (`not a full path: …`, `no such directory: …`):
-  Tern would open the tab in your home folder instead. If omp refuses the
-  prompt, its tab is closed again. The phone shows the same form; agents
-  still run on the Mac.
+  Tern would open the tab in your home folder instead. If Tern refuses the
+  prompt, its tab is closed again. If omp refuses it after the form closed
+  (no key for its model, a login that expired), one error toast says so in
+  omp's words, `The new agent did not take its first message` (0.135.13):
+  omp shows an error and puts the text back in its own field, where the text
+  stays. The window watches the first message for 2 minutes. The phone shows
+  the same form; agents still run on the Mac.
   **A new project's or a temp agent's folder** is made by the window half
   before omp opens (`lib/new_folder.luau`; the start's payload carries
   `make = { git }`): `tern.fs.mkdir` makes it and its parents, then, for a

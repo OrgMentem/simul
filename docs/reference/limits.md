@@ -449,7 +449,13 @@
   (the text is kept in memory) neither is any. "Interrupt and send" gives up
   30 s after a turn that does not stop; that was checked with a fixture
   interrupt that leaves the agent working, not with a real tool that cannot
-  stop. A timed-out
+  stop. A send through omp's composer (steer, follow-up, a command, code)
+  waits while omp's field holds an attachment; Radar finds one by omp
+  18.20.3's markers and chips (`[Image #1]`, `<icon> #1`, `img #1`), so a
+  later omp that shows them another way is not found. A new agent's first
+  message that omp refuses gives a toast only when omp shows an error and
+  puts the text back in its field, within 2 minutes of the start; omp's
+  other ways of refusing it, and a window reload, give none. A timed-out
   receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
   from it, and a resend is a new send of the same text with a duplicate
   warning. The probe sent to a sandbox haiku omp (the text showed as a new

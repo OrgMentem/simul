@@ -71,6 +71,7 @@ local Reasons = require("./lib/reasons")
 local Transcript = require("./lib/transcript")
 local Feed = require("./lib/feed")
 local Links = require("./lib/links")
+local ColdCatalog = require("./lib/cold_catalog")
 local cache = require("./cache")
 local Past = require("./lib/past")
 local Layers = require("./lib/layers")
@@ -3012,7 +3013,7 @@ end
 primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
 	Contracts.LINKS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
-	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY,
+	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })
 local was_primary = false
@@ -3084,6 +3085,11 @@ local function step()
 	local ok_since, raw_since = pcall(tern.kv.get, "since")
 	local since: { [string]: any } = if ok_since and type(raw_since) == "table" then raw_since else {}
 	poll_feeds(now)
+	local catalog_feeds: { any } = {}
+	for _, link in links do
+		if link.feed_fresh and link.feed_value ~= nil then table.insert(catalog_feeds, link.feed_value) end
+	end
+	ColdCatalog.tick(tern, host_api, primary, Proc.bin, now, catalog_feeds)
 	if not tail_busy then
 		run_tails(now, since)
 	end
@@ -3162,6 +3168,8 @@ if fixture.enabled then
 		local ok, err = pcall(function()
 			elect_primary()
 			fixture_step()
+			local now = os.time()
+			ColdCatalog.tick(tern, host_api, primary, nil, now, fixture.cold_feeds(now), fixture.cold_catalog or false)
 		end)
 		if not ok then
 			warn_once("fixture-step", "tick failed", tostring(err))

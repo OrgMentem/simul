@@ -1,0 +1,274 @@
+--!strict
+-- Cold-return arithmetic and decisions. No Tern, process, clock or file access.
+local Cold = {}
+Cold.ROOM = 850000
+Cold.CATALOG_KEY = "cold_catalog_v1"
+Cold.COUNTS_KEY = "cold_counts_v1"
+Cold.SETTINGS_KEY = "cold_settings_v1"
+
+export type Compaction = {
+	id: string, method: string?, reason: string?, at: number,
+	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
+}
+export type Rates = { input: number, output: number, cacheRead: number, cacheWrite: number }
+export type Model = { name: string, window: number, cost: Rates, long: (Rates & { inputThreshold: number })? }
+export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, later: number?, estimate: boolean, off: boolean? }
+export type Prices = { key: string, model: Model, ttl: number?, price: number?, ways: { Way }, fits: boolean }
+export type Facts = { tokens: number, summary: Compaction?, here: Prices, cheaper: Prices?, role: string? }
+export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_worse: number?, cover: number?, status_or_go: boolean, msg_len: number }
+export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
+export type Settings = { rule: string, size: number, cost: number, when: string, anyway: string, steps: { [string]: boolean } }
+
+local function finite(n: any): boolean
+	return type(n) == "number" and n == n and n >= 0 and n < math.huge
+end
+
+function Cold.compaction(v: any): Compaction?
+	if type(v) ~= "table" or type(v.id) ~= "string" or v.id == "" or #v.id > 256
+		or not finite(v.at) or not finite(v.user_since) or v.user_since % 1 ~= 0
+		or (v.undo ~= "ok" and v.undo ~= "none") then return nil end
+	local goals = {}
+	if type(v.goals) ~= "table" or #v.goals > 3 then return nil end
+	for _, goal in ipairs(v.goals) do
+		if type(goal) ~= "string" or (utf8.len(goal) or math.huge) > 160 then return nil end
+		table.insert(goals, goal)
+	end
+	return {
+		id = v.id, method = if type(v.method) == "string" then v.method else nil,
+		reason = if type(v.reason) == "string" then v.reason else nil, at = v.at,
+		before = if finite(v.before) then v.before else nil, after = if finite(v.after) then v.after else nil,
+		goals = goals, cover = if finite(v.cover) and v.cover <= 1 then v.cover else nil,
+		user_since = v.user_since, undo = v.undo,
+	}
+end
+
+function Cold.summary(v: any): Compaction?
+	local c = Cold.compaction(v)
+	return if c ~= nil and c.method == "remote" and c.reason == "idle" and c.undo == "ok" and c.user_since == 0 then c else nil
+end
+
+function Cold.compaction_key(v: Compaction?): string
+	if v == nil then return "" end
+	return table.concat({ v.id, v.method or "", v.reason or "", tostring(v.at), tostring(v.before), tostring(v.after),
+		tostring(v.cover), tostring(v.user_since), v.undo, table.concat(v.goals, "\n") }, "\1")
+end
+
+function Cold.short(n: number?): string
+	if n == nil then return "?" end
+	if n >= 1e6 then return (string.gsub(string.format("%.1f", n / 1e6), "%.0$", "")) .. "M" end
+	if n >= 1e3 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
+	return tostring(math.floor(n + 0.5))
+end
+
+function Cold.money(n: number): string
+	return if n >= 10 or math.abs(n - math.floor(n + 0.5)) < 0.005 then string.format("$%.0f", n) else string.format("$%.2f", n)
+end
+
+function Cold.room(tokens: number): number
+	return math.max(0, Cold.ROOM - tokens)
+end
+
+function Cold.model_key(value: string?): string?
+	if type(value) ~= "string" or value == "" then return nil end
+	local base, level = string.match(value, "^(.+):([^:]+)$")
+	return if base ~= nil and table.find({ "auto", "off", "minimal", "low", "medium", "high", "xhigh", "max" }, level) ~= nil then base else value
+end
+
+function Cold.same_model(current: string?, target: string): boolean
+	local a, b = Cold.model_key(current), Cold.model_key(target)
+	if a == nil or b == nil then return false end
+	return a == b or (string.match(a, "^[^/]+/(.+)$") or a) == (string.match(b, "^[^/]+/(.+)$") or b)
+end
+
+function Cold.cheaper(roles: any, model: string?): (string?, string?)
+	if type(roles) ~= "table" or model == nil then return nil, nil end
+	local current: string? = nil
+	for _, role in { "slow", "default", "smol" } do
+		if Cold.model_key(roles[role]) == model then current = role end
+	end
+	local role = if current == "slow" then "default" elseif current == "default" then "smol" else nil
+	return role, if role ~= nil then Cold.model_key(roles[role]) else nil
+end
+
+local function rates(model: Model, tokens: number): Rates
+	return if model.long ~= nil and tokens > model.long.inputThreshold then model.long else model.cost
+end
+
+function Cold.miss(model: Model, key: string, tokens: number, ttl: number?): number?
+	local r = rates(model, tokens)
+	if r.input <= 0 then return nil end
+	local writes = r.cacheWrite > 0 and string.match(key, "^openai/") == nil and string.match(key, "^openai%-codex/") == nil
+	local rate = if writes and ttl == 3600 then 2 * r.input
+		elseif writes then r.cacheWrite else r.input
+	return rate / 1e6
+end
+
+function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, steps: { [string]: boolean }?): Prices
+	local function price(n: number): number?
+		local rate = Cold.miss(model, key, n, ttl)
+		return if rate ~= nil then n * rate else nil
+	end
+	local ways: { Way } = {}
+	local function add(id: string, label: string, icon: string, command: string, n: number, call: boolean)
+		local setting = if id == "snap" then "snapcompact" elseif id == "full" then nil else id
+		if steps ~= nil and before == nil and setting ~= nil and steps[setting] == false then return end
+		local later = price(n)
+		table.insert(ways, { id = id, label = label, icon = icon, cmd = command, after = n,
+			price = if call and later ~= nil then tokens * rates(model, tokens).input / 1e6 + later else later,
+			later = if call then later else nil, estimate = id ~= "full", off = if n > model.window then true else nil })
+	end
+	if before ~= nil then
+		add("snap", "snapcompact instead", "shrink", "radar-uncompact snapcompact", before * 0.5, false)
+		add("full", "full context", "revert", "radar-uncompact full", before, false)
+	else
+		-- These medians are estimates, not promises about a particular transcript.
+		add("shake", "shake", "eraser", "shake", tokens * 0.92, false)
+		add("snapcompact", "snapcompact", "shrink", "compact snapcompact", tokens * 0.5, false)
+		add("compact", "compact", "file", "compact remote", tokens * 0.12, true)
+	end
+	add("handoff", "hand off", "share", "handoff", if before ~= nil then 15000 else tokens * 0.06, true)
+	return { key = key, model = model, ttl = ttl, price = price(tokens), ways = ways, fits = tokens <= model.window }
+end
+
+function Cold.settings(raw: any): Settings
+	local r = if type(raw) == "table" then raw else {}
+	local steps = {}
+	for _, id in { "shake", "snapcompact", "compact", "handoff", "model" } do steps[id] = type(r.steps) ~= "table" or r.steps[id] ~= false end
+	return {
+		rule = if table.find({ "size", "cost", "reply", "learn" }, r.rule) ~= nil then r.rule else "cost",
+		size = if table.find({ 0, 50000, 100000, 200000 }, r.size) ~= nil then r.size else 100000,
+		cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1,
+		when = if r.when == "read" then "read" else "reply",
+		anyway = if r.anyway == "keep" or r.anyway == "stop" then r.anyway else "double", steps = steps,
+	}
+end
+
+function Cold.cold(agent: any, now: number): boolean
+	local cache = agent.cache
+	return type(cache) == "table" and ((type(cache.deadline) == "number" and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold"))
+end
+
+function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings): Facts?
+	if not Cold.cold(agent, now) or agent.parked or agent.undrawn then return nil end
+	local summary = if agent.state == "idle" then Cold.summary(agent.compaction) else nil
+	local key = Cold.model_key(agent.model_key) or ""
+	local models = if type(catalog) == "table" and type(catalog.models) == "table" then catalog.models else {}
+	local model = models[key]
+	local window = if type(model) == "table" then model.window else nil
+	if window == nil and type(agent.context_total) == "string" then
+		local n, unit = string.match(agent.context_total, "^(%d+%.?%d*)([KM]?)$")
+		window = if n ~= nil then (tonumber(n) :: number) * (if unit == "M" then 1e6 elseif unit == "K" then 1e3 else 1) else nil
+	end
+	local tokens = if finite(agent.context_tokens) then agent.context_tokens elseif finite(agent.context) and window ~= nil then agent.context * window elseif summary ~= nil then summary.after else nil
+	if tokens == nil then return nil end
+	if type(model) ~= "table" then
+		model = { name = agent.model or "Model", window = window or 1e6, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } }
+	end
+	local ttl = if type(agent.cache) == "table" then agent.cache.ttl else nil
+	local before = if summary ~= nil then summary.before else nil
+	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, settings.steps) }
+	local role, cheaper = Cold.cheaper(roles, key)
+	if settings.steps.model and cheaper ~= nil and models[cheaper] ~= nil then
+		f.cheaper, f.role = Cold.prices(tokens, models[cheaper], cheaper, ttl, before, settings.steps), role
+	end
+	return f
+end
+
+function Cold.warns(f: Facts, settings: Settings, typing: boolean, ignored: number): boolean
+	if f.summary ~= nil then return true end
+	local base = f.here.price or f.tokens
+	local best = base
+	for _, p in { f.here, f.cheaper } do
+		if p ~= nil then
+			if p.fits then best = math.min(best, p.price or f.tokens) end
+			for _, way in p.ways do if not way.off then best = math.min(best, way.price or way.after) end end
+		end
+	end
+	if base <= 0 or 1 - best / base < 0.2 then return false end
+	if settings.rule == "size" or f.here.price == nil then return settings.size > 0 and f.tokens >= settings.size end
+	if settings.cost <= 0 then return false end
+	if settings.rule == "reply" and settings.when == "reply" and not typing then return false end
+	if settings.rule == "learn" and settings.anyway == "stop" and ignored > 0 then return false end
+	local threshold = settings.cost * (if settings.rule == "learn" and settings.anyway == "double" then 2 ^ math.min(ignored, 20) else 1)
+	return (f.here.price :: number) >= threshold
+end
+
+-- Lua frontier patterns implement bench5.py's ASCII word boundaries, not substrings.
+function Cold.cues(message: string): (boolean, boolean)
+	local text = string.lower(message)
+	local status = false
+	for _, phrase in { "status", "where are we", "what remains", "progress", "summar", "recap", "done%?", "what's left", "whats left", "update me" } do
+		if string.find(text, "%f[%w_]" .. phrase .. "%f[^%w_]") ~= nil then status = true; break end
+	end
+	local start = string.match(text, "^%s*(.*)$") or text
+	local go = false
+	for _, phrase in { "yes", "yep", "ok", "okay", "go", "go ahead", "do it", "proceed", "continue", "merge", "push", "ship", "land", "commit", "sure", "please do" } do
+		if string.find(start, "^" .. phrase .. "%f[^%w_]") ~= nil then go = true; break end
+	end
+	return status, go
+end
+
+function Cold.decide(compaction: Compaction, message: string, jev: any): Decision
+	local status, go = Cold.cues(message)
+	local function probability(n: any): number?
+		return if finite(n) and n <= 1 then n else nil
+	end
+	local valid = type(jev) == "table" and jev.ok == true
+	local signals: Signals = {
+		jev_unrecoverable = if valid then probability(jev.unrecoverable) else nil,
+		jev_missing = if valid then probability(jev.missing) else nil,
+		jev_worse = if valid then probability(jev.worse) else nil,
+		cover = compaction.cover, status_or_go = status or go, msg_len = utf8.len(message) or #message,
+	}
+	local eligible = compaction.before ~= nil and compaction.before < 450000
+	local rule, reason = "keep", if status then "Status question; the summary covers it" else "Your message needs nothing it leaves out"
+	if eligible and signals.jev_unrecoverable ~= nil and signals.jev_unrecoverable >= 0.40 then
+		rule, reason = "snap", "Needs a decision or plan the summary leaves out"
+	elseif eligible and signals.cover ~= nil and signals.cover < 0.30 and not signals.status_or_go and signals.msg_len >= 40 then
+		rule, reason = "snap", "The summary leaves out recent names and paths"
+	end
+	return { rule = rule, reason = reason, signals = signals, jev_ms = if valid and finite(jev.ms) then jev.ms else nil }
+end
+
+function Cold.arm(session: string, compaction: string): string
+	local hash = 5381
+	for i = 1, #session do hash = (hash * 33 + string.byte(session, i)) % 2147483647 end
+	hash = (hash * 33) % 2147483647
+	for i = 1, #compaction do hash = (hash * 33 + string.byte(compaction, i)) % 2147483647 end
+	return if hash % 5 == 0 then "flip" else "rule"
+end
+
+function Cold.offer(f: Facts, agent: any, decision: Decision): any
+	local arm = Cold.arm(agent.omp_session or "", (f.summary :: Compaction).id)
+	local default = if arm == "flip" then (if decision.rule == "keep" then "snap" else "keep") else decision.rule
+	local prices, room = { keep = f.here.price }, { keep = Cold.room(f.tokens) }
+	local snap_est = nil
+	for _, way in f.here.ways do
+		if way.id == "snap" or way.id == "full" then
+			prices[way.id], room[way.id] = way.price, Cold.room(way.after)
+			if way.id == "snap" then snap_est = way.after end
+		end
+	end
+	return { session_id = agent.omp_session or "", compaction_id = (f.summary :: Compaction).id,
+		pane = agent.pane, model = f.here.key, before = (f.summary :: Compaction).before, after = (f.summary :: Compaction).after,
+		ctx = f.tokens, snap_est = snap_est, price = prices, room = room, signals = decision.signals, jev_ms = decision.jev_ms,
+		rule = decision.rule, reason = if arm == "flip" and decision.rule == "keep" then "Field test: snapcompact first?" else decision.reason,
+		arm = arm, default = default, offer_shown = decision.rule == "snap" or arm == "flip" }
+end
+
+-- Only these fields reach the append-only log. Never copy the draft or request.
+function Cold.log(offer: any, event: string, choice: string?, at: number, null: any): any
+	local function val(v: any): any return if v == nil then null else v end
+	local s = offer.signals or {}
+	local price, room = offer.price or {}, offer.room or {}
+	return { v = 1, at = at, event = event, session_id = val(offer.session_id), compaction_id = val(offer.compaction_id),
+		pane = val(offer.pane), model = val(offer.model), before = val(offer.before), after = val(offer.after), ctx = val(offer.ctx), snap_est = val(offer.snap_est),
+		price = { keep = val(price.keep), snap = val(price.snap), full = val(price.full) },
+		room = { keep = val(room.keep), snap = val(room.snap), full = val(room.full) },
+		signals = { jev_unrecoverable = val(s.jev_unrecoverable), jev_missing = val(s.jev_missing), jev_worse = val(s.jev_worse),
+			cover = val(s.cover), status_or_go = val(s.status_or_go), msg_len = val(s.msg_len) },
+		jev_ms = val(offer.jev_ms), rule = val(offer.rule), reason = val(offer.reason), arm = val(offer.arm), default = val(offer.default),
+		offer_shown = offer.offer_shown == true, choice = val(choice) }
+end
+
+return Cold

@@ -44,12 +44,16 @@ local KINDS: { [string]: Kind } = {
 	btw = "side",
 	handoff = "context",
 	compact = "context",
+	shake = "context",
+	["radar-uncompact"] = "context",
 }
 
 -- What the card says while a context command runs and omp shows nothing.
 local RUNNING: { [string]: string } = {
 	handoff = "omp is handing off the context",
 	compact = "omp is compacting the context",
+	shake = "omp is shaking the context",
+	["radar-uncompact"] = "omp is restoring the context",
 }
 
 -- How long a command's outcome is looked for, from its send (seconds): a

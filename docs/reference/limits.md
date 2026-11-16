@@ -1,5 +1,30 @@
 # Limits
 
+- **Cold returns (0.136.0):** the summary line requires an idle omp with a
+  cold cache, an active remote compaction, and an available undo.
+  It does not appear for a warm cache, a working agent, or a compaction
+  that omp cannot undo. See [Cold returns](../guide/cold-returns.md) for
+  the choices, exact recommendation rule, and deterministic one-in-five flip.
+  The 850K room target and snapcompact size (half the pre-compaction
+  context) are estimates, not guarantees about the model's context limit.
+  Send waits up to 8 s for a recommendation that costs about $0.004;
+  the full backend run can take up to 20 s.
+  Recommendation requests send the message and transcript to OpenRouter's
+  `typesafe/jev-1.14`. The local append-only log records `offer`, `choice`,
+  and `popup` events without message or transcript text:
+  `~/.local/share/agent-radar/cold-offers.jsonl`.
+  Settings → General shows the counters.
+
+- **Cold-return prices:** the host reads `omp models --json` at startup
+  and every six hours. The catalog therefore can lag changes in omp.
+  Anthropic's one-hour cache write uses twice the input rate;
+  its five-minute cache write uses `cacheWrite`. OpenAI uses the input rate.
+  Long-context price tiers apply when the catalog supplies them.
+  A zero or missing price shows tokens instead of a dollar estimate.
+  These estimates are not bill quotes.
+  Cold-return testing uses a fixture sandbox. It does not prove touch,
+  keyboard behavior, or delivery on a physical iPhone.
+
 - **Find closed sessions (0.134.0)** indexes every `*.jsonl` one level under
   `~/.omp/agent/sessions` (or the `sessions_dir` setting), not just the ten
   newest sessions per project. It matches the title, folder from the

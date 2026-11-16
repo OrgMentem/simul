@@ -1,5 +1,30 @@
 # Agent Radar changelog
 
+## Changes in 0.136.0
+
+- **Cold returns.** An idle omp with a cold cache, an active remote
+  compaction, and an available undo shows `summary before → after`.
+  The line shows goals, price estimates, room to 850K tokens, and a
+  snapcompact size estimate of half the pre-compaction context.
+  Its popup keeps the summary, restores then snapcompacts without a model
+  call, restores full context, or hands off. Model tabs switch first,
+  including a cheaper model role. A cold agent without a summary instead
+  offers shake, snapcompact, compact, and handoff, with the warning rule
+  and its settings.
+- **A held send.** Send waits up to 8 s for the approximately $0.004
+  recommendation; the full backend run has a 20 s limit.
+  The rule and a deterministic one-in-five flip choose the held default.
+  The send key or button chooses that default; Escape or an edit cancels
+  without sending. [Cold returns](docs/guide/cold-returns.md) documents the
+  exact rule and the flip's effect.
+- **Prices and privacy.** The host refreshes omp's model catalog at
+  startup and every six hours. Estimates account for cache-write prices
+  and available long-context tiers; zero prices show tokens.
+  Recommendations send the message and transcript to OpenRouter's
+  `typesafe/jev-1.14`. The local log appends `offer`, `choice`, and `popup`
+  events without message or transcript text. Settings → General shows the counters.
+  Testing uses a fixture sandbox, not a physical iPhone.
+
 ## Changes in 0.135.12
 
 Ship the three choices from the open-items prototype (user, 2026-11-16:

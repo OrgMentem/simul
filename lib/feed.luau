@@ -212,6 +212,8 @@ function Feed.validate(value: any, path: string): Value?
 	-- Slash commands are additive schema-1 detail: a bad value reads as absent,
 	-- it never rejects the feed (the rest of the payload is still sound).
 	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
+	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
+	if type(value.model) ~= "string" or string.match(value.model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then value.model = nil end
 	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
 	local last = turn.last
 	if last ~= nil then

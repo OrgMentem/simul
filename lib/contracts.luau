@@ -14,6 +14,8 @@
 -- and no writer; `tools/kv-sweep.sh` removes them, and leaked `roster_v2:<pane>`
 -- lists of closed rosters, from a kv.json offline.
 
+local Cold = require("./cold")
+
 local Contracts = {}
 
 Contracts.SCHEMA = 2
@@ -853,6 +855,12 @@ export type Agent = {
 	cache: Cache?,
 	context: number?, -- fraction 0..1
 	context_total: string?, -- the context window as omp writes it ("1M")
+	-- Fresh feed detail for cold-return prices and safe compaction undo.
+	model_key: string?, -- current model, else the last request's provider/model
+	current_model: string?, -- fresh feed.model; nil for older feed writers
+	session_file: string?,
+	context_tokens: number?,
+	compaction: Cold.Compaction?,
 	-- The length of the last finished turn's final message in code points
 	-- (the feed's `turn.last.final_chars`); nil without a feed. Quick actions'
 	-- `long` state reads it (lib/quick.luau).

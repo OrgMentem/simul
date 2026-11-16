@@ -1,5 +1,17 @@
 # Agent Radar changelog
 
+## Changes in 0.135.0
+
+An open card cuts the turn's earlier replies (user, 2026-11-16: "the prior
+ones should probably auto-collapse when new ones land, so the user can
+expand them … with a faded bottom edge like the user's prompt bubble"):
+
+- When a rule check, a background job's result or another hidden message
+  makes omp write again, each reply before the newest shows about three
+  lines under a fade. A tap opens it whole; another tap cuts it again. A
+  reply of three lines or fewer stays whole.
+- The newest reply and the `After …` lines between replies are unchanged.
+
 ## Changes in 0.134.1
 
 Small wordings now agree everywhere (user, 2026-11-16):

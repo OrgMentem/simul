@@ -87,7 +87,9 @@ the agent` for a kind with no name), so the reply that asked and the later
 one that corrected a fact are both read, and a request in either is a
 request. It reads at most 20,000 characters of text, the end kept. The open
 card shows every reply in
-order, each later one under a hairline that says what came before it.
+order, each later one under a hairline that says what came before it. An
+earlier reply longer than three lines shows its first lines under a fade
+(0.135.0); a tap opens it whole, and another tap cuts it again.
 
 ## Reports that leave by themselves
 

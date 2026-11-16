@@ -254,6 +254,20 @@
 	font-size: 11.5px;
 	color: var(--ar-fg3);
 }
+/* An earlier reply of the turn (lib/v_card.luau, earlier_reply): cut to three
+   lines under a fade, as the prompt bubble; a tap opens it. (`.ar-reply` is
+   the card's answer area.) */
+.ar-earlier {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.ar-earlier.is-cuttable { cursor: pointer; }
+.ar-earlier.is-cut > .ar-md {
+	max-height: 64px;
+	overflow: hidden;
+	mask-image: linear-gradient(180deg, #000 55%, transparent);
+}
 .ar-card-progress {
 	font-size: 11.5px;
 }

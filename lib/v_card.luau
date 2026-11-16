@@ -735,11 +735,39 @@ local function after_line(kinds: { string }, key: string): any
 	return U.text("ar-card-after", "After " .. C.after_label(kinds), key)
 end
 
+-- An earlier reply of the turn longer than Prompt.CLAMP_LINES is cut to
+-- those lines under a fade once a later reply follows it (user, 2026-11-16:
+-- "the prior ones should probably auto-collapse when new ones land, so the
+-- user can expand them … with a faded bottom edge like the user's prompt
+-- bubble"). A tap opens it, another cuts it again (`stream-toggle`, as the
+-- prompt bubble). Its fold id hashes the reply's length and head, so it
+-- holds while the turn's list of replies drops its older entries.
+local function reply_id(text: string): string
+	local h = #text
+	for i = 1, math.min(#text, 160) do
+		h = (h * 33 + string.byte(text, i)) % 2147483647
+	end
+	return "r" .. tostring(h)
+end
+
+local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key: string): any
+	local md = U.md(if reply.cut then "…" .. reply.text else reply.text, "md")
+	if Prompt.text_lines(reply.text) <= Prompt.CLAMP_LINES then
+		return U.div("ar-earlier", { md }, key)
+	end
+	local id = reply_id(reply.text)
+	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
+	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), { md }, key)
+	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
+	return node
+end
+
 -- The whole message of the open card, from the detail the block read for it.
 -- With no detail yet the list's own text (at most LIMIT.text) stands in. An
 -- agent Tern no longer draws has a blank pane: the notes never send you there.
 -- A turn of several replies (a rule check or an advisor made omp go on) shows
--- them all in order, each later one led by what made omp write it.
+-- them all in order, each later one led by what made omp write it; the
+-- earlier ones are cut (earlier_reply).
 local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	local blank = agent.undrawn == true
@@ -755,7 +783,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 			if reply.after ~= nil then
 				table.insert(out, after_line(reply.after, "after" .. i))
 			end
-			table.insert(out, U.md(if reply.cut then "…" .. reply.text else reply.text, "reply" .. i))
+			table.insert(out, earlier_reply(ctx, agent, reply, "reply" .. i))
 		end
 		if detail.after ~= nil then
 			table.insert(out, after_line(detail.after, "after"))

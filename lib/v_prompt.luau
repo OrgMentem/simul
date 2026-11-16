@@ -45,16 +45,19 @@ Prompt.CLAMP_LINES = 3
 local LINE_CHARS = 48
 local BUBBLE_CHARS = 40
 
--- The lines a text takes at `width` characters a line: each of its lines
--- wraps, and an empty line (a paragraph's gap) counts half.
-local function text_lines(text: string, width: number): number
+-- The lines a text takes at `width` characters a line (the phone's
+-- LINE_CHARS when nil): each of its lines wraps, and an empty line (a
+-- paragraph's gap) counts half. lib/v_card.luau counts earlier replies too.
+function Prompt.text_lines(text: string, width: number?): number
+	local w = width or LINE_CHARS
 	local n = 0
 	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
 		local len = utf8.len(line) or #line
-		n += if len == 0 then 0.5 else math.ceil(len / width)
+		n += if len == 0 then 0.5 else math.ceil(len / w)
 	end
 	return n
 end
+local text_lines = Prompt.text_lines
 
 -- The lines a list of nodes takes at `width` characters a line: their
 -- texts, and two lines for each button (a dialog's row, a quick reply) and

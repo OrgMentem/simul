@@ -2465,7 +2465,26 @@
 .ar-mk-block{gap:3px}
 .ar-mk-line{margin:0;line-height:1.5;overflow-wrap:anywhere}
 .ar-mk-line.is-head{font-weight:600}
-.ar-mk-line code{font:.9em var(--mono);padding:0 3px;border-radius:4px;background:var(--chip-bg)}
+.ar-mk-line code,.ar-mk-tbl code{font:12.5px var(--tv-font,var(--mono));padding:0 .3em;border-radius:4px;color:var(--omp-mdCode,var(--t1));background:var(--chip-bg)}
+/* A table that holds marks (Asks.layout): the rules of Tern's Markdown table
+   (`.sf-md .md .tbl`, `table`, `th`, `td` in Tern 0.9.22's CSS), so it draws
+   as the table beside it without marks. Plugin elements cannot carry the
+   `sf-md` class, so the rules are copied, not shared; the font and inset
+   lines Tern gives a plugin table (`:where(table.sf-el th)`) are undone. The
+   12 px margin of Tern's table is the reply's 10 px gap and 2 px here. */
+.ar-mk-tbl{margin:2px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.ar-mk-tbl table{width:auto;border-collapse:collapse;-stencil-table-shrink:widest;line-height:1.5}
+.ar-mk-tbl th,.ar-mk-tbl td{padding:3px 16px 3px 0;background:none;border-bottom:1px solid var(--l1);box-shadow:none;overflow-wrap:normal;vertical-align:top;text-align:left}
+.ar-mk-tbl th{border-bottom-color:var(--l2);font-family:inherit;font-size:inherit;font-weight:550;line-height:inherit;letter-spacing:inherit;color:var(--t2)}
+.ar-mk-tbl td{color:var(--t1);font-variant-numeric:tabular-nums}
+.ar-mk-tbl tr:last-child td{border-bottom:0}
+.ar-mk-tbl .is-c{text-align:center}
+.ar-mk-tbl .is-r{text-align:right}
+.ar-mk-sev{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.ar-mk-sev-dot{width:7px;height:7px;border-radius:50%;background:var(--t4)}
+.ar-mk-sev.is-high .ar-mk-sev-dot{background:var(--bad)}
+.ar-mk-sev.is-medium .ar-mk-sev-dot{background:var(--warn)}
+.ar-mk-sev.is-low .ar-mk-sev-dot{background:var(--t3)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk{padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--ar-warn) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--ar-warn) r g b/70%)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-tell{background:rgb(from var(--accent) r g b/16%);box-shadow:inset 0 -1.5px 0 rgb(from var(--accent) r g b/70%)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-optional{background:none}

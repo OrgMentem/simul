@@ -411,8 +411,17 @@ export type Run = { text: string, mark: number? }
 -- `num`: an ordered item's own number ("1."), which the agent's options
 -- refer to (a bullet before 0.128.0).
 export type Line = { key: string, item: boolean, head: boolean, runs: { Run }, num: string? }
--- The reply in parts: markdown as it was, or a block that holds marks.
-export type Part = { key: string, md: string?, lines: { Line }? }
+-- A cell of a marked table; `sev`: the cell is one of the words low, medium
+-- or high and nothing else, which Tern's Markdown draws with a dot (the
+-- word as written stays in the runs).
+export type Cell = { key: string, runs: { Run }, sev: string? }
+-- A table that holds marks, drawn as Tern's Markdown draws a table (0.136.0):
+-- `align` holds each column's "l", "c", "r" or "" (none) from the delimiter
+-- row; every row has the header's number of cells.
+export type Table = { align: { string }, head: { Cell }, rows: { { Cell } } }
+-- The reply in parts: markdown as it was, a block that holds marks, or a
+-- table that holds marks.
+export type Part = { key: string, md: string?, lines: { Line }?, table: Table? }
 export type Layout = {
 	parts: { Part },
 	-- Each marked request's node path after the reply's own node.
@@ -420,26 +429,120 @@ export type Layout = {
 	-- The marked requests in the reply's order.
 	order: { number },
 }
+-- A block of the reply: its first and last byte, and whether it is a fenced
+-- code block or a table.
+export type Block = { s: number, e: number, code: boolean, table: boolean }
+
+local BAR, SLASH = string.byte("|"), string.byte("\\")
+
+-- The cells of the table row in bytes `s` to `e` of `text`: each cell's first
+-- and last byte, white space trimmed (e < s for an empty cell). A `|` splits
+-- cells unless a backslash escapes it; the row's outer pipes are optional.
+function Asks.cells(text: string, s: number, e: number): { { s: number, e: number } }
+	local function trim(a: number, b: number): (number, number)
+		while a <= b and string.find(string.sub(text, a, a), "^%s") ~= nil do
+			a += 1
+		end
+		while b >= a and string.find(string.sub(text, b, b), "^%s") ~= nil do
+			b -= 1
+		end
+		return a, b
+	end
+	s, e = trim(s, e)
+	if string.byte(text, s) == BAR and s <= e then
+		s += 1
+	end
+	if e >= s and string.byte(text, e) == BAR and string.byte(text, e - 1) ~= SLASH then
+		e -= 1
+	end
+	local out: { { s: number, e: number } } = {}
+	local at, i = s, s
+	while i <= e do
+		local c = string.byte(text, i)
+		if c == SLASH then
+			i += 2
+		else
+			if c == BAR then
+				local cs, ce = trim(at, i - 1)
+				table.insert(out, { s = cs, e = ce })
+				at = i + 1
+			end
+			i += 1
+		end
+	end
+	local cs, ce = trim(at, e)
+	table.insert(out, { s = cs, e = ce })
+	return out
+end
+
+-- A delimiter row's alignments ("|:--|:-:|--:|" gives "l", "c", "r"; "" for
+-- a column with no colon), or nil when the line is no delimiter row.
+local function delimiter(text: string, s: number, e: number): { string }?
+	if string.find(string.sub(text, s, e), "|", 1, true) == nil then
+		return nil
+	end
+	local out: { string } = {}
+	for _, cell in Asks.cells(text, s, e) do
+		local d = string.sub(text, cell.s, cell.e)
+		if string.match(d, "^:?%-+:?$") == nil then
+			return nil
+		end
+		local left, right = string.sub(d, 1, 1) == ":", string.sub(d, -1) == ":"
+		table.insert(out, if left and right then "c" elseif right then "r" elseif left then "l" else "")
+	end
+	return out
+end
+
+-- Whether a line starts a block that ends a table (GFM: a table runs to a
+-- blank line or the start of another block; a line without a pipe before
+-- that is still a row).
+local function starts_block(line: string): boolean
+	return string.match(line, "^%s*#+%s") ~= nil or string.match(line, "^%s*>") ~= nil
+		or string.match(line, "^%s*```") ~= nil or string.match(line, "^%s*~~~") ~= nil
+		or string.match(line, "^%s*[%-%*+]%s") ~= nil or string.match(line, "^%s*%d+[%.%)]%s") ~= nil
+end
 
 -- The reply's blocks: runs of lines between blank lines (a fenced code
--- block whole), each with its first and last byte.
-function Asks.blocks(text: string): { { s: number, e: number, code: boolean } }
-	local out: { { s: number, e: number, code: boolean } } = {}
+-- block whole), each with its first and last byte. A table is a block of its
+-- own, the lines before it in another: GFM lets a table's header row end a
+-- paragraph, so the two draw the same apart.
+function Asks.blocks(text: string): { Block }
+	local lines: { { s: number, e: number, line: string } } = {}
+	for ls, raw, le in string.gmatch(text .. "\n", "()([^\n]*)()\n") do
+		table.insert(lines, { s = ls :: number, e = (le :: number) - 1, line = raw :: string })
+	end
+	local out: { Block } = {}
 	local start: number?, stop = nil, 0
 	local fence: string? = nil
-	local code = false
-	for ls, raw, le in string.gmatch(text .. "\n", "()([^\n]*)()\n") do
-		local line = raw :: string
-		if string.match(line, "^%s*$") ~= nil and fence == nil then
-			if start ~= nil then
-				table.insert(out, { s = start :: number, e = stop, code = code })
-				start, code = nil, false
-			end
+	local code, tbl = false, false
+	local function close()
+		if start ~= nil then
+			table.insert(out, { s = start :: number, e = stop, code = code, table = tbl })
+			start, code, tbl = nil, false, false
+		end
+	end
+	local i = 1
+	while i <= #lines do
+		local row = lines[i]
+		local line = row.line
+		local blank = string.match(line, "^%s*$") ~= nil
+		if tbl and (blank or starts_block(line)) then
+			close()
+		end
+		if tbl then
+			stop = row.e
+		elseif blank and fence == nil then
+			close()
+		elseif fence == nil and i < #lines and string.find(line, "|", 1, true) ~= nil
+			and #Asks.cells(text, row.s, row.e) == #(delimiter(text, lines[i + 1].s, lines[i + 1].e) or {}) then
+			close()
+			start, stop, tbl = row.s, lines[i + 1].e, true
+			i += 1
 		else
 			if start == nil then
-				start = ls :: number
+				start = row.s
 			end
-			stop = (le :: number) - 1
+			stop = row.e
 			-- A fence opens with three or more ` or ~, and closes with a run of
 			-- the same character at least as long and nothing after it.
 			local run = string.match(line, "^%s*(```+)") or string.match(line, "^%s*(~~~+)")
@@ -451,18 +554,17 @@ function Asks.blocks(text: string): { { s: number, e: number, code: boolean } }
 				end
 			end
 		end
+		i += 1
 	end
-	if start ~= nil then
-		table.insert(out, { s = start :: number, e = stop, code = code })
-	end
+	close()
 	return out
 end
 
 -- Where the reply holds each request's quote, word for word, outside code;
 -- a quote that overlaps an earlier one is left out. Nil when none is found.
 -- Only the blocks that hold a mark become lines (a list keeps one line per
--- item, its marker dropped; a heading loses its #s); the rest stays
--- markdown, in the parts between.
+-- item, its marker dropped; a heading loses its #s) or, for a table, rows of
+-- cells; the rest stays markdown, in the parts between.
 function Asks.layout(items: { Item }, text: string): Layout?
 	local blocks = Asks.blocks(text)
 	local found: { { n: number, s: number, e: number } } = {}
@@ -478,10 +580,12 @@ function Asks.layout(items: { Item }, text: string): Layout?
 					ok = false
 				end
 			end
-			-- In one block that is not code.
+			-- In one block that is not code; in a table, in one cell.
 			local inside = false
+			local quote = string.sub(text, s :: number, e :: number)
 			for _, b in blocks do
-				if s >= b.s and e <= b.e and not b.code then
+				if s >= b.s and e <= b.e and not b.code
+					and not (b.table and (string.find(quote, "\n", 1, true) ~= nil or string.find(" " .. quote, "[^\\]|") ~= nil)) then
 					inside = true
 				end
 			end
@@ -540,6 +644,37 @@ function Asks.layout(items: { Item }, text: string): Layout?
 		end
 		if not marked then
 			table.insert(md, string.sub(text, b.s, b.e))
+		elseif b.table then
+			-- Its rows as cells of runs; the header row, the delimiter row
+			-- (each column's alignment), then the body rows.
+			flush("c" .. bi)
+			local key = "b" .. bi
+			local rows: { { s: number, e: number } } = {}
+			for ls, _, le in string.gmatch(string.sub(text, b.s, b.e) .. "\n", "()([^\n]*)()\n") do
+				table.insert(rows, { s = b.s + (ls :: number) - 1, e = b.s + (le :: number) - 2 })
+			end
+			local align = delimiter(text, rows[2].s, rows[2].e) :: { string }
+			local function cells_of(row: { s: number, e: number }, path: string): { Cell }
+				local list = Asks.cells(text, row.s, row.e)
+				local cells: { Cell } = {}
+				for ci = 1, #align do
+					local c = list[ci]
+					local ckey = "c" .. ci
+					local cr: { Run } = if c ~= nil then runs(c.s, c.e, path .. "." .. ckey) else {}
+					for _, run in cr do
+						run.text = (string.gsub(run.text, "\\|", "|"))
+					end
+					local word = if #cr == 1 and cr[1].mark == nil then string.lower(cr[1].text) else nil
+					table.insert(cells, { key = ckey, runs = cr, sev = if word == "low" or word == "medium" or word == "high" then word else nil })
+				end
+				return cells
+			end
+			local head = cells_of(rows[1], "." .. key .. ".t.hd.r0")
+			local body: { { Cell } } = {}
+			for ri = 3, #rows do
+				table.insert(body, cells_of(rows[ri], "." .. key .. ".t.bd.r" .. (ri - 2)))
+			end
+			table.insert(out.parts, { key = key, table = { align = align, head = head, rows = body } })
 		else
 			flush("c" .. bi)
 			local key = "b" .. bi

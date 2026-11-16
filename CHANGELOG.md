@@ -1,5 +1,30 @@
 # Agent Radar changelog
 
+## Changes in 0.136.0
+
+Two fixes to the marks on a reply (user, 2026-11-16: "take case 1 and find
+the best UX (lowest compromise). also, i saw the classifier attempt to add
+bold to a respond option"):
+
+- **A table that holds a mark stays a table.** A block that holds a mark
+  drew as plain lines, so a request quoted from a table cell showed the
+  table as one paragraph of pipes (`| Item | Action | |--|--| …`). Now a
+  marked table draws its header, rows, column alignment and the low, medium
+  and high dots as Tern's Markdown draws a table, with each mark in its own
+  cell. `.ar-mk-tbl` copies the rules of Tern 0.9.22's Markdown table and
+  undoes the font and inset lines Tern gives a plugin `table`: beside the
+  same table without marks in one sandbox reply, the header and body rows
+  measured the same heights (26.5 and 27.3 px) and the columns within 1 px.
+  A table is now a block of its own, apart from a line its header row
+  follows; a quote that runs across two cells is not marked (the tray lists
+  it). Inline code in a marked line or cell takes Markdown's code font and
+  colour. Fixture: `askshape`'s SYNC card.
+- **Options without Markdown marks.** The classifier copies an option's
+  label as the agent wrote it, so a bold label came as `**A. Plain files**`
+  and its chip showed the stars (and a pick sent them). Options and the
+  recommendation now lose bold, code and link marks (`Contracts.unmark`, which
+  `radar.plain` now shares), so the star still finds the recommended one.
+
 ## Changes in 0.135.15
 
 The last two receipt gaps (user, 2026-11-16: "do 1 and 2"):

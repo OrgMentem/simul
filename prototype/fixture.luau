@@ -1585,6 +1585,17 @@ local function askshape(): { Spec }
 		{ quote = "Look at the new Renovate PRs in the `tern-*` repos.", kind = "check", need = "Review the new Renovate PRs", required = false, only_user = true, answer = "open" },
 		{ quote = "Decide when to push `718ae60`.", kind = "decide", need = "Decide when to push the gallery commit", required = true, only_user = true, answer = "open" },
 	})
+	-- A reply whose requests sit in a table's cells (0.136.0): the table keeps
+	-- its rows and columns, each mark in its own cell. The pick's options are
+	-- the classifier's copies of bold labels, stars and all, as a live run
+	-- returned them; the card reads them without the stars.
+	local docs = "I compared the three ways to keep the notes in sync.\n\n| Option | Cost | Risk | What I need from you |\n|:--|:--|--:|:--|\n| **A. Plain files** | none | low | Approve the folder layout in `notes/`. |\n| B. SQLite | a day | medium | Say if a binary file in git is fine. |\n| C. Automerge | a week | high | nothing |\n\nI recommend A. Which one should I build?"
+	add(9509, "SYNC: Notes sync options", "notes", 4200, docs, "Which one should I build?", {
+		{ quote = "Approve the folder layout in `notes/`.", kind = "decide", need = "Approve the notes folder layout", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Say if a binary file in git is fine.", kind = "decide", need = "Say if a binary file in git is fine", required = false, only_user = true, answer = "yes_no" },
+		{ quote = "Which one should I build?", kind = "decide", need = "Choose which sync option to build", required = true, only_user = true, answer = "choice",
+			options = { "**A. Plain files**", "**B. SQLite**", "**C. Automerge**" }, recommended = "**A. Plain files**" },
+	})
 	return specs
 end
 

@@ -248,7 +248,11 @@ button over the right end of the quick-reply bar, its face the count
 of requests not answered yet (a check once all are), folds it open and
 shut; the quick replies scroll under it and fade out before it. Only
 the blocks that hold a mark draw as plain lines (with bold, code and
-link text); the rest of the reply stays Markdown. While a reply has
+link text); the rest of the reply stays Markdown. A table that holds a
+mark keeps its rows, columns and alignment, as Tern draws a table, with
+the mark in its cell (0.136.0); a quote across two cells is not marked.
+An option the classifier copies with Markdown marks
+(`**A. Plain files**`) shows and sends as its words. While a reply has
 marks, its text box takes no tap of its own (the marks take them), so
 a double tap on that text does not jump. The setting **mark what a
 reply asks** turns it off; it needs the classifier, and a turn the

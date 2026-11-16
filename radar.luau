@@ -1322,8 +1322,7 @@ function radar.short_title(title: string): string
 end
 
 -- `text` without the markdown marks that read as noise on one line: headings,
--- quote and list markers, bold, inline code, and links (their text stays).
--- Single `*` and `_` stay: they also appear in plain text and identifiers.
+-- quote and list markers, and the inline marks Contracts.unmark drops.
 function radar.plain(text: string): string
 	local lines: { string } = {}
 	for _, line in string.split(text, "\n") do
@@ -1332,12 +1331,7 @@ function radar.plain(text: string): string
 		line = string.gsub(line, "^%s*[%-%*+]%s+", "")
 		table.insert(lines, line)
 	end
-	local out = table.concat(lines, "\n")
-	out = string.gsub(out, "%*%*", "")
-	out = string.gsub(out, "__([^_\n]+)__", "%1")
-	out = string.gsub(out, "`+", "")
-	out = string.gsub(out, "%[([^%]\n]+)%]%([^%)\n]*%)", "%1")
-	return out
+	return Contracts.unmark(table.concat(lines, "\n"))
 end
 
 -- When an agent's state began, for the roster's time and the queue's order.

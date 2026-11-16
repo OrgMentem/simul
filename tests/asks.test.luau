@@ -249,6 +249,62 @@ check("layout: a quote that is a whole bold run takes its stars", decision.lines
 local across = Asks.items(agent_of({ text = "Choose:\n1. Alpha\n2. Beta", reason = { kind = "asks", source = "classifier", requests = { { quote = "Choose:\n1. Alpha", kind = "decide" } } } }))
 check("layout: a quote over a line break keeps its block one line, so it stays marked", (Asks.layout(across, "Choose:\n1. Alpha\n2. Beta") :: Asks.Layout).paths[1] ~= nil)
 
+-- Tables -------------------------------------------------------------------------------
+
+local TBL = "Intro:\n| Option | Need |\n|:--|--:|\n| **A** | Approve `x`. |\n| B \\| C | low |\n\nAfter."
+local tagent = agent_of({ text = TBL, reason = { kind = "asks", source = "classifier", requests = {
+	{ quote = "Approve `x`.", kind = "decide", need = "approve x", required = true, only_user = true },
+	{ quote = "**A** | Approve", kind = "decide", need = "approve A", required = true, only_user = true },
+} } })
+local titems = Asks.items(tagent)
+local tblocks = Asks.blocks(TBL)
+check("blocks: a table is a block of its own, apart from the line its header row follows",
+	#tblocks == 3 and not tblocks[1].table and tblocks[2].table and string.sub(TBL, tblocks[1].s, tblocks[1].e) == "Intro:" and not tblocks[3].table)
+local lazy = "| a | b |\n|--|--|\n| x | y |\nlazy\n- item"
+local lblocks = Asks.blocks(lazy)
+check("blocks: a table runs to a blank line or another block; a line without a pipe before that is a row",
+	#lblocks == 2 and lblocks[1].table and string.sub(lazy, lblocks[1].s, lblocks[1].e) == "| a | b |\n|--|--|\n| x | y |\nlazy" and not lblocks[2].table)
+check("blocks: no table without a delimiter row of the header's width",
+	not Asks.blocks("a | b\nno delimiter")[1].table and not Asks.blocks("| a | b |\n|--|")[1].table and not Asks.blocks("a | b\n---")[1].table)
+local tlay = Asks.layout(titems, TBL) :: Asks.Layout
+local tpart = tlay.parts[2]
+local tt = tpart.table
+check("layout: a marked table keeps its rows, columns and alignment, the text around it markdown",
+	tlay.parts[1].md == "Intro:" and tlay.parts[3].md == "After." and tt ~= nil and table.concat(tt.align, ",") == "l,r"
+		and tt.head[1].runs[1].text == "Option" and #tt.rows == 2 and tt.rows[1][1].runs[1].text == "**A**")
+check("layout: a quote in a cell is marked there; an escaped pipe reads as a pipe; a low, medium or high cell keeps its word",
+	tt.rows[1][2].runs[1].mark == 1 and tt.rows[2][1].runs[1].text == "B | C" and tt.rows[2][2].sev == "low" and tt.rows[2][2].runs[1].text == "low")
+check("layout: a quote across cells is not marked", tlay.paths[2] == nil and tlay.paths[1] == ".b2.t.bd.r1.c2.m1" and table.concat(tlay.order, ",") == "1", tostring(tlay.paths[1]))
+check("layout: a table with no mark stays markdown, word for word",
+	string.find(((Asks.layout(Asks.items(agent_of({ text = TBL, reason = { kind = "asks", source = "classifier", requests = { { quote = "After.", kind = "decide" } } } })), TBL) :: Asks.Layout).parts[1].md :: string),
+		"| Option | Need |\n|:--|--:|\n| **A** | Approve `x`. |", 1, true) ~= nil)
+local tdraft = Reply.draft({ drafts = {}, gen = "g", counter = 0 } :: any, tagent, 100)
+local tctx = { ui = { view = "agents", lane = "needs", cursor = {}, open = 7, drafts = { ["7"] = tdraft }, gen = "g", counter = 0 }, settings = {}, now = 200, detail = { pane = 7, text = TBL } }
+local treply = VAsks.reply(tctx :: any, tagent, "text")
+-- The node a layout path names, from the reply's node down by keys.
+local function at_path(root: any, path: string): any
+	local node = root
+	for k in string.gmatch(path, "[^%.]+") do
+		local found = nil
+		for _, c in node.c or {} do
+			if type(c) == "table" and c.p ~= nil and c.p.key == k then
+				found = c
+			end
+		end
+		if found == nil then
+			return nil
+		end
+		node = found
+	end
+	return node
+end
+local tmark = if treply ~= nil then at_path(treply, tlay.paths[1]) else nil
+local tcell = if treply ~= nil then at_path(treply, ".b2.t.bd.r1.c2") else nil
+check("reply: a marked table draws as a table, its mark where the path says, in a right-aligned cell",
+	tmark ~= nil and tmark.p.tag == "mark" and Fake.act(tmark) == "ask-open=7:1" and tcell.p.tag == "td" and Fake.has_class(tcell, "is-r")
+		and at_path(treply, ".b2.t.hd.r0.c1").p.tag == "th"
+		and Fake.find(at_path(treply, ".b2.t.bd.r2.c2"), function(n) return Fake.has_class(n, "ar-mk-sev") and Fake.has_class(n, "is-low") end) ~= nil)
+
 -- What the classifier gives ----------------------------------------------------------
 
 check("request_options: strings only, trimmed, each once, two or more, only for a pick",
@@ -257,6 +313,9 @@ check("request_options: strings only, trimmed, each once, two or more, only for 
 check("request_recommended: one of the options word for word, or yes / no for a yes-or-no question",
 	C.request_recommended("B c", { "A", "B c" }, "choice") == "B c" and C.request_recommended("C", { "A", "B" }, "choice") == nil
 		and C.request_recommended("yes", nil, "yes_no") == "yes" and C.request_recommended("yes", nil, "open") == nil and C.request_recommended(3, nil, "yes_no") == nil)
+check("request_options: markdown marks go, so a bold label reads and sends as its words; the recommendation matches them",
+	table.concat(C.request_options({ "**A. Plain files**", "`B` SQLite", "[C](http://x) Automerge" }, "choice") :: { string }, "|") == "A. Plain files|B SQLite|C Automerge"
+		and C.request_recommended("**A. Plain files**", { "A. Plain files", "B SQLite" }, "choice") == "A. Plain files" and Asks.tag("A. Plain files") == "A")
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

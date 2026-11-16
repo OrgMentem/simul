@@ -509,9 +509,29 @@ function Contracts.request_answer(v: any): RequestAnswer?
 	return if v == "yes_no" or v == "choice" or v == "open" or v == "several" then v :: RequestAnswer else nil
 end
 
+-- `text` without its inline markdown marks: bold (`**`, `__x__`), inline
+-- code and links (their text stays). Single `*` and `_` stay: they also
+-- appear in plain text and identifiers.
+function Contracts.unmark(text: string): string
+	local out = string.gsub(text, "%*%*", "")
+	out = string.gsub(out, "__([^_\n]+)__", "%1")
+	out = string.gsub(out, "`+", "")
+	out = string.gsub(out, "%[([^%]\n]+)%]%([^%)\n]*%)", "%1")
+	return out
+end
+
+-- One option or recommendation as the card shows and sends it: trimmed,
+-- white space runs as one space, markdown marks gone (the classifier copies
+-- a bold label as `**A. Plain files**`).
+local function option_words(v: string): string
+	local words = string.gsub(Contracts.unmark(v), "%s+", " ")
+	return string.match(words, "^ ?(.-) ?$") or words
+end
+
 -- The options of a pick (`answer` choice or several): strings with words,
--- trimmed, each once, at most LIMIT.options of at most LIMIT.option
--- characters; nil for any other answer, or when fewer than two are left.
+-- in option_words's form, each once, at most LIMIT.options of at most
+-- LIMIT.option characters; nil for any other answer, or when fewer than two
+-- are left.
 function Contracts.request_options(v: any, answer: RequestAnswer?): { string }?
 	if (answer ~= "choice" and answer ~= "several") or type(v) ~= "table" then
 		return nil
@@ -522,7 +542,7 @@ function Contracts.request_options(v: any, answer: RequestAnswer?): { string }?
 			break
 		end
 		if type(item) == "string" then
-			local words = string.gsub(string.match(item, "^%s*(.-)%s*$") or "", "%s+", " ")
+			local words = option_words(item)
 			if words ~= "" and (utf8.len(words) or #words) <= Contracts.LIMIT.request_option and table.find(out, words) == nil then
 				table.insert(out, words)
 			end
@@ -531,13 +551,14 @@ function Contracts.request_options(v: any, answer: RequestAnswer?): { string }?
 	return if #out >= 2 then out else nil
 end
 
--- What the agent recommends: one of `options` word for word, or yes / no
--- for a yes-or-no question; nil for anything else.
+-- What the agent recommends: one of `options` word for word (both in
+-- option_words's form), or yes / no for a yes-or-no question; nil for
+-- anything else.
 function Contracts.request_recommended(v: any, options: { string }?, answer: RequestAnswer?): string?
 	if type(v) ~= "string" then
 		return nil
 	end
-	local words = string.gsub(string.match(v, "^%s*(.-)%s*$") or "", "%s+", " ")
+	local words = option_words(v)
 	if options ~= nil then
 		return if table.find(options, words) ~= nil then words else nil
 	end

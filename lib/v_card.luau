@@ -768,7 +768,12 @@ local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key
 	end
 	local id = reply_id(reply.text)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
-	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), { md }, key)
+	-- A chevron under the text says it opens (down) or cuts again (up), as
+	-- the `asks` tray's fold does; on the cut reply it sits on the fade.
+	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), {
+		md,
+		U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }),
+	}, key)
 	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
 	return node
 end

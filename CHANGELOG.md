@@ -1,5 +1,13 @@
 # Agent Radar changelog
 
+## Changes in 0.135.3
+
+A cut earlier reply shows a small down chevron in a pill under its fade
+(user, 2026-11-16: "can the faded edge also show a small chevron so it's
+obvious it expands?"). An open one shows the chevron pointing up, to cut it
+again. Down and up are Radar's open-in-place chevrons, as on the `asks`
+tray; the right chevron stays for rows that fold, such as the prompt bubble.
+
 ## Changes in 0.135.2
 
 On a phone on its side, the reply field's × stays inside the field again

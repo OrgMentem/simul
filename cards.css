@@ -268,6 +268,23 @@
 	overflow: hidden;
 	mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
+/* Its chevron, a small pill centred under the text, just below the fade of
+   a cut reply (on the faded line it collided with code spans). */
+.ar-earlier-chev {
+	display: flex;
+	align-self: center;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 16px;
+	margin-top: 4px;
+	border: 1px solid var(--ar-line2);
+	border-radius: var(--ar-rp);
+	color: var(--ar-fg2);
+}
+.ar-earlier.is-cut > .ar-earlier-chev { margin-top: 0; }
+.ar-earlier.is-cuttable:hover > .ar-earlier-chev { color: var(--ar-fg); border-color: var(--ar-fg3); }
+.ar-earlier-chev .sf-icon { width: 12px; height: 12px; }
 .ar-card-progress {
 	font-size: 11.5px;
 }

@@ -30,7 +30,14 @@ kinds: decide, provide information, check or test, authenticate, run
 commands, make changes, use an interface, contact others, wait or refrain.
 Code checks each quote against the text it sent, with white space collapsed:
 a quote that is not in the text stays as a request of that kind with no text,
-and is never the card's sentence. A turn with requests is `asks`: its
+and is never the card's sentence. One answer gets a second call (0.133.1):
+a pick whose options are items of the agent's numbered or lettered list,
+where two or more of those items ask their own question that no other
+request quotes. The model sometimes folds "Do we add them?" and "Which
+wording?" items into one "Which item first?" pick, and the card then shows
+number buttons, not an ask for each item. The second call sends the
+answer back with a note that names those items. Its answer counts when it
+holds more requests. A turn with requests is `asks`: its
 requests, at most six, stay in the agent's order, and the card's sentence is
 the quote of the main request, the first one (in that order) of the earliest
 group among decide, tell (provide information), sign in (authenticate), do

@@ -446,6 +446,11 @@ Contracts.CLASSIFY = {
 	rules = 'Rules:\n- Write each need in your own plain words. Give each request the number of the one category below that fits it best.\n- A request is anything the agent asks of the user: to do, decide, choose, give, check, test, permit or answer something. An offer ("say go and I will") is a request with "required": false.\n- One entry for each separate request. Two requests in one sentence are two entries. The same request asked again (for example in a closing summary) is one entry.\n- No request: "requests": []. Nothing awaited from others: "waits": [].\n- Copy each quote exactly. Do not fix typos, shorten words or join separate sentences.\n- Keep every limit the agent puts on an option (only, except, at most, first) in its words.',
 	opening_head = "THE MESSAGE THAT STARTED THE TURN (from %s; context only, find no requests in it):", -- %s: "the user or the system", or "another agent"
 	blocks_head = "THE AGENT'S VISIBLE TEXT:",
+	-- The second message after a merged pick (Reasons.merged_pick): %s the
+	-- pick's quote, the item labels ("1, 2, 4"), the quote again. Asked once
+	-- per turn; on the 2026-11-16 turn (GLM 5.3) it split the items in 20
+	-- runs of 20, where the first prompt alone split them in 15 of 20.
+	recheck = 'Your answer makes "%s" a pick between the listed items. Items %s of that list ask their own questions. Give each of those questions its own entry, keep "%s" as one entry, and return the whole JSON again.',
 	WHO = { user = "the user or the system", agent = "another agent" }, -- the opening's sender
 	AFTER = {
 		opening = "the message that started the turn",

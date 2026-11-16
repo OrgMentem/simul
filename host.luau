@@ -1123,7 +1123,10 @@ end
 -- first) are for the phrase rules, which answer when it gives none. Returns
 -- whether a process runs; when it could not start, the phrase rules have
 -- answered already. The request goes to the script on stdin (nothing is
--- written to disk) and neither it nor the answer goes to a log.
+-- written to disk) and neither it nor the answer goes to a log. An answer
+-- that folds a list's own questions into one pick (Reasons.merged_pick) is
+-- asked again once, with a note that names the items; the second answer
+-- counts when it holds more requests, else the first stands.
 local function run_classify(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }, input: Reasons.ClassifyInput, model: string): boolean
 	if not primary.owns() then return false end
 	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
@@ -1138,44 +1141,79 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		record(pane, turn, final, facts)
 		publish_turns()
 	end
+	local function finish(reason: Contracts.Reason?, via: string)
+		classify_busy = false
+		local applied, failure = pcall(answer, reason, via)
+		if not applied then
+			warn_once("classify-apply", "cannot apply a classified reason", tostring(failure))
+		end
+		kick_classify()
+	end
+	-- The reason in one run's output (nil: none usable), how it came, and the
+	-- model's JSON object.
+	local function read(result: ProcessResult): (Contracts.Reason?, string, any)
+		local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
+		if line == nil then
+			warn_once("classify-run", "classifier script gave no answer", result.status, result.timed_out)
+			return nil, "rules", nil
+		end
+		local ok, out = pcall(tern.json.decode, line)
+		if not ok or type(out) ~= "table" then
+			warn_once("classify-json", "classifier script gave no JSON")
+			return nil, "rules", nil
+		elseif type(out.error) == "string" then
+			warn_once("classify-" .. tostring(out.kind), "classifier failed:", tostring(out.kind), string.sub(out.error, 1, 120))
+			return nil, "rules", nil
+		end
+		local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
+		if not parsed_ok or parsed == nil then
+			warn_once("classify-shape", "classifier answer is not the expected shape")
+			return nil, "rules", nil
+		end
+		-- The model that answered goes in the log: omp may route a role or a
+		-- selector to another model.
+		local via = (if type(out.via) == "string" then out.via else "classifier")
+			.. (if type(out.model) == "string" then " " .. string.sub(out.model, 1, 80) else "")
+		return parsed, via, out.answer
+	end
+	local function spawn(body: { [string]: any }, done: (ProcessResult) -> ()): (boolean, any)
+		return pcall(function()
+			tern.process.run(
+				{ "/bin/bash", tern.plugin.dir .. "/tools/classify.sh" },
+				{ stdin = tern.json.encode(body), timeout_ms = Contracts.TIME.classify_total_s * 1000 },
+				function(result: ProcessResult, _cx: any)
+					done(result)
+				end
+			)
+		end)
+	end
 	classify_busy = true
-	local started, err = pcall(function()
-		tern.process.run(
-			{ "/bin/bash", tern.plugin.dir .. "/tools/classify.sh" },
-			{ stdin = tern.json.encode(Reasons.classify_body(input, model)), timeout_ms = Contracts.TIME.classify_total_s * 1000 },
-			function(result: ProcessResult, _cx: any)
-				classify_busy = false
-				local reason: Contracts.Reason? = nil
-				local via = "rules"
-				local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
-				if line == nil then
-					warn_once("classify-run", "classifier script gave no answer", result.status, result.timed_out)
-				else
-					local ok, out = pcall(tern.json.decode, line)
-					if not ok or type(out) ~= "table" then
-						warn_once("classify-json", "classifier script gave no JSON")
-					elseif type(out.error) == "string" then
-						warn_once("classify-" .. tostring(out.kind), "classifier failed:", tostring(out.kind), string.sub(out.error, 1, 120))
+	local started, err = spawn(Reasons.classify_body(input, model), function(result: ProcessResult)
+		local reason, via, raw = read(result)
+		-- Not when this VM lost the primary role meanwhile: answer drops it.
+		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
+		if reason ~= nil and checked and quote ~= nil and labels ~= nil and primary.owns() then
+			local first = reason :: Contracts.Reason
+			local encoded, json = pcall(tern.json.encode, raw)
+			local again, again_err = false, nil
+			if encoded then
+				again, again_err = spawn(Reasons.recheck_body(input, model, json, quote, labels), function(second: ProcessResult)
+					local better, better_via = read(second)
+					local more = better ~= nil and #((better :: Contracts.Reason).requests or {}) > #(first.requests or {})
+					warn_once("classify-recheck", "merged pick asked again; split:", more)
+					if more then
+						finish(better, better_via)
 					else
-						local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
-						if parsed_ok and parsed ~= nil then
-							reason = parsed
-							-- The model that answered goes in the log: omp may route a
-							-- role or a selector to another model.
-							via = (if type(out.via) == "string" then out.via else "classifier")
-								.. (if type(out.model) == "string" then " " .. string.sub(out.model, 1, 80) else "")
-						else
-							warn_once("classify-shape", "classifier answer is not the expected shape")
-						end
+						finish(first, via)
 					end
-				end
-				local applied, failure = pcall(answer, reason, via)
-				if not applied then
-					warn_once("classify-apply", "cannot apply a classified reason", tostring(failure))
-				end
-				kick_classify()
+				end)
 			end
-		)
+			if again then
+				return
+			end
+			warn_once("classify-recheck-spawn", "cannot ask the classifier again", tostring(again_err))
+		end
+		finish(reason, via)
 	end)
 	if not started then
 		classify_busy = false

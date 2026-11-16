@@ -96,6 +96,103 @@ function Reasons.turn_sentences(turn: { C.Reply }): { string }
 	return if first == 1 then out else table.move(out, first, #out, 1, {})
 end
 
+-- A recheck (Contracts.CLASSIFY.recheck) -------------------------------------------
+
+-- The items of the numbered or lettered lists in `blocks`, by label ("1",
+-- "B"): the item's line and the indented lines under it, markdown left in.
+-- A label used twice keeps its last item.
+local function list_items(blocks: { Block }): { [string]: string }
+	local out: { [string]: string } = {}
+	for _, block in blocks do
+		local current: string? = nil
+		for line in string.gmatch(block.text .. "\n", "([^\n]*)\n") do
+			local label, rest = string.match(line, "^%s*%**(%w%w?)[%.%)]%s+(.*)$")
+			if label ~= nil then
+				current = label
+				out[label] = rest :: string
+			elseif current ~= nil and string.match(line, "^%s+%S") ~= nil then
+				out[current] ..= " " .. line
+			else
+				current = nil
+			end
+		end
+	end
+	return out
+end
+
+-- White space as one space, markdown marks gone, lower case: for a quote
+-- found in an item whatever the marks around it.
+local function plain(text: string): string
+	return string.lower((string.gsub(string.gsub(text, "[%*`_]", ""), "%s+", " ")))
+end
+
+-- The pick the classifier made of a list whose items ask their own
+-- questions, or nil. Seen 2026-11-16: a reply that lists seven decisions,
+-- most with a question, and ends "Which item do you want to start with?"
+-- came back in about one run of four as that closing pick alone, its options
+-- the item labels, so the card showed number buttons and no ask per item.
+-- A pick (`answer` choice or several) qualifies when two or more of its
+-- options start with the label of a list item that asks a question of its
+-- own, which no other request's quote ends inside. An item asks its own
+-- question when it holds a "?" after its option's words (or, when the model
+-- reworded the option, after a first sentence): an option that is itself a
+-- question ("1. What is your name?", offered as a choice) does not count.
+-- `answer`: the model's JSON object. Returns the pick's quote and those
+-- labels, in option order.
+function Reasons.merged_pick(answer: any, input: ClassifyInput): (string?, { string }?)
+	if type(answer) ~= "table" or type(answer.requests) ~= "table" then
+		return nil, nil
+	end
+	local items: { [string]: string }? = nil
+	for _, q in answer.requests do
+		if type(q) == "table" and (q.answer == "choice" or q.answer == "several") and type(q.options) == "table" and type(q.quote) == "string" then
+			items = items or list_items(input.blocks)
+			local labels: { string } = {}
+			for _, o in q.options do
+				local label, words = nil, nil
+				if type(o) == "string" and string.find(o, "?", 1, true) == nil then
+					label, words = string.match(o, "^%(?(%w%w?)[%.%)]%s+(.*)$")
+				end
+				local item = if label ~= nil then (items :: { [string]: string })[label] else nil
+				if item ~= nil and not table.find(labels, label :: string) then
+					local text = plain(item)
+					local _, words_end = string.find(text, plain(words :: string), 1, true)
+					local after = if words_end ~= nil then string.sub(text, words_end + 1) else (string.match(text, "^[^?]-[%.:!]%s(.*)$") or "")
+					-- No question of its own, or one another request quotes.
+					local covered = string.find(after, "?", 1, true) == nil
+					for _, other in answer.requests do
+						if covered then
+							break
+						end
+						if other ~= q and type(other) == "table" and type(other.quote) == "string" then
+							local tail = plain(other.quote)
+							tail = string.sub(tail, math.max(1, #tail - 24))
+							covered = string.match(tail, "%S") ~= nil and string.find(text, tail, 1, true) ~= nil
+						end
+					end
+					if not covered then
+						table.insert(labels, label :: string)
+					end
+				end
+			end
+			if #labels >= 2 then
+				return q.quote, labels
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- The body that asks once more after a merged pick (Reasons.merged_pick):
+-- the first prompt, the model's answer (`answer_json`, its JSON object
+-- encoded again) and a note that names the pick and the items.
+function Reasons.recheck_body(input: ClassifyInput, model: string, answer_json: string, quote: string, labels: { string }): { [string]: any }
+	local body = Reasons.classify_body(input, model)
+	table.insert(body.messages, { role = "assistant", content = answer_json })
+	table.insert(body.messages, { role = "user", content = string.format(C.CLASSIFY.recheck, quote, table.concat(labels, ", "), quote) })
+	return body
+end
+
 -- The classifier ---------------------------------------------------------------
 
 -- What the classifier reads (Contracts.CLASSIFY): the message that started the

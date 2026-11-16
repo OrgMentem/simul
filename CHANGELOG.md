@@ -1,5 +1,24 @@
 # Agent Radar changelog
 
+## Changes in 0.133.1
+
+- **A list of questions no longer turns into number buttons.** A reply that
+  lists decisions, each with its own question, and ends "Which item do you
+  want to start with?" sometimes came back from the classifier as that one
+  pick, its options the item numbers. The card then showed `1` … `7` and no
+  ask for each item. Such an answer (`Reasons.merged_pick`: a pick whose
+  options are list items, two or more of which ask a question no other
+  request quotes) is now asked once more, with the first answer and a note
+  that names the items (`Contracts.CLASSIFY.recheck`). The second answer
+  counts when it holds more requests.
+- Measured 2026-11-16 with GLM 5.3. On the reply that showed the fault, the
+  prompt alone split the items in 15 of 20 runs; with the second call, 20 of
+  20 split. The check fired on none of the 600 stored answers for the
+  100-turn sample (three prompts, two runs each), so those turns make no
+  second call. A rule in the prompt was tried first and dropped: 17 of 20
+  split, within run-to-run spread, for 41 more input tokens per turn. A note
+  on the `options` field split 6 of 10.
+
 ## Changes in 0.133.0
 
 Three lanes: **needs you**, **working** and **idle** (user, 2026-11-16:

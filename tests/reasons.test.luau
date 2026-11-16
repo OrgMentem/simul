@@ -405,6 +405,43 @@ do
 	check("a reminder of a reminder keeps the first turn's requests", again == kept)
 end
 
+-- merged_pick ------------------------------------------------------------------------
+
+do
+	-- The 2026-11-16 turn, shortened: a list of decisions, then a pick of where to start.
+	local text = "For us to decide together:\n"
+		.. "1. **Keys missing from the key table.** The keys sheet does not show them. Do we add them?\n"
+		.. "2. **Progress text.** Which wording do we keep: \"Phase 2 of 3\" or \"Phase 2/3\"?\n"
+		.. "3. **Age text.** It has two styles.\n"
+		.. "4. **Token counts.** Do we show `1k` or `1.0k`?\n"
+		.. "Which item do you want to start with?"
+	local input = input_of({ { after = C.CLASSIFY.AFTER.tools, text = text } })
+	local pick = { quote = "Which item do you want to start with?", category = 1, answer = "choice",
+		options = { "1. Keys missing from the key table", "2. Progress text", "3. Age text", "4. Token counts" } }
+	local quote, labels = Reasons.merged_pick({ requests = { pick } }, input)
+	check("a pick of list items that ask their own questions is merged; an item with no question is not named",
+		quote == "Which item do you want to start with?" and labels ~= nil and table.concat(labels, ",") == "1,2,4", show(labels or {}))
+	local split = {
+		{ quote = "Do we add them?", category = 1, answer = "yes_no" },
+		{ quote = "Which wording do we keep: \"Phase 2 of 3\" or \"Phase 2/3\"?", category = 1, answer = "choice", options = { "Phase 2 of 3", "Phase 2/3" } },
+		{ quote = "Do we show `1k` or `1.0k`?", category = 1, answer = "choice", options = { "1k", "1.0k" } },
+		pick,
+	}
+	check("a pick whose items' questions are their own requests is not merged", Reasons.merged_pick({ requests = split }, input) == nil)
+	local plain = { quote = "Which wording do we keep", category = 1, answer = "choice", options = { "Phase 2 of 3", "Phase 2/3" } }
+	check("a pick of options with no list labels is not merged", Reasons.merged_pick({ requests = { plain } }, input) == nil)
+	local prompts = input_of({ { after = C.CLASSIFY.AFTER.tools, text = "Which prompt should we use?\n1. What is your name?\n2. Where do you live?" } })
+	local of_questions = { quote = "Which prompt should we use?", category = 1, answer = "choice", options = { "1. What is your name?", "2. Where do you live?" } }
+	local reworded = { quote = "Which prompt should we use?", category = 1, answer = "choice", options = { "1. Name prompt", "2. Home prompt" } }
+	check("a pick between questions the agent offers as options is not merged, as written or reworded",
+		Reasons.merged_pick({ requests = { of_questions } }, prompts) == nil and Reasons.merged_pick({ requests = { reworded } }, prompts) == nil)
+	local body = Reasons.recheck_body(input, "@smol", "{\"requests\":[]}", quote :: string, labels :: { string })
+	check("the recheck sends the prompt, the first answer and a note that names the items",
+		#body.messages == 3 and body.messages[2].role == "assistant" and body.messages[2].content == "{\"requests\":[]}"
+		and string.find(body.messages[3].content, "Items 1, 2, 4 of that list", 1, true) ~= nil
+		and string.find(body.messages[3].content, "\"Which item do you want to start with?\"", 1, true) ~= nil)
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

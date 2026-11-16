@@ -101,6 +101,9 @@ interface FeedCtx {
 	isIdle?(): boolean;
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
+	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
+	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
+	compact?(options: { mode: "snapcompact" }): Promise<void>;
 	getAsyncJobSnapshot?(): unknown;
 	setTimeout?(callback: () => void, ms: number): unknown;
 	setInterval?(callback: () => void, ms: number): unknown;
@@ -113,6 +116,7 @@ interface ParameterSchema {
 }
 interface FeedApi {
 	on(event: string, handler: (event: unknown, ctx: FeedCtx) => unknown): void;
+	registerCommand?(name: string, options: { description: string; handler(args: string, ctx: FeedCtx): Promise<void> }): void;
 	registerTool?<P>(tool: {
 		name: string; label: string; description: string; loadMode: "essential"; parameters: unknown;
 		execute: (id: string, params: P, signal?: AbortSignal, onUpdate?: unknown, ctx?: FeedCtx) => Promise<unknown>;
@@ -195,6 +199,61 @@ let spawnedAs: Lineage | null = (() => {
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
+
+// Cold-return metadata comes from the active branch, not the latest entry in
+// the file (which can belong to an abandoned branch).
+type CompactionReason = "idle" | "threshold" | "overflow" | "manual";
+type CompactionInfo = {
+	id: string; method: "remote" | "snapcompact" | "soft" | "handoff" | null;
+	reason: CompactionReason | null; at: number | null; before: number | null; after: number | null;
+	goals: string[]; cover: number | null; user_since: number; undo: "ok" | "none";
+};
+const TOK_RE = /(?:[A-Za-z_][A-Za-z0-9_]*[_./-][A-Za-z0-9_./-]+|[A-Za-z]+[A-Z][a-z][A-Za-z0-9]*|\b[0-9a-f]{7,40}\b|\b\d{3,}\b|#\d+)/g;
+function reasonOf(value: unknown): CompactionReason | null {
+	return value === "idle" || value === "threshold" || value === "overflow" || value === "manual" ? value : null;
+}
+function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: Obj } | undefined {
+	const got = ctx.sessionManager?.getBranch?.();
+	if (!Array.isArray(got)) return undefined;
+	const branch = got as Obj[];
+	for (let index = branch.length - 1; index >= 0; index -= 1) {
+		const entry = obj(branch[index]);
+		if (entry?.type === "compaction" && str(entry.id) !== null) return { branch, index, entry };
+	}
+	return undefined;
+}
+function summaryGoals(summary: string): string[] {
+	const section = /^##[ \t]+Goal[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/m.exec(summary)?.[1];
+	if (section === undefined) return [];
+	const numbered = [...section.matchAll(/^[ \t]*\d+[.)][ \t]+(.+)(?:\r?$)/gm)]
+		.slice(0, 3).map(match => line(match[1], 160));
+	if (numbered.length > 0) return numbered;
+	for (const raw of section.split(/\r?\n/)) {
+		const goal = raw.trim();
+		if (goal === "" || /^#{1,6}(?:[ \t]|$)/.test(goal)) continue;
+		return [line(goal.replace(/^[-*][ \t]+/, ""), 160)];
+	}
+	return [];
+}
+function summaryCover(branch: Obj[], index: number, summary: string): number {
+	const tokens = new Set<string>();
+	let messages = 0;
+	for (let i = index - 1; i >= 0 && messages < 20; i -= 1) {
+		const message = branch[i]?.type === "message" ? obj(branch[i].message) : undefined;
+		if (message?.role !== "user" && message?.role !== "assistant") continue;
+		messages += 1;
+		for (const token of textOf(message.content).matchAll(TOK_RE)) tokens.add(token[0]);
+		if (Array.isArray(message.content)) for (const part of message.content) {
+			const p = obj(part);
+			if (p?.type === "toolCall") for (const token of JSON.stringify(p.arguments ?? null).matchAll(TOK_RE)) tokens.add(token[0]);
+		}
+	}
+	if (tokens.size === 0) return 1;
+	const kept = new Set(summary.match(TOK_RE) ?? []);
+	let matches = 0;
+	for (const token of tokens) if (kept.has(token)) matches += 1;
+	return matches / tokens.size;
+}
 // Agent Radar's kv rows (next to Tern's daemon socket), or undefined outside
 // Tern or when the file is missing or unreadable.
 function kvPath(): string | undefined {
@@ -991,6 +1050,11 @@ class Feed {
 	#contextDirty = true;
 	#context: { tokens: number | null; window: number | null; percent: number | null } | null = null;
 	#modelKey: string | null | undefined = undefined;
+	#compactionDirty = true;
+	compacted: CompactionInfo | null = null;
+	autoReason: CompactionReason | null = null;
+	autoCompactionId: string | null = null;
+	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
 
 	// Live state from lifecycle hooks.
 	agentActive = false;
@@ -1093,10 +1157,13 @@ class Feed {
 	resetSession(): void {
 		this.#needsReplay = true;
 		this.#lastBody = undefined;
+		this.#compactionDirty = true;
 		this.#contextDirty = true;
 		this.#modelKey = undefined;
 		this.waits.clear();
 		this.compacting = false;
+		this.autoReason = null;
+		this.autoCompactionId = null;
 		this.retrying = false;
 		this.subs.clear();
 		this.spawns = [];
@@ -1561,6 +1628,73 @@ class Feed {
 		this.#contextDirty = true;
 	}
 
+	compactionChanged(event?: Obj, reason?: CompactionReason | null): void {
+		this.#compactionDirty = true;
+		const entry = obj(event?.compactionEntry) ?? activeCompaction(this.ctx)?.entry;
+		const id = str(entry?.id);
+		if (id === null || reason === undefined) return;
+		const key = `${String(this.ctx.sessionManager?.getSessionId?.())}:${id}`;
+		const cached = this.compactionCache.get(key);
+		if (cached) cached.reason = reason;
+		else this.#compactionReasons.set(key, reason);
+	}
+
+	readonly #compactionReasons = new Map<string, CompactionReason | null>();
+
+	#refreshCompaction(): void {
+		this.#compactionDirty = false;
+		const found = activeCompaction(this.ctx);
+		if (!found) { this.compacted = null; return; }
+		const { branch, index, entry } = found;
+		const id = String(entry.id);
+		const session = str(this.ctx.sessionManager?.getSessionId?.());
+		const key = `${session}:${id}`;
+		let cached = this.compactionCache.get(key);
+		if (!cached) {
+			const summary = typeof entry.summary === "string" ? entry.summary : "";
+			let reasonKnown = this.#compactionReasons.has(key);
+			let reason = reasonKnown ? this.#compactionReasons.get(key)! : reasonOf(entry.reason) ?? reasonOf(obj(entry.details)?.reason);
+			if (!reasonKnown && reason === null && session !== null && /^[A-Za-z0-9._-]+$/.test(session)) {
+				try {
+					const previous = obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, `${session}.json`), "utf8")));
+					const compaction = obj(previous?.compaction);
+					if (previous?.writer === WRITER && previous.session_id === session && compaction?.id === id) {
+						reason = reasonOf(compaction.reason);
+						reasonKnown = true;
+					}
+				} catch {}
+			}
+			const at = isoToS(entry.timestamp);
+			if (!reasonKnown && reason === null && at !== null) {
+				let beforeAt: number | null = null;
+				for (let i = index - 1; i >= 0; i -= 1) {
+					const message = obj(branch[i]?.message);
+					if (branch[i]?.type === "message" && (message?.role === "user" || message?.role === "assistant")) {
+						beforeAt = isoToS(branch[i].timestamp);
+						break;
+					}
+				}
+				if (beforeAt !== null && at - beforeAt >= 300) reason = "idle";
+				else {
+					const window = num(obj(this.ctx.getContextUsage?.())?.contextWindow);
+					if (window !== null && (num(entry.tokensBefore) ?? 0) >= window * 0.85) reason = "threshold";
+				}
+			}
+			const method = entry.method;
+			cached = { id, method: method === "remote" || method === "snapcompact" || method === "soft" || method === "handoff" ? method : null,
+				reason, at, before: num(entry.tokensBefore), after: num(entry.tokensAfter),
+				goals: summaryGoals(summary), cover: summaryCover(branch, index, summary) };
+			this.compactionCache.set(key, cached);
+		}
+		let userSince = 0;
+		for (let i = index + 1; i < branch.length; i += 1) {
+			if (branch[i]?.type === "message" && obj(branch[i].message)?.role === "user") userSince += 1;
+		}
+		const parent = str(entry.parentId);
+		const undo = userSince === 0 && parent !== null && this.ctx.sessionManager?.getEntry?.(parent) != null ? "ok" : "none";
+		this.compacted = { ...cached, user_since: userSince, undo };
+	}
+
 	// A `model_change` to `model` ("provider/id"): the cache of the last
 	// request is cold unless it names that request's own model.
 	modelChange(model: string | null, at: number): void {
@@ -1664,6 +1798,7 @@ class Feed {
 			this.#needsReplay = false;
 			this.#replay();
 		}
+		if (this.#compactionDirty) this.#refreshCompaction();
 		this.#watchModel();
 		this.pollJobs();
 		const sessionId = str(sm?.getSessionId?.());
@@ -1946,6 +2081,7 @@ class Feed {
 				: null,
 			written_at: round3(this.writtenAt),
 			context: this.#context,
+			compaction: this.compacted,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
 			commands: this.commands,
@@ -2261,7 +2397,8 @@ export default function ternRadarFeed(pi: FeedApi) {
 			if (role === "sub") subId = MAIN?.subStarted(ctx);
 			return role;
 		}
-		if (ctx.mode !== "tui" || typeof ctx.setTimeout !== "function" || typeof ctx.setInterval !== "function") {
+		if ((ctx.mode !== "tui" && !(ctx.mode === "rpc" && process.env.TERN_RADAR_FEED_DIR))
+			|| typeof ctx.setTimeout !== "function" || typeof ctx.setInterval !== "function") {
 			role = "off";
 			return role;
 		}
@@ -2328,16 +2465,79 @@ export default function ternRadarFeed(pi: FeedApi) {
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	main("session_tree", (f, _event, ctx) => resession(f, ctx));
 
-	main("session_compact", f => {
+	pi.registerCommand?.("radar-uncompact", {
+		description: "Restore the context before the latest summary; optionally snapcompact it without a model call.",
+		async handler(args, ctx) {
+			const mode = args.trim() || "snapcompact";
+			const notify = (text: string, type: "info" | "warning" | "error" = "warning") => ctx.ui?.notify(text, type);
+			if (mode !== "snapcompact" && mode !== "full") {
+				notify("Radar: use /radar-uncompact [snapcompact|full].");
+				return;
+			}
+			if (ctx.isIdle?.() === false || ctx.hasPendingMessages?.() === true || feed?.compacting) {
+				notify("Radar: wait until the agent and its compaction finish before restoring context.");
+				return;
+			}
+			const found = activeCompaction(ctx);
+			if (!found) { notify("Radar: this branch has no compaction to undo."); return; }
+			const { branch, index, entry } = found;
+			if (branch.slice(index + 1).some(e => e.type === "message" && obj(e.message)?.role === "user")) {
+				notify("Radar: cannot undo this compaction because a user message follows it. No context changed.");
+				return;
+			}
+			const parent = str(entry.parentId);
+			if (parent === null || ctx.sessionManager?.getEntry?.(parent) == null) {
+				notify("Radar: the context before this compaction is unavailable. No context changed.");
+				return;
+			}
+			if (!ctx.navigateTree || (mode === "snapcompact" && !ctx.compact)) {
+				notify("Radar: this omp version cannot restore context. No context changed.");
+				return;
+			}
+			try {
+				const result = await ctx.navigateTree(parent, { summarize: false });
+				if (result.cancelled) { notify("Radar: context restoration was cancelled. No context changed."); return; }
+				if (feed && bind(ctx) === "main") { resession(feed, ctx); feed.flush(false); }
+			} catch (err) {
+				notify(`Radar: cannot restore context: ${err instanceof Error ? err.message : String(err)}`, "error");
+				return;
+			}
+			if (mode === "full") { notify("Radar: full context restored. No model call.", "info"); return; }
+			const beforeSnap = activeCompaction(ctx)?.entry.id;
+			try {
+				await ctx.compact!({ mode: "snapcompact" });
+				const after = activeCompaction(ctx)?.entry;
+				if (!after || after.id === beforeSnap || after.method !== "snapcompact")
+					notify("Radar: snapcompact did not finish. The full context stays restored.");
+				else notify("Radar: context restored and snapcompacted. No model call.", "info");
+			} catch (err) {
+				notify(`Radar: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
+			} finally {
+				if (feed && bind(ctx) === "main") { resession(feed, ctx); feed.dirty(); }
+			}
+		},
+	});
+
+	main("session_compact", (f, event) => {
+		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");
 		f.compacting = false;
 		f.compaction(nowS());
+		f.compactionChanged(event, reason);
 	});
-	main("auto_compaction_start", f => {
+	main("auto_compaction_start", (f, event) => {
 		f.compacting = true;
+		f.autoReason = reasonOf(event.reason);
+		f.autoCompactionId = str(activeCompaction(f.ctx)?.entry.id);
 	});
 	main("auto_compaction_end", (f, event) => {
 		f.compacting = false;
-		if (event.result && event.aborted !== true) f.compaction(nowS());
+		if (event.result && event.aborted !== true) {
+			f.compaction(nowS());
+			const latest = activeCompaction(f.ctx)?.entry;
+			f.compactionChanged(event, str(latest?.id) !== f.autoCompactionId ? reasonOf(event.reason) ?? f.autoReason : undefined);
+		}
+		f.autoReason = null;
+		f.autoCompactionId = null;
 	});
 	main("auto_retry_start", f => {
 		f.retrying = true;
@@ -2567,6 +2767,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.foldMessage(message, nowS(), null);
+			if (message?.role === "user") feed.compactionChanged();
 			feed.dirty();
 		} else if (r === "sub" && message?.role === "toolResult" && HAND_TOOLS.has(String(message.toolName)) && message.isError !== true) {
 			sub((_row, at) => MAIN?.recordHand(message.details, at));

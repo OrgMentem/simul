@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "radar-feed-test-"));
 const previous = process.env.TERN_RADAR_FEED_DIR;
@@ -10,7 +11,7 @@ process.env.TERN_RADAR_FEED_DIR = dir;
 const previousPane = process.env.TERN_PANE;
 const handlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 const timers = new Map<number, { callback: () => void; ms: number }>();
-type Entry = { type: string; id?: string; parentId?: string; timestamp?: string; customType?: string; message?: Record<string, unknown> };
+type Entry = { type: string; id?: string; parentId?: string; timestamp?: string; customType?: string; message?: Record<string, unknown>; [key: string]: unknown };
 let serial = 0;
 let branch: Entry[] = [];
 let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
@@ -831,6 +832,178 @@ try {
 		assert.equal(flush().commands, null);
 	}
 	console.log("ok   writer: a missing, throwing or malformed catalog writes commands as null");
+
+	// Cold-return metadata and commands use synthetic branches only.
+	const coldHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+	let uncompact: ((args: string, context: typeof ctx) => Promise<void>) | undefined;
+	const notices: string[] = [];
+	const navigation: unknown[] = [];
+	let compactMode: unknown;
+	let rejectSnap = false;
+	let cancelled = false;
+	const coldCtx = { ...ctx, ui: { notify(text: string) { notices.push(text); } },
+		async navigateTree(id: string, options: unknown) {
+			navigation.push([id, options]);
+			if (!cancelled) {
+				branch = branch.slice(0, branch.findIndex(e => e.id === id) + 1);
+				usage = { tokens: 159000, contextWindow: 1000000, percent: 15.9 };
+				coldHandlers.get("session_tree")!({}, coldCtx);
+			}
+			return { cancelled };
+		},
+		async compact(options: unknown) {
+			compactMode = options;
+			if (rejectSnap) throw new Error("fixture render refused");
+			persist({ type: "compaction", id: "snap", method: "snapcompact", summary: "", tokensBefore: 159000, tokensAfter: 23000 });
+			usage = { tokens: 23000, contextWindow: 1000000, percent: 2.3 };
+			coldHandlers.get("session_compact")!({ compactionEntry: branch.at(-1) }, coldCtx);
+		},
+	};
+	install({ ...api, on(name, handler) { coldHandlers.set(name, handler); },
+		registerCommand(name, options) { assert.equal(name, "radar-uncompact"); uncompact = options.handler; } });
+	const coldEmit = (name: string, event: Record<string, unknown> = {}) => coldHandlers.get(name)!(event, coldCtx);
+	const coldFeed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+	const resetCold = (entries: Entry[]) => { branch = entries; coldEmit("session_tree"); flush(); };
+	const old = new Date(Date.now() - 700000).toISOString();
+	const summary = `## Goal\n1. Keep SortChain and src/a.ts\n2) ${"界".repeat(180)}\n3. Use #123.\n4. Never included.\n## Progress\n1. Not a goal.`;
+	const pre: Entry[] = [
+		{ type: "message", id: "p0", timestamp: old, message: { role: "user", content: "SortChain src/a.ts 987 #123" } },
+		{ type: "message", id: "p1", parentId: "p0", timestamp: old, message: { role: "assistant", content: [{ type: "toolCall", name: "read", arguments: { path: "src/b.ts" } }] } },
+		{ type: "message", id: "tool", parentId: "p1", timestamp: old, message: { role: "toolResult", content: "excluded_name" } },
+	];
+	const remote: Entry = { type: "compaction", id: "cold", parentId: "tool", timestamp: new Date().toISOString(),
+		method: "remote", summary, tokensBefore: 159000, tokensAfter: 37000 };
+	resetCold([...pre, remote]);
+	const info = record(coldFeed().compaction);
+	assert.deepEqual(info.goals, ["Keep SortChain and src/a.ts", "界".repeat(159) + "…", "Use #123."]);
+	assert.equal(info.cover, 3 / 5);
+	assert.equal(info.reason, "idle");
+	assert.equal(info.user_since, 0);
+	assert.equal(info.undo, "ok");
+	assert.equal(info.method, "remote");
+	assert.equal(info.before, 159000);
+	assert.equal(info.after, 37000);
+	// A changed source proves no heartbeat or later user message recomputes cover.
+	remote.summary = "altered_name";
+	coldEmit("message_end", { message: { role: "assistant", content: "done", stopReason: "stop" } });
+	flush();
+	for (const interval of [...intervals.values()].filter(t => t.ms === 60000)) interval.callback();
+	assert.equal(record(coldFeed().compaction).cover, 3 / 5);
+	persist({ type: "message", message: { role: "user", content: "continue", synthetic: true } });
+	coldEmit("message_end", { message: branch.at(-1)!.message });
+	flush();
+	assert.equal(record(coldFeed().compaction).user_since, 1);
+	assert.equal(record(coldFeed().compaction).undo, "none");
+	assert.ok(uncompact);
+	await uncompact("full", coldCtx);
+	assert.deepEqual(navigation, []);
+	assert.match(notices.pop()!, /user message follows it/);
+	resetCold([...pre, remote]);
+	cancelled = true;
+	await uncompact("full", coldCtx);
+	assert.match(notices.pop()!, /cancelled/);
+	assert.equal(branch.at(-1)!.id, "cold");
+	cancelled = false;
+	await uncompact("full", coldCtx);
+	assert.deepEqual(navigation.at(-1), ["tool", { summarize: false }]);
+	assert.equal(branch.at(-1)!.id, "tool");
+	assert.equal(coldFeed().compaction, null);
+	resetCold([...pre, { ...remote, id: "missing", parentId: "gone" }]);
+	assert.equal(record(coldFeed().compaction).undo, "none");
+	await uncompact("", coldCtx);
+	assert.match(notices.pop()!, /unavailable/);
+	resetCold([...pre, remote]);
+	rejectSnap = true;
+	await uncompact("", coldCtx);
+	assert.deepEqual(compactMode, { mode: "snapcompact" });
+	assert.match(notices.pop()!, /full context stays restored: fixture render refused/);
+	assert.equal(branch.at(-1)!.id, "tool");
+	rejectSnap = false;
+	resetCold([...pre, remote]);
+	await uncompact("snapcompact", coldCtx);
+	flush();
+	assert.equal(record(coldFeed().compaction).method, "snapcompact");
+	assert.equal(record(coldFeed().compaction).reason, "manual");
+	assert.equal(record(coldFeed().context).tokens, 23000);
+	assert.equal(appended.filter(e => e.customType !== "tern-radar-lineage").length, 0, "metadata never writes a session entry");
+	// Legacy reason inference, missing fields, empty token sets and recent-window bounds.
+	resetCold([{ type: "message", id: "plain", timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } },
+		{ type: "compaction", id: "unknown", parentId: "plain", timestamp: new Date().toISOString(), summary: "## Goal\n- Not numbered.\n## Done\n1. Excluded." }]);
+	assert.deepEqual(record(coldFeed().compaction).goals, ["Not numbered."]);
+	assert.equal(record(coldFeed().compaction).cover, 1);
+	assert.equal(record(coldFeed().compaction).before, null);
+	assert.equal(record(coldFeed().compaction).after, null);
+	assert.equal(record(coldFeed().compaction).reason, null);
+	assert.equal(record(coldFeed().compaction).method, null);
+	resetCold([...pre, { ...remote, id: "prose-goal",
+		summary: `## Goal\n\n### Current\n${"界".repeat(180)}\nA later line.\n## Progress\n1. Excluded.` }]);
+	assert.deepEqual(record(coldFeed().compaction).goals, ["界".repeat(159) + "…"], "prose falls back to the first non-empty non-heading line");
+	resetCold([...pre, { ...remote, id: "star-goal", summary: "## Goal\n\n* Keep the patch small.\n* A later goal." }]);
+	assert.deepEqual(record(coldFeed().compaction).goals, ["Keep the patch small."]);
+	resetCold([{ type: "message", id: "plain", timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } },
+		{ type: "compaction", id: "threshold", parentId: "plain", timestamp: new Date().toISOString(), tokensBefore: 900000, summary: "" }]);
+	assert.equal(record(coldFeed().compaction).reason, "threshold");
+	assert.deepEqual(record(coldFeed().compaction).goals, [], "an empty Goal section has no fallback");
+	const recent = Array.from({ length: 21 }, (_, i) => ({ type: "message", id: `recent${i}`, timestamp: old,
+		message: { role: i % 2 ? "user" : "assistant", content: i === 0 ? "old_token" : "new_token" } }));
+	resetCold([...recent, { ...remote, id: "recent", summary: "new_token" }]);
+	assert.equal(record(coldFeed().compaction).cover, 1, "coverage excludes the 21st old user/assistant message");
+	resetCold([...pre, { ...remote, id: "no-reason" }]);
+	coldEmit("auto_compaction_start", { reason: "incomplete" });
+	coldEmit("session_compact", { compactionEntry: branch.at(-1) });
+	coldEmit("auto_compaction_end", { result: {}, aborted: false });
+	flush();
+	assert.equal(record(coldFeed().compaction).reason, null, "an unsupported live reason stays unknown");
+	resetCold([...pre, { ...remote, id: "auto" }]);
+	coldEmit("auto_compaction_start", { reason: "overflow" });
+	coldEmit("session_compact", { compactionEntry: branch.at(-1) });
+	coldEmit("auto_compaction_end", { result: {}, aborted: false });
+	flush();
+	assert.equal(record(coldFeed().compaction).reason, "overflow");
+	const rebound = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+	install({ ...api, on(name, handler) { rebound.set(name, handler); } });
+	rebound.get("session_start")!({}, coldCtx);
+	flush();
+	assert.equal(record(coldFeed().compaction).reason, "overflow", "a reload uses the prior feed's reason for that id");
+	console.log("ok   cold feed: goals, cached cover, active branch, reasons, user_since, undo and uncompact refusal/full/snap paths");
+
+	// The recommender imports without credentials and renders without network.
+	const render = (entries: unknown[], cap = 700000) => {
+		const result = spawnSync("python3", ["-B", "-c",
+			"import json,runpy,sys; m=runpy.run_path('tools/cold_recommend.py'); x=json.load(sys.stdin); print(json.dumps(m['render_full'](x['entries'],x['cap']),ensure_ascii=False))"],
+			{ cwd: path.resolve(import.meta.dir, ".."), input: JSON.stringify({ entries, cap }), encoding: "utf8" });
+		assert.equal(result.status, 0, result.stderr);
+		return JSON.parse(result.stdout) as string;
+	};
+	const rendered = render([
+		{ type: "custom", content: "exclude" },
+		{ type: "message", message: { role: "user", content: "  hello  " } },
+		{ type: "message", message: { role: "assistant", content: [
+			{ type: "thinking", thinking: "exclude" }, { type: "text", text: " first " }, { type: "text", text: "last " },
+			{ type: "toolCall", name: "read", arguments: { path: "世界.ts" } }] } },
+		{ type: "message", message: { role: "toolResult", content: "r".repeat(400) } },
+	]);
+	assert.equal(rendered, 'USER: hello\nAGENT: first \nlast\nCALL read: {"path": "世界.ts"}\nRESULT: ' + "r".repeat(300));
+	assert.equal(render([{ type: "message", message: { role: "user", content: "x".repeat(4100) } }]), "USER: " + "x".repeat(4000));
+	assert.equal(render([{ type: "message", message: { role: "user", content: "abcdefghij" } }], 5), "[… older part cut …]\nfghij");
+	const stateFile = path.join(dir, "recommend.jsonl");
+	fs.writeFileSync(stateFile, [
+		{ type: "message", message: { role: "assistant", content: "a".repeat(5000) + "tail" } },
+		{ type: "message", message: { role: "assistant", content: [{ type: "toolCall", name: "read", arguments: { long: "x".repeat(500) } }] } },
+		{ type: "compaction", id: "target", summary: "s".repeat(16000) },
+		{ type: "message", message: { role: "assistant", content: "not before compaction" } },
+	].map(e => JSON.stringify(e)).join("\n"));
+	const stateResult = spawnSync("python3", ["-B", "-c",
+		"import json,runpy,sys; m=runpy.run_path('tools/cold_recommend.py'); print(json.dumps(m['decision_state'](json.load(sys.stdin))))"],
+		{ cwd: path.resolve(import.meta.dir, ".."), input: JSON.stringify({ session_file: stateFile, compaction_id: "target", message: "m".repeat(7000) }), encoding: "utf8" });
+	assert.equal(stateResult.status, 0, stateResult.stderr);
+	const decision = record(JSON.parse(stateResult.stdout));
+	assert.equal(String(decision.summary).length, 15000);
+	assert.equal(String(decision.last_agent_reply), "a".repeat(3996) + "tail");
+	assert.equal(String(decision.new_message).length, 6000);
+	assert.equal(String(decision.transcript).split("\n")[1].length, "CALL read: ".length + 300);
+	assert.doesNotMatch(String(decision.transcript), /not before compaction/);
+	console.log("ok   cold recommender: exact role/text/call/result rendering, Unicode and newest-tail caps; no network");
 } finally {
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });

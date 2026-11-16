@@ -22,10 +22,12 @@ a reader needs nothing from the TypeScript.
 | Removed | On `session_shutdown` (omp exits normally). When the session changes inside one process (`/new`, `/resume`, fork, branch), the file of the new `session_id` is written and the old file is removed. |
 | Stale files | A killed or crashed omp leaves its file. The next omp to start removes files whose `pid` is dead (5 s after its start). Until then the reader must reject them (§3). |
 
-Not written: omp in `print`, `json` or `rpc` mode (this includes ACP and
-headless RPC callers), omp with `--no-extensions`, and omp builds that do not
-load the extension. Subagent sessions write no file of their own: they appear
-as rows in their main session's `subagents`.
+Not written: omp in `print` or `json` mode, ordinary `rpc` mode (including
+ACP), omp with `--no-extensions`, and omp builds that do not load the extension.
+An explicit `TERN_RADAR_FEED_DIR` also enables an RPC main session's feed for
+isolated checks. Never point that variable at the live folder during a check.
+Subagent sessions write no file of their own: they appear as rows in their main
+session's `subagents`.
 
 ## 2. Value rules
 
@@ -282,6 +284,64 @@ turn's plan, not this turn's progress.
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
 | `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N? }` (`percent` 0–100). Refreshed after each assistant message, compaction (manual, threshold or idle: omp emits `auto_compaction_end` and `session_compact` for each) or model change, and at every heartbeat, because `/shake`, omp's per-turn pruning and a model switch rewrite the context with no event an extension sees. | the window's context meter (new for the host) |
 
+
+#### Cold-return compaction
+
+`compaction` is `null` when the active branch has no compaction. Otherwise it
+names that branch's newest compaction, not the newest one in the session file.
+It refreshes at bind, tree/branch/session moves, compaction events and user
+messages. Heartbeats do not reparse the summary or recompute coverage.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `compaction.id` | S | The session entry id. |
+| `compaction.method` | S? | `remote`, `snapcompact`, `soft` or `handoff`; `null` for an unknown method. |
+| `compaction.reason` | S? | `idle`, `threshold`, `overflow` or `manual`; `null` when unknown. See the rules below. |
+| `compaction.at` | T? | The entry timestamp. |
+| `compaction.before`, `compaction.after` | N? | `tokensBefore` and `tokensAfter`, or `null` when absent. |
+| `compaction.goals` | S[] | Up to three numbered items under the summary's `## Goal` heading, each a line of at most 160 code points. Without numbered items, the first non-empty, non-heading line supplies one goal, with any leading `- ` or `* ` removed. The next level-one or level-two heading ends that section. |
+| `compaction.cover` | N? | Fraction of distinct identifiers, paths, numbers of at least three digits, hashes and `#N` tokens from the last 20 user/assistant messages before this entry that appear in the summary. Includes tool-call arguments, but not tool results or thinking. An empty token set gives `1`. |
+| `compaction.user_since` | N | Number of user messages after the entry on the active branch, including synthetic and agent-attributed user messages. |
+| `compaction.undo` | S | `ok` only when `user_since` is zero and the compaction's parent entry still exists; otherwise `none`. |
+
+Coverage uses `TOK_RE` from `prototype/cold/bench5.py`. The writer caches goals
+and coverage by session and compaction id. A later user message changes only
+`user_since` and `undo`, not the cached coverage.
+
+The live automatic start/end event supplies the reason when omp exposes it.
+A manual `session_compact` outside automatic work implies `manual`. At bind,
+the writer first uses a known reason from the entry or its details, then its
+previous feed file for the same session and compaction id. It never writes a
+reason into the session. Legacy entries use these fallbacks, in order:
+
+1. A gap of at least 300 seconds since the preceding user/assistant message
+   implies `idle`.
+2. `tokensBefore` at least 85% of the current context window implies `threshold`.
+3. Otherwise the reason is `null`.
+
+These last two known reasons are estimates, not recorded omp facts. An
+unsupported automatic reason, such as `incomplete`, remains `null`.
+
+`/radar-uncompact [snapcompact|full]` defaults to `snapcompact`. It refuses
+while work or compaction runs, after any user message following the compaction,
+or when the parent entry is missing. Each refusal shows a notification and
+changes no context. It navigates to the compaction's parent with
+`{ summarize: false }`. `full` stops there. `snapcompact` then calls
+`ctx.compact({ mode: "snapcompact" })`. Neither path calls a model. If
+snapcompact refuses, the full context remains and a notification gives the
+reason. Tree navigation changes the active branch; it does not delete the old
+summary or its branch.
+
+`tools/cold-recommend` accepts one JSON object on stdin:
+`{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON
+line with `ok`, the `missing`, `worse` and `unrecoverable` probabilities, and
+elapsed `ms`; errors return `{"ok":false,"error":"…"}`. The script renders the
+transcript before that entry using benchmark 5's limits, then sends it, the
+summary, the last assistant reply and the new message to OpenRouter's
+`typesafe/jev-1.14`. The three benchmark questions remain verbatim. It obtains
+the key with `omp token openrouter` at run time, never logs or stores the key,
+and ends the whole run after 20 seconds. The script needs Python 3 and omp.
+
 ### 4.6 Subagents (lib/subagents.luau)
 
 `subagents` lists at most 16 rows: running and starting first, then the most
@@ -422,8 +482,8 @@ for their fields.
 ## 8. What the file does not provide (the transcript path stays for these)
 
 1. **omp sessions without the extension**: non-TUI modes (print, json, rpc,
-   ACP), `--no-extensions`, omp builds started before the extension was
-   installed (they get it at their next start), and non-omp agents.
+   ACP; except an RPC check with an explicit `TERN_RADAR_FEED_DIR`), `--no-extensions`,
+   omp builds started before the extension was installed, and non-omp agents.
 2. **A final message longer than 6 000 code points in full**: the open card's
    full text (`LIMIT.full_text`, 65 536) needs the transcript then
    (`turn.last.final_chars > 6000`). The classifier needs only the end. The

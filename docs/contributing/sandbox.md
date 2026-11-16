@@ -117,6 +117,7 @@ window's turn ending.
 | Long question | ![Long question](../assets/screenshots/long-question.png) |
 | Three need you | ![Three](../assets/screenshots/busy-3.png) |
 | Six need you | ![Six](../assets/screenshots/busy-6.png) |
+| Three lanes, nothing parked: three need you, one works, two idle (`lean`) | ![Lean](../assets/screenshots/agents-lean.png) |
 | All clear | ![All clear](../assets/screenshots/all-clear.png) |
 | All clear and nothing working: the all-clear panel, then idle (`quiet`) | ![Quiet](../assets/screenshots/quiet.png) |
 | No agents | ![No agents](../assets/screenshots/empty.png) |
@@ -200,3 +201,4 @@ window's turn ending.
 | Phone, refresh failed (one toast) | ![Phone, error](../assets/screenshots/phone-error.png) |
 | Phone on its side, needs you | ![Phone on its side, needs you](../assets/screenshots/phone-side-needs.png) |
 | Phone on its side, an open card | ![Phone on its side, open card](../assets/screenshots/phone-side-open.png) |
+| Phone on its side, the idle lane with a card open | ![Phone on its side, idle](../assets/screenshots/phone-side-idle.png) |

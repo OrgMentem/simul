@@ -142,11 +142,21 @@ tap_at() {
 	sleep 1
 }
 # `hold_row SELECTOR LABEL` taps the row LABEL of SELECTOR's hold sheet, then
-# the shell goes off again.
+# the shell goes off again. A hold that lands before the scenario's rows are
+# drawn shows a sheet without the row: close it and hold again (three tries).
 hold_row() {
-	local rect x y
-	hold_at "$1"
-	rect=$(t ctl tree '.sf-hold-row' | jq -c "[.nodes[] | select(.text | startswith(\"$2\"))][0].rect")
+	local rect x y try
+	for try in 1 2 3; do
+		hold_at "$1"
+		rect=$(t ctl tree '.sf-hold-row' | jq -c "[.nodes[] | select(.text | startswith(\"$2\"))][0].rect")
+		[ "$rect" != null ] && break
+		tap_at 200 120
+		sleep 1
+	done
+	if [ "$rect" = null ]; then
+		echo "shots.sh: no hold row starting \"$2\" on $1" >&2
+		return 1
+	fi
 	x=$(jq -n "$rect | .[0] + .[2] / 2 | floor")
 	y=$(jq -n "$rect | .[1] + .[3] / 2 | floor")
 	tap_at "$x" "$y"
@@ -186,6 +196,23 @@ set_choice() {
 # The Palette setting: signal, multicolour or mono.
 set_palette() {
 	case "$1" in signal) set_choice Signal ;; multicolour) set_choice Multicolour ;; *) set_choice Mono ;; esac
+}
+# `set_switch LABEL` clicks the switch of the settings row whose title starts
+# with LABEL, in the open settings sheet. By label, not by place: rows added
+# above (the cold-cache rows) moved `.ar-set:nth-child(N)`.
+set_switch() {
+	local rect top bottom x y
+	rect=$(t ctl tree '.ar-set' | jq -c "[.nodes[] | select(.text | startswith(\"$1\"))][0].rect")
+	if [ "$rect" = null ]; then
+		echo "shots.sh: no settings row starting \"$1\"" >&2
+		return 1
+	fi
+	top=$(jq -n "$rect | .[1]")
+	bottom=$(jq -n "$rect | .[1] + .[3]")
+	rect=$(t ctl tree '.ar-set .sf-switch' | jq -c "[.nodes[] | select(.rect[1] >= $top and .rect[1] < $bottom)][0].rect")
+	x=$(jq -n "$rect | .[0] + .[2] / 2")
+	y=$(jq -n "$rect | .[1] + .[3] / 2")
+	t ctl click "$x" "$y" >/dev/null
 }
 # A click 4 px in from SELECTOR's left edge: its own padding, clear of any
 # child with an act of its own (a project header's mark and name open the
@@ -1121,8 +1148,8 @@ scenario windows
 t key ,
 sleep 0.5
 shot settings-windows-off
-# The all-windows row follows sound.
-t click '.ar-set:nth-child(2) .sf-switch'
+# Turn on the all-windows row.
+set_switch 'List the agents of every Tern window'
 sleep 2
 shot settings-windows-on
 t key escape
@@ -1146,13 +1173,13 @@ t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot carousel-wide
 t key ,
 sleep 0.5
-# The quiet-carousel row follows all windows.
-t click '.ar-set:nth-child(3) .sf-switch'
+# The quiet-carousel row.
+set_switch 'Quiet carousel'
 t key escape
 shot carousel-quiet
 t key ,
 sleep 0.5
-t click '.ar-set:nth-child(3) .sf-switch'
+set_switch 'Quiet carousel'
 t key escape
 scenario baseline
 t key escape

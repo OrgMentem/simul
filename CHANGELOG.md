@@ -1,5 +1,18 @@
 # Agent Radar changelog
 
+## Changes in 0.132.2
+
+An open working card now gets the same room as a needs card (user,
+2026-11-16: "Cards in the working line are styled differently ... They didn't
+get these improvements"). 0.132.0's rules matched only the needs card's text
+box. A working card shows omp's live stream (`.ar-s-body`), and the HUD pill's
+box sits between the stream and the context line. Now:
+
+- No strip under the header of any open card (before, only a needs card).
+- The stream has no top or bottom fade, and its text fades under the header.
+- The context line floats over the foot of the stream on the 18 px band, with
+  no gap to the quick replies. The HUD pill sits 4 px above the band.
+
 ## Changes in 0.132.1
 
 Under an open card's header, the text now fades out on a 10 px transparency

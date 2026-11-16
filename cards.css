@@ -2462,7 +2462,14 @@
    on an 18px band that goes from clear to the card's colour (a transparency
    gradient, no blur: "instead of a blur, can that just be a transparency
    gradient"), its percentage over the text, with no gap to the quick replies.
-   The scroller's 16px bottom padding lets the last line clear the band. */
+   The scroller's 16px bottom padding lets the last line clear the band.
+   0.132.2: a working card's stream (lib/v_stream.luau: `.ar-s-body`, Tern's
+   `scroll` node, then the HUD pill's `.ar-s-box` before the line) gets the
+   same room; the line follows either (Tern matches no `~`). */
+/* No strip under any open card's header (the needs card had this alone). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main:not(.is-row) {
+	padding-bottom: 0;
+}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) {
 	padding-top: 0;
 	padding-bottom: 0;
@@ -2471,6 +2478,20 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view {
 	padding-top: 8px;
 	padding-bottom: 16px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body > .sf-scroll {
+	mask-image: none;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body > .sf-scroll > .sf-scroll-view {
+	padding-top: 8px;
+	padding-bottom: 16px;
+}
+/* The HUD pill sits 4px over the band; the stream's foot clears both. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body.has-pill > .sf-scroll > .sf-scroll-view {
+	padding-bottom: 54px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-box .ar-s-pill {
+	bottom: 22px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main {
 	position: relative;
@@ -2487,7 +2508,7 @@
 	pointer-events: none;
 	background: linear-gradient(180deg, var(--ar-surface), color-mix(in srgb, var(--ar-surface) 0%, transparent));
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) + .sf-meter[data-role='ar.context'] {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role='ar.context'] {
 	height: 18px;
 	margin-top: -18px;
 	margin-bottom: 0;
@@ -2495,7 +2516,7 @@
 	pointer-events: none;
 	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) + .sf-meter[data-role='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
 	top: 4px;
 }
 /* 9px keeps the top edge of the `btw` corners on the quick replies (0.132.1:

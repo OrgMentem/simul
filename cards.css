@@ -2453,3 +2453,52 @@
 	& .ar-crew-title .sf-icon { color: var(--ar-fg2); }
 	& .ar-reason-i.is-dot, & .ar-hd-ri.is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
 }
+
+/* Room on an open card (0.132.0; user, 2026-11-16, prototype reclaim: "reclaim
+   vertical space"). The text box has no top padding or fade: its 8px of air
+   sits inside the scroller, so text scrolls up to the header under a tiny
+   blur that fades out downwards. The context line floats over the text's foot
+   on an 18px band that goes from clear to the card's colour (a transparency
+   gradient, no blur: "instead of a blur, can that just be a transparency
+   gradient"), its percentage over the text, with no gap to the quick replies.
+   The scroller's 16px bottom padding lets the last line clear the band. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) {
+	padding-top: 0;
+	padding-bottom: 0;
+	mask-image: none;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view {
+	padding-top: 8px;
+	padding-bottom: 16px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main {
+	position: relative;
+	z-index: 3;
+	overflow: visible;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 100%;
+	height: 8px;
+	pointer-events: none;
+	backdrop-filter: blur(2px);
+	mask-image: linear-gradient(180deg, #000, transparent);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) + .sf-meter[data-role='ar.context'] {
+	height: 18px;
+	margin-top: -18px;
+	margin-bottom: 0;
+	z-index: 2;
+	pointer-events: none;
+	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) + .sf-meter[data-role='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
+	top: 4px;
+}
+/* 7px keeps the `btw` corners on the quick replies clear of the line. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .sf-meter[data-role='ar.context'] + .ar-quicks > .ar-qa-scroll {
+	padding-top: 7px;
+}

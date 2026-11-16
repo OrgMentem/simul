@@ -1,5 +1,23 @@
 # Agent Radar changelog
 
+## Changes in 0.132.0
+
+An open card gives more room to the agent's text (user, 2026-11-16:
+"reclaim vertical space", settled in prototype `reclaim`):
+
+- The strip under the header is gone. The text box has no top padding or
+  fade; its 8 px of air scrolls with the text, so text runs up to the header
+  under a small blur.
+- The context line floats over the foot of the text on an 18 px band that
+  fades from clear to the card's colour (a transparency gradient, no blur), so
+  the text runs down to the line; the percentage sits over the faded text.
+- The quick replies sit right under the line (the 10 px gap is gone).
+
+On the phone at 402 × 640 an open card shows about two more lines of text.
+Not checked on the iPhone itself (hard quit Tern there to load the new CSS),
+in the light theme on an open card, or on dialog cards (the same rules cover
+them).
+
 ## Changes in 0.131.6
 
 The check that a sent reply reached the agent now fingerprints the whole text

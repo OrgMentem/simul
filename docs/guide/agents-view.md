@@ -285,7 +285,11 @@ working and the selected card.
   the context window in use, with the percent above the end of the fill and
   the window at the right (`41%`, `1M`), and turns red from 85 % (omp
   compacts on its own there). It exists for omp only; any other agent's
-  open card has a plain rule there.
+  open card has a plain rule there. Since 0.132.0 the line floats over the
+  foot of the text on a short band that fades from clear to the card's
+  colour, so the text runs down to it, and the quick replies sit right under
+  it; the text also runs up to the header under a small blur (user,
+  2026-11-16: "reclaim vertical space").
 - *The header band:* the card has the fill of an omp agent block (Tern's
   pane background), a step below its lane, and its title row (with the
   cache line above it) sits on a slightly lighter band, so the header reads

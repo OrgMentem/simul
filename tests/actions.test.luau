@@ -754,17 +754,39 @@ do
 	check("failed first read: still one ask", count(world, "ask") == 1)
 end
 
--- A baseline that cannot be aligned with the new list also proves nothing.
+-- A baseline that cannot be aligned proves nothing for a text it holds: a
+-- copy of it may be the old one.
 do
 	Actions.reset()
 	local world = new_world()
-	world.messages[5] = { user("first") }
+	world.messages[5] = { user("hello there"), user("first") }
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
 	world.messages[5] = { user("something else"), user("hello there") }
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
-	check("no overlap: no sent", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+	check("no overlap, a text the baseline holds: no sent", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+end
+
+-- The new prompt pushes the one old user message out of the 12-message
+-- window (a turn of tool calls is a message per step): it is still sent.
+-- The user's session, 2026-11-16: the prompt, 11 step messages, then the send.
+do
+	Actions.reset()
+	local world = new_world()
+	local turn = { user("in landscape the x escapes") }
+	for _ = 1, 10 do
+		table.insert(turn, assistant(""))
+	end
+	table.insert(turn, assistant("This is fixed."))
+	world.messages[5] = turn
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "any other improvements?") }), nil, ctx)
+	check("slid out: the baseline holds the old prompt", #ack_of(acks, "900.b1.1").dispatch.baseline == 1)
+	table.insert(world.messages[5], user("any other improvements?"))
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("slid out: the new prompt is sent", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
 end
 
 -- A transcript read that fails during the receipt gives no sent either.
@@ -2072,7 +2094,9 @@ do
 	check("delivered: the text among the new messages", Actions.delivered({ "a", "b" }, { "a", "b", "c" }, "c") == true)
 	check("delivered: no new message is false", Actions.delivered({ "a", "b" }, { "a", "b" }, "c") == false)
 	check("delivered: a window that slid still aligns", Actions.delivered({ "a", "b" }, { "b", "c" }, "c") == true)
-	check("delivered: no overlap cannot tell", Actions.delivered({ "a", "b" }, { "x", "y" }, "x") == nil)
+	check("delivered: no overlap makes every message new", Actions.delivered({ "a", "b" }, { "x", "y" }, "x") == true)
+	check("delivered: no overlap and no match is false", Actions.delivered({ "a", "b" }, { "x", "y" }, "z") == false)
+	check("delivered: no overlap and a text the baseline holds cannot tell", Actions.delivered({ "x", "b" }, { "y", "x" }, "x") == nil)
 	check("delivered: nothing now cannot tell", Actions.delivered({ "a" }, {}, "a") == nil)
 	check("delivered: an old copy is not new", Actions.delivered({ "c", "a" }, { "c", "a" }, "c") == false)
 	check("delivered: a repeat after the overlap is new", Actions.delivered({ "a", "c" }, { "a", "c", "c" }, "c") == true)

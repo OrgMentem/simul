@@ -1,5 +1,22 @@
 # Agent Radar changelog
 
+## Changes in 0.135.4
+
+A reply that reached the agent no longer ends `Delivery not confirmed` with
+its text left in the field (user, 2026-11-16: "sometimes the prompt is
+sent, but theres an error and the text stays in the composer"). The receipt
+check reads the last 12 messages of the transcript and aligns the user
+messages with those it read before the send. omp lists each tool-call step
+of a turn as one message, so after a turn of 11 steps the old prompt was the
+first of the 12, and the new prompt pushed it out. With no old user message
+left, the check could not align the lists and waited for the 60 s timeout.
+Now every user message left in the 12 counts as new, since the transcript
+only grows; a text the earlier read already held still proves nothing. The
+same fix lets a follow-up sent during a long turn confirm. Proof: a
+sandbox omp resumed from a copy of the user's session (cut before the send)
+lists the prompt, then 11 step messages, through `cx.agents:transcript`; a
+test replays that case. Not checked on the iPhone.
+
 ## Changes in 0.135.3
 
 A cut earlier reply shows a small down chevron in a pill under its fade

@@ -262,7 +262,7 @@ local function user_fingerprints(messages: { Message }): { string }
 end
 
 -- Whether the user messages now show `text_fp` as new after `baseline` (lists
--- aligned by their overlap); nil when that cannot be told (no overlap).
+-- aligned by their overlap); nil when that cannot be told.
 function Actions.delivered(baseline: { string }?, users: { string }, text_fp: string): boolean?
 	if baseline == nil then
 		return nil
@@ -287,8 +287,18 @@ function Actions.delivered(baseline: { string }?, users: { string }, text_fp: st
 				break
 			end
 		end
+		-- No overlap: every old user message left the window. The window reads
+		-- the last 12 messages of any role, and one turn of tool calls is a
+		-- message per step, so the new prompt alone can push the one old user
+		-- message out (user, 2026-11-16: sent, yet "Delivery not confirmed").
+		-- The transcript only grows, so each user message left is new. A text
+		-- the old list holds stays unknown: a copy of it may be an old one.
 		if not found then
-			return nil
+			for _, fp in baseline do
+				if fp == text_fp then
+					return nil
+				end
+			end
 		end
 	end
 	for i = overlap + 1, new do

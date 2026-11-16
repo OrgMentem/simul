@@ -1,5 +1,28 @@
 # Agent Radar changelog
 
+## Changes in 0.135.5
+
+Cleanup with nothing changed on screen (user, 2026-11-16: "yes", to the
+no-visible-change group), and tools that keep it that way:
+
+- `tools/layout-diff.sh record DIR [--ref GITREF]` and `compare A B`: every
+  node's place, size and text on 40 screens (needs card open, with text typed
+  in its reply field, working card, projects, settings, new agent, a dialog's
+  options and its own answer; at 874 × 402, 390 × 844, 390 × 460, 1280 × 860
+  and 760 × 900), animations ignored. This release against 0.135.2's code:
+  0 of 40 screens differ.
+- tests/keys_route.test.luau: every plain key the roster acts on must be in
+  `KEYS`. It found two: `?` also closes the keys sheet, and `⏎` also picks
+  steer when a send asks how; the keys sheet and docs/reference/keys.md now
+  say so. Three others are listed in the test with their reason.
+- tools/shots.sh closes Tern's startup sheet before it presses the roster's
+  keys, so it runs to the end again; the docs' screenshots are retaken.
+- One builder each for the cache line on a card (`Card.cache_edge`), the
+  recommended star (`U.rec_star`) and the keyboard-keeping tap field
+  (`U.tap_field`, one CSS rule in base.css); the fill box under a working
+  card is the shared text box; selection tints use `--ar-sel` and
+  `--ar-primary`.
+
 ## Changes in 0.135.4
 
 A reply that reached the agent no longer ends `Delivery not confirmed` with

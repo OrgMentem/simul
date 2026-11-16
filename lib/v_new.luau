@@ -26,10 +26,6 @@ local NewFolder = require("./new_folder")
 
 local V = {}
 
-local function tap_field(): any
-	return U.div("ar-naf-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap")
-end
-
 function V.app_class(ctx: C.ViewCtx): string
 	local sheet: any = ctx.ui.sheet
 	if sheet == nil or sheet.kind ~= "new" then
@@ -104,7 +100,7 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 		U.div("ar-naf-card-text", text, "text"),
 	}
 	if not inert then
-		table.insert(kids, tap_field())
+		table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
 	end
 	return U.el("button", {
 		key = "row" .. i,
@@ -153,7 +149,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 				U.text("ar-naf-age", Model.age(ctx.now - a.since), "age"),
 			}
 			if not inert then
-				table.insert(kids, tap_field())
+				table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
 			end
 			table.insert(rows, U.el("button", {
 				key = "a" .. a.pane,
@@ -182,7 +178,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 				U.text("ar-naf-age", Model.age(ctx.now - past.at), "age"),
 			}
 			if not inert then
-				table.insert(kids, tap_field())
+				table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
 			end
 			table.insert(rows, U.el("button", {
 				key = "past" .. i,
@@ -204,7 +200,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 	-- open"). Its focus only gives the typing back to the message.
 	local kids: { any } = {}
 	if not inert then
-		table.insert(kids, U.div("ar-naf-tap is-back", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"))
+		table.insert(kids, U.tap_field("ar-naf-tap is-back", "tap"))
 	end
 	table.insert(kids, proj)
 	if #sections > 0 then
@@ -223,7 +219,7 @@ local function option(key: string, icon: string, label: string, detail: string?,
 		table.insert(kids, U.text("ar-naf-opt-d", detail, "detail"))
 	end
 	if not inert then
-		table.insert(kids, tap_field())
+		table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
 	end
 	return U.el("button", {
 		key = key,
@@ -299,7 +295,7 @@ local function also(inert: boolean, state: Route.State, root: string): any
 	local function pill(key: string, icon: string, label: string, title: string): any
 		local kids: { any } = { U.icon(icon), U.text("ar-naf-pill-t", label, "t") }
 		if not inert then
-			table.insert(kids, tap_field())
+			table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
 		end
 		return U.el("button", { key = key, class = "ar-naf-pill", title = title }, kids)
 	end
@@ -351,7 +347,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 		-- The next button carries a field, so its tap keeps the phone's keyboard up for the message.
 		local next_kids: { any } = { U.icon("arrow-right") }
 		if not inert then
-			table.insert(next_kids, tap_field())
+			table.insert(next_kids, U.tap_field("ar-naf-tap", "tap"))
 		end
 		local named = NewFolder.resolve(extra.filter.text, root) ~= nil
 		table.insert(kids, U.el("button", {

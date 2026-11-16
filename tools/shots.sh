@@ -680,6 +680,10 @@ fi
 
 t start
 sleep 2
+# A fresh Tern can show its permissions sheet. Dismiss it, then focus the
+# roster: dismissing the sheet alone leaves the roster's keys inactive.
+t key escape
+t click '[title="Agents"]'
 
 # --- 1728 x 1050, dark and light: both views of the baseline -------------------
 t size 1728 1050
@@ -689,8 +693,8 @@ t key 1
 shot agents-wide-dark
 t key 2
 shot projects-wide-dark
-# The `N older ›` button of the first card's last line: the session explorer
-# with the newest session's summary; esc closes it.
+# The first available `N older ›` button opens that project's session explorer
+# with its newest session's summary; esc closes it.
 t click '.ar-pold'
 shot projects-older
 t key escape

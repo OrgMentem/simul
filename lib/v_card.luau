@@ -64,6 +64,12 @@ local Prompt = require("./v_prompt")
 
 local Card = {}
 
+-- A card's cache edge and the class that replaces its own top border.
+function Card.cache_edge(agent: C.Agent, now: number): (any?, string)
+	local line = U.cache_line(agent.cache, now, "head=" .. agent.pane)
+	return line, if line ~= nil then " has-cache" else ""
+end
+
 -- The KEYS row for an act (the first one, or the first of `scope`); nil when
 -- the table has none. Views use it to draw the caps of a button.
 function Card.key(act: string, scope: string?, ctx: C.ViewCtx?): Keys.Key?
@@ -1347,9 +1353,8 @@ end
 
 -- The forms ------------------------------------------------------------------------
 
--- Returns the card's children and whether the first is the cache line (the
--- card then drops its own top border for it, `has-cache`).
-local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any }, boolean)
+-- Returns the card's children and its cache-edge class.
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any }, string)
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
 	-- In the agents view the header row says what the meta line said (Card.head_parts).
@@ -1472,7 +1477,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- The cache line is the card's top edge, with no time (0.79.0, cards.css;
 	-- the only place since 0.124.0, the user's choice of the old `cache_line`
 	-- setting).
-	local cache = U.cache_line(agent.cache, ctx.now, "head=" .. agent.pane)
+	local cache, cache_class = Card.cache_edge(agent, ctx.now)
 	if cache ~= nil then
 		table.insert(out, cache)
 	end
@@ -1504,7 +1509,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
-	return out, cache ~= nil
+	return out, cache_class
 end
 
 -- The step line: the open to-do, else a fresh thought heading or message,
@@ -1545,13 +1550,15 @@ local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	local detail = ctx.detail
 	local text = if detail ~= nil and detail.pane == agent.pane and detail.text ~= nil then detail.text else agent.text
 	if text ~= nil and string.find(text, "%S") then
-		table.insert(kids, U.text("ar-fill-label" .. (if #kids > 0 then " is-after" else ""), "Its last message", "ml"))
+		table.insert(kids, U.text("ar-fill-label", "Its last message", "ml"))
 		table.insert(kids, U.text("ar-card-text", last_lines(text, 3), "said"))
 	end
 	if #kids == 0 then
 		return nil
 	end
-	return tap_area("div", "card", agent, "body", "ar-card-body ar-fill", kids)
+	local box = body_area(agent, kids)
+	box.p.class ..= " ar-fill"
+	return box
 end
 
 -- `fill`: the card is open in a lane, where the carousel gives it the lane's
@@ -1759,12 +1766,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 		cursor = remembered and ctx.ui.lane == agent.lane
 	end
 	local kids: { any }
-	local cached = false
+	local cache_class = ""
 	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
 	if agent.state == "parked" then
 		kids = parked_card(agent, open)
 	elseif agent.lane == "needs" or agent.snoozed then
-		kids, cached = needs_card(ctx, agent, open)
+		kids, cache_class = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
 		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
 	else
@@ -1820,7 +1827,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if not replying and draft ~= nil and Model.live(agent) == nil then
 		local state = state_node(draft, false, ctx.now)
 		if state ~= nil then
-			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
+			table.insert(kids, if cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
 	-- A parked agent is a row (`is-row`, as a closed window's agent is) in
@@ -1841,8 +1848,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			class ..= " is-last"
 		end
 	end
-	if cached then
-		class ..= " has-cache"
+	if cache_class ~= "" then
+		class ..= cache_class
 	end
 	-- A card that came into the needs-you lane: in the agents view its tone,
 	-- flourish and banner (lib/arrival.luau) say so, not the accent; the

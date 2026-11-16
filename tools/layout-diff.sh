@@ -1,0 +1,252 @@
+#!/bin/bash
+# Record and compare Agent Radar's fixture layouts without changing the plugin.
+# Usage: tools/layout-diff.sh record DIR [--ref GITREF]
+#        tools/layout-diff.sh compare A B
+# record uses the current checkout, or a temporary detached worktree of GITREF.
+# It writes every node under .ar-app and .sf-layer as class, rect (0.1 px), and
+# text (digits replaced by #, at most 60 characters), plus one PNG per screen.
+# Screens: needs-open, needs-reply (typed text and its clear button), working-open,
+# projects, settings, new-agent, dialog-options, and dialog-own-answer at:
+#   874x402, 390x844, 390x460: phone client on (460 simulates keyboard height);
+#   1280x860, 760x900: phone client off. All screens use the dark theme.
+# Tern enables hold menus only while its <=600 px phone shell draws. Landscape
+# opens Settings at 390 px through the hold menu, then restores 874 px to record.
+# Own-answer setup opens the field at 1280x860, then restores the recorded size:
+# Tern can miss an editor whose centre lies below its lane's clip.
+# The actions fixture supplies the first six states; baseline supplies dialogs.
+# compare ignores spinner strips/glyph spans, sf-spin, sf-mt-fill, sf-caret,
+# and ar-ld-* decorations (including their icons): animation or clocks move them.
+# Class-token order is irrelevant to CSS and is canonicalized during comparison.
+# Scrollbar fa/fb classes alternate to restart a fade; their geometry still counts.
+# It does not compare PNG pixels; PNGs support visual review. Other node changes
+# fail, including position-only changes; size changes get a separate list.
+# Dependencies: Python 3, jq, Git, Tern, and the shared tern-sandbox tool.
+# Run time: about 5 minutes per record (40 screens); compare takes <1 second.
+# Each record stops its sandbox and removes its temporary worktree on exit.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+helper=$here/tools/layout-diff.py
+SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
+
+usage() {
+	printf 'Usage: %s record DIR [--ref GITREF]\n       %s compare A B\n' "$0" "$0" >&2
+	exit 2
+}
+fail() { printf 'layout-diff: %s\n' "$*" >&2; exit 2; }
+
+case ${1:-} in
+compare)
+	[ "$#" -eq 3 ] || usage
+	exec python3 "$helper" compare "$2" "$3"
+	;;
+record)
+	[ "$#" -eq 2 ] || { [ "$#" -eq 4 ] && [ "$3" = --ref ]; } || usage
+	;;
+*) usage ;;
+esac
+
+for command in python3 jq git; do
+	command -v "$command" >/dev/null || fail "missing command: $command"
+done
+[ -x "$SB" ] || fail "sandbox tool not found: $SB"
+[ -f "$here/plugin.toml" ] || fail "plugin.toml not found in $here"
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+[ -z "$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)" ] || fail "record directory must be empty: $out"
+
+started=$SECONDS
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/ar-layout.XXXXXX")
+name=layout-${scratch##*.}
+plugin=$here
+worktree=
+sandbox_started=0
+cleanup() {
+	local status=$? failed=0
+	trap - EXIT
+	set +e
+	if [ "$sandbox_started" -eq 1 ]; then
+		"$SB" --plugin "$plugin" "$name" stop >/dev/null || failed=1
+	fi
+	if [ "$failed" -eq 0 ] && [ -n "$worktree" ]; then
+		git -C "$here" worktree remove -- "$worktree" || failed=1
+	fi
+	if [ "$failed" -eq 0 ]; then
+		rm -f -- "$scratch/tree.json" "$scratch/current.txt"
+		rmdir "$scratch" || failed=1
+	else
+		printf 'layout-diff: cleanup failed; retained %s\n' "$scratch" >&2
+	fi
+	[ "$status" -ne 0 ] || status=$failed
+	exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ "$#" -eq 4 ]; then
+	git -C "$here" worktree add --detach "$scratch/plugin" "$4" >/dev/null
+	worktree=$scratch/plugin
+	plugin=$worktree
+fi
+export AGENT_RADAR_FIXTURE=1 AGENT_RADAR_FIXTURE_SCENARIO=actions
+
+# Clicks can race a redraw. A failed selector click delivers no input.
+t() {
+	local attempt
+	if [ "$1" = click ]; then
+		for attempt in 1 2 3 4 5 6 7 8 9 10; do
+			if "$SB" --plugin "$plugin" "$name" "$@" >/dev/null 2>&1; then return; fi
+			sleep 0.3
+		done
+	fi
+	"$SB" --plugin "$plugin" "$name" "$@"
+}
+wait_for() {
+	local selector=$1 condition=$2 attempt attempts=${3:-24}
+	for attempt in $(seq 1 "$attempts"); do
+		if t ctl tree "$selector" | jq -e "$condition" >/dev/null; then return; fi
+		sleep 0.25
+	done
+	fail "state did not appear: $selector ($condition)"
+}
+leave_reply() {
+	# The header tap leaves the field and restores the phone's control row.
+	if t ctl tree '.ar-card.is-open .ar-reply.is-active' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-card.is-open .ar-card-head'
+		wait_for '.ar-card.is-open .ar-reply.is-active' '.count == 0'
+	fi
+}
+needs_lane() {
+	if [ "$phone" = on ]; then
+		if ! t ctl tree '.ar-app' | jq -e '.nodes[0].class | contains("is-lane-needs")' >/dev/null; then
+			t click '.ar-row-lane'
+			wait_for '.ar-app' '.nodes[0].class | contains("is-lane-needs")'
+		fi
+	fi
+}
+settings() {
+	local point x y
+	if [ "$phone" = off ]; then
+		t key , >/dev/null
+	else
+		if [ "$width" -gt 600 ]; then
+			t size 390 "$height" >/dev/null
+			sleep 1
+		fi
+		point=$(t ctl tree '.ar-row-views' | jq -er '.nodes[0].rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
+		read -r x y <<< "$point"
+		t ctl touch down 1 "$x" "$y" >/dev/null
+		sleep 1
+		t ctl touch up 1 "$x" "$y" >/dev/null
+		wait_for '.sf-hold-row' 'any(.nodes[]; .text == "Settings")'
+		point=$(t ctl tree '.sf-hold-row' | jq -er '.nodes[] | select(.text == "Settings") | .rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
+		read -r x y <<< "$point"
+		t ctl click "$x" "$y" >/dev/null
+	fi
+	wait_for '.ar-pref-close' '.count > 0'
+	if [ "$phone" = on ] && [ "$width" -gt 600 ]; then
+		t size "$width" "$height" >/dev/null
+	fi
+}
+dump() {
+	local screen=$tag-$1
+	# Cross the window's 1 s poll, block tick, and carousel/sheet transitions.
+	sleep 1.8
+	# A queued "New" label changes title width, not just its own animated node.
+	wait_for '.ar-ld-new, .ar-ld-ban, .ar-ld-fx, .ar-ld-host' '.count == 0' 160
+	t ctl move 1 1 >/dev/null
+	t ctl tree '.ar-app, .ar-app *, .sf-layer, .sf-layer *' > "$scratch/tree.json"
+	python3 "$helper" dump < "$scratch/tree.json" > "$scratch/current.txt"
+	mv "$scratch/current.txt" "$out/$screen.txt"
+	# tree can lead shot by one rendered frame.
+	sleep 0.2
+	t shot "$out/$screen.png" >/dev/null
+	printf '%s: %s nodes\n' "$screen" "$(wc -l < "$out/$screen.txt" | tr -d ' ')"
+}
+
+sandbox_started=1
+t start >/dev/null
+t ctl plugins run appearance:dark >/dev/null
+# Let Tern's transient update notification expire before the first PNG.
+sleep 12
+# Dismiss startup sheets before any roster click.
+t key escape >/dev/null
+t key escape >/dev/null
+
+for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off'; do
+	read -r width height phone <<< "$size"
+	tag=${width}x${height}
+	# Reset through the Mac client so Escape reaches the previous form's editor.
+	t ctl phone off >/dev/null
+	t key escape >/dev/null
+	t key escape >/dev/null
+	t ctl plugins run plugin.agent-radar.fixture-actions >/dev/null
+	t ctl phone "$phone" >/dev/null
+	t size "$width" "$height" >/dev/null
+	# Cross the fixture poll; dump waits for the complete arrival queue.
+	sleep 2
+	wait_for '.ar-app' '.count == 1'
+	needs_lane
+	if ! t ctl tree '.ar-card.is-needs.is-open .ar-reply' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-card.is-needs:not(.ar-crew):not(.is-dialog) .ar-card-head'
+	fi
+	wait_for '.ar-card.is-needs.is-open .ar-reply' '.count > 0'
+	dump needs-open
+
+	t click '.ar-card.is-open .ar-reply .sf-editor'
+	t type 'layout proof' >/dev/null
+	wait_for '.ar-card.is-open .ar-reply' 'any(.nodes[]; .text == "layout proof")'
+	wait_for '.ar-card.is-open .ar-reply-clear' '.count == 1'
+	dump needs-reply
+	t click '.ar-card.is-open .ar-reply-clear'
+	wait_for '.ar-card.is-open .ar-reply-clear' '.count == 0'
+	leave_reply
+
+	if [ "$phone" = on ]; then
+		t click '.ar-row-lane'
+		wait_for '.ar-app' '.nodes[0].class | contains("is-lane-working")'
+	fi
+	# The phone's lane toggle opens its remembered card itself.
+	wait_for '.ar-card.is-working' '.count > 0'
+	if ! t ctl tree '.ar-card.is-working.is-open' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-card.is-working:not(.ar-crew) .ar-card-head'
+	fi
+	wait_for '.ar-card.is-working.is-open' '.count > 0'
+	dump working-open
+
+	if [ "$phone" = on ]; then t click '.ar-row-views'; else t key 2 >/dev/null; fi
+	wait_for '.ar-app' '.nodes[0].class | contains("is-view-projects")'
+	dump projects
+	if [ "$phone" = on ]; then t click '.ar-row-views'; else t key 1 >/dev/null; fi
+	wait_for '.ar-app' '.nodes[0].class | contains("is-view-agents")'
+	settings
+	dump settings
+	t click '.ar-pref-close'
+	wait_for '.ar-pref-close' '.count == 0'
+
+	if [ "$phone" = on ]; then t click '.ar-row-new'; else t key n >/dev/null; fi
+	wait_for '.ar-naf-panel.is-open' '.count == 1'
+	dump new-agent
+	if [ "$phone" = on ]; then t click '.ar-row.is-open > .ar-row-btn'; else t key escape >/dev/null; fi
+	wait_for '.ar-naf-panel.is-open' '.count == 0'
+
+	t ctl plugins run plugin.agent-radar.fixture-baseline >/dev/null
+	sleep 2
+	needs_lane
+	if ! t ctl tree '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew)' | jq -e '.count > 0' >/dev/null; then
+		t click '.ar-card.is-needs.is-dialog:not(.ar-crew) .ar-card-main'
+	fi
+	wait_for '.ar-card.is-open.is-dialog .ar-ask-field.is-other' '.count > 0'
+	dump dialog-options
+	# Open outside the narrow lane's clip, then capture at the requested size.
+	t size 1280 860 >/dev/null
+	sleep 1
+	t click '.ar-card.is-open.is-dialog .ar-ask-field.is-other .sf-editor'
+	wait_for '.ar-card.is-open.is-dialog .ar-ask-field.is-other.is-open' '.count == 1'
+	t size "$width" "$height" >/dev/null
+	dump dialog-own-answer
+done
+t stop >/dev/null
+sandbox_started=0
+printf 'Recorded 40 screens in %ss: %s\n' "$((SECONDS - started))" "$out"

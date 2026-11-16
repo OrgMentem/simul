@@ -73,6 +73,10 @@ function U.icon(name: string): any
 	return U.node("icon", { name = name })
 end
 
+function U.rec_star(): any
+	return U.el("span", { key = "rec", class = "ar-ao-star" }, { U.icon("star") })
+end
+
 -- Whether a node holds a text field (`editor` or `input`).
 local function holds_field(node: any): boolean
 	if type(node) ~= "table" then
@@ -181,6 +185,12 @@ function U.copied_mark(stamp: number): any
 	return U.el("span", { key = "copied" .. tostring(math.floor(stamp)), class = "ar-copied", title = "Copied", attrs = { ["aria-label"] = "Copied" } }, { U.icon("check") })
 end
 
+-- An empty editor over a tap target. Both keys belong to focus routes, so
+-- callers keep their existing wrapper key and the editor stays `editor`.
+function U.tap_field(class: string, key: string): any
+	return U.div(class, { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, key)
+end
+
 -- A field owns a keep-typing tap. The focus handler dispatches its action;
 -- there is deliberately no click action, which would also fire on the Mac.
 -- Escape punctuation in values so each action stays one keyed path segment.
@@ -189,9 +199,7 @@ function U.keep_tap(node: any, act: string): any
 	node.p.class = (node.p.class or "") .. " ar-keep-control"
 	if node.p.actions ~= nil then node.p.actions.click = nil end
 	node.c = node.c or {}
-	table.insert(node.c, U.div("ar-keep-tap", {
-		U.node("editor", { key = "editor", text = "", placeholder = "" }),
-	}, "keep-" .. key))
+	table.insert(node.c, U.tap_field("ar-keep-tap", "keep-" .. key))
 	return node
 end
 
@@ -200,9 +208,7 @@ end
 function U.keep_scroll(class: string, children: { any }, key: string, active: boolean?): any
 	local inner = {}
 	for _, child in children do table.insert(inner, child) end
-	table.insert(inner, U.div("ar-keep-back", {
-		U.node("editor", { key = "editor", text = "", placeholder = "" }),
-	}, "keep-stay"))
+	table.insert(inner, U.tap_field("ar-keep-back", "keep-stay"))
 	return U.div(class .. (if active then " ar-keep-active" else ""), { U.div("ar-keep-inner", inner, "inner") }, key)
 end
 

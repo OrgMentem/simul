@@ -68,7 +68,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 	local open = ctx.ui.open == root.pane
 	local picked = Crew.agent(ctx.list, Crew.picked(ctx.ui, crew))
 	local kids = {}
-	local cache = U.cache_line(root.cache, ctx.now, "head=" .. root.pane)
+	local cache = require("./v_card").cache_edge(root, ctx.now)
 	local head = { U.div("ar-crew-heading", {
 		U.div("ar-card-title ar-crew-title", {
 			U.icon("tree"),

@@ -274,11 +274,11 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 			local left = Snooze.left(agent, now)
 			-- A snoozed card is a needs-you card and draws its own line.
 			if tier == 0 and left ~= nil and not agent.snoozed then
-				local line = U.cache_line(agent.cache, now, "head=" .. agent.pane)
+				local line, cache_class = require("./v_card").cache_edge(agent, now)
 				if line ~= nil then
 					node.c = node.c or {}
 					table.insert(node.c, 1, line)
-					node.p.class = (node.p.class or "") .. " is-warm has-cache"
+					node.p.class = (node.p.class or "") .. " is-warm" .. cache_class
 				end
 			end
 			if agent.snoozed then

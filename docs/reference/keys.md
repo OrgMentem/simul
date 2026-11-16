@@ -128,7 +128,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⇥` | omp's guess back in the field |
 | `⇧⏎` when Return sends; `⏎` otherwise | New line |
 | `⌃1–4` | Send a quick action; the draft stays |
-| `⌃1` | Steer: at its next step |
+| `⌃1` | Steer: at its next step (also ⏎) |
 | `⌃2` | After the turn |
 | `⌃3` | Interrupt and send |
 | `esc` | Back to the text |
@@ -159,7 +159,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 
 | Keys | Does |
 | --- | --- |
-| `esc` | Close |
+| `esc` | Close (also ?) |
 
 ## Confirmation sheets
 

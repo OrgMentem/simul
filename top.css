@@ -64,7 +64,7 @@
 	color: var(--ar-fg);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip.is-on {
-	background: rgb(from var(--ar-accent) r g b / 14%);
+	background: var(--ar-sel);
 	color: var(--ar-fg);
 }
 .ar-lchip .sf-icon { width: 13px; height: 13px; }

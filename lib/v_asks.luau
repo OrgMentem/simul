@@ -136,7 +136,7 @@ end
 local function option_node(c: Asks.Choice, on: boolean, act: string, title: string): any
 	local kids: { any } = {}
 	if c.rec then
-		table.insert(kids, U.el("span", { key = "rec", class = "ar-ao-star" }, { U.icon("star") }))
+		table.insert(kids, U.rec_star())
 	elseif c.toggle and on then
 		table.insert(kids, U.icon("check"))
 	end
@@ -163,7 +163,7 @@ local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string },
 				class = "ar-mk-pick" .. (if on then " is-on" else "") .. (if it.options ~= nil then " is-meta" else ""),
 				title = title,
 				actions = { click = act },
-			}, if c.rec then { U.el("span", { key = "rec", class = "ar-ao-star" }, { U.icon("star") }), U.text("ar-mk-pick-l", c.label, "l") } else { U.text("ar-mk-pick-l", c.label, "l") })
+			}, if c.rec then { U.rec_star(), U.text("ar-mk-pick-l", c.label, "l") } else { U.text("ar-mk-pick-l", c.label, "l") })
 			-- Write and answer give the field the keys: on the phone the tap must
 			-- land on a field for the keyboard to come up (U.keep_tap).
 			table.insert(kids, if writes and not on then U.keep_tap(node, act) else node)

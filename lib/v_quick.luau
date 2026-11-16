@@ -79,7 +79,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 		local function opt_button(k: number, o: string): any
 			local kids: { any } = {}
 			if it.rec == k then
-				table.insert(kids, U.el("span", { key = "rec", class = "ar-ao-star" }, { U.icon("star") }))
+				table.insert(kids, U.rec_star())
 			end
 			if tagged then
 				local rest = string.match(o, "^%(?%w[%.%)]?%s+(.*)$") or ""

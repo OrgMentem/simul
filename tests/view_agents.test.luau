@@ -1274,6 +1274,19 @@ do
 	local Marks = require("../lib/v_marks")
 	check("the context mark starts at the bad threshold", Marks.context({ context = C.THRESHOLD.context_bad - 0.001 }) == nil and Marks.context({ context = C.THRESHOLD.context_bad }) ~= nil)
 
+	local warm_ctx = ctx_of()
+	local warm_agent = by_pane(warm_ctx.list, 109)
+	warm_agent.cache = { deadline = NOW + 600, ttl = 3600 }
+	local warm_card = card_of(app_of(warm_ctx), warm_agent)
+	check("a warm idle card keeps the cache edge first and its class order",
+		warm_card.c[1].p.key == "cache" and Fake.act(warm_card.c[1]) == "head=109"
+			and string.sub(warm_card.p.class, -#" is-warm has-cache") == " is-warm has-cache"
+			and Fake.by_key(warm_card.c[1], "line").p.label == "10m")
+	warm_agent.cache.deadline = NOW
+	local cold_card = card_of(app_of(warm_ctx), warm_agent)
+	check("a cold idle card has neither the edge nor its classes", Fake.by_key(cold_card, "cache") == nil
+		and not Fake.has_class(cold_card, "is-warm") and not Fake.has_class(cold_card, "has-cache"))
+
 	-- A snoozed card: its full needs-you card at the top of the warm tier, its
 	-- header with the reason pill and wake (0.79.0).
 	local snoozed = ctx_of()
@@ -2162,6 +2175,9 @@ do
 	local crew = ctx.list.crews[1]
 	local tree = app_of(ctx)
 	check("crew draws once", #Fake.by_class(tree, "ar-crew") == 1 and Fake.path(tree, C.path_card("needs", 101)) == nil)
+	local crew_card = Fake.by_class(tree, "ar-crew")[1]
+	check("the crew keeps one cache edge first with its root's header action", crew_card.c[1].p.key == "cache"
+		and Fake.act(crew_card.c[1]) == "head=106" and #Fake.by_class(crew_card, "ar-card-cache") == 1)
 	check("crew tabs default to first need", Fake.by_key(tree, "crew-tabs").p.active == "106:101")
 	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
 	check("crew counts use members' own lanes", Top.counts(ctx.list).working == 3)

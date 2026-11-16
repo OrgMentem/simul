@@ -134,7 +134,7 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "New line", when = "not-search" },
 	{ scope = "editor", keys = { "⌃", "1–4" }, label = "Send a quick action; the draft stays", when = "reply" },
 	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode).
-	{ scope = "editor", keys = { "⌃", "1" }, label = "Steer: at its next step", when = "choosing" },
+	{ scope = "editor", keys = { "⌃", "1" }, label = "Steer: at its next step (also ⏎)", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "2" }, label = "After the turn", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "3" }, label = "Interrupt and send", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Back to the text", act = "unchoose", when = "choosing" },
@@ -157,7 +157,7 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "esc" }, label = "Close (also ,)", act = "sheet-cancel", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "Button text or what it sends", when = "sheet:settings-field" },
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "Choose a role or model (the classifier model's list)", when = "sheet:settings-model" },
-	{ scope = "keys sheet", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:keys" },
+	{ scope = "keys sheet", keys = { "esc" }, label = "Close (also ?)", act = "sheet-cancel", when = "sheet:keys" },
 	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "Cancel or confirm (starts on confirm)", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "Do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "esc" }, label = "Cancel", act = "sheet-cancel", when = "sheet:confirm" },

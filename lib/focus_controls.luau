@@ -138,7 +138,7 @@ function F.panel(ctx: any): any?
 	if ui.focus_info then table.insert(body, U.text("ar-fc-note", info(view), "info")) end
 	for _, node in rows do table.insert(body, node) end
 	return U.el("div", { key = "focus-panel", class = "ar-fc-panel", attrs = { role = "dialog", ["aria-label"] = "Areas" } }, {
-		U.div("ar-keep-back", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "keep-stay"),
+		U.tap_field("ar-keep-back", "keep-stay"),
 		top,
 		U.keep_scroll("ar-fc-list", body, "list", true),
 		control("foot", "ar-fc-foot" .. (if cur == #rows + 1 then " is-cur" else ""), "Settings › Focus", "fc-map", {

@@ -1,5 +1,29 @@
 # Agent Radar changelog
 
+## Changes in 0.135.7
+
+A touch and hold selects an open card's text again on the phone (user,
+2026-11-16: "i thought i used to be able to hold and drag to select text
+from the response. that doesnt work on mobile"). Since 0.64.9, a hidden field
+lay over the text while the reply field was in use, so a drag on the text
+kept the keyboard up. Radar gets no event when the iPhone keyboard goes
+down, so the field stayed in use, and a hold landed on that hidden field and
+opened the pane's menu instead.
+
+- The card's words now sit above the lane's and the card's hidden fields.
+  The hidden fields still catch the empty room around the text.
+- Cost (the user's choice): a drag that starts on the words drops the iPhone
+  keyboard, as before 0.64.9. A drag in the empty room keeps it.
+
+Checked in a fixture sandbox: in the desktop renderer, with the reply field
+in use, a touch-and-hold drag on the text now selects it and offers Copy (it
+opened the field's Paste menu before). In the phone shell, a drag in the empty
+room kept `softkeys.typing` true, and a drag on the words set it false (true on
+0.135.6). After that drop, the first tap on the reply field did not raise the
+sandbox keyboard; the second did. The phone shell itself selects no plugin
+text, not even in a bare probe plugin, so selection on the iPhone is not
+proven.
+
 ## Changes in 0.135.6
 
 Two more ways a reply that reached its agent ended `Delivery not confirmed`

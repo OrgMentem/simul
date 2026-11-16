@@ -131,7 +131,10 @@ iPhone.
   A closed card marks context at 85 % or more with a red percentage (`88%`);
   open the card to hand off.
   While the reply field has the keyboard, a tap on its card only puts the
-  keyboard away.
+  keyboard away. A touch and hold on the card's words selects them, with or
+  without the keyboard (0.135.7). A drag that starts on the words scrolls and
+  puts the keyboard away; a drag in the empty room below or between them keeps
+  it.
   Sheets have their own buttons, and a tap outside one closes it. A notice
   (for example `busy, try again`) shows at the bottom for a few seconds.
   Settings stay in the header.

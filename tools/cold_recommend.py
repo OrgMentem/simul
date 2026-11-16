@@ -47,7 +47,7 @@ def render_full(entries, cap=700_000):
 def decision_state(request):
     if not isinstance(request, dict) or not all(isinstance(request.get(k), str) and request[k] for k in ("session_file", "compaction_id")) or not isinstance(request.get("message"), str):
         raise ValueError("Expected session_file, compaction_id and message strings")
-    entries = []
+    by_id = {}
     compaction = None
     with open(request["session_file"], encoding="utf-8") as source:
         for line in source:
@@ -57,9 +57,23 @@ def decision_state(request):
             if entry.get("type") == "compaction" and entry.get("id") == request["compaction_id"]:
                 compaction = entry
                 break
-            entries.append(entry)
+            if isinstance(entry.get("id"), str):
+                by_id[entry["id"]] = entry
     if compaction is None:
         raise ValueError("Compaction entry not found")
+    entries = []
+    seen = {compaction["id"]}
+    parent = compaction.get("parentId")
+    while parent is not None:
+        if parent in seen:
+            raise ValueError("Compaction ancestry contains a cycle")
+        ancestor = by_id.get(parent)
+        if ancestor is None:
+            raise ValueError("Compaction ancestor not found")
+        seen.add(parent)
+        entries.append(ancestor)
+        parent = ancestor.get("parentId")
+    entries.reverse()
     last_reply = next((text_of(e["message"]) for e in reversed(entries) if e.get("type") == "message" and e.get("message", {}).get("role") == "assistant" and text_of(e["message"])), "")
     return {
         "transcript": render_full(entries),

@@ -1018,10 +1018,10 @@ try {
 	assert.equal(render([{ type: "message", message: { role: "user", content: "abcdefghij" } }], 5), "[… older part cut …]\nfghij");
 	const stateFile = path.join(dir, "recommend.jsonl");
 	fs.writeFileSync(stateFile, [
-		{ type: "message", message: { role: "assistant", content: "a".repeat(5000) + "tail" } },
-		{ type: "message", message: { role: "assistant", content: [{ type: "toolCall", name: "read", arguments: { long: "x".repeat(500) } }] } },
-		{ type: "compaction", id: "target", summary: "s".repeat(16000) },
-		{ type: "message", message: { role: "assistant", content: "not before compaction" } },
+		{ type: "message", id: "reply", parentId: null, message: { role: "assistant", content: "a".repeat(5000) + "tail" } },
+		{ type: "message", id: "call", parentId: "reply", message: { role: "assistant", content: [{ type: "toolCall", name: "read", arguments: { long: "x".repeat(500) } }] } },
+		{ type: "compaction", id: "target", parentId: "call", summary: "s".repeat(16000) },
+		{ type: "message", id: "later", parentId: "target", message: { role: "assistant", content: "not before compaction" } },
 	].map(e => JSON.stringify(e)).join("\n"));
 	const stateResult = spawnSync("python3", ["-B", "-c",
 		"import json,runpy,sys; m=runpy.run_path('tools/cold_recommend.py'); print(json.dumps(m['decision_state'](json.load(sys.stdin))))"],

@@ -6,8 +6,9 @@
 # than 256 KiB as Tern loads them (Tern refuses a plugin whose styles are larger: "not a usable
 # plugin … styles are larger than 256 KiB" in tern.log, and the roster never
 # opens). Tern counts raw bytes, but tern-release and tern-sandbox give it the
-# files without comments (tools/css-strip in tern-plugin-kit), so the comments
-# here cost nothing; that size is the one measured. Exits 1 on a failure.
+# files without comments or the spaces CSS never reads (tools/css-strip in
+# tern-plugin-kit), so comments, indents and the spaces around { } ; : cost
+# nothing; that size is the one measured. Exits 1 on a failure.
 set -u
 cd "$(dirname "$0")/.."
 fail=0

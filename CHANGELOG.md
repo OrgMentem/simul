@@ -2,28 +2,63 @@
 
 ## Changes in 0.136.0
 
-- **Cold returns.** An idle omp with a cold cache, an active remote
-  compaction, and an available undo shows `summary before → after`.
-  The line shows goals, price estimates, room to 850K tokens, and a
-  snapcompact size estimate of half the pre-compaction context.
-  Its popup keeps the summary, restores then snapcompacts without a model
-  call, restores full context, or hands off. Model tabs switch first,
-  including a cheaper model role. A cold agent without a summary instead
-  offers shake, snapcompact, compact, and handoff, with the warning rule
-  and its settings.
-- **A held send.** Send waits up to 8 s for the approximately $0.004
-  recommendation; the full backend run has a 20 s limit.
-  The rule and a deterministic one-in-five flip choose the held default.
-  The send key or button chooses that default; Escape or an edit cancels
-  without sending. [Cold returns](docs/guide/cold-returns.md) documents the
-  exact rule and the flip's effect.
-- **Prices and privacy.** The host refreshes omp's model catalog at
-  startup and every six hours. Estimates account for cache-write prices
-  and available long-context tiers; zero prices show tokens.
-  Recommendations send the message and transcript to OpenRouter's
-  `typesafe/jev-1.14`. The local log appends `offer`, `choice`, and `popup`
-  events without message or transcript text. Settings → General shows the counters.
-  Testing uses a fixture sandbox, not a physical iPhone.
+Cold returns, from prototype design S (user, 2026-11-16: "land it on main
+with the log, and start the field test with random defaults"):
+
+- **The context line after an idle summary.** An idle omp with a cold cache,
+  whose newest compaction is omp's remote idle summary with its undo still
+  open, shows `summary before→after` on the open card's context line. A tap
+  opens a pop-up: the summary's goals, model tabs (the agent's model and a
+  cheaper role; a tab switches the model first) and four choices, each with
+  its price and the room left to 850K tokens: keep the summary, snapcompact
+  instead (restore, then snapcompact with no model call; estimated at half
+  the size before the summary), full context, or hand off. A cold agent
+  with no summary offers shake, snapcompact, compact and hand off, with the
+  warning rule and its settings.
+- **A held send.** A send to such a card waits up to 8 s for one
+  recommendation (`tools/cold-recommend`: OpenRouter's `typesafe/jev-1.14`,
+  about $0.004, 20 s cap) and holds with it. It recommends snapcompact when
+  Jev's `unrecoverable` is 0.40 or more, or when the summary keeps less than
+  30 % of the names, paths and numbers of the last 20 messages before it and
+  the message (40 characters or more) is no status question or go-ahead;
+  never at 450K tokens or more.
+  Otherwise it keeps the summary. ⏎ or the button takes the default; Escape
+  or an edit cancels without sending, and the text stays.
+- **The field test.** One offer in five flips its default (a stable hash of
+  the session and the compaction). Each `offer`, `choice` and `popup` goes
+  to `~/.local/share/agent-radar/cold-offers.jsonl` without message or
+  transcript text (a sandbox writes to its plugin data folder instead).
+  Settings → General shows `Recommendations: N shown · M accepted`.
+  `python3 dev/research/cold-field-test/analyze.py [--jev]` reads the log.
+- **Feed** (omp/FEED.md): `compaction` (the newest compaction: id, method,
+  reason, time, tokens before and after, goals, cover, user messages since,
+  undo) and `model` (omp's current model; usage and cache keep the last
+  request's). The omp command `/radar-uncompact [snapcompact|full]` undoes a
+  summary; omp refuses it once a user message follows the summary. An RPC
+  omp writes a feed only when `TERN_RADAR_FEED_DIR` is set.
+- **Prices.** The host refreshes omp's model catalog at startup and every
+  six hours (only the primary lease writes it). Estimates count cache
+  writes and long-context tiers; a model with no price shows tokens.
+- **Styles room.** tern-plugin-kit's `css-strip` now also drops the spaces
+  CSS never reads, so Tern loads 242,107 bytes of styles, not 255,524
+  (cold.css is 6,757 of them).
+- Review fixes before the merge: the recommender reads only the summarized
+  branch, not messages that a `/tree` move left behind; a held send keeps
+  the text it held, so a reply prediction that leaves omp's field during
+  the wait still sends.
+
+Checks: `bash tests/run.sh` passes (cold model, catalog, controller and
+window tests; the feed-writer and cold-recommend tests). A fixture sandbox
+showed the summary line, the pop-up, the held send in both arms, the
+no-summary pop-up and the settings at five sizes, dark and light. A Tern
+sandbox with real omp 18.20.3 on copies of a summarized session (159,763 →
+33,746 tokens): the line read `summary 160K→34K`; Jev answered in 1.2 s;
+snapcompact restored 159,664 tokens and cut them to 86,178 with no model
+call before the message went; a status question sent as is kept the
+summary; the sandbox log got two offers and two choices with no text, and
+the real log stayed absent. That answer did not recall a commit hash the
+source held: the field test, not this check, measures recall. Not tried:
+the model-switch path with a real omp, and the iPhone.
 
 ## Changes in 0.135.14
 

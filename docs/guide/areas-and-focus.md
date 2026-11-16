@@ -77,6 +77,13 @@ manual focus-file command. Radar itself never writes that file.
 On the phone the panel spans the block above the foot row. Its rows,
 options, info, footer, scrim and gaps keep the find field active.
 The list scrolls when the keyboard or landscape height leaves less room.
+
+Find's closed-session matches follow the same areas in view as agents and
+projects (0.134.0). Their folder determines their area. In the projects
+view, matches with no project card appear on **Other folders** within
+their area's group. A unit test covers the closed-session area filter;
+the areas/Focus scenario has no sandbox check for this change.
+
 Only a physical iPhone can prove its software keyboard, native selection,
 touch timing, safe areas and performance; the sandbox checks layout and
 event dispatch with the phone shell.

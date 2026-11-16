@@ -524,6 +524,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
+		closed = if filtered ~= nil then filtered.closed else nil,
 		ui = roster.ui,
 		settings = roster.settings,
 		now = now,
@@ -1003,6 +1004,8 @@ end
 local function focus_search(roster: Roster)
 	leave_editor(roster, true)
 	roster.ui.search_open = true
+	-- The closed sessions' index looks again if its last look is a minute old.
+	require("./lib/archive").want()
 	Search.buffer(roster.ui)
 	queue_frame(roster, { Search.REVEAL }, Search.ROW)
 end
@@ -1978,6 +1981,16 @@ local function look(roster: Roster): boolean
 		derive_search(roster)
 		due = true
 	end
+	-- Find's closed sessions (lib/archive.luau): a look that changed the index
+	-- derives an open search again.
+	local archive_rev = require("./lib/archive").revision()
+	if archive_rev ~= (roster :: any).archive_rev then
+		(roster :: any).archive_rev = archive_rev
+		if Search.active(roster.ui) then
+			derive_search(roster)
+			due = true
+		end
+	end
 	if roster.out_dirty then
 		flush_outbox(roster)
 		if not roster.out_dirty then
@@ -2604,7 +2617,8 @@ end
 
 -- Past sessions --------------------------------------------------------------------------------------
 
--- A past session on a card's lines (claims left out), with its directory.
+-- A past session on a card's lines (claims left out), with its directory; else
+-- a closed session find showed (lib/archive.luau), in the folder it ran in.
 local function past_session(file: string): (C.PastSession?, string?)
 	for cwd, sessions in Past.view(os.time()) do
 		for _, session in sessions do
@@ -2612,6 +2626,10 @@ local function past_session(file: string): (C.PastSession?, string?)
 				return session, cwd
 			end
 		end
+	end
+	local entry = require("./lib/archive").lookup(file)
+	if entry ~= nil and entry.cwd ~= "" then
+		return { file = entry.file, title = entry.title, at = entry.at }, entry.cwd
 	end
 	return nil, nil
 end
@@ -4579,6 +4597,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
 			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, pane, os.time()))
 		end
+	elseif act == "closed-toggle" then
+		-- Find's "+N closed" chip (lib/v_row.luau). Off holds until the search
+		-- is cleared, so it does not come back by itself (lib/search.luau).
+		local filtered = roster.filtered
+		if filtered ~= nil and filtered.closed.on then
+			ui.closed_on, ui.closed_refused = nil, true
+		else
+			ui.closed_on, ui.closed_refused = true, nil
+		end
+		refilter(roster)
 	elseif act == "find-window" then
 		-- The note's closed window (lib/v_top.luau): find shows its agents, in
 		-- the agents view (the projects view draws no closed window's agent) and,
@@ -5197,7 +5225,8 @@ local function on_focus(roster: Roster, id: string)
 		local searching = ui.search_open == true and (keep == "stay" or keep == "row-clear" or string.match(keep, "^view%-") ~= nil
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
-			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil)
+			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil
+			or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
 			perform(roster, act or keep, value, nil, nil)

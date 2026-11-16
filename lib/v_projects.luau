@@ -82,7 +82,7 @@ local UNKNOWN = "Unknown project"
 
 type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
 type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
-type Group = { name: string, boxes: { Box }, repos: RepoCard? }
+type Group = { name: string, boxes: { Box }, repos: RepoCard?, other: { C.ClosedSession }? }
 
 -- Areas file order belongs to the poll snapshot, not the order of Areas.which's
 -- deepest-first membership. Reuse the roster cache when it is available.
@@ -414,6 +414,13 @@ local function groups_of(ctx: C.ViewCtx, boxes: { Box }): { Group }
 			if not recent then extra.hidden += 1 end
 			if recent or ctx.ui.repos_all then table.insert(extra.repos, repo) end
 		end
+	end
+	-- Find's closed sessions in folders with no project card, while on
+	-- (lib/search.luau): on their area's "Other folders" card.
+	for _, entry in if ctx.closed ~= nil and ctx.closed.on then ctx.closed.orphans else {} do
+		local g = group(folder_group(ctx, reg, entry.cwd))
+		if g.other == nil then g.other = {} end
+		table.insert(g.other :: { C.ClosedSession }, entry)
 	end
 	local out: { Group } = {}
 	for _, area in reg.areas do
@@ -790,6 +797,33 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 	return U.div("ar-pbox is-repos", lines, "repos")
 end
 
+-- Find's closed sessions in folders with no project card (0.134.0): one card,
+-- a line per session (its title, folder and age) that resumes it, as a
+-- project card's last line does. At most SHOWN lines; the rest are a count.
+local SHOWN = 50
+local function other_card(entries: { C.ClosedSession }, ctx: C.ViewCtx): any
+	local lines: { any } = {
+		U.div("ar-phead is-static", {
+			U.el("span", { class = "ar-ptile is-repos" }, { U.icon("history") }),
+			U.text("ar-pname", "Other folders", "name"),
+			U.text("ar-pstate", tostring(#entries), "n"),
+		}, "head"),
+	}
+	for i, entry in entries do
+		if i > SHOWN then
+			table.insert(lines, U.text("ar-prow ar-repos-more", string.format("%d more · narrow the search", #entries - SHOWN), "more"))
+			break
+		end
+		table.insert(lines, U.el("button", { key = "o" .. tostring(i), class = "ar-prow ar-ppast ar-pother", title = "Resume this session in " .. entry.cwd, actions = { click = "resume=" .. entry.file } }, {
+			U.el("span", { class = "ar-picon" }, { U.icon("history") }),
+			U.text("ar-ptitle", entry.title, "title"),
+			U.text("ar-pfolder", string.match(entry.cwd, "([^/]+)/*$") or "", "folder"),
+			U.text("ar-pstate", Model.age(math.max(ctx.now - entry.at, 0)), "age"),
+		}))
+	end
+	return U.div("ar-pbox is-repos is-other", lines, "other")
+end
+
 -- The view ---------------------------------------------------------------------------
 
 -- The plan 3.8 states: no model yet, and no agent and no session project at all.
@@ -815,6 +849,7 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 		local body: { any } = {}
 		if #group.boxes > 0 then table.insert(body, U.div("ar-pgcols", cols, "cols")) end
 		if group.repos ~= nil then table.insert(body, repos_card(group.repos, ctx)) end
+		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
 				U.text("ar-pgname", if group.name == "" then "No area" else group.name, "name"),
@@ -836,10 +871,11 @@ function Projects.render(ctx: C.ViewCtx): any
 	else
 		repos = repos_of(ctx, boxes, heights)
 	end
+	local other = if ctx.closed ~= nil and ctx.closed.on and #ctx.closed.orphans > 0 then ctx.closed.orphans else nil
 	if list == nil or (#boxes == 0 and repos == nil and not Search.active(ctx.ui)) then
 		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
 	end
-	if #boxes == 0 and repos == nil then
+	if #boxes == 0 and repos == nil and other == nil then
 		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "The filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	local columns: { { any } } = {}
@@ -850,6 +886,13 @@ function Projects.render(ctx: C.ViewCtx): any
 		table.insert(columns[box.col], box_node(box, ctx))
 	end
 	if repos ~= nil then table.insert(columns[repos.col], repos_card(repos, ctx)) end
+	if other ~= nil then
+		local col = 1
+		for k = 2, Projects.COLUMNS do
+			if heights[k] < heights[col] then col = k end
+		end
+		table.insert(columns[col], other_card(other, ctx))
+	end
 	local children: { any } = {}
 	for k, cards in columns do
 		table.insert(children, U.div("ar-pcol", cards, "c" .. tostring(k)))

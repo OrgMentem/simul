@@ -123,11 +123,55 @@ local function background_nodes(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { a
 	return out
 end
 
+-- Find's closed sessions (0.134.0; user, 2026-11-16: closed matches during a
+-- search sit in a History section under the lane's matches): while the chip
+-- is on (lib/search.luau), under the lane shown on a narrow screen, under idle
+-- on a wide one. A row resumes its session (`resume`, as a project card's
+-- last line does). At most SHOWN rows; the rest are a count.
+Lanes.SHOWN = 50
+local function history_lane(ctx: C.ViewCtx): C.Lane
+	local narrow = require("./v_row").narrow(ctx.ui.settings_cols, ctx.ui.settings_rows)
+	return if narrow then ctx.ui.lane else "idle"
+end
+
+local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
+	local closed = ctx.closed
+	if closed == nil or not closed.on or #closed.all == 0 then
+		return {}
+	end
+	if lane ~= history_lane(ctx) then
+		return {}
+	end
+	local out: { any } = { U.div("ar-bg-head ar-hist-head", {
+		U.text("ar-bg-t", "History", "t"),
+		U.text("ar-hist-n", tostring(#closed.all), "n"),
+	}, "hist") }
+	for i, entry in closed.all do
+		if i > Lanes.SHOWN then
+			table.insert(out, U.text("ar-hist-more", string.format("%d more · narrow the search", #closed.all - Lanes.SHOWN), "hist-more"))
+			break
+		end
+		local project = string.match(entry.cwd, "([^/]+)/*$") or ""
+		table.insert(out, U.el("div", { key = "h" .. tostring(i), class = "ar-card is-row is-closed" }, {
+			U.el("button", { key = "main", class = "ar-card-main is-row", title = "Resume this session", actions = { click = "resume=" .. entry.file } }, {
+				U.el("span", { class = "ar-hist-icon" }, { U.icon("history") }),
+				U.text("ar-card-title", entry.title, "title"),
+				U.text("ar-card-project", project, "project"),
+				U.text("ar-card-time", Model.age(math.max(0, ctx.now - entry.at)), "time"),
+			}),
+		}))
+	end
+	return out
+end
+
 local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
 	local kids: { any } = {}
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
 	local background = background_nodes(ctx, list, lane)
+	for _, node in history_nodes(ctx, lane) do
+		table.insert(background, node)
+	end
 	if #agents == 0 and not held and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		table.insert(kids, U.node("empty", {
@@ -215,8 +259,12 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 		if layout.shown[lane] then gone = false end
 	end
 	local class = "ar-lane is-" .. lane
-	if count == 0 and not held then
+	local history = ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0 and history_lane(ctx) == lane
+	if count == 0 and not held and not history then
 		class ..= " is-empty"
+	end
+	if history then
+		class ..= " has-history"
 	end
 	if gone then
 		class ..= " is-gone"
@@ -273,7 +321,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 			U.node("skeleton", { key = "placeholder", shape = "rows", rows = 5, variant = "pulse", aria = "Loading agents" }),
 		}, "loading") }, "lanes")
 	end
-	if #list.agents == 0 and #Top.background(ctx, list) == 0 then
+	if #list.agents == 0 and #Top.background(ctx, list) == 0 and not (ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0) then
 		local filtered = ctx.matched_projects ~= nil
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",

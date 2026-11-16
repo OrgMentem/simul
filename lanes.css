@@ -441,3 +441,11 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-snooze { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip { height: 34px; min-width: 36px; padding: 0 7px; }
 }
+
+/* Find's History section (0.134.0, lib/v_lanes.luau history_nodes): closed sessions under the lane's matches, a row each. */
+.ar-hist-head { display: flex; flex: none; align-items: baseline; gap: 8px; padding: 10px 12px 4px; color: var(--ar-fg2); font: 600 12px/1 var(--sans); }
+.ar-hist-head .ar-hist-n { flex: none; color: var(--ar-fg3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ar-card.is-closed .ar-hist-icon { display: flex; flex: none; color: var(--ar-fg3); }
+.ar-card.is-closed .ar-card-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-app .ar-card.is-closed .ar-hist-icon .sf-icon { width: 13px; height: 13px; }
+.ar-hist-more { padding: 4px 12px; color: var(--ar-fg3); font-size: 12px; }

@@ -51,6 +51,32 @@ A card's menu keeps **Review the restart**.
 See the [keys table](docs/reference/keys.md) and
 [settings list](docs/guide/sheets-and-forms.md) for the controls.
 
+## Search
+
+Open find (`/`) in either view to filter agents by title, project or folder.
+The chip before × adds every closed omp session, by title, folder and the
+first 400 bytes of its first prompt. It shows **+N closed** while off and
+**N closed** while on. On a narrow or short screen it uses an icon and count,
+with no new row; a tap keeps the keyboard up.
+
+Closed results turn on automatically when closed sessions match but no
+agent or existing project history line does. Turning them off keeps them
+off until you clear the query. Turning them on yourself keeps them on for
+later searches.
+Both views respect the areas in view. See [Search](docs/guide/agents-view.md#search).
+
+## Past sessions
+
+With closed results on, the agents view has a **History N** section:
+the newest 50 matches, with title, folder and age. A tap resumes the session
+in a new tab in its folder. The projects view adds matches to their project
+card's history; **Other folders** holds matches with no card.
+
+Without that search, each project card keeps its newest closed session and
+an explorer for its ten newest sessions. The explorer keeps that limit;
+find searches the full index. See [Past sessions](docs/guide/projects-view.md#past-sessions)
+and [Limits](docs/reference/limits.md) for the index, cache and checks.
+
 ## Documentation
 
 The user documentation is in [`docs/`](docs/index.md), built as a site with

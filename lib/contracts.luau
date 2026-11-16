@@ -1152,6 +1152,10 @@ export type Mode = "steer" | "follow_up" | "interrupt"
 -- that no pane writes, its title as omp's own picker shows it, and when it was
 -- last written (epoch s).
 export type PastSession = { file: string, title: string, at: number }
+-- A closed session in find's index (lib/archive.luau): `at` the file's
+-- modification time, `cwd` the folder it ran in ("" unknown), `hay` the
+-- lower-case title, first prompt and folder the search matches.
+export type ClosedSession = { file: string, at: number, cwd: string, title: string, prompt: string?, hay: string }
 -- What the session explorer says of a past session (lib/past.luau
 -- `parse_summaries`, read from its file on demand): the first user message,
 -- the last assistant text (Markdown), the times of its first and last entries
@@ -1243,6 +1247,11 @@ export type Ui = {
 	repos_all: boolean?,
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
+	-- Find's closed sessions (0.134.0, lib/archive.luau): `closed_on` the
+	-- "+N closed" chip turned on; `closed_refused` it was turned off, so it
+	-- does not turn on by itself until the search is cleared.
+	closed_on: boolean?,
+	closed_refused: boolean?,
 	editing: number?, -- the pane whose editor has the focus
 	page: PageUi?, -- the project page that is open (lib/v_page.luau); not saved
 	-- The working agent whose send waits for you to pick how omp takes it
@@ -1835,6 +1844,8 @@ export type ViewCtx = {
 	model_roles: { [string]: string }?, -- omp roles, snapshotted when the new-agent form opens
 	omp_keys: any?, -- omp's model and thinking chords (lib/omp_keys.luau), read with the roles
 	past: { [string]: { PastSession } }?,
+	-- Find's closed sessions (lib/search.luau Closed); nil with no search.
+	closed: { all: { ClosedSession }, on: boolean, auto: boolean, orphans: { ClosedSession } }?,
 	summaries: { [string]: PastSummary | false }?,
 	images: { [string]: { blob: string, size: string?, fresh: boolean? } }?, -- fresh: pasted a moment ago (its tile scales in)
 	-- What changed a moment ago, for an animation that plays once as its node

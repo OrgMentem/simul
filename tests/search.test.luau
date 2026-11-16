@@ -115,4 +115,38 @@ check("sheet precedes search", act({ name = "escape" }) == "sheet-cancel")
 ui.sheet = nil
 Search.close(ui, true)
 check("clear resets buffer and active icon", buf.text == "" and not Search.active(ui) and not ui.search_open)
+
+-- Find's closed sessions (lib/archive.luau): the chip's count, on by itself
+-- when nothing live matches, off until the search is cleared, cards and the
+-- other-folders card, the areas in view.
+local Archive = require("../lib/archive")
+Archive.reset()
+Archive.set({
+	{ file = "past-a", at = sample.now - 1, cwd = "/work/ledger-app", title = "Old migration" },
+	{ file = "/s/c1.jsonl", at = sample.now - 86400, cwd = "/work/ledger-app", title = "Move the cron", prompt = "The nightly cron skips a day" },
+	{ file = "/s/c2.jsonl", at = sample.now - 2 * 86400, cwd = "/elsewhere/scratch", title = "Try a parser", prompt = "Compare two cron parsers" },
+})
+ui.closed_on, ui.closed_refused = nil, nil
+r = derive("cron")
+check("closed: nothing live matches, so the chip is on by itself", r.closed.auto and r.closed.on and #r.closed.all == 2)
+check("closed: a match goes on its project's card, the other on other folders", #r.past["/work/ledger-app"] == 1 and r.past["/work/ledger-app"][1].file == "/s/c1.jsonl"
+	and #r.closed.orphans == 1 and r.closed.orphans[1].file == "/s/c2.jsonl" and r.projects["ledger-app"] ~= nil)
+ui.closed_refused = true
+r = derive("cron")
+check("closed: turned off, it stays off for the search", not r.closed.on and #r.closed.all == 2 and #r.closed.orphans == 0)
+TextEdit.set(Search.buffer(ui), "")
+check("closed: a cleared search derives nothing", Search.derive(sample.list, {}, ui, sample.now) == nil)
+check("closed: a cleared search ends the refusal", ui.closed_refused == nil)
+r = derive("migration")
+check("closed: live matches keep it off; the chip counts the matches", not r.closed.on and #r.closed.all == 1)
+ui.search_open = true
+ctx.closed = r.closed
+check("closed: the open field shows +N closed", Fake.by_key(Row.render(ctx), "closed") ~= nil and string.find(Fake.text(Fake.by_key(Row.render(ctx), "closed")), "+1", 1, true) ~= nil)
+ui.closed_on = true
+r = derive("cron")
+check("closed: on, every match", r.closed.on and not r.closed.auto and #r.closed.all == 2)
+r = Search.derive(sample.list, {}, ui, sample.now, nil, function(cwd) return cwd == "/work/ledger-app" end)
+check("closed: a folder out of view is left out", #r.closed.all == 1)
+ui.closed_on = nil
+Archive.reset()
 if failures > 0 then error(tostring(failures) .. " failures") end

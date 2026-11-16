@@ -2197,6 +2197,7 @@ local function run_past(now: number)
 		end
 	end
 	table.sort(live)
+	require("./lib/archive").live(live)
 	local key = table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
 	if key == past_seen and now - past_at < Contracts.TIME.past_s then
 		return
@@ -3113,6 +3114,11 @@ local function step()
 		past_busy = false
 		warn_once("past-step", "cannot look at the past sessions", tostring(failure))
 	end
+	-- Every closed session, for find (lib/archive.luau); the fixture sets its own.
+	local ok_archive, failure_archive = pcall(require("./lib/archive").step, tern, sessions_dir(), HOME, now, warn_once)
+	if not ok_archive then
+		warn_once("archive-step", "cannot look at the closed sessions", tostring(failure_archive))
+	end
 	local ok_summary, failure_summary = pcall(run_summaries)
 	if not ok_summary then
 		summary_busy = false
@@ -3169,6 +3175,10 @@ if fixture.enabled then
 		-- the look and the reads (no real folder or file is read).
 		local ok_past, err_past = pcall(function()
 			Past.set(fixture.past(os.time()))
+			-- Find's closed sessions (lib/archive.luau): set once.
+			if #require("./lib/archive").list() == 0 then
+				require("./lib/archive").set(fixture.archive(os.time()))
+			end
 			Past.cover(Past.wanted())
 			local asked = Past.asked()
 			if #asked > 0 then

@@ -567,6 +567,42 @@ function fixture.summaries(sessions: { C.PastSession }): { [string]: C.PastSumma
 	return out
 end
 
+-- Find's closed sessions (lib/archive.luau) in place of the host's index: the
+-- past sessions above with their canned first prompts, plus sessions the
+-- past look never lists: older ones, and folders with no project card. Under
+-- the `focus` scenario they sit under its home (areas: @dev dev, @pim pim,
+-- scratch none); the archive-only files resume as unknown sessions.
+local ARCHIVE: { { project: string, home: string, title: string, age: number, prompt: string } } = {
+	{ project = "ledger-app", home = "@dev/ledger-app", title = "Port the cron schedule to UTC", age = 14 * 86400, prompt = "The nightly cron runs at local time and skips a day at DST. Move it to UTC." },
+	{ project = "ledger-app", home = "@dev/ledger-app", title = "Add the FX rates table", age = 19 * 86400, prompt = "Add an fx_rates table and backfill it from the bank's daily feed." },
+	{ project = "radar-kit", home = "@dev/radar-kit", title = "Move the poller off cron", age = 27 * 86400, prompt = "The poller still runs from a cron entry. Move it into the host timer." },
+	{ project = "billing-v1", home = "@dev/billing-v1", title = "Retire the old invoice cron", age = 63 * 86400, prompt = "The v1 invoice cron still runs every night. Find what reads its output, then turn it off." },
+	{ project = "billing-v1", home = "@dev/billing-v1", title = "Export the unpaid invoices", age = 70 * 86400, prompt = "Export the unpaid v1 invoices to CSV for the migration." },
+	{ project = "photo-archive", home = "@pim/photo-archive", title = "Collect the sample photos", age = 9 * 86400, prompt = "Set a monthly cron that copies the sample photos into photo-archive/incoming." },
+	{ project = "scratch", home = "scratch", title = "Test a cron parser", age = 29 * 86400, prompt = "Compare two cron expression parsers on the crontab samples." },
+}
+
+function fixture.archive(now: number): { { file: string, at: number, cwd: string, title: string, prompt: string? } }
+	local out: { { file: string, at: number, cwd: string, title: string, prompt: string? } } = {}
+	if not fixture.enabled then
+		return out
+	end
+	local t0 = epoch(now)
+	local focus = fixture.scenario() == "focus"
+	for project, sessions in PAST do
+		for i, session in sessions do
+			local canned = SUMMARIES[project .. "/" .. tostring(i)]
+			table.insert(out, { file = past_file(project, i), at = t0 - session.age, cwd = project_dir(project), title = session.title, prompt = if canned ~= nil then canned.prompt else nil })
+		end
+	end
+	local home = if focus then require("./focus/cases").HOME else nil
+	for i, e in ARCHIVE do
+		local cwd = if home ~= nil then home .. "/" .. e.home else project_dir(e.project)
+		table.insert(out, { file = DEFAULT_DIR .. "/archive/" .. e.project .. "/" .. tostring(i) .. ".jsonl", at = t0 - e.age, cwd = cwd, title = e.title, prompt = e.prompt })
+	end
+	return out
+end
+
 -- Canned layer facts use the agents' /work folders. The git timestamps below
 -- are ages in seconds, converted to epochs by fixture.layers. Repos include
 -- the cards' own folders; the view leaves those out of the repos card.

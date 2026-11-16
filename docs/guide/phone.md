@@ -9,7 +9,7 @@ the options need to be"). From the left, for a right thumb:
 | Control | A tap | A touch and hold |
 | --- | --- | --- |
 | View switch: its icon is the view it goes to (the folder for projects, people for agents), with a dot while another window has an agent that needs you | agents ⇄ projects | other open or closed windows whose agents need you; a closed window's row searches for its agents; Settings; Restart older omp · N (download icon); the other thumb; and the project layers in the projects view |
-| Find: the search field, a round magnifier, or a funnel and the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
+| Find: the search field, a round magnifier, or a funnel and the filter's text while one is kept; a history icon marks closed results on | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
 | ＋: the new-agent form's search field, over the button | raises the keyboard; the row becomes `←` and the project search (a new project's name, with `⟶` to the message), as find's does | none: a hold on a field focuses it too |
 | Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the destination lane and its count; working's mark spins while agents work, held still at none | needs you ⇄ working; from idle, needs you | the agents you opened last (up to five, each with its lane, the newest lowest), less the open card and the cards above and below it, then idle or its warm and cold tiers, each at its first card |
 
@@ -49,6 +49,23 @@ answer takes the keys (Tern 0.9.14 `:has()`, on the phone before the Mac
 hears of it) and at the new-agent form's step 2, and it comes back when you
 leave the field. An open search moves to the field the window shows when the
 window gets narrow or wide, and so does the form's.
+
+The open find field has a closed-session chip before × (0.134.0).
+On a narrow or short screen it shows only a history icon and the count;
+it adds no row. A tap toggles closed results and keeps the keyboard up.
+It searches all indexed closed omp sessions by title, folder and first
+prompt, in the areas in view. It turns on automatically when closed
+sessions match but no agent or existing project history line does.
+Turning it off keeps it off until you clear the query; turning it on
+yourself keeps it on for later searches.
+In the agents view, **History N** sits under the lane shown, with up to
+50 rows. A tap resumes a session on the Mac. In the projects view, matches
+join their card's history or **Other folders**.
+See [Find closed sessions](agents-view.md#find-closed-sessions).
+
+The 0.134.0 baseline fixture check at 402 × 874 on 2026-11-16 kept the
+chip's icon and count on the query's row and kept the keyboard up through
+a chip tap. The physical iPhone remains unchecked for this change.
 
 Checked in a Tern 0.9.14 sandbox with the `busy6` fixture at 402 × 874 and
 402 × 464 (phone client, simulated touch), 874 × 402, 760 × 900 and

@@ -1,5 +1,45 @@
 # Limits
 
+- **Find closed sessions (0.134.0)** indexes every `*.jsonl` one level under
+  `~/.omp/agent/sessions` (or the `sessions_dir` setting), not just the ten
+  newest sessions per project. It matches the title, folder from the
+  session header, and up to 400 bytes of the first user prompt. It finds
+  that prompt with `grep -m 1`, so a long memory recall before it does not
+  hide it. It does not search whole conversations. Files that Tern panes
+  write now, and sessions being resumed, stay out of results. An omp
+  outside Tern can still count as closed, as described under Past sessions
+  below. Results follow the areas in view.
+  The agents view shows at most 50 History rows, newest first, then
+  `N more · narrow the search`. The project's session explorer keeps its
+  ten-session limit; find itself has no ten-session limit.
+  The host checks file times every five minutes, or when find opens and
+  the last check is at least a minute old. It reads new and changed files
+  in batches of 300. Results grow during the first build.
+  Measured on 2026-11-16 with 2,845 real files: the file-time check took
+  about 0.1 s, 300 reads took about 3 s, the first build took under 45 s,
+  and the cache was about 1 MB. These are measurements of that folder,
+  not time bounds for other folders.
+  The index stores titles, folders and first prompts locally, so a reload
+  reads only changed files. Its cache file is:
+
+  - macOS: `~/Library/Caches/agent-radar/closed-sessions.json`
+  - Other hosts: `$XDG_CACHE_HOME/agent-radar/closed-sessions.json`, or
+    `~/.cache/agent-radar/closed-sessions.json` when `XDG_CACHE_HOME` is unset.
+  - With `TERN_CONFIG_DIR` (including a sandbox):
+    `$TERN_CONFIG_DIR/plugin-data/agent-radar/closed-sessions.json`.
+
+  The fixture supplies its own archive instead of reading real sessions.
+
+- **Closed-session checks (0.134.0):** the baseline fixture sandbox on
+  2026-11-16 covered Mac 1280 × 860 (`cron`: automatic on, History 6,
+  off to `+6`, on; `ledger`: live matches, `+8`, on to History 8), the
+  projects view's card history and **Other folders** with 3 matches, and
+  a History row resuming through `omp --resume`. Phone 402 × 874 kept the
+  chip's icon and count on the query's row and kept the keyboard up through
+  a chip tap. The real sessions folder built its index; `sketchybar` found
+  89 closed sessions. Not checked: the physical iPhone, the areas/Focus
+  scenario in the sandbox (a unit test covers the filter), or Linux.
+
 - The three-lane change (0.133.0) has fixture sandbox checks on 2026-11-16:
   Mac 1280 × 860, narrow 760 × 900, phone 402 × 874 and landscape 874 × 402.
   They cover parked rows, the `88%` context mark, the closed-window note and
@@ -205,16 +245,19 @@
   [Which transcript](../concepts/prompt-cache.md) for the failure cases: an agent without
   Tern's session link that shares its directory is `unknown`; an omp outside Tern
   can fool the directory match; the host half reads only the local machine.
-- **Past sessions** are the files of omp's own folder for the project's
-  directory, as `omp --resume` lists them: sessions started in a subfolder of
-  the project, or in a worktree, are in other folders and do not show. A
-  session that an omp outside Tern still writes counts as closed, because only
-  Tern's panes say which file they write; resuming it gives a second omp on it,
-  and omp then moves the second one's turns to a new session file. A card shows
-  while its project has an agent or one of the window's Tern sessions holds
-  it; with neither, its past sessions are off the view. The time on a line is
-  when the session was last written, which can be some minutes before it was
-  closed. Resuming on the phone opens the session on the Mac, as the plus does.
+- **Past sessions** on a project card normally come from omp's own folder
+  for the project's directory, as `omp --resume` lists them. Sessions
+  started in a subfolder or worktree have other folders. Find with closed
+  results on reaches those too: matches join a card with the same folder,
+  or appear on **Other folders** without a card. A session that an omp
+  outside Tern still writes counts as closed, because only Tern's panes
+  say which file they write; resuming it gives a second omp on it, and omp
+  then moves the second one's turns to a new session file. Without closed
+  search results, a card shows while its project has an agent or one of
+  the window's Tern sessions holds it. With neither, only find can show
+  its indexed closed sessions. The time on a line is when the session was
+  last written, which can be some minutes before it closed. Resuming on
+  the phone opens the session on the Mac, as the plus does.
 - **Projects with no agent** come from the Tern sessions of the window the
   roster is in. A session that holds two projects gives a card to one of them
   (the one named like it, else the one most of its panes are in). A session

@@ -36,8 +36,9 @@ every word must occur in the card title, project name or folder.
 `window:2` matches a closed window's agents; `window:first` matches the first
 window. A search shows matching closed-window agents in their lanes even
 with **List the agents of every Tern window** off.
-Message text does not match. The lane counts show matches; the agents tab
-keeps the total. A lane without matches says the filter hides its cards.
+Live message text does not match. Closed sessions can match their first
+prompt, as described below. The lane counts show matching agents; the agents
+tab keeps the total. A lane without matches says the filter hides its cards.
 `⏎` leaves the field, keeps the filter and opens the first match (on the
 Mac too since 0.93.0: the search has one field at every size).
 Opening an agent or another tool leaves the field and keeps the filter.
@@ -46,10 +47,40 @@ field active. Scrolling the results, including empty lanes, keeps the phone
 keyboard up.
 `esc` or × clears the query and closes the field. The icon closes an open
 empty field; otherwise it opens or keeps the field. Backspace never closes
-it. An active icon marks a query even when its field is closed.
+it. An active funnel marks a query even when its field is closed.
+It gains a history icon while closed results are on.
 Projects whose name or folder matches stay whole. Otherwise their matching
 agent and past-session lines stay, with the project's plus.
 A project with no match disappears. Both views share the query.
+
+### Find closed sessions
+
+The chip before × searches every closed omp session, including folders
+with no project card and sessions older than the project's ten-session
+explorer. It shows **+N closed** while off and lit **N closed** while on,
+where N counts matching closed sessions. On a narrow or short screen only
+the history icon and count show, without another row. A tap keeps the
+field active and the phone keyboard up.
+
+Closed results turn on automatically when they match but no agent,
+closed-window agent or existing project history line does. Turn them off
+to keep them off until you clear the query. Turn them on yourself to keep
+them on for later searches. Both views share the toggle and query.
+
+Each word must occur in the closed session's title, folder or first prompt;
+search ignores case and reads up to 400 bytes of that prompt. The results
+respect the areas in view. Files that Tern panes write now, and sessions
+being resumed, stay out. The index grows in batches on its first build;
+[Limits](../reference/limits.md) gives the refresh times and cache paths.
+
+In the agents view, **History N** sits under the lane shown on a narrow
+screen, or under idle on a wide screen. Rows show the title, folder and
+age, newest first. At most 50 rows show, then `N more · narrow the search`.
+A tap resumes the session in a new tab in its folder.
+
+In the projects view, matches join their folder's card history. Matches
+with no project card appear on **Other folders**, in their area's group
+when grouping is on. See [Past sessions](projects-view.md#past-sessions).
 
 ## View 1, agents
 
@@ -112,9 +143,10 @@ with `Nothing waits on you` below it, and the other lanes take its width.
 A working or idle lane with nothing in it takes no column, so the lanes
 that hold something share its width. With a search filter,
 each empty lane says the filter hides its cards. If the search hides every
-agent, the view says `No matching agents` and explains how to change the
-search. With no agent at all it says `No agents running`, with a separate
-explanation pointing to the start-an-agent control.
+agent and no History results show, the view says `No matching agents` and
+explains how to change the search. With no agent or History result at all
+it says `No agents running`, with a separate explanation pointing to the
+start-an-agent control.
 
 ## What a card shows
 

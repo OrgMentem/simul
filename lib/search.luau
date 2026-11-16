@@ -4,6 +4,7 @@
 local C = require("./contracts")
 local Model = require("./model")
 local TextEdit = require("./textedit")
+local Archive = require("./archive")
 
 local Search = {}
 Search.Focus = require("./focus_view")
@@ -13,7 +14,16 @@ Search.Counts = require("./focus_counts")
 Search.ROW = "main.app.row.find.field.editor"
 -- The node a reveal brings into sight with the field.
 Search.REVEAL = "main.app.row"
-export type Result = { list: C.List, projects: { [string]: { C.Agent } }, past: { [string]: { C.PastSession } } }
+-- Find's closed sessions (0.134.0; user, 2026-11-16, design C of
+-- prototype/closed-find): every closed session whose title, first prompt or
+-- folder matches, in the areas in view (lib/archive.luau). `on`: the chip is
+-- on (`ui.closed_on`), or turned on by itself (`auto`: nothing live matches,
+-- no agent, closed window's agent or past-session line, but closed sessions
+-- do; the user: "auto enable the closed toggle when nothing is found in the
+-- search results without it"). `orphans`: the matches in folders with no
+-- project card, while on.
+export type Closed = { all: { Archive.Entry }, on: boolean, auto: boolean, orphans: { Archive.Entry } }
+export type Result = { list: C.List, projects: { [string]: { C.Agent } }, past: { [string]: { C.PastSession } }, closed: Closed }
 
 function Search.buffer(ui: C.Ui): any
 	if ui.search == nil then
@@ -61,10 +71,17 @@ function Search.close(ui: C.Ui, clear: boolean)
 	if clear then TextEdit.set(Search.buffer(ui), "") end
 end
 
-function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?): Result?
+-- `keep(cwd)`: whether a closed session's folder is in the areas in view (nil:
+-- every folder).
+function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?): Result?
 	list = Search.Focus.list(list, view, ui)
-	if list == nil or not Search.active(ui) then return nil end
+	if list == nil or not Search.active(ui) then
+		-- A cleared search ends a refusal of the closed sessions that came by themselves.
+		ui.closed_refused = nil
+		return nil
+	end
 	local words = Search.words(Search.buffer(ui).text)
+	local cards: { [string]: string } = {}
 	local visible = table.clone(list)
 	visible.agents = {}
 	local projects: { [string]: { C.Agent } } = {}
@@ -72,6 +89,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	local matched: { [number]: boolean } = {}
 	local crews: { [number]: boolean } = {}
 	for _, project in Model.projects(list, now) do
+		if project.cwd ~= nil then cards[project.cwd] = project.name end
 		local whole = Search.matches(words, project.name, nil, project.cwd)
 		local rows: { C.Agent } = {}
 		for _, agent in project.agents do
@@ -112,7 +130,45 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		end
 	end
 	visible.background = background
-	return { list = visible, projects = projects, past = sessions }
+	-- Closed sessions: every match but a closed window's agent's own file.
+	local skip: { [string]: boolean } = {}
+	for _, row in list.background or {} do
+		if row.file ~= nil then skip[row.file] = true end
+	end
+	local all: { Archive.Entry } = {}
+	for _, entry in Archive.matches(words, now, keep) do
+		if not skip[entry.file] then table.insert(all, entry) end
+	end
+	local live = #visible.agents + #background
+	for _, kept in sessions do
+		live += #kept
+	end
+	local auto = ui.closed_on ~= true and ui.closed_refused ~= true and live == 0 and #all > 0
+	local on = ui.closed_on == true or auto
+	local orphans: { Archive.Entry } = {}
+	if on then
+		-- The projects view: each match on its project's card, the others on
+		-- the "Other folders" card (lib/v_projects.luau).
+		for _, entry in all do
+			local name = cards[entry.cwd]
+			if name == nil then
+				table.insert(orphans, entry)
+			else
+				local lines = sessions[entry.cwd] or {}
+				sessions[entry.cwd] = lines
+				local dup = false
+				for _, s in lines do
+					if s.file == entry.file then dup = true; break end
+				end
+				if not dup then table.insert(lines, { file = entry.file, title = entry.title, at = entry.at }) end
+				if projects[name] == nil then projects[name] = {} end
+			end
+		end
+		for _, lines in sessions do
+			table.sort(lines, function(a: C.PastSession, b: C.PastSession): boolean return a.at > b.at end)
+		end
+	end
+	return { list = visible, projects = projects, past = sessions, closed = { all = all, on = on, auto = auto, orphans = orphans } }
 end
 
 -- Data refreshes prepare directory areas; a change of engagement only
@@ -126,7 +182,17 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 		roster.filtered = Search.derive(list, past, ui, now)
 		return
 	end
-	if prepare or roster.focus_folders == nil then Search.Focus.prepare(roster, past, layers) end
+	-- The closed sessions' folders get their areas too (lib/archive.luau), so
+	-- the areas in view filter them as they filter agents.
+	local archive = Archive.revision()
+	if prepare or roster.focus_folders == nil or roster.focus_archive ~= archive then
+		local with = table.clone(past or {})
+		for _, cwd in Archive.folders() do
+			if with[cwd] == nil then with[cwd] = {} end
+		end
+		Search.Focus.prepare(roster, with, layers)
+		roster.focus_archive = archive
+	end
 	roster.focus_raw_past, roster.focus_raw_layers = past, layers
 	roster.focus_pin, roster.focus_sheet = Search.Focus.engaged(ui), ui.sheet
 	roster.focus_page_edit = ui.page ~= nil and ui.page.edit ~= nil
@@ -137,7 +203,9 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_past = Search.Focus.past(past, folders, view, ui)
 	roster.focus_layers = Search.Focus.layers(layers, folders, view)
 	roster.focus_counts = Search.Counts.build(roster, now)
-	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now)
+	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now, nil, if view == nil then nil else function(cwd: string): boolean
+		return C.in_view(if folders ~= nil then folders[cwd] else nil, view)
+	end)
 end
 
 function Search.current(roster: any, now: number): C.List?

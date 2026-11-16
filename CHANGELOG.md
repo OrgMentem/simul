@@ -1,5 +1,52 @@
 # Agent Radar changelog
 
+## Changes in 0.134.0
+
+Find searches every closed omp session (user, 2026-11-16: "can radar find
+tool also search closed sessions? ... with a toggle ... no new rows of
+vertical space allowed on mobile"; design C of `prototype/closed-find`).
+
+- The chip before × shows **+N closed** while off and lit **N closed**
+  while on. A narrow or short screen shows only its history icon and count,
+  in the same row as the query. A tap keeps the keyboard up. A kept filter
+  shows the history icon after the funnel while closed results are on.
+- Closed results turn on automatically when closed sessions match but no
+  agent, closed-window agent or existing project history line does
+  (the user: "auto enable the closed toggle when nothing is found in the search
+  results without it"). Turning them off keeps them off until the query
+  clears. Turning them on yourself keeps them on for later searches.
+- Find matches every word, ignoring case, across each closed session's
+  title, folder and first prompt (up to 400 bytes), in the areas in view.
+  Sessions that Tern panes write now, and sessions being resumed, stay out.
+  The host indexes every `*.jsonl` one level under omp's sessions folder,
+  not just the ten newest sessions of projects on screen.
+- In the agents view, **History N** sits under the lane shown on a narrow
+  screen, or under idle on a wide one. Its newest-first rows show the title,
+  folder and age. It shows at most 50, then `N more · narrow the search`.
+  A tap runs `omp --resume` in a new tab in the session's folder.
+- In the projects view, matches join their folder's card history. The card
+  shows the newest and counts the others in **N older**; the explorer still
+  lists only the host's ten newest sessions. Matches with no project card
+  sit on **Other folders**, in their area's group when grouping is on.
+- The index checks file times every five minutes, or when find opens and
+  the last check is at least a minute old. It reads new and changed files
+  in batches of 300 and stores a local cache, so a reload reads only changes.
+  On macOS the cache is `~/Library/Caches/agent-radar/closed-sessions.json`;
+  [Limits](docs/reference/limits.md) lists the other paths and measurements.
+
+Checked in a sandbox on 2026-11-16 with the baseline fixture:
+Mac 1280 × 860 (`cron`: automatic on, History 6, off to `+6`, then on;
+`ledger`: live matches, `+8`, then History 8); the projects view's card
+history and **Other folders** with 3 matches; and a History row resuming
+through `omp --resume`. Phone 402 × 874 kept the chip's icon and count on
+the query's row and kept the keyboard up through a chip tap.
+Also checked: the real sessions folder built its index, and `sketchybar`
+found 89 closed sessions. With 2,845 files, the file-time check took about
+0.1 s, 300 reads took about 3 s, the first build took under 45 s, and the
+cache was about 1 MB.
+Not checked: the physical iPhone, the areas/Focus scenario in the sandbox
+(a unit test covers the filter), or Linux.
+
 ## Changes in 0.133.1
 
 - **A list of questions no longer turns into number buttons.** A reply that

@@ -129,6 +129,7 @@ local function clean(value: any): string?
 	end
 	return first
 end
+Past.clean = clean
 
 -- The text of a user message's content: a string, or its first text part.
 local function text_of(content: any): string?
@@ -309,6 +310,7 @@ local function json_text(body: string, decode: (string) -> any): string?
 	end
 	return if cut then text .. "…" else text
 end
+Past.json_text = json_text
 
 -- When a session began, from its file's name (`<start time>_<id>.jsonl`, the
 -- time with `-` for `:` and `.`), in epoch seconds; nil for another name.

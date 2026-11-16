@@ -288,6 +288,33 @@ local function field(text: string, cursor: number, placeholder: string, closed: 
 	}, "field")
 end
 
+-- Find's closed sessions (0.134.0; design C of prototype/closed-find, the user,
+-- 2026-11-16): a chip in the open field, before ×, while closed sessions
+-- match. Off it says how many ("+6 closed"; the phone drops the word, so no
+-- new row); on, lit ("6 closed"), the lanes' History section and the project
+-- cards show them. It turns on by itself when nothing live matches
+-- (lib/search.luau). Its tap keeps the keyboard up.
+local function closed_chip(ctx: C.ViewCtx): any?
+	local closed = ctx.closed
+	if closed == nil or #closed.all == 0 then
+		return nil
+	end
+	local n = tostring(#closed.all)
+	local title = if closed.on
+		then n .. " closed sessions shown" .. (if closed.auto then " (nothing live matches)" else "") .. ": tap to hide"
+		else "Show " .. n .. " closed sessions that match"
+	return U.keep_tap(U.el("button", {
+		key = "closed",
+		class = "ar-row-closed" .. (if closed.on then " is-lit" else ""),
+		title = title,
+		attrs = { ["aria-label"] = (if closed.on then "Hide " else "Show ") .. n .. " closed sessions", ["aria-pressed"] = tostring(closed.on) },
+	}, {
+		U.icon("history"),
+		U.text("ar-row-closed-n", (if closed.on then "" else "+") .. n, "n"),
+		U.text("ar-row-closed-l", "closed", "l"),
+	}), "closed-toggle")
+end
+
 -- The pill: closed, a magnifier, and on the Mac the hint that names both
 -- jobs (user, 2026-11-11: "find/filter"); the phone draws the magnifier
 -- alone in a round button (0.98.0; user, 2026-11-12: icons "might look
@@ -301,10 +328,13 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local scope = FocusControls.scope(ctx)
 	if scope ~= nil then table.insert(kids, scope) end
 	if not open then
-		table.insert(kids, U.div("ar-row-look", {
-			U.icon(if active then "funnel" else "search"),
-			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "Find/filter", "t"),
-		}, "look"))
+		local look: { any } = { U.icon(if active then "funnel" else "search") }
+		-- With closed sessions shown, a history mark after the funnel.
+		if active and ctx.closed ~= nil and ctx.closed.on then
+			table.insert(look, U.div("ar-row-hist", { U.icon("history") }, "hist"))
+		end
+		table.insert(look, U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "Find/filter", "t"))
+		table.insert(kids, U.div("ar-row-look", look, "look"))
 	end
 	-- The Mac's closed pill shows its key (CSS hides it on a narrow screen).
 	local cap = if not open and not active then Card.key("search", "views") else nil
@@ -312,6 +342,8 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
 	end
 	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "find/filter" else "", not open))
+	local chip = if open and active then closed_chip(ctx) else nil
+	if chip ~= nil then table.insert(kids, chip) end
 	if open and buf.text ~= "" then
 		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear"))
 	elseif not open and active then

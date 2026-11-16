@@ -212,3 +212,18 @@ Use ✓ **Mark as done (until its next turn)** on a row that needs you.
 The other icons offer **Bring here** and **Close**; a tap on the row offers
 **Bring here** too. On the phone, hold the view switch for
 **Restart older omp · N** and a closed window's **find its agents** line.
+
+## Cold returns
+
+See [Cold returns](../guide/cold-returns.md) for the summary choices and recommendation rule.
+These controls apply while a cold-return offer holds a send.
+
+| Keys or action | Does |
+| --- | --- |
+| `⏎` or `⌘⏎` | Choose the held default and send |
+| **send** | Choose the held default and send |
+| `esc` | Cancel the held send without sending; keep the draft |
+| Edit the draft | Cancel the held send without sending |
+
+The held default can keep the summary or use snapcompact.
+Read the default before sending again; the deterministic flip can change the rule's choice.

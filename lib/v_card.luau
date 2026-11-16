@@ -61,6 +61,7 @@ local VQuick = require("./v_quick")
 local Steps = require("./steps")
 local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
+local VCold = require("./v_cold")
 
 local Card = {}
 
@@ -1506,8 +1507,9 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		if anchor ~= nil then
 			table.insert(out, anchor)
 		end
-		table.insert(out, U.context_line(agent.context, agent.context_total))
+		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
+		VCold.decorate(ctx, agent, out)
 	end
 	return out, cache_class
 end
@@ -1683,8 +1685,9 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		if #body > 0 then
 			table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 		end
-		table.insert(out, U.context_line(agent.context, agent.context_total))
+		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
+		VCold.decorate(ctx, agent, out)
 	end
 	return out
 end
@@ -1841,6 +1844,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	end
 	if open then
 		class ..= " is-open"
+		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
 		if first then
 			class ..= " is-first"
 		end

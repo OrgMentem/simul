@@ -504,6 +504,7 @@ end
 
 local function ctx_of(roster: Roster): C.ViewCtx
 	local now = os.time()
+	require("./lib/v_cold").sync(roster)
 	local list = Search.current(roster, now)
 	Route.Crew.sync(roster.ui, list)
 	if (roster :: any).focus_order then
@@ -3559,6 +3560,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Busy, try again")
 		return
 	end
+	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, text,
+		function() do_send(roster, pane, prompt, mode) end,
+		function(command) do_send(roster, pane, "/" .. command, nil) end) then
+		save_now(roster)
+		leave_editor(roster)
+		return
+	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
 	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode)
 	if record == nil then
@@ -3576,6 +3584,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		save_now(roster)
 		return
 	end
+	require("./lib/v_cold").sent(roster, agent, text)
 	-- A command held for the turn's end is on its way now (a menu's command
 	-- sent beside it leaves the hold on the field's text).
 	if prompt == nil then
@@ -4342,6 +4351,7 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "mp-pick" or act == "mp-off" then
 		-- The classifier model row (lib/model_pick.luau).
 		require("./lib/model_pick").act(ui.sheet, act, value, roster.settings.classify_model or C.CLASSIFY.model, (roster :: any).mp_api)
@@ -4928,7 +4938,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- goes beside it, now or not at all.
 		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
-		local text = if command ~= nil and (command == "handoff" or command == "compact" or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
+		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
+			or command == "compact snapcompact" or command == "compact remote"
+			or command == "radar-uncompact snapcompact" or command == "radar-uncompact full"
+			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
 			local draft = Reply.draft(roster.ui, agent, os.time())
 			if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
@@ -5217,6 +5230,8 @@ end
 
 -- A click on an editor arrives as a focus event: the editor is now active.
 local function on_focus(roster: Roster, id: string)
+	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
+	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
 	local ui = roster.ui
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == 3 then
 		-- A field of settings › Areas takes the typing (lib/areas_editor.luau).
@@ -5885,6 +5900,7 @@ tern.block.define("roster", {
 		if paste_image(roster, key) then
 			return true
 		end
+		if require("./lib/v_cold").key(roster, key, function(pane) do_reply(roster, pane) end) then return true end
 		-- The classifier model row's field (lib/model_pick.luau).
 		if roster.ui.sheet ~= nil and require("./lib/model_pick").key(roster.ui.sheet, key, (roster :: any).mp_api, function(text: string) copy_text(roster, text) end) then
 			cx:render()
@@ -6011,6 +6027,8 @@ tern.block.define("roster", {
 				end
 			end
 		elseif ev.ev == "edit" then
+			local cold_pane = tonumber(string.match(ev.id or "", "%.a(%d+)%.reply%."))
+			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)

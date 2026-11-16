@@ -93,6 +93,20 @@ end
 -- moved to Option-P; the rest stay omp's defaults.
 fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"
 
+-- A small, synthetic sample of omp's catalogue; no CLI or provider runs.
+fixture.cold_catalog = { models = {
+	{ selector = "anthropic/claude-opus-5-5", name = "Opus 5.5", contextWindow = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
+	{ selector = "anthropic/claude-sonnet-5-5", name = "Sonnet 5.5", contextWindow = 1000000, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
+	{ selector = "openai-codex/gpt-6.1-terra", name = "GPT-6.1 Terra", contextWindow = 500000, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
+	{ selector = "commandcode/gpt-6.1-terra", name = "GPT-6.1 Terra", contextWindow = 1050000, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } },
+} }
+
+function fixture.cold_recommend(message: string): any
+	local status, go = require("../lib/cold").cues(message)
+	return { ok = true, missing = if status or go then 0.1 else 0.8,
+		worse = if status or go then 0.08 else 0.6, unrecoverable = if status or go then 0.05 else 0.65, ms = 250 }
+end
+
 local function project_dir(project: string): string
 	if fixture.enabled and fixture.scenario() == "focus" then
 		local dir = require("./focus/cases").dir(project)
@@ -124,6 +138,8 @@ fixture.SCENARIOS = {
 	"palette",
 	"reminder",
 	"stale",
+	"cold-rule",
+	"cold-flip",
 	"undrawn",
 	"background",
 	"error",
@@ -262,11 +278,12 @@ type Mut = {
 	forms: { [string]: FormState },
 	-- The background agents brought here or closed, by pane.
 	gone: { [string]: boolean },
+	cold: { [string]: any },
 	next_pane: number,
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -275,7 +292,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "gone" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "gone", "cold" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -939,6 +956,7 @@ type Spec = {
 	earlier: { C.Reply }?,
 	after: { string }?,
 	context: number?,
+	idle_summary: boolean?,
 	version: string?, -- the omp it runs
 	cache: CacheSpec?,
 	nocache: boolean?,
@@ -1228,8 +1246,8 @@ local function stale(): { Spec }
 			} },
 			after = { "ttsr-injection" },
 			text = "The sample catalog had a temporary connection error. It now responds normally. The rest of my previous reply is still correct.",
-			context = 0.31, version = LATEST,
-			cache = { age = 2 * 3600, ttl = 3600 },
+			context = 0.037, version = LATEST, idle_summary = true,
+			cache = { age = 70 * 60, ttl = 3600 },
 			reason = { kind = "offers", source = "classifier", need = "Tell me if you want it.", confidence = 0.8 },
 		},
 	}
@@ -1835,7 +1853,7 @@ local function specs_of(name: string): { Spec }
 		built = palette()
 	elseif name == "reminder" then
 		built = reminder()
-	elseif name == "stale" then
+	elseif name == "stale" or name == "cold-rule" or name == "cold-flip" then
 		built = stale()
 	elseif name == "undrawn" then
 		built = undrawn()
@@ -1967,6 +1985,43 @@ local function file_of(pane: number): string
 	return dir .. "/agent-" .. tostring(pane) .. ".jsonl"
 end
 
+function fixture.cold_session(pane: number): string
+	local id = "fixture-" .. tostring(pane)
+	if pane == 9217 and (fixture.scenario() == "cold-rule" or fixture.scenario() == "cold-flip") then
+		local arm = if fixture.scenario() == "cold-flip" then "flip" else "rule"
+		local n = 0
+		while require("../lib/cold").arm(id .. "-" .. n, "idle-summary-9217") ~= arm do n += 1 end
+		return id .. "-" .. n
+	end
+	return id
+end
+
+function fixture.cold_feeds(now: number): { any }
+	local out = {}
+	for _, view in views(now) do
+		local pane = view.spec.pane
+		local key = if pane == 9215 then "openai-codex/gpt-6.1-terra" elseif pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5"
+		local changed = mutations().cold[tostring(pane)]
+		key = if changed ~= nil and changed.model ~= nil then changed.model else key
+		local provider, model = string.match(key, "^([^/]+)/(.+)$")
+		table.insert(out, { model = key, usage = { provider = provider, model = model } })
+	end
+	return out
+end
+
+function fixture.cold_compaction(pane: number): any
+	local view = find(pane, os.time())
+	if view == nil or not view.spec.idle_summary then return nil end
+	local changed = mutations().cold[tostring(pane)] or {}
+	if changed.mode == "full" then return nil end
+	local snap = changed.mode == "snapcompact"
+	return { id = if snap then "snap-9217" else "idle-summary-9217", method = if snap then "snapcompact" else "remote",
+		reason = if snap then "manual" else "idle", at = changed.at or (epoch(os.time()) - 4200),
+		before = 369000, after = if snap then 184500 else 37000,
+		goals = { "1. Make findings reads fast in the sample catalog.", "2. Fetch only the fields rumen needs from bd.", "3. Keep the CLI output and paging unchanged." },
+		cover = 0.22, user_since = if changed.turned then 1 else 0, undo = if changed.turned then "none" else "ok" }
+end
+
 local function cache_of(view: View, t0: number): cache.Facts?
 	local spec = view.spec
 	local c = spec.cache
@@ -2013,6 +2068,8 @@ local function agent_of(view: View, t0: number): radar.Agent
 	-- Tern lists an agent it no longer draws with no model, no context meter and
 	-- no guess at the next message; a restart draws it again.
 	local lost = spec.undrawn == true and not view.restarted
+	local cold = mutations().cold[tostring(spec.pane)]
+	local context = if cold ~= nil and cold.tokens ~= nil then cold.tokens / 1e6 else spec.context
 	return {
 		pane = spec.pane,
 		state = view.state,
@@ -2036,7 +2093,7 @@ local function agent_of(view: View, t0: number): radar.Agent
 		focused = false,
 		alert = alert,
 		-- omp writes the window as "1M" for a 1M-token model and "200k" for one of 200k.
-		context = if spec.context ~= nil and not lost then { value = spec.context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
+		context = if context ~= nil and not lost then { value = context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
 		-- omp offers no guess while it works.
 		prediction = if view.state == "idle" and not lost then spec.prediction else nil,
 		program = "omp",
@@ -2218,12 +2275,22 @@ function fixture.turns(now: number): C.Turns
 		facts.prompt_from = spec.prompt_from
 		-- Every fixture agent has an omp session; an agent another one handed
 		-- work to was spawned by it and reports to it (the crews of the lanes).
-		facts.omp_session = "fixture-" .. tostring(spec.pane)
+		facts.omp_session = fixture.cold_session(spec.pane)
 		local parent = parents[spec.pane]
 		facts.lineage = if parent ~= nil then { parent_session = "fixture-" .. tostring(parent), parent_pane = parent,
 			reports_to = "parent", spawn_id = "fixture" .. tostring(spec.pane), at = t0 - 86400 } else nil
 		if view.state == "waiting_input" then
 			facts.dialog = asked(spec)
+		end
+		if spec.pane >= 9214 and spec.pane <= 9217 then
+			local changed = mutations().cold[tostring(spec.pane)] or {}
+			local key = changed.model or (if spec.pane == 9215 then "openai-codex/gpt-6.1-terra" elseif spec.pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
+			local provider, model = string.match(key, "^([^/]+)/(.+)$")
+			local tokens = changed.tokens or ((spec.context or 0) * 1e6)
+			facts.feed = { updated_at = now, session_id = facts.omp_session, session_file = file_of(spec.pane),
+				state = view.state, compacting = false, compaction = fixture.cold_compaction(spec.pane),
+				model = key,
+				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000 } }
 		end
 		out.panes[tostring(spec.pane)] = facts
 	end
@@ -3546,9 +3613,30 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		change(pane, "working", view.state, nil, now)
 		return false, "the agent changed"
 	end
+	local undo = string.match(text, "^/radar%-uncompact (%a+)$")
+	local switch = string.match(text, "^/switch (%S+)$")
+	if undo ~= nil or switch ~= nil then
+		local m = mutations()
+		m.cold = table.clone(m.cold)
+		local changed = table.clone(m.cold[tostring(pane)] or {})
+		if undo ~= nil then
+			if fixture.cold_compaction(pane) == nil or (undo ~= "full" and undo ~= "snapcompact") then return false, "the idle summary can no longer be undone" end
+			changed.mode, changed.at = undo, now
+			changed.tokens = if undo == "full" then 369000 else 184500
+		else changed.model = switch end
+		m.cold[tostring(pane)] = changed
+		put(K.mut, m)
+	elseif string.match(text, "^%s*/") == nil then
+		local m = mutations()
+		m.cold = table.clone(m.cold)
+		local changed = table.clone(m.cold[tostring(pane)] or {})
+		changed.turned = true
+		m.cold[tostring(pane)] = changed
+		put(K.mut, m)
+	end
 	deliver(pane, text, now)
-	-- A delivered prompt starts an idle agent's next turn, as a real omp does.
-	if view.state == "idle" and (outcome == "sent" or outcome == "unreadable") then
+	-- Slash commands do not begin a model turn.
+	if view.state == "idle" and (outcome == "sent" or outcome == "unreadable") and string.match(text, "^%s*/") == nil then
 		change(pane, "working", view.state, nil, now)
 	end
 	return true, nil

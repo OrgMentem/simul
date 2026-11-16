@@ -221,6 +221,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local page = Sheets.page(sheet)
 	local body: { any } = {}
 	if page == 1 then
+	for _, node in require("./v_cold").settings_rows(ctx) do table.insert(body, node) end
 	for i, field in Sheets.SETTINGS do
 		-- The classifier's model is a field over omp's roles and models.
 		if field.name == "classify_model" then

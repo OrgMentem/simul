@@ -14,6 +14,8 @@ local Commands = require("./commands")
 local cache = require("../cache")
 local radar = require("../radar")
 local Links = require("./links")
+local Feed = require("./feed")
+local Cold = require("./cold")
 
 local WModel = {}
 
@@ -449,6 +451,18 @@ function WModel.build(input: Input): C.List
 		if type(feed_last) == "table" and type(feed_last.final_chars) == "number" and feed_last.final_chars >= 0 then
 			row.turn_chars = math.floor(feed_last.final_chars)
 		end
+		local feed = if facts ~= nil then facts.feed else nil
+		if Feed.fresh(feed, now) then
+			row.compaction = feed.compaction
+			row.session_file = if type(feed.session_file) == "string" then feed.session_file else nil
+			local usage = feed.usage or feed.cache
+			if type(usage) == "table" and type(usage.provider) == "string" and type(usage.model) == "string" then
+				row.model_key = usage.provider .. "/" .. usage.model
+			end
+			row.current_model = if type(feed.model) == "string" then feed.model else nil
+			row.model_key = row.current_model or row.model_key
+			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
+		end
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
 		if lane == "needs" then
@@ -567,6 +581,8 @@ function WModel.key(list: C.List): string
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 		}
+		table.insert(parts, Cold.compaction_key(agent.compaction))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.session_file), field(agent.context_tokens) }, "\1"))
 		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then

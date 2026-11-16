@@ -5,6 +5,7 @@
 
 local C = require("./contracts")
 local Palette = require("./palette")
+local Cold = require("./cold")
 
 local Model = {}
 
@@ -411,6 +412,11 @@ local function read_agent(v: any): C.Agent?
 		cache = read_cache(t.cache),
 		context = num(t.context),
 		context_total = str(t.context_total),
+		model_key = str(t.model_key),
+		current_model = str(t.current_model),
+		session_file = str(t.session_file),
+		context_tokens = num(t.context_tokens),
+		compaction = Cold.compaction(t.compaction),
 		turn_chars = num(t.turn_chars),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),

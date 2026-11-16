@@ -490,6 +490,7 @@ local Cross: {
 	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
 	-- Tern 0.9.17's widget bar: Radar's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
+	Cold: typeof(require("./lib/cold_window")),
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 
 function Cross.visible(): { Agent }
@@ -512,6 +513,7 @@ Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
 Cross.Widget = require("./lib/widget")
+Cross.Cold = require("./lib/cold_window")
 
 -- omp's keybindings file (`~/.omp/agent/keybindings.yml`, else `.json`),
 -- parsed over omp's defaults into kv `omp_keys`, so the new-agent form cycles
@@ -4377,6 +4379,7 @@ end
 local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	local name = Contracts.window_name(cx:window_key())
 	local key = if remote == true then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
+	Cross.Cold.poll(tern, pane, name, agents, turns_view, fixture)
 	local read_out, outbox = read_outbox(pane)
 	local read_ack, held = read_acks_at(key)
 	if not read_out or not read_ack then

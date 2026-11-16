@@ -334,6 +334,11 @@ working and the selected card.
 - *The context mark* (0.133.0) is a red percentage at the end of a closed
   card's line when context reaches 85 % (`88%`). Open the card to hand off.
   It adds no separate card or row.
+- *The ↳ mark* names the parent of a closed card, or the agent that started
+  its working turn, when no crew card already shows that link.
+  A tap opens that agent's card. It uses the widget's short name:
+  an uppercase title tag, or the title without its icon, clipped to 14 characters.
+  A lowercase prefix stays part of the title: `note: fix the…`, not `note`.
 - *The header band:* the card has the fill of an omp agent block (Tern's
   pane background), a step below its lane, and its title row (with the
   cache line above it) sits on a slightly lighter band, so the header reads

@@ -837,9 +837,9 @@ do
 		return Fake.by_key(card, "origin"), by_pane(sctx.list, 101)
 	end
 	local from, sender = from_of(101, nil)
-	local tag = string.match(sender.title, "([%w_%-]+):") or sender.title
-	check("a closed working card started by another agent ends its last line with ↳ <tag>, and a tap opens the sender's card",
-		from ~= nil and text_of(from) == tag and Fake.act(from) == "head=101", if from ~= nil then text_of(from) else "none")
+	local name = require("../radar").short_title(sender.title)
+	check("a closed working card names its sender with the shared short name, and a tap opens its card",
+		from ~= nil and text_of(from) == name and Fake.act(from) == "head=101", if from ~= nil then text_of(from) else "none")
 	check("no mark inside a crew, for an unknown sender, or with no sender", from_of(101, 101) == nil and from_of(999, nil) == nil and from_of(nil, nil) == nil)
 	-- A child that reports to you names its parent the same way, in any lane;
 	-- the parent's card opens on a tap.
@@ -850,7 +850,7 @@ do
 		child.omp_session, child.reports_to = "thumb", "user"
 		child.lineage = { parent_session = "home", parent_pane = 101, reports_to = "user", spawn_id = "s", at = 1 }
 		local mark = Fake.by_key(card_of(app_of(pctx), child), "origin")
-		local ptag = string.match(parent.title, "([%w_%-]+):") or parent.title
+		local ptag = require("../radar").short_title(parent.title)
 		check("a child that reports to you ends its last line with ↳ <parent>, and a tap opens the parent's card",
 			mark ~= nil and text_of(mark) == ptag and Fake.act(mark) == "head=101" and string.find(mark.p.title, "reports to you", 1, true) ~= nil)
 	end
@@ -2268,6 +2268,14 @@ do
 	row.omp_session, row.reports_to = "r", "user"
 	row.lineage = { parent_session = "p", parent_pane = 101, reports_to = "user", spawn_id = "s", at = 1 }
 	check("a one-line idle row ends with its parent's mark", Fake.by_key(card_of(app_of(ictx), row), "origin") ~= nil)
+	parent.title = "note: fix the build"
+	local origin = Fake.by_key(card_of(app_of(ictx), row), "origin")
+	check("a parent's mark keeps the lowercase colon title, clipped like the widget",
+		origin ~= nil and Fake.text(origin) == "note: fix the…")
+	parent.title = "\u{2605} SHIP: Publish the release"
+	origin = Fake.by_key(card_of(app_of(ictx), row), "origin")
+	check("a parent's mark uses a parsed uppercase tag without its icon",
+		origin ~= nil and Fake.text(origin) == "SHIP")
 end
 
 if failures > 0 then

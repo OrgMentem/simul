@@ -1052,11 +1052,67 @@
 	}
 }
 
-/* A short window (the phone's keyboard is up, or the phone is on its
-   side): the open card keeps its own height and the text box is sized to
-   the window (cards.css); while a reply is typed on the phone the card
-   takes the lane but the next card's header (cards.css `is-replying`). */
+/* On its side the open card fills the lane and scrolls inside itself;
+   its text box has the taller cap and its reply stays sticky (cards.css). */
 @media (max-height: 500px) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
+		height: 100%;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
+		height: 100%;
+	}
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
+		height: 100%;
+	}
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
+		margin-top: 8px;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
+		height: 100%;
+	}
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
+		height: 100%;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
+		height: 100%;
+	}
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
+		height: 100%;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
+		height: 100%;
+	}
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
+		min-height: 0;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
+		min-height: 0;
+	}
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
+		max-height: var(--ar-tall-h);
+	}
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
+		max-height: var(--ar-tall-h);
+	}
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
+		width: 100%;
+		max-width: 100%;
+		box-sizing: border-box;
+		flex: 0 0 100%;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ar-scroll) transparent;
+	}
+	.ar-card.cs-n0.is-open.is-cursor {
+		border: 2px solid var(--ar-cursor);
+	}
+	.ar-card.cs-n0.is-open.is-cursor::after {
+		content: none;
+	}
+}
+
+/* The portrait phone with its keyboard keeps its existing layout. */
+@media (max-width: 520px) and (max-height: 500px) {
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
@@ -1095,5 +1151,15 @@
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 		max-height: var(--ar-tall-h);
+	}
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
+		overflow-y: hidden;
+		flex: none;
+	}
+	.ar-card.cs-n0.is-open.is-cursor {
+		border: 1px solid transparent;
+	}
+	.ar-card.cs-n0.is-open.is-cursor::after {
+		content: '';
 	}
 }

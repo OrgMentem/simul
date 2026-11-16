@@ -1539,6 +1539,20 @@ do
 	check("invalid UTF-8 is left whole", parts("\u{2605}\255 x") == "[-|-|\u{2605}\255 x]")
 end
 
+-- Short names use the title parser, not any word before a colon.
+do
+	for _, sample in {
+		{ "LEDGER: Review inbox", "LEDGER" },
+		{ "note: fix the build", "note: fix the…" },
+		{ "\u{1F680}\u{FE0F} SHIP: now", "SHIP" },
+		{ "\u{2605} Fix the build", "Fix the build" },
+		{ "Über a long title", "Über a long t…" },
+		{ "", "" },
+	} do
+		check("short title: " .. sample[1], radar.short_title(sample[1]) == sample[2], radar.short_title(sample[1]))
+	end
+end
+
 -- Crew placement controls attention; a handoff alone does not imply waiting.
 do
 	local a = agent(1, "idle", 30, { from = "working", turn_started = 10, hands = { { to = 2, at = 20 } } })

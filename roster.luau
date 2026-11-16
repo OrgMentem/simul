@@ -1943,6 +1943,15 @@ local function look(roster: Roster): boolean
 		-- or the outbox has room again): it goes now, not at the next list.
 		send_stopped(roster)
 	end
+	-- A stop that does not come gives up on time (`send_stopped`), also while
+	-- the list stands still, as for an agent stuck at working.
+	for _, draft in roster.ui.drafts do
+		if draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s then
+			send_stopped(roster)
+			due = true
+			break
+		end
+	end
 	if due then
 		ensure_full(roster)
 	end
@@ -3535,7 +3544,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if make_action(roster, "interrupt", pane, identity_of(agent), nil) == nil then
 			return
 		end
-		draft.stopping = true
+		draft.stopping, draft.stop_at = true, nil
 		if draft.predicted ~= nil then
 			-- The guess is your pick now: a new one does not replace it.
 			draft.dropped, draft.predicted = draft.predicted, nil
@@ -3629,7 +3638,7 @@ send_stopped = function(roster: Roster)
 		if draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
-				draft.stopping, draft.after_turn = nil, nil
+				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 			elseif draft.after_turn and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.
@@ -3638,8 +3647,19 @@ send_stopped = function(roster: Roster)
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.
-				draft.stopping = nil
+				draft.stopping, draft.stop_at = nil, nil
 				do_send(roster, draft.pane, nil)
+			elseif draft.stopping then
+				-- The interrupt's ack says only that omp got its esc: a turn
+				-- that goes on (a tool that cannot stop, or Tern still listing
+				-- a refused prompt as working) keeps the text unsent, with why,
+				-- instead of a stop glyph with no end.
+				local now = os.time()
+				draft.stop_at = draft.stop_at or now
+				if now - draft.stop_at >= C.TIME.stop_wait_s then
+					draft.stopping, draft.stop_at = nil, nil
+					draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
+				end
 			end
 		end
 	end

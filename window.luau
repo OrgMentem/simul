@@ -3422,7 +3422,29 @@ end
 -- when an outbox holds records (`act_for`), so these carry no annotation of
 -- its types: `Actions.handle` checks the context that holds them.
 local real_verbs = {
+	-- Tern's `ask` clears omp's composer before it submits, keeping what was
+	-- typed there only in omp's recall (omp 18.20.3 `custom-editor.ts`
+	-- `clearDraftForRecall`): a text you began in the pane left the screen.
+	-- With text there, the send goes through the composer instead, which puts
+	-- that text back after the submit (`through_composer`). Not when that text
+	-- holds an attachment (an image, a video or a folded paste: omp's
+	-- `[Image #1]` marker, its `<icon> #1` chip, or the ASCII preset's
+	-- `img #1`, `vid #1`, `txt #1`): the composer path puts back the words
+	-- only, and omp drops the attachment, while `ask` keeps all of it in omp's
+	-- recall.
 	ask = function(cx: any, pane: number, text: string): (boolean, string?)
+		local field = read_composer(cx, pane)
+		local typed = if field ~= nil then field.text else ""
+		local attached = string.find(typed, "%[[IVP][a-z]+ #[1-9]") ~= nil
+			or string.find(typed, "[\128-\255] #[1-9]") ~= nil
+			or string.find(typed, "%f[%w]img #[1-9]") ~= nil
+			or string.find(typed, "%f[%w]vid #[1-9]") ~= nil
+			or string.find(typed, "%f[%w]txt #[1-9]") ~= nil
+		if string.find(typed, "%S") ~= nil and not attached then
+			return through_composer(cx, pane, text, function(composer: radar.Composer)
+				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit" })
+			end)
+		end
 		return attempt(function()
 			close_btw(cx, pane)
 			cx.agents:ask(pane, text)

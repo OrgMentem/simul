@@ -1315,6 +1315,12 @@ function radar.clip(text: string, max: number): string
 	return string.sub(line, 1, cut - 1) .. "…"
 end
 
+-- One short name for the widget and the closed-card mark.
+function radar.short_title(title: string): string
+	local _, tag, rest = radar.title_parts(title)
+	return tag or radar.clip(rest, 14)
+end
+
 -- `text` without the markdown marks that read as noise on one line: headings,
 -- quote and list markers, bold, inline code, and links (their text stays).
 -- Single `*` and `_` stay: they also appear in plain text and identifiers.

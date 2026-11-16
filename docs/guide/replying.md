@@ -46,7 +46,7 @@ answer a finished turn). Its send asks **How should omp take it?**:
 | --- | --- | --- |
 | **steer** | `⌃1`, or `⌘⏎` again | omp's own `⏎` while it works: the text joins its Steering queue and goes in at the next step, after the running tool (`interruptMode: wait`; with `immediate`, omp sends a running command to the background and takes it at once) |
 | **After the turn** | `⌃2` | omp's follow-up (`⌃Q`): the text waits under After yield and goes in when the turn ends |
-| **Interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send glyph turns into a breathing `stop` (title `Stopping its turn, then sending`) and then the send glyph, and the × cancels |
+| **Interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send glyph turns into a breathing `stop` (title `Stopping its turn, then sending`) and then the send glyph, and the × cancels. A turn still running 30 s after the interrupt keeps the text unsent, with `The turn did not stop` |
 | back | `esc` | the send button again; the text stays |
 
 Steer and follow-up go through omp's composer as one call: the text goes
@@ -58,7 +58,12 @@ listed as working (probed 2026-11-04). The receipt waits while the agent
 works (a follow-up shows only after the turn), so `delivery not
 confirmed` comes 60 s after the agent stopped working without the text.
 An agent that stopped working before the window got to the send takes a
-plain prompt.
+plain prompt. A plain prompt goes through `ask`, which empties omp's own
+field first and keeps its text only in omp's recall; so with text typed in
+omp's field the prompt goes through the composer instead, and that text
+goes back there (0.135.11). Text with an attachment there (an image, a
+video, a folded paste) still goes the `ask` way: the composer would put the
+words back without it, and omp's recall keeps all of it.
 
 ### The queue
 
@@ -75,7 +80,10 @@ last follow-up. The text comes back into the field, before anything typed
 there, and omp's composer keeps what was typed in it (0.43.1; 0.42.0
 refused then). The other rows come back in turn. The pencil refuses when
 omp's next message to give back is another one. A row that did not go
-through says why, with a pencil (the text back in the field) and a ×.
+through says why, with a pencil (the text back in the field) and a ×. omp's
+own esc (and its `⌥↑`) gives its queued messages back to its composer; a row
+whose text is then in omp's field and not in its queue says `Not sent: omp
+put it back in its composer` (0.135.11).
 
 ### Slash commands
 
@@ -278,6 +286,7 @@ Before each send the window checks the agent's identity (see
 | `confirming` | the window waits for the text to show in the transcript |
 | `sent` | the transcript shows the text (an agent that is not omp, such as Claude Code: Tern took it); a sent typed text leaves the editor, and a quick reply leaves it as it was |
 | `Not sent: the agent changed` | the identity check failed; nothing was sent |
+| `Not sent: omp put it back in its composer` | omp gave a queued or held text back to its own field (its esc, or `⌥↑`): it is not sent |
 | `not delivered: …` | Tern reported a `delivery_error`, or omp refused the prompt with an error (`Not delivered: No API key found for groq.`) |
 | `Delivery not confirmed` | no match after 60 s while omp's dock shows no work; the draft stays and the roster offers no retry |
 

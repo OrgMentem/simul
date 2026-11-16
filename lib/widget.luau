@@ -48,15 +48,9 @@ export type Commands = { head: string, open: string }
 -- without a reason, a wait for input "waits" and a finished turn "finished".
 local SHORT_LABELS: { [string]: string } = { waiting = "waits" }
 
-local NAME_MAX = 14
-
 -- The agent's short name: its title's tag ("W3"), else its title, clipped.
 function W.short(agent: radar.Agent): string
-	local _, tag, rest = radar.title_parts(agent.name)
-	if tag ~= nil then
-		return tag
-	end
-	return radar.clip(rest, NAME_MAX)
+	return radar.short_title(agent.name)
 end
 
 function W.reason(agent: radar.Agent): string

@@ -334,8 +334,25 @@ local function make_verbs(world)
 				end
 				return { main = { id = "main", k = "col", c = rows } }
 			elseif opts.root == "dock" then
+				-- `world.composer[pane]`: omp's composer text; `world.queue[pane]`:
+				-- the texts in omp's queue (as omp shows them), oldest first.
 				local label = if world.dock ~= nil then world.dock[pane] else nil
-				return if label ~= nil then { main = { id = "dock", k = "col", c = { { id = "w", k = "text", p = { role = "omp.working.label", text = label } } } } } else nil
+				local typed = if world.composer ~= nil then world.composer[pane] else nil
+				local queued = if world.queue ~= nil then world.queue[pane] else nil
+				if label == nil and typed == nil and queued == nil then
+					return nil
+				end
+				local kids = {}
+				if label ~= nil then
+					table.insert(kids, { id = "w", k = "text", p = { role = "omp.working.label", text = label } })
+				end
+				for i, text in queued or {} do
+					table.insert(kids, { id = "q" .. i, k = "row", p = { role = "omp.queue.item", title = "Steering" }, c = { { id = "q" .. i .. ".t", k = "text", p = { text = text } } } })
+				end
+				if typed ~= nil then
+					table.insert(kids, { id = "j", k = "col", p = { role = "omp.editor" }, c = { { id = "j.line", k = "row", p = { role = "omp.composer.line" }, c = { { id = "j.line/input", k = "editor", p = { text = typed } } } } } })
+				end
+				return { main = { id = "dock", k = "col", c = kids } }
 			end
 			for i, m in all do
 				if (m.id or tostring(i)) == opts.root then
@@ -970,6 +987,63 @@ do
 	ctx.now = NOW + 2 * C.TIME.receipt_timeout_s
 	acks = tick(acks, ctx)
 	check("compacting: a quiet dock lets the deadline run out", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
+end
+
+-- omp hands a queued steer back to its composer (esc, or its Alt+Up): the
+-- send is not sent, with why, once the composer holds it and the queue does
+-- not. A text in the composer for the moment of the composer path, or still
+-- in omp's queue, is no hand-back.
+do
+	check("bounced: in the composer, not queued", Actions.bounced({ main = { id = "dock", k = "col", c = { { id = "j", k = "row", p = { role = "omp.composer.line" }, c = { { id = "e", k = "editor", p = { text = "use the cache\n\nmy draft" } } } } } } }, "use the cache"))
+	check("bounced: not when queued too", not Actions.bounced({ main = { id = "dock", k = "col", c = {
+		{ id = "q", k = "row", p = { role = "omp.queue.item", title = "Steering" }, c = { { id = "q.t", k = "text", p = { text = "use the cache" } } } },
+		{ id = "j", k = "row", p = { role = "omp.composer.line" }, c = { { id = "e", k = "editor", p = { text = "use the cache" } } } },
+	} } }, "use the cache"))
+	check("bounced: not when the composer lacks it", not Actions.bounced({ main = { id = "dock", k = "col", c = { { id = "j", k = "row", p = { role = "omp.composer.line" }, c = { { id = "e", k = "editor", p = { text = "other" } } } } } } }, "use the cache") and not Actions.bounced(nil, "use the cache"))
+
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	world.composer = { [5] = "" }
+	local ctx = make_ctx(world, { row(5, "working") })
+	local acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
+	world.composer = { [5] = "use the cache" }
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("bounced: not in the composer path's moment", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+	world.queue = { [5] = { "use the cache" } }
+	ctx.now = NOW + 3
+	acks = tick(acks, ctx)
+	check("bounced: still queued waits", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+	world.queue = nil
+	world.composer = { [5] = "use the cache\n\nhalf a thought" }
+	ctx.now = NOW + 4
+	acks = tick(acks, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("bounced: not sent, omp put it back", ack.status == "refused" and ack.detail == "omp put it back in its composer", show(ack))
+
+	-- omp's composer held the text before the send (typed there): finding it
+	-- there later proves no hand-back.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("start") }
+	world.composer = { [5] = "use the cache, then the rest" }
+	ctx = make_ctx(world, { row(5, "working") })
+	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
+	ctx.now = NOW + 5
+	acks = tick(acks, ctx)
+	check("bounced: a text omp's composer held before is no proof", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+
+	-- An unread composer before the send is no baseline either.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("start") }
+	ctx = make_ctx(world, { row(5, "working") })
+	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
+	world.composer = { [5] = "use the cache" }
+	ctx.now = NOW + 5
+	acks = tick(acks, ctx)
+	check("bounced: an unread composer before the send is no baseline", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
 end
 
 -- Code (`!…`, `$ …`) goes to omp through its composer, never `ask` (Tern

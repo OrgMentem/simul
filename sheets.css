@@ -474,35 +474,8 @@
 	align-self: stretch;
 	width: 100%;
 	min-width: 0;
-	padding: 6px 10px;
-	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
-	border-radius: 6px;
-	background: var(--ar-bg);
-	font-family: var(--sans);
-	font-size: 13px;
-	line-height: 1.5;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-.ar-set-r .sf-editor .sf-text,
-.ar-set-r .sf-editor span {
-	font-family: var(--sans);
-	font-size: 13px;
-	line-height: 1.5;
-}
-/* Scroll with the caret (maxLines = 4; user, 2026-11-09: "autoscroll on new lines"). Without it the caret drew 337px below (Tern 0.9.12). Cap is 16.5px a line, set to four 19.5px lines. */
-[data-surface^='plugin.agent-radar.'] .ar-set-r .sf-editor.capped > .sf-ed-scroll,
-[data-surface^='plugin.agent-radar.'] .ar-pg-f .sf-editor.capped > .sf-ed-scroll {
-	max-height: 78px !important;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
-}
-[data-surface^='plugin.agent-radar.'] .ar-set-r .sf-editor.capped .sf-caret,
-[data-surface^='plugin.agent-radar.'] .ar-pg-f .sf-editor.capped .sf-caret {
-	box-sizing: content-box;
-	border-bottom: 3px solid transparent;
-	background-clip: content-box;
 }
 .ar-field .sf-editor {
 	min-height: 34px;
@@ -535,12 +508,7 @@
 	display: block;
 	min-height: 34px;
 	box-sizing: border-box;
-	padding: 6px 10px;
-	border: 1px solid var(--ar-line2);
-	border-radius: 6px;
-	background: var(--ar-bg);
 	color: var(--ar-fg);
-	font: 13px/1.5 var(--sans);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -835,6 +803,7 @@
 	.ar-set-r.is-wide {
 		flex-basis: 45%;
 	}
+	[data-surface^='plugin.agent-radar.'] :is(.ar-set-r,.ar-pg-f) .sf-editor { padding-top: 9px; padding-bottom: 9px; }
 	.ar-key-row .kbds {
 		display: flex;
 		min-width: 0;

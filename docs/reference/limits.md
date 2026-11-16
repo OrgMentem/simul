@@ -418,7 +418,13 @@
   omp is quiet 3 s after it; omp's refusal while another one runs fails it.
   A `$ ` line that omp takes for a pasted shell prompt (`$ git status`, by
   omp's own test, copied) is a plain prompt. Another agent (Claude Code)
-  gets code through `ask` as a plain text. A timed-out
+  gets code through `ask` as a plain text. A send that omp gives back to its
+  composer (its esc, `⌥↑`) is found only by its text in omp's field: a long
+  paste that omp folds into a marker there is not, and after a window reload
+  (the text is kept in memory) neither is any. "Interrupt and send" gives up
+  30 s after a turn that does not stop; that was checked with a fixture
+  interrupt that leaves the agent working, not with a real tool that cannot
+  stop. A timed-out
   receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
   from it, and a resend is a new send of the same text with a duplicate
   warning. The probe sent to a sandbox haiku omp (the text showed as a new

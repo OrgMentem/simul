@@ -31,8 +31,9 @@ follows it under those classes (`tools/pane_css.py`). The phone's layouts
   one at 640 px, back in their own order.
 - 500 px high or less (a phone on its side, or any short window) and wider
   than 520 px: one lane at a time, chosen with the one row's lane toggle,
-  in two columns; see [Phone](phone.md). At 520 px or less the phone layout
-  stays, as for a portrait iPhone with its keyboard up.
+  in two columns. The open card fills the lane and scrolls inside itself.
+  Its reply stays at the card's bottom while its header and shortcuts scroll.
+  At 520 px or less the phone layout stays, as with its keyboard up.
 
 The page never scrolls; each lane body is its lane's vertical scroller, and
 an open card's text box scrolls inside it. Tern shows a scrollbar only

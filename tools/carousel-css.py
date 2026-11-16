@@ -12,8 +12,8 @@ copies must stay the same:
   Tern's @media takes `max-width` alone (`min-width`, query lists, `not` and
   ranges are parse errors in its log), so LAYOUT is written at the top level,
   UNDO in @media (max-width: 1100px), LAYOUT again in @media (max-width: 640px),
-  and SHORT (no fill: the phone's keyboard is up or the phone is on its side)
-  in @media (max-height: 500px).
+  and SHORT (lane fill with a scrolling card on its side) in
+  @media (max-height: 500px), reset at portrait keyboard width.
 - The roll: one keyframe per place a line came from, holding only `from`, so it
   ends at the line's own static transform. A keyframe per pair of places would
   pass Tern's limit: a plugin whose styles total more than 256 KiB does not
@@ -173,12 +173,14 @@ def comment(text, indent=""):
     return "\n".join(out)
 
 
-def layout(column, indent, notes=True, geo=WIDE):
+def layout(column, indent, notes=True, geo=WIDE, short_fill=False):
     out = []
     for note, sel, *decls in RULES:
         d = decls[column]
         if d is None:
             continue
+        if short_fill and d == "height: auto;":
+            d = "height: 100%;"
         # Each note once, at the top-level layout: its copy at 640 px or less
         # repeats the same rules (the bytes count against Tern's style limit).
         if notes and note is not None and column == 0:
@@ -407,10 +409,18 @@ def build():
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
               + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),
-        media("max-height: 500px", "A short window (the phone's keyboard is up, or the phone is on its\n"
-              "   side): the open card keeps its own height and the text box is sized to\n"
-              "   the window (cards.css); while a reply is typed on the phone the card\n"
-              "   takes the lane but the next card's header (cards.css `is-replying`).", layout(2, "\t")),
+        media("max-height: 500px", "On its side the open card fills the lane and scrolls inside itself;\n"
+              "   its text box has the taller cap and its reply stays sticky (cards.css).",
+              layout(2, "\t", short_fill=True)
+              + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)",
+                            "width: 100%;\nmax-width: 100%;\nbox-sizing: border-box;\nflex: 0 0 100%;\noverflow-y: auto;\nscrollbar-width: thin;\nscrollbar-color: var(--ar-scroll) transparent;", "\t")
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 2px solid var(--ar-cursor);", "\t")
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: none;", "\t")),
+        media("max-width: 520px) and (max-height: 500px", "The portrait phone with its keyboard keeps its existing layout.",
+              layout(2, "\t")
+              + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)", "overflow-y: hidden;\nflex: none;", "\t")
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 1px solid transparent;", "\t")
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: '';", "\t")),
     ]
     # The 1100 px block (the stacks) also applies to a pane that narrow in a
     # wider window (tools/pane_css.py).

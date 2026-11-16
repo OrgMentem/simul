@@ -1,0 +1,4088 @@
+# Agent Radar changelog
+
+## Changes in 0.131.4
+
+An answer picked on a marked request replaces omp's guess in the reply field
+(user, 2026-11-16: "it adds the text to the input field along with the
+guess. rather, it should replace the guess"). Before, the guess stayed under
+the answer's line. Your own typed text still stays. The tray also no longer
+reads the guess as your answers.
+
+## Changes in 0.131.3
+
+Buttons that run an omp command use omp's lowercase word too (user,
+2026-11-16): the default quick actions **retry** (`/retry`) and **hand off**
+(`/handoff`), and the fleet lane's **hand off** on a full context. Saved quick
+actions keep the text you gave them.
+
+## Changes in 0.131.2
+
+- **The reply field's send button shows its arrow again.** 0.131.0 wrote the
+  glyph's icon name as "Send", which Tern does not know, so the button drew
+  empty (user, 2026-11-16: "the send/stop icon has disappeared from the
+  button"). The stop glyph of a send that stops the turn first was unaffected.
+- **Classifier states and omp's terms are lowercase again** (user,
+  2026-11-16: "classifier states were best lowercase too. and \"steer\" and
+  other omp commands"): the reason pill (asks, offers, blocked, not drawn…), the
+  request groups (decide, tell, sign in, do, wait), the quick-action states in
+  settings › Replies (asks, choice, any turn…), the steer and btw chips and tag,
+  and the delivery modes (steer, after the turn, interrupt and send). Buttons
+  that run a command, such as Retry and Hand off, keep sentence case.
+
+## Changes in 0.131.1
+
+The settings marker reads **(default)** again, in lowercase (user, 2026-11-16:
+"\"(Default)\" looks wrong, keep it lowercase (default)"). It is a quiet
+parenthetical note under a control, not a label, so kit C9 leaves it lowercase.
+
+## Changes in 0.131.0
+
+User, 2026-11-16: "sentence case across all plugins".
+
+Every label, button, chip, hint and toast now follows kit C9 sentence case.
+The change includes settings, keys, menus, areas, projects and the new-agent form.
+The settings marker read **(Default)** (0.131.1 puts it back in lowercase).
+Source strings provide the case; text styles no longer force capitals or add caps spacing.
+Acronyms, proper names, paths, ids, model names and user or agent text keep their case.
+Saved quick-action labels stay unchanged; new defaults use sentence case.
+Key caps stay unchanged, and key-led hints keep their verbs lowercase.
+Run `bash tools/shots.sh case` for the five-size fixture proof.
+
+
+## Changes in 0.128.0
+
+- **A reply's marks answer by what each request asks** (user, 2026-11-15:
+  "some of the questions are not yes/no"; design A of the askopts
+  prototype). Every decision took yes, no, your call or write; in 100 real
+  turns, 31 of 75 decisions were a pick between options or an open
+  question. The classifier now also gives a pick's `options` (each option
+  the agent names, its own label first), the one it `recommended`, and the
+  answer `several` for "which of these". A pick's pop-out shows its
+  options, a star on the recommended one; "which of these" shows toggles
+  and writes `smol, vision`; a check takes looks good or problem; an open
+  decision write first; a yes-or-no question yes, no or write. Write stays
+  on every decision. See **What a reply asks, marked on it**.
+- **A single pick's options lead the quick row** and send their own words
+  at once (`★ 1`, `2`, `3` on a phone). When the agent recommends one,
+  **you decide** and **advise me** leave the row, and `⌃1`–`⌃4` follow the
+  row as drawn. A tap drawn for another pick sends nothing.
+- **Marked replies keep their lists.** A list under a line of its own
+  ("**Your decision:**" then "1. …") keeps its items and their numbers,
+  which the options refer to, and a quote that is a whole bold run stays
+  bold (it showed `**` before). A quote over a line break keeps its block
+  one line, so it stays marked.
+- **The classifier prompt changed** (`Contracts.CLASSIFY`: the schema's
+  `answer`, `options` and `recommended`; two rules: one entry for a request
+  asked again, and every limit an option has kept in its words). Measured
+  2026-11-15 with GLM 5.3 on 100 turns of the user's sessions, two runs of the
+  new prompt against three of the old: whether a turn asks anything agreed
+  on 96–99 turns between the prompts (94–97 between runs of the old one);
+  whether it needs you on 82–88 (86–88). Requests fell from 147–151 to
+  138–140, mostly a request asked twice now counted once. Each pick with
+  two or more options came back with them (25 and 24); 9 of 11 starred
+  options read right in one run, and the 2 wrong ones were a "which of
+  these" with no recommendation and a fallback ("if you miss, the
+  alternative is …"). The limit rule did not hold every time: "the Chrome
+  clones" lost the agent's "only the three superseded versions". The
+  prompt costs 6 % more input tokens (2,318 against 2,178 a turn).
+- **Fixture scenario `askshape`**: eight agents with real requests of every
+  shape (`AGENT_RADAR_FIXTURE_SCENARIO=askshape`).
+
+## Changes in 0.127.0
+
+- **The export is always on.** The setting **write attention.json for the
+  SketchyBar item and the hotkey** is gone: one window always writes
+  `attention.json` (the lease holder, as before), so the bar item and the
+  Hammerspoon hotkey work with no setup step. A stored `export` value is
+  ignored, and the next settings write drops it. The file is written only
+  when the queue changes, plus the one-a-minute heartbeat, so an install
+  without SketchyBar or Hammerspoon only gains the file in
+  `~/.local/state/agent-radar`. To stop the Hammerspoon side, disable its
+  module or set `radar.config.focus = false`.
+
+## Changes in 0.126.1
+
+- **A key that empties the reply field keeps omp's guess out; `⇥` puts it
+  back.** `⌘⌫` over the pre-filled guess, or `⌫` of its last character,
+  emptied the field, and the next draw filled it with the same guess again
+  (user, 2026-11-15: "i can't use mac cmd + backspace to delete the line.
+  and if i backspace the last character, it reappears"). Now any edit drops
+  the guess as the **×** does. The empty field shows it as its placeholder,
+  and `⇥` puts it back as the guess, as omp's composer takes its ghost text
+  ("tern itself uses tab to add the hint to the input box"); the dock shows
+  `⇥` then. The phone keeps the pre-filled guess and its **×**. Your own text
+  in the field passes the guess over the same way: emptied, the field offers
+  it and does not fill. A new guess still fills an empty field.
+- Checked in a fixture sandbox (1728 × 1050): `⌘⌫` left LEDGER's field empty
+  over several draws with the guess as its placeholder and the `⇥` hint in
+  the dock, and `⇥` brought the dashed guess back; in Tern's phone shell
+  (390 × 844) the **×** left the placeholder guess. Seven new checks in
+  `tests/reply.test.luau`. Not checked on the iPhone.
+
+## Changes in 0.126.0
+
+- **The classifier model is any omp role or model; the default is `@smol`.**
+  Agent Radar names no model of its own any more (user, 2026-11-15: "the user
+  can set a specific model of their own choosing, or a model role. default is
+  set to @smol"). Settings › General › **classifier model** is one field that
+  shows the choice and the model the role names, with **off** beside it
+  (design B of the classifier-model prototype). A tap or `⏎` opens a filter
+  over every omp role (`omp config get modelRoles`, as the window reads it)
+  and omp's model catalogue; `↑` `↓` choose, `⏎` or a tap picks, `esc`
+  stops. What you type is a row of its own, for a model the catalogue does not
+  list. `←` `→` on the row turn the classifier off and back; `⌫` resets it to
+  `@smol`. A model stored before stays as it is.
+- **The catalogue.** Radar does not read omp's own cache,
+  `~/.omp/agent/models.db`: it keys each provider's list by omp version and
+  policy (149 rows and 16,457 models on the user's Mac, most of them old versions
+  or providers without credentials), and only omp knows which rows count. It
+  runs `omp models --json` instead (2,315 chat models, about 800 KB, 1.2 s;
+  omp reads that cache), in the background when the settings sheet opens, at
+  most once in 10 minutes, and keeps only each model's id, name and a
+  lowercase search text in memory. Measured in a sandbox with the real omp:
+  29.5 ms to read the 815 KB into rows in the block; a filter is one pass,
+  0.1 to 2 ms over the 2,315 rows (`luau` CLI, Apple M-series). The
+  list shows 8 models at most, a part of the id that starts with the first
+  word first.
+
+  ![The classifier model row with its list open on "sonnet"](docs/settings-classifier-model.png)
+- `tools/shots.sh settings` names its sandbox after the checkout
+  (`set-<folder>`), as the other steps do, so two worktrees no longer drive
+  one window.
+- What was not checked: the iPhone's own keyboard (the phone preset of a Mac
+  sandbox raised the field and filtered with a tap), and a catalogue read that
+  fails (the row then says so and takes a typed model).
+
+## Changes in 0.125.2
+
+- **A closed card's arrival banner goes.** A card closed while its banner
+  showed (its undo time running) kept the banner, and a tap on the banner
+  took the close back. Now the arrival treats a card folded on its way out
+  (a close waiting for its undo, a dismissal, a send waiting for its ack) as
+  out of the lane: its landing and banner go and do not come back after an
+  undo, and a banner on such a card's header moves to the next card still in
+  the lane.
+- Checked in a fixture sandbox (Tern's phone shell, 390 × 844, `landing`):
+  PIXEL's banner on LEDGER's header went when PIXEL was closed (no
+  `.ar-ld-ban` or `.ar-ld-hit` left); 0.125.1 kept it. Four new checks in
+  `tests/arrival.test.luau` fail on 0.125.1. Not checked on the iPhone.
+
+## Changes in 0.125.1
+
+- **A card that comes into an emptied needs-you lane opens.** Closing or
+  answering the lane's last card left no card open, and a card that came in
+  later showed shut, with the accent of the selection, while its banner sat
+  at the lane's foot (user, 2026-11-15: "when i close the last needs you
+  card, no card is active. then a new card arrives in the lane but its not
+  easy to select"). Now it opens, as a close opens the next card. Several at
+  once: the queue head opens. Only with the lane on screen, no card open and
+  nothing typed or open over it; a lane that still holds a card (`esc`
+  folded the open one) keeps every card shut. The tap guard still keeps the
+  card out until 1 s after the last tap or key.
+- Checked in a fixture sandbox (Tern's phone shell, 390 × 844, `landing`
+  with PIXEL moved from 2 s to 22 s in the sandbox copy): after the four
+  waiting cards were closed, ATLAS came in at 12 s and opened (708 px, above
+  the bar); 0.125.0 showed it shut with the banner at the foot.
+  `Arrival.first`; tests in `tests/arrival.test.luau`. Not checked on the
+  iPhone or with a real omp.
+
+## Changes in 0.125.0
+
+- **The status line shows `needs you` and `working` only.** The idle count
+  and its setting, **show the idle count in the status line**, are gone
+  (user, 2026-11-15: "just keep needs you and working"). The two segments
+  still show while any agent is open, idle ones included. A stored
+  `show_idle` value is ignored.
+
+## Changes in 0.124.0
+
+- **No toast for a wait or a finished turn.** The settings **toast when an
+  agent waits for input** and **toast when an agent finishes or fails a
+  turn** are gone, and so are their toasts. Tern announces an agent you are
+  not looking at itself (its banner, the mark on the tab and its Needs-you
+  bell), and since 0.83.8 Agent Radar did not toast an agent Tern had alerted.
+  The roster's arrival banner (0.99.0) shows each card that comes into the
+  needs-you lane. The one case only a toast covered was an agent in a pane you
+  could see but had not focused. A stored `toast_waiting` or `toast_finished`
+  value is ignored, and the next settings write drops it.
+- **Sound when an agent needs you** is unchanged: it still plays for a wait
+  or a finished turn that Tern did not alert, in one window.
+- **The cache line is always the card's top edge.** The **Cache line**
+  setting is gone, and so is its `Under the title` place (a line under the
+  title row with the time left). `Top edge`, the user's choice, is now the only
+  place, on needs-you, crew and warm idle cards. A stored `cache_line` value
+  is ignored. The styles for the old place are gone from `cards.css`,
+  `lanes.css` and `carousel.css` (through `tools/carousel-css.py`).
+
+## Changes in 0.123.2
+
+- **A `release` branch that installs without tern-plugin-kit.** Tern refuses
+  `main` (its commented styles are over 256 KiB), so each release is also a
+  commit on `release`, tagged `v<version>`: the stripped folder that
+  `tools/tern-release` builds, without `docs/`, `tests/` and `.impeccable/`.
+  `tools/publish-release` makes that commit only after the copy installs and
+  lists as ready in a scratch Tern. Install step 1 uses it.
+
+## Changes in 0.123.0
+
+- **Crew changes show in both streams.** When you make a worker leave its
+  crew, or join one, the worker and its lead each get one line in their omp
+  stream, for example "Radar: W1 (pane 17) left your crew and reports to the
+  user now. Your open requests to it are cancelled; do not wait for its
+  result." The worker learns that it no longer sends the lead its result. The
+  lead learns that it should stop waiting for that result. An idle omp shows
+  the line at once and starts no turn. A working omp gets it when its turn
+  ends; a leave and a join before then cancel out.
+  Restart an omp to load this.
+- A spawned omp gets the lead's `TERN_RADAR_FEED_DIR`, so a sandbox's child
+  writes its feed into the sandbox's feed folder.
+
+## Changes in 0.122.2
+
+- **The Focus badge's glyph is centred.** `base.css` draws every roster icon
+  SVG at 14 px, so in the 10 px icon box of a Focus badge the glyph hung 2 px
+  low and right (user, 2026-11-15: "focus icon not centered"). The badge now
+  sizes its SVG to its box; a sandbox tree shows box and SVG at the same rect.
+
+## Changes in 0.122.1
+
+- **Agents in no area always show.** A Focus that maps to areas, and
+  "choose", now keep every agent, place, past folder and repo in no area:
+  remote agents, and folders that no area lists (`~`, `~/tmp`,
+  `~/.local/share/chezmoi`). Before, such a view hid them, so an agent in no
+  area could wait for you unseen (user, 2026-11-15: "show no-area agents").
+  The **no area** row of the areas panel stays checked, and an empty "choose"
+  shows only them. `Contracts.in_view` is still the one rule.
+
+## Changes in 0.122.0
+
+- **Reports go to the lead by themselves** (`CONTEXT.md`: report). A
+  worker's turn that its lead started and that sent the lead nothing ends
+  with its last message handed to the lead, answering the lead's request.
+  Before, a worker that forgot the handoff left the lead waiting.
+- **The lead is reminded of open workers.** Before a prompt from you, a lead
+  whose workers are still open gets one note in its stream naming them, and
+  decides itself whether your prompt continues their task (land or close
+  them first if it is new work). A message from another agent brings none.
+- Both follow your leave and join choices. They live in the omp extension:
+  restart an omp to load them.
+
+## Changes in 0.121.0
+
+- **The crew card is design A of the crew prototype.** Its header ends with
+  a lamp per worker in that worker's lane colour and their count (was
+  `crew of N`). A closed crew that nobody needs shows the lead's step, or
+  "waits on W2, W3" while the lead is idle.
+- **No pointer rows.** A crew member is drawn only in its crew card; the
+  lamps show where each one is (user, 2026-11-15: "remove the pointer rows,
+  the dots already show it"). The lane counts still count agents.
+- **Loose workers** (`CONTEXT.md`: loose child). A worker whose lead closed,
+  or finished a turn with a done report without using it, with no open
+  message between them, is loose. The crew header says `⚠ W1 loose`, its tab
+  `W1 · loose`, and with its tab picked **close W1** and **ask LEAD to land
+  W1** sit under the tabs; the second sends the lead a prompt.
+- **`↳ NAME` replaces the `from NAME` header chip.** A closed card ends its
+  last body line with the agent behind it: its parent when it reports to you
+  (`↳ HOME`), else the agent whose message began its working turn
+  (`↳ FAULTS`); a tap opens that card. A worker whose lead closed says
+  `↳ lead closed`. The open card names a sender in its prompt's caption, as
+  before (user, 2026-11-15, of the from prototype: "so C").
+
+## Changes in 0.120.0
+
+- **Crews come from reports-to, not from waits.** A crew is a lead and the
+  agents below it that it spawned with `reports_to: "me"` (see **The crew
+  rule**). A crew no longer splits when a worker replies and joins again at
+  the next question: it lasts while its workers live. Waits still decide the
+  lanes. Crews of agents started before 0.119.0 (no lineage) end: those
+  agents keep their own cards.
+- **Leave crew and join crew** in an agent's menu. Leaving cancels the
+  lead's open messages to the worker.
+- **The spawn tool takes `keep_open`**, so a pane stays after its omp exits.
+- The look of the crew card is unchanged; design A of the crew prototype
+  comes next.
+
+## Changes in 0.119.1
+
+- **The spawn guard leaves sandboxes alone.** A bash line that points tern
+  at another Tern instance (`TERN_DAEMON_SOCKET=` or `TERN_CONFIG_DIR=`
+  anywhere in the line) may start omp there: the spawn tool can only reach
+  the agent's own Tern. Audit before the change: of 20 358 bash calls that
+  named `tern` in 21 days of sessions, the guard would block 5, all real
+  agent spawns (one was the guard's own test).
+
+## Changes in 0.119.0
+
+- **The spawn tool.** The omp extension (`omp/tern-radar-feed.ts`) adds a
+  `spawn` tool: it starts omp in a new Tern tab or a split of the agent's
+  pane, with a first prompt. The agent must say whom the new agent reports
+  to: `me` (the agent becomes its lead) or `user`. The first prompt is a
+  handoff from the spawning pane, so the new card names its sender, and the
+  spawn counts in `turn.hands`. With `me`, the prompt asks for a reply.
+- **Lineage is recorded, keyed by session.** The new omp gets its parent's
+  session and pane and its report line in `TERN_RADAR_SPAWN`. Its extension
+  stores them once as a `tern-radar-lineage` entry in its own session, so a
+  resume in another pane keeps them, removes the variable from its process,
+  and writes them as `lineage` in its feed (`omp/FEED.md`). Tern itself
+  records no parent pane (0.9.21: `tern inspect` has none). Nothing in the
+  roster reads `lineage` yet: crews still come from message waits.
+- **The bash guard sends spawns to the tool.** A bash call that starts omp
+  in a pane (`tern new … -- omp`, `tern split … -- omp`, also through
+  `env`, `exec` or `sh -c`, or omp typed into a shell pane with `tern run`
+  or `tern send … text`) is refused with a pointer to `spawn`. omp run in
+  print mode inside bash (`omp -p`) is not a pane and passes. A script that
+  calls `tern` itself is not seen.
+- Restart an omp to load the new extension; the plugin release does not.
+
+## Changes in 0.118.1
+
+- **The names inside the code follow TERMS.md.** The modules, identifiers,
+  comments, tests and CSS use “area”, “projects folder” and “areas file”.
+  The editor lives in `lib/areas_editor.luau`; the shared reader and writer
+  live in `lib/areas.luau` and `lib/areas_file.luau`.
+  Nothing a person sees changes. Stored names and public names stay the same.
+
+## Changes in 0.118.0
+
+- **Radar says “area”.** An area is a named set of folders, edited in
+  settings › Areas (was Bases). The first folder is its projects folder,
+  where a new project goes. “Focus” means only Apple's Focus.
+- **The row “show areas (experimental)”** gives find a panel with
+  follow Focus, all and choose. The projects view groups its cards by area.
+  The stored setting stays the same, so an existing choice stays on.
+- **The files use agent-areas.** Radar reads
+  `~/.config/agent-areas/areas.json` (`areas`, `allow`, `deny`, `projects_folder`)
+  and `~/.local/state/agent-areas/focus.json` (`areas` for a direct list).
+  No file existed on any machine before this change, so nothing moves.
+  `attention.json` rows say `areas`; schema 2 stays the same.
+- **The panel's three options fit their labels.** “follow Focus” fits
+  at 760 px and on the phone.
+- **A direct list shows its area names.** For example,
+  `agent-areas focus set dev oss` shows `dev, oss` in find, not “Focus”.
+- Added the [Hammerspoon Focus hook](#hammerspoon-writes-the-focus-file).
+  That section gives its gate, permissions, file format, console states,
+  checks and device-dependent limits. Reload Hammerspoon to load the hook.
+  With no export folder, it waits and checks every five seconds.
+  The hotkey, URL and kanata bindings stay independent of the Focus setup.
+
+## Changes in 0.117.0
+
+- **A reply is taken at once** (user, 2026-11-14: "are regular responses
+  sent eagerly?" "yes do it"). A typed reply or a quick reply to a needs-you
+  agent folds its card out at once and hands the open card on, as 0.116.0's
+  final answers do (`fold_sent`; `sent_out` holds the card folded until the
+  ack, at most 30 s). An ack of `done` or `sent` keeps it folded until the
+  list moves the agent on; any other final ack (not sent, not delivered,
+  unconfirmed) brings it back with the draft's text and reason. A steer, a
+  follow-up, a slash command and your own answer to a dialog keep the old
+  flow. Sandbox, `busy6`: a typed reply and `⌃1` each folded their card
+  within 0.3 s and opened the next needs-you card, and each agent went on to
+  the working lane; with the send outcome `changed` the card folded and the
+  agent's card then showed "the agent changed". Not tried: a refusal while
+  the agent stays in needs-you (no fixture does that).
+
+## Changes in 0.116.0
+
+- **A final answer is taken at once** (user, 2026-11-14: "eagerly accept
+  the final send ... i want radar to feel snappy"). A form's Submit, the
+  review's **submit**, and the pick or checks of an ask's only question fold
+  the needs-you card out at once, and an open card hands on to the lane's
+  next card, as a close does (`fold_out`, now shared with close). Before, the
+  card stayed with Submit on its way until omp's ack and the next list. It
+  stays folded while the record waits for its ack (`answered_out`, at most
+  30 s), then until the list moves the agent on; a refusal brings it back
+  with the "not answered" notice. Answers that lead to another question
+  (a tab, Next, a pick with more questions) and your own answer's text
+  keep the old flow: the card cannot tell that they end the ask. Sandbox:
+  `busy6`'s review submit and the `form` fixture's Submit each folded the
+  card within 0.4 s and opened the next needs-you card. Not tried: a slow or
+  refused answer from a real omp.
+
+## Changes in 0.115.0
+
+- **Experimental: focus** in settings › General turns the feature on.
+  It defaults off. Off removes the scope, panel, Focus page, domain headers
+  and focus reads.
+- The scope lives at the start of find. It appears at rest only while
+  focus hides agents, and always while find is open. Its warning count
+  counts hidden agents that need you; an unresolved mode uses a quiet mark.
+- The lens panel offers follow, All and Choose, with plain domain rows,
+  project tiles and unique hidden-needs counts. Its no-domain row toggles
+  All/follow. Edit mapping opens settings › Focus; info holds the explanation.
+- Tab opens the panel from find. Its arrows, space, Return, Escape and `e`
+  stay within it. Card Tab still replies; `e` types in find when the panel
+  is closed. Native edits follow the same panel rules.
+- Choose remembers its previous set through All. The existing override
+  lifetime clears that memory too. Each roster owns its view; the controls
+  never write a focus file or change the Mac's mode.
+- On the phone, a bounded bottom sheet stays above find. Its controls and
+  scroll gaps keep typing active. The rows use an opaque theme surface.
+  Phone-shell checks cover controls, text arrival, scrolling and reopen;
+  the physical iPhone's keyboard, selection and touch timing remain unproved.
+
+## Changes in 0.114.2
+
+- **The Review's rows stack, with new class names** (user, 2026-11-14: "the
+  review screen didnt wrap and was still broken", iPhone, after 0.114.1). Each
+  row is now a column: the question, then its answer under it
+  (`.ar-ask-row`, `.ar-ask-q`, `.ar-ask-a`; the old wrapping row
+  `.ar-ask-ans` is gone). The layout no longer depends on how a renderer
+  wraps a flex row, and a phone that still holds older styles matches none
+  of the old rules. Sandbox in Tern's phone client (`ctl phone on`,
+  390 × 844) with a real omp form: both long questions wrapped, "Soup" and
+  "Tea" under them, back and submit side by side. 0.114.1's check ran in the
+  Mac renderer only.
+
+## Changes in 0.114.1
+
+- **The Review on a phone shows long questions** (user, 2026-11-14, a
+  screenshot). A form's question name can be a whole paragraph; it kept one
+  line, ran off the card and squeezed the answer to a column of letters, so
+  the rows showed as tall empty gaps. The name now wraps and its answer goes
+  under it (`cards.css` `.ar-ask-ans`). Sandbox, a real omp form at 390 × 844:
+  both questions wrapped, with "Soup" and "Tea" under them.
+
+## Changes in 0.114.0
+
+- **A back button on a dialog's card** (user, 2026-11-14: "it needs a back
+  button"). From question 2 on, and on the Review, the card shows **back**
+  beside Next or Submit (beside nothing on a single-select question). It goes
+  to the previous question, or from the Review to the last one: on a form the
+  card's own tab, as `h` does; on a plain ask omp's ←. Its caps show `h` while
+  the dialog has the keys. On a phone the two buttons share the row. Sandbox,
+  `busy6`: question 2 showed `back` and `next`, back went to question 1,
+  and question 1 showed no back.
+
+## Changes in 0.112.0
+
+Agent Radar 0.112.0 added roster-local focus views and counts behind `domain_focus`.
+
+- Each roster can follow the file, show All, or Choose domains through roster actions.
+  One resolved view supplies its lists, search, groups, defaults, counts and navigation.
+  All returns the raw list itself, including agents that the file hides.
+- Overrides live only in the roster's memory. A mode or direct-domain change,
+  follow, switch-off or reload ends them. Registry mapping edits do not.
+  Empty Choose shows no domains; All also shows agents in no domain.
+- Panel data counts each hidden need once, including merged windows.
+  Project tiles and a “no domain” row remain available while their agents hide.
+  Engaged editors keep their target until the person leaves.
+- Everything outside a roster keeps the file's view.
+  The export still uses `focus {mode, view}` and `elsewhere`.
+  The focus file, raw list and raw focus record never receive an override.
+- The setting defaults off. This version added no control or CSS and made
+  no change to the window half; 0.115.0 adds the General row and controls.
+
+## Changes in 0.111.0
+
+- **Focus has a mapping page behind `domain_focus`.** Settings › Focus shows
+  modes as columns and domains as plain rows. Mode badges use the focus
+  snapshot's symbol and tint, with independent fallbacks for unknown values.
+  The current mode has a tint wash. Unmapped modes show an eye; names absent
+  from the OS mode list show a quiet alert. Details stay behind one info icon.
+- **A matrix tap edits the registry.** It adds or removes that domain's mode
+  through the registry writer, preserving other keys and domain order.
+  Hand-owned registries stay read only. The phone keeps domain names fixed
+  while badge columns scroll sideways.
+- **Projects use domain groups.** Wide views put plain labels in the margin;
+  narrow views put them above each group. Each card belongs to one group.
+  Past-only projects follow their folder, and each group ends with its repos.
+  Empty groups have no header. An engaged card stays until its editor closes.
+- **Bases explains retained pattern domains.** A domain with other keys stays
+  when the pattern no longer matches. Its info note says why it stays.
+- **The setting defaults off.** Off draws no Focus page, mode badge or domain
+  header, and the key `4` does nothing. The General row arrives in 0.115.0.
+
+## Changes in 0.110.2
+
+- **One host publishes shared facts.** After a daemon connection timeout,
+  Tern can keep an app-side host running beside the daemon's host, on the
+  same `kv.json`. On 2026-11-14 (15:21-16:10) the two copies rewrote
+  `links_v1` over each other every tick and logged "a kv write was lost;
+  written again links_v1" 13,000+ times. Radar now elects one publisher
+  through `host_primary_v1` (`lib/primary.luau`). One parent-process probe
+  supplies `pid` and `daemon` in the lease. A reloaded VM in the same process
+  takes its predecessor's live lease at once; a daemon also takes over an
+  app-held lease at once, and an app never contests a fresh daemon-held
+  lease. Same-kind contenders prefer the earlier claim, then the lower
+  writer id; unknown identities wait for a stale lease. Other acquisitions
+  wait four seconds before publication. The lease renews every ten seconds
+  and expires after thirty if its process goes away.
+- **The secondary keeps its own blocks working.** It still reads transcripts,
+  feeds, past sessions, summaries and layers for its local roster. Only the
+  primary stores host facts, runs classifiers and project probes, checks
+  versions and background agents, or marks the export stale. Publication and
+  repair guards check ownership again after asynchronous work. Promotion
+  reloads saved reasons before it starts classification, clears interrupted
+  probes' busy flags and drops their local queues; old callbacks cannot
+  continue after promotion.
+- **Repair limits and warning limits are separate.** Each new value gets up
+  to three lost-write repairs; repeated writes of the same value keep its
+  budget; shared writes get a fresh budget with each new stamp. Each VM logs
+  each repaired key once.
+- Proven in a real-mode sandbox (Tern 0.9.20): the host identified itself as
+  the daemon (`pid`, `daemon = true` in the lease), published `links_v1`,
+  `cache`, `cli`, versions, `parked` and `background`, and after `tern plugin
+  reload agent-radar` the new VM took the lease within a second (the first
+  design, without process identity, left no publisher for 22 s). A second
+  copy in the app process cannot be started in a sandbox: that case rests on
+  `tests/primary.test.luau` (election, concurrent claims, stale takeover,
+  lease rollback, same-process succession, daemon priority, unknown
+  identity), `tests/kv.test.luau` and `tests/links.test.luau`.
+
+## Changes in 0.110.1
+
+- **A prompt that omp refused no longer keeps its card working.** Tern
+  lists an agent as working from the moment it hands omp a prompt until omp
+  ends a turn. When omp refuses the prompt before any turn starts, no turn
+  ends, and Tern 0.9.20 keeps the agent working. On 2026-11-14 omp's OAuth
+  refresh got a 403 at 16:12, the pane showed `No API key found for
+  anthropic`, and the TERN card sat in the working lane on the previous
+  turn's text for two hours. Now `Feed.settle` (`lib/feed.luau`) reads that
+  agent as idle when omp's feed is fresh, has said idle since before Tern's
+  working began, and was written again 30 s or more after it. The card goes
+  to needs you as `finished · question unavailable · open the pane`, so the
+  pane with the error is one tap away. A turn that ended and started again,
+  a compaction and a retry keep Tern's state. The start is when the window
+  half first saw the working, so after a reload the card waits for the
+  feed's next write (at most about 90 s).
+- **A reply to that card reaches omp.** Tern still lists the agent as
+  working, and the send's fresh read refuses a plain reply to a working
+  agent (`the agent is working`). A plain reply to an agent that
+  `Feed.settle` reads as idle goes through omp's composer, as a steer does,
+  and omp takes it as a prompt (`lib/actions.luau`, `Feed.unstarted`). An
+  agent that Tern lists as working for a real turn still refuses it.
+- Proven in a sandbox (Tern 0.9.20, omp 18.20.0): an omp with a model that
+  has no key (`groq/llama-3.1-8b-instant`) got a reply from the card, printed
+  `No API key found for groq.`, and its card moved from working to needs you
+  90 s later. Tests: `tests/feed.test.luau`, `tests/actions.test.luau`.
+
+## Changes in 0.110.0
+
+- **The focus setting now hides agents and projects.** With
+  `domain_focus` on, rosters apply the agent-domains view before search.
+  This includes crews, background agents, past sessions, repo cards,
+  project pages, new-agent choices, counts and keyboard navigation.
+  The widget, chrome, jumps, toasts and sound use the same poll snapshot.
+- **State survives a focus change.** Hidden cards keep their selection,
+  drafts, form choices, open state, first-tap state and pending close.
+  An engaged editor or sheet stays drawn until the person leaves it.
+  Its keys keep the same target, including fields on a crew card.
+  Snooze timers and confirmed closes continue while their agents hide.
+- **The export counts hidden needs.** An enabled live `attention.json`
+  adds `elsewhere`, limited to the lease holder's own hidden agents.
+  Its queue and lease count use the visible needs. Schema 2 and both
+  external readers stay unchanged. A focus change makes no toast or sound.
+- **One focused base supplies the new-project default.** This choice
+  applies only on entry. A later mode change preserves the person's choice.
+  Registry editing keeps the full project set.
+- **The switch remains off by default.** Off keeps the previous lists,
+  export shape and new-agent ordering, including entry from an active search.
+  Radar adds no focus controls and never writes the focus file.
+
+## Changes in 0.109.0
+
+- **Focus data behind `domain_focus`.** The setting defaults to false.
+  With it on, each window reads the agent-domains focus once per poll.
+  The roster carries that snapshot and each agent's domains.
+  Live `attention.json` adds `focus` and queue-row `domains`, with schema 2 unchanged.
+  Radar hides nothing, draws no focus UI and never writes the focus file.
+- **Domains without a base stay out of new-project places.**
+  `"base": false` also excludes their paths from the repos layer.
+  This rule applies with either switch value.
+- **The contract fixtures track `2b9e8c9`.** Tests cover all 68 focus/base
+  fixture cases, malformed JSON, linked worktrees, remote agents, cached
+  domain lookup, merged lists, explicit nulls and unchanged switch-off output.
+  The existing test expectations stay unchanged.
+- **The focus sandbox runs the production data path.**
+  `prototype/focus/run start on` starts `focus-data` with temp XDG folders
+  and a recorded SketchyBar stub; `start off` leaves the focus gate off.
+  `prototype/focus/run focus Work` writes its focus file by hand.
+  `prototype/focus/run absent` removes that fixture file.
+  `prototype/focus/run stop` stops only that sandbox.
+  The `oss` fixture domain has no base.
+
+The poll snapshot and its agents commit together, without a safe point.
+The switch-off export keeps its previous place in the poll.
+No new top-level local enters `window.luau`; no stylesheet changes.
+The normal read interval is 3 seconds; suspended windows have no time bound.
+The isolated checks do not prove real remote-host behavior, an iPhone run,
+or a bound while Tern suspends a window.
+
+## Changes in 0.108.1
+
+- **A new window no longer takes a closed window's project.** Tern 0.9.19
+  reuses the numbers of closed windows, and Agent Radar keeps each window's
+  session projects under that number (`places_v1:<window>`). A new window's
+  fresh `Default` session matched the closed window's `Default` session by
+  name and showed its project card. `lib/places.luau` now never matches a
+  session called `Default` by name; a session with any other name still finds
+  its project again after a daemon restart changes its id. Proven in a sandbox
+  (Tern 0.9.20): window 2 closed, a new window took number 2 and its `Default`
+  session showed the old project; first sessions are named `Default`, later
+  ones get random two-word names. Tests: `tests/places.test.luau`.
+
+## Changes in 0.108.0
+
+- **A form answers in one go** (user, 2026-11-13: "pass the whole ask …
+  do the validation in radar, then pass responses back in one shot").
+  The card no longer sends a form's taps to omp one by one: it keeps its own
+  answers (`lib/form_answers.luau`, which takes over from `lib/eager.luau`),
+  checks them at Submit as omp does, and sends the fields it changed as one
+  record. The window brings omp's form to them step by step, reading the
+  pane between steps, and presses omp's Submit (`Ask.converge`,
+  `lib/actions.luau` `act_form`). Notes on a form's options stay on the card
+  until Submit too: no round trip, no flicker, no empty second field. The
+  per-tap form payloads, the copy's chains, settling and the Saving
+  overlay's form branch are gone. Probes 1 and 2 against a real omp 18.20
+  and the plan are in `docs/research/ask-one-shot/`.
+- Verified in a sandbox with a real omp 18.20 (haiku): from the card's
+  keys, a radio, a select, two checks, a required text field, a multi-line
+  field and a note on the picked option, sent at Submit; omp received them
+  all and the note. Tests: `tests/form_answers.test.luau`,
+  `tests/ask.test.luau` (`Ask.converge` on captured trees),
+  `tests/actions.test.luau` (`act_form`), `tests/fixture_forms.test.luau`
+  (the whole flow against the fixture's form). Not yet tried on the phone.
+
+## Changes in 0.107.12
+
+- **A saved note shows under its option at once, and its field does not
+  come back empty** (user, 2026-11-13: "occasionally get a clash if I add,
+  edit fast and save - then get a second prompt, now the note is empty").
+  The record that opened omp's note waited for the list to show omp's note
+  step; a fast save opens and saves the note between two reads, so the
+  list never showed it, and the card kept the note's field open for up to
+  `answer_wait_s` (15 s), emptied by the save's ack. In the slower order the
+  field also showed empty between the ack and omp's options. Now the save
+  ends that record, the field closes, and the options show the new note at
+  once, over lists that do not show it yet, until omp's list does (or 3 s
+  after the ack; a refused save shows the list's dialog again):
+  `lib/saving.luau`, `tests/saving.test.luau`. A note reopened while its
+  text is still on its way says so (`the last note is still on its way`):
+  its field would hold that text, which the ack clears. Sandbox, `busy6`:
+  `n`, text and `⏎` with no pause closed the field within 0.25 s, the note
+  showed under its option and stayed; `n` 0.6 s after the save opened the
+  field holding the note.
+
+## Changes in 0.107.11
+
+- **A note sent before omp's note opens goes in, not refused** (user,
+  2026-11-13: "on one occasion i got 'not sent: the agent changed'").
+  Typed fast after `n` or the pencil, a form note's text went as a form
+  tap: the card's copy named the tab it was on (`expect`), and the window
+  refused it once omp showed its note step. Now the text of a note or an
+  answer of your own still on its way names the step it is for (`note`,
+  `custom`), skips the copy, and waits in the window until omp's field
+  opens (`lib/actions.luau`, as an eager tap waits; WAIT_S, 4 s).
+- **A refused answer says why**: the draft shows `not sent:` and the
+  window's reason (`the question changed`, `omp's own field is not open`, …),
+  not the generic `not sent: the agent changed`.
+
+## Changes in 0.107.10
+
+- **A form option's saved note reaches the card** (user, 2026-11-13: "no
+  note under option, and none persisted on reentry"). omp saved the notes,
+  and the window read them (0.107.7), but two steps dropped them: the
+  window's change key (`WModel.key`) left notes out, so a saved note wrote
+  no new list, and the block's list reader (`lib/model.luau`) rebuilt each
+  form field from its known keys and dropped `notes`. Both now carry them
+  (`tests/model.test.luau`). The card then shows the note under its option,
+  and the pencil or `n` opens the field holding it.
+
+## Changes in 0.107.9
+
+- **A form's options have their note pencil, as a plain ask's do** (user,
+  2026-11-13: "i cant add a note on mobile. previously there was an
+  edit/note button on each response option?"). 0.107.2 gave form notes only
+  to the `n` key, which a phone has none of. Each form option now sits in
+  its note field, with the pencil and its saved note; a tap opens omp's
+  note on that option. While omp's note step is open the card's field stays
+  in its field's group (`ui.answer_input.group`), so the tapped editor keeps
+  its path and the phone its keyboard. Sandbox, `form` at 390 × 844: each
+  option showed its pencil, and a tap opened `your note on Beta…` (the
+  fixture takes no form note, so the note itself was not saved there).
+
+## Changes in 0.107.7
+
+- **A form's notes show under their options, and a note opens with what
+  it holds** (user, 2026-11-13: "when i add a note, enter, then press note
+  again on the same input its blank … the notes should show below the
+  response option"). omp 18.20 writes a form option's note in its row's
+  detail ("  ✎ " and the note, or "  ✎ draft · " while the option is not
+  picked); the card now reads it (`C.FormField.notes`, by option number as
+  a string), keeps it in its copy of the form, and shows it under the
+  option as a plain ask's note. `n` (or a note's pencil) opens the card's
+  field with the option's note, as omp's own editor opens.
+- **A dialog not read yet says `loading the question…`** for its first 6 s
+  of waiting, not `answer in its pane` (the user: "i still see 'answer in
+  pane' as the ask loads"). After that, an unread dialog still says where to
+  answer it.
+- Sandbox, `busy6`: a note sent from the card showed under its option, and
+  a second `n` opened the field holding it. Form notes: tested on trees
+  built from the `choice` capture (`tests/ask.test.luau`).
+
+## Changes in 0.107.5
+
+- **A form note names its option at once** (user, 2026-11-13: "Add a
+  note on …" then "Add a note on Three"). Until omp's note step showed, the
+  card looked the option up in a plain ask's options, which a form has
+  none of. The answer now keeps the note's field, and the label comes from
+  that field's options.
+- **`esc` before omp's note opens closes the note, not more** (the user: "if
+  I hit esc during that pause, it escapes the card, not the note"). The
+  editor's `esc` took omp's field as open only once the list showed it.
+  Now `esc` on a note or Other… still on its way closes the card's field at
+  once, marks the answer `cancel`, and the back goes as soon as the list
+  shows omp's field (roster.luau `adopt`), with the options shown
+  meanwhile. Sandbox, `busy6`: `n` then `esc` with no pause closed the note
+  and it did not come back.
+
+## Changes in 0.107.4
+
+- **A form note no longer flickers** (user, 2026-11-13: "a little
+  flicker", after 0.107.3). The card recorded a note on a form's option
+  as a form tap, which ends at its ack, so the card's note field went
+  between the ack and the list that shows omp's note: field, options,
+  field. A note now waits for omp's note step, as a plain ask's note does.
+- **`esc` closes the note at once** (the user: "esc has a delay"). The card
+  kept omp's note until the next list. It now shows the options the note
+  opened from as soon as the back goes (`back_to` on the answer), and keeps
+  them over a list that still shows the note, until omp shows its options.
+  Sandbox, `busy6`: the open note was gone within 0.1 s of `esc`, the
+  dialog keys' cursor in place. A form note was not tried in the sandbox
+  (the fixture has none).
+
+## Changes in 0.107.3
+
+- **`esc` closes a note without saving, as omp's own `esc` (Keep) does**
+  (user, 2026-11-13: "is there a keyboard way to exit the note without
+  saving?"). In the card's field for a note or an answer of your own, `esc`
+  closes omp's field, empties the card's field and goes back to the options;
+  with the dialog keys on, the cursor stays on the option. A reply's `esc`
+  still only leaves the editor.
+- **A note on a form option no longer flickers** (the user: "there's a lag
+  and flicker after pressing n"). The note drops the card's copy of the
+  form for omp's dialog, whose question can be worded otherwise; the card's
+  field held the copy's question, lost its key and moved. It now holds the
+  question the card shows after the swap, and the dialog keys' cursor keeps
+  its place by the form's tab number, not its words. Sandbox, `busy6`: the
+  note field showed 0.4 s after `n`; `esc` went back to the options with the
+  cursor on the noted option. A form's note waits for omp's answer as
+  before (one round trip).
+
+## Changes in 0.107.2
+
+- **`n` notes a form's option too** (user, 2026-11-13: "`n` for note
+  didn't do anything", on an ask with radios and checkboxes). omp 18.20's
+  HTML form takes a note per option (its `n` and Note button), which
+  0.107.1 only sent for a plain ask. Now `n` sends omp's Note action on the
+  row under the cursor (`lib/ask.luau` `plan_form`, payload `note`), and the
+  card reads the form's open note (text role `omp.ask.note` "Note for …",
+  its editor, Keep and Save) as the note step: the card's note field opens,
+  its send fills the editor and presses Save, `back to the options` presses
+  Keep. Tested on a tree built from the `choice` capture and omp 18.20's
+  form code (`tests/ask.test.luau`); not yet tried against a live omp. The
+  card does not yet show a saved note on a form's option.
+
+## Changes in 0.107.1
+
+- **`n` in a dialog with the keys notes the option, as in omp** (user,
+  2026-11-13: "`n` opened the new agent pane"). Every other letter does
+  nothing while the dialog has the keys; `1` `2` `/` `,` `?` stay the
+  view's. The dialog's button (Next, Submit, Show) shows the Return key
+  setting's send key (`⏎`, or `⌘⏎`) while the dialog has the keys, not
+  `⌥⏎`. Sandbox, `busy6`: `n` opened the note on Beta; the Review's
+  button read `submit ⏎`.
+
+## Changes in 0.107.0
+
+- **A dialog answers from the keys, as omp's own does** (user,
+  2026-11-13: "the same behaviour as a normal response"). `⇥` on a card
+  that shows a dialog gives it the keys, as `⇥` opens a reply. A cursor
+  outlines one option: `j` `k` `↑` `↓` move it, `space` picks, checks, or
+  opens the field of your own, and the Return key's send key sends. The
+  setting decides that key as for a reply: `⏎` when Return sends, else
+  `⌘⏎` (the auto setting differs between a Mac pane and a touch pane).
+  `h` `l` `←` `→` (and a form's `⇥` `⇧⇥`) go to the previous or next
+  question with a select on omp's question tabs, the Review last; a form's
+  card moves at once (`lib/eager.luau`). `esc` gives the keys back. `⌃1–8`
+  and `⌥⏎` still work. The keys go back to the view when the dialog goes.
+  Tested: `tests/ask.test.luau` (the tab select against a real omp
+  dialog's tree), `tests/eager.test.luau`, `tests/route.test.luau`. Not yet
+  tried against a live omp, nor on the iPhone.
+
+## Changes in 0.106.3
+
+- **The open card no longer moves at the end of an undo time** (user,
+  2026-11-13: "yes do it"). The undo line was shorter than the header slot
+  that the needs-you lane keeps under an open card that is not the last
+  (38 px against 48 px on the phone, 34 px against 36 px wide). The lane's
+  scroll end was short by the difference, so the open card sat that much
+  lower through the undo time, then jumped up when the line went. The undo
+  line is now as tall as that slot (`cards.css`, `.ar-card.is-held`), so the
+  card stays in its place: sandbox, `busy6`, close of the last card, top 125
+  on the phone and 197 wide at every sample. Not yet seen on the iPhone.
+
+## Changes in 0.106.2
+
+- **A close of a lane's last card no longer leaves the next card hanging
+  off the bottom** (user, 2026-11-13, on the iPhone: "once the undo banner
+  underneath disappeared, the new active card spilled off the bottom
+  edge"). The open card's first and last marks (its height in the
+  carousel) counted the closed card while it folded away, so the card kept
+  room for a header below that was no longer there. When the fold ended, the
+  lane's scroll end came up and the card sat 38 px lower. When the list
+  dropped the agent, the card got its full last-card height and ran 56 px off
+  the lane (sandbox, phone 390 × 844, `busy6`: top 181 instead of 125). A
+  leaving card is now no neighbour for these marks, so the card takes its
+  full height in the same render that places it. A close still in its undo
+  time keeps the room for its undo line. Seen fixed in the sandbox for the
+  lane's last and first card; not yet seen on the iPhone.
+
+## Changes in 0.106.1
+
+- **The keyboard-down guess is gone** (user, 2026-11-13, on the iPhone:
+  "field remains active with keyboard down, and tap on card content brings
+  the keyboard back. not offensive to me"). 0.105.0's resize hook was to
+  leave the reply field when the pane grew a third taller at the same width,
+  for a drag on a row that puts the keyboard away with no event. It never
+  left the field: in the sandbox Tern called no `resize` while the phone
+  shell changed height (`cx` stayed 48 × 24), and on the iPhone the field
+  stayed in use. Nothing tells the plugin about that drag, so the behaviour
+  stays as it is, now on purpose: the field stays in use with the keyboard
+  down, a tap on the card text brings the keyboard back with the draft, and
+  a tap on the card header leaves the field. Nothing on screen changes.
+
+## Changes in 0.106.0
+
+- **No warm or cold tags on card headers** (user, 2026-11-13: "remove the
+  warm/cold badges from radar card headers"). The idle lane's first card of
+  each tier, its open card and a snoozed card no longer carry a `warm` or
+  `cold` tag at the right of the header. The cache line marks a warm card,
+  the rail's gap marks where the cold tier starts, and the Mac lane header
+  still says the open card's tier (`2 of 6 · idle`). A snoozed card's
+  corner is its × alone. Sandbox (baseline, 1280 × 860): the idle lane's
+  first card has no tag.
+- **The context line matches omp's own line** (user, 2026-11-13: "make
+  sure radar shows accurate ctx indicator, even when the omp session may
+  auto compact on idle"). Three changes:
+  - The card reads omp's own composer meter first when Radar read the pane
+    in the last 6 s, and the feed only for a pane with no fresh read. A
+    probe (omp 18.20.0, haiku) found the gap: after `/shake` ("Shook 3 tool
+    results (~40600 tokens freed)") omp's line said 31.7 % while the feed,
+    and so the card, still said 72.3 %, because `/shake` sends no event an
+    extension sees.
+  - The feed (`omp/tern-radar-feed.ts`) reads the context again at every
+    60 s heartbeat, so a pane Radar cannot read is at most one heartbeat
+    behind. omp sessions load the new feed when they restart.
+  - The line changes colour at omp's own steps (omp tui
+    `getContextMeterThresholds`): warning from 50 % or 150K tokens, red from
+    90 % or 500K tokens, whichever comes first. It was red only from a fixed
+    85 %, so a 1M window at 40 % stayed calm while omp's line was orange.
+    The fleet lane's context care card keeps its 85 % rule.
+
+  Idle compaction needed no change: the same probe, with
+  `compaction.idleEnabled`, a 1000-token idle threshold and a 60 s idle
+  time, compacted 80K to 44K tokens after 60 s idle, and the feed said
+  44 % about 4 s later (omp emits `auto_compaction_end` and
+  `session_compact` for an idle compaction, and the feed reads the context
+  again on both). Sandbox (baseline, 1280 × 860): the working card at 72 %
+  of 1M draws its line red.
+
+## Changes in 0.105.2
+
+- **The lane holds still while a reply is typed on the phone** (user,
+  2026-11-13, the two faults left after 0.105.0). With the keyboard up, a
+  drag on card text that does not scroll moved the whole lane and could take
+  the open card's header, the way out of the field, off the screen; the lane
+  no longer scrolls by touch while a reply is in use (cards.css), and the
+  text keeps its own scroll.
+- **A card alone in its lane fits it with the keyboard up.** carousel.css's
+  short-window `height: auto` for a first-and-last card beat the reply
+  rule, so a lone working card grew 7 px past the lane and the reveal of the
+  field put its header 11 px over the lane's top; it now takes the lane
+  exactly.
+
+Checked in Tern's phone client (402 × 464, keyboard up): drags on the text
+of three idle cards and the lone working card left the header at the lane's
+top (was moved to -94 and -150 px) with `softkeys.typing` still true; the
+working stream still scrolled inside its card; the lone working card is
+382 px in a 388 px lane (was 395); two keyboard up, drag, header-tap cycles
+left the open card in the same place. Not checked on the iPhone.
+
+## Changes in 0.105.1
+
+- **A crew card follows the Cache line setting** (user, 2026-11-13: "on a
+  crew card the cache line is under the header, even though my setting is
+  above - it should be like the others"). At `Top edge` the crew's cache
+  line is the card's top edge, open or closed, as on every other card; it
+  was always drawn under the crew's title row. The picked member's own line
+  draws no second one. Sandbox (`crew-asks`, 1280 × 860 and phone 390 ×
+  844): the bar sits on the crew card's top edge, one line per card. Not
+  checked on the iPhone.
+
+## Changes in 0.105.0
+
+- **A tap on a card header puts the phone's keyboard away** (user,
+  2026-11-13: "its difficult to escape focus", then after the
+  `prototype/card-focus` sandbox: "it needs to stay up on scroll so ... tap
+  the header should be the escape to drop the keyboard"). While a reply is
+  typed, no hidden field lies over any card header any more: a tap on the
+  open card's header leaves the field and the card stays open; a tap on
+  another card's header opens that card. Both are touches outside every
+  field, so the iPhone keyboard goes down. The text keeps its field, so a
+  drag there still scrolls with the keyboard up, and a tap on the text
+  still keeps typing. A search keeps its header fields. A drag that starts
+  on a header now drops the keyboard too. (This release also had the resize
+  hook leave the field when the pane grew a third taller at the same width,
+  for a touch that drops the keyboard with no event; it never fired, in the
+  sandbox or on the iPhone, and 0.106.1 removed it.)
+- **Headers far from the open card read** ("the headers themselves are
+  darkened on inactive cards a little too much"): every header around the
+  open card, and every line of a project card in the projects view, is at
+  85 % opacity whatever its distance (was 72, 50 and 35 %); only the size
+  says how far it is.
+- **The next idle row sits whole above the one row** on the phone ("the
+  next card header is slightly blurred under the navbar"): no fade on the
+  idle and fleet lanes' next row, the open idle card 6 px shorter, and the
+  other lanes' next header fades over its last 8 px instead of 24.
+
+Checked in Tern 0.9.18's phone client (402 × 464, keyboard up): a drag and
+a tap on the text kept `softkeys.typing` true; a tap on the open card's
+header (idle card, working card, crew head, crew member) made it false and
+left the field; a tap on the next row made it false and opened that card.
+Not checked on the iPhone.
+
+## Changes in 0.104.0
+
+- **The prompt above an open card's response takes one of two shapes**
+  (user, 2026-11-13: "peek uses old scroll up behaviour when response is
+  approx one screen height, else peek is a few lines truncated, tap to
+  expand (like thinking)"; 0.102.0 had no jank but no peek either). A
+  response of 16 lines or fewer at the phone's width opens at the end of
+  its text box, so the whole response shows with the prompt's foot at the
+  top edge, one scroll up. A longer response opens at its top with the
+  prompt cut to three lines and a chevron after its time; a tap on the
+  bubble opens it, another cuts it again (`ui.folds`, as a thought). Lines
+  are counted at the phone's width, so on the Mac's wider cards a response
+  of that length usually fits whole with its prompt above it. The roster
+  no longer reveals an anchor after the prompt: a `"start"` reveal also
+  scrolls the lane, which jammed the open card (0.100.5-0.101.3). It sends
+  one `scroll` op to `"end"` with the card's first frame, which moves that
+  text box alone. Proven in a fixture sandbox (Tern 0.9.18): on the phone
+  the bubble is already cut at the top in the card's first open frame and
+  the header never leaves the screen; on the Mac five steps 180 ms apart
+  show no jam and no content jump; a long response opens with the cut
+  bubble (71 px), and a click opens it (158 px) and cuts it again. Not
+  checked on the iPhone.
+
+## Changes in 0.103.0
+
+- **The send controls draw Tern's `send` icon** (user, 2026-11-13: "i want to
+  replace the up arrow on all send buttons with the tern send icon"). The
+  reply field's round button, the glyph that breathes while a reply goes and
+  rises at `sent`, the card-state glyph of a send on its way, the dialog
+  button's wait glyph and the new-agent form's start button all draw the
+  paper-plane `send` glyph instead of `arrow-up`, which keeps its other
+  meanings (move up, bring back, the carry line). Proven in a fixture
+  sandbox: the reply button and the start button show the paper plane
+  (shots of both); tests pin the glyph name.
+
+## Changes in 0.102.0
+
+- **The peek's reveal order is 0.100.4's again, restored** (user,
+  2026-11-13: "peek was working for non-handoff responses prior to your
+  work. so something seems to have gone awry in your work. maybe you made
+  wrong inferences at an early point"). 0.100.5 flipped the order — the
+  card's place before the anchor — on a sandbox reading that was wrong:
+  the anchor first makes the peek land with the card's FIRST paint (no
+  scroll after the open), and the place one frame later returns the lane
+  within a frame, exactly as 0.100.4's comment already said it did
+  ("sandbox, 2026-11-09"). The chain 0.101.1–0.101.3 built on the wrong
+  reading — the anchor 120 ms late, a corrective place after it, a
+  content-height gate — is gone, and with it the late place that also
+  moved the open card off the carousel's own end position (the user:
+  "card position not vertically central", "cards too tall so the bottom
+  can't be read"). What stays of 0.100.5 is its real fix: the crew card's
+  anchor names the picked member, so a crew card opens at its member's
+  response too. Verified in the sandbox (2026-11-13, frame captures): the
+  peek is in the card's first frame — the prompt bubble never shows whole
+  then jumps; a step to a short card moves nothing; the open card's
+  position holds at +800 ms; four quick steps 90 ms apart end settled
+  with no jam (tern-bug-notes item 30, corrected).
+
+## Changes in 0.101.3
+
+- **Switching cards no longer jams the open card at the lane's top**
+  (user, 2026-11-13: "switching cards still occasionally gives a janky
+  movement of the card to the top and back down, especially when moving
+  quickly on the phone"). A `"start"` reveal aligns its target at the start
+  of every scrollable ancestor, so the peek's anchor scrolled the card's
+  text AND the lane, and the card sat jammed at the lane's top with its
+  header cut until the next reveal put it back. Three changes: the anchor
+  is skipped outright on a card whose text box shows all of its content
+  (the estimate overcounts, so a skipped card truly fits — the peek is a
+  no-op there anyway); the corrective place follows the anchor 60 ms
+  later, one frame of jam instead of four; and every reveal timer checks
+  the open card it was armed for still owns the open, so a quick step
+  never fires the card you just left (sandbox, 2026-11-13: quick steps
+  over short cards show no movement at all; a long card, a crew member
+  and a narrow window all keep the peek; tern-bug-notes item 30).
+
+## Changes in 0.101.2
+
+- **The phone opens in its own layout again** (user, 2026-11-13: "when i
+  first open i mobile i see a desktop view with three tiny compressed columns
+  for about 10s - a major regression"). 0.101.0 drew every width from the
+  pane's size, which the host learns from Tern, and when the iPhone takes the
+  pane the host keeps the Mac's size until its next render (in a sandbox the
+  first frame after a wide window turns into the phone client shows the wide
+  layout; on the iPhone it lasted about 10 s). The `@media` blocks are back
+  as they were in 0.100.6, so each device lays the roster out for its own
+  window at once. The pane classes now only add the 1100 and 900 px layouts
+  to a pane that narrow in a wider window (`pw-1100`, `pw-900`; a generated
+  copy of each such block, `tools/pane_css.py`, checked by
+  `tests/styles.test.sh`), so a roster beside a shell still shows the two
+  stacks. A pane narrower than 640 px in a wide window now shows the two
+  stacks, not the one row (0.101.0 gave it the one row; 0.100.6 the wide
+  layout). Styles as loaded: 227881 bytes.
+- **The carousel on the phone** (the user: "the carousel isn't doing next/prev
+  smoothly any more"): not reproduced. In a sandbox's phone client, frames of
+  pip taps (next, next, back) change the same way in 0.100.4, 0.100.6,
+  0.101.0, 0.101.1 and this release: one roll over about six frames, then
+  still. The likely link to 0.101.0 [not proven]: the Mac and the iPhone
+  share the pane and its size, so with every width read from the pane the
+  phone could get the wide layout in the middle of a step; with `@media` the
+  phone's layout cannot change that way. If a step still janks on the
+  iPhone, it is not the layout.
+- Checked in fixture sandboxes: after a 1728 px window turns into the
+  phone client (402 × 874) the first frame shows the phone layout, as in
+  0.100.6 (0.101.0's first frame was the wide layout). The rects of the
+  lanes, cards, one row, dock, rail, sheets (settings, keys), the new-agent
+  form and the projects view at 1280 × 860, 1060 × 860, 900 × 860, 760 ×
+  900, 600 × 900, 1280 × 470 and in the phone client at 390 × 844, 402 ×
+  464 and 874 × 402 are the same as 0.101.1's (379 lists); against 0.100.6
+  only the split differs (two stacks, not four columns) and the open card
+  at 1280 × 860, which 0.101.1 places 44 px lower (its reveals, not the
+  layout). Not checked on the iPhone.
+
+## Changes in 0.101.0
+
+- **The layout follows the roster's pane, not the window** (user,
+  2026-11-12: "isn't it correct that responsive layout should adapt to pane
+  size, not window size? test if it helps"). Tern's `@media` sees only the
+  window, so a roster beside a shell in a 1728 × 1050 window (835 px) got the
+  four columns of a wide window: the context card's text one letter a line,
+  the key hints cut. Now it gets the two stacks, as an 867 px window does,
+  and at 404 px (a third pane) the one row and one lane of a narrow window.
+  The roster puts its pane's width classes on the root of the main view, the
+  dock and the sheets (`pw-wide` over 136 columns, `pw-1100` at 136 or
+  fewer, `pw-900` 111, `pw-640` 77, `pw-520` 62: the columns a full tab has
+  at those window widths, 7.8 px a column at Tern's default font), and every
+  `@media (max-width: …)` block is now the same rules under
+  `:where(.pw-…)`, which adds no specificity, so each rule keeps its weight
+  and place (`tools/pane_css.py`; `tools/carousel-css.py` writes the
+  carousel's through it, and its wide layout now sits under `pw-wide`, so
+  the two stacks no longer undo it). Heights stay `@media (max-height:
+  500px)`: the phone's keyboard changes them, and CSS sees that before a
+  render. One rule stays on the window: the one that drops Tern's own
+  region padding on a phone. The classes change one render after the pane
+  does (a split, a closed pane and back to a full tab were checked).
+- Styles as loaded: 218777 bytes (217800 before): the class conditions cost
+  the bytes the carousel's undo saved.
+- Checked in fixture sandboxes, this release against 0.100.4: the rects of
+  the lanes, cards, one row, dock, rail, sheets (settings, keys), the
+  new-agent form and the projects view are the same at 1280 × 860, 1060 ×
+  860, 900 × 860, 760 × 900, 600 × 900, 1280 × 470 and in the phone client
+  at 390 × 844, 402 × 464 and 874 × 402 (270 rect lists, no difference);
+  `tools/shots.sh` and its steps differ from 0.100.4's run only where two
+  runs of 0.100.4 differ (scroll and animation frames). In a 1728 × 1050
+  window split with a shell the roster shows the two stacks
+  ([shot](docs/split-beside-shell.png)), with a third pane (404 px) the one
+  row, and closing the other panes gives it the wide layout again. Not
+  checked on the iPhone.
+
+## Changes in 0.100.5
+
+- **Show its folder in the Files pane** (user, 2026-11-12: the git block "is
+  no use for non-git projects"): a card menu entry that shows Tern's own Files
+  pane, the file tree, at the agent's folder. The agent's pane comes forward
+  and takes the focus, then the window half runs Tern's built-in `files`
+  command (`cx:command("files")`); the Files pane lists the focused block's
+  folder, so it shows the agent's. A root pinned in the pane stays pinned, and
+  an agent of another window refuses before the view moves (`no Files pane: no
+  pane … in this window`). Proven in a sandbox with a real omp agent: the pane
+  showed with the agent's folder as its root. Not proven: the phone (the entry
+  reaches the Mac's window half from there, as the git block entry does).
+
+## Changes in 0.100.6
+
+- **Only the asker says `from` after an answer** (user, 2026-11-12: "both
+  HOME and THUMB show "started by" each other on their radar card"). HOME
+  asked THUMB (`expects_reply`) at 13:56:19; the two were one crew while HOME
+  waited. THUMB replied at 14:02:44 (`reply_to`, no reply asked), and the
+  reply started HOME's turn. THUMB worked on for 77 s. The crew rule did what
+  it says: a delivered reply that asks nothing back ends the wait, so the crew
+  ended and each agent got its own card. Both `from` marks were true (HOME's
+  question started THUMB's turn, THUMB's answer started HOME's), but
+  together they read as a loop. An agent that has answered its sender in this
+  turn (a handoff with `reply_to` set to the id of the handoff that started
+  the turn, or with no envelope id, any message back to the sender since the
+  turn started) now drops its `from` mark: the rest of its turn is its own.
+  The crew rule and `links_v1` are unchanged.
+- Checked with `bash tests/run.sh` (new checks in view_agents; the answer
+  check failed on 0.100.4). Not checked in a sandbox: the mark looks as
+  before, and only when it shows changed.
+
+## Changes in 0.100.4
+
+- **A side question with no answer says so** (user, 2026-11-12: "the /btw
+  response never came through (on the TABS session)"). omp saved TABS's
+  `/btw` recap as `complete` with an empty answer, 11 s after it was asked
+  while the agent worked; the card showed the question and nothing more. omp
+  18.19 runs a side question with the agent's tools and keeps only its text,
+  so a reply that is only a tool call or only thinking is empty (which one
+  TABS got is not known: omp logs nothing of it). The card now says
+  `no answer`; ask again.
+- **Follow-ups show on the card.** omp 18.19 keeps a follow-up asked in its
+  BTW sheet in the topic's `followUps`; the card read only the first turn and
+  read a finished file once. It now shows the latest turn and reads a
+  finished file again every 5 s (`Btw.AGAIN_S`). Seen in a sandbox with a
+  real haiku omp: a follow-up asked in the sheet, and one added to the file
+  while the card was open, both showed.
+
+## Changes in 0.100.3
+
+- **A message after `/btw` goes through** (user, 2026-11-12: "When I use
+  /btw in Agent Radar any subsequent message gets a error saying it couldn't
+  confirm the message went through and then if I check the actual pane the
+  BTW window is still open and blocking the message"). Under Tern, omp's
+  `/btw` answer opens as a modal "BTW history" sheet in the pane; Tern held
+  a message to the idle agent until the sheet closed, so the card said
+  "delivery not confirmed". Every send from the card now presses the
+  sheet's Close first, in the same call (`radar.btw_close`, window.luau
+  `close_btw`). A running answer keeps running and stays on the card.
+
+## Changes in 0.100.2
+
+- **The left thumb keeps the back arrow on the left** (user, 2026-11-12:
+  "the left thumb mode moved the back arrow to the right side of the field.
+  back arrows should stay on the left"). The Thumb setting mirrors the one
+  row's closed set, but the open row (‹ and the search, and step 1 of the
+  new-agent form) keeps its order: back stays at the left of the field.
+
+## Changes in 0.100.1
+
+- **The left rail sits hard against the edge** (user, 2026-11-12: "theres
+  a gap between the screen edge and the rail thats larger than the right
+  side gap in the opposite mode"). With the left thumb the rail's bar is
+  3 px from the block's edge, as on the right, upright, on its side and with
+  the keyboard up, and the card gets back its 10 px. Tern 0.9.18 still keeps
+  the screen's left 20 px for its back swipe, so the rail reaches 10 px
+  farther in: its taps land from x 20 to 42, as before.
+
+## Changes in 0.100.0
+
+- **Icons, one family** (user, 2026-11-12: "improve the icons ... any
+  inconsistencies or mixed semantics? and icon upgrades available for a
+  more premium look?"; then "land directly after you check the visuals").
+  Every mark that was a Unicode glyph is now one of Tern's icons, in the
+  stroke of the other controls: the reason and request-group icons on the
+  pill and the arrival banner (see the table under **Palette**), the to-do marks (check, chev-r,
+  slash-circle, minus, and a ring for pending), the draft and note pens, the
+  crew's `tree` (it was ⑂, a git branch's look) and the ask marks' checks.
+  `finished` and no reason are a dot.
+- **The lane toggle's working mark** (the user: "use the tern loader when user
+  is not on working pane and agents are working. else a static variant"):
+  Tern's starburst spinner, as a working card's lamp, while agents work;
+  the starburst held still (`✳`, muted) at none; on the working lane its
+  word, as before. The hold sheet's rows, which take an icon name only, show
+  working as `run`. Reduced motion holds the spinner on its starburst.
+- **Find on the phone is a round magnifier**, like ＋ and the view switch
+  (the user: icons "might look better than text" than `find/filter`); a kept
+  filter shows a funnel and its text with its ×. The Mac's pill leads with
+  the magnifier (or the funnel) before `find/filter`, as **＋ new agent**
+  leads with its plus.
+- **One meaning per icon:** `refresh` meant working, a stuck step and the
+  settings' Reset; now a stuck step is `octagon-alert`, a long step `timer`,
+  and Reset `revert`. `pause` is idle only (waiting is a hand); the idle
+  tiers are `sun` (warm) and `pause` (cold), not `timer` and `clock`. The
+  view switch's way to the projects is a folder, not `columns` (which drew
+  the lanes). The fleet is `stash` (`layers` was also the model option's).
+  The palette's settings command is `sliders`, as the row's, and "next idle
+  agent" is `pause`, not `check`. The project page's ask-an-agent fix is
+  `sparkle`, as the Bases page's ask-your-agent button (`sparkles` is not in
+  Tern 0.9.17's icon set). `pencil` and
+  `warning` became Tern's `pen` and `warn`.
+- Styles room for it with no visual change: some long CSS comments are
+  shorter (styles 253881 bytes).
+- Checked in a fixture sandbox at 1280 × 860 dark and light, 760 × 900,
+  390 × 844 (phone client) and 874 × 402: the `palette` scenario's pills,
+  the spinner and the still starburst (`calm`), a kept filter, an answered
+  ask mark, the lane toggle's hold, the `landing` banner's icon, and
+  `tools/shots.sh`. The reduced-motion rule's frame, applied without its
+  media query, holds the spinner on `✳`; the media query itself and the
+  iPhone were not checked.
+
+## Changes in 0.99.0
+
+- **A card that comes into the needs-you lane while you look at it is
+  easy to see and one thumb tap away** (user, 2026-11-11 and 12, the
+  landing prototype, design F with a 6 s hold: "build F/6s, deploy"). Its
+  header shows in the colour of its reason (the colour its pill and its rail
+  pip have), not in the accent, which still says which card has the keys
+  ("currently it's animated with the same active border colour as the
+  active card"). A sheen crosses the header, its pip grows and rings twice,
+  and a flourish shows its class: fire for omp's question with a warm cache,
+  sparkle for a classified decide, tell or sign in, or an offer, a tick for
+  done, a shake for failed or stuck ("one coming in warm with a question in
+  orange could have a little bit of a fire. Something else might have a
+  little sparkle or green tick").
+- **The banner** ("a shorter, like half phone width banner that appears on
+  the next card header … on the left side it would be above the active card
+  and … on the right it would be below"): half the header of the card under
+  the open one, left for a new card above the open card, right for one
+  below; the header keeps its title and pill in the other half. It shows the
+  new card's mark, title and reason and a line that runs out over 6 s; a tap
+  opens the card. Both sides can show at once; on one side the oldest shows
+  and `+N` counts the others, which follow. With no card under the open one
+  the banners hang above the open card's context line (clear of the reply
+  field and quick replies); with no card open, at the lane's foot.
+- **The next card itself** ("perhaps there should be no split"): a card that
+  lands right under the open card gets no banner. Its own header takes an
+  edge and a wash in its tone, `new` before its pill and the 6 s line.
+- **Tap guard** ("how can we avoid an accidental mispress?"; "should the
+  guard be applied to the rail as well?"). A tap does what the screen showed
+  half a second before it:
+  - While you tap or press keys, a card that would come into the needs-you
+    lane keeps its last place until 1 s after the last one (20 s at most);
+    the rest of the list comes in at once. So the rail's pips, the headers
+    next to the open card and the tab's count hold still under the thumb.
+  - A banner shows only after 1 s without a tap, key or card change, and
+    its 6 s start then. For its first 0.5 s it takes no taps: a tap reaches
+    what is under it. It keeps its card while it shows, and takes taps
+    through its way out and 0.3 s after.
+  - A banner whose header moves (a step, or a card that lands under the open
+    one) or that a field, search or sheet hides waits for a still lane again,
+    unless its 6 s are over. When a list change (not your input) moves it,
+    its tap area stays where it was for 0.5 s, so a tap already on its way
+    opens its card. The right half hides the header's snooze and ×, which it
+    would move under the thumb.
+  - The banner covers the next card's header row only, also where a wider
+    lane shows the card's text under it, and it shows on a crew's card too.
+- The projects view keeps the accent slide-in for a new card.
+- Styles room with no visual change: comments in nine style files are
+  shorter (14.5 KB), so `arrival.css` fits under Tern's limit
+  (`tests/styles.test.sh`). `lib/arrival.luau`; tests in
+  `tests/arrival.test.luau`; a `landing` fixture scenario (five agents end
+  their turns over 35 s).
+- Checked in a fixture sandbox (Tern's phone shell at 402 × 874, dark and
+  light, signal and multicolour; 1280 × 860 and 760 × 900 dark): each arrival
+  of the scenario, the last card open (the banner above the context line) and
+  no card open (the lane's foot); scripted taps: eight steps on the rail and
+  eight on the headers while a card landed all opened the card aimed at (the
+  card came in 1.3 s after the last tap), a tap 0.13 s after a banner showed
+  opened the card under it, at 0.65 s the new card, 0.39 s into its way out
+  the new card, 0.96 s the card under it. A review found five faults, all
+  fixed (three with a test): a moved banner's tap area, a render timer that ran
+  before a second deadline in its 50 ms slot, a crew card that dropped the
+  banner, a banner that covered half of a taller card, and a held crew
+  card counted twice. Not checked on the iPhone, with reduced motion, on a
+  real crew, or with a real omp. With the phone on its side the lane shows
+  only the open card, so the next card's header and its banner are out of
+  view (the pip and the marks still show). On the Mac's one-line header the
+  fire's flames are cut at the top.
+
+## Changes in 0.98.0
+
+**Bases are domains.** User, 2026-11-12: "the new agent feature really begs
+some form of base or grouping of projects, I think, for most users. The
+current flat structure is potentially going to overwhelm or frustrate users
+that are used to having groupings in Claude and ChatGPT." A base, the folder
+a new project goes in, is now a domain of the shared agent-domains registry
+(`${XDG_CONFIG_HOME:-~/.config}/agent-domains/domains.json`, contract version
+1 with amendment 1, `~/@dev/agent-domains/CONTRACT.md` at `57d6ddb`), which
+the omp side and your own scripts read too. The first path of a domain is its
+base. Set up in two places only:
+
+- **The new-project step**: the bases are pills over the name; the one used
+  last is chosen, `⇥` (`⇧⇥`) or a tap picks another, and the folder line
+  follows the pill. In list mode a **+ folder** pill turns the name into a
+  path; `⏎` adds it as a base and chooses it. A path from `/` or `~` is used
+  as typed. With no bases at all the step is as before (one folder).
+- **Settings › Bases** (`3`): a mode switch. **a list**: one line per domain,
+  its name and its base folder as fields (a rename removes the `from` mark),
+  the projects and omp sessions it holds, its other paths and the omp side's
+  grants and limits, ↑ ↓, a trash with undo, an add line. **a pattern**: a
+  small regex dialect (`lib/rx.luau`) over Radar's own walk of the home
+  folder (breadth first, 3 levels, at most 2000 folders; no hidden folders, no
+  `~/Library`, no `node_modules`, never inside a git repository), checked and
+  previewed; `⏎` writes its folders as domains marked `"from": "pattern"`.
+  Mode, pattern, description and the base used last are Radar's keys,
+  `editors.agent-radar` in the registry.
+- **Ask your agent** (both modes) runs your own omp in the background with
+  Radar's hidden prompt and your text, and its JSON reply fills the list or
+  writes the pattern; **continue in a pane** resumes that session in a tab
+  and the page follows the reply file it writes. Round 5 of the prototype
+  sent a listing of the home folder, hidden file names included, to the model
+  provider; now the run cannot look at the disk: the prompt carries Radar's
+  walk with the omp session counts (only folders with a repository or a
+  session below them, plus the home folder's own names), omp runs with
+  `--no-tools --no-extensions --no-skills --no-rules --no-context-files
+  --approval-mode always-ask`, in an empty folder of Radar's data folder, with
+  an overlay that makes `/` a restricted folder (so the user's MCP tools,
+  which stay listed, need an approval print mode cannot give), and ages are
+  days, so the prompt is the same all day. Your text goes after `--`, and
+  each `@` that omp would read as a file mention (at the start, or after a
+  space, a bracket or a quote) gets a word joiner before it: omp reads an
+  `@path` in a message into the prompt even with `--no-tools`. Capped at 120 s and $0.25. One real
+  run on the user's home (sandbox, temp registry): 10 s, $0.058, one request, no
+  tool call, the session file lists no built-in tool.
+- **Writing** follows the contract: only domain names, `paths`, `from` and
+  `editors.agent-radar` change; every other key (and the key order) is
+  written back as found (`lib/ojson.luau`). `tools/domains-write.sh` takes the
+  lock (`mkdir`, its pid, 2 s of retries, a dead pid's lock removed through
+  `.lock.break`, never by age), checks the file is still the text Radar read
+  (else Radar reads and changes again), and renames a temp file from the same
+  folder over it. A held lock shows its reason under the row. `"owner":
+  "hand"`, another version or text that is not JSON: read only, with why.
+- **Seeding**: the old **New projects folder** setting and `AGENT_RADAR_ROOTS`
+  show as pending bases until your first change writes them (named after the
+  folder, `"from": "seed"`) and `editors.agent-radar.seeded = 1`; a domain you
+  delete never comes back. Radar does not import `~/.omp/agent/domains.yml`
+  (the agent-domains CLI does).
+- **The repos layer** reads every domain's folders.
+- General's **New projects folder** row is gone (Bases replaces it); a saved
+  value is now only a seed.
+- Launch does not change: omp resolves the domain itself.
+- Tests: `tests/domains.test.luau` runs every case of the vendored
+  `which.json` (25), `registry.json` (11) and `seed.json` (11)
+  (`tests/fixtures/agent-domains/`, commit in `CONTRACT_COMMIT`);
+  `tests/domains_file.test.luau` and `tests/domains_write.test.sh` cover a
+  live lock, a dead lock, a change between two reads, `owner: "hand"`, the
+  seed marker and the sandbox guard; the real
+  `~/.config/agent-domains/domains.json` is checked untouched. A sandbox
+  (`AGENT_RADAR_FIXTURE`) uses the registry only when `XDG_CONFIG_HOME` is a
+  temp folder, and `AGENT_RADAR_BASES_HOME` may give it a fake home.
+- Not proved: the phone (a Mac window in Tern's phone shell); continue in a
+  pane in this release (the verb and command are built; the pane run was
+  proven in prototype round 4); a symlinked registry (tern.fs reads it as not
+  readable, so it shows read only).
+
+## Changes in 0.97.1
+
+- **New default actions reach saved lists** (user, 2026-11-12: "is there
+  any way we can maintain this … with users with custom lists?"). The
+  settings now record which revision of the defaults the saved list knew
+  (`actions_rev`); a list from before gets each later default once, after
+  the default before it (else at the end), unless it has that button text
+  or prompt already. A default removed after that stays removed.
+- **advise** is now **advise me**: it reads as what you say to the agent,
+  as **you decide** does.
+
+## Changes in 0.97.0
+
+- **Close with an undo, not a sheet** (user, 2026-11-12: "prototype a
+  version that closes without a confirmation prompt, but instead shows an
+  undo toast/banner momentarily"; of the prototype's designs, "I prefer B";
+  "6s"; "maybe only the working lane should have a confirmation prompt").
+  The × (and `x`, and the menu's close) on a card in needs you, idle or
+  fleet folds the card at once to one line where it was: its title and
+  **Undo** over a line that drains for 6 s. The next card opens. Nothing goes
+  to the window until the 6 s end; Undo (the button, `u`, or ⌘Z while no
+  field has the keys) sends nothing and opens the card again. Closes in a
+  row share one clock that each close and undo start again, so five closes
+  and five undos send nothing, newest back first. A held card is out of
+  `j`/`k`'s order, and an undo clears a search that hides it. A working
+  agent, a background agent, a crew's card and the projects view keep the
+  close sheet. A roster that reloads within the 6 s drops its held closes
+  (the agents stay open).
+  `lib/close_undo.luau`; tests in `tests/close_undo.test.luau`.
+- **`x` closes in every lane; `X` is gone** (the user: the idle lane's shift+x
+  "should be the same as the other lanes"). `x` was the needs-you lane's
+  close and `X` every other lane's.
+- **Counts drop a card on its way out** (the user: "drop held cards from the
+  counts too"). A lane's count, the open card's `N of M`, the phone's lane
+  toggle and the idle lane's rail drop a held or folding card at once and
+  take it back on an undo (`Model.settled`).
+- Checked in a fixture sandbox at 1280 × 860 and 402 × 874 (phone shell):
+  `x` on a needs-you card (count 7 → 6, `1 of 7` → `1 of 6`, rail 7 → 6),
+  `x` in idle (idle rail 3 → 2, `u` back to 3), ⌘Z, the working card's `x`
+  (the sheet), and a held close sent 6 s later. Not checked on the iPhone or
+  with a real omp.
+
+## Changes in 0.96.0
+
+- **Yes and no only where they answer** (user, 2026-11-12, after "yes" to
+  a question that asked to keep or remove a link). The classifier now says
+  what answers each request (`answer`: `yes_no`, `choice` or `open`; a new
+  field in its schema, which keeps the categories as they were). One
+  request that is a pick between options hides **yes** and **no** and
+  shows two new defaults in the new state **choice**: **you decide** ("You
+  decide: pick the option you recommend and go ahead.") and **advise me**
+  ("Which option do you recommend, and why? …"). One open question shows
+  neither. A request with no `answer` (the phrase rules, a turn classified
+  before 0.96.0) keeps **yes** and **no**. Checked with the
+  default model (GLM 5.3) on 10 one-request turns written for the check:
+  10 of 10 answers as expected (4 yes or no, 4 choices, 2 open), the
+  categories unchanged. This is not the 400-turn study: the study found
+  that the kinds cannot tell a permission from a choice, so a wrong
+  `choice` on a real turn is possible.
+- **The asks tray** (0.95.1): one request marked in the reply has no tray
+  (the bar's yes answers it); with more, the tray is folded until the
+  first tap on a mark, and its head says "3 questions (1 answered):".
+
+## Changes in 0.94.3
+
+- **The rail drops a leaving card's pip at once** (user, 2026-11-12: "the
+  rail pills don't update immediately"). A card that folds away (a close
+  you confirmed, or a dismissal of a card that is not open) kept its pip
+  until the next list moved it on. Now its pip goes as the card folds, and
+  it comes back with the card when the act is refused. The open card keeps
+  its pip while a dismissal folds it, since the rail shows only with an
+  open pip. Checked in a fixture sandbox at 1280 × 860 by counting the
+  needs-you rail's pips: a close went from 6 to 5 at the confirm, and a
+  dismissal of the open card kept 7 until the list showed 6 (no blink).
+
+## Changes in 0.94.2
+
+- **A closed card leaves at once** (user, 2026-11-12: "a slight delay on
+  closing before the card disappears"). The card stayed until omp had
+  exited and the next list dropped the agent. Now the confirm in the close
+  sheet slides the card out as a dismissal does (`is-leaving`), and the
+  next card opens then, not at the window's answer (0.94.1). A refused or
+  failed close brings the card back, and the dock says why; the card shows
+  again also when 4 seconds go by after the window's `done` with the agent
+  still listed. Checked in a fixture sandbox at 1280 × 860 (a shot 150 ms
+  after ⏎: the card already gone and the next one open, for a middle and the
+  last needs-you card and an open working card); not checked with a real
+  omp, on the iPhone, or with a refused close.
+
+## Changes in 0.94.1
+
+- **Closing the open card opens the next one** (user, 2026-11-12: "the
+  next card in the queue should automatically become active" after the
+  close ×). The window's `done` for a close used to clear the open card, and
+  it comes before the list drops the agent, so the selection moved on but no
+  card was open. Now, in the agents view, the card nearest the closed one in
+  its lane opens at that answer (the next one, or the one above when it was
+  the last), as after a dismissal. A crew member's close already showed the
+  crew's next need. The projects view still closes the card in place. Checked
+  in a fixture sandbox at 1280 × 860 (`x` then ⏎ on a middle card, the × then
+  ⏎ on the last one) and 390 × 844 (a crew member's ×); not checked on the
+  iPhone or with real agents.
+
+## Changes in 0.94.0
+
+- **A widget for Tern 0.9.17's widget bar**, `agent-radar/queue`: the
+  queue's length, its head with its reason and the head's cache minutes
+  (`4 need you · W3 dialog · 4m`), a ring of the head's warm cache life, the
+  error tone for a failed turn in the queue, and a click to the head. See
+  [The widget](#the-widget). The status segments are unchanged.
+
+## Changes in 0.92.0
+
+- **A setting for the new projects folder** (user, 2026-11-12: "yes add
+  it"). General settings has a last row, **New projects folder**: a text
+  field for `~`, a path from `~/` or a full path (trailing slashes go; any
+  other value is refused with its reason under the row and not saved). A
+  plain name in the new project field goes there, and the repos layer reads
+  that one folder. With the row empty, the first folder of
+  `AGENT_RADAR_ROOTS` counts, else the home folder; the row says which
+  (`now: ~ (the home folder)`, `now: ~/@dev (from AGENT_RADAR_ROOTS)`,
+  `now: ~/@dev (set here)`). It is `project_root` in the `settings` kv
+  value, shared by every window. A sandbox still makes new projects in its
+  own folder under /tmp.
+
+## Changes in 0.91.2
+
+- **A new project goes under the home folder** (user, 2026-11-12: "new
+  projects in radar default to @dev, which should only be for me. default
+  to home folder"). With no `AGENT_RADAR_ROOTS`, a plain name in the new
+  project field makes `~/<slug>`, not `~/@dev/<slug>`, and the repos layer
+  reads git repos one level under the home folder. Set
+  `AGENT_RADAR_ROOTS` in Tern's environment to keep another root.
+
+## Changes in 0.91.1
+
+- **yes sends `yes`** (user, 2026-11-12: "does it make more sense to
+  remove the guess chip, and have yes quick reply always just be
+  \"yes\"?"). The default **yes** sends `yes`, not
+  `Yes, go ahead: “<question>”`, so the button sends what it says, and the
+  `guess` chip is gone. `{ask}` is gone too: a saved **yes** with 0.91.0's
+  prompt sends `yes`, and any other action loses the placeholder with the
+  colon or dash before it.
+- **Yes and no stay off for two or more requests** whether the marks are
+  on or off and the card is open or closed: before, they left the row only
+  while an open card drew marks.
+
+## Changes in 0.91.0
+
+- **Quick actions** (user, 2026-11-11, after the quick prototype: "card a,
+  settings p", "add your recommendations"; then "what happened to that?"
+  about the parts 0.90.0 left out). The four quick replies and three steer
+  chips are one list of actions: each has a button text, what it sends,
+  the states it shows in, and for text how it goes to a working agent (now,
+  as a steer, or after its turn through omp's follow-up queue). A card shows
+  the actions whose states hold, in one row that scrolls sideways; a chip on
+  a button's corner flags `btw`, another command, `steer`, a clock for a
+  send that waits for the turn's end, or `guess`. 12 defaults, several from
+  Anthropic's "Prompting Claude Fable 5.2". See **Quick actions** under the
+  card. The Replies page is settings P: what a card shows in each state,
+  then one line per action with `↑` `↓` (and `⌥↑` `⌥↓`), a trash with
+  undo, **defaults**, and in the edit the states as chips, omp's notes on a
+  command and an ⓘ. 0.90.0's slots migrate once (the defaults, then each
+  slot you changed).
+- **Yes and no step aside for the marks:** a card that marks two or more
+  requests on its reply leaves out the actions that show only when it asks.
+- **`{ask}` never agrees to half a sentence:** the classifier's quote, cut
+  at the list's 160 characters, ends at its last sentence end, or the
+  action goes without it. A question the phrase rules found goes without
+  the quote too, marked `guess`.
+- **The feed lists omp's extension and skill commands** (`commands`,
+  omp/FEED.md), and the list carries their union, so the settings warn when
+  an action sends a command no omp here lists. omp's API leaves out command
+  files, so the warning says one may still add it. A running omp loads the
+  feed's new field after a restart.
+- **Long reply** reads the feed's whole length of the final message
+  (`turn.last.final_chars`), not the card's message that the list cuts.
+- **Styles room:** about 15 KB of CSS comments shortened and three dead
+  rules removed (no visual change; compared pixel by pixel in a fixture
+  sandbox), plus the old slot rows' rules. The styles total about 252 KB,
+  under the test's 8 KiB margin again.
+- Checked in a fixture sandbox (scenario `actions`, one agent per state):
+  Mac dark, the phone size and the phone client; the sends (⌃1 "yes" with
+  its quote, "then test" to omp's queue, `/handoff` held for the turn's
+  end); the Replies page's edit, states, save, trash and undo, `⌥↑` `⌥↓`
+  and defaults; the classifier off. Not tried: the iPhone, and a real omp's
+  answer to each action.
+
+## Changes in 0.90.0
+
+- **What a reply asks, marked on it** (user, 2026-11-11: "draw the
+  questions onto the actual model response … The user can tap it and that
+  opens a little pop-out to answer"; "build it. gated in settings, default
+  on (if classifier is on)"). The open card marks each request the
+  classifier found where the reply says it, with a numbered badge; a tap
+  opens its answers in a small card under the mark, and a pick writes a
+  numbered line into the reply field, which goes only when you send it.
+  The requests leave the card's top for a tray over the bar (how many,
+  how many answered, next ›, your call on all, and those the reply does
+  not hold word for word). New setting **mark what a reply asks**, on by
+  default, and only while the classifier is on. The window now keeps the
+  classifier's `need`, `required` and `only_user` for each request (it
+  dropped them). See **What a reply asks, marked on it**. Built from the
+  quick-actions prototype (branch `prototype/quick`, rounds 7 and 8).
+  Checked in a fixture sandbox, Mac dark and light and the phone size;
+  not on the iPhone.
+- An open settings sheet saved before a reload comes back only when the
+  settings have the same rows: the new row moves every row after it, and a
+  quick reply's edit restored by its old row number would have saved into
+  another slot. A sheet saved by an earlier version closes once.
+- The styles total 258,896 bytes: under Tern's limit of 262,144, but
+  `tests/styles.test.sh` keeps failing on its 8 KiB margin, as it did on
+  0.89.6 (254,807 bytes).
+
+## Changes in 0.89.6
+
+- **The active card's cache bar is full height again** (user, 2026-11-11:
+  "the indicator line is now too thin"). 0.89.5's 2 px ring covered the top
+  2 px of the 4 px bar. With the cache line on top, the active card's bar now
+  sits under the ring, and its header moves back up behind the bar, so the
+  header does not shift. The bar is 4 px on every card. Checked in a fixture
+  sandbox, dark and light, at 1728 × 1050; not on the iPhone.
+
+## Changes in 0.89.5
+
+- **The active card's ring is one line** (user, 2026-11-11: "the prior
+  error is back now. youd need to zoom in to see the double border"). The
+  ring was two 1 px lines: the card's border and a line laid inside it
+  (`::after`). On straight edges they met with no gap, but each corner drew
+  two anti-aliased arcs with a dark seam between them. Now `::after` draws
+  the whole 2 px ring and the card's own border is clear (the fill stops
+  inside it). This was on every active card since 0.86.0. Checked zoomed in
+  a fixture sandbox, dark and light, at 1728 × 1050 and 390 × 844, with the
+  cache line under the title and on top; not on the iPhone.
+
+## Changes in 0.89.4
+
+- **The active card's cache bar looks like a cache bar again** (user,
+  2026-11-11: 0.89.3 tinted the bar's track the ring colour, so the empty
+  part became solid border and the bar lost its look). The active card keeps
+  its 2 px ring over the grey bar, as in 0.86.0. Other needs-you cards keep
+  the 0.89.3 fix: with the cache line on top, the bar is their top edge, with
+  no border line over it (in Spotlight the active card too). Checked in a
+  fixture sandbox at 1728 × 1050 and 390 × 844; not on the iPhone.
+
+## Changes in 0.89.3
+
+- **One top edge on a needs-you card with the cache line on top** (user,
+  2026-11-11: "in radar i get a double top border on the first card in a
+  lane"). With the `Cache line` setting at `Top edge`, the card drew its own
+  1 px top border over the 4 px cache bar, and the active card drew its 2 px
+  ring over it: a line above a line. 0.18.5 dropped that border; 0.79.0
+  brought the setting back without the rule. Now the cache bar is the
+  card's top edge, and the active card's ring closes through the bar (its
+  track takes the ring's colour). The `Under the title` setting is
+  unchanged. Checked in a fixture sandbox at 1728 × 1050 dark and light and
+  390 × 844; not on the iPhone.
+
+## Changes in 0.89.2
+
+- **A form's Submit says why it did not send** (user, 2026-11-11: "in
+  another session the ask reverts to q2 of 3 after i tap submit"). A
+  recording of that card showed omp's own doing: the second question was a
+  number field, `Load threshold, as a multiple of the core count`, holding
+  `set a pretty high bar`; omp's Review said `1 answer needs a fix · Submit
+  opens the first`, and its Submit opened that question again, as omp does
+  for a field that fails its check. The card showed neither why nor the
+  notice's warning. Now:
+  - The card reads omp's error under a field (role `omp.ask.error`,
+    `Enter a number`) and shows it under that field in the error colour.
+  - The Review's notice is in the warning colour when an answer needs a fix.
+  - The card's copy of the form checks every field at Submit as omp does
+    (`required`; a number field's number, `min` and `max`; `minlength`,
+    `maxlength`; email; a URL's scheme; `lib/form.luau` now keeps those
+    attributes): it opens the field that needs a fix at once with omp's
+    words, and a change to the field drops them. A field with a `pattern`
+    (a JavaScript regular expression) leaves the Submit to omp.
+  - Other… on a radio clears its options in the copy, as omp does.
+
+Checked in the fixture sandbox (`form`; the fixture's Submit now checks a
+number field and a required one as omp does): `lots` in Days put the
+Review's notice in the warning colour, Submit opened question 3 with
+`Enter a number` under Days at once and still 6 s later, and `14` cleared
+it, set the Review to `All set` and sent the form. Not checked: the phone
+and the light theme for the new error line (it reuses the call stream's
+failure text style), and a real omp's error node (read from omp 18.18.8's
+source, not a capture).
+
+## Changes in 0.89.1
+
+- **A ticked box no longer flips back for a moment** (user, 2026-11-11,
+  answering a three-step form on the iPhone: "sometimes i toggle a box and
+  it switches back"). After an answer the window read the pane again only
+  until the dialog first changed. omp may draw an answer's change, or two
+  answers sent back to back, over more than one frame, so the list could
+  stop at the first of two ticks; the card's copy then waited for the
+  second tick, gave up after 2 to 3 s and showed omp's older dialog (the
+  box unticked) until the next poll ticked it again. The window now reads
+  the pane through its whole schedule after an answer (about 2.4 s) and
+  stores the list each time the dialog changes, and the copy waits 4 to 5 s
+  (`Eager.SETTLE_S`) before an older dialog may replace it.
+
+The cause is my reading of the code, not a reproduction: the fixture draws
+every answer at once, so a sandbox cannot show omp's frames. Checked in the
+fixture sandbox (`form`) that the ticks, Next and the Review still show at
+once and still match omp's dialog 6 s later. A double tap that toggles a
+box twice would look the same and is not ruled out.
+
+## Changes in 0.89.0
+
+- **An omp form answers on the card the moment you tap** (user,
+  2026-11-11: "why check at every minute step? get the complete ask (with
+  all its steps), and eagerly do it on the card, checking after. then no
+  delay at any part"). The card no longer waits for omp to draw each step.
+  It reads the whole form from the `ask` call in the transcript (the
+  call's `html`; the new `lib/form.luau` parses it with omp 18.18's own
+  rules: tabs per top-level fieldset, labels, Other, the Review's names)
+  and keeps a copy of it (the new `lib/eager.luau`). A pick, a check,
+  Other…, a text field's text, **next** and the Review change the copy at
+  once, with no spinner, and a tap never waits for the one before.
+- **Each tap goes to omp in order, and the card checks omp after.** A tap's
+  record names the tab it was made on (`payload.expect`); the window sends it
+  only once omp shows that tab, and the pane's later taps wait behind it
+  (`lib/actions.luau` `act_answer`; refused with why after 3 to 4 s). Once
+  every tap was taken and omp's dialog shows the same picks, text, tab and
+  Review rows, the card shows omp's dialog again; if omp shows something
+  else 3 s after the last tap was taken, omp's dialog wins and corrects the
+  card. A refused tap drops the copy at once (`not answered: …`), and the
+  window refuses the taps made after it on that copy (`payload.chain`), so a
+  **next** or **submit** never goes without a tap made before it. The copy
+  keeps what omp showed of each tab, so the Review shows every answer.
+  **submit** still waits for omp, as before, and the copy takes it only when
+  it can tell omp sends the form (no required field it has not seen, or a
+  Review omp showed `All set`). A form the transcript does not hold, or that
+  reads otherwise than the pane shows, is answered as before.
+- **The roster learns of a new list or ack at once.** The window tells the
+  roster block to look at its keys (an action event, `Contracts.WAKE_ACT`)
+  right after it stored the list and its summary, or the acks, instead of
+  the roster finding them at its next look (every 250 ms). omp's older
+  question dialogs (no HTML) gain from this too.
+
+Checked in a sandbox on the fixture (new scenario `form`: a three-tab form
+on pane 9230; `prototype/fixture.luau` now draws omp 18.18 forms and takes
+their events): each tab, the Review (`Stable`, `Lint, Docs build`, the
+typed `ship it friday`) and the tick showed in the first frame after the
+tap (0.02 to 0.08 s, the text read's resolution), on the Mac at 1280 × 860
+and in the phone client at 390 × 844 (simulated touch); 4 s later omp's
+dialog showed the same, with no `not answered`; again after the review's
+fixes (Stable then Beta, Lint off and Docs build on: the Review read
+`Beta`, `Docs build` at once and 4 s later). The older SHIP question
+dialog moved on in 0.23 to 0.26 s (0.87.3: 0.26 to 0.40 s). The copy's
+first tab equals omp's word for word for the form behind
+`tests/samples/forms.luau` (`tests/eager.test.luau`). A real-mode sandbox
+logged as many lost kv writes with this build as with 0.87.3 (3 each in
+40 s). Not tried: a real omp's form (a Tern 0.9.16 sandbox listed no omp
+while its ask was open, with 0.87.3 too), a physical iPhone, a refused tap
+in a sandbox (the tests cover it), and **submit**, which still moves the
+card to working when omp's state changes.
+
+## Changes in 0.88.0
+
+- **A slash command says what it did** (user, 2026-11-11: "if i use
+  /handoff the card shows a message about something in the agents pane").
+  The card read `ran in omp: what it opens is in its pane` as soon as omp
+  took any command. Now the window reads omp's own surface for the outcome
+  (`lib/commands.luau`, the `surface` verb): omp's refusal or failure in red
+  with the text kept in the field, a compaction's tokens (`context handed off
+  · 74K → 15K tokens`), a status's first sentence, a picker opened in the
+  pane, a text omp sent to the model because it has no such command, and
+  omp's loader while it works. See **Slash commands** above.
+- **A handoff or a compaction to a working agent waits for the turn**: omp
+  refuses both while a turn runs. The card holds the text with a clock and
+  `after this turn`, and sends it when the agent is at its prompt.
+- **`/model NAME` is refused** with a notice that names `/switch NAME`:
+  omp's `/model` takes no name and sent the text to the model.
+- **omp commands from the menu**: an omp card's menu hands off or compacts
+  the context and puts this session on the default, smol or slow role's
+  model (`/switch`); the context care card has **hand off** beside jump.
+
+Probed first in a Tern 0.9.14 sandbox with a real omp 18.18.8 (haiku):
+`/handoff` while working, `/handoff` and `/compact` on a short session,
+`/handoff` on 66K tokens, `/switch`, bare `/model` and `/model haiku`, each
+read from `cx.session:surface` every 150 ms (the shapes are in
+`lib/commands.luau` and `tests/samples/commands.luau`). Then checked end to
+end in a sandbox roster with a real omp: an idle `/handoff` showed omp's
+error, a `/handoff` typed while the agent wrote a story waited `after this
+turn` and ended `context handed off · 74K → 15K tokens`, the menu's smol
+entry showed `Session-only model: openai-codex/gpt-6.1-terra.`, bare
+`/model` showed `omp opened Models in its pane` and `/model haiku` was
+refused. Not tried: the phone, and a command to an agent of another window.
+
+## Changes in 0.87.3
+
+- **A dialog with several steps goes on at once** (user, 2026-11-11: "in a
+  radar card, a multi-step ask tool lags between steps when the user
+  responds"). The card showed omp's next question only when the window's
+  poll read the pane's dock again, up to 3 s after the answer: the agent
+  waits for input all the time, so no `agent_state` event polls sooner.
+  Now an answer that reached omp starts a chase (`Cross.chase_dialog` in
+  `window.luau`): the window reads that pane's dialog 40 ms after the
+  answer, then after gaps of 80, 150, 300, 600 and 1200 ms, until it differs
+  from the one the card showed, and stores the list at once (a list that
+  the one-write-a-second limit held back goes out when that allows). A gone
+  dialog (the last answer sent it) is left to the poll of the agent's state
+  change. A poll that read the docks before the chase keeps the chase's
+  newer dialog (`Cross.keep_chased`). The same applies to every answer: a
+  check, Other…, a note's field, an HTML form's pick or tab.
+
+Measured in two fixture sandboxes (`busy6`, the two-question SHIP dialog,
+`⌃1` on question 1, four runs each, about 0.1 s resolution): the card showed
+question 2 after 0.26–0.40 s (0.35 s mean), against 0.68–1.52 s (1.16 s
+mean) on 0.87.0. Not tried: a real omp's dialog, where the old wait was up
+to one 3 s poll.
+
+## Changes in 0.87.1
+
+- **On the phone, the agents view fades into the bottom row as the projects
+  view does** (user, 2026-11-11: "radar projects view nicely blurs the bottom
+  nav bar, but not on agents view"). At 640 px or less the header of the card
+  after the open one, at the lane's foot, fades out over its bottom 24 px.
+  The lane itself still has no fade: a last or lone open card runs to the
+  lane's bottom with its reply field there, and a fade would hide it. The
+  cache line on that header's bottom edge fades with it.
+
+Checked in a Tern 0.9.14 sandbox at 390 × 844 in the phone client: the
+needs-you, working and idle lanes. A physical iPhone was not checked.
+
+## Changes in 0.87.0
+
+- **Working cards say what the agent does in plain words** (user,
+  2026-11-11, on raw shell commands in the working lane: "Is there something
+  more helpful that we could display here instead? … Especially for less
+  technical users?"; design B of the `prototype/steps` branch). The step
+  line is the open to-do, else the heading of a recent thought (models that
+  write one), else the agent's recent short message (its first sentence),
+  else the running call in plain words: `ssh buildbox 'bash -s' …` reads
+  "Working on buildbox", `set +e; cd … && rg …` reads "Searching the code",
+  `bash tests/run.sh` reads "Running tests" (`lib/steps.luau`). "Recent"
+  means at most two calls came after it. The raw command is the line's
+  tooltip. The open card's call lines and fold counts read the same way
+  (`worked 42s · 2 reads · 1 command`), in the body font; a tap still shows
+  the input.
+- **A line asks for a look when a step is stuck or long**: "The same step
+  failed 3 times · trying again" (the warning colour) when the running
+  call's input failed three times this turn, and "One step has run for 5
+  min · building the project" from 5 minutes on (the user: "raise the long
+  threshold to 5 min"); a helper (`task`) call never counts as long.
+- **After the last to-do, the card says what is done**: "all 7 to-dos done
+  · 2 files changed · tests pass" in place of "wrapping up", from the
+  files edited this turn and the last test run that ended.
+
+The host reads these facts from the turn's stream (the feed and the
+transcript) into `facts.step`; `turns_v2` drops them with the tool call
+when it trims. Checked against 0.86.2 in two sandboxes (`baseline`, Mac
+1280 × 860 dark and phone 402 × 874 light): the same layout, with only the
+new words; the prototype's sandbox showed the stuck, long and outcome
+lines. A physical iPhone was not checked.
+
+## Changes in 0.86.2
+
+- **The agents you left sit above the lanes in the lane toggle's hold**
+  (user, 2026-11-11: "can 'agents you left' be stacked above the toggle hold
+  menu? current items near the thumb, agents list above it?"). Tern opens the
+  hold sheet's menu above the toggle and keeps the order given, so the lanes
+  (idle, or its warm and cold tiers, and the fleet) now come last, nearest the
+  thumb, and the agents you left run above them oldest first, the newest right
+  above the lanes. Tern draws no separator or heading in a hold sheet, so the
+  two groups show by their rows: an agent's title with its lane, or a lane
+  with its count.
+
+Checked in a Tern 0.9.14 sandbox (`busy6`) at 402 × 874 in the phone client
+(simulated touch), with the right and the left thumb: the order, and a tap on
+an agent's row and on a tier's row. A physical iPhone was not checked.
+
+## Changes in 0.86.1
+
+- **No seam between the active card's ring and its cache line** (user,
+  2026-11-11, on the iPhone: "a tiny (1px?) gap between the active border and
+  cache line"). The ring's inner pixel was a shadow outside the card, which a
+  lane's scroller clipped along the top, and the cache line met the accent
+  border with an antialiased seam at the phone's scale. The inner pixel is now
+  a line laid over the card's edge (`::after`, above the cache line), so the
+  ring is 2 px on all four sides, also along the top, and covers the line's
+  top pixel (the cache line shows 3 of its 4 px on the active card only).
+
+Checked in a Tern 0.9.14 sandbox (`busy6` and `baseline`) at 402 × 874 in
+the phone shell with the cache line on the top edge and under the title, and
+at 1280 × 860 (an open fleet card active too). The seam itself showed only on
+the physical iPhone; the sandbox shows the ring over the line's top pixel.
+
+## Changes in 0.86.0
+
+- **The active card has an accent ring, not a wash** (user, 2026-11-11:
+  "the active card is currently coloured. i want to prototype some
+  alternative ways of displaying the active card and differentiating it from
+  others"; design A of the active-card prototype, then "go with A and R2").
+  The card with the keys keeps its own fill, so dialog options, code and the
+  cache line keep their colours, and a 2 px accent ring (its border and a
+  1 px shadow) runs round all four sides. A closed idle or fleet row takes the
+  ring as its 1 px border; an open idle row that is not active has the
+  neutral header band, and an open fleet card that is not active a neutral
+  edge (it had an accent edge). A project line with the cursor has the ring
+  inside it. ![Ring, wide](docs/active-ring-wide-dark.png)
+- **Active card setting: Ring or Spotlight** (the user: "can i allow users to
+  toggle to D in settings?"). Spotlight (design D) gives the active card a
+  neutral edge a step brighter and fades the contents of every other card to
+  50 %; a hovered card comes back to 85 %. The carousel's own scale and fade
+  of a card stay as they were. ![Spotlight](docs/active-spot-wide-dark.png)
+  ![The setting](docs/settings-active-card.png)
+- **One radius scale** (the user: "the border radius of the cards is less than
+  my newer UI elements ... giving a more consistent approach"; scale R2).
+  `base.css` holds six tokens and every surface takes one: lanes 20 px
+  (`--ar-rl`), cards, care cards and project cards 14 px (`--ar-rc`, the
+  sheets' and the new-agent tiles' radius), the blocks inside a card (dialog
+  options, quick replies, tool calls, code, attachments, the queue) 10 px
+  (`--ar-ri`), chips and buttons a pill (`--ar-rp`, as the one row), fields
+  12 px (`--ar-rf`) and project tiles 7 px (`--ar-rt`). Lanes keep no radius
+  where one lane shows at a time. Sheets, the new-agent form, a project's
+  page and Tern's native nodes (the crew's tabs, the settings overlay) keep
+  their own.
+
+Prototype: `prototype/active-card` (five designs, four scales), judged in a
+sandbox with the prototype bar. The ring was checked under Tern's 80 %
+glass in dark and light next to the context care card's red edge. Checked in
+a Tern 0.9.14 sandbox with the `baseline` fixture at 1280 × 860 dark and
+light, 760 × 900, 390 × 844 and 874 × 402, the projects view, and the setting
+switched from the settings sheet (`tools/shots.sh active`). All test files
+pass; the styles total 253,304 of 262,144 bytes (two unused sheet rules
+went, and four long CSS comments now point to this README for their
+history). A physical iPhone was not checked.
+
+## Changes in 0.85.0
+
+- **＋ raises the keyboard, and the row becomes the search** (user,
+  2026-11-11: "for new agent we should pop the keyboard to filter on first
+  press. and the input row should replace the menu row, as it does on the
+  find"). On a narrow screen the new-agent form's project search is the one
+  row's field, laid transparent over ＋ as find's field is over its pill: the
+  tap lands on the field, so the keyboard comes up, and the row turns into
+  `←` and that field while the projects show above it. A new project's name
+  takes the same field, with `⟶` to the message. Step 2 keeps the form's own
+  composer. The row holding a field (this search, or find's) shows at any
+  window width: it follows the pane, and the CSS reads the window, so a
+  narrow split in a wide window would have hidden the field.
+- **The agents you left moved to the lane toggle's hold.** A hold on a field
+  focuses it too (Tern 0.9.14 phone client in the sandbox): ＋'s hold opened
+  the form behind its sheet. The lane toggle's hold now lists the lanes no tap
+  reaches, then the agents you opened last.
+- **find/filter** is the find pill's hint (the user: "the hint text on the find
+  menu item should be find/filter"), in place of its magnifier, which left
+  the hint no room beside the working lane's toggle at 402 px.
+- **Taller headers on the phone** (the user: "increase the height of the card
+  headers by about 30-50% ... to increase their tap area and hide the next +1
+  card header showing above the menu bar"). At 640 px or less a header next
+  to the open card is 50 px (36 before, +39 %), and the lane has no bottom
+  padding or fade: it ends inside the next card's header, under its drawing
+  and above the card after it, so nothing of that card shows over the row.
+  The open card is 1 px shorter at 402 × 874. While a reply is
+  typed, with or without the keyboard, the lane ends the same way. Idle rows
+  keep 36 px, and so does a snoozed card in the idle lane (it keeps its
+  needs-you class). tools/carousel-css.py writes the phone's slots (PHONE).
+- **The reply's text clears × and the arrow again, and the rail has its
+  column again** (the user: "the text goes behind the x and send button, and a
+  rail regression - its now inside the cards and lost its own column"). In
+  0.83.8 the reply's `has-clear`, `has-send` and `has-stop` classes, the
+  lane's `has-rail`, the cache line's `has-wake` and the project header's
+  `has-git` gave way to `:has()`. The sandbox drew those rules, but the iPhone
+  did not. The classes are back.
+- **No dark band in the card's text on the phone.** Tern's phone CSS styles
+  `.fb` (its file browser: a dark panel over everything), and Tern's own
+  scroll bar takes the class `fb` after a scroll, so in the phone client the
+  bar became a 12 px dark band down the left of the open card's text. The
+  card's scroll bar takes its place back.
+
+Checked in a Tern 0.9.14 sandbox with the `busy6` fixture at 402 × 874 and
+402 × 464 (phone client, simulated touch), 760 × 900 and 1280 × 860, dark and
+light: ＋ to the form with the keyboard up, filtering, a pick, a new
+project's name, back and close; the lane toggle's hold; the left thumb; the
+headers in the needs and idle lanes (a snoozed card too), with and without a
+reply. All test files pass; the styles total 253,624 of 262,144 bytes. A
+physical iPhone was not
+checked.
+
+## Changes in 0.84.0
+
+- **One row for one thumb** (user, 2026-11-10: "a Zen type mode or a
+  one-handed phone mode for Agent Radar. It would have the carousel and under
+  that a single row in which all the options need to be"; design V of the zen
+  prototype, then "build V"). On a screen 640 px wide or less, or 500 px high
+  or less, the header and **start an agent…** give way to one row at the
+  roster's foot: the view switch, the find pill, **＋** and the lane toggle.
+  A touch and hold offers only what no tap reaches as fast (Tern 0.9.14
+  `actions.hold`): idle's tiers and the fleet on the lane toggle; other
+  windows, settings, the other thumb and the layers on the view switch; the
+  agents you opened last on **＋**. A card that moves to another lane flies to
+  the lane toggle, which catches it. See [Phone](#phone).
+- **The Thumb setting** (Right or Left) mirrors the row and the lane rail for
+  a left thumb.
+- **The fleet is a lane again** (user, 2026-11-10: "it was only ever meant
+  to be visually belong that lane on mac, not a subset of it"): the care
+  cards, parked and exited agents and the agents in the background. On the
+  Mac it sits under idle; idle keeps its warm and cold tiers, and `J`/`K`
+  jump between those two.
+- **Removed:** the phone's header rows, the lane tabs and lane pills, and the
+  start-an-agent field on narrow screens. Their CSS makes room for the row
+  under Tern's style limit.
+- `tools/shots.sh` runs through again: the lane toggle and its hold replace
+  the lane tabs, a project card folds from its header's edge and its ＋ is
+  found by its title (the name and the page icon open the page), the rail
+  steps count only the needs lane's pips, the Palette step finds its button
+  by name, the return-key step skips the baseline's crew card, and the loop
+  pair's step is gone (crews hold loop pairs since 0.67.0), so
+  `projects-carousel` and the glide stills are new again.
+
+Checked in a Tern 0.9.14 sandbox with the `busy6` fixture at 402 × 874 and
+402 × 464 (phone client, simulated touch), 874 × 402, 760 × 900 and
+1280 × 860, dark and light; a reviewer's three findings are fixed (a fleet
+with only care cards in the toggle's hold, a header search moving to the row
+when the window gets narrow, and ⏎ opening the first match in the projects
+view). All test files pass. A physical iPhone was not checked.
+
+## Changes in 0.83.11
+
+- **Show the card's scrollbar on keyboard scroll** and hide it again after a
+  pause, including when the card is already at an end. Tern's own scroll
+  node supplies the thumb and its position. The message and dialog keep
+  their existing field paths; working streams keep their follow behaviour.
+  Checked long and short cards, dialogs, working streams, projects and the
+  phone shell in a Tern 0.9.14 Mac sandbox. A physical iPhone was not checked.
+
+## Changes in 0.83.10
+
+- **Keep trackpad and wheel scrolling in the card's text** on the Mac, as
+  in the card scroll prototype. The lane still scrolls outside the text.
+  Checked short cards, dialogs, working streams and the projects view in
+  a Tern 0.9.14 Mac sandbox.
+
+## Changes in 0.83.9
+
+- **Scroll inside the open card with the keyboard** (option A of the card
+  scroll prototype). Option-arrows and Vim-style Control chords move its
+  text, dialog or working stream without moving the card. A focused editor,
+  search or sheet keeps its own keys. Six lines approximate a Vim half-page.
+  A one-pixel invisible marker keeps short scrollers distinct from their
+  lane, including content-sized cards in the projects view. In 0.83.9, the
+  Mac's wheel could continue into the lane. Checked in a Tern 0.9.14
+  Mac sandbox, including a crew, the projects view and the two-stack layout.
+  The phone shell is simulated; a physical iPhone was not checked.
+
+## Changes in 0.83.8
+
+- **The stylesheets find their own state with `:has()`** (Tern 0.9.14): a
+  project name beside its git facts, the lane rail's place and gutter, the
+  wake tick and the reply field's send, stop and clear padding were marked by
+  classes the Luau put on the parent; each rule now asks for the child the
+  tree already holds, at the same specificity or higher. Tern 0.9.14's engine
+  supports `:has()` (a sandbox proved it in a plugin sheet, 2026-11-10); these
+  exact selectors were not run in one, and a physical iPhone was not checked.
+- **A waiting agent Tern already announced gets no second notice** (Tern
+  0.9.14): when an agent starts waiting for input in a pane you are not
+  looking at, Tern shows its own banner with the question, marks the tab and
+  lists the agent in its Needs-you bell; the waiting toast now skips an agent
+  whose row has Tern's `alert`, as the finished toast already did. A poll
+  counts only the waits without an alert in its one toast, and stays quiet
+  when none remain (`radar.newly_waiting`). Settings, sound, roster, status
+  count and export are unchanged. A 0.9.14 sandbox with a real omp proved the
+  alert and the banner (2026-11-10), and showed the phone client's sheet; a
+  physical iPhone was not checked.
+
+## Changes in 0.83.6
+
+- **A cold snoozed card wakes after a release or a restart** (user,
+  2026-11-10: "but the cold session still shows as warm?"). The roster sent
+  the wake at once, while the window half that had just reloaded with it had
+  no agents yet, so the window refused it ("not snoozed"), and the roster did
+  not try again. A wake is now tried again every 30 s while the card stays
+  snoozed. (0.83.4 and 0.83.5 were diagnostic builds that logged this.)
+
+## Changes in 0.83.3
+
+- **Tier tags on the right, and "cold" for idle agents** (user, 2026-11-10:
+  "can you change the "idle" pills to the right like warm pills? and is it
+  correct to say "cold" rather than idle?"). Every tier tag sits at the right
+  of the header, before the × or the check, as a snoozed card's `warm` tag
+  does; the tier of idle agents whose cache is not warm is tagged `cold`
+  (the lane already says idle).
+- **A cold snoozed card wakes after a reload too** ("but the cold session
+  still shows as warm?"). The roster marked a card as woken before its wake
+  went out, so a wake that could not go out (a list not yet fresh after a
+  reload) was never tried again. It is marked once the wake is sent, and no
+  wake is tried while the list is stale.
+
+## Changes in 0.83.2
+
+- **A snoozed card is always warm** (user, 2026-11-10: "theres no cache
+  line even though its warm, and the rail is not coloured. can we always
+  keep the cache line with the warm row?"). A card snoozed before 0.83.0
+  with a cold cache, or one whose wake time passed while no roster ran,
+  stayed snoozed with a `warm` tag, no cache line and a grey pip. A snoozed
+  card whose cache is cold now wakes back into needs you, so every snoozed
+  card in the idle lane has its cache line and a coloured pip.
+
+## Changes in 0.83.1
+
+- **The wake row sits under the header on every snoozed card** (user,
+  2026-11-10: "on the top card the wake row is above the header, but on the
+  second card its below?"). With the cache line on the card's top edge (the
+  `cache_line` setting at `top`), a snoozed card with a warm cache drew its
+  wake row between that line and its header. It now always follows the
+  header.
+
+## Changes in 0.83.0
+
+- **The idle lane steps like the other lanes** (user, 2026-11-10: "the
+  header is above the scrollable area in the idle lane, and the user cant
+  up/down smoothly between all cards in that lane like before"; from the
+  tier-nav prototype, design B: "release B with snooze changes"). The tier
+  captions are gone: the first card of each tier, and the open card, lead
+  their header with a tag (`warm`, `idle`, `parked`, `exited`), so the room
+  above and below the open card always holds a card's header. `J` / `K`
+  jump between tiers. A parked or exited agent opens as a card with bring
+  back and close, and the tab says `idle 4/4` on it. The rail leaves a gap
+  between tiers; the Mac lane header adds the tier (`2 of 6 · idle`).
+- **Snooze always wakes, at a time each card sets** ("only need wakes
+  otherwise it's not really a snooze", "5m = not in 5m, but 5m before
+  cold", "no 15m if there's only 10m remaining"). An open snoozed card has a
+  row under its header: `wake [2 5 10 15] min before cold`, only the times
+  still ahead of its cache, a dot on the setting's. Its cache line has a tick
+  where that time begins. The time is stored with the snooze. A snooze with
+  less than the setting's time left takes the longest time still ahead.
+- **Snooze, plainly** ("remove "you are blocked on it" ... just "snooze"";
+  "no point snoozing cold cards"; "remove the up arrow from the header ...
+  put the warm pill in its place"): the menu, the keys list and the moon
+  say "snooze"; a card with 2 min of cache or less has no moon, no menu entry,
+  and `s` does nothing; a snoozed card's header has its `warm` tag where the
+  wake arrow was, and wakes from its menu or `S`.
+- **Settings:** "Snooze alert" is the default wake time of a new snooze;
+  "Done cards at the alert" (was "At the alert") applies to cards marked
+  done only.
+- Styles: dead four-lane glide rules and stale fleet-lane comments removed
+  to keep 8 KiB under Tern's style limit.
+
+## Changes in 0.82.0
+
+- **A card answers omp's form again** (user, 2026-11-10: "i can't answer an
+  ask in a radar card (used to be able to)?"). omp 18.18's `ask` draws an
+  HTML form (tabs per fieldset, fields with labels, text fields, a Review),
+  which `lib/ask.luau` did not read, so a card showed no dialog. The card
+  now shows the shown tab's fields: a radio group's rings and a check
+  group's boxes (a tap picks or toggles it in the pane), `your own answer…`
+  for a choice's Other, a text field per textarea or input (a tap puts
+  omp's editor there, the card's field starts from its text, and its send
+  replaces it), then Next or Submit (⌥⏎); Review lists the answers with
+  its Submit. Nothing is answered before Submit, as in omp. The dialog of
+  an omp before 18.18 still works as before. Checked in a sandbox with a
+  real omp: every answer reached omp's result.
+
+## Changes in 0.81.2
+
+- **A feed with answers no longer stops the host.** 0.81.0 copied
+  `turn.answers` with `table.clone`, which refuses the protected metatable
+  of the host's JSON arrays (`tick failed … table has a protected
+  metatable`, seen in a sandbox with an omp started after 0.81.1, whose
+  writer always sends the array). It is copied row by row now.
+
+## Changes in 0.81.1
+
+- **Answers show for an omp that was already running** (user,
+  2026-11-10: "it's not showing?"). omp loads the feed writer when it
+  starts, so an omp started before 0.81.0 sends no `turn.answers`, and its
+  card kept the prompt. The writer now always sends `turn.answers` (`[]`
+  when none); a feed without the field asks for transcript detail, and the
+  card takes the answers the transcript read after the turn began.
+
+## Changes in 0.81.0
+
+- **Your ask answers look like omp's** (user, 2026-11-10: "that doesnt
+  look like the ask tool. how does it display multiselect and notes
+  etc?"). 0.80.0 read only the result shape of an omp before HTML forms
+  (`selectedOptions`, `customInput`), so a current omp's answers never
+  reached the bubble, and it flattened every answer into one line. The
+  bubble now takes omp's `details.answers` (`{ name, question, answer }`
+  per form field) and lays them out as omp's own result does: the
+  question, then the answer after a check; a multi-select's picks joined
+  with `, `; typed text as `Other: …`; a notes field's lines kept;
+  `(no answer)` for a field left empty; omp's "auto-selected after
+  timeout — not a user choice" note when its timeout submitted the form.
+  A password field's answer is masked, so only a result whose `ask` call
+  was read this turn shows (the call's form names its password fields).
+  The feed sends `turn.answers`, `turn.answers_at` and
+  `turn.answers_timed_out` in place of `turn.answer` and
+  `turn.answer_at`. Checked in a sandbox on the fixture (SHIP: four
+  fields; LEDGER: timed out), wide dark and phone light.
+
+## Changes in 0.80.0
+
+- **Your ask answer is the peek** (user, 2026-11-10: "can we make the ask
+  the peek target when one occurred?"). The bubble above an open card's
+  text showed the turn's prompt even after you answered an omp `ask`
+  dialog. It now shows your newest answer (picked options and typed text,
+  one line per question) with `you answered · 1m ago`; a cancelled dialog
+  keeps the earlier answer, a new prompt clears it. The feed writer sends
+  it as `turn.answer` and `turn.answer_at` (`omp/FEED.md`); the transcript
+  reader takes it from the `ask` result's `details`. Checked in a sandbox
+  on the fixture (SHIP). Only an omp started after this release sends the
+  answer through its feed: an omp already running shows the prompt until
+  it restarts.
+
+## Changes in 0.79.1
+
+- **A project logo is no picture to open** (user, 2026-11-10: "sometimes
+  when i tap the back item on screen 2 of new agent, it opens the project
+  logo image instead"). Tern's image node zooms on a tap, so a tap on the
+  logo in step 2's back opened Tern's image viewer. Logos in project tiles
+  now take no taps (`projects.css`); the tap goes to the control around them.
+
+## Changes in 0.79.0
+
+- **Snooze** (user, 2026-11-10, after the `sideline` prototype: "sideline
+  cards theyre blocked on", then "snooze it is"). The moon icon before a
+  needs-you card's × (`s`; on a phone, where the header has no room, the
+  card's touch-and-hold menu) takes the agent out of the queue, as mark as
+  done does (the bar, the hotkeys and `attention.json` follow), but its full
+  needs-you card stays at the top of the idle lane. A tap opens it like any
+  card; its arrow (`S`, or its menu) wakes it back to its queue place. It
+  wakes by itself when its state changes. Stored with the spell, as a
+  dismissal is (`since` entries carry `snoozed`), so every window agrees.
+- **The idle lane in tiers, and no fleet lane**: warm cache (snoozed and warm
+  cards, the soonest to go cold first), idle, parked, exited, then the care
+  cards and the background rows. Its rail always shows (warm pips orange,
+  past the alert time red, no pulse) and its count turns red past the alert
+  time. The warm caption's chips set the alert (2, 5, 10 or 15 min of cache
+  left; settings `snooze_alert`) and what then happens (stay, or back to
+  needs you: `snooze_return`), for snoozed and done cards.
+- **Cache line setting** (`cache_line`): under the title with its time (as
+  before), or the card's top edge with no time.
+- **Lighter headers**: the branch icon left the card header; "open its folder
+  in the git block" is in the card menu and `g` stays. Idle-lane rows show no
+  time. A snoozed card keeps its needs-you header.
+- **The git block outside a repository** (user, 2026-11-10: "it didn't
+  work"): the window looked for no repository and moved the view to the
+  agent first, then Tern refused (`… is not inside a git repository`) with a
+  late, cut-off toast. Now the window finds the repository first and refuses
+  before the view moves; the roster says why. An open git block for a `/tmp`
+  folder that Tern records as `/private/tmp` is found again.
+
+## Changes in 0.78.0
+
+- **No omp version pills on cards** (user, 2026-11-10: "the pill on an agent
+  header for outdated omp version takes too much space. remove it for now",
+  then "remove the project card pill"). Agent cards and project cards no
+  longer show an older omp's version. The fleet lane's older omp card and `r`
+  review restarts; a card's right-click menu reviews that idle agent's restart
+  alone, whatever its cache. The restart review for one project's agents went
+  with the project card's pill. An info panel on agent cards may come later.
+
+## Changes in 0.77.0
+
+- **The new-agent form, thumb-first** (user, 2026-11-09, from the switchable
+  prototype `thumb-nav`, design "B2" with carry-over: "I like B with carry-over.
+  but on desktop, single row per project wastes space. for that I prefer 2 or 3
+  columns", then "we need to add new project and temp (no project) to the proto
+  first with B revisions", then "i actually want to land the B2 design now").
+  No top row and no ×: back is the round `←` at the bottom left of both steps
+  (`esc` still closes on the Mac). The launcher is a button, so opening the
+  form leaves the phone's keyboard down; a tap on the search raises it. Step 1
+  lists the projects newest first, cards three across on the Mac (two at
+  900 px or less) and one turned-round list on the phone with the newest right
+  above the search; **new project** and **temp, no project** are two dashed
+  pills above the search; text typed into the search that names no project is a
+  message and goes along with the pick (`⏎` before an arrow shakes the line).
+  Step 2: the project heads its details, and `←` with its tile leads the
+  composer's bar. Details: **New agent** in *Sheets and forms*.
+- **A new project and a temp agent start for real.** The name field takes a
+  plain name (the slug, under the first folder of `AGENT_RADAR_ROOTS`, default
+  the home folder) or a path starting with `/` or `~/`; step 2 shows the folder and a
+  **git init** pill (on; tap or `⌃⌥g`). The start makes the folder before omp
+  opens (`lib/new_folder.luau`, `lib/actions.luau` `act_start`): a folder that
+  exists and holds anything but a `.git`, one that cannot be made and a failed
+  or timed-out `git init` refuse the start, with the form's `could not start:
+  …` line and one toast; `git init` is a process, so its ack is `making`
+  (new status) until the process ends. Temp runs in
+  `/tmp/omp-scratch/<MMDD-HHMMSS>-p<pane>-<n>` (the roster's whole pane id and its count of temp taps, made when temp is tapped and kept for a retry of that start), with no git. `⌃⌥n` and `⌃⌥t` start these
+  from step 1. Nothing is made on the phone (its window half runs nothing and
+  the verb refuses on iOS). A sandbox run uses `/tmp/agent-radar-fixture-projects`
+  as its root and refuses any folder whose real path, links followed, is outside that root and `/tmp/omp-scratch`.
+- No worktree pill for a new project or a temp agent (Main's review): its key
+  is a no-op there and `New.options` reports `worktree = false` for them, so
+  such a start never asks for one (pinned in `tests/new_agent.test.luau`).
+  The phone bar then needs no narrower thinking pill.
+- Review fixes to the start path (`ReviewB2Start`): the sandbox guard resolves
+  links before anything is made (a `/tmp` link to `$HOME` is refused; checked
+  with a shell on a link, a dangling link and `..`); a start that waits for
+  `git init` fails without opening omp when the block dropped its record, and
+  replays its ack until the block consumes it; it keeps the session it came
+  from when the folder has no project session; and a temp folder is
+  `<MMDD-HHMMSS>-p<pane>-<n>` so two starts in a second never share one; a pending start is kept per roster (another roster's pass no longer drops it); a root that links out of `/tmp` is refused. Tests:
+  `tests/actions.test.luau` (wait, replay, session, guard),
+  `tests/new_folder.test.luau` (temp stamp, guard result) and
+  `tests/new_agent.test.luau` (a retry keeps its folder).
+- Removed with the old design: the top row, its title and step labels, the ×,
+  the back chip, the card's agent-count facts and the launcher input (the
+  closed launcher no longer has `main.app.new.body.prompt.editor`). The styles
+  total 253,911 bytes (`tests/styles.test.sh`: 248 KiB margin).
+- Tests: `tests/new_folder.test.luau` (slug, root, name and path
+  resolution, the folder guard on a fake file system, `git init`'s command and
+  failures), the carry-over, new project and temp transitions in
+  `tests/new_agent.test.luau`, their keys in `tests/route.test.luau`, the
+  start with a folder (the order make, git init, open, ask; every refusal; a
+  reload while `git init` ran) in `tests/actions.test.luau`, and the new form's
+  tree in `tests/view_projects.test.luau`.
+- Checked in a Tern 0.9.12 sandbox (`AGENT_RADAR_FIXTURE=1`, window `b2`):
+  Mac 1280 × 860 dark and light, 760 × 900 (two across), phone 390 × 844 with
+  `ctl phone on` and touch (`softkeys.typing` false after the launcher tap,
+  true after a tap on the search, on the new project pill, on the temp pill and
+  on the name's arrow; false after a tap on `←`), the phone on its side
+  874 × 402, and 390 × 464. Typed `fix the flaky test` into the search: every
+  project listed, the line over the search, `⏎` shook it (`is-nudge`), the first
+  arrow put the cursor on the newest, a pick moved the text into step 2's
+  message, and `←` returned to step 1 with the message kept. New project with
+  `Demo App`: step 2 showed `demo-app`, **new** and
+  `/tmp/agent-radar-fixture-projects/demo-app`; send made the folder with a
+  `.git`, and the fixture agent started (the log shows its open). With git
+  init off (`⌃⌥g`) the folder had no `.git`; a `~/…` path was refused by the
+  fixture's guard on the form and nothing appeared in the home folder; a
+  `/tmp/…/Client Site` path made that folder (before the guard resolved links; the sandbox now allows only its own roots); a folder holding a file refused
+  with `already exists and is not empty`; a folder that held only `.git` (a
+  repeated name) started again; an empty name shook the folder line. Temp made
+  `/tmp/omp-scratch/<stamp>` (no `.git`) and started. `⌃⌥n`, `⌃⌥t`, `⌃⌥g` and
+  `esc` worked on the Mac, `esc` in the name went back to the list, and the
+  phone's `←` buttons closed the form (`esc` does not reach the block in
+  `ctl phone on`, as before). `$T b2 log` showed no error after each start.
+  Screenshots: `docs/new-agent-*.png` and `docs/phone-new-agent-*.png`
+  (`tools/shots.sh new-agent`).
+- Not checked: the iPhone itself (its keyboard, touch, hold, and its CSS
+  cache); that a tap on a pill raises the real keyboard (the sandbox's
+  `softkeys.typing` models it); a real `git init` through the app's own
+  environment (the sandbox ran the real `git`, but from a sandbox window,
+  with its `PATH`); a real omp start in a new folder (the fixture's open is a
+  stub, so "omp opens in the new folder" is proven only through the call's
+  arguments in `tests/actions.test.luau`); a `git init` that hangs (the 15 s
+  timeout is tested on its failure text, not run). On the phone's turned-round
+  list `↑` goes to a newer project, lower on the screen (only a Mac window at
+  phone width has arrows). In the 760 × 900 step-2 shot the
+  dock clips its last hints (`git init`, `esc`); not compared with 0.76.2.
+
+## Changes in 0.76.2
+
+- **Fields keep the caret in view** (user, 2026-11-09: "all input boxes
+  should autoscroll on new lines (the composer doesnt)"). The new-agent
+  message kept growing past its 55 % box and drew its caret below it (a 15-line
+  message: caret 40 px under the editor). It now sets `maxLines = 99` only to
+  switch on Tern's caret follow; `new-agent.css` takes Tern's line cap off
+  (`max-height: none !important` on `.sf-ed-scroll`) and the box stays bound
+  by the field's own 55 % / 50 %, so it still grows with its text. The quick
+  reply fields (settings, Replies tab) and the project page's logo path are
+  capped at four lines (`maxLines = 4`, `sheets.css`). Before, a 1,000
+  character quick reply ran out of the sheet and its caret sat 337 px below the
+  scroller, and a long logo path did the same on the page. On the phone the
+  quick reply fields were as wide as their text (a wrapping column
+  sized each line to its widest item: 20,000 px for 3,000 characters), so
+  the caret ran off sideways; `flex-wrap: nowrap` fixes that.
+  Proven in a Tern 0.9.12 sandbox on fixtures: typed lines, a pasted 400-word
+  line and ↑ kept the caret inside the scroller at 1280 x 860, 760 x 900,
+  874 x 402, 390 x 844 and with the keyboard (390 x 464); the card reply and
+  dialog answer (0.66.1) hold at 390 x 844 and 390 x 464. The iPhone itself
+  was not checked. A pasted multi-line text did not arrive in the sandbox
+  (`ctl key cmd+v` inserted single-line text only).
+
+## Changes in 0.76.1
+
+- **A note above "in omp" on the phone** (user, 2026-11-09: "the new omp tab
+  is visible in the ios sidebar, but needs to be manually selected"): "Each
+  opens in a new omp tab. On the phone, pick it in the sidebar." It shows only
+  at 520 px or less. Tern cannot move the iPhone's view to the new tab (issue
+  24 in `tern-bug-notes.md`). Checked in the sandbox at 390×844 (shown,
+  `docs/page-phone-omp.png`) and 1280×860 (hidden).
+
+## Changes in 0.76.0
+
+- **A page for each project** (user, 2026-11-09; designed in the
+  `prototype/project-page` branch over designs A, A2 and A3). The sliders icon
+  on a project card, or a tap on its tile or name, opens the project's page:
+  checks with their fixes, the start of a new agent with what changed in it,
+  pin, logo and colour, the project's folders with a primary one, and four
+  buttons that open omp's own `/extensions`, `/context`, `/model` and
+  `/settings` in a new tab (*The project's page* above). New modules:
+  `lib/v_page.luau`, `lib/probe.luau`, `lib/checks.luau`, `tools/probe.sh`,
+  `page.css`.
+- **Probe.** The host runs `omp --mode rpc --no-session` with one `get_state`
+  call in the folder when a page asks (`probe_requests`), parses the start
+  from omp's answer, keeps 12 snapshots per folder and lists this repo's
+  leftover worktrees (git's prunable ones, and omp's task folders matched by
+  common dir or `origin`). A removal never forces: git refuses a dirty
+  worktree, and an omp task folder is deleted only under `~/.omp/wt` with
+  omp's owner file, still listed by omp as a leftover, clean and with no
+  local-only commit.
+- **Settings.** New maps `colors`, `pins` and `primary` (by project name)
+  beside `logos`. The settings sheet loses its Logos page (and the `3` key):
+  the logo path is edited on the page.
+- **The plus** on a card, the page's plus and `n` start omp in the project's
+  primary folder.
+- Checked in a Tern 0.9.12 sandbox with a real omp 18.18.3: a probe of a real
+  folder (24.0k tokens; `CLAUDE.md does not load: .omp/AGENTS.md wins` after
+  adding both files), *open* showing CLAUDE.md in a file block beside,
+  *fix with agent* opening the form with the brief at 390×844, `/extensions`
+  opening the Extension Control Center in a new tab; fixture data at
+  1280×860, 1728×1050, 760×900, 390×844 and 874×402. Not checked: the
+  iPhone, and the removal of a real omp task folder.
+
+## Changes in 0.75.0
+
+- **Feedback is motion on an icon, not words** (user, 2026-11-09, rule C11).
+  Gone as drawn text: `sending…` on the dialog's button (the label stays, an
+  arrow at its end breathes), `starting…` in the new-agent form (its arrow
+  breathes), `queued`, `queued for its next step/end of its turn` and
+  `confirming…` (a `clock` breathes in the send arrow, in a chip, or leads each
+  held row; the mode stays as `next step` / `end of turn`, no glyph pair told
+  them apart), `stopping its turn, then sending…` (a breathing `stop` in the
+  arrow, then the arrow), `taking back…` (the row's pencil breathes), a side
+  question's `answering…` (Tern's spinner), and the dock notices `path copied`,
+  `message copied`, `resume command copied` (one check pops over the card,
+  project card, past line or background row the copy came from), `agent
+  started` (the new card drops in, in any lane or project line) and `terminal
+  opened` (the new tab is the feedback). Kept as text: every failure, `delivery
+  not confirmed` and the duplicate warnings, `ran in omp: …`, `message copied
+  (shortened)`, and the jump, restart and agent-state toasts. A failed send,
+  queued send, start or side question leads its cause with an `x-circle` that
+  shakes once while the failure is new; `delivery not confirmed` has none (not
+  a known failure). Each one-shot plays from a stamp (`failed_at`, the
+  roster's `copied_at`/`started_at`, `lib/fx.luau`) and one render drops it, so
+  a reload plays nothing. Reduced motion: loops stop at opacity .45, the rest
+  have no animation.
+- Checked with `bash tests/run.sh` and a fixture sandbox at 1280 × 860 dark
+  and light, 760 × 900, 390 × 844 and 874 × 402: frames taken at about 14 a
+  second showed the dialog button's arrow, the typed send's arrow while it was
+  confirming, the stop glyph, the held clock rows, the pencil while a send was
+  taken back, the x-circle's shake and the copy check on a card, a project
+  card and a past line, and a started agent's card fading in. Not shown: the
+  new-agent arrow in flight (the fixture answers in about two frames; only its
+  class is tested), the side question box (the fixture has no BTW history; the
+  spinner is tested as a node and is the one the dialog options already
+  use), and the motion itself on a real device.
+
+## Changes in 0.74.0
+
+- **A reminder card shows what it reminds you of** (user, 2026-11-09: "do
+  idea 1"; he kept the rule that a reminder counts as a request). FAULTS ended
+  a turn with "The orbit-maps decisions in my last message still need your
+  answer." The classifier reads one turn, so the card showed only that line,
+  and the four decisions were in a message the card no longer had. When a
+  classified `asks` quote points back to an earlier message (`last message`,
+  `previous reply`, `still need your`, … in `lib/reasons.luau`
+  `Reasons.refers_back`), the host keeps the requests of the pane's classified
+  turn before it on the reason (`reason.earlier`, with when that turn was
+  written; a reminder of a reminder keeps the first turn's requests). The
+  open card lists them after the message in its scroller, under `asked
+  earlier · 25m ago`. Nothing else changes: the lane, the queue, the pill and
+  the classifier read as before. The host keeps only the turn before in memory,
+  so a reminder written just after a host reload has no list.
+- **A working card names the agent that started its turn** (user, the same
+  day: "and 3 if it's small"). Since 0.73.10 a one-way handoff no longer
+  joins two cards in a crew, so a working card whose prompt came from another
+  agent says `from FAULTS` in its header; a tap opens the sender's card, in
+  its own lane. Not inside a crew card (the crew shows the link), not for a
+  sender gone from the list, and on the phone only on the open card (a closed
+  header is one line there).
+- Checked with `bash tests/run.sh` (new checks in reasons, model and
+  view_agents) and in a fixture sandbox (scenario `reminder`) at 1280 × 860
+  dark and light, 390 × 844 and 874 × 402 in the phone shell: the list after
+  the message, the chip on the working card, and a tap on the chip opened
+  FAULTS's card. Not checked on the iPhone, and not yet on a real reminder.
+
+## Changes in 0.73.15
+
+- **A closed dialog card keeps its rows in place** (user, 2026-11-09: "fix
+  the bug"). A dialog card draws its question and options in one wrapper,
+  open or closed, so a field keeps its path when a tap opens the card; only
+  the open card makes that wrapper a scroller. Tern keeps a node's scroll
+  offset by its key, so after you scrolled the options of an open dialog
+  card and closed it, the closed card drew its rows that far up, over its
+  header and unclipped (busy6 at 390 × 844: the rows 195 px above their
+  box). A tap on the header then landed on an option and answered the
+  dialog: in the sandbox the card went to question 2 of 2 instead of
+  opening. A closed card's wrapper now clips (`overflow: hidden`,
+  cards.css), and Tern holds the offset at 0: the rows stay in their box and
+  the card opens from its top. Sandbox (Tern 0.9.12), the same steps at
+  390 × 844, the 402 × 874 phone shell, 1280 × 860 and 874 × 402: the rows
+  stayed in their box, and a tap on the header opened the card with the
+  dialog still at question 1. In the projects view a closed card goes back
+  to its line, so it never had such rows.
+
+## Changes in 0.73.14
+
+- **A tap on the rail no longer raises the keyboard** (user, 2026-11-09:
+  "often the first tap pops the keyboard and the second tap moves to the
+  card"). 0.73.13's tap log from the iPhone showed it: in 44 s, 32 taps on
+  the rail reached the roster, and 9 more raised the keyboard with no event
+  reaching it; the next tap opened the card. Tern keeps 10 px round the roster, and a
+  tap there goes to the pane: the plugin hears nothing, and the phone raises
+  its keyboard as for a terminal. The bars were flush against the roster's
+  edge, so a thumb aimed at them often landed past it. In the sandbox
+  (402 × 874 phone shell) a tap at the roster's last pixel column opened the
+  card, and a tap one pixel further raised the keyboard. On the phone and on
+  its side each bar now stands 3 px in from the edge (the open card's bar
+  1 px from the card), so a tap aimed at its centre lands 4 px inside; the
+  tap area stays 22 px wide. The tap log is gone. Not yet checked on the
+  iPhone.
+
+## Changes in 0.73.13
+
+- **A diagnostic log of taps** (to be removed): each event the roster gets
+  and each resize writes a `TAPLOG` line to Tern's log (what the tap reached,
+  the open card, the field in use, the pane's size and the time since the
+  last step), to find the tap that raises the phone's keyboard (user,
+  2026-11-09: "often the first tap pops the keyboard and the second tap moves
+  to the card"). The sandbox did not show it.
+
+## Changes in 0.73.12
+
+- **The cards run edge to edge on the phone** (user, 2026-11-09: "on the
+  narrowest screens we should sacrifice equidistance for width and use edge
+  to edge"). At 520 px wide or less the lane body has no side padding, so a
+  card, the open one too, spans the roster: beside the rail from the
+  roster's left edge to the rail, in a lane without a rail from edge to
+  edge. At 402 × 874 the open card is 10 to 382 px beside the rail (it was
+  20 to 382: 10 px wider) and 10 to 392 without it (it was 14 to 388: 8 px
+  wider). The open card's 6 px outset is gone, as the card already touches
+  the roster's sides; it keeps its whole border and round corners. A lane
+  header (when it shows a fact) lines up with the cards. The card's right
+  edge beside the rail does not move, so the pips' 22 px tap area (0.73.11)
+  still leaves the close button its left 24 px.
+- **With the keyboard up** (520 px wide or less, 500 px tall or less) the
+  cards keep those edges: the short layout's side padding (8 px at the
+  lanes, 4 and 12 px in the lane body) goes there, and the rail stands at
+  the roster's edge. At 402 × 480 the open card was 22 to 380 px; it is 10
+  to 382, as with the keyboard down.
+- The phone on its side (874 × 402: the open card 28 to 846 px, equal
+  margins) and a window of 521 to 640 px (a 22 px gutter) do not change.
+- **The phone stills are new.** `tools/shots.sh` had stopped at its first
+  phone tap since 0.67.0: the baseline's first card became a crew, whose
+  header is not `.ar-card-head`, so every still after that tap stayed from
+  0.65.0. The tap, the one before `reply-guess` and the glide's now open the
+  first card that is not a crew (an open crew has no reply field), and the
+  phone carousel starts the list again first, because the dialog's options
+  were scrolled before it. The run still ends at the loop pair: the baseline
+  has had no loop pair since crews, so `carousel-pair`, `projects-carousel`
+  and the glide stills are still from 0.65.0.
+
+## Changes in 0.73.11
+
+- **A rail pip is easier to tap on the phone** (user, 2026-11-09: "what
+  about tapping a rail segment to skip to that card? hitboxes may need care,
+  but could be useful"). A tap on a pip already opened its card, but on the
+  phone a pip was 10 px wide at the screen's edge, with 3 px of dead space
+  between pips. On the phone and on its side a pip now takes taps 22 px wide:
+  the bar stays flush right and the extra 12 px lie over the cards' right
+  edge. The space between bars is now each pip's own padding, so the whole
+  rail takes taps. The open card's close button (36 px, flush with the card's
+  edge) loses its right 10 px to the rail and keeps its centre. Sandbox,
+  390 × 844 phone shell: a tap 2 px inside the pip's left edge opened the
+  seventh card from the first, a tap on the line between two pips opened one of
+  them, and a tap on the close button's centre still asked to close the agent.
+  On its side (874 × 402) a tap 3 px inside a pip opened its card; there the
+  pips are about 12 px tall with 16 cards. Not yet checked on the iPhone.
+
+## Changes in 0.73.10
+
+- **A one-way handoff no longer forms a crew** (user, 2026-11-09: "this was
+  a one-way message, and shouldn't form a crew"). FAULTS forwarded a message
+  with the handoff tool and `expects_reply: false`, then finished its turn
+  with its own request. The open edge joined FAULTS and the working receiver
+  into one crew, and the crew took FAULTS's lane (needs you), so the working
+  receiver showed only as a pointer row in the working lane. Placement already
+  ignored such an edge; only crew membership counted it. `L.crews`
+  (lib/links.luau) now joins two agents only while one waits on the other: an
+  awaited handoff, a reply within a conversation the receiver started, or a
+  sender still in the turn that sent it. The edge itself stays in `links_v1`,
+  so the receiver's prompt still names its sender and an untaken handoff still
+  shows `not taken` on the sender. The design session's own answer to one-way
+  handoffs (2026-11-07, "2 separate matters") had said this; the crew
+  prototype's one-way pipeline fixture went against it. `bash tests/run.sh`
+  passes, with three links checks changed to expect no crew for one-way
+  handoffs.
+
+## Changes in 0.73.9
+
+- **A quick tap on the next card no longer opens the keyboard** (user,
+  2026-11-09: "the occasional tap opens the keyboard (not sure why), and
+  still lags sometimes"). The card that opens rises from one slot below, so
+  for the first 50 ms or so of the roll its reply field covered the top of the
+  next card's header (sandbox: the field at 703 to 741 px, the header from
+  728 px). A tap there went into the field: the phone raised its keyboard,
+  which no focus op lowers again. Within 450 ms of the step, the roster also
+  took that tap as the second tap of a double tap and jumped to the agent,
+  which on the phone shows it on the Mac, so the tap seemed lost. A tap on the
+  stop button there would have interrupted the agent. While the roll plays,
+  the open card's reply area now takes no taps (`pointer-events: none`,
+  carousel.css). Sandbox, 390 × 844 phone shell, 8 runs of 8 taps 360 ms
+  apart, 7 px into the header: 0 taps reached the field (before: 1 to 4 taps
+  in half the runs). After the roll a tap on the field opens it as before.
+  The taps Tern drops (0.73.8) still happen. Not yet checked on the iPhone.
+
+## Changes in 0.73.8
+
+- **Quick steps play faster** (user, 2026-11-09: "what if the animation
+  speed ramps up on successive taps?"). A step of the open card within 600 ms
+  of the step before goes up one speed: 220 ms, then 150 ms, then 100 ms
+  (`cs-q1`, `cs-q2`, lib/carousel.luau `Carousel.SPEEDS`); a slower step
+  plays at 220 ms again. Keys (`j`/`k`, the arrows) ramp the same way. In the
+  sandbox (390 × 844 phone shell, taps 0.5 s apart) the next card's header
+  moved for about 190 ms, then 120 ms, then 90 ms. 0.73.6 said a quick tap
+  could do nothing because the header was still moving under the finger;
+  that was wrong. In the sandbox, taps less than about 350 ms apart lose
+  about every second tap before the roster hears it, with the same count when
+  the next header does not move, when the animation is faster, and when no
+  reveal goes out at all. So the dropped taps come from Tern's input, not from
+  the carousel. Not yet checked on the iPhone.
+
+## Changes in 0.73.7
+
+- **The open working card follows new activity** (user, 2026-11-09: "can
+  the open working card also auto scroll to follow new activity?"). The
+  stream now scrolls in Tern's own `scroll` node with `stick = "end"`
+  inside the card's text box: it opens at the newest item and stays there
+  as items arrive or grow, until you scroll up; then new activity leaves
+  your place alone, and a round `↓` button at the foot of the text (or a
+  scroll back down) goes back to the end and follows again. Tern keeps it
+  on the device, so the phone follows without any reveal from the Mac. The
+  roster's own follow (a reveal of a tail node each time the item count
+  grew, which also pulled you back down while you read) and the stream's
+  prompt-anchor reveal are gone. Sandbox (1280 × 860 dark, 760 × 900
+  light, 390 × 844 phone shell, 874 × 402 on its side, a fixture that grew
+  a message every 3 s): the newest item stayed in view each time; after a
+  wheel scroll up the text stayed put as it grew and the `↓` button came;
+  a click on it went back to the end and following went on. With the reply
+  field active a touch drag over the text scrolls the lane, not the text,
+  as it did before (same probe on 0.73.6). Not yet checked on the iPhone.
+
+## Changes in 0.73.6
+
+- **Quick next and previous taps land where you tap** (user, 2026-11-09:
+  "i get some other jankiness when i try to quick scroll a list by tapping
+  the next/previous card headers in a long list. stuttery/slow sometimes").
+  Each card that opens reveals its prompt anchor in its text box (the
+  response first, the prompt one scroll up). When the text box could not
+  scroll that far (a short response), the reveal scrolled the lane instead,
+  and the open card ended up to 351 px above its place (sandbox, 390 × 844
+  phone shell, the `palette` fixture's 17 cards: from the sixth card on).
+  The place after the roll (about 280 ms later) put it back with a jump, and
+  a quicker next tap landed on a card further down the lane. In the agents
+  view the card's place (or the reply field, while you type) now goes after
+  the anchor, and the text box keeps its scroll: all 14 steps down the lane
+  ended in place with no jump, and each quick tap that registered stepped
+  one card. Not yet checked on the iPhone. Still open: a tap that comes while
+  the roll plays (about 220 ms) can do nothing, because the next card's
+  header is still on its way to the place under your finger (in the sandbox,
+  4 of 8 taps 150 ms apart did nothing).
+
+## Changes in 0.73.5
+
+- **An open fold stays open while the turn goes on** (user, 2026-11-09:
+  "when i expand a quiet line in a working radar card, it collapses when a
+  new activity occurs (while im still reading)"). The stream keeps the
+  turn's last 60 items, and a fold's id was its first item's number. In a
+  long stretch of work, each new item dropped the first fold's first item,
+  so its id changed and the fold closed. The first fold now keeps the id it
+  had while its first item was among its items, in the same turn (a new
+  turn's fold never takes it). A thought opened on its own
+  line also stays open when a call joins it and makes a fold: that fold
+  opens, and the next tap closes it.
+- **A thought is one line and opens in place** (the user: "would be more
+  useful to have one line thought with elipsis or pointer, then expands in
+  place without repitition"). The title is cut with an ellipsis before its
+  chevron. A tap shows the whole text in place of the title, without its
+  bold marks; the title no longer repeats above the text. Sandbox
+  (1280 × 860 dark and light, 390 × 844 phone shell): one line with `…`
+  closed, the whole text wrapped open. The window sliding was checked in the
+  tests, not in a sandbox. Not yet checked on the iPhone.
+
+## Changes in 0.73.4
+
+- **The open card keeps its place after the phone comes back** (user,
+  2026-11-09: "sometimes the active radar card loses its alignment in the
+  carousel after i unlock my phone or something, and thr top of the first
+  card is cut off"). After every resize the roster placed the open card and
+  then, with the render, revealed its prompt anchor, so the last reveal of the
+  burst was the anchor inside the card's text box, not the card. The phone
+  can coalesce frames that come close together and keep only the last one,
+  so the card's place could be lost. The resize hook now places the card (or
+  the field in use) again about 280 ms later, after the anchor; a later
+  resize, key or tap cancels that second place. Sandbox
+  (390 × 844 phone shell, to 1280 × 860 and back): the frames go card, anchor,
+  card; the card ends 44 px under the lane's top with its response first.
+  Not yet checked on the iPhone.
+
+## Changes in 0.73.3
+
+- **The rail against the phone's edge, the card wider** (user, 2026-11-09:
+  "can it be hard against the phone edge so the agent card can expand (left
+  right margins equidistant)"). On the phone the rail sat in a 22 px gutter
+  inside a 28 px right padding, so the open card had 14 px of screen on its
+  left and 44 px on its right. Now the rail is 10 px wide at the roster's
+  right edge (the nearest a block can draw: Tern keeps 10 px round the
+  region), its bars flush right, in the lane's own 10 px padding; the open
+  card drops its 6 px outset beside the rail and has 20 px on both sides,
+  18 px wider. On its side the lane lets the rail out into the lanes' 8 px
+  padding, and the lane's right padding matches its left (4 px): the card has
+  28 px on both sides. A window of 521 to 640 px keeps the 22 px gutter.
+
+## Changes in 0.73.2
+
+- **The rail is a slim segmented line in every palette** (user, 2026-11-09:
+  "this still doesnt look like my recall of the proto ... it was a slim
+  segmented line style"). 0.73.1 drew signal's glyphs on the rail (prototype
+  J), so a lane of idle cards was a column of dots. Every palette now draws a
+  3 px bar per card, as design C did, and the open card's bar is 6 px wide in
+  the accent colour, part of the line, in place of the tinted capsule. The
+  glyphs stay on the card's pill and in the projects view. With 6 px slots the
+  phone on its side (874 × 402) now fits all 16 bars of the fixture's lane.
+
+## Changes in 0.73.1
+
+- **The rail looks like the prototype again** (user, 2026-11-09, of 0.73.0 on
+  his iPhone: "this rail doesnt look like the prototypes i was show. what is
+  this ugly big recrangle?"). 0.73.0 lined the pips up with the lane: it packed
+  the pips above the open card into one group and the pips below into another,
+  and stretched the open pip over the rest of the rail, so in a sandbox with
+  the last of 16 cards open the open pip was a tinted block 333 px tall. Now
+  each card has an equal slot (at most 56 px), as in the prototype; the slots
+  are centred with auto margins (pips that do not fit start at the rail's top
+  and are cut off at its foot, never drawn over the top bar), and the open
+  card's slot is a capsule of the same size. Bars are 3 px (the open one 5 px)
+  and glyph slots at least 14 px, as in the prototype; the phone keeps its
+  22 px gutter and 18 px glyph slots.
+
+## Changes in 0.73.0
+
+- **The rail** (user, 2026-11-07, of the carousel prototype: "i like rail").
+  The open card's neighbours are slim 36 px headers (the open card gains
+  46 px); the lane has a rail of pips, one per card, that a tap opens; a step
+  travels the lane in 220 ms (a jump of several cards moves every card as many
+  places) and ticks the lane's `2 of 6`; the old open card's body is no longer
+  waited for (the new card rises one place only). After a step the open card is
+  placed again once the lane has settled. `lib/rail.luau`, `rail.css`,
+  `tools/carousel-css.py`.
+- **A Palette setting** (signal, multicolour, mono) colours the rail, the card's
+  reason pill and the projects view's glyph from one function
+  (`lib/palette.luau`); a classified turn's pill says its main request's group
+  with a quiet `+N`, and the open card lists the other requests under the need
+  sentence.
+
+## Changes in 0.72.0
+
+- **Native editing in every text field** (user, 2026-11-09: a tap in a word
+  of Forge Queue's search field moved the caret there; he wanted that
+  everywhere). The roster block asks Tern for its `edit` feature
+  (`features = { "edit" }`; not `undo`, so `⌘Z` stays a key). In the field that
+  takes the text (the card's reply, a dialog's own answer or note, the search,
+  the new-agent filter and message, a quick reply's button text and prompt, a
+  project's logo path) a click or a tap places the caret, a drag, a double or
+  triple click, `⇧`-arrows and `⌘A` select, and typing, `⌫`, paste or `⌘X`
+  over a selection replace it. `↑` and `↓` move between the drawn lines of a
+  wrapped reply, and `⌘←` and `⌘→` go to the drawn line's start and end. Typing
+  and deleting with no selection, `⏎`, `⇥` and `esc` stay the roster's keys,
+  which now edit at the cursor. With Settings › Terminal › Native composer
+  editing off, every key works as before.
+- **The field that takes the text holds Tern's focus.** The roster routes keys
+  by its own state, so a tap on any field (also on a transparent tap field that
+  keeps the phone keyboard up) ends with the focus op for the field that takes
+  the text, and an `edit` for any other field is ignored (`lib/native.luau`).
+  Text, cursors and `decor` stay in step: an image token cut by an edit is plain
+  text again, and a copied image file pasted over a selection replaces it with
+  the image's token.
+- **UTF-16 cursors.** The buffers still count characters (the saved view state
+  holds characters); `cursor` and `anchor` go to Tern in UTF-16 units
+  (`TextEdit.cursor16`, `lib/native_edit.luau`), so a caret after an emoji
+  lands after it.
+- **The new-agent launcher and filter are `input` nodes.** In step 1 `↑` `↓`
+  `←` `→` choose a project. In a wrapped `editor` a long folder path would have
+  turned `↑` and `↓` into caret moves, and `nowrap` clipped the caret out of
+  sight, so the filter is one line that scrolls sideways. The launcher is the
+  same kind, so a tap on it still grows into the filter as the same node (the
+  phone keyboard stays); the message of step 2 stays a multi-line `editor`.
+- Home, End, `⌘←` and `⌘→` in a text field with text now always move the caret
+  in Tern's drawn lines (the field's own keys did the same by logical line);
+  no roster binding uses them.
+- Checked in a Tern 0.9.12 sandbox on fixtures, Mac and the phone client
+  (a tap, then a tap inside a word, then typing): reply, dialog answer, search,
+  new-agent filter and message, quick reply button text and prompt, logo path.
+  Not checked on the physical iPhone.
+
+## Changes in 0.71.0
+
+- **The classifier replaces the judge** (user, 2026-11-08, after the verb
+  study of 1,397 turns). One chat-model call per finished turn copies out each
+  request the agent's text makes of you and gives it one of nine kinds
+  (decide, provide information, check or test, authenticate, run commands, make
+  changes, use an interface, contact others, wait or refrain). A turn with
+  requests is `asks`, and the card's sentence is the main request's quote (the
+  first request of the earliest group among decide, tell, sign in, do, wait);
+  with none but a wait on someone else it is `awaits`; with neither it is
+  `done`. The judge's System One request (`/v1/systemone`, `@judge`), its three
+  choice questions and its confidence thresholds are gone. Nothing sets `unsure`
+  any more (its card label stays for now); the phrase rules still set `offers`.
+- **Input and transport.** The model reads every visible text block of the
+  turn (no thinking, no tool calls), each named by what came before it, and
+  the prompt that started the turn, at most 20,000 characters, the end kept;
+  the host reads the transcript for it first, also while omp's status feed
+  runs (the feed's reply ends serve only when that read cannot reach the turn's
+  last message, and each such turn is logged). `tools/judge.sh` is now
+  `tools/classify.sh` and posts `/v1/chat/completions` to `omp auth-gateway
+  stdio` (14 s for omp, 20 s for the host). It returns the model's JSON object, or
+  an error of kind `transport` (no omp, a status other than 200, a timeout:
+  omp is skipped for 10 minutes) or `output` (not JSON: no pause). Either one
+  gives the phrase rules.
+- **Classifier model** setting: GLM 5.3 (`mistral/zai-glm-5-3`, the default),
+  GLM 5.3 Flash, `@smol` or off.
+- **Auto-dismiss** takes a `done` from the classifier and no longer reads a
+  confidence (the evidence is in **Why an agent needs you**). The other guards
+  stay.
+- **The queue** weighs a classified `asks` as `asks` when its main request is
+  to decide, to tell or to sign in, and as `offers` when it is to do something
+  or to wait. Nothing else in the order changes.
+
+## Changes in 0.70.2
+
+- **Keep the roster's choices across reloads.** The block's saved state now
+  includes the open or deliberately closed card, its projects-view placement,
+  crew member, stream folds and pills, the prompt already revealed, search text
+  and caret, active reply field, reply selection, send-mode choices, dialog
+  checks and note field,
+  past-session cursor, expanded repos, and open sheet. Sheets keep their page,
+  selection and field drafts, including the new-agent form's step, project,
+  prompt and options. The existing view, lane, cursors, reply drafts, project
+  folds and layer chips still persist.
+- **Restore after content exists.** The first list repairs hidden or missing
+  cursors without reopening a deliberately closed card. The existing keyed
+  `reveal` brings the selected open card back into view. Field focus travels
+  with the last queued reveal, after the content frame; a different lane,
+  size or field invalidates an old callback, and new input cancels it.
+  Historical selections wait until the host's first look of this run has
+  covered their directory (a directory with no sessions left is never in the
+  list, so only that look ends the wait). The session explorer saves the file
+  its selected row shows (after a search filters it) and follows that file,
+  and logo drafts follow their project name if rows reorder. A removed project
+  cancels its logo edit.
+  `lib/view_state.luau` owns this logic; it uses block `save`, not another kv
+  writer or a window-half local.
+- **No replay of an in-flight sheet action.** A form with a pending action
+  keeps its draft and asks you to check the result before trying again.
+  Existing reply delivery recovery remains unchanged.
+- **Exact scroll offsets still reset in Tern 0.9.12.** A fixed 30-row probe
+  lost 176 px after both a package-file write and sandbox `sync`, even when
+  all complete view frames were identical and `init` restored synchronously.
+  An empty-first frame also lost the offset. The API provides keyed `reveal`
+  but no block scroll event or offset getter/setter. This release restores
+  choices and the selected card, not arbitrary wheel positions.
+
+## Changes in 0.70.1
+
+- **No subagent rows on needs-you or idle cards** (user, 2026-11-08:
+  "subagents show as text on a needs you card … this is wrong"). The
+  labelled `subagents` list above the message ran its rows together as plain
+  text. Such a card now shows only its message and context line. A working
+  card still lists subagents in its agents & jobs pill.
+
+## Changes in 0.70.0
+
+- **Reports can leave the queue by themselves** (experimental, off by
+  default; user, 2026-11-07: "default stay, experimental dismiss setting"
+  and "evidence will decide, not reflexive conservatism"). A new switch in
+  the settings, **dismiss reports by themselves (experimental)**: a finished
+  turn the judge reads as `done` with full confidence (1.0) moves to idle as
+  `d` would, reads `auto ✓` there, and the dock says `a report moved to idle
+  by itself`. Only the report of the turn that ended the spell goes (its
+  message was written at least a second after a poll first saw the working
+  spell, which `since` entries now record as `from_at`); waits for input,
+  failed turns, a restart's idle, agents Tern no longer draws, crews' link
+  failures and phrase-rule reasons never go. A poll that waited at a safe
+  point dismisses only the spell it built the agent from, so a new spell
+  another window stored meanwhile (a wait for input) stays. The dismissal is
+  stored with the spell (`since` entries carry `auto`), so it ends when the
+  agent's state changes, and Tern's own alert for the agent stays.
+- **The threshold comes from whole turns.** An earlier study of last
+  messages claimed 1 wrong dismissal in 80 at 0.9. Measured again on whole
+  turns (344 of one week's 549, three LLM ratings), 0.9 and 0.95 each took 5
+  turns that needed you, all of them a request to restart Tern on the iPhone
+  to load a change. Only full confidence took none: 26 sampled turns, an
+  estimated 21 % of the reports. On turns of several replies, judging the
+  whole turn avoided 3 of the 4 wrong dismissals that the last reply alone
+  gave at 0.9. Numbers in **Why an agent needs you**.
+- Rebased on 0.69.0 and crews: an automatic dismissal places the agents
+  again (`radar.place`) and stores `since` from the poll's last read.
+- Checked with `bash tests/run.sh` (the rule at the threshold, just under it,
+  the spell checks, and a crew's `not taken` handoff that outranks a judged
+  report) and in a sandbox on the fixture: with the switch off, the `stale`
+  scenario's judged report (confidence 1.0) stays in needs you; switched on
+  from the settings sheet, it moved to idle with `auto ✓` at 1280 × 860,
+  1000 × 860 (where the dock shows the note) and 390 × 844, and the
+  finished turn with no judged reason stayed. On a window wider than 1100 px
+  the dock's hints leave no room for the note, as for any notice. Not checked
+  with real agents (omp's judge role answers no turn through the stdio
+  gateway until omp ships its fix) or on the iPhone.
+
+## Changes in 0.69.0
+
+- **The judge reads the whole turn, not its last message** (user,
+  2026-11-07: "i can see it failing if the main response is followed by a
+  post hook ans quick follow up ... and the latter is judged not the real
+  response"). A turn runs from your prompt to the next one, and keeps each
+  complete reply with what made omp write it: a rule check, an advisor's
+  review, a background job's result, an omp reminder, another agent's
+  message, or nothing at all (a stop hook). A turn of several replies is
+  judged as one: the end of its first reply and of each later one, each
+  named, and the card's sentence comes from any of them. The open card
+  shows the replies in order, each later one under `after a rule check` (or
+  what came before it). See **Why an agent needs you**. The transcript
+  reader passes hidden messages as stubs of their kind; the omp feed
+  extension writes `turn.replies` and `turn.last.after` (`omp/FEED.md`).
+- **The judge is omp's judge role** (user, 2026-11-07: "why aren't we
+  using omp judge role, with its fallbacks?"). `tools/judge.sh` sends
+  `@judge` to `omp auth-gateway stdio` and nothing else: your omp chooses
+  the model and its credentials, and the TypeSafe key in the
+  macOS keychain is no longer read. The log line names the model that
+  answered. In omp 18.18.0 the stdio gateway picks only chat models, so
+  `@judge` answers 404 (`modelRoles.judge` names a judge model) or 422 (it
+  falls through to a chat model), and the phrase rules decide until omp ships
+  can1357/oh-my-pi#15231. Before this change the keychain path answered
+  402 since 09:34 on 2026-11-07, so live cards were
+  already labelled by the phrase rules.
+- **With crews and the handoff tool** (rebased on 0.67.0 and 0.68.0):
+  crews' `awaits` phrase rule reads the whole turn too, but another
+  agent's message ends an earlier wait (see **Why an agent needs you**).
+- **What came before a later reply comes from the session's entries.** A
+  real omp showed that omp writes many hidden messages (its to-do reminder,
+  custom message entries) with no message event: the feed said `after: []`
+  where the session held a reminder. The writer now reads them back to the
+  reply before, as the transcript fold does.
+- Checked with `bash tests/run.sh` (the fold on real-shaped turns, the
+  reader's stubs, the feed reader and writer, the request), on 87 real
+  turns of the user's sessions read through the production reader in growing
+  reads and judged with the new request (numbers in **Why an agent needs
+  you**), and in a fixture sandbox (`stale`: a reply that offers, then a
+  correction after a rule check) at 1280 × 860 dark and light, 760 × 900
+  and 390 × 844, with crews' `crew-asks` card open. A real omp (18.18.0,
+  Haiku) with this extension wrote a turn of two replies, its to-do reminder
+  between them, as `after: [developer]`. Not checked on the iPhone. An omp
+  that loaded the feed extension before this version reads as before (its
+  last reply) until it restarts.
+
+## Changes in 0.68.0
+
+- The omp extension provides a top-level `handoff` tool for agent messages and replies.
+  It checks the target pane and sends one prompt with an envelope id and sender identity.
+- `expects_reply` records waiting as a fact. Replies name `reply_to`, so crews close by id.
+  Replies can ask another question; completed replies keep their sender idle.
+  Old handoffs retain the existing title and time matching.
+- The extension blocks direct `bash` text sends to omp panes and directs the model to `handoff`.
+  Slash commands, keys-only sends, shell targets and commands it cannot parse remain unchanged.
+  Inspect failures log once and leave the bash call allowed.
+- The schema-1 feed adds optional envelope fields. The transcript fallback reads the same facts.
+- Handoff envelopes keep sender titles readable. Prompt bubbles show the sender and task without routing metadata or reply instructions.
+- Each target's paste and Enter run together, including concurrent calls from subagents.
+  Subagent deliveries appear in the owning main feed.
+- A handoff reports `it started` only when the receiver's own feed names its id within 3 s.
+  Otherwise it says the receiver has not started it (a busy omp queues it) and not to resend.
+- When Enter fails after the paste, later handoffs to that pane are refused until the
+  receiver's own feed shows it took that very prompt (a newer turn proves nothing: an earlier
+  queued prompt can start while the draft stays). The refusal tells the agent to check the
+  pane, and to ask you if the prompt line is empty. The tool never sends a blind Enter and
+  never trusts a command's text as proof.
+- Only omps started after this release have the tool and the guard; running omps keep the old
+  extension until they restart.
+
+## Changes in 0.67.0
+
+- Open handoffs join agents into one **crew card** in the agents view.
+- The card shows the root's task, its project, and the number of crew members.
+- Native member tabs show state lamps and needs badges. The first need opens by default.
+- Replies, dialog answers, done, close, interrupt, and menus target the selected member.
+- Answering or dismissing clears the member pick. The next need then opens.
+- `;` and `'` select the previous and next member. They do not switch members while a field has focus.
+- Closed cards show the first ask and `+N more`. The earliest needs-member cache orders the crew.
+- Lane counts count agents, not cards. A compact row links members to a crew in another lane.
+- Projects still show each agent under its project.
+- Crews replace two-agent loop cards and handoff-rate counters.
+- An agent's prompt from another agent (`[LEAD session] …`) shows on the left with the sender's name, not `you`.
+- **Data:** omp's feed sends every handoff of a turn (`turn.hands`, see `omp/FEED.md`), and the transcript reader keeps all of them. `lib/links.luau` places agents by six rules: a handoff alone never makes the sender wait. It waits only for a visible receiver; a receiver hides only behind a live driver; a busy receiver means the message is queued; you end a link; and a failure (`not taken`, `unanswered`) goes to needs you first. Open handoffs survive the sender's next turn (host kv `links_v1`). The judge has a new `awaits` reason.
+- omps started before 0.67.0 send no `turn.hands`; their crews come from the transcript until they restart.
+
+Run `bash tools/shots.sh crews` for the fixture screenshot matrix.
+The Mac phone shell does not prove physical iPhone touch or keyboard behavior.
+Fixture shots: [closed, two needs](docs/crew-both-wide-dark-closed.png),
+[open, dark](docs/crew-both-wide-dark-open.png),
+[open, light](docs/crew-both-wide-light-open.png),
+[phone](docs/crew-both-phone-open.png), and
+[landscape](docs/crew-both-side-open.png).
+
+## Changes in 0.66.2
+
+- **The new-agent message is uncapped again** (user, 2026-11-07: "step 2
+  of the new agent may be an exception"). It grows with its text, up to
+  55 % of the form, as before 0.66.1. The reply field and a dialog's own
+  answer keep the four-line cap.
+
+## Changes in 0.66.1
+
+- **Fields stop at four lines, then scroll** (user, 2026-11-07: "composer
+  field needs max height (about 4 lines) and should then scroll. have had ui
+  bugs when it encroaches on content either side"). The open card's reply
+  field, a dialog's own answer and the new-agent message grow to four
+  lines, then scroll inside themselves. Tern's editor `maxLines = 4` keeps
+  the caret in view as you type or move it. Tern sizes that cap with a
+  16.5px line, so `cards.css` and `new-agent.css` set four of the field's
+  own lines (78px, 90px) with `!important`, and a transparent border under
+  the caret makes Tern scroll the whole line into view.
+- Checked in a sandbox on the fixture with eight typed lines: the reply at
+  1280 × 860 and a dialog answer at 390 × 844 show exactly four lines with
+  the caret's line at the bottom; twelve `↑` scroll back to the first line
+  and a wheel scrolls the field. The new-agent message showed four lines at
+  1280 × 860, 390 × 844, 390 × 464 (keyboard up) and 874 × 402, with the
+  details above and the bar below unmoved. Not checked on the iPhone.
+
+## Changes in 0.66.0
+
+- **Your prompt is one scroll up, chat style** (user, 2026-11-07: "the
+  prompt button could be replaced by a scroll up feature in the content
+  area. default the card content scrollback starts at the response/work";
+  design A of prototype `prompt-scroll`, with the peek). The open card's
+  text starts with the turn's prompt as a chat bubble on the right and
+  `you · 7m ago` under it, on working, finished and dialog cards. When a
+  card opens (or its turn, lane, view or window size changes), its text
+  scrolls to the response; the time line and the bubble's foot peek in at
+  the top edge. The stream pill has no prompt segment any more.
+- Checked in a sandbox on the fixture: at 1280 × 860, PILOT, LEDGER and
+  SHIP open at the response and a wheel up shows the prompt, with the lane
+  and card header unmoved; at 390 × 844 in the phone client a finger drag
+  shows it. The fixture now gives finished and asking agents a prompt. Not
+  checked on the iPhone.
+
+## Changes in 0.65.5
+
+- **No lamp on idle cards** (user, 2026-11-07: "is a lamp valuable here? its
+  inferred by the lane?"). Every idle card drew the same grey dot, which the
+  lane's heading already says. In the agents view an idle card now starts with
+  its project's mark; the projects view, which mixes states, keeps the lamp.
+  Checked in a sandbox at 1280 × 860.
+
+## Changes in 0.65.4
+
+- **A loop waiter's pill sits under its title** (user, 2026-11-07: "the pill
+  cramps the header title and needs to be moved below it"). The muted
+  `⇄ waiting on <holder>` of an idle agent in the working lane is on its own
+  line under the header row, and may take the card's whole width; the title
+  keeps the row. A needs-you card's reason pill stays in the row.
+
+Checked in a fixture sandbox with the holder in the needs-you lane, at
+390 × 844 (open card) and 1280 × 860 (closed card). Not checked on the
+iPhone.
+
+## Changes in 0.65.3
+
+- **Idle cards: the project mark in the header, no folder line** (user,
+  2026-11-07: "idle cards use a dir line under the header, but they shouldve
+  like the other lanes: project logo in header only"). In the agents view an
+  idle card's header leads with the project's mark after its lamp, as needs-you
+  and working cards do, and the open card no longer shows the project and
+  folder line under it. The projects view keeps the line. Checked in a sandbox
+  at 1280 × 860.
+
+## Changes in 0.65.2
+
+- **A subagent shows once in agents & jobs** (user, 2026-11-07: "subagent
+  shows as both an agent and a job?"). omp lists each async subagent as a
+  background job too (type `task`, its id the subagent's name), so the
+  hovercard showed it under agents and again under jobs, and the pill
+  counted it twice. A `task` job whose id names one of the card's subagents
+  is now left out of the list and the count; a `task` job with no subagent
+  row stays. The fixture's PILOT has such a twin. Checked in a sandbox at
+  1280 × 860: `3 agents · 3 jobs running`, FixTotals once.
+
+## Changes in 0.65.1
+
+- **No "now" on a working card's header** (user, 2026-11-07: "the working
+  card shows "now" in the header - seems redundant"). In its first minute a
+  working card shows no age: the spinner already says it works. From one
+  minute it shows `1m`, `12m` as before.
+
+## Changes in 0.65.0
+
+- **Stop moved from the card header to the reply field** (user,
+  2026-11-07: "chat ui typically puts the stop button in the composer"). An
+  open working card's empty reply field holds a round stop in the send's
+  slot, in the text colour so it does not read as send. Text in the field
+  puts the send arrow there; *interrupt and send* (`⌃3`) still stops the turn
+  and sends it, and the field's × brings stop back. The stop opens the same
+  interrupt sheet as `i`. The header keeps only the branch icon and ×, so stop
+  no longer sits beside the × that closes the agent. A folded working card has
+  no stop: open it, or press `i`. An open working card that draws no reply
+  field (a loop pair's tail) keeps stop at its top right.
+
+Checked in a sandbox on the fixture at 1280 × 860 dark and light, 760 × 900,
+390 × 844 in the phone client, 390 × 430 with the keyboard up and 874 × 402:
+the stop shows in the empty field, the arrow replaces it once text is typed,
+and the × brings it back; a click (Mac) and a touch with the keyboard up
+(phone client) open the interrupt sheet, and the touch puts the keyboard away.
+At 760 × 900 and 874 × 402 the open card is taller than its lane, so the
+reply field, and with it the stop, needs a scroll of the lane, as the send
+arrow did before. Not checked on the iPhone.
+
+## Changes in 0.64.11
+
+- **Shared kv keys survive a lost update too** (user, 2026-11-07: "fix the
+  shared keys too"). Settings, `since`, `restarts`, `history`, `omp`,
+  `omp_keys`, the model roles, claims, the requests and the export lease are
+  written by several windows (and the lease by the host), so 0.64.10 left
+  them unwatched. Each write now also stores a stamp `<key>~w` with the
+  writer's id and count. Within 10 s, a key whose stamp is back to one it
+  replaced is written again with its stamp; a new stamp is another writer's
+  deliberate write, even of the old value, and stays.
+
+Checked in a fixture sandbox at 1280 × 860: 5 of 5 close-and-reopen rounds
+showed all 20 agents; a settings toggle stored `settings~w`. Unit tests cover
+a deliberate write of the old value, a lost shared write, a lost first write
+and another writer's delete. Not checked on the iPhone.
+
+## Changes in 0.64.10
+
+- **A new roster no longer shows "loading agents…" for good** (user,
+  2026-11-07, "yes" to tracing the empty roster). The window halves (the app)
+  and the host half and blocks (the daemon) each write the whole `kv.json`
+  from their own copy. When the host wrote `roster_blocks` 1 ms after the
+  window wrote the pointer to a new roster's list, the pointer was gone: the
+  block never found its list, and the window, which writes a list only when it
+  changes, never wrote it again. The mirror case dropped `roster_blocks`, and
+  the window then wrote no list for the roster. Any key could be lost this way,
+  including the roster's outbox (a send), the acks and settings.
+- **Every one-writer kv write is watched** (`lib/kv.luau`): for 10 s after a
+  write, a key that is back to a value it held before (any of the writer's
+  earlier values in that time) is written again, at most 3 times; any other
+  value is left alone. This covers the list pointers, `roster_blocks`, the
+  outboxes, the acks, the window summary and the host's keys. Keys that every
+  window writes (settings, `since`, `restarts`, `history`, the export lease,
+  claims) are not watched, since another window may set the old value back on
+  purpose; they can still lose a write. The window half checks every second,
+  the block every 250 ms and the host half every 2 s; each write again goes to
+  the log (`a kv write was lost; written again`).
+
+Checked in a sandbox at 1280 × 860 by closing the roster's tab and opening a
+roster at once: before, 2 of 2 fixture rounds showed "loading agents…" for
+good; after, 8 of 8 fixture rounds showed all 20 agents and 5 of 5 real-mode
+rounds did not show "loading agents…"; 6 of the 13 logged a lost write written
+again (the list pointer, `roster_blocks`, the outbox and the window summary).
+Not checked on the iPhone.
+
+## Changes in 0.64.9
+
+- **Keep typing while using nearby controls** (user, 2026-11-07: "checks
+  across all my plugins for similar cases of keyboard dropping when user
+  wants to take an action that should persist it"). Search keeps its keyboard
+  through lane and view tabs, project layer chips and project folds. The
+  working composer's back control and image removal return typing to the
+  reply field. Each uses a transparent field with one focus action, without
+  a duplicate click action on the Mac.
+  Stream folds, tool details and the stream's segment picker also keep typing
+  in the reply or search field.
+  The open stream detail scrolls within the keyboard-height layout, even
+  beside a reply with images.
+- **Scroll without dropping the keyboard.** A field behind each scroller
+  catches touches on text, headings, gaps and empty results: card messages,
+  dialog content, lanes, projects and the settings editors. Permanent keyed
+  wrappers keep editor paths stable while focus changes. The lane backdrop
+  follows its viewport without changing the carousel's card heights.
+  Reply images scroll in one row instead of clipping later rows above the
+  keyboard.
+  The focus returns with the last queued reveal, so a later frame cannot
+  replace it. The lane backdrop also covers empty space below a short list.
+- **Actions that finish an edit still finish it.** Send, search ×, dialog
+  back-to-options, settings page changes, save and cancel keep their existing
+  behavior. Quick replies already hide while the reply field is active.
+
+Checked with fixture data in Tern's phone client at 390 × 844 and 390 × 430,
+using touch taps and drags, `softkeys.typing`, and text entered after each
+action. Checked Mac clicks at 1280 × 860. Tests cover the permanent field
+paths and the absence of duplicate click actions. The outer edge of the
+settings sheet (Tern's native overlay) still drops the keyboard. The physical
+iPhone is not checked.
+
+## Changes in 0.64.8
+
+- **The stream no longer drops to one line every minute** (user,
+  2026-11-07: "i still see the history disappear, replaced by one line at the
+  top, and reappear"). Each minute the host checks that every omp still runs
+  (one `ps`), and it cleared the last answer while the check ran, so for one
+  poll every agent's feed counted as lost; a quiet agent's 60 s heartbeat
+  also met the reader's 60 s age limit. For an omp started before 0.63.0 the
+  lost feed dropped the open card's stream, leaving the header's step line,
+  until a full transcript read ended. Now the last answer holds while the
+  next check runs, a feed is fresh for 90 s (1.5 heartbeats), and a feed that
+  comes back for the same turn keeps the stream it had.
+- **A call that ends before the transcript has it stays in the stream**,
+  ended, instead of leaving the card until the next read.
+
+Watched in a sandbox with a real omp, 150 s per run sampled every 0.2 s,
+with a 70 s call: on 0.64.7 (pre-0.63.0 feed) the stream vanished for 3 s
+after each minute's check with only the step line left; on 0.64.8 it never
+vanished, on the old feed and on the current one. Not checked on the iPhone.
+
+## Changes in 0.64.7
+
+- **The running call shows even when the transcript lags** (user,
+  2026-11-07: "sometimes the active tool call is nested under a fold, so no
+  activity is visible"). An omp started before 0.63.0 gives the card its
+  stream from the transcript, which the host reads after omp writes it, and
+  holds while a read starts over; the call that runs now was then missing or
+  still sat in a fold. Every omp's feed sends the turn's last calls with
+  their start and end as they happen, so the stream now takes those times,
+  and a call the feed says runs that the stream does not hold yet ends the
+  stream with its spinner.
+
+Checked with transcript tests (each fails before the change) and in a
+sandbox with a real omp on the pre-0.63.0 feed and a 3.7 MB session, where
+the running call stayed last with its spinner. Not checked on the iPhone.
+
+## Changes in 0.64.6
+
+- **The reply field's × keeps the keyboard up** (user, 2026-11-07: "if im
+  in the on-card composer with the keyboard open, clicking x to clear the
+  prompt causes the keyboard to close"). A tap on a plain button drops the
+  iPhone's keyboard, so the × now carries a transparent field: its focus
+  clears the draft (or omp's guess) and gives the focus back to the reply
+  field when you were typing there. With no field in use (a Mac click), the
+  × clears and no field takes the keys.
+
+Checked in Tern's phone shell at 390 × 844: after a tap on the reply field and
+typed text, a tap on the × left `softkeys.typing` true (0.64.5: false), the
+field empty and focused, and new typing went into it. A Mac click on the ×
+of an unused field cleared omp's guess and left no field active. Not checked
+on the iPhone.
+
+## Changes in 0.64.5
+
+- **Step 2's details scroll with the keyboard up** (user, 2026-11-07: "id
+  like to be able to scroll the content while keeping the keyboard open.
+  works on stage 1, not 2"). The keyboard layout hid the project's details
+  and gave the composer the whole room; now the details stay as their own
+  scroller and the composer keeps at most half. A drag that starts on a
+  plain button or text drops the iPhone's keyboard, so each detail row now
+  carries a transparent field that opens the card or resumes the session (in
+  place of its click action, which would act twice on a Mac click), and one
+  field lies behind the whole details for the headings, gaps and empty room;
+  its focus gives the typing back to the message.
+
+Checked in Tern's phone shell at 390 × 430 with the keyboard up: drags from
+a row and from a heading scrolled the details 84 px and kept
+`softkeys.typing` true; taps on a heading and on the empty room kept typing in
+the message; a running row's tap opened its card, a past row's tap resumed it
+(`omp --resume`, the agent count 20 → 21); a Mac click on a row opened the
+card once. Not checked on the iPhone.
+
+## Changes in 0.64.4
+
+- **The running call is last in the stream, not under the title** (user,
+  2026-11-07: "the current command shows immediately after the header, which
+  breaks the oldest > newest sequencing"). While an open working card shows
+  its stream, its header has no step line; the call that runs ends the
+  stream with a spinner.
+- **An older omp's calls have times**: the transcript reader keeps a one-line
+  stub of every tool result (its call id, its time, whether it failed), so a
+  call starts at its message and ends at its result. A call with no result
+  yet runs. Before, only failed, `todo` and `ask` results were read, so an
+  omp started before 0.63.0 never showed a running call or a fold's time.
+
+Checked in a sandbox with a real omp on the pre-0.63.0 feed at 1728 × 1050:
+folds read `worked 3s · bash`, and the call that runs sits last under
+`working 1s · bash` with a spinner. Not checked on the iPhone.
+
+## Changes in 0.64.3
+
+- **Nothing in the new-agent form moves any more** (user, 2026-11-07: "i can
+  still produce some movement of elements on both stages"). A probe drove the
+  form in a fixture sandbox and logged where its parts sat after each step.
+  In 0.64.1 the head and the cards moved 35 to 314 px on a filter, on each
+  step change and when the message grew, because the column sat on the field
+  at the foot; the model and thinking pills changed width with their labels,
+  moving the pills after them; and the keyboard's rules changed the padding,
+  moving the head 10 px. Now the head stays at the top and the field at the
+  foot, the content fills the room between them from its top, the pills keep
+  fixed widths, and the phone with its keyboard up keeps its padding. On a
+  tall Mac window the column is at most 680 px high, centred.
+
+The same probe after the change, at 1280 × 860 and in Tern's phone shell at
+390 × 844: only the content's bottom edge and the field move, as the message
+grows or the step changes. The keyboard still moves the whole block 8 px:
+Tern's phone shell shortens its own top bar. Not checked on the iPhone.
+
+## Changes in 0.64.2
+
+- **An open working card keeps its stream while the agent works** (user,
+  2026-11-07: "the hovercard keeps disappearing and reappearing as the agent
+  works", "the history (content) does the same"). An omp started before
+  0.63.0 sends no stream items, so each new revision of its feed dropped the
+  stream and started a transcript read from the start; the card lost its
+  stream, pill and hovercard until the read was done, and showed older turns
+  while it ran. The card now keeps the stream it had until that read is done
+  (`Transcript.hold`); on a new turn it shows its fill until then. An omp
+  started since 0.63.0 sends the stream itself and never needed the read.
+
+Checked in a sandbox with a real omp on the old feed and a 3.7 MB session:
+before, the card's stream was missing in 95 of 159 samples over 35 s; after,
+in none, and the prompt hovercard stayed open for the whole turn.
+
+## Changes in 0.64.1
+
+- **The new-agent form's second step fills the phone** (user, 2026-11-07:
+  "step 2 with no keyboard sometimes doesnt fill to top"): on the phone the
+  project's details run from the head down to the composer, not from the
+  composer up, so a project with few agents leaves no blank space at the top.
+  On the Mac the column still sits on the field at the foot.
+- **The composer keeps its bar inside its box** ("when the keyboard opens the
+  setting pills spill onto the border of the composer"): the box is never
+  shorter than a line of message and its bar, clips what it holds, and with
+  the keyboard up takes all the room under the head.
+
+Checked in Tern's phone shell at 390 × 844 (a project with two agents and
+one with three) and at 430, 380, 340 and 300 px high (the keyboard), and at
+1280 × 860. Not checked on the iPhone.
+
+## Changes in 0.64.0
+
+- **The new-agent form, redrawn** (user, 2026-11-07: "it doesnt look great
+  yet"). One column (860 px at most) whose head, content and field sit
+  together on the field at the foot, so the form rises out of the launcher.
+  **Where**: denser project cards, three across, each with what the project
+  was last about. **What**: the project's agents and past sessions side by
+  side, then the composer.
+- **The start arrow is in the composer** ("the send button must be in the
+  composer box, no new line"): the message, then the box's own bar with the
+  worktree, model and thinking pills and the round arrow.
+- **omp's own keys for model and thinking** ("the shortcuts should be same as
+  omp for role/effort"): the form reads omp's keybindings file and cycles the
+  model role with `app.model.cycleForward` / `cycleBackward` and the thinking
+  level with `app.thinking.cycle` (omp's defaults `⌃p`, `⌃P`, `⇧⇥`). Option
+  chords work as macOS types them (`⌥p` arrives as `π`). The worktree is `⌃⌥w`.
+- **A worktree agent's card keeps the main checkout** (0.62.0 put such agents
+  on their repo's card, but a project whose agents all ran in worktrees took
+  a worktree folder as its directory, so its plus started there): an agent
+  now carries its folder's place in the main checkout (`home`, from the
+  worktree's `gitdir:`), and the card's directory counts that.
+
+Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
+874 × 402, and in Tern's phone shell at 390 × 844 and 390 × 464: launcher,
+card, option and back-chip taps kept `softkeys.typing` true, the plus opened
+the composer with the keyboard up, × dropped it. Real key presses on the
+sandbox window: `⌃p` chose slow, `⌥p` twice went back through default to
+smol (the fixture binds omp's backward chord to `alt+p`, as the user's file
+does), `⇧⇥` chose thinking off, and no `π` reached the message. Not checked on
+the iPhone.
+
+## Changes in 0.63.0
+
+- **The open working card is a stream** (user, 2026-11-06/07, after the
+  stream prototype: "foot + hovercard. make sure they're conditional on
+  active jobs/to-do. deploy"). One body replaces the three layouts of 0.60
+  (the Working card setting and `[` `]` are gone). Whole messages alternate
+  with folded stretches of calls and thoughts.
+- **A foot pill** opens the prompt, the open plan, or the running agents and
+  jobs in a hovercard. Finished-only activity and a closed plan add no
+  segment; with none, there is no pill.
+- **Follow the turn:** the open working card reveals its tail when new
+  items arrive. Stable turn indexes keep open calls open as older items drop.
+- **The omp feed sends the turn's items, the prompt and omp's background
+  jobs** (`turn.items`, `turn.prompt`, `jobs`; omp/FEED.md). An omp started
+  before this version's feed file sends none until it restarts: its card
+  falls back to the transcript (no call outputs, no jobs).
+- Needs-you and idle cards keep their message body.
+- Reader limits: 60 stream items; 2,000 characters per message and prompt;
+  1,200 per thought; 120 per thought title; 600 per input and output;
+  12 background jobs.
+
+## Changes in 0.62.0
+
+- **The new-agent form takes the block** (user, 2026-11-06): both steps hide
+  the roster and top bar. **Where** uses compact project cards, two across
+  on the phone. **What** holds project details above the options and composer.
+- Start options choose an omp-managed worktree, a configured model role and
+  thinking level. Every form starts with omp's defaults; no per-project memory.
+  Touch fields keep the keyboard open. `⌃⌥w`, `⌃⌥m` / `⌃⌥M` and `⌃⌥t` change
+  the options without typing characters; Tab stays reserved.
+- Backspace needs a fresh press on an empty message. Repeats within 400 ms
+  cannot take the form back when a held key empties the message.
+- An agent in a linked worktree (omp's `worktree.onStart: create` puts it in
+  `~/.omp/wt/wt-<stamp>`) is on its main repo's card, not on a card named
+  after the worktree folder: the `.git` file's `gitdir:` names the repo.
+
+Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
+390 × 844, 390 × 464 and 874 × 402, with the phone client for touch: every
+option by key and by tap (the keyboard stayed up), a held ⌫ that stayed in
+step 2 and a fresh ⌫ that went back, and a start whose command was
+`omp --model openai-codex/gpt-6.1-terra --thinking low --config <data>/new-agent-worktree.yml`.
+A real omp started with that overlay in a scratch repo said `Creating
+worktree on wt/<stamp>` and `git worktree list` showed it under `~/.omp/wt`;
+the probe's worktree and branch were removed. Not checked on the iPhone.
+
+## Changes in 0.61.0
+
+- **One new-agent form, two steps** (user, 2026-11-06: `flow`, "build it").
+  **Where** shows projects by recent activity beside their agents and past
+  sessions. Type a filter or a full folder path, choose a row, then write the
+  message in **what**, below the dimmed roster.
+- A project or repo plus opens **what** directly. The old in-card input and
+  pending-start line are gone; past sessions keep their `resuming` line.
+- The launcher, filter and message share one editor path. Invisible fields
+  over the rail rows, back chip and project plus preserve the phone keyboard.
+- The dock follows the step. Tab does nothing; Backspace on an empty message
+  returns to the selected project. Return follows the existing setting.
+
+Checked in the fixture-only `na-flow` sandbox: launcher → filter → message →
+start raised the agent count from 20 to 21 and showed `agent started`.
+Project `n` opened the message directly; empty Backspace returned to the
+same project. Escape cleared a filter, then closed. `~/new-place` offered a
+custom row and started an agent. Context rows opened a card or resumed a
+past session; the project card kept its `resuming` line.
+
+The phone client reported `softkeys.typing: true` after launcher, project-row,
+back-chip and project-plus taps. Text from the plus arrived in the message.
+Close reported `false`; another launcher tap reopened it. Screenshots cover
+390 × 844, 390 × 464, and both steps in light and dark at 1280 × 860,
+760 × 900 and 874 × 402. The fields, rounded corners and step-specific dock
+hints fit those sizes. This checks the simulated phone client, not a physical
+iPhone. The sandbox is stopped.
+
+`bash tests/run.sh` and `bash tests/styles.test.sh` pass; styles total 200582
+bytes. The new pure module has 32 checks. The analyzer still reports existing
+repository errors, including Tern globals and nullable test nodes; comparison
+against the unchanged branch base finds no added production diagnostics.
+
+## Changes in 0.60.4
+
+- **The card layout setting shapes working cards only** (user, 2026-11-06:
+  "it was only meant to apply to working cards"). An open needs-you or idle
+  card is back to its 0.59 body: its whole message, the subagents still at
+  work above it under a `subagents` label, and the context line. The setting
+  is now called **Working card**, and `[` `]` act on an open working card
+  only. Checked with `bash tests/run.sh` and in a fixture sandbox at
+  1280 × 860 and 390 × 844. Not checked on the iPhone.
+
+## Changes in 0.60.3
+
+- **A roster past the limit leaves the registry when it closes** (review of
+  0.60.2). Since 0.60.2 only a window's close report drops a roster, but a
+  window reported only the served rosters: a closed third roster stayed, and
+  took the place of a served roster that closed later. kv `roster_blocks`
+  now also lists the rosters past the limit (`excess`), and a window reports
+  their close too. Checked in a fixture sandbox with the limit set to 1: the
+  second roster was listed past the limit, left the registry 5 s after its
+  tab closed, and a third roster took the first's place when the first
+  closed.
+
+## Changes in 0.60.2
+
+- **A live roster stays served** (user, 2026-11-06: "it seems stuck - it
+  shows this session as working before i prompted it"). The roster opened at
+  22:23:40 kept the list it got when it opened: the registry (kv
+  `roster_blocks`) was empty while its pane was live (`tern ls`, `tern
+  inspect`), so no window stored its list. A roster left the registry when a
+  window reported its pane closed, or when the host's `tern.pane.list()` had
+  listed its pane and no longer did; the user's daemon (29 October, under app
+  0.9.12) leaves roster block panes out of that list, so the second rule is
+  the one that can drop a live roster, and it is gone. A plugin reload brought
+  the roster back (registry `[549]`, list revs 2 and 3 within 4 s).
+- **A close after a reload counts**: a window reports a closed roster again
+  60 s after its last report (`Registry.REFRESH_S`). Before, a report written
+  before a reload was never renewed, and a report from before the block's
+  `init` is ignored, so that roster stayed in the registry.
+- **The host logs the registry**: each new set of served rosters and each
+  roster that leaves it, with the report's time.
+
+Checked with `bash tests/run.sh` (`tests/registry.test.luau` covers the new
+rules). The cause is inferred: no log said which rule dropped the roster at
+22:23; the new log lines will.
+
+## Changes in 0.60.1
+
+- **A confirmation starts on its confirm button** (user, 2026-11-06: "x
+  then enter should close the card (per the tooltip), but enter actually
+  cancels"). The ⏎ cap was on the confirm button while the cursor started on
+  Cancel. Close, interrupt, restart and bring now start on the button with
+  the ⏎ cap, so `x` `⏎` closes; `⇥` `←` `→` go to Cancel and `esc` cancels.
+
+## Changes in 0.60.0
+
+- The release added three working-body layouts. Version 0.62.0 replaces
+  them with the stream described above.
+- **The turn's calls fold as Tern folds them**: `working for 14m · read ×4 ·
+  bash ×3 · 3 thoughts · 1 failed`. `Transcript.work(pane)` counts every call
+  of the turn by tool, the failed ones once each, and the thinking blocks.
+  The old count stopped at the last eight. A read that began inside the turn
+  marks the counts as a floor (`calls 8+`).
+- **The omp feed sends the count**: an optional `turn.work` in schema 1
+  (`omp/FEED.md`). An omp started before the feed file changed sends none, so
+  its card counts the last eight calls as a floor until it restarts.
+- The open working card's header keeps its step. Once the to-do list is read,
+  the bar and phase line move to the plan part, and the loop line moves to
+  the body. The labelled sections (now, subagents, to-dos, tool calls) are
+  gone.
+- Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
+  390 × 844 and 874 × 402. Not checked on the iPhone, nor with a real omp
+  feed.
+
+## Changes in 0.59.1
+
+- **`x` closes a needs-you card and `d` marks it done** (user, 2026-11-06:
+  "make the x key match the icon, and use d for mark as done"). `x` opens the
+  close sheet as the header's × does; `d` dismisses (moves the agent to
+  idle). `X` still closes any card. Checked with `bash tests/run.sh` and in a
+  fixture sandbox (the dock lists both; `x` opened the close sheet).
+
+
+## Changes in 0.59.0
+
+User, 2026-11-06: "can the closed cards show the time too? and remove the
+wait time from the header. and change the tick to a cancel x in the header -
+it will kill the session. if the user wants to mark as done (move to idle)
+they could long press and select from menu".
+
+- **Closed cards show the cache time** above the end of the fill on their
+  bottom-edge bar, as the open card does.
+- **No wait time in a needs-you card's header**: the cache bar carries the
+  time.
+- **The header's check is now the close x** (`sheet-close`): it opens the
+  close sheet, which ends the agent's program.
+- **Mark as done is in the card's menu** (right-click or long press): it
+  dismisses the agent, which moves it to idle. The `x` key still dismisses.
+
+Checked with `bash tests/run.sh` and in a fixture sandbox at 1728 × 1050 and
+390 × 844 (the x opens the close sheet). Not checked on the iPhone.
+
+## Changes in 0.58.7
+
+- **The cache time follows the end of its fill** (user, 2026-11-06: "the
+  time should follow the end of the indicator position. same effect as the
+  ctx window indicator and label"). The bar runs the card's full width, 4 px
+  tall, right under the title row, and its time sits just above the fill's
+  end on the title band, as the context line's percent does. No row is left
+  under the bar. Checked in a fixture sandbox at 1728 × 1050 and 390 × 844.
+  Not checked on the iPhone.
+
+## Changes in 0.58.6
+
+- **Closed needs-you cards keep their cache bar on their bottom edge**
+  (user, 2026-11-06: "can you also show the line in the bottom edge of
+  non-active cards?"). In the carousel the cards around the open one show
+  their header alone; the bar now runs along that header's bottom edge, the
+  full width, without its time. `tools/carousel-css.py` writes it for every
+  carousel layout and undoes it in the two stacks. Checked in a fixture
+  sandbox at 1728 × 1050, 1000 × 800 and 390 × 844. Not checked on the iPhone.
+
+## Changes in 0.58.5
+
+- **A dialog card's question has no rule above it** (user, 2026-11-06:
+  "remove the line, and make the question part of the scrolling content").
+  The question was already in the card's one scroller with the message and
+  the options; only its top border set it apart.
+- **The cache bar meets the title row's band** ("remove the gap between the
+  cache indicator and the header"): the 4 px gap above the bar is gone and the
+  time hangs from the bar's right end. Checked in a fixture sandbox at 390 ×
+  844 and 1728 × 1050. Not checked on the iPhone.
+
+## Changes in 0.58.4
+
+- **The cache time caps the bar** (user, 2026-11-06: "put the cache time on
+  the right end of the bar (cap / inline) to save a few pixels of height above
+  the needs bar"). The time left sits at the bar's right end on its line; the
+  lifetime label goes (the tooltip keeps it). The line is 12 px tall instead
+  of 17. Checked in a fixture sandbox at 390 × 844 and 1728 × 1050. Not
+  checked on the iPhone.
+
+## Changes in 0.58.3
+
+- **No rule above an open card's text; tight fades** (user, 2026-11-06:
+  "there should be no bottom border. fade/blur immediately after the % text
+  (tight margin) on both top and bottom of the content"). The text box loses
+  its top border, the open needs card's header loses its bottom padding, and
+  the text fades in and out over 12 px (12 px padding) right under the
+  header's last line and right above the context line's labels. Checked in a
+  fixture sandbox at 390 × 844 and 1728 × 1050. Not checked on the iPhone.
+
+## Changes in 0.58.2
+
+- **The cache line sits on the need line's fill** (user, 2026-11-06: "it's
+  background fill should be the same as the need line below it"), not on the
+  title row's band. With no need line under it, the header ends at its
+  labels: no empty line is left above the text's rule.
+- **The open text fades at its top too** ("with a blur to the card content
+  (symetrical to the blur at the bottom of the card content)"): an 18 px fade
+  and 18 px of padding at the top, as at the bottom; the rule above the text
+  stays sharp. Checked in a fixture sandbox at 1728 × 1050 and 390 × 844.
+  Not checked on the iPhone.
+
+## Changes in 0.58.1
+
+- **The cache line sits directly under the title row** (user, 2026-11-06:
+  "move it directly under the title row, above the need line"). It is part of
+  the header now (`ar-card-main`), between the title row and the need line,
+  edge to edge. Checked in a fixture sandbox at 1728 × 1050 and 390 × 844.
+  Not checked on the iPhone.
+
+## Changes in 0.58.0
+
+- **The cache line sits under the header** (user, 2026-11-06: "i'd also like
+  to try the cache ttl bar under the header, not top"). A needs-you card's
+  cache line follows its header (and the need sentence) instead of being the
+  card's top edge; the card keeps its top border, and the carousel's
+  neighbours show the header alone at 59 px. Checked in a fixture sandbox at
+  1728 × 1050 and 390 × 844. Not checked on the iPhone.
+
+## Changes in 0.57.5
+
+- **The context rail is a border** (user, 2026-11-06: "still no bar on the
+  phone until i tap in the composer, then a thin line appears near the
+  percentage"). The rail and its fill were 1px tall boxes; the iPhone app drew
+  neither on an open card until a tap moved the line, while the Mac drew both
+  at every window height and offset tried. Each is now a 3px box with a 1px
+  bottom border (`cards.css`, `ar.context` only), the same look on the Mac.
+  Not checked on the iPhone: force-quit the app so it loads the new CSS.
+
+## Changes in 0.57.4
+
+- **The context line writes its window as omp does** (user, 2026-11-06: "the
+  total size should be fewer chars, ie 1M"). Since 0.49.0 the context comes
+  from the radar feed first, and the feed sends the window as a bare number,
+  so the line said `1000000`. `Feed.compact` writes it the way omp's composer
+  does (pi-utils `formatNumber`): `1M`, `1.5M`, `272K`, `8.2K`.
+- **The missing rail** (same message: "occasionally the ctx window bar is not
+  visible") was not reproduced. The Mac sandbox draws the rail with either
+  total, and the iPhone app is an older Tern (handshake client 4, Mac 6). The
+  phone screenshots with a rail (2026-11-04) predate the feed path; the one
+  without it shows the feed's `1000000`. With this fix both paths hand the
+  line the same props, so the phone gets the node it drew before.
+  That link is a guess; not checked on the iPhone.
+
+## Changes in 0.57.3
+
+- **The last card fills to the bottom** (user, 2026-11-06: "i already have
+  the first card taller to fill to the top. can you give the same treatment
+  to the bottom card, so it fills to the bottom?"). The carousel's open card,
+  when it is the lane's last, takes the room the next card's header would
+  have had (`calc(100% - 67px)`, 38 px in the idle lane) instead of keeping
+  it empty; a lone card takes the whole lane. `tools/carousel-css.py` writes
+  it for every layout that has the carousel.
+
+Checked in a fixture sandbox at 390 × 844 (needs you 6/6, idle 4/4) and
+1728 × 1050 (idle 4 of 4). Not checked on the iPhone.
+
+## Changes in 0.57.2
+
+- **The open card on the phone is whole again** (user, 2026-11-06: "These
+  sides of the card are cut off"). 0.57.1 ran it flush to the roster's sides
+  with no side border or radius, so it looked cut off. It keeps its full edge
+  and round corners now and sits 4 px in from each side (390 × 844: 20 to
+  370 px); its neighbours stay centred under and over it.
+
+## Changes in 0.57.1
+
+- **Phone lanes are centred** (user, 2026-11-06: "remove the outer scroller
+  on the lanes so the agent cards are centered on screen, with the active card
+  full screen width"). At 520 px wide or less the lane keeps no scrollbar
+  gutter (`scrollbar-width: none`; the old 12 px right and 4 px left padding
+  became 10 px on both sides), the lanes lose their side padding, and the open
+  card runs the full width of the roster with no side border or radius. Its
+  neighbours in the carousel sit centred under and over it.
+
+Checked in a fixture sandbox at 390 × 844 (needs you, idle open and closed,
+working): the open card spans 16 to 374 px and its neighbours 33.6 to 356.4 px
+(`ctl tree`). Not checked on the iPhone.
+
+## Changes in 0.57.0
+
+The user approved the settings standard on 2026-11-06: **"Overlay + glass, tabs by rule"**.
+Settings now uses Tern's native side sheet or bottom drawer, a clickable blurred
+scrim, native header and footer, and three pages: General, Replies and Logos.
+Changed settings show Reset instead of a default marker. Other sheets stay unchanged.
+General keeps 0.56.0's Return key choice beside the eight switches.
+
+Run `bash tools/shots.sh settings` for each page at 1280×860 dark and light,
+760×900, 390×844 and 874×402, plus field, switch and dismissal checks.
+The fixture sandbox proves layout and mouse interaction, not the physical iPhone keyboard.
+
+## Changes in 0.56.1
+
+- **No lane panel where one lane shows at a time** (user, 2026-11-06: the
+  panel "looks good in desktop mode where each lane shows but not in mobile
+  mode when there are chips instead of lanes"). At 640 px wide or less (the
+  phone) and 500 px high or less (a phone on its side), the lane chips choose
+  one lane and the lane drops its `--well` fill and rounded corners, so the
+  carousel's cards sit on the pane. Wider layouts keep the panels.
+
+Checked in a fixture sandbox with Tern glass at 80 %: 390 × 844 dark and
+light, 874 × 402, 600 × 900 and 1728 × 1050. Not checked on the iPhone.
+
+## Changes in 0.56.0
+
+- Added the shared **Return key** setting with Auto, Send and New line buttons.
+- Applied the setting to card replies, dialog answers and option notes, project
+  start-agent prompts, and the common new-agent form. Existing send buttons and
+  in-flight guards remain; working replies keep their delivery-choice step.
+- Field hints, key caps, the dock and the keys sheet show the active binding.
+- Added mode × pane-size × Return-chord tests. Pane size is a touch heuristic;
+  the physical iPhone is not checked.
+
+## Changes in 0.55.4
+
+- **A stuck project header keeps its round corners** (user, 2026-11-06:
+  "the rounded edges become square"). The header that sticks to the top of
+  the projects view while its card scrolls under it drew square corners, the
+  card's straight sides running up past them. The card's edge is now a layer
+  over its lines (`.ar-pbox::after`) and the header draws its own edge with
+  the card's top corners, filling outside them with the pane's colour
+  (`.ar-phead::before`). At the card's top the box's clip hides that fill;
+  lower in the card it covers the lines under the corners. A hovered or
+  selected line no longer hides the card's edge.
+- **The dock no longer names the selected agent** (user, 2026-11-06: "This
+  is unnecessary"). Its left end showed the selected agent's title and cache
+  deadline, or the past session under the projects cursor; the card already
+  shows both. The dock now shows only the valid keys, and a notice while one
+  lasts.
+
+Checked with `bash tests/run.sh` and fixture sandbox shots at 1280 × 600 and
+1280 × 860 (dark, light, Tern glass at 80 %), 390 × 844 and 874 × 402: the
+stuck header's corner fill measured 22,22,22 against the gap's 21,21,21 under
+glass. Not checked on the iPhone.
+
+## Changes in 0.55.3
+
+The publish is split too. After 0.55.1 it was the largest part of the poll
+that one call had to finish: on the user's main window, awake, it took 30.1 ms at
+the 90th percentile and 38.1 ms at most (`poll.publish`, 2026-11-06 15:16 to
+15:26) of the 50 ms a call may run, and 148.7 ms in App Nap.
+
+- **Safe points in `publish_rosters`:** after the list is built, after this
+  window's own list is stored, after the merge with the other windows, and
+  after each roster's store. In a poll's run a call that has run 12 ms waits
+  there; called from anywhere else (a roster's open, an action, the action
+  loop) the publish runs in one call, as before.
+- **A waiting publish stops when its facts are old:** `Cross.published`
+  counts the publishes and the background rows taken out by a bring or close
+  (`background_done`). A publish that waited and finds the count moved stops
+  there; the other publish, or the next action step (`dirty`), stores the
+  newer list.
+
+Checked with `bash tests/run.sh` and two real-mode sandboxes, each with a test
+copy that adds 25 ms of Lua to `WModel.build` and to `WModel.key`. In 90 s,
+0.55.2 tripped the timer hook 5 times and stored no list. 0.55.3 tripped no
+timer, and its summary beat stayed 2 s old. Both tripped once in the roster's
+`open` command, whose publish runs outside a poll.
+
+## Changes in 0.55.2
+
+Fixes from a review of 0.55.1:
+
+- **Background rows stay gone:** 0.55.1 read the other windows' fleet
+  (`background`) before a safe point and set it after. A bring or close that
+  ended while the poll waited (`background_done`) came back for one poll and
+  could be acted on again. The poll now reads it with no safe point before it
+  sets it.
+- **`lib/slice.luau` is loaded once** (`Cross.Slice`). A `require` resolves
+  its path on every call: 200 calls took 14.6 ms in an awake Tern 0.9.12
+  sandbox. 0.55.1 asked for it at every safe point,
+  once per agent too. On 2026-11-06 several hook trips (`500 ms, native calls
+  included`) stopped inside that `require` in `drive` and `safe_poll`.
+
+Checked with `bash tests/run.sh` and a real-mode sandbox that stored its
+list.
+
+## Changes in 0.55.1
+
+The big part of the poll is split too (user, 2026-11-06: "can we fix the
+plugin so the big poll part gets split too?"). In 0.51.0 the poll had safe
+points only after the agent rows, after the states and after the export. The
+part between the agent rows and the states held the turns, `since`, the list,
+the contexts, the caches, the dialogs and the queue, and in App Nap it alone
+took up to 250 ms.
+
+- **Safe points** (`lib/slice.luau`) now come after the turns, after the
+  store of `since`, after each agent of the list, after the list, after the
+  contexts, after the caches and versions, after the dialogs,
+  and after the queue. The poll times these parts under the same names
+  (`poll.turns`, `poll.since`, `poll.cache`, `poll.dialogs`, `poll.queue`).
+- **No lost dismissal:** no safe point sits between the read of `since` and
+  its store. When the poll waited after that store, it reads `since` again
+  before it binds the handoffs and stores them, and the list takes the
+  dismissals and finished turns stored meanwhile.
+- **One set at a time:** the turns view and the dialogs stay local until the
+  list is done. A command that runs while the poll waits sees the last poll's
+  list with its own views and dialogs. The background (other windows' fleet)
+  is read with no safe point before it is set, so a bring or close that ends
+  while the poll waits does not come back (a review of 0.55.1 found it).
+
+Checked with `bash tests/run.sh`, and in two real-mode Tern 0.9.12 sandboxes
+with a test copy that adds 20 ms of Lua to each part after the agent rows (as
+in App Nap). The 0.55.0 copy tripped 7 times in its first 2 minutes,
+including its `open` command, so its roster never opened. The 0.55.1 copy
+tripped no hook in 3 minutes. Its roster showed a haiku omp's finished turn,
+and a dismissal (`x`) stayed through 45 s of polls.
+
+## Changes in 0.54.0
+
+The shared-style prototype, approved by the user on 2026-11-06:
+
+- Buttons, quick replies and filter chips use borderless theme fills and
+  8 px corners. Primary buttons use an accent tint, not a solid fill.
+- The header tabs lose their enclosing border. Active tabs, selected cards,
+  project lines and session rows use tint instead of accent borders or
+  inset rings. Selected labels have stronger weight.
+- Empty and all-clear states separate the title from the explanation.
+  A search with no matches explicitly says it hides the agents.
+- Reduced-motion rules disable every roster animation and transition,
+  including editor carets. Keyboard focus keeps its visible outline.
+- The closed start-an-agent pill, transparent dock and scroll fade stay.
+
+The fixture screenshots cover dark and light themes, narrow and phone
+layouts, selected cards, project lines, the session sheet and empty states.
+The style prototype's before/after captures stay outside the repository.
+
+## Changes in 0.53.1
+
+- **The selection follows the last card** (user, 2026-11-05: "prompting
+  the last agent in the needs you lane should probably follow the agent's
+  focus to the working lane"). When the open card leaves its lane empty
+  for another lane, the selection and the open card go with it, so a reply
+  to the last needs you card leaves you on that card in working instead of
+  on `all clear` with no card selected. A lane that still has cards keeps
+  the selection as before, and a dismiss never takes it along. Code:
+  `repair` in `roster.luau`; the glide (`lib/glide.luau`) holds no
+  successor for a followed card and opens it at once.
+
+Checked in a Tern fixture sandbox (`lean`, two cards dismissed): at 1280 x
+860, a `yes` to the last card moved the selection to working (`2 of 2`, the
+card open, the ghost leaving needs you); at 390 x 844 the `working 2/2` tab
+lit up with the card open. With two cards in needs you, a reply opened the
+other one there; a dismiss of the last card left no card selected.
+
+## Changes in 0.53.0
+
+Two choices from the radar-trio prototype (user, 2026-11-05: "A - mark. but
+no "working" pill - that's already expressed by the column. and B explorer
+for older"):
+
+- **Card headers** in the agents view: the project's mark leads the title, a
+  needs you card's reason is a pill at the right (`? asks · 4/6`, the whole
+  label and `by rules` in its tooltip), the age is small text, and the meta
+  line under the title is gone. Working cards get no `working` pill; a loop
+  waiter keeps `⇄ waiting on <holder>`. The projects view is unchanged. Code:
+  `Card.head_parts` in `lib/v_card.luau`, the mark is `U.tile` (moved from
+  `Projects.tile`), CSS in `cards.css`.
+- **Session explorer**: the last line's button reads `N older ›` and opens a
+  sheet (`lib/v_sessions.luau`, kind `sessions`) with every listed past
+  session and the selected one's summary; `o` opens it too. The older lines
+  inside the card are gone (`ui.older` and its `o<n>` paths). Summaries are
+  real: the host reads them on demand, only for the sessions an open explorer
+  lists (`Past.SUMMARY_SCRIPT` in `lib/past.luau`, see **Session summaries**
+  under How it works). The fixture has canned summaries (`fixture.summaries`),
+  one session without (`atlas-docs`' second).
+
+Checked in a Tern 0.9.12 fixture sandbox (no warnings in its log) at 1280 x
+860 dark, 760 x 900 light, 390 x 844 and 874 x 402: the headers in busy6 and
+the baseline (mark, title, reason pill and age on one row; a working card's
+mark, title and age; a carousel neighbour's header row the same), the
+projects view's `N older ›` buttons, the explorer opened with `o`, moved with
+`j` and resumed with `⏎` (the session's line said `resuming` and the button
+`4 older ›`), and on the phone its list, then a tapped session's detail with
+the back control. The summary reader ran read-only on the user's session
+folders (see **Session summaries**). Not proven: the explorer on the iPhone
+and the summaries in the user's live Tern.
+
+## Changes in 0.52.1
+
+A roster stays served after a plugin reload, also when Tern's session
+daemon never lists its pane. User, 2026-11-05: "why didn't this card update
+and move to working when I replied?" His open roster showed a frozen list.
+The registry (kv `roster_blocks`) was empty, the roster's list had been
+removed, and `tern inspect` listed the roster's pane as live. His daemon (of
+29 October, under app 0.9.12) does not list the roster's block pane in the
+host half's `tern.pane.list()`. 0.51.1 kept such a roster for its first 30 s
+only, so 30 s after the plugin reload at 20:41:33 (the block's `init` ran
+again) the roster left the registry, no window served it, and it showed its
+last list for good.
+
+Now a roster leaves the registry only on evidence that its pane closed
+(`lib/registry.luau`):
+
+- a window saw `pane_closed` for it. The window half writes the report to
+  kv `roster_closed_v1:<window>` (the 16 newest, each for 10 minutes), and
+  the block reads the windows' reports every 2 s while a roster's pane has
+  not been listed; a report from before the block's `init` does not count.
+- or `tern.pane.list()` listed its pane and no longer does (the 0.51.1 rule).
+
+A roster whose pane was never listed and never reported closed stays. A
+window that served a roster which left the window for 30 s while it is still
+in the registry reports it too: Tern sends no `pane_closed` to the window
+for a pane closed with `tern close PANE` (0.9.12 sandbox), and a paused hook
+misses one.
+
+Checked in a Tern 0.9.12 fixture sandbox with a test copy that hides every
+roster pane from `tern.pane.list()` for good. 0.52.0 emptied the registry
+30 s after the roster's `init`, and the fixture's empty scenario did not
+show on the roster (it still said `agents 20`). This build kept the roster
+in the registry for 3 min 23 s, through a plugin reload (sandbox `sync`)
+1 min 10 s in, and the empty scenario then showed on it (`agents 0`). A
+roster opened after that was in the registry at once. A roster closed with
+its tab (`ctl tab close`) left the registry within 1 s; one closed with
+`tern close` left it 31 s later, on the window's 30 s report.
+
+## Changes in 0.52.0
+
+The carousel, from the radar-trio prototype (user, 2026-11-05: "i think F
+as default, and G as a toggle"): the phone's open card at every size. The
+open card fills its lane between the headers of the cards before and after
+it; the lane's other cards are their headers, shrunk and faded by distance;
+a step rolls the stack in 180 ms; the lane header says `2 of 6` and the
+phone's tab `2/6`; a list update keeps the open card in its place; the lane
+snaps to its cards; an open loop tail shows what its holder is on; the
+projects view fades and rolls the lines of the open card's project card. The
+quiet carousel (the other lanes' cards too, off by default) is a setting. See
+**Motion** under the agents view. Code: `lib/carousel.luau`, `carousel.css`
+(written by `tools/carousel-css.py`; `tests/styles.test.sh` checks it and
+the 256 KiB styles limit). The phone-only carousel rules in `cards.css` and
+`lanes.css` are gone: `carousel.css` covers them.
+
+Fix: a sheet opened from the projects view (settings too) is drawn over the
+sticky project-card headers; since 0.50 the headers showed through it
+(`sheets.css` raises the layer; found in the radar-trio prototype).
+
+## Changes in 0.51.1
+
+A roster you open is served at once, also when Tern's session daemon is
+older than the app. In the user's Tern on 2026-11-05 (daemon of 29 October, app
+0.9.12), the roster opened with **Show Agent Radar** never reached the
+registry (kv `roster_blocks`) while `tern ls` listed its pane as live. No
+window served it, and 30 s later the window removed its list. Only
+`publish_blocks` removes a roster from the registry, when `tern.pane.list()`
+in the host half does not list its pane, and nothing added it back until the
+plugin reloaded. After `tern plugin reload agent-radar` (the block's `init`
+runs again, with the pane in place) the roster stayed in the registry. So
+that daemon did not list a new pane yet when the block's first `init` asked
+(inferred from these facts; the 0.9.12 sandbox daemon lists it at once). Now
+a roster whose pane has not been listed yet stays in the registry for its
+first 30 s; once it is listed, it drops out only when its pane closes.
+
+Checked in a Tern 0.9.12 fixture sandbox, with a test copy that hides a new
+roster's pane from `tern.pane.list()` for its first 3 s. 0.51.0 kept the
+registry empty for 40 s after the open. This build listed the new roster at
+once and still listed it after 40 s. A closed roster left the registry within
+4 s.
+
+## Changes in 0.51.0
+
+The list no longer stops while the Mac is locked. On 2026-11-05 the display
+went off at 18:29, and macOS put the Tern app in App Nap (priority 4 in `ps`).
+Its Lua then ran about four times slower: the main window's poll (19 agents)
+went from a 12 ms median to 48 ms, and after 18:35:56 no poll finished. Each
+one ran past the 50 ms a window-half call may run, and Tern stopped it in
+`publish`, before it stored the list, and paused the hook; the relay moved the
+poll to the sleep loop and then the watch loop, which tripped in turn. The
+roster, also on the phone, kept the list of 18:35:56 (47 minutes when it was
+found), and the bar showed another window's empty queue.
+
+- **A poll goes on over several calls** (`lib/slice.luau`). The poll runs as a
+  coroutine with safe points after the agent rows, after the states and after
+  the export. A call that has run 12 ms ends its part at the next safe point,
+  and the next call goes on from there with its own `cx`: `Cross.poll_soon`
+  makes that call at once, and a driver's beat, an event or a command that
+  comes first goes on with the poll instead. No new poll starts while one
+  waits. No safe point sits between the read of `since` and the writes that
+  follow it, so a dismissal or a finished turn stored in the meantime is not
+  lost. Awake, the median poll of 19 agents (12 ms, its safe points at about
+  6 and 10 ms) still ends in one call.
+- **Timings:** `poll` is the time of one call of a poll; `poll.calls` counts
+  the calls of a poll that needed more than one.
+- **Host fix:** the judge copied a turn's blocked to-dos with `table.clone`,
+  which refuses the decoded JSON arrays that the feed (0.49.0) gives (they have
+  a protected metatable). From 16:18 on 2026-11-05, each turn with a blocked
+  to-do failed the host's tick (`tick failed … table has a protected
+  metatable`): the turn got no judged reason, and the rest of that tick did
+  not run. The list is now copied element by element.
+- **Fixture:** `fixture-slow` makes each of the fixture poll's two parts 25 ms
+  slower, as in App Nap.
+
+Checked with `bash tests/run.sh` (new `tests/slice.test.luau`). In Tern
+0.9.12 fixture sandboxes with `fixture-slow` on, 0.50.0 tripped four times in
+70 s (pauses of 5, 10, 20 and 40 s, as in the live log), and its window
+summary went 39 s without a store. This build tripped no hook in 70 s and
+stored the summary every 10 s. A real-mode sandbox ran a haiku omp with a
+test copy that adds 18 ms to each part of the real poll (72 ms for each
+poll). The app was in App Nap for part of that run. In ten minutes no hook
+tripped, each of 197 polls took 4 calls (`poll.calls` 4/4/4), and 90 % of the
+calls took 19.6 ms or less; the roster showed the agent's new turn.
+
+## Changes in 0.50.0
+
+Glide animates the open card when its agent changes lanes. This release
+keeps the 0.49.0 performance changes. The combined build passes
+`bash tests/run.sh`; a Tern 0.9.12 fixture sandbox confirms the outgoing
+card and destination entrance through a quick reply, with no plugin warnings.
+The wider motion checks below used the pre-rebase glide build.
+
+## Changes in 0.49.0
+
+This release reduces repeated work in both halves. The implementation has
+not yet passed its release gates or sandbox run; the probe results below
+test the Tern runtime, not this complete plugin.
+
+- **Window work:** the agent poll runs every 3 s, with immediate state and
+  finished events. Settings refresh at most every 5 s; a settings change
+  still reads before writing. Focus changes export without another agent
+  poll. Other-window reads run every 5 s. Session projects reuse the pane
+  list from the poll. Waiting agents share one dock read with dialog parsing.
+  Receipt errors still need `cx.agents:list()`: `cx.agents:get()` exposes no
+  `delivery_error` field.
+  Seen-state renewal runs every 60 s, below the two-minute retention limit.
+- **Stored values:** roster lists change only with their content, while the
+  summary carries revisions and a 10 s beat. `turns_v2.at` advances only
+  after a successful changed write. Each key has its owning writer;
+  readers copy records before mutation and guard missing or invalid values.
+  Large lists, turns, past sessions and versions now use the A/B file store.
+  Failed reads keep the last good value, including after a host reload.
+- **Host work:** the transcript stat gate, feed reader and file-based version
+  lookup replace repeated shell work. Background-window checks run every
+  five minutes, or when windows change or a request arrives. Past-session
+  checks run every ten minutes. The layers reader checks availability once,
+  then every ten minutes only while a layer is on.
+- **Recovery and load:** revive waits for 150 s of stale data and respects
+  published hook pauses. Fixture code loads only in fixture mode.
+  Action code loads when needed. The watch child starts from the first
+  sleep callback and runs every 60 s, never from module load.
+- **Actions:** an act link wakes the home window immediately. The 1 s
+  serving loop remains as a fallback in each owning window.
+- **Details:** unchanged subagent files skip their tails; idle cards refresh
+  the listing every 5 s. Transcript shell-word parsing collects text pieces
+  instead of repeatedly copying a growing string. Fresh feed data supplies
+  turn details, context, state, tools, to-dos, usage and current-process
+  subagents; omitted details still use the transcript.
+- **Timings:** `agent-radar perf` records p50/p90/max every ten minutes,
+  split by poll part, kv write and callback, with wall and Lua-clock times.
+  Polls over 100 ms also produce a rate-limited slow line.
+- **Judge:** one `omp auth-gateway stdio` process per judgment, with a 7 s
+  limit; the host allows 15 s. A failure skips omp for 10 minutes.
+
+**Several windows.** Each window must keep its own agent poll: Tern's API
+cannot list another window's agents. The export-lease holder computes shared
+merged views from the published per-window lists. Other windows reuse a view
+only while the holder's revision is fresh and its input matches their own.
+After more than two holder heartbeats, or with no usable holder, they compute
+their own view. Action execution stays in the owning window because its
+`cx` controls the target agents, surfaces and layout. There is no single
+global agent poll or global action executor.
+
+### Optional omp status feed
+
+`omp/tern-radar-feed.ts` keeps one file per interactive main session at
+`~/.omp/run/tern-radar/<session-id>.json`. It includes the state, turn, tools,
+to-dos, usage, cache clock, context and subagents. The writer uses 0600 files,
+a 250 ms debounce, and a 60 s heartbeat. Normal shutdown removes the file.
+The full schema and limits are in [omp/FEED.md](omp/FEED.md).
+
+Install from the checked-out plugin folder with `omp/install.sh` only when
+you want every new interactive omp to load it. Remove that link with
+`omp/install.sh --remove`. Running omps need a restart. Do not install from
+the temporary development worktree. `TERN_RADAR_FEED_DIR` changes the folder
+for an isolated canary; set it for both omp and the sandbox daemon.
+
+The host accepts only schema 1 with matching session identity, valid nested
+fields, an age below 90 s and a pid that passed its liveness check.
+One batched `ps` checks due sessions at most once per 60 s per session; an
+answer holds for 90 s, so it covers the next check while that one runs.
+The small host-owned `feed_pids_v1` memo keeps that cadence through reloads.
+Unknown or dead pids do not qualify. A failed read never empties carried
+facts. A missing, invalid or stale feed returns the pane to transcript
+reading. The 60 s writer heartbeat stays inside the 90 s age, so a late
+timer no longer selects the fallback. Dead-pid detection can lag by up to
+90 s; pid reuse remains a limit.
+
+The feed does not replace BTW history, past sessions, or older-process
+subagent history. A long final message or an omitted detail needs the
+transcript. The host uses exact `omp_session_file` links; it does not guess
+an unlinked pane from feed cwd. Non-TUI omps and omps without the extension
+continue to work through the transcript path.
+
+### What the sandbox proves, and what remains
+
+Tern 0.9.12 probes on 2026-11-05 established these runtime facts:
+
+- `kv.get` returned fresh mutable tables. The first get after a changed
+  199 KB store took about 0.65–0.85 ms in five samples.
+- Concurrent `tern.fs.write` calls exposed empty and partial files.
+  A low-load run passed 200 reads, but that does not make writes atomic.
+  The A/B protocol therefore checks both file shape and pointer revision.
+- `cx.agents:list()` and `cx.session:panes()` saw only the calling window.
+  Host `tern.pane.list()` saw both windows, but supplies no agent-state API.
+- Host timers continued for 30 s with both windows closed.
+- A completed fetch woke a sleeping window. Both halves honored a
+  120000 ms timeout. This release adds no fetch helper or background service.
+- Repeated file and kv calls tripped the 50 ms window budget. JSON
+  encode/decode loops ran beyond 400 ms without a trip. These measurements
+  do not isolate each parser, allocation or syscall cost.
+
+**Still required for 0.49:** load both halves in a sandbox, including the
+window's 200-register limit; run the existing and new tests; compare feed
+facts with transcript facts through prompts, asks, model changes and compaction;
+test dead, reused and unknown pids; corrupt and race status files and A/B
+slots; reload the host during reads and writes; prove that idle kv writes
+stop; prove merged-view takeover with two windows; exercise actions and
+dialog parsing; check the act-link wake, pause hold and revive delays;
+and inspect desktop, narrow and phone layouts. No release latency, memory,
+CPU or process-count improvement is claimed until that run measures it.
+

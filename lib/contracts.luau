@@ -419,13 +419,13 @@ Contracts.THRESHOLD = {
 -- of 4 runs; GLM 5.3 had none that both others marked in 3 runs. The
 -- auto-dismiss evidence is in WModel.auto_dismissals. The texts below are the
 -- measured ones; change them only with a new measurement. The `answer` field
--- (0.96.0) came later and was checked only on a handful of turns (README,
+-- (0.96.0) came later and was checked only on a handful of turns (CHANGELOG,
 -- Changes in 0.96.0): the study found that the kinds cannot tell a permission
 -- from a choice, so the quick-reply row treats a missing or unsure one as
 -- yes or no. 0.128.0 added `several`, `options`, `recommended` and two rules
 -- (a request asked again is one entry; an option keeps its limits),
 -- measured against the old prompt on 100 turns, two runs against three
--- (README, Changes in 0.128.0): turn-level agreement stayed within the old
+-- (CHANGELOG, Changes in 0.128.0): turn-level agreement stayed within the old
 -- prompt's own run-to-run spread. The prompt is
 -- assembled as:
 --   head, "\n\n", schema, "\n\n", rules, "\n\nCategories for \"what the user must do\":\n",

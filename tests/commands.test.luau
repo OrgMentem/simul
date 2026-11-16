@@ -171,6 +171,21 @@ check("name: a command name's shape",
 	Commands.name("a-1_b:c.d") == "a-1_b:c.d" and Commands.name("/a") == nil
 		and Commands.name(string.rep("a", 65)) == nil and Commands.name("") == nil and Commands.name(false) == nil)
 
+-- omp's continue shortcut (`c` or `.` alone): sent once omp works on the turn
+-- again; a message that is only `c` (a /guided-goal interview) went to the
+-- model; another message holding a `c` is not it.
+local function look(rows: { any }, working: string?): any
+	return { rows = rows, rebuilt = false, beside = false, working = working, opened = nil, settled = false }
+end
+local function user_row(id: string, text: string): any
+	return { id = id, k = "card", p = { role = "omp.user" }, c = { { id = id .. ".tools", k = "row", p = { role = "omp.user.tools" }, c = { { id = id .. ".t", k = "text", p = { spans = { { t = "06:39 PM" } } } } } }, { id = id .. ".1", k = "md", p = { text = text } } } }
+end
+check("continue: omp's working label is it going on", Commands.outcome("continue", "c", look({}, "Working…")).detail == "omp continues")
+check("continue: a new assistant row is it going on", Commands.outcome("continue", "c", look({ { id = "a", k = "col", p = { role = "omp.assistant" } } })).state == "sent")
+check("continue: nothing yet waits", Commands.outcome("continue", ".", look({})).state == "pending")
+check("continue: a lone c as your message went to the model", Commands.outcome("continue", "c", look({ user_row("u", "c") })).detail == "omp sent it to the model as a message")
+check("continue: another message with a c in it is not it", Commands.outcome("continue", "c", look({ user_row("u", "check the cache") })).state == "pending")
+
 if failures > 0 then
 	print(failures .. " check(s) failed")
 end

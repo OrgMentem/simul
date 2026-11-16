@@ -1,5 +1,35 @@
 # Agent Radar changelog
 
+## Changes in 0.135.15
+
+The last two receipt gaps (user, 2026-11-16: "do 1 and 2"):
+
+- **A dialog answer omp did not take.** The card showed its check as soon as
+  the answer's events went. Now the window reads the dialog again and waits
+  for it to change (step, question, tab, picks, omp's field, a form's shown
+  fields) or close; that is the answer's `done`. A dialog that stays as it
+  was for 5 s says `Not answered: omp did not take the answer`, and the card
+  is free again. A form's answers in one go already waited for omp's Submit.
+- **omp's continue shortcut.** omp takes a lone `c` or `.` as "continue": it
+  goes on with a hidden directive and shows no message of yours, so such a
+  reply ended `Delivery not confirmed`. It now goes through omp's composer
+  like a command, and the card says `omp continues` once omp's dock shows it
+  at work or a new reply row comes. Picked to go after the turn it is still
+  a follow-up in omp's queue (the shortcut at omp's submit would stop the
+  turn). Claude Code and Codex get it through `ask` as before.
+
+Two quick answers to one dialog (Next, then Previous) both count: the later
+one is proof for the earlier one, whose dialog may be back as it was.
+
+Proof: tests for both (a dialog that closed, moved on, stayed the same not
+yet and stayed the same for 5 s; a lone `c` to omp and to Claude Code, and
+its outcome rows). In a Tern 0.9.22 sandbox with real omp 18.20.3 agents: a
+form dialog's signature stayed the same across reads with no answer, and a
+lone `c` through the composer of an idle omp showed `Working…` in its dock,
+then a new `omp.assistant` row and no message of yours. A real answer the
+check accepts or refuses was not probed (omp 18.20.3 asks with forms, whose
+answers go in one go). Not seen on the iPhone.
+
 ## Changes in 0.135.14
 
 Every card's header row comes from one builder (user, 2026-11-16: "do 7"):

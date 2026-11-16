@@ -1074,7 +1074,12 @@ export type Dispatch = {
 	command: { name: string, text: string, after: string?, at: number, beside: boolean? }?,
 }
 
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string? }
+-- `check`: an answer that went to omp's dialog, while the window waits to see
+-- the dialog change (lib/actions.luau `check_answers`): the pane, the
+-- dialog's signature before (lib/ask.luau `Ask.signature`), and when it went.
+export type AnswerCheck = { pane: number, sig: string, at: number }
+
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck? }
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 
@@ -2043,14 +2048,24 @@ function Contracts.is_slash(text: string): boolean
 	return string.match(text, "^%s*/[%w][%w%-_:]*%s") ~= nil or string.match(text, "^%s*/[%w][%w%-_:]*$") ~= nil
 end
 
+-- Whether omp takes a text as its continue shortcut: `.` or `c` alone (the
+-- trimmed text; omp 18.20.3 `input-controller.ts`, outside a /guided-goal
+-- interview). omp then resumes the agent with a hidden directive of its own
+-- and shows no message of yours.
+function Contracts.continues(text: string): boolean
+	local trimmed = string.match(text, "^%s*(.-)%s*$") or ""
+	return trimmed == "." or trimmed == "c"
+end
+
 -- Whether omp runs a text the moment its composer submits it, also while
 -- the agent works, and never shows it as a message: a slash command
--- (`is_slash`) or code (`runs_code`). Tern's `ask` must never carry one to
--- omp: omp starts no turn for it, so Tern holds the prompt as pending, lists
--- the agent as working, and refuses every later `ask` ("agent already has a
--- pending prompt"; probed with `!echo` in a Tern 0.9.22 sandbox, 2026-11-16).
+-- (`is_slash`), code (`runs_code`) or the continue shortcut (`continues`).
+-- Tern's `ask` must never carry code to omp: omp starts no turn for it, so
+-- Tern holds the prompt as pending, lists the agent as working, and refuses
+-- every later `ask` ("agent already has a pending prompt"; probed with
+-- `!echo` in a Tern 0.9.22 sandbox, 2026-11-16).
 function Contracts.is_command(text: string): boolean
-	return Contracts.is_slash(text) or Contracts.runs_code(text) ~= nil
+	return Contracts.is_slash(text) or Contracts.runs_code(text) ~= nil or Contracts.continues(text)
 end
 
 return Contracts

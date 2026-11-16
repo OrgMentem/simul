@@ -317,3 +317,11 @@ with `$ ` as Python, in the agent's pane (not a pasted shell prompt such as
 says `This runs as a shell command: send again` (or `omp runs this as
 Python: send again`); the second runs it, and the card says `ran in omp` once
 omp shows the run, or omp's refusal while another one runs.
+
+omp takes a lone `c` or `.` as its continue shortcut: it goes on with the
+turn under a hidden directive of its own and shows no message of yours. Such
+a reply goes through omp's composer like a command, and the card says `omp
+continues` once omp works on the turn again (0.135.15). Picked to go after
+the turn, it waits in omp's queue as before (at omp's submit the shortcut
+would stop the running turn). Another agent (Claude Code) gets it through
+`ask` as a plain text.

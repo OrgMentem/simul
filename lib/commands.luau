@@ -407,6 +407,11 @@ local NAMED: { [string]: string } = { handoff = "hand", compact = "compact", she
 -- runs with a warning ("A bash command is already running. …").
 local CODE: { [string]: boolean } = { shell = true, python = true }
 
+-- omp's continue shortcut (Contracts.continues) goes by the name "continue":
+-- it runs once omp works on the turn again (its working label, or a new
+-- assistant or hidden-directive row), and shows no message of yours.
+local CONTINUE = "continue"
+
 local function names(words: string, name: string): boolean
 	local word = NAMED[name]
 	return word ~= nil and string.find(string.lower(words), word, 1, true) ~= nil
@@ -419,7 +424,7 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 	local notice: string? = nil
 	local toast: string? = nil
 	local said: string? = nil
-	local typed, ran = false, false
+	local typed, ran, turned = false, false, false
 	local command = plain(text)
 	for _, row in look.rows do
 		local role = role_of(row)
@@ -437,8 +442,22 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 			toast = toast or first_sentence(text_of(row, Commands.TEXT))
 		elseif role == "omp.bash" or role == "omp.eval" then
 			ran = true
+		elseif role == "omp.assistant" or role == "omp.user.synthetic" then
+			turned = true
 		elseif role == "omp.user" then
-			if command ~= "" and string.find(text_of(row, 4096), command, 1, true) ~= nil then
+			-- A lone `c` is in many messages: only that message itself counts
+			-- (its `md`; the card also holds omp's time and tools).
+			local own = false
+			if name == CONTINUE then
+				for _, child in (if type(row.c) == "table" then row.c else {}) do
+					if type(child) == "table" and child.k == "md" and type(child.p) == "table" and type(child.p.text) == "string" then
+						own = plain(child.p.text) == command
+					end
+				end
+			else
+				own = command ~= "" and string.find(text_of(row, 4096), command, 1, true) ~= nil
+			end
+			if own then
 				typed = true
 			end
 		elseif role == nil and row.k == "text" then
@@ -458,7 +477,10 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 		return { state = "failed", detail = notice }
 	end
 	if typed then
-		return { state = "sent", detail = if CODE[name] then "omp sent it to the model as a message" else "omp has no /" .. name .. " command: it sent the text to the model" }
+		return { state = "sent", detail = if CODE[name] or name == CONTINUE then "omp sent it to the model as a message" else "omp has no /" .. name .. " command: it sent the text to the model" }
+	end
+	if name == CONTINUE and (turned or look.working ~= nil) then
+		return { state = "sent", detail = "omp continues" }
 	end
 	if ran and CODE[name] then
 		return { state = "sent", detail = "ran in omp" }

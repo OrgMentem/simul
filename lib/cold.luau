@@ -221,7 +221,11 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 		cover = compaction.cover, status_or_go = status or go, msg_len = utf8.len(message) or #message,
 	}
 	local eligible = compaction.before ~= nil and compaction.before < 450000
-	local rule, reason = "keep", if status then "Status question; the summary covers it" else "Your message needs nothing it leaves out"
+	-- The reason names the signal that decided: an empty draft has no message to judge yet.
+	local empty = string.match(message, "^%s*$") ~= nil
+	local rule, reason = "keep", if empty then "Cheapest, and the most room"
+		elseif status then "Status question; the summary covers it"
+		else "Your message needs nothing it leaves out"
 	if eligible and signals.jev_unrecoverable ~= nil and signals.jev_unrecoverable >= 0.40 then
 		rule, reason = "snap", "Needs a decision or plan the summary leaves out"
 	elseif eligible and signals.cover ~= nil and signals.cover < 0.30 and not signals.status_or_go and signals.msg_len >= 40 then

@@ -9,8 +9,6 @@ local U = require("./ui")
 
 local Top = {}
 
-Top.LANES = { "needs", "working", "idle", "fleet" } :: { C.Lane }
-
 -- Lane names as the bar, the lane toggle and the lane headers show them.
 Top.LABEL = { needs = "Needs you", working = "Working", idle = "Idle", fleet = "Fleet" } :: { [string]: string }
 

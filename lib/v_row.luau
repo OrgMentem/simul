@@ -66,17 +66,6 @@ function Row.narrow(cols: number?, rows: number?): boolean
 	return (cols or 999) <= 77 or (rows or 999) <= 26
 end
 
-local function find(list: C.List?, pane: number): C.Agent?
-	if list ~= nil then
-		for _, agent in list.agents do
-			if agent.pane == pane then
-				return agent
-			end
-		end
-	end
-	return nil
-end
-
 -- An agent's title without the icon omp puts first (a private-use glyph,
 -- which a sheet's font may not have).
 function Row.title(title: string): string
@@ -146,7 +135,7 @@ function Row.left(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	local skip = Row.on_screen(ctx)
 	for _, pane in ctx.ui.recent or {} do
-		local agent = if not skip[pane] then find(ctx.list, pane) else nil
+		local agent = if not skip[pane] then Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane) else nil
 		if agent ~= nil then
 			table.insert(rows, { id = "row-open=" .. tostring(pane), label = Row.title(agent.title), icon = ICON[agent.lane] or "user", detail = SHORT[agent.lane] or agent.lane })
 			if #rows >= Row.SHOWN then

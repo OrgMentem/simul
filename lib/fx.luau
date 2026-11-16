@@ -7,6 +7,8 @@
 -- in a module because roster.luau holds nearly all the top-level locals Luau
 -- allows a file; its callers `require` it inside the function that needs it.
 
+local Model = require("./model")
+
 local Fx = {}
 
 -- How long each mark is drawn: the copy's check pops and fades inside
@@ -47,15 +49,10 @@ end
 -- The new-agent form started `pane`: its card drops in once the list shows it
 -- (in whatever lane it lands), at once when the list has it already.
 function Fx.started(roster: any, pane: number)
-	local list = roster.list
-	if list ~= nil then
-		for _, agent in list.agents do
-			if agent.pane == pane then
-				roster.started_at[pane] = tern.now()
-				Fx.render_later(roster, Fx.STARTED_MS + 100)
-				return
-			end
-		end
+	if Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) ~= nil then
+		roster.started_at[pane] = tern.now()
+		Fx.render_later(roster, Fx.STARTED_MS + 100)
+		return
 	end
 	roster.starting[pane] = tern.now()
 end

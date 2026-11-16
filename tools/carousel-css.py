@@ -125,12 +125,12 @@ RULES = [
      f"{CHILD} *", "flex: none;", "flex: 0 1 auto;", None),
     (None, f"{CHILD} .ar-card-body",
      "flex: 1 1 auto;\nmin-height: 64px;\nmax-height: none;",
-     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 260px;",
-     "max-height: calc(100vh - 300px);"),
+     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: var(--ar-body-h);",
+     "max-height: var(--ar-tall-h);"),
     (None, f"{CHILD} .ar-card-scroll",
      "flex: 1 1 auto;\nmin-height: 64px;\nmax-height: none;",
-     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 440px;",
-     "max-height: calc(100vh - 300px);"),
+     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: var(--ar-scroll-h);",
+     "max-height: var(--ar-tall-h);"),
     ("The other cards of the open card's lane, and under the `quiet` setting\n"
      "every card of the other lanes: the header alone (36 px, 50 on the\n"
      "phone; with its gap, the slot above), on the header's band. The header\n"

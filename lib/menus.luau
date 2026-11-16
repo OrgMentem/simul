@@ -13,7 +13,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
-local Model = require("./model")
+local U = require("./ui")
 
 local Menus = {}
 
@@ -57,11 +57,7 @@ function Menus.clip(text: string, fallback: string): string
 	if line == "" then
 		return fallback
 	end
-	if (utf8.len(line) or #line) <= HEADER_MAX then
-		return line
-	end
-	local at = utf8.offset(line, HEADER_MAX) or HEADER_MAX
-	return string.sub(line, 1, at - 1) .. "…"
+	return U.clip(line, HEADER_MAX)
 end
 
 -- One entry: `id` is the act (with `=value`), `act` names the KEYS row whose

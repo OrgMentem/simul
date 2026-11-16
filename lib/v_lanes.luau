@@ -118,10 +118,6 @@ local function outdated_on(list: C.List): string
 	return found or "an older version"
 end
 
-local function plural(n: number, one: string, many: string): string
-	return if n == 1 then one else many
-end
-
 -- Care cards: they sit above the parked and exited agents and do not count.
 local function care_nodes(list: C.List): { any }
 	local out: { any } = {}
@@ -130,7 +126,7 @@ local function care_nodes(list: C.List): { any }
 		local text = string.format(
 			"%d %s on %s · %d idle can restart now",
 			outdated,
-			plural(outdated, "agent", "agents"),
+			U.plural_word(outdated, "agent", "agents"),
 			outdated_on(list),
 			list.facts.restartable
 		)
@@ -145,7 +141,7 @@ local function care_nodes(list: C.List): { any }
 		local percent = math.floor(C.THRESHOLD.context_bad * 100 + 0.5)
 		local kids: { any } = {
 			U.text("ar-care-t", "Context", "t"),
-			U.text("ar-care-d", string.format("%d %s at %d%%+ context", #hot, plural(#hot, "agent", "agents"), percent), "d"),
+			U.text("ar-care-d", string.format("%d %s at %d%%+ context", #hot, U.plural_word(#hot, "agent", "agents"), percent), "d"),
 		}
 		-- Each agent over the threshold, with its own jump, and for an omp
 		-- omp's /handoff (act `cmd`: as typed in its card's field, so a

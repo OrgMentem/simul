@@ -108,10 +108,6 @@ local function head_id(pane: number, turn: number?, first: number, last: number,
 end
 
 
-local function plural(n: number, one: string, many: string): string
-	return tostring(n) .. " " .. (if n == 1 then one else many)
-end
-
 local function span(secs: number): string
 	if secs < 60 then
 		return string.format("%ds", math.floor(secs))
@@ -188,7 +184,7 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 		table.insert(parts, Steps.count_words(name, by[name]) or (if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name))
 	end
 	if thoughts > 0 then
-		table.insert(parts, plural(thoughts, "thought", "thoughts"))
+		table.insert(parts, U.plural(thoughts, "thought", "thoughts"))
 	end
 	return table.concat(parts, " · "), failed
 end
@@ -552,7 +548,7 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 	else
 		kids = hub_nodes(ctx, detail, kit)
 		local a, j = running(detail)
-		meta = string.format("%s · %s running", plural(a, "agent", "agents"), plural(j, "job", "jobs"))
+		meta = string.format("%s · %s running", U.plural(a, "agent", "agents"), U.plural(j, "job", "jobs"))
 	end
 	local head: { any } = {
 		U.el("span", { class = "ar-s-hc-ic", key = "ic" }, { U.icon(selected.icon) }),
@@ -580,7 +576,7 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): 
 	local stream = detail.stream
 	local kids = stream_nodes(ctx, agent.pane, stream, kit, agent.state == "working")
 	if stream.omitted > 0 then
-		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. plural(stream.omitted, "item", "items"), "earlier"))
+		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
 	end
 	local segs = segments(detail, agent)
 	table.insert(out, U.el("div", {

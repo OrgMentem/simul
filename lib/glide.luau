@@ -1,6 +1,7 @@
 --!strict
 -- Transient, per-roster motion. A reload starts empty; saved UI never holds a ghost.
 local C = require("./contracts")
+local Model = require("./model")
 local Glide = {}
 Glide.LEAVE_MS = 320
 local ENTER_MS = 1240 -- 140 ms delay + 1100 ms animation
@@ -22,22 +23,14 @@ function Glide.new(): State
 	return { seen = {} }
 end
 
-local function find(list: C.List?, pane: number?): C.Agent?
-	if list ~= nil and pane ~= nil then
-		for _, agent in list.agents do
-			if agent.pane == pane then return agent end
-		end
-	end
-	return nil
-end
-
 -- Called before selection repair. Only the card actually drawn open can leave.
 function Glide.note(state: State, before: C.List?, after: C.List, order: { [string]: { number } }, ui: C.Ui, leaving: { [number]: number }, now: number): boolean
 	local pane = ui.open
 	if before == nil or pane == nil or ui.view ~= "agents" or ui.open_in_projects or leaving[pane] ~= nil then
 		return false
 	end
-	local old, new = find(before, pane), find(after, pane)
+	local old = Model.by_pane(before.agents, pane)
+	local new = Model.by_pane(after.agents, pane)
 	if old == nil or new == nil or old.lane == new.lane or state.seen.pane ~= pane or state.seen.node == nil then
 		return false
 	end
@@ -87,7 +80,8 @@ function Glide.decorate(state: State, ctx: C.ViewCtx, now: number)
 	if ctx.ui.view == "agents" then ctx.glide_capture = state.seen end
 	local move = state.move
 	if move == nil then return end
-	local current = find(ctx.visible or ctx.list, move.pane)
+	local list = ctx.visible or ctx.list
+	local current = Model.by_pane(if list ~= nil then list.agents else nil, move.pane)
 	local age = now - move.at
 	if age < 0 or age >= KEEP_MS or current == nil or current.lane ~= move.to then
 		state.move = nil

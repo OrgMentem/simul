@@ -70,7 +70,6 @@ local SETTINGS_OPEN_KEY = "settings_open"
 local SETTINGS_SEEN_KEY = "settings_open_seen"
 local TITLE = "Agent Radar"
 
-local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
 local LANE_SET: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
 
 -- Acks after which a record has nothing more to say (the window deletes its
@@ -179,16 +178,9 @@ end
 
 -- Small helpers ----------------------------------------------------------------------
 
+-- These callbacks take a List rather than its agents array.
 local function find_agent(list: C.List?, pane: number?): C.Agent?
-	if list == nil or pane == nil then
-		return nil
-	end
-	for _, agent in list.agents do
-		if agent.pane == pane then
-			return agent
-		end
-	end
-	return nil
+	return Model.by_pane(if list ~= nil then list.agents else nil, pane)
 end
 
 local function contains(panes: { number }, pane: number): boolean
@@ -249,7 +241,7 @@ local function restore(saved: any, ui: C.Ui)
 		ui.lane = saved.lane
 	end
 	if type(saved.cursor) == "table" then
-		for _, lane in LANES do
+		for _, lane in C.LANES do
 			local pane = saved.cursor[lane]
 			if type(pane) == "number" then
 				ui.cursor[lane] = pane
@@ -304,7 +296,7 @@ end
 
 local function lane_orders(list: C.List?): { [string]: { number } }
 	local out: { [string]: { number } } = {}
-	for _, lane in LANES do
+	for _, lane in C.LANES do
 		local panes: { number } = {}
 		if list ~= nil then
 			for _, agent in Model.lane(list, lane) do
@@ -648,7 +640,7 @@ local function reveal_paths(roster: Roster): { string }
 		return paths
 	end
 	local pane = ui.cursor[ui.lane]
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if pane ~= nil and agent ~= nil then
 		table.insert(paths, C.path_card(agent.lane, pane))
 	end
@@ -661,7 +653,7 @@ end
 -- replaces it.
 local function place_open(roster: Roster)
 	local ui = roster.ui
-	local agent = find_agent(roster.list, ui.open)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.open)
 	if ui.view ~= "projects" and agent ~= nil then
 		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start")
 	end
@@ -693,7 +685,7 @@ end
 -- its reply or dialog field; editor and send are children of that wrapper.
 local function card_path(roster: Roster, agent: C.Agent): string
 	local list = Search.current(roster, os.time())
-	agent = find_agent(list, agent.pane) or agent
+	agent = Model.by_pane(if list ~= nil then list.agents else nil, agent.pane) or agent
 	if roster.ui.view == "projects" then
 		for _, entry in Projects.order(ctx_of(roster)) do
 			if entry.pane == agent.pane then
@@ -738,7 +730,7 @@ local function check_editing(roster: Roster)
 	if pane == nil then
 		return
 	end
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil or not Model.takes_text(ui, agent) or C.open_pane(ui) ~= pane then
 		leave_editor(roster)
 	end
@@ -758,7 +750,7 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 	-- taken back first (lib/close_undo.luau claim).
 	require("./lib/close_undo").claim(roster, pane)
 	if ui.view == "agents" then
-		local agent = find_agent(list, pane)
+		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then
 			Route.Crew.choose(ui, list, agent.crew, pane)
 			queue_frame(roster, reveal_paths(roster), nil, "start")
@@ -818,7 +810,7 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 		end
 		return
 	else
-		local agent = find_agent(list, pane)
+		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		if agent == nil then
 			return
 		end
@@ -891,7 +883,7 @@ local function first_select(roster: Roster)
 	local ui = roster.ui
 	local pane = ui.cursor[ui.lane]
 	if pane == nil or not contains(roster.order[ui.lane], pane) then
-		for _, lane in LANES do
+		for _, lane in C.LANES do
 			if #roster.order[lane] > 0 then
 				ui.lane = lane
 				ui.cursor[lane] = roster.order[lane][1]
@@ -916,7 +908,7 @@ local function keep_open_selected(roster: Roster)
 	if ui.view == "projects" then
 		return
 	end
-	local agent = find_agent(roster.list, ui.open)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.open)
 	if agent ~= nil and contains(roster.order[agent.lane], agent.pane) then
 		ui.cursor[agent.lane] = agent.pane
 	end
@@ -930,7 +922,7 @@ end
 -- a dismissed card does not take it along.
 local function repair(roster: Roster, prev: { [string]: { number } })
 	local ui = roster.ui
-	for _, lane in LANES do
+	for _, lane in C.LANES do
 		local order = roster.order[lane]
 		local pane = ui.cursor[lane]
 		if pane ~= nil and not contains(order, pane) then
@@ -939,7 +931,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
 				ui.open = target
-				local moved = if target == nil and lane == ui.lane then find_agent(roster.list, pane) else nil
+				local moved = if target == nil and lane == ui.lane then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
 					ui.lane, ui.open = moved.lane, pane
 					set_cursor(ui, moved.lane, pane)
@@ -949,10 +941,10 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			ui.cursor[lane] = order[1]
 		end
 	end
-	if ui.open ~= nil and find_agent(roster.list, ui.open) == nil then
+	if ui.open ~= nil and Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.open) == nil then
 		ui.open, ui.open_in_projects = nil, nil
 	end
-	if ui.editing ~= nil and find_agent(roster.list, ui.editing) == nil then
+	if ui.editing ~= nil and Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing) == nil then
 		leave_editor(roster)
 	end
 	keep_open_selected(roster)
@@ -1001,7 +993,7 @@ local function refilter(roster: Roster)
 	derive_search(roster)
 	repair(roster, prev)
 	-- A filtered-out card closes rather than opening a different agent.
-	if open ~= nil and not Search.Focus.hidden(roster, open) and roster.filtered ~= nil and find_agent(roster.filtered.list, open) == nil then
+	if open ~= nil and not Search.Focus.hidden(roster, open) and roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, open) == nil then
 		roster.ui.open, roster.ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
@@ -1064,13 +1056,13 @@ local function advance_resumes(roster: Roster, now: number): boolean
 	local changed = false
 	for file, resume in table.clone(resumes) do
 		local pane = resume.pane
-		if pane ~= nil and find_agent(roster.list, pane) ~= nil then
+		if pane ~= nil and Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) ~= nil then
 			resumes[file] = nil
 			Past.claim(file, now + C.TIME.past_claim_s)
 			-- A filter that hides the agent goes first, as `row-open` does, or
 			-- the card would open out of sight.
 			if not Search.Focus.hidden(roster, pane) then
-				if roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil then close_search(roster, true) end
+				if roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, pane) == nil then close_search(roster, true) end
 				select_pane(roster, pane, "start")
 			end
 			changed = true
@@ -1101,7 +1093,7 @@ local function advance_answers(roster: Roster, now: number): boolean
 	local answers = ui.answers
 	if answers ~= nil then
 		for key, answer in table.clone(answers) do
-			local agent = find_agent(roster.list, tonumber(key))
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(key))
 			local dialog: C.Dialog?, live: C.Live? = nil, nil
 			if agent ~= nil then
 				dialog, live = Model.live(agent)
@@ -1120,7 +1112,7 @@ local function advance_answers(roster: Roster, now: number): boolean
 	local checks = ui.checks
 	if checks ~= nil then
 		for key, held in table.clone(checks) do
-			local agent = find_agent(roster.list, tonumber(key))
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(key))
 			local dialog: C.Dialog?, live: C.Live? = nil, nil
 			if agent ~= nil then
 				dialog, live = Model.live(agent)
@@ -1197,7 +1189,7 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	-- on; once it has left the lane it left from (a dismissal: needs you), or
 	-- the act was refused or LEAVING_MS went by, it shows again.
 	for pane in roster.leaving_at do
-		local agent = find_agent(roster.list, pane)
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if agent == nil or agent.lane ~= (roster.leaving_from[pane] or "needs") then
 			roster.leaving_at[pane] = nil
 		end
@@ -1248,7 +1240,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
-		local asked = find_agent(list, ui.ask_keys.pane)
+		local asked = Model.by_pane(if list ~= nil then list.agents else nil, ui.ask_keys.pane)
 		if asked == nil or asked.dialog == nil then
 			ui.ask_keys = nil
 		end
@@ -1256,7 +1248,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
-		local agent = find_agent(list, draft.pane)
+		local agent = Model.by_pane(if list ~= nil then list.agents else nil, draft.pane)
 		if agent ~= nil then
 			Reply.draft(ui, agent, now)
 		elseif blank(Reply.typed(draft)) and (draft.state == "draft" or draft.state == "sent") then
@@ -1266,7 +1258,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- esc while a note or Other… was on its way (`cancel`): omp's field now
 	-- shows, so the back goes (roster.luau `answer_back`).
 	for key, answer in table.clone(ui.answers or {}) do
-		local agent = if answer.cancel == true then find_agent(list, tonumber(key)) else nil
+		local agent = if answer.cancel == true then Model.by_pane(if list ~= nil then list.agents else nil, tonumber(key)) else nil
 		if agent ~= nil then
 			local dialog, live = Model.live(agent)
 			if dialog ~= nil and live ~= nil and (live.step == "note" or live.step == "custom") and dialog.question == answer.question then
@@ -1279,7 +1271,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- A back on its way: the options it returns to stand in for omp's field
 	-- until the list shows them (roster.luau `answer_back`).
 	for key, answer in ui.answers or {} do
-		local agent = if answer.back_to ~= nil then find_agent(list, tonumber(key)) else nil
+		local agent = if answer.back_to ~= nil then Model.by_pane(if list ~= nil then list.agents else nil, tonumber(key)) else nil
 		if agent ~= nil then
 			local dialog, live = Model.live(agent)
 			if dialog ~= nil and live ~= nil and (live.step == "note" or live.step == "custom") and dialog.question == (answer.back_to :: C.Dialog).question then
@@ -1307,7 +1299,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			select_pane(roster, first, "start")
 		end
 	end
-	if open_was ~= nil and not Search.Focus.hidden(roster, open_was) and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
+	if open_was ~= nil and not Search.Focus.hidden(roster, open_was) and roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, open_was) == nil then
 		ui.open, ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
@@ -1408,7 +1400,7 @@ end
 
 -- The window that holds the agent when it is not the roster's own, else nil.
 local function window_of(roster: Roster, pane: number): string?
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	return if agent ~= nil then agent.window else nil
 end
 
@@ -1518,7 +1510,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			return true
 		elseif final then
 			if full ~= nil and full.id == id and record.pane ~= nil then
-				local agent = find_agent(roster.list, record.pane)
+				local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
 				roster.failed_full = { pane = record.pane, since = if agent ~= nil then agent.since else 0 }
 			end
 			remove_record(roster, id)
@@ -1547,7 +1539,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				draft.recalling = nil
 				if status == "done" then
 					Reply.take(draft, fid)
-					local agent = find_agent(roster.list, record.pane)
+					local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
 					if agent ~= nil and ui.open == record.pane then
 						ui.editing = record.pane
 						queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
@@ -1598,7 +1590,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- A form's answers that omp did not take: the card shows omp's
 				-- form, which holds them with omp's errors.
 				if status ~= "done" and record.payload ~= nil and record.payload.form ~= nil then
-					require("./lib/form_answers").drop(roster.forms, record.pane, find_agent(roster.list, record.pane))
+					require("./lib/form_answers").drop(roster.forms, record.pane, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane))
 				end
 			end
 			if status ~= "done" then
@@ -1797,7 +1789,7 @@ end
 -- selection changes, never from a render.
 local function ensure_full(roster: Roster)
 	local ui = roster.ui
-	local agent = find_agent(roster.list, C.open_pane(ui))
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, C.open_pane(ui))
 	if agent == nil or not shows_full(agent) or fixture.enabled or local_text(agent.pane) ~= nil or stale_now(roster) then
 		return
 	end
@@ -1828,7 +1820,7 @@ end
 
 local function build_detail(roster: Roster): C.Detail?
 	local ui = roster.ui
-	local agent = find_agent(roster.list, C.open_pane(ui))
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, C.open_pane(ui))
 	if agent == nil then
 		return nil
 	end
@@ -2236,7 +2228,7 @@ local sub_turn = 0
 local sub_look: { dir: string, at: number, tailed: { [string]: { mtime: number, at: number } } } = { dir = "", at = -math.huge, tailed = {} }
 local function look_subs(roster: Roster): boolean
 	local pane = C.open_pane(roster.ui)
-	local agent = if pane ~= nil then find_agent(roster.list, pane) else nil
+	local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 	local dir = if pane ~= nil then Transcript.sub_dir(Transcript.session(pane)) else nil
 	local before = tern.json.encode(roster.subs or {})
 	local feed = if pane ~= nil then Transcript.feed(pane, os.time()) else nil
@@ -2492,10 +2484,10 @@ end
 -- The next lane with agents in that direction.
 local function step_lane(roster: Roster, step: number)
 	local ui = roster.ui
-	local at = table.find(LANES, ui.lane) or 1
+	local at = table.find(C.LANES, ui.lane) or 1
 	local to = at + step
-	while to >= 1 and to <= #LANES do
-		local lane = LANES[to]
+	while to >= 1 and to <= #C.LANES do
+		local lane = C.LANES[to]
 		local panes = roster.order[lane]
 		if #panes > 0 then
 			local pane = ui.cursor[lane]
@@ -2549,7 +2541,7 @@ local function set_view(roster: Roster, view: C.View)
 		end
 		set_cursor(ui, "projects", if found then pane else (if order[1] ~= nil then order[1].pane else nil))
 	else
-		local agent = find_agent(roster.list, ui.cursor.projects)
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.cursor.projects)
 		if agent ~= nil then
 			ui.lane = agent.lane
 			ui.cursor[agent.lane] = agent.pane
@@ -2563,7 +2555,7 @@ local function set_view(roster: Roster, view: C.View)
 end
 
 local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
 		return
@@ -3307,7 +3299,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		if record ~= nil then
 			roster.closing[record.id] = pane
 		end
-		local closed = find_agent(roster.list, pane)
+		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
 			hand_to = fold_out(roster, closed)
 		end
@@ -3428,7 +3420,7 @@ end
 -- shows the modes first (`ui.choosing`), and the pick sends.
 local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?)
 	local ui = roster.ui
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
 		return
@@ -3606,7 +3598,7 @@ send_stopped = function(roster: Roster)
 	end
 	for _, draft in roster.ui.drafts do
 		if draft.stopping or draft.after_turn then
-			local agent = find_agent(roster.list, draft.pane)
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.after_turn = nil, nil
 			elseif draft.after_turn and Reply.in_flight(draft) then
@@ -3631,7 +3623,7 @@ end
 -- dialog is still there and no other answer to it is on its way.
 local function dialog_target(roster: Roster, value: string?): (C.Agent?, C.Dialog?, C.Live?)
 	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		return nil, nil, nil
 	end
@@ -3714,7 +3706,7 @@ end
 -- Show; a form's Next or Submit changes the card's own answers, and a Submit
 -- with no error sends them (`form_change`).
 local function answer_go(roster: Roster, value: string?)
-	local held = find_agent(roster.list, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
+	local held = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
 	if held ~= nil then
 		local _, shown = Model.live(held)
 		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
@@ -3756,7 +3748,7 @@ end
 -- picks it (a check toggles); nothing goes until Submit.
 local function answer_form_option(roster: Roster, value: string?)
 	local pane, fi, n = string.match(value or "", "^(%d+):(%d+):(%d+)$")
-	local agent = find_agent(roster.list, tonumber(pane))
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane))
 	if agent == nil or fi == nil or n == nil then
 		return
 	end
@@ -3795,7 +3787,7 @@ end
 -- card's field.
 local function answer_other(roster: Roster, value: string?)
 	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		return
 	end
@@ -3832,7 +3824,7 @@ end
 local function answer_note(roster: Roster, value: string?)
 	local form_pane, fi, on = string.match(value or "", "^(%d+):(%d+):(%d+)$")
 	if form_pane ~= nil then
-		local agent = find_agent(roster.list, tonumber(form_pane))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(form_pane))
 		local state = if agent ~= nil then form_store(roster, agent) else nil
 		if agent == nil or state == nil then
 			notice(roster, "Answer this form in its pane")
@@ -3889,7 +3881,7 @@ answer_back = function(roster: Roster, value: string?)
 	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
 	-- The card's own field of a form (a note, a text field): it closes, and
 	-- the card's answer stays as it was.
-	local waiting = find_agent(roster.list, pane)
+	local waiting = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if waiting ~= nil and Model.form_field_open(roster.ui, waiting) then
 		roster.ui.answer_input = nil
 		if roster.ui.editing == waiting.pane then
@@ -3936,7 +3928,7 @@ end
 -- dialog takes the keys, the cursor on the recommended option.
 local function ask_focus(roster: Roster)
 	local pane = target_pane(roster, nil)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		return
 	end
@@ -3951,7 +3943,7 @@ end
 -- The card whose dialog has the keys, its dialog, and the stop under the cursor.
 local function ask_stop(roster: Roster): (C.Agent?, C.Dialog?, C.Live?, AskKeys.Stop?)
 	local held = roster.ui.ask_keys
-	local agent = if held ~= nil then find_agent(roster.list, held.pane) else nil
+	local agent = if held ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, held.pane) else nil
 	if agent == nil then
 		return nil, nil, nil, nil
 	end
@@ -4006,7 +3998,7 @@ end
 -- previous or next question, as omp's own keys; a form's tab is the card's
 -- own (`form_change`).
 local function tab_step(roster: Roster, pane: number, n: number)
-	local form_agent = find_agent(roster.list, pane)
+	local form_agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if form_agent ~= nil then
 		local _, shown = Model.live(form_agent)
 		if shown ~= nil and shown.form == true then
@@ -4034,7 +4026,7 @@ end
 
 
 local function do_reply(roster: Roster, pane: number)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil or not Model.can_send(agent) then
 		return
 	end
@@ -4055,7 +4047,7 @@ end
 -- in the field for the turn's end, as a typed one does (lib/commands.luau
 -- `check`).
 local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil or not Model.can_send(agent) then
 		return
 	end
@@ -4084,7 +4076,7 @@ end
 
 local function edit_key(roster: Roster, key: any)
 	local ui = roster.ui
-	local agent = find_agent(roster.list, ui.editing)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing)
 	if agent == nil then
 		leave_editor(roster)
 		return
@@ -4123,7 +4115,7 @@ local function paste_target(roster: Roster): (any?, C.Draft?)
 		end
 		return nil, nil
 	end
-	local agent = find_agent(roster.list, ui.editing)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing)
 	if agent == nil then
 		return nil, nil
 	end
@@ -4234,7 +4226,7 @@ end
 -- this roster's pane show the agent (lib/jump.luau). For a roster that runs on
 -- the Mac that is the Mac's window, also for a tap on the phone.
 local function jump_to(roster: Roster, pane: number)
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if Search.Focus.hidden(roster, pane) then return end
 	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil)
 	local ok, err = pcall(function()
@@ -4285,10 +4277,10 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- a shorter wake time when the cache has less than the setting's left.
 	local payload: any = if mode ~= nil then { mode = mode } else nil
 	if mode == "snooze" then
-		local snoozing = find_agent(roster.list, pane)
+		local snoozing = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		payload.alert = if snoozing ~= nil then require("./lib/snooze").start_alert(ctx_of(roster), snoozing) else nil
 	end
-	local agent = find_agent(roster.list, pane)
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent ~= nil and agent.crew ~= nil then
 		if mode ~= nil then return end -- a crew card is not snoozed
 		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then
@@ -4467,7 +4459,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				select_pane(roster, first.pane, "start")
 			end
 		else
-			for _, lane in LANES do
+			for _, lane in C.LANES do
 				if #roster.order[lane] > 0 then
 					ui.lane, ui.cursor[lane] = lane, roster.order[lane][1]
 					-- The first match opens: the phone's lane shows the open
@@ -4487,8 +4479,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- An agent from a hold of the one row (lib/v_row.luau): its card opens
 		-- in its lane in the agents view; a filter that hides it goes.
 		local pane = tonumber(value)
-		if pane ~= nil and not Search.Focus.hidden(roster, pane) and find_agent(roster.list, pane) ~= nil then
-			local hidden = roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil
+		if pane ~= nil and not Search.Focus.hidden(roster, pane) and Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) ~= nil then
+			local hidden = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, pane) == nil
 			if ui.search_open or hidden then close_search(roster, hidden) end
 			set_view(roster, "agents")
 			select_pane(roster, pane, "start")
@@ -4566,7 +4558,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if back ~= nil then
 			-- Back in its lane's order, and open; a filter that hides it goes,
 			-- as row-open's does.
-			local hidden = roster.filtered ~= nil and find_agent(roster.filtered.list, back) == nil
+			local hidden = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, back) == nil
 			if hidden then
 				close_search(roster, true)
 			end
@@ -4781,7 +4773,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A right-click entry: the agent's last message, whole when the roster
 		-- can read it (an idle agent's transcript, or the full text the open
 		-- card asked for), else the list's own text, cut at LIMIT.text.
-		local agent = find_agent(roster.list, tonumber(value))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(value))
 		if agent ~= nil then
 			local text: string? = nil
 			local shortened = false
@@ -4841,14 +4833,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "git-agent" then
 		-- `g` or the open card's branch icon: the agent's folder in the git
 		-- block, beside the agent's pane.
-		local agent = find_agent(roster.list, target_pane(roster, value))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
 		if agent ~= nil and string.sub(agent.cwd, 1, 1) == "/" then
 			make_action(roster, "git", nil, nil, { cwd = agent.cwd, pane = agent.pane })
 		end
 	elseif act == "files-agent" then
 		-- The card menu's "show its folder in the Files pane": the agent's pane
 		-- comes forward and takes the focus, then Tern's Files pane shows.
-		local agent = find_agent(roster.list, target_pane(roster, value))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
 		if agent ~= nil and string.sub(agent.cwd, 1, 1) == "/" then
 			make_action(roster, "files", nil, nil, { pane = agent.pane })
 		end
@@ -4871,7 +4863,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- field (lib/commands.luau). Text you typed there stays: the command
 		-- goes beside it, now or not at all.
 		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
-		local agent = find_agent(roster.list, tonumber(pane_text))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
 			local draft = Reply.draft(roster.ui, agent, os.time())
@@ -4890,7 +4882,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			local agent = find_agent(roster.list, pane)
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 			if act == "snooze" and (agent == nil or not require("./lib/snooze").can(agent, os.time())) then
 				-- A cold card is not snoozed (0.83.0): `s` does nothing.
 				return
@@ -4908,7 +4900,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "crew-land" then
 		-- A loose worker's "ask LEAD to land W1": a prompt to its lead
 		-- (CONTEXT.md: land, cleanup duty).
-		local agent = find_agent(roster.list, target_pane(roster, value))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
 		local lead = if agent ~= nil then require("./lib/v_crew").parent(roster.list, agent :: C.Agent) else nil
 		if agent ~= nil and lead ~= nil then
 			local name = string.match(agent.title, "([%w_%-]+):") or agent.title
@@ -4920,7 +4912,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- window's next poll draws the crews again from it. A leave cancels
 		-- the lead's messages to the worker that are open now (their keys, not
 		-- a time: Luau has no sub-second clock), and a join keeps that list.
-		local agent = find_agent(roster.list, target_pane(roster, value))
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
 		if agent ~= nil and agent.omp_session ~= nil and agent.lineage ~= nil then
 			local key = C.report_key(agent.omp_session :: string)
 			local ok, raw = pcall(tern.kv.get, key)
@@ -5191,7 +5183,7 @@ local function on_focus(roster: Roster, id: string)
 			local path = Sheets.field_path(ui.sheet)
 			if path ~= nil then queue_frame(roster, nil, path) end
 		elseif ui.editing ~= nil then
-			local agent = find_agent(roster.list, ui.editing)
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing)
 			if agent ~= nil then queue_frame(roster, nil, card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor") end
 		else
 			queue_frame(roster, nil, "main.app")
@@ -5313,7 +5305,7 @@ local function on_focus(roster: Roster, id: string)
 			local crew = Route.Crew.find(list, pane)
 			if crew ~= nil then pane = Route.Crew.picked(ui, crew); dialog_pane = tostring(pane) end
 		end
-		local agent = find_agent(list, pane)
+		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
 		if agent == nil then
 			return
@@ -5357,7 +5349,7 @@ local function on_focus(roster: Roster, id: string)
 	end
 	if cleared ~= nil then
 		perform(roster, "clear", tostring(cleared), nil, nil)
-		local agent = find_agent(list, cleared)
+		local agent = Model.by_pane(if list ~= nil then list.agents else nil, cleared)
 		if agent ~= nil and ui.editing == cleared then
 			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
 		else
@@ -5373,7 +5365,7 @@ local function on_focus(roster: Roster, id: string)
 	if pane == nil or ui.editing == pane then
 		return -- not an editor of ours, or Tern echoing the focus we sent
 	end
-	local agent = find_agent(list, pane)
+	local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 	if agent == nil or not Model.takes_text(ui, agent) then
 		return
 	end
@@ -5680,7 +5672,7 @@ tern.block.define("roster", {
 			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken) do
 				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
 					roster.arrived_at[pane] = tern.now()
-					local woke = find_agent(roster.list, pane)
+					local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 					extra.woken[pane] = if woke ~= nil then woke.since else nil
 					extra.woken_at[pane] = ctx.now
 				end
@@ -5688,7 +5680,7 @@ tern.block.define("roster", {
 		end
 		ctx.detail = build_detail(roster)
 		local detail = ctx.detail
-		local agent = if detail ~= nil then find_agent(roster.list, detail.pane) else nil
+		local agent = if detail ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, detail.pane) else nil
 		roster.stream_clock = agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil
 		ctx.btw = roster.btw
 		-- omp's model roles for an omp card menu's /switch entries
@@ -5789,7 +5781,7 @@ tern.block.define("roster", {
 					queue_frame(roster, { path }, nil, "nearest")
 				end
 			elseif ui.editing ~= nil then
-				local agent = find_agent(roster.list, ui.editing)
+				local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing)
 				if agent ~= nil then
 					reveal_reply(roster, agent, true)
 				end
@@ -5859,7 +5851,7 @@ tern.block.define("roster", {
 		end
 		if command.act == "scroll-card" then
 			local box = roster.scroll_box
-			local agent = if box ~= nil and box.pane == C.open_pane(roster.ui) then find_agent(roster.list, box.pane) else nil
+			local agent = if box ~= nil and box.pane == C.open_pane(roster.ui) then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, box.pane) else nil
 			if box ~= nil and agent ~= nil and command.value ~= nil then
 				local path = card_path(roster, agent) .. box.suffix
 				local flash = roster.scroll_flash

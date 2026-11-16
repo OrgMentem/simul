@@ -779,12 +779,12 @@
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
 		flex: 0 1 auto;
 		min-height: 0;
-		max-height: 260px;
+		max-height: var(--ar-body-h);
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 		flex: 0 1 auto;
 		min-height: 0;
-		max-height: 440px;
+		max-height: var(--ar-scroll-h);
 	}
 	.ar-card.is-needs.cs-above,
 	.ar-card.is-needs.cs-below,
@@ -882,12 +882,12 @@
 :where(.pw-1100) :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
 	flex: 0 1 auto;
 	min-height: 0;
-	max-height: 260px;
+	max-height: var(--ar-body-h);
 }
 :where(.pw-1100) :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 	flex: 0 1 auto;
 	min-height: 0;
-	max-height: 440px;
+	max-height: var(--ar-scroll-h);
 }
 :where(.pw-1100) .ar-card.is-needs.cs-above, :where(.pw-1100) .ar-card.is-needs.cs-below, :where(.pw-1100) .ar-card.is-needs.cs-quiet, :where(.pw-1100) .ar-card.is-working.cs-above, :where(.pw-1100) .ar-card.is-working.cs-below, :where(.pw-1100) .ar-card.is-working.cs-quiet {
 	height: auto;
@@ -1093,9 +1093,9 @@
 		min-height: 0;
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-		max-height: calc(100vh - 300px);
+		max-height: var(--ar-tall-h);
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-		max-height: calc(100vh - 300px);
+		max-height: var(--ar-tall-h);
 	}
 }

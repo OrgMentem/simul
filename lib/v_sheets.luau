@@ -16,6 +16,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
+local Model = require("./model")
 local Dock = require("./v_dock")
 local New = require("./new_agent")
 local Route = require("./route")
@@ -58,20 +59,6 @@ local SCOPE_NAMES: { [string]: string } = {
 	page = "A project's page",
 	focus = "Areas",
 }
-
--- Lookups ---------------------------------------------------------------------------
-
-local function find_agent(list: C.List?, pane: number?): C.Agent?
-	if list == nil or pane == nil then
-		return nil
-	end
-	for _, agent in list.agents do
-		if agent.pane == pane then
-			return agent
-		end
-	end
-	return nil
-end
 
 -- The settings rows: the toggles, then one per quick action and the line
 -- that adds one (lib/v_quick.luau). `count`: the quick actions.
@@ -373,7 +360,7 @@ end
 -- Confirmations ----------------------------------------------------------------------------
 
 local function title_of(list: C.List?, sheet: C.Sheet): string
-	local agent = find_agent(list, sheet.pane)
+	local agent = Model.by_pane(if list ~= nil then list.agents else nil, sheet.pane)
 	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "This agent")
 end
 
@@ -421,7 +408,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local one = sheet.pane ~= nil
 	local body: { any } = {}
 	if #targets == 0 and one then
-		local agent = find_agent(ctx.list, sheet.pane)
+		local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane)
 		if agent ~= nil then
 			table.insert(body, U.div("ar-sheet-agent", {
 				U.lamp(agent.state),
@@ -513,7 +500,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			confirm_foot(sheet, "Close agent", true, true),
 		})
 	end
-	local agent = find_agent(ctx.list, sheet.pane)
+	local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane)
 	local title = title_of(ctx.list, sheet)
 	local body: { any } = { agent_line(agent, title) }
 	if agent ~= nil and agent.state == "working" then
@@ -535,7 +522,7 @@ local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	return sheet_node("interrupt", {
 		head("warning", "Interrupt " .. title .. "?", "This sends ctrl-c to its turn."),
 		U.div("ar-sheet-b", {
-			agent_line(find_agent(ctx.list, sheet.pane), title),
+			agent_line(Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
 			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),
 		}, "body"),
 		confirm_foot(sheet, "Interrupt", true, true),

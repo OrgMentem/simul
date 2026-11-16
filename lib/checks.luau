@@ -5,6 +5,7 @@
 -- failing ones with their fixes and the passing ones for "show N passing".
 -- Check ids are stable (the page keys its rows and its fix state by them).
 local Probe = require("./probe")
+local U = require("./ui")
 
 local Checks = {}
 
@@ -67,10 +68,6 @@ local function shadowed_check(entry: Probe.Shadowed, probe: Probe.ProbeValue, cw
 	}
 end
 
-local function plural(n: number, one: string, many: string): string
-	return tostring(n) .. " " .. (if n == 1 then one else many)
-end
-
 local function worktree_check(orphans: { Probe.Orphan }, cwd: string): Check
 	local sub = Probe.short(orphans[1].path, cwd)
 	if #orphans > 1 then
@@ -86,7 +83,7 @@ local function worktree_check(orphans: { Probe.Orphan }, cwd: string): Check
 	return {
 		id = "worktrees",
 		ok = false,
-		text = plural(#orphans, "leftover worktree", "leftover worktrees") .. " of this repo",
+		text = U.plural(#orphans, "leftover worktree", "leftover worktrees") .. " of this repo",
 		sub = sub,
 		fixes = fixes,
 	}

@@ -603,6 +603,7 @@ end
 -- Shapes ---------------------------------------------------------------------
 
 export type Lane = "needs" | "working" | "idle" | "fleet"
+Contracts.LANES = { "needs", "working", "idle", "fleet" } :: { Lane }
 export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- `finished`: a finished turn whose reason is not known yet (no classifier or
 -- rules answer for this turn so far); the card shows the plain label. `undrawn`:

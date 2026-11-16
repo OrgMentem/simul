@@ -24,6 +24,7 @@ local Ask = require("./ask")
 local C = require("./contracts")
 local Commands = require("./commands")
 local Feed = require("./feed")
+local Model = require("./model")
 local StartOptions = require("./start_options")
 
 local Actions = {}
@@ -341,18 +342,6 @@ end
 
 -- Acks -------------------------------------------------------------------------
 
-local function find_agent(ctx: Ctx, pane: number?): any?
-	if pane == nil then
-		return nil
-	end
-	for _, agent in ctx.agents do
-		if agent.pane == pane then
-			return agent
-		end
-	end
-	return nil
-end
-
 local function make_ack(ctx: Ctx, status: C.Status, detail: string?): C.Ack
 	return { status = status, gen = ctx.gen, at = ctx.now, detail = detail }
 end
@@ -539,7 +528,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if record.pane == nil or identity == nil or identity.pane ~= record.pane then
 		return make_ack(ctx, "not_sent", "the agent changed")
 	end
-	local agent = find_agent(ctx, record.pane)
+	local agent = Model.by_pane(ctx.agents, record.pane)
 	local ok, reason = Actions.identity_ok(agent, identity)
 	if not ok then
 		return make_ack(ctx, "not_sent", reason)
@@ -887,7 +876,7 @@ local function guard(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	if record.pane == nil or identity == nil or identity.pane ~= record.pane then
 		return make_ack(ctx, "refused", "the agent changed")
 	end
-	local ok, reason = Actions.identity_ok(find_agent(ctx, record.pane), identity)
+	local ok, reason = Actions.identity_ok(Model.by_pane(ctx.agents, record.pane), identity)
 	if not ok then
 		return make_ack(ctx, "refused", reason)
 	end
@@ -914,7 +903,7 @@ end
 -- itself fails on a pane that is gone.
 local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local identity = record.identity :: C.Identity
-	local agent = find_agent(ctx, record.pane)
+	local agent = Model.by_pane(ctx.agents, record.pane)
 	if agent == nil then
 		return make_ack(ctx, "refused", "the agent is gone")
 	end
@@ -1016,7 +1005,7 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		progress = { done = {}, submitted = false, at = ctx.now }
 		forms[record.id] = progress
 	end
-	local agent = find_agent(ctx, pane)
+	local agent = Model.by_pane(ctx.agents, pane)
 	local read = if agent ~= nil and agent.state == "waiting_input" then ctx.verbs.dialog(cx, pane) else nil
 	local events, status, why = Ask.converge(read, (record.payload :: any).form, progress)
 	if status ~= "wait" or ctx.now - progress.at > Actions.FORM_S then
@@ -1096,7 +1085,7 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	for _, target in targets do
 		local identity = if type(target) == "table" then target.identity else nil
 		if type(identity) == "table" and type(target.pane) == "number" and identity.pane == target.pane then
-			local ok = Actions.identity_ok(find_agent(ctx, target.pane), identity)
+			local ok = Actions.identity_ok(Model.by_pane(ctx.agents, target.pane), identity)
 			if ok then
 				ok = fresh_ok(cx, ctx, target.pane, identity, false)
 			end
@@ -1124,7 +1113,7 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if type(text) ~= "string" or record.pane == nil then
 		return make_ack(ctx, "failed", "no message named")
 	end
-	local agent = find_agent(ctx, record.pane)
+	local agent = Model.by_pane(ctx.agents, record.pane)
 	local identity = record.identity
 	if agent == nil or identity == nil or agent.cwd ~= identity.cwd then
 		return make_ack(ctx, "refused", "the agent changed")
@@ -1503,7 +1492,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string
 	end
 	local dock = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 }))
 	local layer = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "layer", depth = 2, nodes = 40 }))
-	local agent = find_agent(ctx, d.pane)
+	local agent = Model.by_pane(ctx.agents, d.pane)
 	local outcome = Commands.outcome(command.name, command.text, {
 		rows = rows,
 		rebuilt = rebuilt,
@@ -1567,7 +1556,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local detail: string? = nil
 	-- omp shows a steered message after the running tool and a follow-up
 	-- after the turn: while the agent works, the receipt waits.
-	local agent = find_agent(ctx, d.pane)
+	local agent = Model.by_pane(ctx.agents, d.pane)
 	if d.mode ~= nil and agent ~= nil and agent.state == "working" then
 		d.deadline = math.max(d.deadline, ctx.now + C.TIME.receipt_timeout_s)
 	end

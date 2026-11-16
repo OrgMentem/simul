@@ -3,6 +3,7 @@
 local C = require("./contracts")
 local U = require("./ui")
 local Menus = require("./menus")
+local Model = require("./model")
 local Crew = {}
 
 function Crew.find(list: C.List?, root: number?): C.Crew?
@@ -13,17 +14,14 @@ function Crew.find(list: C.List?, root: number?): C.Crew?
 end
 
 function Crew.agent(list: C.List?, pane: number?): C.Agent?
-	for _, agent in if list ~= nil then list.agents else {} do
-		if agent.pane == pane then
-			if agent.crew == agent.pane then
-				local own = table.clone(agent)
-				own.lane, own.cache, own.reason = agent.own_lane or agent.lane, agent.own_cache, agent.own_reason
-				return own
-			end
-			return agent
-		end
+	local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
+	if agent == nil then return nil end
+	if agent.crew == agent.pane then
+		local own = table.clone(agent)
+		own.lane, own.cache, own.reason = agent.own_lane or agent.lane, agent.own_cache, agent.own_reason
+		return own
 	end
-	return nil
+	return agent
 end
 
 function Crew.picked(ui: C.Ui, crew: C.Crew): number

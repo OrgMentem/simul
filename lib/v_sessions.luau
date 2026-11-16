@@ -101,10 +101,6 @@ local function basename(path: string): string
 	return string.match(path, "([^/]+)/*$") or path
 end
 
-local function plural(n: number, word: string): string
-	return tostring(n) .. " " .. word .. (if n == 1 then "" else "s")
-end
-
 -- How long a session ran, from its first entry to its last: `25 min`,
 -- `1 h 14 min`, `2 d 3 h`.
 function Sessions.ran(seconds: number): string
@@ -129,7 +125,7 @@ function Sessions.facts(session: C.PastSession, summary: C.PastSummary, now: num
 		table.insert(parts, "ran " .. Sessions.ran(ended - started))
 	end
 	if summary.turns ~= nil then
-		table.insert(parts, plural(summary.turns, "turn"))
+		table.insert(parts, U.plural(summary.turns, "turn", "turns"))
 	end
 	if summary.model ~= nil then
 		table.insert(parts, summary.model)
@@ -156,7 +152,7 @@ local function list_row(ctx: C.ViewCtx, session: C.PastSession, i: number, on: b
 	local sub = Model.age(math.max(ctx.now - session.at, 0))
 	local summary = summary_of(ctx, session)
 	if summary and summary.turns ~= nil then
-		sub ..= " · " .. plural(summary.turns, "turn")
+		sub ..= " · " .. U.plural(summary.turns, "turn", "turns")
 	end
 	return U.el("button", {
 		key = "row-" .. tostring(i),
@@ -253,7 +249,7 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 		U.icon("history"),
 		U.div("ar-sheet-t", {
 			U.text("ar-sheet-title", name .. " · past sessions", "title"),
-			U.text("ar-sheet-sub", plural(#list, "session") .. ", newest first; resume opens it in a new tab", "sub"),
+			U.text("ar-sheet-sub", U.plural(#list, "session", "sessions") .. ", newest first; resume opens it in a new tab", "sub"),
 		}, "t"),
 	}, "head")
 	local body = U.div("ar-ses-panes", {

@@ -52,6 +52,10 @@
 	--ar-rp: 999px;
 	--ar-rf: 12px;
 	--ar-rt: 7px;
+	/* Open-card text boxes keep the same clamps in every view. */
+	--ar-body-h: 260px;
+	--ar-scroll-h: 440px;
+	--ar-tall-h: calc(100vh - 300px);
 	--ar-primary: rgb(from var(--accent) r g b / 18%);
 	--ar-primary-fg: var(--sf-c-accent);
 	/* Terminal colours minus red/yellow (states). Never a dot (user, 2026-11-01: "mixes semantics with agent status"). */
@@ -64,6 +68,16 @@
 	--ar-c7: var(--ansi13);
 	--ar-c8: var(--ansi10);
 }
+
+/* Project colour slots; each view owns the tile's wash. */
+.is-c1 { --ar-tile: var(--ar-c1); }
+.is-c2 { --ar-tile: var(--ar-c2); }
+.is-c3 { --ar-tile: var(--ar-c3); }
+.is-c4 { --ar-tile: var(--ar-c4); }
+.is-c5 { --ar-tile: var(--ar-c5); }
+.is-c6 { --ar-tile: var(--ar-c6); }
+.is-c7 { --ar-tile: var(--ar-c7); }
+.is-c8 { --ar-tile: var(--ar-c8); }
 
 .sf-main[data-surface='plugin.agent-radar.roster'] {
 	display: flex;
@@ -154,15 +168,12 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	white-space: nowrap;
 }
 .ar-chip.is-warn {
-	border-color: var(--ar-warn);
 	color: var(--ar-warn-t);
 }
 .ar-chip.is-bad {
-	border-color: var(--ar-bad);
 	color: var(--ar-bad-t);
 }
 .ar-chip.is-ok {
-	border-color: var(--ar-ok);
 	color: var(--ar-ok-t);
 }
 
@@ -185,7 +196,6 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	color: var(--ar-primary-fg);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-danger {
-	border-color: var(--ar-bad);
 	color: var(--ar-bad-t);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-off {

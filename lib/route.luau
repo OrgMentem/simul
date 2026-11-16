@@ -186,22 +186,10 @@ function Route.selected_pane(ui: C.Ui): number?
 	return ui.cursor[ui.lane]
 end
 
-local function find(list: C.List?, pane: number?): C.Agent?
-	if list == nil or pane == nil then
-		return nil
-	end
-	for _, agent in list.agents do
-		if agent.pane == pane then
-			return agent
-		end
-	end
-	return nil
-end
-
 function Route.selected(ctx: C.ViewCtx): C.Agent?
 	local pane = Route.selected_pane(ctx.ui)
 	local crew = if ctx.ui.view == "agents" then Crew.find(ctx.list, pane) else nil
-	return if crew ~= nil then Crew.agent(ctx.list, Crew.picked(ctx.ui, crew)) else find(ctx.list, pane)
+	return if crew ~= nil then Crew.agent(ctx.list, Crew.picked(ctx.ui, crew)) else Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane)
 end
 
 -- The directory of the project card that holds the projects cursor: the card
@@ -218,7 +206,7 @@ function Route.cursor_cwd(ctx: C.ViewCtx): string?
 		end
 		return nil
 	end
-	local agent = find(ctx.list, ctx.ui.cursor.projects)
+	local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, ctx.ui.cursor.projects)
 	if agent == nil or ctx.list == nil then
 		return nil
 	end
@@ -320,7 +308,7 @@ function Route.state(ctx: C.ViewCtx): State
 	-- An editor takes keys only while it is rendered: its agent takes a reply
 	-- (or an answer of your own to its dialog) and its card is open in the
 	-- view on screen.
-	local edited = find(ctx.list, ui.editing)
+	local edited = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, ui.editing)
 	local replying = ui.editing ~= nil and edited ~= nil and Model.takes_text(ui, edited) and open == ui.editing
 	local editing = replying or ui.search_open == true
 	-- The verbs of a card (reply, dismiss, stop, close, quick replies) act on

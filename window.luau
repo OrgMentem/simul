@@ -64,6 +64,7 @@ local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("AGENT_RA
 	else { enabled = false } :: any
 local Contracts = require("./lib/contracts")
 local WModel = require("./lib/wmodel")
+local Model = require("./lib/model")
 local Jump = require("./lib/jump")
 local Places = require("./lib/places")
 local Ask = require("./lib/ask")
@@ -346,15 +347,6 @@ local function load_shared()
 	settings = radar.settings(if ok then value else nil)
 	actions = Contracts.read_actions(if ok then value else nil)
 	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
-end
-
-local function find(pane: number): Agent?
-	for _, agent in agents do
-		if agent.pane == pane then
-			return agent
-		end
-	end
-	return nil
 end
 
 -- Roster
@@ -1568,13 +1560,9 @@ function Cross.keep_chased(found: { [number]: Contracts.Dialog }, read_at: numbe
 		if held.at > read_at then
 			local dialog = dialogs[pane]
 			if dialog ~= nil then
-				for _, agent in list do
-					if agent.pane == pane then
-						if agent.state == "waiting_input" then
-							found[pane] = dialog
-						end
-						break
-					end
+				local agent = Model.by_pane(list, pane)
+				if agent ~= nil and agent.state == "waiting_input" then
+					found[pane] = dialog
 				end
 			end
 		elseif held.done then
@@ -2710,7 +2698,7 @@ local function jump_recent(cx: WindowCx)
 		end
 	end
 	local pane = radar.previous_agent(history, focused)
-	local target = if pane ~= nil then find(pane) else nil
+	local target = if pane ~= nil then Model.by_pane(agents, pane) else nil
 	if target == nil then
 		cx:toast("info", "No previous agent yet: it fills as you visit agents")
 		return
@@ -2770,7 +2758,7 @@ local function dismiss(cx: WindowCx)
 		return
 	end
 	local focused = cx.session:focused()
-	local current = if focused ~= nil then find(focused) else nil
+	local current = if focused ~= nil then Model.by_pane(agents, focused) else nil
 	if current == nil or not radar.needs_you(current) then
 		cx:toast("info", "This pane is not an agent that needs you")
 		return
@@ -3089,7 +3077,7 @@ end
 -- also makes it read its configuration and extensions again.
 local function restart_focused(cx: WindowCx)
 	safe_poll(cx)
-	local agent = find(cx.session:focused() or -1)
+	local agent = Model.by_pane(agents, cx.session:focused() or -1)
 	if agent == nil or agent.launch == nil then
 		cx:toast("info", "This pane is not a local omp agent")
 		return
@@ -3501,7 +3489,7 @@ local real_verbs = {
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
 		end
-		local known = find(pane)
+		local known = Model.by_pane(agents, pane)
 		local name = if known ~= nil then known.name else tostring(pane)
 		local args = { "/bin/sh", "-c", CLOSE_PARKED_SCRIPT, "sh", cli, tostring(pane) }
 		local started, err = pcall(tern.process.run, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
@@ -3839,7 +3827,7 @@ local real_verbs = {
 						session = found
 					end
 				end
-				local known = find(pane)
+				local known = Model.by_pane(agents, pane)
 				local parked = (info ~= nil and info.parked == true) or (known ~= nil and known.parked == true)
 				if parked and state ~= "waiting_input" then
 					state = "parked"
@@ -3999,10 +3987,9 @@ local fixture_verbs = {
 		return fixture.delivery_error(pane)
 	end,
 	agent = function(_cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
-		for _, agent in fixture.agents(os.time()) do
-			if agent.pane == pane then
-				return { state = agent.state, cwd = agent.cwd, session = agent.session }, nil
-			end
+		local agent = Model.by_pane(fixture.agents(os.time()), pane)
+		if agent ~= nil then
+			return { state = agent.state, cwd = agent.cwd, session = agent.session }, nil
 		end
 		return nil, "the agent is gone"
 	end,
@@ -4056,7 +4043,7 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 		Cross.jump(cx, pane, owner)
 		return
 	end
-	local agent = find(pane)
+	local agent = Model.by_pane(agents, pane)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
 end
 
@@ -4070,7 +4057,7 @@ end))
 -- snoozed goes back into the queue), or "alert" (a snoozed agent's own wake
 -- time, `alert`).
 local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?)
-	local agent = find(pane)
+	local agent = Model.by_pane(agents, pane)
 	if mode == "alert" then
 		if agent == nil or agent.snoozed ~= true then
 			error("this agent is not snoozed", 0)
@@ -4102,7 +4089,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	local first_reason: string? = nil
 	for _, target in targets do
 		local fresh, failure = active_verbs.agent(cx, target.pane)
-		local agent = find(target.pane)
+		local agent = Model.by_pane(agents, target.pane)
 		local reason: string? = nil
 		if fresh == nil then
 			reason = failure or "the agent is gone"

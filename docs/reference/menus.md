@@ -3,11 +3,13 @@
 A right-click on an agent's card (every lane, and the card opened in place in
 the projects view), on an agent's line in the projects view, on a project card
 and on a past session's line opens a menu (0.25.0, Tern 0.9.9 `actions.menu`).
-Since 0.27.0 a menu holds only what a click or a tap on the card, line or card
-header does not already do (user, 2026-11-02: "I don't want menu items for
-functions that are already easily accessible in the UI"): jump, reply, dismiss,
-bring back, interrupt, resume, the plus, the older button, the restart pill and
-folding are all one click, so they have no entry. A choice sends the same
+Since 0.27.0 the menus keep most one-click actions on the card, line or header
+(user, 2026-11-02: "I don't want menu items for functions that are already
+easily accessible in the UI"): jump, reply, bring back, interrupt, resume,
+the plus, the older button, the restart pill and folding have no entry.
+**Mark as done** now lives in the menu because the needs-you card's × closes
+the agent; **Snooze** also lives here because a phone hides its header icon.
+A choice sends the same
 action a click sends; its value names that card, project or session, never the
 cursor's selection. Tern adds its own **Copy** at the end of every menu (the
 text of the node you clicked).
@@ -25,12 +27,44 @@ replies opened the agent's menu.
 
 | Where | Entries |
 | --- | --- |
-| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp), copy the path, open a terminal here, open its folder in the git block, show its folder in the Files pane (0.100.5), copy the last message (when the agent has one), then for an omp at its prompt or working hand off the context, compact the context and this session on default / smol / slow (0.88.0; **Slash commands** above), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
-| A project card (its header and the space between its lines) | copy the path, open a terminal here, open in the git block, dismiss all that need you (two or more agents in its needs-you lane) |
-| A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
+| An agent's card or line | the agent entries below, when their conditions hold |
+| A background agent's row (in a closed window) | **Copy the path**, **Open a terminal here**, when its folder is known |
+| A project card (its header and the space between its lines) | **Copy the path**, **Open a terminal here**, **Open in the git block** when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane |
+| A past session's line | **Copy the session file's path**, **Copy the resume command**; also **Copy the path** and **Open a terminal here** when the project's folder is known |
 
-A menu that would hold only its header is not attached (a working agent with no
-folder; the unknown project with fewer than two agents that need you).
+A menu that would hold only its header is not attached, such as an unknown
+project with fewer than two agents that need you.
+
+## Agent entries
+
+- **New agent in this project** shows when the agent has a folder, outside
+  the projects view, where the project header already has a plus.
+- **Review the restart** shows for an idle agent on an older omp.
+- **Restart it (Tern stopped drawing it)** shows for an undrawn omp agent
+  outside the needs-you lane. It takes the place of **Review the restart**.
+  A needs-you card already has a restart button.
+- **Copy the path** and **Open a terminal here** show when the agent has a folder.
+- **Open its folder in the git block** and **Show its folder in the Files pane**
+  show when that folder has an absolute path.
+- **Copy the last message** shows when the agent has a nonempty message.
+- **Hand off the context (/handoff)** and **Compact the context (/compact)**
+  show for an omp at its prompt or working, while Tern still draws it.
+  A working agent waits until its turn ends before it runs these commands.
+- **This session on** _role_: _model_ follows those context commands, with one
+  entry for each configured **default**, **smol** or **slow** role (0.88.0).
+  It sends `/switch` with that role's model and changes only this session.
+- **Snooze** shows for a needs-you agent outside a crew when its cache has
+  more than two minutes left.
+- **Mark as done** shows for every needs-you agent and moves it to idle
+  without closing its pane.
+- **Wake: back to needs you** shows for a snoozed agent outside the needs-you lane.
+- **Join its parent's crew** shows for a spawned omp session that reports to you.
+- **Leave the crew (it reports to you)** shows for a spawned omp session
+  that does not report to you.
+- **Close the agent** shows only on a parked agent's row in the idle lane.
+  It opens the confirmation sheet and uses red text.
+
+## What the entries do
 
 - **Open a terminal here** opens a shell tab in the agent's, project's or
   session's folder (`cx.layout:new_tab({ cwd })`, by the window half as the
@@ -47,9 +81,9 @@ folder; the unknown project with fewer than two agents that need you).
   and the roster says `no Files pane: no pane … in this window`. The Files
   pane is Tern's own surface, so it shows only on a Mac or Linux/Windows
   desktop window, not on the phone, which runs no window half.
-- **Dismiss all that need you** runs the ✓ of each needs-you card of the
-  project (the agents leave the queue until their state changes; the panes
-  stay open).
+- **Dismiss all that need you** marks each needs-you agent in the project
+  as done. The agents leave the queue until their state changes; their panes
+  stay open.
 - **Copy the last message** copies the whole message when the roster can read
   it (an idle agent's transcript, or the full text an open card asked for),
   else the list's own copy, which is cut at 600 characters, and the dock says

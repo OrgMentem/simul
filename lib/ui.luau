@@ -52,6 +52,22 @@ function U.sentence(value: string): string
 	return string.upper(string.sub(value, 1, 1)) .. string.sub(value, 2)
 end
 
+function U.plural_word(n: number, one: string, many: string): string
+	return if n == 1 then one else many
+end
+
+function U.plural(n: number, one: string, many: string): string
+	return tostring(n) .. " " .. U.plural_word(n, one, many)
+end
+
+-- Keep whitespace as supplied; the ellipsis takes the last character's place.
+function U.clip(text: string, n: number): string
+	if (utf8.len(text) or #text) <= n then
+		return text
+	end
+	return string.sub(text, 1, (utf8.offset(text, n) or n) - 1) .. "…"
+end
+
 
 function U.icon(name: string): any
 	return U.node("icon", { name = name })

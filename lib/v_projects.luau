@@ -79,8 +79,6 @@ end
 
 local UNKNOWN = "Unknown project"
 
-local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
-
 type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
 type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
 type Group = { name: string, boxes: { Box }, repos: RepoCard? }
@@ -177,10 +175,6 @@ end
 -- The line under a card's header: rumen's beads, then the forge's PRs and
 -- issues, each group with its own icon and only while its chip is on. Nil
 -- when neither has anything open.
-local function plural(n: number, one: string, many: string): string
-	return tostring(n) .. " " .. (if n == 1 then one else many)
-end
-
 local function has_work(cwd: string?, ctx: C.ViewCtx): boolean
 	if cwd == nil or ctx.layers == nil then return false end
 	local r = if layer_on(ctx, "rumen") then ctx.layers.rumen[cwd] else nil
@@ -202,18 +196,18 @@ local function work_line(cwd: string?, ctx: C.ViewCtx): any?
 			U.el("span", { class = "ar-picon" }, { U.icon("list-checks") }),
 			U.div("ar-lbits", bits, "bits"),
 		}))
-		table.insert(titles, string.format("%s · %d opened this week", plural(r.o, "open bead", "open beads"), r.n7))
+		table.insert(titles, string.format("%s · %d opened this week", U.plural(r.o, "open bead", "open beads"), r.n7))
 	end
 	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
 	if f ~= nil and (f.pr > 0 or f.is > 0) then
 		local bits: { any } = {}
-		if f.pr > 0 then table.insert(bits, bit("is-pr", plural(f.pr, "PR", "PRs"), "pr")) end
-		if f.is > 0 then table.insert(bits, bit("is-issue", plural(f.is, "issue", "issues"), "is")) end
+		if f.pr > 0 then table.insert(bits, bit("is-pr", U.plural(f.pr, "PR", "PRs"), "pr")) end
+		if f.is > 0 then table.insert(bits, bit("is-issue", U.plural(f.is, "issue", "issues"), "is")) end
 		table.insert(groups, U.el("span", { class = "ar-lgroup is-forge", key = "forge" }, {
 			U.el("span", { class = "ar-picon" }, { U.icon("merge") }),
 			U.div("ar-lbits", bits, "bits"),
 		}))
-		table.insert(titles, plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"))
+		table.insert(titles, U.plural(f.pr, "open PR", "open PRs") .. " · " .. U.plural(f.is, "open issue", "open issues"))
 	end
 	if #groups == 0 then return nil end
 	return U.el("div", { class = "ar-player is-work", key = "work", title = table.concat(titles, " · ") }, groups)
@@ -285,7 +279,7 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 	end
 	local rank: { [C.Agent]: number } = {}
 	local n = 0
-	for _, lane in LANES do
+	for _, lane in C.LANES do
 		for _, agent in Model.lane(list, lane) do
 			n += 1
 			rank[agent] = n
@@ -823,7 +817,7 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
 				U.text("ar-pgname", if group.name == "" then "No area" else group.name, "name"),
-				U.text("ar-pgcount", plural(#group.boxes, "project", "projects"), "count"),
+				U.text("ar-pgcount", U.plural(#group.boxes, "project", "projects"), "count"),
 			}, "head"),
 			U.div("ar-pgbody", body, "body"),
 		}, group_key(group.name)))

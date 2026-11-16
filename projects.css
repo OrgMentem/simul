@@ -165,14 +165,9 @@
 .ar-ptile.is-logo {
 	background: none;
 }
-.ar-pbox.is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
-.ar-pbox.is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
-.ar-pbox.is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
-.ar-pbox.is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
-.ar-pbox.is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
-.ar-pbox.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
-.ar-pbox.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
-.ar-pbox.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+.ar-pbox:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8) .ar-ptile:not(.is-logo) {
+	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
+}
 /* A logo passes the tap to its control, not Tern's zoom. */
 .ar-ptile .sf-image,
 .ar-ptile .sf-img-frame {
@@ -443,10 +438,10 @@
 		max-height: none;
 	}
 	.ar-pbox > .ar-card .ar-card-body {
-		max-height: 260px;
+		max-height: var(--ar-body-h);
 	}
 	.ar-pbox > .ar-card > .ar-card-scroll {
-		max-height: 440px;
+		max-height: var(--ar-scroll-h);
 	}
 	.ar-pstate,
 	.ar-prow .ar-reason {
@@ -474,7 +469,7 @@
 	}
 	.ar-pbox > .ar-card .ar-card-body,
 	.ar-pbox > .ar-card > .ar-card-scroll {
-		max-height: calc(100vh - 300px);
+		max-height: var(--ar-tall-h);
 	}
 }
 

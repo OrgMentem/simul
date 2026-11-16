@@ -1,5 +1,28 @@
 # Agent Radar changelog
 
+## Changes in 0.132.5
+
+Copies merged so a later fix reaches every place at once (user, 2026-11-16:
+"do 1 and 3"). Nothing on screen changes: a dump of every node's place, size
+and text on 13 screens (wide, narrow, short, phone; agents, projects,
+settings, keys, new agent, dialog; dark and light), plus a pixel compare,
+matched the release before, apart from spinners.
+
+- Styles: the open card's heights (260 px text, 440 px dialog, the tall
+  window's `100vh - 300px`) are `--ar-body-h`, `--ar-scroll-h` and
+  `--ar-tall-h` in base.css, used by cards.css, projects.css and the carousel
+  generator; the project colour wash is one `--ar-tile` per `is-c1..8`, not 24
+  hand copies; rules that a later rule always overrode are gone.
+- Code: one `U.plural`, `U.plural_word` and `U.clip` (lib/ui.luau), one
+  `Model.by_pane` in place of a dozen agent lookups, the widget reads
+  `Model.LABELS` (keeping only its shorter "waits"), and the lane order is
+  `C.LANES`.
+- Docs: the keys tables in docs/reference/keys.md are generated from `KEYS`
+  (`tools/keys-doc.py`); rows the code never had are gone (`⌘z` never undid
+  a close), and settings pages 3 and 4 are listed. docs/reference/menus.md
+  lists every right-click entry. tests/docs.test.sh fails when either falls
+  behind the code.
+
 ## Changes in 0.132.4
 
 A Tern update no longer moves the cards that need you to the idle lane

@@ -24,6 +24,7 @@
 -- `ask-` acts) through this file.
 
 local C = require("./contracts")
+local U = require("./ui")
 
 local Asks = {}
 
@@ -150,13 +151,6 @@ function Asks.choices(it: Item): { Choice }
 	return { { id = "done", label = "Done" }, { id = "later", label = "Later" } }
 end
 
-local function clip(text: string, n: number): string
-	if (utf8.len(text) or #text) <= n then
-		return text
-	end
-	return string.sub(text, 1, (utf8.offset(text, n) or n) - 1) .. "…"
-end
-
 -- The agent's own label of an option ("1" of "1. Wait until …", "A" of
 -- "A"), or nil.
 function Asks.tag(option: string): string?
@@ -244,7 +238,7 @@ function Asks.label(it: Item, pick: string, rest: string?): string
 	local k = tonumber(string.match(pick, "^o(%d+)$") or "")
 	if k ~= nil and it.options ~= nil then
 		local o = (it.options :: { string })[k] or ""
-		return Asks.tag(o) or clip(o, 18)
+		return Asks.tag(o) or U.clip(o, 18)
 	elseif pick == "set" then
 		local set = Asks.members(it, rest or "") or {}
 		local tags: { string } = {}
@@ -286,7 +280,7 @@ function Asks.words(it: Item): string
 	if it.quote == "" then
 		return flat(it.need or "")
 	end
-	return "“" .. clip(flat(it.quote), 90) .. "”"
+	return "“" .. U.clip(flat(it.quote), 90) .. "”"
 end
 
 -- The start of request `it`'s line, numbered when the turn asks more than
@@ -302,7 +296,7 @@ local function old_prefix(items: { Item }, it: Item): string?
 	if it.group ~= "decide" or it.quote == "" or not (it.answer == "choice" or it.answer == "several" or it.answer == "open") then
 		return nil
 	end
-	return (if #items > 1 then it.n .. ". " else "") .. "“" .. clip(flat(it.quote), 90) .. "”: "
+	return (if #items > 1 then it.n .. ". " else "") .. "“" .. U.clip(flat(it.quote), 90) .. "”: "
 end
 
 -- The field read back: the pick of each request whose line is there (words

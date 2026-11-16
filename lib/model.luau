@@ -8,6 +8,15 @@ local Palette = require("./palette")
 
 local Model = {}
 
+-- Both the window's agents and the roster's agents carry a pane id.
+function Model.by_pane<T>(agents: { T }?, pane: number?): T?
+	if agents == nil or pane == nil then return nil end
+	for _, agent in agents do
+		if (agent :: any).pane == pane then return agent end
+	end
+	return nil
+end
+
 export type Project = {
 	name: string, -- "" for the unknown project
 	color: number, -- 1..8, stable per name
@@ -884,9 +893,8 @@ end
 -- Agents at or over the context threshold, in lane order: the fleet lane's
 -- context card lists them (lib/v_lanes.luau).
 function Model.hot(list: C.List): { C.Agent }
-	local lanes: { C.Lane } = { "needs", "working", "idle", "fleet" }
 	local out: { C.Agent } = {}
-	for _, lane in lanes do
+	for _, lane in C.LANES do
 		for _, agent in Model.lane(list, lane) do
 			if agent.context ~= nil and agent.context >= C.THRESHOLD.context_bad then
 				table.insert(out, agent)
@@ -1242,7 +1250,7 @@ end
 
 -- Classifier and reason states stay lowercase (kit C9 exception; user,
 -- 2026-11-16: "classifier states were best lowercase").
-local LABELS: { [string]: string } = {
+Model.LABELS = {
 	undrawn = "not drawn",
 	dialog = "dialog",
 	waiting = "waiting",
@@ -1256,7 +1264,7 @@ local LABELS: { [string]: string } = {
 	awaits = "awaits",
 	not_taken = "not started",
 	unanswered = "unanswered",
-}
+} :: { [string]: string }
 
 -- The reason label, followed by the open to-do count when known.
 function Model.reason_label(agent: C.Agent): string?
@@ -1264,7 +1272,7 @@ function Model.reason_label(agent: C.Agent): string?
 	if reason == nil then
 		return nil
 	end
-	local label = LABELS[reason.kind]
+	local label = Model.LABELS[reason.kind]
 	-- A classified turn says its main request's group: decide, tell, sign in,
 	-- do or wait (Palette.group).
 	local group = Palette.group(reason)

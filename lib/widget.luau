@@ -24,6 +24,7 @@
 
 local cache = require("../cache")
 local radar = require("../radar")
+local Model = require("./model")
 
 local W = {}
 
@@ -43,23 +44,9 @@ export type View = {
 export type Counts = { working: number, idle: number }
 export type Commands = { head: string, open: string }
 
--- The reason words of the cards (lib/model.luau LABELS), for a head that has a
--- reason; without one, a wait for input "waits" and a finished turn "finished".
-local LABELS: { [string]: string } = {
-	undrawn = "not drawn",
-	dialog = "dialog",
-	waiting = "waits",
-	failed = "failed",
-	blocked = "blocked",
-	asks = "asks",
-	offers = "offers",
-	done = "done",
-	unsure = "unsure",
-	finished = "finished",
-	awaits = "awaits",
-	not_taken = "not started",
-	unanswered = "unanswered",
-}
+-- The reason words of the cards, with shorter words for the widget's head;
+-- without a reason, a wait for input "waits" and a finished turn "finished".
+local SHORT_LABELS: { [string]: string } = { waiting = "waits" }
 
 local NAME_MAX = 14
 
@@ -74,11 +61,12 @@ end
 
 function W.reason(agent: radar.Agent): string
 	local kind = agent.reason_kind
-	if kind ~= nil and LABELS[kind] ~= nil then
-		return LABELS[kind]
+	local label = if kind ~= nil then SHORT_LABELS[kind] or Model.LABELS[kind] else nil
+	if label ~= nil then
+		return label
 	end
 	if agent.undrawn then
-		return LABELS.undrawn
+		return Model.LABELS.undrawn
 	end
 	return if agent.state == "waiting_input" then "waits" else "finished"
 end

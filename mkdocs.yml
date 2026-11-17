@@ -83,6 +83,7 @@ nav:
       - The git block: guide/git-block.md
       - Replying: guide/replying.md
       - Cold returns: guide/cold-returns.md
+      - omp's idle compaction: guide/idle-compaction.md
       - Answering a dialog: guide/dialogs.md
       - Sheets and forms: guide/sheets-and-forms.md
       - Motion, the carousel and the rail: guide/motion.md

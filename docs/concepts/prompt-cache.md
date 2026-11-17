@@ -52,20 +52,13 @@ little generous by the length of the last answer); a model no rule covers is
 ## omp's idle compaction
 
 omp can compact an idle session before its cache goes cold, so the summary call
-reads the warm cache. Agent Radar shows that moment on the cache line without a
-colour of its own: the line's colour says only how close cold is (grey, then red
-in its last quarter), because the cold deadline is still what a reply costs.
-The stretch from omp's compaction point to cold is **dashed** in the line's own
-colour, and a small mark stands at the point (Tern's own meter parts and marks).
-In that stretch a reply finds the full context cached behind a summary, and
-Radar restores it first.
+reads the warm cache. The guide's [omp's idle compaction](../guide/idle-compaction.md)
+shows what Agent Radar draws for it and what a reply does; this section has the
+rules behind it.
 
-The points show only when omp's own settings say the compaction will happen
-before the deadline. Each omp's feed carries the settings it holds
+Radar follows omp's own settings. Each omp's feed carries the settings it holds
 (`idle_compaction`, omp/FEED.md): omp reloads its config files within 200 ms of
 a change, in every running omp, and the feed writer writes them again at once.
-Settings → General has an **Idle compaction** row that says what omp will do,
-in omp's words, with a key of the line's pieces.
 
 | Condition (omp 18.22, `session/idle-maintenance.ts`) | Setting |
 | --- | --- |
@@ -81,34 +74,20 @@ When it runs:
 - Any other cache: `compaction.idleTimeoutSeconds` (60 to 3600 s, default 300) after the
   turn ends. A 5-minute cache is cold by then at the default, so its line shows no
   compaction; OpenAI's 30-minute cache gets its point 5 minutes after the turn.
+- omp starts that delay again when `idleEnabled`, `idleThresholdTokens` or
+  `idleTimeoutSeconds` changes while the agent is idle. The feed carries the
+  moment (`changed_at`), and Radar counts from it.
 
-The open card's context line says it in words, in the note on its right where
-the model's name stands: `✦ compacts in 9m` in the cache's last quarter, then
-`✦ compacted 420K→37K · full context 5m`. The `✦` is omp's compaction icon
-(`context.compaction`, the wand on omp's own composer meter).
-
-![A card before omp's compaction: its cache line dashed from the mark to cold, and the note "compacts in 8m"](../assets/screenshots/idle-compact-wide-dark.png)
-
-![A card a minute after the compaction: the dashed stretch alone, and the grey note "compacted 369K→37K · full context 4m"](../assets/screenshots/idle-compacted-wide-light.png)
-
-![The same card on a phone](../assets/screenshots/idle-compacted-phone.png)
-
-![Settings → General: the Idle compaction row, in omp's words, with a key of the line's pieces](../assets/screenshots/idle-settings.png)
-
-A snooze never wakes after the compaction: a wake time later than it moves to
-the whole minute before it, at least 30 s ahead (7 min for a one-hour cache).
-The wake row shows that time as one chip with omp's compaction icon, in place of
-the shorter ones.
-
-After the compaction the card is cold, and its line runs on dashed until the old
-deadline: the context from before the compaction stays cached until then and no
-longer, because the compaction call does not refresh it. omp's icon springs from
-the mark once when it happens. A probe on 2026-11-17 (omp 18.22.0, Opus 5.5,
-one-hour cache) showed both sides. A remote compaction at 54 min and a rewind at
-62 min wrote the messages again (20,543 tokens); a rewind right after the
-compaction read 125,951 tokens from the cache and wrote 60. The summary itself
-has no cache until a send writes it. See
-[Cold returns](../guide/cold-returns.md) for what a send does in that window.
+Why the cache line keeps one colour scale through the compaction: the cold
+deadline is still what a reply costs. After the compaction the context from
+before it stays cached until its own deadline and no longer, because the
+compaction call does not refresh it, and a reply in Radar restores it first. A
+probe on 2026-11-17 (omp 18.22.0, Opus 5.5, one-hour cache) showed both sides. A
+remote compaction at 54 min and a rewind at 62 min wrote the messages again
+(20,543 tokens); a rewind right after the compaction read 125,951 tokens from
+the cache and wrote 60. The summary itself has no cache until a send writes it.
+So the line's colour says how close cold is, and its dashes say which context a
+reply finds.
 
 ## Which transcript
 

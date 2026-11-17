@@ -10,7 +10,9 @@ Its message keeps its share-based height, not the 78 px cap.
 
 - *settings* (`,` or the sliders icon): a native glass side sheet on wide
   panes, or a bottom drawer at 60 columns or less or 22 rows or less.
-  **General** holds the switches, model field and choices.
+  **General** holds the switches, model field and choices, and a read-only
+  **Idle compaction** row with omp's own setting (0.149.0; see
+  [omp's idle compaction](idle-compaction.md)).
   **Replies** holds the quick actions (0.91.0): first what a
   card shows in each state (each button with its key and chip; a tap on
   one edits its line), then one line per action (the button as it looks,

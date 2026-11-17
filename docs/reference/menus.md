@@ -45,7 +45,9 @@ object, without articles.
 What moves the card:
 
 - **Snooze** shows for a needs-you agent outside a crew when its cache has
-  more than two minutes left.
+  more than two minutes left, and, when omp will compact the agent while idle,
+  more than its wake before the compaction (7 minutes on a one-hour cache; see
+  [omp's idle compaction](../guide/idle-compaction.md#snooze)).
 - **Mark as done** shows for every needs-you agent and moves it to idle
   without closing its pane.
 - **Wake: back to needs you** shows for a snoozed agent outside the needs-you lane.

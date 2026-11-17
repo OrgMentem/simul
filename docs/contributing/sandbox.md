@@ -56,6 +56,8 @@ agent opened in it is a stub. Remove them after a run.
 | `huge` | a final message over 64 KiB |
 | `perf` | 20 agents at the field limits, with transcripts that grow |
 | `actions` | one agent per quick action state (asks, offers, failed, stuck, a long reply that marks five requests, 78 % and 88 % context, working, a rhetorical question); with the classifier off, finished turns take the phrase rules' reason |
+| `idle-compact` | omp's idle compaction ([guide](../guide/idle-compaction.md)): two needs-you cards over the 200K threshold, their lines dashed from omp's compaction point, one under it with none, and "Speed up the findings reads", compacted a minute before the scenario began, its full context cached for 5 more minutes |
+| `idle-lapse` | `idle-compact`, with "Split the importer" playing its cache from 17 minutes left to cold in 45 seconds, through the compaction; run the command again to replay it |
 
 The palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed` and

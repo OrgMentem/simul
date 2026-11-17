@@ -43,6 +43,7 @@ The card is cold from the moment of the compaction, and its choices show at once
 Its cache line runs on dashed until the old deadline, and the context line's note
 reads `✦ compacted 420K→37K · full context 5m`, grey: nothing costs more yet.
 A tap on the note opens the choices.
+[omp's idle compaction](idle-compaction.md) shows the line and the note through the whole stretch.
 
 In that window, with at least 30 seconds left:
 

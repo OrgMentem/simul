@@ -77,6 +77,9 @@ The fixture has two scenarios: `idle-compact` (every state at once) and
 `idle-lapse` ("Split the importer" plays its cache from 17 min left to cold
 in 45 s through omp's compaction; its palette command plays it again).
 Checked in a sandbox at 1280 × 860 and in the phone shell at 402 × 874.
+The guide's new page [omp's idle compaction](guide/idle-compaction.md) is for
+anyone with omp's idle compaction on: how to tell it is on, how to read the
+line and the note, what a reply and a snooze do, and the limits.
 
 ## Changes in 0.148.0
 

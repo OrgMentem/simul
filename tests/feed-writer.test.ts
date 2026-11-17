@@ -390,6 +390,9 @@ try {
 	else process.env.TERN_PANE_SOCKET = modelSocket;
 	console.log("ok   writer: current model at bind and switch, unchanged request models, context refresh and unknown provider");
 
+	// omp appends no thinking_level_change for a session that starts on "auto".
+	assert.equal(currentDocument().thinking, "auto", "a branch without a thinking entry, walked to its root, runs on auto");
+
 	// The role and thinking selector come from the newest entries omp appends
 	// for /switch (role "temporary"), Ctrl+P (the role) and Shift+Tab.
 	// A write reads them too; the 2 s watcher (not ticked here: it also sends

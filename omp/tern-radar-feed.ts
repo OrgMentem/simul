@@ -1893,8 +1893,11 @@ class Feed {
 	// The session's model role and thinking selector. omp has no event for a
 	// /switch, Ctrl+P or Shift+Tab, but each appends a `model_change` (role
 	// "temporary" for /switch, the role's name for Ctrl+P) or a
-	// `thinking_level_change` (`configured`: "auto" or a level) entry. Walk back
-	// from the leaf only to the leaf seen last; a reset walks to the newest of each.
+	// `thinking_level_change` (`configured`: "auto" or a level) entry. A new
+	// session writes that entry unless it starts on "auto" (omp 18.22.0's
+	// session setup skips it when the selector is "auto"), so a branch walked to
+	// its root without one runs on "auto". Walk back from the leaf only to the
+	// leaf seen last; a reset walks to the newest of each.
 	#watchSelection(): boolean {
 		const sm = this.ctx.sessionManager;
 		let entry: Obj | undefined;
@@ -1905,6 +1908,7 @@ class Feed {
 		let role: string | null | undefined;
 		let thinking: string | null | undefined;
 		let reached = false;
+		let root = false;
 		for (let steps = 0; entry !== undefined && steps < LIMIT.selection_walk; steps += 1) {
 			if (seen.leaf !== null && str(entry.id) === seen.leaf) {
 				reached = true;
@@ -1914,13 +1918,16 @@ class Feed {
 			if (thinking === undefined && entry.type === "thinking_level_change") thinking = str(entry.configured) ?? str(entry.thinkingLevel);
 			if (role !== undefined && thinking !== undefined) break;
 			const parent = str(entry.parentId);
-			if (parent === null) break;
+			if (parent === null) {
+				root = true;
+				break;
+			}
 			try { entry = obj(sm?.getEntry?.(parent)); } catch { break; }
 		}
 		const next = {
 			leaf,
 			role: role !== undefined ? role : reached ? seen.role : null,
-			thinking: thinking !== undefined ? thinking : reached ? seen.thinking : null,
+			thinking: thinking !== undefined ? thinking : reached ? seen.thinking : root ? "auto" : null,
 		};
 		this.#selection = next;
 		return next.role !== seen.role || next.thinking !== seen.thinking;

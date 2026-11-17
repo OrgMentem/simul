@@ -1,5 +1,16 @@
 # Agent Radar changelog
 
+## Changes in 0.144.1
+
+The context line names the role of a session that runs on omp's default
+thinking (user, 2026-11-17: "why is it not showing the role?"). omp 18.22.0
+writes a `thinking_level_change` at session start unless the session starts
+on "auto", so the feed writer read no selector for such a session and Radar
+showed the model alone. A branch walked to its root without that entry now
+gives `thinking = "auto"` (`omp/tern-radar-feed.ts`, `omp/FEED.md`). Only an
+omp that starts after this change loads the new writer; an omp started
+before 0.142.0 writes no `thinking` at all.
+
 ## Changes in 0.144.0
 
 The model on an open card's context line takes the side with more room

@@ -111,3 +111,18 @@
 .ar-quicks.ar-qa-row.is-em.is-asks-only { display: flex; justify-content: flex-end; }
 .ar-qa-row.is-em.is-asks-only > .ar-qa-scroll { display: none; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-em.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
+
+/* The context line rides up with the bubble (round 4): the line and the
+   bubble share `.ar-em-lift` (proto.luau P.lift), which starts one bubble
+   height down (its own height less the 18 px line) and slides up on the
+   bubble's timing. The bubble's own start then needs only half its height
+   up plus 26 px (the button's centre under its foot) to begin at the
+   button: the two moves add up to the plain grow's path. */
+.ar-em-lift { display: flex; flex-direction: column; min-width: 0; animation: ar-em-lift 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
+@keyframes ar-em-lift { 0% { transform: translate(0, calc(100% - 18px)); } 100% { transform: none; } }
+.ar-em-lift > .ar-mk-tray.is-em-m-grow { animation-name: ar-em-grow-l; }
+@keyframes ar-em-grow-l {
+	0% { opacity: 0; transform: translate(46%, calc(-50% + 26px)) scale(0.08); }
+	60% { opacity: 1; }
+	100% { opacity: 1; transform: none; }
+}

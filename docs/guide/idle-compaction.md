@@ -77,11 +77,13 @@ On a phone the note sits in the same place; the header keeps its room for the ti
 
 - **While the full context is still cached** (the note counts it down): reply in Radar as usual.
   Radar restores the full context first, then sends your message.
-  The held row reads `Restoring the full context, then sending`.
+  The row over the field reads `Restoring the full context, then sending`.
   The restore reads the cache: a probe on 2026-11-17 read 125,951 tokens from the cache and wrote 60.
   With less than 30 seconds left, Radar treats the cache as cold.
+  A choice you picked in the choices first still wins.
 - **After the old deadline**: the cache is cold.
-  Radar's popup compares keeping the summary, snapcompact and the full context, each with its price.
+  The choices compare keeping the summary, snapcompact and the full context, each with its price.
+  Pick one before you send, or Radar asks when you send.
   See [Cold returns](cold-returns.md).
 - **In omp's own pane**: omp goes on from the summary.
   Radar restores the full context only for a reply sent from Radar.

@@ -1,5 +1,20 @@
 # Agent Radar changelog
 
+## Changes in 0.139.2
+
+Radar's styles use Tern's colour tokens by their own names (user,
+2026-11-17: "isn't it simpler to use tern's tokens directly everywhere?").
+The 23 `--ar-*` tokens that only renamed one Tern token are gone: `--ar-fg`
+is `--t1`, `--ar-line2` is `--l2`, `--ar-accent` and `--ar-cursor` are
+`--accent`, `--ar-warn-t` is `--sf-c-warning`, and so on. The tokens that
+carry a meaning stay: the agent hues (`--ar-c1`…`--ar-c8`, `--ar-ft`,
+`--ar-tile`), the reason tone (`--pt`), the mixes (`--ar-head`, `--ar-sel`,
+`--ar-primary`), `--ar-surface` and the sizes. The cold-cache flame has no
+fixed colours left: its tongues are the theme's `--warn` in light too (they
+were a fixed orange there), and its core is `--warn` lifted toward white (it
+mixed in a fixed pale yellow). layout-diff found 0 of 70 screens changed, and
+no screen differs in pixels beyond the moving cache clock.
+
 ## Changes in 0.139.1
 
 The context line no longer grows its fill in again when the ask bubble opens

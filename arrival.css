@@ -2,10 +2,10 @@
    carousel.css, whose fade it overrides. */
 .ar-lane.is-needs { position: relative; }
 .ar-ld-ban, .ar-ld-fx, .ar-ld-pin, .ar-ld-new {
-	--ar-ld-hot: var(--pt, var(--ar-warn));
-	--ar-ld-hot-t: var(--pt-t, var(--ar-warn-t));
-	--ar-ld-face: color-mix(in srgb, var(--pt, var(--ar-warn)) 15%, var(--ar-surface));
-	--ar-ld-spark: light-dark(var(--pt, var(--ar-warn)), color-mix(in srgb, var(--pt, var(--ar-warn)) 55%, #fff));
+	--ar-ld-hot: var(--pt, var(--warn));
+	--ar-ld-hot-t: var(--pt-t, var(--sf-c-warning));
+	--ar-ld-face: color-mix(in srgb, var(--pt, var(--warn)) 15%, var(--ar-surface));
+	--ar-ld-spark: light-dark(var(--pt, var(--warn)), color-mix(in srgb, var(--pt, var(--warn)) 55%, #fff));
 }
 .ar-ld-pin { position: relative; display: flex; height: 100%; }
 
@@ -61,7 +61,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.ar-ld-split-r .ar-card-head .ar-card-x { display: none; }
 /* A wide window's closed header is one line: title and reason share it. */
 .ar-ld-txt { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
-.ar-ld-t { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ar-fg); font: 600 13px/16px var(--sans); }
+.ar-ld-t { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t1); font: 600 13px/16px var(--sans); }
 .ar-ld-d { display: flex; flex: none; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--pt-t, var(--ar-ld-hot-t)); font: 500 11.5px/14px var(--sans); }
 @media (max-width: 640px) {
 	.ar-ld-txt { flex-direction: column; align-items: stretch; gap: 1px; }
@@ -90,13 +90,13 @@
 .at-go > .ar-ld-disc, .at-go > .ar-ld-ring { left: -4px; top: -18px; }
 .at-go > .ar-ld-cw { left: 6px; top: -8px; }
 @keyframes ar-ld-big { 0% { opacity: 0; transform: scale(0); } 60% { transform: scale(1.35); } }
-/* Fire: tongues, embers; its own orange in light (warn is ochre). */
-.ar-ld-fl.is-fire { --ar-ld-fire: light-dark(#f97316, var(--ar-warn)); --ar-ld-core: light-dark(#fbbf24, color-mix(in srgb, var(--ar-warn) 35%, #ffe680)); }
+/* Fire: tongues, embers; the theme's warning colour, a core lifted toward white. */
+.ar-ld-fl.is-fire { --ar-ld-fire: var(--warn); --ar-ld-core: color-mix(in srgb, var(--warn) 40%, white); }
 .ar-ld-fl.is-fire.at-go { z-index: 0; animation: ar-ld-big 520ms ease-out 380ms both; }
 .ar-ld-fl-fire .ar-ld-box { overflow: visible; }
 .ar-ld-fl-fire .ar-ld-mk > .ar-hd-tile { border-radius: var(--ar-rt); background: var(--ar-ld-face); }
 .ar-ld-tongue { position: absolute; left: -8px; top: -18px; width: 16px; height: 16px; border-radius: 0 50% 50% 50%; background: var(--ar-ld-fire); animation: ar-ld-flick 440ms ease-in-out infinite alternate both; }
-.ar-ld-tongue.is-l, .ar-ld-tongue.is-r { width: 11px; height: 11px; background: color-mix(in srgb, var(--ar-ld-fire) 72%, var(--ar-bad)); }
+.ar-ld-tongue.is-l, .ar-ld-tongue.is-r { width: 11px; height: 11px; background: color-mix(in srgb, var(--ar-ld-fire) 72%, var(--bad)); }
 .ar-ld-tongue.is-l { left: -13.5px; top: -11.5px; animation-duration: 380ms; }
 .ar-ld-tongue.is-r { left: 2.5px; top: -12.5px; animation-duration: 500ms; }
 .ar-ld-tongue.is-core { left: -4.5px; top: -10.5px; width: 9px; height: 9px; background: var(--ar-ld-core); animation-duration: 330ms; }
@@ -105,7 +105,7 @@
 .ar-ld-ember.is-2 { left: 4px; animation-delay: 1100ms; }
 .ar-ld-ember.is-3 { left: -7px; animation-delay: 1500ms; }
 @keyframes ar-ld-ember { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(3px, -26px) scale(0.5); } }
-.ar-ld-fl.is-fire .ar-ld-disc { background: var(--ar-warn); }
+.ar-ld-fl.is-fire .ar-ld-disc { background: var(--warn); }
 .ar-ld-fl.is-fire .sf-icon { animation: ar-ld-flicker 420ms ease-in-out 1s infinite alternate both; }
 @keyframes ar-ld-flicker { 100% { transform: translateY(-1px) scale(1.15, 1.22); } }
 /* Sparkle: stars twinkle; a shine crosses once. */
@@ -119,10 +119,10 @@
 .ar-ld-stars > .is-3 { left: 86%; top: 12px; animation-delay: 1600ms; }
 .ar-ld-shine { position: absolute; top: 0; bottom: 0; left: 0; width: 45%; background: linear-gradient(100deg, transparent, rgb(from var(--ar-ld-hot) r g b / 38%), transparent); opacity: 0; pointer-events: none; animation: ar-ld-sheen 1100ms ease-in-out 450ms both; }
 /* Tick: a green disc pops, the tick turns in, a ring, confetti. */
-.ar-ld-fl.is-tick .ar-ld-disc { background: var(--ar-ok); }
+.ar-ld-fl.is-tick .ar-ld-disc { background: var(--ok); }
 .ar-ld-fl.is-tick .sf-icon { animation: ar-ld-check 420ms cubic-bezier(0.3, 1.8, 0.5, 1) 640ms both; }
 @keyframes ar-ld-check { 0% { opacity: 0; transform: scale(0.2) rotate(-40deg); } }
-.ar-ld-ring { position: absolute; left: 0; top: -20px; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid var(--ar-ok); border-radius: 10px; animation: ar-ld-ring 760ms ease-out 560ms both; }
+.ar-ld-ring { position: absolute; left: 0; top: -20px; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid var(--ok); border-radius: 10px; animation: ar-ld-ring 760ms ease-out 560ms both; }
 @keyframes ar-ld-ring { 0% { opacity: 0; transform: scale(0.7); } 10% { opacity: 0.9; } 100% { opacity: 0; transform: scale(2.6); } }
 .ar-ld-cw { position: absolute; left: 10px; top: -10px; }
 .ar-ld-cw.is-2 { transform: rotate(60deg); }
@@ -130,11 +130,11 @@
 .ar-ld-cw.is-4 { transform: rotate(180deg); }
 .ar-ld-cw.is-5 { transform: rotate(240deg); }
 .ar-ld-cw.is-6 { transform: rotate(300deg); }
-.ar-ld-cd { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 2px; background: var(--ar-ok); animation: ar-ld-conf 680ms ease-out 600ms both; }
-.ar-ld-cw.is-2 .ar-ld-cd, .ar-ld-cw.is-4 .ar-ld-cd, .ar-ld-cw.is-6 .ar-ld-cd { background: var(--ar-ok-t); }
+.ar-ld-cd { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 2px; background: var(--ok); animation: ar-ld-conf 680ms ease-out 600ms both; }
+.ar-ld-cw.is-2 .ar-ld-cd, .ar-ld-cw.is-4 .ar-ld-cd, .ar-ld-cw.is-6 .ar-ld-cd { background: var(--sf-c-success); }
 @keyframes ar-ld-conf { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px) scale(0.5); } }
 /* Shake: a red ! pops and beats twice; the banner shakes. */
-.ar-ld-fl.is-shake .ar-ld-disc { background: var(--ar-bad); animation: ar-ld-bang 1100ms ease-out 420ms both; }
+.ar-ld-fl.is-shake .ar-ld-disc { background: var(--bad); animation: ar-ld-bang 1100ms ease-out 420ms both; }
 .ar-ld-bang { font: 800 12px/16px var(--sans); }
 @keyframes ar-ld-bang { 0% { opacity: 0; transform: scale(0); } 25% { opacity: 1; transform: scale(1.35); } 40% { transform: none; } 60% { transform: scale(1.25); } 75% { transform: none; } }
 .ar-ld-fl-shake .ar-ld-box { animation: ar-ld-shake 620ms ease-in-out 460ms both; }

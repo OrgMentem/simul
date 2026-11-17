@@ -76,7 +76,7 @@
 .ar-app .ar-naf-field.is-active .sf-caret {
 	visibility: visible;
 	opacity: 1;
-	background: var(--ar-fg);
+	background: var(--t1);
 	animation: sf-blink 1.06s steps(2) infinite;
 }
 .ar-app .ar-naf-field .sf-editor.focused,
@@ -88,7 +88,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.has-new-form .ar-row-find,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.has-new-form .ar-row-field .sf-input {
 	border-radius: var(--ar-rf);
-	background: var(--ar-bg);
+	background: var(--l1);
 	font: 13px/1.5 var(--sans);
 }
 
@@ -99,7 +99,7 @@
 .ar-app .ar-naf-chip-mark {
 	display: flex;
 	flex: none;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-app .ar-naf-mark .ar-ptile {
 	width: 30px;
@@ -143,7 +143,7 @@
 .ar-naf-quiet {
 	flex: none;
 	padding: 0 2px 8px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 13px/1.6 var(--sans);
 }
 /* Step 2 sits over one field so a drag keeps the keyboard up. */
@@ -192,19 +192,19 @@
 	min-height: 56px;
 	box-sizing: border-box;
 	padding: 8px 14px 8px 10px;
-	border: 1px solid var(--ar-line);
+	border: 1px solid var(--l1);
 	border-radius: 14px;
 	background: var(--ar-surface);
 	text-align: left;
-	color: var(--ar-fg);
+	color: var(--t1);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card:hover {
-	border-color: var(--ar-line2);
-	background: color-mix(in srgb, var(--ar-fg) 5%, var(--ar-surface));
+	border-color: var(--l2);
+	background: color-mix(in srgb, var(--t1) 5%, var(--ar-surface));
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card.is-cursor {
-	border-color: var(--ar-cursor);
-	background: color-mix(in srgb, var(--ar-accent) 12%, var(--ar-surface));
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 12%, var(--ar-surface));
 }
 .ar-naf-card-text {
 	display: flex;
@@ -232,12 +232,12 @@
 }
 .ar-naf-card-needs {
 	flex: none;
-	color: var(--ar-warn-t);
+	color: var(--sf-c-warning);
 	font: 12px/1.2 var(--sans);
 }
 .ar-naf-age {
 	flex: none;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 11.5px/1.2 var(--sans);
 	font-variant-numeric: tabular-nums;
 }
@@ -246,7 +246,7 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	font: 12.5px/1.3 var(--sans);
 }
 .ar-naf-lamps {
@@ -260,12 +260,12 @@
 	width: 6px;
 	height: 6px;
 	border-radius: 3px;
-	background: var(--ar-fg3);
+	background: var(--t3);
 }
-.ar-naf-dot.is-needs { background: var(--ar-warn); }
-.ar-naf-dot.is-working { background: var(--ar-accent); }
+.ar-naf-dot.is-needs { background: var(--warn); }
+.ar-naf-dot.is-working { background: var(--accent); }
 .ar-naf-more {
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 10.5px var(--sans);
 }
 
@@ -277,18 +277,18 @@
 	gap: 8px;
 	min-width: 0;
 	padding: 0 8px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	font: 12.5px/1.35 var(--sans);
 }
 .ar-app .ar-naf-carry > .sf-icon {
 	flex: none;
 	width: 14px;
 	height: 14px;
-	color: var(--ar-accent);
+	color: var(--accent);
 }
 .ar-naf-carry.is-nudge,
 .ar-naf-making-path.is-nudge {
-	color: var(--ar-fg);
+	color: var(--t1);
 	animation: ar-naf-shake 160ms ease-in-out 3;
 }
 @keyframes ar-naf-shake {
@@ -312,15 +312,15 @@
 	height: 38px;
 	box-sizing: border-box;
 	padding: 0 14px 0 12px;
-	border: 1px dashed var(--ar-line2);
+	border: 1px dashed var(--l2);
 	border-radius: 19px;
 	background: transparent;
 	font: 500 13px/1 var(--sans);
 	white-space: nowrap;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill:hover {
-	background: var(--ar-hover);
-	color: var(--ar-fg);
+	background: var(--sf-shade);
+	color: var(--t1);
 }
 .ar-app .ar-naf-pill > .sf-icon { flex: none; width: 15px; height: 15px; }
 
@@ -333,17 +333,17 @@
 	padding: 0 8px 4px 62px;
 }
 .ar-naf-making-h {
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 600 11.5px/1.2 var(--sans);
 }
 .ar-naf-making-path {
-	color: var(--ar-fg);
+	color: var(--t1);
 	font: 500 16px/1.3 var(--mono);
 	overflow-wrap: anywhere;
 }
-.ar-naf-making-path.is-empty { color: var(--ar-fg3); }
+.ar-naf-making-path.is-empty { color: var(--t3); }
 .ar-naf-making-t {
-	color: var(--ar-fg2);
+	color: var(--t2);
 	font: 13px/1.45 var(--sans);
 }
 
@@ -355,7 +355,7 @@
 	align-items: center;
 	gap: 10px;
 	min-height: 44px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead,
@@ -366,18 +366,18 @@
 	justify-content: center;
 	box-sizing: border-box;
 	padding: 0;
-	color: var(--ar-fg);
+	color: var(--t1);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back {
 	width: 44px;
 	height: 44px;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: 22px;
 	background: var(--ar-surface);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back:hover,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead:hover {
-	background: color-mix(in srgb, var(--ar-fg) 7%, var(--ar-surface));
+	background: color-mix(in srgb, var(--t1) 7%, var(--ar-surface));
 }
 .ar-app .ar-naf-back > .sf-icon { width: 17px; height: 17px; }
 .ar-app .ar-naf-field.is-filter .sf-input {
@@ -386,14 +386,14 @@
 	height: 44px;
 	box-sizing: border-box;
 	padding: 11px 40px;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: var(--ar-rf);
-	background: var(--ar-bg);
-	color: var(--ar-fg);
+	background: var(--l1);
+	color: var(--t1);
 	font: 13px/1.5 var(--sans);
 }
 .ar-app .ar-naf-field.is-filter.is-active .sf-input {
-	border-color: color-mix(in srgb, var(--ar-cursor) 70%, var(--ar-line2));
+	border-color: color-mix(in srgb, var(--accent) 70%, var(--l2));
 }
 .ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
 .ar-naf-glass {
@@ -402,7 +402,7 @@
 	top: 14px;
 	z-index: 2;
 	display: flex;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	pointer-events: none;
 }
 .ar-app .ar-naf-glass > .sf-icon { width: 16px; height: 16px; }
@@ -411,9 +411,9 @@
 	top: 12px;
 	right: 12px;
 	padding: 3px 7px;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: 6px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 11px/1.2 var(--sans);
 }
 /* The next arrow carries a field: its tap keeps the phone's keyboard up. */
@@ -425,11 +425,11 @@
 	width: 34px;
 	height: 34px;
 	border-radius: 17px;
-	background: color-mix(in srgb, var(--ar-fg) 12%, transparent);
-	color: var(--ar-fg3);
+	background: color-mix(in srgb, var(--t1) 12%, transparent);
+	color: var(--t3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next.is-on {
-	background: var(--ar-accent);
+	background: var(--accent);
 	color: var(--ar-surface);
 }
 .ar-app .ar-naf-next > .sf-icon { width: 16px; height: 16px; }
@@ -449,7 +449,7 @@
 }
 .ar-naf-proj-name {
 	flex: none;
-	color: var(--ar-fg);
+	color: var(--t1);
 	font: 600 15px/1.2 var(--sans);
 }
 .ar-naf-proj .ar-naf-dir { flex: 0 1 auto; }
@@ -457,8 +457,8 @@
 	flex: none;
 	padding: 2px 7px;
 	border-radius: 6px;
-	background: color-mix(in srgb, var(--ar-accent) 16%, transparent);
-	color: var(--ar-fg);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	color: var(--t1);
 	font: 500 11.5px/1.2 var(--sans);
 }
 .ar-app .ar-naf-made-mark > .sf-icon { width: 15px; height: 15px; }
@@ -467,7 +467,7 @@
 	gap: 6px;
 	height: 34px;
 	padding: 0 8px 0 10px;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: 17px;
 	background: transparent;
 }
@@ -477,12 +477,12 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 11.5px/1.4 var(--mono);
 }
 .ar-naf-head-needs {
 	flex: none;
-	color: var(--ar-warn-t);
+	color: var(--sf-c-warning);
 	font: 12px var(--sans);
 }
 .ar-naf-sections {
@@ -507,11 +507,11 @@
 	padding: 0 8px;
 }
 .ar-naf-section-name {
-	color: var(--ar-fg2);
+	color: var(--t2);
 	font: 600 12px/1.4 var(--sans);
 }
 .ar-naf-section-count {
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 12px/1.4 var(--sans);
 	font-variant-numeric: tabular-nums;
 }
@@ -532,16 +532,16 @@
 	padding: 6px 8px;
 	border-radius: 8px;
 	text-align: left;
-	color: var(--ar-fg);
+	color: var(--t1);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line:hover {
-	background: var(--ar-hover);
+	background: var(--sf-shade);
 }
 .ar-app .ar-naf-line > .sf-icon {
 	flex: none;
 	width: 14px;
 	height: 14px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-naf-line-title {
 	flex: 1 1 auto;
@@ -551,19 +551,19 @@
 	white-space: nowrap;
 	font: 13px/1.35 var(--sans);
 }
-.ar-naf-line.is-past .ar-naf-line-title { color: var(--ar-fg2); }
+.ar-naf-line.is-past .ar-naf-line-title { color: var(--t2); }
 .ar-naf-line-state {
 	flex: 0 1 auto;
 	max-width: 45%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font: 11.5px/1.35 var(--sans);
 }
-.ar-naf-line.is-needs .ar-naf-line-state { color: var(--ar-warn-t); }
-.ar-naf-line.is-working .ar-naf-line-state { color: var(--ar-info-t); }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--ar-primary-fg); }
+.ar-naf-line.is-needs .ar-naf-line-state { color: var(--sf-c-warning); }
+.ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 
 /* The composer: the message, then its own bar of start options and send. */
 .ar-app .ar-naf-field.is-message {
@@ -575,12 +575,12 @@
 	overflow: hidden;
 	max-height: 55%;
 	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: var(--ar-rf);
-	background: var(--ar-bg);
+	background: var(--l1);
 }
 .ar-app .ar-naf-field.is-message.is-active {
-	border-color: color-mix(in srgb, var(--ar-cursor) 70%, var(--ar-line2));
+	border-color: color-mix(in srgb, var(--accent) 70%, var(--l2));
 }
 .ar-app .ar-naf-field.is-message > .sf-editor {
 	flex: 1 1 auto;
@@ -590,7 +590,7 @@
 	border: none;
 	border-radius: var(--ar-rf) var(--ar-rf) 0 0;
 	background: transparent;
-	color: var(--ar-fg);
+	color: var(--t1);
 	font: 13px/1.5 var(--sans);
 }
 /* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). Tern scrolls a 16.5px box, so a transparent border makes up the line. */
@@ -632,20 +632,20 @@
 	height: 30px;
 	box-sizing: border-box;
 	padding: 0 11px 0 9px;
-	border: 1px solid var(--ar-line);
+	border: 1px solid var(--l1);
 	border-radius: 15px;
 	background: transparent;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt:hover {
-	border-color: var(--ar-line2);
-	background: var(--ar-hover);
-	color: var(--ar-fg);
+	border-color: var(--l2);
+	background: var(--sf-shade);
+	color: var(--t1);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-on {
 	border-color: transparent;
 	background: var(--ar-primary);
-	color: var(--ar-primary-fg);
+	color: var(--sf-c-accent);
 }
 .ar-app .ar-naf-opt > .sf-icon {
 	flex: none;
@@ -681,7 +681,7 @@
 	height: 34px;
 	padding: 0;
 	border-radius: 17px;
-	background: var(--ar-accent);
+	background: var(--accent);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send .sf-icon {
 	width: 16px;
@@ -689,10 +689,10 @@
 	color: var(--ar-surface);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off {
-	background: color-mix(in srgb, var(--ar-fg) 12%, transparent);
+	background: color-mix(in srgb, var(--t1) 12%, transparent);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off .sf-icon {
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* Start: arrow breathes; failure shakes once. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
@@ -714,7 +714,7 @@
 	overflow-y: auto;
 	padding: 0 6px;
 	font: 12px/1.4 var(--sans);
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-app .ar-naf-error .ar-fail { margin-top: 3px; }
 .ar-naf-error-t { min-width: 0; overflow-wrap: anywhere; }

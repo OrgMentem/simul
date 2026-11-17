@@ -77,7 +77,7 @@
 .ar-app .ar-row .ar-fbadge .sf-icon { width: 10px; height: 10px; color: inherit; }
 .ar-fc-eye, .ar-fc-warning, .ar-fc-need { display: flex; flex: none; align-items: center; gap: 3px; }
 .ar-fc-warning { color: var(--t3); }
-.ar-fc-need { color: var(--ar-warn-t); font: 600 12px/1 var(--sans); }
+.ar-fc-need { color: var(--sf-c-warning); font: 600 12px/1 var(--sans); }
 .ar-app .ar-fc-scope > .sf-icon, .ar-app .ar-fc-warning .sf-icon { width: 11px; height: 11px; color: var(--t3); }
 .ar-app .ar-fc-need .sf-icon { width: 12px; height: 12px; }
 .ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
@@ -127,7 +127,7 @@
 .ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--ar-rt); box-shadow: 0 0 0 1px rgb(from var(--pop-bg) r g b / 100%); }
 .ar-fc-tile .ar-ptile { width: 22px; height: 22px; font: 600 11px/1 var(--sans); }
 .ar-fc-more { margin-left: 5px; color: var(--t3); font: 400 12px/1 var(--sans); }
-.ar-fc-count { flex: none; min-width: 16px; color: var(--ar-warn-t); font: 600 12px/1 var(--sans); text-align: right; }
+.ar-fc-count { flex: none; min-width: 16px; color: var(--sf-c-warning); font: 600 12px/1 var(--sans); text-align: right; }
 .ar-app .ar-fc-foot.ar-fc-foot { margin-top: 4px; border-top: 1px solid var(--l2); color: var(--t2); font-size: 13px; }
 .ar-fc-note { display: block; padding: 8px 10px 12px; color: var(--t2); font: 400 13px/1.4 var(--sans); }
 .ar-fc-tile.is-c1 { --fc-tile: var(--ar-c1); }

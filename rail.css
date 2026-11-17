@@ -4,29 +4,29 @@
 	--ar-hue-do: var(--ansi4);
 }
 .is-t-stuck {
-	--pt: var(--ar-bad);
-	--pt-t: var(--ar-bad-t);
+	--pt: var(--bad);
+	--pt-t: var(--sf-c-error);
 }
 .is-t-you,
 .is-t-now {
-	--pt: var(--ar-warn);
-	--pt-t: var(--ar-warn-t);
+	--pt: var(--warn);
+	--pt-t: var(--sf-c-warning);
 }
 .is-t-ask {
 	--pt: var(--ar-hue-ask);
-	--pt-t: color-mix(in srgb, var(--ar-hue-ask) 70%, var(--ar-fg));
+	--pt-t: color-mix(in srgb, var(--ar-hue-ask) 70%, var(--t1));
 }
 .is-t-do {
 	--pt: var(--ar-hue-do);
-	--pt-t: color-mix(in srgb, var(--ar-hue-do) 70%, var(--ar-fg));
+	--pt-t: color-mix(in srgb, var(--ar-hue-do) 70%, var(--t1));
 }
 .is-t-done {
-	--pt: var(--ar-ok);
-	--pt-t: var(--ar-ok-t);
+	--pt: var(--ok);
+	--pt-t: var(--sf-c-success);
 }
 .is-t-mute {
-	--pt: var(--ar-fg3);
-	--pt-t: var(--ar-fg2);
+	--pt: var(--t3);
+	--pt-t: var(--t2);
 }
 
 /* The reason pill and the projects view's reason glyph take their tone. */
@@ -41,8 +41,8 @@
 }
 /* A muted pill takes the quiet chip. */
 .ar-hd-reason.is-t-mute {
-	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
-	color: var(--ar-fg2);
+	background: color-mix(in srgb, var(--t1) 9%, transparent);
+	color: var(--t2);
 }
 /* Only the title gives way. */
 .ar-hd-reason.is-long {
@@ -61,7 +61,7 @@
 	opacity: 0.65;
 }
 .ar-reason.is-t-stuck {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-reason[class*='is-t-'] > .ar-reason-i {
 	color: var(--pt-t);
@@ -78,12 +78,12 @@
 	display: flex;
 	gap: 8px;
 	font-size: 12.5px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-req-g {
 	flex: none;
 	min-width: 44px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-req-q {
 	min-width: 0;
@@ -93,11 +93,11 @@
 .ar-card-reqs.is-earlier {
 	margin-top: 12px;
 	padding-top: 8px;
-	border-top: 1px solid var(--ar-line);
+	border-top: 1px solid var(--l1);
 }
 .ar-req-h {
 	font-size: 11.5px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 
 /* The rail (design C): a pip per card in the lane's gutter; open card's bar wider. */
@@ -148,7 +148,7 @@
 /* Muted pips tell seen from unseen by brightness: the text colour against a
    dimmed third tone. */
 .ar-rail-pip.is-t-mute.is-unseen {
-	--pt: var(--ar-fg);
+	--pt: var(--t1);
 }
 .ar-rail-pip.is-unseen .ar-rail-bar {
 	opacity: 1;

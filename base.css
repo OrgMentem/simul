@@ -18,33 +18,10 @@
 
 /* Every colour is a Tern theme token (user, 2026-10-31: "follow Tern themes"). */
 .sf-region[data-surface='plugin.agent-radar.roster'] {
-	--ar-ok: var(--ok);
-	--ar-ok-t: var(--sf-c-success);
-	--ar-warn: var(--warn);
-	--ar-warn-t: var(--sf-c-warning);
-	--ar-bad: var(--bad);
-	--ar-bad-t: var(--sf-c-error);
-	--ar-info: var(--accent);
-	--ar-info-t: var(--sf-c-accent);
-	--ar-bg: var(--l1); /* a field or a quick reply on a card, as Tern's inputs */
-	--ar-fg: var(--t1);
-	--ar-fg2: var(--t2);
-	--ar-fg3: var(--t3);
-	--ar-line: var(--l1);
-	--ar-line2: var(--l2);
 	/* Card fill is Tern's --tv-bg, as an omp block's; header band is the text at 6% (user, 2026-11-01). */
 	--ar-surface: var(--tv-bg, var(--sf-card-bg));
-	--ar-card: var(--chip-bg); /* a chip, a button or a row on a card or a sheet */
-	--ar-card2: var(--l2);
-	--ar-hover: var(--sf-shade);
 	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
-	/* Tern's thumb (--l3) is too faint here. */
-	--ar-scroll: var(--t3);
-	--ar-scroll-track: var(--l1);
 	--ar-scroll-fade: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
-	--ar-lane: var(--well);
-	--ar-accent: var(--accent);
-	--ar-cursor: var(--accent);
 	--ar-sel: rgb(from var(--accent) r g b / 14%);
 	/* One radius scale (0.86.0; user, 2026-11-11). */
 	--ar-rl: 20px;
@@ -59,7 +36,6 @@
 	--ar-scroll-h: 440px;
 	--ar-tall-h: calc(100vh - 300px);
 	--ar-primary: rgb(from var(--accent) r g b / 18%);
-	--ar-primary-fg: var(--sf-c-accent);
 	/* Terminal colours minus red/yellow (states). Never a dot (user, 2026-11-01: "mixes semantics with agent status"). */
 	--ar-c1: var(--ansi4);
 	--ar-c2: var(--ansi6);
@@ -88,7 +64,7 @@
 	padding: 0;
 	font-family: var(--sans);
 	font-size: 13px;
-	color: var(--ar-fg);
+	color: var(--t1);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -146,11 +122,11 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 }
 
 .ar-muted {
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 
 .ar-faint {
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 
 /* ---------------------------------------------------------- shared parts */
@@ -178,7 +154,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 }
 .ar-chip, .ar-qa-pill-t, .ar-ses-file, .ar-ses-more,
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-naf-pill) {
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 
 /* The carousel's short-window-only scrollbar stays with its media rule. */
@@ -195,7 +171,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-pg-scroll,
 .ar-qa-scroll {
 	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
+	scrollbar-color: var(--t3) transparent; /* Tern's thumb (--l3) is too faint here. */
 }
 
 .ar-chip {
@@ -203,13 +179,13 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	background: var(--chip-bg);
 }
 .ar-chip.is-warn {
-	color: var(--ar-warn-t);
+	color: var(--sf-c-warning);
 }
 .ar-chip.is-bad {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-chip.is-ok {
-	color: var(--ar-ok-t);
+	color: var(--sf-c-success);
 }
 
 /* Region prefix: the (0,2,1) reset above would strip padding, border, colour. */
@@ -222,16 +198,16 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	padding: 0 10px;
 	border-radius: var(--ar-rp);
 	border: 0;
-	background: var(--ar-card);
+	background: var(--chip-bg);
 	white-space: nowrap;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-primary {
 	background: var(--ar-primary);
 	border-color: transparent;
-	color: var(--ar-primary-fg);
+	color: var(--sf-c-accent);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-danger {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-off {
 	opacity: 0.45;
@@ -245,7 +221,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	width: 32px;
 	height: 32px;
 	border-radius: var(--ar-rp);
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn:hover {
@@ -275,16 +251,16 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	width: 8px;
 	height: 8px;
 	border-radius: 4px;
-	background: var(--ar-fg3);
+	background: var(--t3);
 }
 .ar-lamp.is-parked {
 	background: none;
-	border: 1px dashed var(--ar-fg3);
+	border: 1px dashed var(--t3);
 	box-sizing: border-box;
 }
 /* A closed window's agent that needs you (lib/v_card.luau Card.background). */
 .ar-lamp.is-needs {
-	background: var(--ar-warn);
+	background: var(--warn);
 }
 
 /* Why an agent needs the user: an icon and a lowercase label. */
@@ -293,14 +269,14 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	align-items: center;
 	gap: 4px;
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	white-space: nowrap;
 }
 .ar-reason-i {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
-	color: var(--ar-warn-t);
+	color: var(--sf-c-warning);
 }
 
 /* Progress: a thin accent bar. */
@@ -308,11 +284,11 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	height: 6px;
 	border-radius: 3px;
 	overflow: hidden;
-	background: var(--ar-line);
+	background: var(--l1);
 }
 .ar-meter-fill {
 	height: 100%;
-	background: var(--ar-info);
+	background: var(--accent);
 }
 
 /* Fill widths in 5 % steps (Tern's el takes no inline style). */

@@ -290,7 +290,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 	flex: none;
 	font-size: 11.5px;
 	font-weight: 400;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font-variant-numeric: tabular-nums;
 }}
 @media (max-width: 640px) {{
@@ -331,11 +331,11 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
    header (lib/v_card.luau fill_box): muted and labelled. */
 .ar-card-body.ar-fill {{
 	gap: 4px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }}
 .ar-fill-label {{
 	font-size: 11px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }}
 .ar-fill-label.is-after {{
 	margin-top: 6px;
@@ -343,7 +343,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 .ar-fill .ar-card-step,
 .ar-fill .ar-card-text {{
 	font-size: 12.5px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }}
 
 /* The `quiet` setting: while a card is open, every card of the other lanes
@@ -413,8 +413,8 @@ def build():
               "   its text box has the taller cap and its reply stays sticky (cards.css).",
               layout(2, "\t", short_fill=True)
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)",
-                            "width: 100%;\nmax-width: 100%;\nbox-sizing: border-box;\nflex: 0 0 100%;\noverflow-y: auto;\nscrollbar-width: thin;\nscrollbar-color: var(--ar-scroll) transparent;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 2px solid var(--ar-cursor);", "\t")
+                            "width: 100%;\nmax-width: 100%;\nbox-sizing: border-box;\nflex: 0 0 100%;\noverflow-y: auto;\nscrollbar-width: thin;\nscrollbar-color: var(--t3) transparent;", "\t")
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 2px solid var(--accent);", "\t")
               + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: none;", "\t")),
         media("max-width: 520px) and (max-height: 500px", "The portrait phone with its keyboard keeps its existing layout.",
               layout(2, "\t")

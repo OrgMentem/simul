@@ -45,8 +45,8 @@
 	to { opacity: 0; transform: translateX(28%); }
 }
 @keyframes ar-glide-in-right {
-	0% { opacity: 0; transform: translateX(-45%); border-color: var(--ar-accent); }
-	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	0% { opacity: 0; transform: translateX(-45%); border-color: var(--accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--accent); }
 	100% { opacity: 1; transform: none; }
 }
 @keyframes ar-glide-out-left {
@@ -54,8 +54,8 @@
 	to { opacity: 0; transform: translateX(-28%); }
 }
 @keyframes ar-glide-in-left {
-	0% { opacity: 0; transform: translateX(45%); border-color: var(--ar-accent); }
-	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	0% { opacity: 0; transform: translateX(45%); border-color: var(--accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--accent); }
 	100% { opacity: 1; transform: none; }
 }
 @keyframes ar-glide-out-down {
@@ -63,8 +63,8 @@
 	to { opacity: 0; transform: translateY(18%); }
 }
 @keyframes ar-glide-in-down {
-	0% { opacity: 0; transform: translateY(-60%); border-color: var(--ar-accent); }
-	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	0% { opacity: 0; transform: translateY(-60%); border-color: var(--accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--accent); }
 	100% { opacity: 1; transform: none; }
 }
 @keyframes ar-glide-out-up {
@@ -72,8 +72,8 @@
 	to { opacity: 0; transform: translateY(-18%); }
 }
 @keyframes ar-glide-in-up {
-	0% { opacity: 0; transform: translateY(60%); border-color: var(--ar-accent); }
-	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	0% { opacity: 0; transform: translateY(60%); border-color: var(--accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--accent); }
 	100% { opacity: 1; transform: none; }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed.glide-up { animation: ar-glide-handoff-up 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
@@ -116,9 +116,9 @@
 	to { transform: none; }
 }
 @keyframes ar-glide-catch {
-	0% { transform: none; border-color: var(--ar-accent); background: rgb(from var(--ar-accent) r g b / 28%); }
-	30% { transform: scale(1.14); border-color: var(--ar-accent); background: rgb(from var(--ar-accent) r g b / 28%); }
-	99% { transform: none; border-color: var(--ar-accent); background: rgb(from var(--ar-accent) r g b / 28%); }
+	0% { transform: none; border-color: var(--accent); background: rgb(from var(--accent) r g b / 28%); }
+	30% { transform: scale(1.14); border-color: var(--accent); background: rgb(from var(--accent) r g b / 28%); }
+	99% { transform: none; border-color: var(--accent); background: rgb(from var(--accent) r g b / 28%); }
 	100% { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {

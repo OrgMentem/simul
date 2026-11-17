@@ -8,7 +8,7 @@
 	flex-direction: column;
 	min-width: 0;
 	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: var(--ar-rc);
 	background: var(--ar-surface);
 	overflow: hidden;
@@ -24,7 +24,7 @@
 	position: absolute;
 	inset: 0;
 	z-index: 3;
-	border: 2px solid var(--ar-cursor);
+	border: 2px solid var(--accent);
 	border-radius: calc(var(--ar-rc) - 1px);
 	pointer-events: none;
 }
@@ -47,7 +47,7 @@
 	box-sizing: border-box;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main:hover {
-	background: var(--ar-hover);
+	background: var(--sf-shade);
 }
 .ar-card-head {
 	display: flex;
@@ -74,28 +74,28 @@
 	display: inline-flex;
 	align-items: center;
 	flex: none;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 /* Corner icon; header keeps its height. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
 	width: 26px;
 	height: 26px;
 	margin: -5px -7px -5px 0;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x:hover {
-	background: var(--ar-card2);
-	color: var(--ar-fg);
+	background: var(--l2);
+	color: var(--t1);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-close:hover {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 /* Window tag (`all_windows`). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-win {
 	flex: none;
 	padding: 0 7px;
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-card-meta {
 	display: flex;
@@ -104,10 +104,10 @@
 	gap: 2px 6px;
 	min-width: 0;
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-sep {
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* Header parts (0.53.0, Card.head_parts); title max two lines. */
 .ar-card-head.ar-hd {
@@ -139,8 +139,8 @@
 .ar-hd-reason {
 	box-sizing: border-box;
 	font-weight: 500;
-	background: color-mix(in srgb, var(--ar-warn) 16%, transparent);
-	color: var(--ar-warn-t);
+	background: color-mix(in srgb, var(--warn) 16%, transparent);
+	color: var(--sf-c-warning);
 }
 .ar-hd-ri {
 	display: inline-flex;
@@ -154,7 +154,7 @@
 .ar-hd-age {
 	flex: none;
 	font-size: 11.5px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	white-space: nowrap;
 }
 /* `↳ NAME` at the right end of a closed card's last body line (lib/v_marks.luau):
@@ -177,13 +177,13 @@
 	max-width: 9em;
 	padding: 0;
 	font-size: 11.5px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] button.ar-origin:hover {
-	color: var(--ar-fg);
+	color: var(--t1);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin.is-loose {
-	color: var(--ar-warn-t);
+	color: var(--sf-c-warning);
 }
 /* The context mark at a card's line end (0.133.0; lib/v_marks.luau
    Marks.context): 85 % and over, in the error tone. */
@@ -194,8 +194,8 @@
 	height: 18px;
 	padding: 0 6px;
 	border-radius: 9px;
-	background: rgb(from var(--ar-bad) r g b / 16%);
-	color: var(--ar-bad-t);
+	background: rgb(from var(--bad) r g b / 16%);
+	color: var(--sf-c-error);
 	font-size: 11.5px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
@@ -232,7 +232,7 @@
 .ar-card-todo,
 .ar-card-progress {
 	font-size: 12px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-card-note,
 .ar-card-todo {
@@ -241,9 +241,9 @@
 /* A later reply of the turn: its cause under a hairline. */
 .ar-card-after {
 	padding-top: 6px;
-	border-top: 1px solid var(--ar-line);
+	border-top: 1px solid var(--l1);
 	font-size: 11.5px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* An earlier reply of the turn (lib/v_card.luau, earlier_reply): cut to three
    lines under a fade, as the prompt bubble; a tap opens it. (`.ar-reply` is
@@ -269,12 +269,12 @@
 	width: 30px;
 	height: 16px;
 	margin-top: 4px;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: var(--ar-rp);
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-earlier.is-cut > .ar-earlier-chev { margin-top: 0; }
-.ar-earlier.is-cuttable:hover > .ar-earlier-chev { color: var(--ar-fg); border-color: var(--ar-fg3); }
+.ar-earlier.is-cuttable:hover > .ar-earlier-chev { color: var(--t1); border-color: var(--t3); }
 .ar-earlier-chev .sf-icon { width: 12px; height: 12px; }
 .ar-card-progress {
 	font-size: 11.5px;
@@ -282,7 +282,7 @@
 /* Need sentence: italic behind a needs rule (user, 2026-11-04: "styled differently from the actual response"). */
 .ar-card-need {
 	padding-left: 8px;
-	border-left: 2px solid var(--ar-warn);
+	border-left: 2px solid var(--warn);
 	font-style: italic;
 }
 
@@ -316,7 +316,7 @@
    card, not on the text column); the padding goes back inside it. */
 .ar-card-body > [data-role=ar-card-text] { margin:0 calc(-1 * var(--ar-inset)); }
 .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:var(--ar-inset); padding-right:var(--ar-inset); }
-[data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--ar-scroll); }
+[data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--t3); }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
@@ -417,10 +417,10 @@
    (U.context_thresholds); Radar's line does the same since 0.106.0. */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='warn'] .sf-mt-fill {
 	background: none;
-	border-bottom-color: var(--ar-warn);
+	border-bottom-color: var(--warn);
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='warn'] .sf-mt-lbl {
-	color: var(--ar-warn);
+	color: var(--warn);
 	opacity: 1;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
@@ -506,12 +506,12 @@
 }
 .ar-card.is-idle:hover,
 .ar-card.is-row:hover {
-	background: var(--ar-hover);
+	background: var(--sf-shade);
 }
 /* Active row ring. */
 .ar-card.is-idle.is-cursor:not(.is-open),
 .ar-card.is-row.is-cursor:not(.is-open) {
-	border-color: var(--ar-cursor);
+	border-color: var(--accent);
 }
 .ar-card.is-idle.is-cursor:not(.is-open)::after,
 .ar-card.is-row.is-cursor:not(.is-open)::after,
@@ -523,7 +523,7 @@
 }
 /* Spotlight: others fade, hover restores. */
 .ar-app.is-spot .ar-card.is-cursor {
-	border-color: color-mix(in srgb, var(--ar-fg) 22%, transparent);
+	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
 }
 .ar-app.is-spot .ar-card.is-cursor:is(.is-idle, .is-row) {
 	border-color: transparent;
@@ -544,7 +544,7 @@
 }
 .ar-card-main.is-row .ar-card-title {
 	font-weight: 400;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-card.is-idle .ar-card-title {
 	white-space: nowrap;
@@ -553,13 +553,13 @@
 }
 .ar-card.is-idle.is-open .ar-card-title {
 	font-weight: 600;
-	color: var(--ar-fg);
+	color: var(--t1);
 	white-space: normal;
 }
 /* Seen or dismissed: dimmer, but still legible (no alpha on the text). */
 .ar-card.is-faded .ar-card-title,
 .ar-card.is-faded .ar-hd-age {
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* Dismissed check; "auto" for auto dismissal. */
 .ar-card-dismissed {
@@ -567,7 +567,7 @@
 	display: flex;
 	align-items: center;
 	gap: 3px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-card-auto {
 	font-size: 11.5px;
@@ -576,7 +576,7 @@
 .ar-card.is-row .ar-card-project {
 	flex: none;
 	font-size: 11.5px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* A background row stays one line: its title gives way. */
 .ar-card.is-background .ar-card-title {
@@ -613,7 +613,7 @@
 	flex: none;
 	width: 14px;
 	height: 1.4em;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-todo-m.is-dot::after { content: ''; width: 8px; height: 8px; box-sizing: border-box; border: 1.4px solid currentColor; border-radius: 50%; }
 .ar-todo-t {
@@ -622,10 +622,10 @@
 	overflow-wrap: anywhere;
 }
 .ar-todo.is-completed .ar-todo-t {
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-todo.is-in_progress .ar-todo-m {
-	color: var(--ar-info-t);
+	color: var(--sf-c-accent);
 }
 .ar-todos {
 	flex: none;
@@ -660,7 +660,7 @@
 	margin: 0 -6px;
 	border-radius: var(--ar-ri);
 	background: none;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	font: inherit;
 	font-size: 12.5px;
 	line-height: 1.4;
@@ -670,20 +670,20 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-fold:hover,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think:hover,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call:hover {
-	background: var(--ar-hover);
+	background: var(--sf-shade);
 }
 .ar-s-fold-t {
 	margin-right: 4px;
 }
 .ar-s-fold.is-open .ar-s-fold-t {
-	color: var(--ar-fg);
+	color: var(--t1);
 }
 .ar-s-chev {
 	display: inline-flex;
 	width: 13px;
 	height: 13px;
 	vertical-align: -2px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-s-chev .sf-icon {
 	width: 13px;
@@ -697,7 +697,7 @@
 	min-width: 0;
 	margin: 1px 0 4px 6px;
 	padding-left: 8px;
-	border-left: 1px solid var(--ar-line2);
+	border-left: 1px solid var(--l2);
 }
 
 /* A thought: one italic line, its title cut before the chevron; open, it wraps
@@ -745,7 +745,7 @@
 	margin: 0 -6px;
 	border-radius: var(--ar-ri);
 	background: none;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
@@ -760,7 +760,7 @@
 	width: 14px;
 	height: 14px;
 	overflow: hidden;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-s-ic .sf-icon {
 	width: 14px;
@@ -776,22 +776,22 @@
 }
 .ar-s-call.is-live .ar-s-call-t,
 .ar-s-call.is-open .ar-s-call-t {
-	color: var(--ar-fg);
+	color: var(--t1);
 }
 .ar-s-call.is-failed .ar-s-call-t,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call.is-failed .ar-s-ic {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-s-bad {
 	flex: none;
 	font-size: 11.5px;
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-s-dur {
 	flex: none;
 	font-family: var(--mono, monospace);
 	font-size: 11px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-s-io-box {
 	display: flex;
@@ -803,7 +803,7 @@
 }
 .ar-s-io-k {
 	font-size: 10.5px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-s-io {
 	display: block;
@@ -811,17 +811,17 @@
 	overflow-y: auto;
 	padding: 5px 8px;
 	border-radius: var(--ar-ri);
-	background: var(--ar-bg);
+	background: var(--l1);
 	font-family: var(--mono, monospace);
 	font-size: 11px;
 	line-height: 1.45;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	color: var(--ar-fg);
+	color: var(--t1);
 	scrollbar-width: thin;
 }
 .ar-s-io.is-failed {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 
 /* omp's messages, whole. */
@@ -857,7 +857,7 @@
 	gap: 0;
 	padding: 2px;
 	border-radius: 999px;
-	background: var(--pop-bg, var(--ar-card));
+	background: var(--pop-bg, var(--chip-bg));
 	backdrop-filter: blur(20px) saturate(180%);
 	box-shadow: inset 0 0 0 1px var(--l2), 0 4px 14px -6px rgb(0 0 0 / 45%);
 	font: 500 11.5px/1 var(--tv-font, var(--mono, monospace));
@@ -1055,7 +1055,7 @@
 	color: var(--t3);
 }
 .ar-s-hub-m.is-bad {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-s-hub-n {
 	flex: none;
@@ -1066,7 +1066,7 @@
 	color: var(--t3);
 }
 .ar-s-hub-row.is-failed .ar-s-hub-n {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .ar-s-hub-d {
 	flex: 1 1 0;
@@ -1082,7 +1082,7 @@
 	margin: 2px 0 6px 22px;
 	padding: 5px 8px;
 	border-radius: var(--ar-ri);
-	background: var(--code-bg, var(--ar-bg));
+	background: var(--code-bg, var(--l1));
 	font-family: var(--tv-font, var(--mono, monospace));
 	font-size: 11px;
 	line-height: 1.45;
@@ -1093,7 +1093,7 @@
 .ar-s-note {
 	flex: none;
 	font-size: 12px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 @media (prefers-reduced-motion: reduce) {
 	.ar-s-hc { animation: none; }
@@ -1103,10 +1103,10 @@
 	align-items: center;
 	gap: 7px;
 	min-width: 0;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-phase.is-work {
-	color: var(--ar-fg);
+	color: var(--t1);
 	font-weight: 600;
 }
 .ar-phase-t {
@@ -1121,13 +1121,13 @@
 	font-family: var(--mono, monospace);
 	font-size: 11.5px;
 	font-weight: 400;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-todo.is-phased {
 	padding-left: 14px;
 }
 .ar-card-progress.is-wrapping {
-	color: var(--ar-ok-t);
+	color: var(--sf-c-success);
 }
 /* A stuck or long step under a working card's step (lib/steps.luau). */
 .ar-card-signal {
@@ -1135,7 +1135,7 @@
 	align-items: center;
 	gap: 6px;
 	font-size: 12px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-card-signal .sf-icon {
 	flex: none;
@@ -1143,7 +1143,7 @@
 	height: 12px;
 }
 .ar-card-signal.is-stuck {
-	color: var(--ar-warn);
+	color: var(--warn);
 }
 /* The reply field and chips sit at the card's bottom (user, 2026-11-05). */
 .ar-card.is-open > .sf-meter {
@@ -1173,7 +1173,7 @@
 	background: var(--sf-shade);
 }
 .ar-quick .kbds {
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font-size: 11px;
 }
 .ar-quick-l {
@@ -1208,9 +1208,9 @@
 	width: 100%;
 	padding: 7px 10px;
 	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: var(--ar-rf);
-	background: var(--ar-bg);
+	background: var(--l1);
 	font-family: var(--sans);
 	font-size: 13px;
 	line-height: 1.5;
@@ -1233,11 +1233,11 @@
 }
 /* The editor always draws a caret: only the active field shows it. */
 .ar-reply.is-active .sf-editor {
-	border-color: var(--ar-cursor);
+	border-color: var(--accent);
 }
 [data-surface^='plugin.agent-radar.'] .ar-reply.is-active .sf-caret {
 	opacity: 1;
-	background: var(--ar-fg);
+	background: var(--t1);
 	animation: sf-blink 1.06s steps(2) infinite;
 }
 [data-surface^='plugin.agent-radar.'] .ar-reply:not(.is-active) .sf-caret {
@@ -1249,11 +1249,11 @@
 	position: relative;
 	z-index: 1;
 	margin: 0 -32px 0 4px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
-	background: var(--ar-hover);
-	color: var(--ar-fg);
+	background: var(--sf-shade);
+	color: var(--t1);
 }
 /* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover the × alone. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
@@ -1275,21 +1275,21 @@
 	width: 26px;
 	height: 26px;
 	border-radius: 13px;
-	background: var(--ar-accent);
+	background: var(--accent);
 	color: #fff;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover {
-	background: rgb(from var(--ar-accent) r g b / 85%);
+	background: rgb(from var(--accent) r g b / 85%);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
-	background: var(--ar-fg);
+	background: var(--t1);
 	color: var(--ar-surface);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop:hover {
-	background: rgb(from var(--ar-fg) r g b / 80%);
+	background: rgb(from var(--t1) r g b / 80%);
 }
 /* Send shown on the arrow (user, 2026-11-04: "quick sending animation"). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
@@ -1340,9 +1340,9 @@
 	min-height: 0;
 	max-height: 260px;
 	margin: 0 12px 8px;
-	border: 1px solid rgb(from var(--ar-accent) r g b / 35%);
+	border: 1px solid rgb(from var(--accent) r g b / 35%);
 	border-radius: var(--ar-ri);
-	background: rgb(from var(--ar-accent) r g b / 7%);
+	background: rgb(from var(--accent) r g b / 7%);
 	overflow: hidden;
 }
 .ar-btw-head {
@@ -1358,14 +1358,14 @@
 	padding: 1px 7px;
 	border-radius: var(--ar-rp);
 	background: var(--ar-primary);
-	color: var(--ar-accent);
+	color: var(--accent);
 	font-size: 10.5px;
 	font-weight: 600;
 }
 .ar-btw-q {
 	flex: 1 1 0;
 	min-width: 0;
-	color: var(--ar-fg);
+	color: var(--t1);
 	font-weight: 600;
 	white-space: nowrap;
 	overflow: hidden;
@@ -1373,17 +1373,17 @@
 }
 .ar-btw-state {
 	flex: none;
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font-size: 11.5px;
 }
 .ar-btw-state.is-bad {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw-x {
 	flex: none;
 	width: 26px;
 	height: 26px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-btw-body {
 	flex: 0 1 auto;
@@ -1413,15 +1413,15 @@
 	min-height: 28px;
 	padding: 0 4px 0 10px;
 	border-radius: var(--ar-ri);
-	background: var(--ar-card2);
-	color: var(--ar-fg2);
+	background: var(--l2);
+	color: var(--t2);
 	font-size: 12.5px;
 }
 .ar-qitem > .sf-icon {
 	flex: none;
 	width: 13px;
 	height: 13px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .ar-qtext {
 	flex: 1 1 0;
@@ -1434,49 +1434,49 @@
 .ar-qwait {
 	flex: none;
 	padding: 1px 7px;
-	border: 1px solid rgb(from var(--ar-accent) r g b / 45%);
+	border: 1px solid rgb(from var(--accent) r g b / 45%);
 	border-radius: var(--ar-rp);
-	color: var(--ar-accent);
+	color: var(--accent);
 	font-size: 10.5px;
 	line-height: 1.4;
 	white-space: nowrap;
 }
 .ar-qwait.is-bad {
-	border-color: rgb(from var(--ar-bad-t) r g b / 45%);
-	color: var(--ar-bad-t);
+	border-color: rgb(from var(--sf-c-error) r g b / 45%);
+	color: var(--sf-c-error);
 	white-space: normal;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn {
 	flex: none;
 	width: 26px;
 	height: 26px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn:hover {
-	background: var(--ar-hover);
-	color: var(--ar-fg);
+	background: var(--sf-shade);
+	color: var(--t1);
 }
 
 /* omp's guessed reply, unedited: italic, muted, dashed (user, 2026-11-04). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor {
 	border-style: dashed;
 	font-style: italic;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor * {
 	font-style: italic;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-draft-state {
 	font-size: 12px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	overflow-wrap: anywhere;
 }
 .ar-draft-state.is-ok {
-	color: var(--ar-ok-t);
+	color: var(--sf-c-success);
 }
 .ar-draft-state.is-bad {
-	color: var(--ar-bad-t);
+	color: var(--sf-c-error);
 }
 /* Pasted images (lib/images.luau). */
 .ar-attachments {
@@ -1506,9 +1506,9 @@
 	gap: 10px;
 	flex: none;
 	padding: 4px 14px 4px 4px;
-	border: 1px solid var(--ar-line2);
+	border: 1px solid var(--l2);
 	border-radius: var(--ar-ri);
-	background: var(--ar-bg);
+	background: var(--l1);
 }
 .ar-attach .sf-image,
 .ar-attach .sf-img-frame {
@@ -1529,7 +1529,7 @@
 	font-size: 13px;
 }
 .ar-attach-size {
-	color: var(--ar-fg3);
+	color: var(--t3);
 	font-family: var(--mono);
 	font-size: 11.5px;
 }
@@ -1555,7 +1555,7 @@
 .ar-modes-l {
 	flex-basis: 100%;
 	font-size: 12px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 
 /* Agent Tern no longer draws: why, then restart. */
@@ -1569,15 +1569,15 @@
 }
 
 .ar-card .ar-btn .kbds {
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* Tern's cap fill fades into a light theme's accent (0.35.0). */
 .ar-card .ar-btn.is-primary .kbds {
 	color: inherit;
 }
 .ar-card .ar-btn.is-primary .kbd {
-	border-color: rgb(from var(--ar-primary-fg) r g b / 45%);
-	background: rgb(from var(--ar-primary-fg) r g b / 16%);
+	border-color: rgb(from var(--sf-c-accent) r g b / 45%);
+	background: rgb(from var(--sf-c-accent) r g b / 16%);
 	color: inherit;
 }
 
@@ -1614,18 +1614,18 @@
 	padding: 6px 10px;
 	box-sizing: border-box;
 	border-radius: var(--ar-ri);
-	background: color-mix(in srgb, var(--ar-fg) 8%, transparent);
+	background: color-mix(in srgb, var(--t1) 8%, transparent);
 	line-height: 1.4;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt:hover {
-	background: color-mix(in srgb, var(--ar-fg) 14%, transparent);
+	background: color-mix(in srgb, var(--t1) 14%, transparent);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt.is-off {
 	opacity: 0.45;
 }
 /* The dialog keys' cursor (lib/ask_keys.luau): an option, a field of your own, or the button. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask .is-keyed {
-	outline: 1.5px solid var(--ar-accent);
+	outline: 1.5px solid var(--accent);
 	outline-offset: 1px;
 	border-radius: var(--ar-ri);
 }
@@ -1637,19 +1637,19 @@
 	width: 14px;
 	height: 14px;
 	box-sizing: border-box;
-	border: 1.5px solid var(--ar-fg3);
+	border: 1.5px solid var(--t3);
 	border-radius: 50%;
 }
 .ar-ask.is-multi .ar-ask-mark {
 	border-radius: 4px;
 }
 .ar-ask-mark.is-on {
-	border-color: var(--ar-accent);
-	background: var(--ar-accent);
+	border-color: var(--accent);
+	background: var(--accent);
 }
 .ar-ask-mark.is-done {
 	border-color: transparent;
-	color: var(--ar-ok-t);
+	color: var(--sf-c-success);
 }
 .ar-ask-label {
 	flex: 1 1 auto;
@@ -1670,7 +1670,7 @@
 	gap: 5px;
 	font-size: 12px;
 	font-style: italic;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	overflow-wrap: anywhere;
 }
 /* Own answers stay visible; a closed note editor covers its pencil. */
@@ -1708,7 +1708,7 @@
 	justify-content: center;
 	width: 28px;
 	height: 28px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 [data-surface^='plugin.agent-radar.'] .ar-ask-field.is-note.is-closed .sf-editor {
 	position: absolute;
@@ -1722,17 +1722,17 @@
 	cursor: pointer;
 }
 .ar-ask-pen.is-noted {
-	color: var(--ar-accent);
+	color: var(--accent);
 }
 .ar-ask-rec {
 	flex: none;
 	font-size: 11px;
-	color: var(--ar-info-t);
+	color: var(--sf-c-accent);
 }
 .ar-ask-opt .kbds {
 	flex: none;
 	font-size: 11px;
-	color: var(--ar-fg3);
+	color: var(--t3);
 }
 /* The ⌃ caps show on the card the keys reach. */
 .ar-card:not(.is-cursor) .ar-ask .kbds {
@@ -1740,7 +1740,7 @@
 }
 .ar-ask-of {
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 }
 .ar-ask > .ar-card-note {
 	padding: 0 2px;
@@ -1761,7 +1761,7 @@
 .ar-ask-q {
 	min-width: 0;
 	font-size: 12px;
-	color: var(--ar-fg2);
+	color: var(--t2);
 	overflow-wrap: anywhere;
 }
 .ar-ask-a {
@@ -2125,7 +2125,7 @@
 	animation: ar-chip-sent 700ms ease-out;
 }
 @keyframes ar-chip-sent {
-	0% { background: rgb(from var(--ar-accent) r g b / 45%); border-color: var(--ar-accent); transform: translateY(-3px); }
+	0% { background: rgb(from var(--accent) r g b / 45%); border-color: var(--accent); transform: translateY(-3px); }
 	100% { transform: none; }
 }
 
@@ -2135,9 +2135,9 @@
 }
 /* Tern steps colours and drops card box-shadow, so tint holds then ends. */
 @keyframes ar-arrive {
-	0% { opacity: 0; transform: translateY(-10px); border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
-	18% { opacity: 1; transform: none; border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
-	99% { opacity: 1; transform: none; border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
+	0% { opacity: 0; transform: translateY(-10px); border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
+	18% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
+	99% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
 	100% { opacity: 1; transform: none; }
 }
 
@@ -2155,7 +2155,7 @@
 
 /* A close waiting for its undo time (lib/close_undo.luau). */
 .ar-card.is-held { flex: none; border-style: dashed; }
-.ar-held-drain { display: block; height: 2px; background: var(--ar-accent); transform-origin: left; animation: ar-drain 6s linear both; }
+.ar-held-drain { display: block; height: 2px; background: var(--accent); transform-origin: left; animation: ar-drain 6s linear both; }
 @keyframes ar-drain { to { transform: scaleX(0); } }
 
 /* An undo line is as tall as the header slot the needs-you lane keeps under
@@ -2226,8 +2226,8 @@
 	align-items: center;
 	justify-content: center;
 }
-.ar-wait { color: var(--ar-fg3); }
-.ar-fail { color: var(--ar-bad-t); }
+.ar-wait { color: var(--t3); }
+.ar-fail { color: var(--sf-c-error); }
 .ar-wait .sf-icon,
 .ar-fail .sf-icon {
 	width: 13px;
@@ -2302,7 +2302,7 @@
 	width: 20px;
 	height: 20px;
 	border-radius: var(--ar-rp);
-	background: var(--ar-ok);
+	background: var(--ok);
 	color: #fff;
 	pointer-events: none;
 	animation: ar-pop 1500ms ease-out both;
@@ -2400,10 +2400,10 @@
 .ar-ans + .ar-ans, .ar-ans-note { margin-top: 8px; }
 .ar-ans-q { margin-bottom: 2px; font-size: 11.5px; line-height: 1.35; color: var(--t2); }
 .ar-ans-a { display: flex; align-items: flex-start; gap: 6px; }
-.ar-ans-a > .sf-icon { flex: none; width: 12px; height: 12px; margin-top: 3px; color: var(--ar-ok); }
+.ar-ans-a > .sf-icon { flex: none; width: 12px; height: 12px; margin-top: 3px; color: var(--ok); }
 .ar-ans-t { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar-ans-a.is-none { color: var(--t3); }
-.ar-ans-note { font-size: 11px; color: var(--ar-warn-t); }
+.ar-ans-note { font-size: 11px; color: var(--sf-c-warning); }
 
 /* A4: one crew card, native member tabs, one member's normal body. */
 .ar-crew-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2411,21 +2411,21 @@
 .ar-crew-title { display: flex; align-items: center; gap: 6px; }
 /* The header's right end: a loose worker by name, then a lamp per worker in
    its own lane's colour and their count. */
-.ar-crew-count { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--ar-fg3); font-size: 11.5px; }
+.ar-crew-count { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--t3); font-size: 11.5px; }
 .ar-crew-lamps { display: inline-flex; align-items: center; gap: 3px; }
-.ar-crew-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ar-fg3); }
-.ar-crew-dot.is-working { background: var(--ar-accent); }
-.ar-crew-dot.is-needs { background: var(--ar-warn); }
+.ar-crew-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
+.ar-crew-dot.is-working { background: var(--accent); }
+.ar-crew-dot.is-needs { background: var(--warn); }
 .ar-crew-n { margin-left: 2px; }
-.ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--ar-warn-t); }
+.ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
 /* A loose worker's close and land, under the tabs. */
 .ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act {
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
-	border-radius: var(--ar-rp); background: var(--ar-card2); font-size: 12px; color: var(--ar-fg);
+	border-radius: var(--ar-rp); background: var(--l2); font-size: 12px; color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act:hover { background: var(--ar-hover); }
-.ar-crew-preview { color: var(--ar-fg2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act:hover { background: var(--sf-shade); }
+.ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) .ar-card-cache { display: none; }
@@ -2436,7 +2436,7 @@
 .ar-crew { min-width: 0; max-width: 100%; }
 .ar-crew-preview { display: flex; gap: 8px; min-width: 0; width: 100%; }
 .ar-crew-ask { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar-crew-more { flex: none; color: var(--ar-fg2); }
+.ar-crew-more { flex: none; color: var(--t2); }
 @media (max-height: 500px) {
 	[data-surface^='plugin.agent-radar.'] .ar-lane .ar-card.ar-crew.is-open {
 		height: auto; min-height: 0; max-height: none; flex: 0 0 100%;
@@ -2490,12 +2490,12 @@
 .ar-mk-sev.is-high .ar-mk-sev-dot{background:var(--bad)}
 .ar-mk-sev.is-medium .ar-mk-sev-dot{background:var(--warn)}
 .ar-mk-sev.is-low .ar-mk-sev-dot{background:var(--t3)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk{padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--ar-warn) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--ar-warn) r g b/70%)}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk{padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--warn) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--warn) r g b/70%)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-tell{background:rgb(from var(--accent) r g b/16%);box-shadow:inset 0 -1.5px 0 rgb(from var(--accent) r g b/70%)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-optional{background:none}
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk:hover,.ar-mk.is-open){background:rgb(from var(--ar-warn) r g b/32%)}
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk:hover,.ar-mk.is-open){background:rgb(from var(--warn) r g b/32%)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-done{background:rgb(from var(--sf-c-success) r g b/12%);box-shadow:inset 0 -1.5px 0 rgb(from var(--sf-c-success) r g b/55%)}
-.ar-mk-n{display:inline-block;margin-left:4px;padding:0 5px;border-radius:9px;font:600 10.5px/16px var(--mono);vertical-align:1px;color:#161616;background:var(--ar-warn)}
+.ar-mk-n{display:inline-block;margin-left:4px;padding:0 5px;border-radius:9px;font:600 10.5px/16px var(--mono);vertical-align:1px;color:#161616;background:var(--warn)}
 .ar-mk.is-tell .ar-mk-n{background:var(--sf-c-accent)}
 .ar-mk-n.is-done{display:inline-flex;align-items:center;gap:3px;font-family:var(--sans);font-weight:500;background:var(--sf-c-success)}
 /* The ask bubble (lib/v_asks.luau VAsks.tray, lib/ask_bubble.luau; user,
@@ -2504,14 +2504,14 @@
    with the button's (12 px in from the row's end), so the button's centre
    is 17 px in from the bubble's right edge and 26 px under its foot. The
    first listed request's kind sits on the bubble's top edge; no inner box. */
-.ar-mk-tray{position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;margin:10px 12px 0;padding:12px 12px 10px;border:1px solid rgb(from var(--ar-warn) r g b/45%);border-radius:12px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
+.ar-mk-tray{position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;margin:10px 12px 0;padding:12px 12px 10px;border:1px solid rgb(from var(--warn) r g b/45%);border-radius:12px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
 /* Folded, or opened only by a mark (whose pop-out answers it): the button
    stands in for it. */
 .ar-mk-tray:is(.is-folded,.is-auto){display:none}
 /* The tail: a 16 px square turned 45° at right 9 px; its centre on the foot
    puts its tip 11 px down, under the button's top (the button draws over
    it). */
-.ar-mk-tray::after{content:'';position:absolute;right:9px;bottom:-8px;width:16px;height:16px;box-sizing:border-box;border:solid rgb(from var(--ar-warn) r g b/45%);border-width:0 1px 1px 0;background:linear-gradient(var(--well),var(--well)) var(--ar-surface);transform:rotate(45deg)}
+.ar-mk-tray::after{content:'';position:absolute;right:9px;bottom:-8px;width:16px;height:16px;box-sizing:border-box;border:solid rgb(from var(--warn) r g b/45%);border-width:0 1px 1px 0;background:linear-gradient(var(--well),var(--well)) var(--ar-surface);transform:rotate(45deg)}
 .ar-mk-tray.is-closing::after{display:none}
 .ar-mk-edge{position:absolute;top:-9px;left:11px;display:flex}
 .ar-mk-kinds{display:flex}
@@ -2521,28 +2521,28 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-need,.ar-mk-link){padding:0;border:0;background:none;text-align:left;cursor:pointer}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-link{color:var(--sf-c-accent);font:12px var(--sans)}
 .ar-mk-foot{display:flex;justify-content:flex-end;gap:14px}
-.ar-mk-sub{font:11.5px var(--sans);color:var(--ar-fg3)}
+.ar-mk-sub{font:11.5px var(--sans);color:var(--t3)}
 .ar-mk-items{display:flex;flex-direction:column;gap:14px;max-height:196px;overflow-y:auto}
 .ar-mk-item{display:flex;flex-direction:column;gap:6px}
-.ar-mk-pos{flex:none;font:11px var(--mono);color:var(--ar-fg3)}
-.ar-mk-g{flex:none;padding:0 5px;border:1px solid var(--ar-line2);border-radius:5px;font:10.5px var(--mono);color:var(--ar-fg2)}
-.ar-mk-g.is-decide{color:var(--ar-warn)}
+.ar-mk-pos{flex:none;font:11px var(--mono);color:var(--t3)}
+.ar-mk-g{flex:none;padding:0 5px;border:1px solid var(--l2);border-radius:5px;font:10.5px var(--mono);color:var(--t2)}
+.ar-mk-g.is-decide{color:var(--warn)}
 .ar-mk-g.is-tell{color:var(--sf-c-accent)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--ar-fg);font:13px/1.35 var(--sans)}
-.ar-mk-quote{padding-left:8px;border-left:2px solid var(--ar-warn);font:italic 12px/1.4 var(--sans);color:var(--ar-fg2);overflow-wrap:anywhere}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
+.ar-mk-quote{padding-left:8px;border-left:2px solid var(--warn);font:italic 12px/1.4 var(--sans);color:var(--t2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{gap:5px;height:24px;padding:0 9px;border:1px solid var(--ar-line2);border-radius:99px;background:none;color:var(--ar-fg);font:12px var(--sans);cursor:pointer}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-on{border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 .ar-mk-pop{display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px}
-.sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--ar-fg3)}
+.sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--t3)}
 .ar-mk-step.is-off{opacity:.3}
 @media (max-width:520px){.ar-mk-tray{margin-left:6px}.ar-mk-items{max-height:30vh}}
 /* A kind with its number, when the tray lists several. The kind chips mask
    the bubble's edge with its colour. */
 .ar-mk-tray .ar-mk-g{padding:0 6px;border-radius:99px;font:10.5px/16px var(--mono);background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
-.ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--ar-line2);border-radius:99px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
+.ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--l2);border-radius:99px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
 .ar-mk-tray .ar-mk-kind>.ar-mk-g{border:0;padding-left:4px}
-.ar-mk-kind-n{padding-left:7px;font:600 10.5px/16px var(--mono);color:var(--ar-fg3)}
+.ar-mk-kind-n{padding-left:7px;font:600 10.5px/16px var(--mono);color:var(--t3)}
 /* The line, a btw answer and the bubble (lib/ask_bubble.luau Bubble.lift):
    on a card with a tray they always sit in one wrapper, so the line keeps
    its place in the tree and Tern never draws it anew (a new meter grows
@@ -2597,9 +2597,9 @@
    "advise me" and "write" are no options: muted, with a dashed edge. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
 .ar-ao-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--ar-warn) r g b/55%)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-meta:not(.is-on){color:var(--ar-fg2);border-style:dashed}
-.ar-ao-star{display:inline-flex;flex:none;color:var(--ar-warn)}
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--warn) r g b/55%)}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
+.ar-ao-star{display:inline-flex;flex:none;color:var(--warn)}
 .ar-ao-star .sf-icon{width:11px;height:11px}
 
 /* Tern's icons in place of Unicode marks (0.98.0). */
@@ -2607,7 +2607,7 @@
 	& .ar-reason-i .sf-icon, & .ar-hd-ri .sf-icon, & .ar-draft .sf-icon, & .ar-todo-m .sf-icon, & .ar-mk-pick .sf-icon { width: 12px; height: 12px; }
 	& .ar-ask-noted .sf-icon, & .ar-crew-loose .sf-icon, & .ar-crew-act .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
-	& .ar-crew-title .sf-icon { color: var(--ar-fg2); }
+	& .ar-crew-title .sf-icon { color: var(--t2); }
 	& .ar-reason-i.is-dot, & .ar-hd-ri.is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
 }
 

@@ -23,12 +23,12 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks {
 	display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
 	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
-	color: var(--ar-warn);
+	color: var(--warn);
 	/* The tint has alpha: lay it on the card's colour, so a reply under the
 	   button never shows through it. */
-	background: linear-gradient(rgb(from var(--ar-warn) r g b / 22%), rgb(from var(--ar-warn) r g b / 22%)) var(--ar-surface);
+	background: linear-gradient(rgb(from var(--warn) r g b / 22%), rgb(from var(--warn) r g b / 22%)) var(--ar-surface);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--ar-warn) r g b / 45%); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--warn) r g b / 45%); }
 .ar-qa-asks-c { font: 600 14px/1 var(--mono); }
 .ar-quicks.ar-qa-row.has-asks { position: relative; z-index: 3; }
 .ar-qa-row.has-asks > .ar-qa-scroll {
@@ -44,13 +44,13 @@
 .ar-qa-chip {
 	display: inline-flex; align-items: center; gap: 3px; flex: none; height: 16px; padding: 0 6px;
 	box-sizing: border-box; border-radius: 999px; font: 600 10px/16px var(--mono); white-space: nowrap;
-	color: var(--ar-fg2); background: var(--ar-card); border: 1px solid var(--ar-line2);
+	color: var(--t2); background: var(--chip-bg); border: 1px solid var(--l2);
 	position: absolute; top: -8px; right: -6px; z-index: 2;
 }
 .ar-qa-chip .sf-icon { width: 10px; height: 10px; }
 .ar-qa-chip.is-btw { color: var(--sf-c-accent); border-color: rgb(from var(--accent) r g b / 45%); }
-.ar-qa-chip.is-cmd { color: var(--ar-fg); }
-.ar-qa-chip.is-steer, .ar-qa-chip.is-held { color: var(--ar-fg3); border-style: dashed; }
+.ar-qa-chip.is-cmd { color: var(--t1); }
+.ar-qa-chip.is-steer, .ar-qa-chip.is-held { color: var(--t3); border-style: dashed; }
 .ar-qa-chip.is-held { padding: 0 3px; }
 .ar-qa-chip.is-mini { position: static; height: 14px; padding: 0 4px; font-size: 9.5px; line-height: 14px; border: 0; background: transparent; }
 
@@ -61,7 +61,7 @@
 .ar-qa-set .ar-qa-f.is-prompt { flex: 1 1 auto; min-width: 0; }
 .ar-qa-set .ar-qa-fields.is-closed .ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
 .ar-qa-set .ar-qa-fields.is-closed .ar-qa-p-prompt {
-	min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ar-fg3);
+	min-height: 0; padding: 0; border: 0; background: transparent; color: var(--t3);
 	font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ar-qa-set .ar-qa-preview { cursor: text; }
@@ -70,14 +70,14 @@
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
 }
 .ar-qa-pill-t {
-	padding: 1px 8px; border: 1px solid var(--ar-line2); border-radius: 999px;
+	padding: 1px 8px; border: 1px solid var(--l2); border-radius: 999px;
 	font: 11.5px var(--sans); white-space: nowrap;
 }
-.ar-qa-pill-t.is-more, .ar-qa-pill-t.is-none { color: var(--ar-fg3); border-style: dashed; }
+.ar-qa-pill-t.is-more, .ar-qa-pill-t.is-none { color: var(--t3); border-style: dashed; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-move,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-del,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-info { width: 26px; height: 26px; flex: none; color: var(--ar-fg3); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-info { width: 26px; height: 26px; flex: none; color: var(--t3); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-del:hover { color: var(--sf-c-error); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-info.is-on { color: var(--sf-c-accent); }
 .ar-qa-move.is-off { opacity: 0.3; }
@@ -85,8 +85,8 @@
 .ar-qa-line-warn .sf-icon { width: 14px; height: 14px; }
 /* The line after the last: "＋ add an action". */
 .ar-qa-set .ar-qa-fields.is-add .ar-qa-p-label {
-	min-height: 30px; padding: 5px 12px; border: 1px dashed var(--ar-line2); border-radius: 999px;
-	background: transparent; color: var(--ar-fg3); font: 12.5px var(--sans);
+	min-height: 30px; padding: 5px 12px; border: 1px dashed var(--l2); border-radius: 999px;
+	background: transparent; color: var(--t3); font: 12.5px var(--sans);
 }
 .ar-qa-set .ar-qa-fields.is-add .ar-qa-f.is-prompt { display: none; }
 
@@ -99,7 +99,7 @@
 .ar-qa-edit > .ar-qa-edit-pv { flex: none; display: flex; padding-top: 6px; }
 .ar-qa-edit > .ar-qa-f.is-label { flex: 1 1 0; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-edit > .ar-qa-info { flex: none; }
-.ar-qa-info-t { padding: 8px 10px; border-radius: 10px; background: var(--well); color: var(--ar-fg2); font: 12px/1.45 var(--sans); }
+.ar-qa-info-t { padding: 8px 10px; border-radius: 10px; background: var(--well); color: var(--t2); font: 12px/1.45 var(--sans); }
 .ar-qa-pick { display: flex; flex-direction: column; gap: 4px; }
 .ar-qa-opts { display: flex; flex-wrap: wrap; gap: 4px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
@@ -110,14 +110,14 @@
 	border: 1px dashed rgb(from var(--sf-c-warning) r g b / 55%); border-radius: 4px;
 }
 .ar-qa-notes { display: flex; flex-direction: column; gap: 4px; }
-.ar-qa-note { display: flex; align-items: flex-start; gap: 6px; font: 12px/1.4 var(--sans); color: var(--ar-fg3); }
+.ar-qa-note { display: flex; align-items: flex-start; gap: 6px; font: 12px/1.4 var(--sans); color: var(--t3); }
 .ar-qa-note.is-warn { color: var(--sf-c-warning); }
 .ar-qa-note .sf-icon { flex: none; width: 13px; height: 13px; margin-top: 2px; }
 
 /* The page's first line: the order, "defaults"; after a removal, "undo". */
 .ar-qa-head { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px; }
-.ar-qa-head-t { flex: 1 1 auto; font: 11.5px/1.35 var(--sans); color: var(--ar-fg3); }
-.ar-qa-head.is-undo .ar-qa-head-t { color: var(--ar-fg2); }
+.ar-qa-head-t { flex: 1 1 auto; font: 11.5px/1.35 var(--sans); color: var(--t3); }
+.ar-qa-head.is-undo .ar-qa-head-t { color: var(--t2); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-link {
 	flex: none; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
 	color: var(--sf-c-accent); font: 11.5px var(--sans);
@@ -126,20 +126,20 @@
 /* What a card shows in each state, over the list. */
 .ar-qa-prev {
 	display: flex; flex-direction: column; gap: 6px; margin: 0 12px 6px; padding: 10px 12px;
-	border: 1px solid var(--ar-line2); border-radius: 12px; background: var(--well);
+	border: 1px solid var(--l2); border-radius: 12px; background: var(--well);
 }
-.ar-qa-prev-h { font: 11.5px var(--sans); color: var(--ar-fg3); }
+.ar-qa-prev-h { font: 11.5px var(--sans); color: var(--t3); }
 .ar-qa-prev-rows { display: flex; flex-direction: column; gap: 3px; }
 .ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--ar-fg2); }
+.ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
 .ar-qa-minis { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-mini {
 	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;
-	background: var(--chip-bg); color: var(--ar-fg); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
+	background: var(--chip-bg); color: var(--t1); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-mini:hover { background: var(--sf-shade); }
-.ar-qa-mini-k { font: 10.5px var(--mono); color: var(--ar-fg3); }
-.ar-qa-mini-none { font: 12px var(--sans); color: var(--ar-fg3); font-style: italic; }
+.ar-qa-mini-k { font: 10.5px var(--mono); color: var(--t3); }
+.ar-qa-mini-none { font: 12px var(--sans); color: var(--t3); font-style: italic; }
 
 /* Phone: states scroll sideways. */
 @media (max-width: 520px) {
@@ -151,7 +151,7 @@
 	.ar-qa-prev { margin: 0 4px 6px; padding: 8px 10px; }
 	.ar-qa-prev-rows { gap: 6px; }
 	.ar-qa-prev-row { flex-direction: column; align-items: stretch; gap: 2px; }
-	.ar-qa-prev-s { width: auto; font-size: 11.5px; color: var(--ar-fg3); }
+	.ar-qa-prev-s { width: auto; font-size: 11.5px; color: var(--t3); }
 	.ar-qa-minis { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 }
 
@@ -162,7 +162,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 240px; min-width: 0; }
 .ar-quick.ar-ao-q .ar-ao-l { display: block; }
 .ar-ao-tag { flex: none; font-weight: 600; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-ao-choose { color: var(--ar-warn); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-ao-choose { color: var(--warn); }
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 180px; }

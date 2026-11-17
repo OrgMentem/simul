@@ -179,8 +179,8 @@ do
 	local labelled = Menus.agent(agent(23, "working", "working", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "default" }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
 	check(
 		"a switch entry names the role first, then the model when it changes, else the thinking level",
-		entry(labelled, "role-switch=23:smol").label == "Switch to smol · zai-glm-5-3"
-			and entry(labelled, "role-switch=23:slow").label == "Switch to slow · max"
+		entry(labelled, "role-switch=23:smol").label == "Switch to smol · zai-glm-5-3:auto"
+			and entry(labelled, "role-switch=23:slow").label == "Switch to slow · claude-opus-5-5:max"
 			and not has(labelled, "role-switch=23:default")
 	)
 	-- A user's own roles and Ctrl+P order (omp's `cycleOrder`).

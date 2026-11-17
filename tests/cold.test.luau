@@ -74,11 +74,11 @@ do
 		ModelRole.label(user, "anthropic/claude-opus-5-5", "slow") == "slow"
 			and ModelRole.label(user, "openai/gpt-x", "temporary") == "gpt-x"
 			and ModelRole.label(user, nil, "slow") == nil)
-	check("a switch target names its role, then its model when it changes, else its thinking level",
-		ModelRole.target(user, "smol", "anthropic/claude-opus-5-5") == "smol · zai-glm-5-3"
-			and ModelRole.target(user, "slow", "anthropic/claude-opus-5-5") == "slow · max"
+	check("a switch target names its role, then model:effort; alone only on the same model with no effort",
+		ModelRole.target(user, "smol", "anthropic/claude-opus-5-5") == "smol · zai-glm-5-3:auto"
+			and ModelRole.target(user, "slow", "anthropic/claude-opus-5-5") == "slow · claude-opus-5-5:max"
 			and ModelRole.target(user, "default", "anthropic/claude-opus-5-5") == "default"
-			and ModelRole.target(user, "slow", nil) == "slow · claude-opus-5-5")
+			and ModelRole.target(user, "default", "mistral/zai-glm-5-3") == "default · claude-opus-5-5")
 	check("a user's own cycle order decides between roles on one model",
 		ModelRole.current({ default = "a/b", fast = "a/b:low" }, "a/b", nil, { "fast", "default" }) == "fast")
 	local U = require("../lib/ui")

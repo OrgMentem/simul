@@ -125,21 +125,22 @@ function ModelRole.label(roles: { [string]: string }?, model: string?, role: str
 	return ModelRole.current(roles, model, role, order) or ModelRole.name(model)
 end
 
--- A role to switch to, role first: then its model when that is not the
--- session's model `now` (or `now` is unknown), else its thinking level when
--- the role sets one other than `auto` (`slow · max` on the model `default`
--- runs on). User, 2026-11-17: "role first, and disclose model when
--- relevant".
+-- A role to switch to, role first, then what it runs as `model:effort`
+-- without the provider (`slow · claude-opus-5-5:max`, `smol ·
+-- zai-glm-5-3:auto`). Only a role on the session's model `now` with no
+-- effort of its own shows alone: it changes neither. User, 2026-11-17:
+-- "role first, and disclose model when relevant"; "these should show
+-- model:effort".
 function ModelRole.target(roles: { [string]: string }, role: string, now: string?): string
 	local selector = roles[role]
 	if type(selector) ~= "string" then
 		return role
 	end
 	local model, level = ModelRole.split(selector)
-	if now == nil or model ~= now then
-		return role .. " · " .. ModelRole.name(selector)
+	if now ~= nil and model == now and level == nil then
+		return role
 	end
-	return if level ~= nil and level ~= "auto" then role .. " · " .. level else role
+	return role .. " · " .. ModelRole.name(selector) .. (if level ~= nil then ":" .. level else "")
 end
 
 return ModelRole

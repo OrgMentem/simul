@@ -1,5 +1,13 @@
 # Agent Radar changelog
 
+## Changes in 0.147.2
+
+A switch entry in the card menu discloses what the role runs as,
+`model:effort` (user, 2026-11-17: "these should show model:effort"):
+`Switch to slow · claude-opus-5-5:max`, `Switch to smol · zai-glm-5-3:auto`,
+not `slow · max`. A role on the agent's own model with no effort of its own
+still shows alone (`ModelRole.target`).
+
 ## Changes in 0.147.1
 
 `Cold.same_model` is gone: the cold popup's move confirms the role

@@ -78,9 +78,10 @@ omp's commands, for an omp at its prompt or working, while Tern still draws it:
   types omp's own model-cycle key (Ctrl+P, or the backward key when that is
   fewer presses) into the agent's pane, one press at a time, until the
   session is on the role, so omp records the role (0.146.0). It changes only
-  this session. The label names the role first, then the role's model when
-  it is another model than the agent's (`Switch to smol · zai-glm-5-3`),
-  else the role's thinking level when it sets one (`Switch to slow · max`).
+  this session. The label names the role first, then what it runs as,
+  `model:effort` without the provider (`Switch to smol · zai-glm-5-3:auto`,
+  `Switch to slow · claude-opus-5-5:max`); a role on the agent's own model
+  with no effort of its own shows alone (0.147.2).
   The role the session runs on now has no entry (0.145.0): omp's recorded
   role while its model is the session's model, else the first role in omp's
   cycle order with that model, as omp's own Ctrl+P does. When the feed is

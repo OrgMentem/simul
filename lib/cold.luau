@@ -98,15 +98,10 @@ end
 
 -- The next role down from the session's (slow, then default, then smol) that
 -- names another model, and that model. `current` is the role the session runs
--- on (ModelRole.current); without it, the lowest role naming `model` stands in.
+-- on (ModelRole.current); without it there is no step down.
 function Cold.cheaper(roles: any, model: string?, current: string?): (string?, string?)
 	if type(roles) ~= "table" or model == nil then return nil, nil end
 	local order = { "slow", "default", "smol" }
-	if current == nil then
-		for _, role in order do
-			if Cold.model_key(roles[role]) == model then current = role end
-		end
-	end
 	local at = if current ~= nil then table.find(order, current) else nil
 	if at == nil then return nil, nil end
 	for i = at + 1, #order do
@@ -186,7 +181,7 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local ttl = if type(agent.cache) == "table" then agent.cache.ttl else nil
 	local before = if summary ~= nil then summary.before else nil
 	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before) }
-	local now_on = ModelRole.current(if type(roles) == "table" then roles else nil, Cold.model_key(agent.current_model), agent.thinking, agent.model_role)
+	local now_on = ModelRole.current(if type(roles) == "table" then roles else nil, if key ~= "" then key else nil, agent.model_role)
 	local role, cheaper = Cold.cheaper(roles, key, now_on)
 	if cheaper ~= nil and models[cheaper] ~= nil then
 		f.cheaper, f.role = Cold.prices(tokens, models[cheaper], cheaper, ttl, before), role

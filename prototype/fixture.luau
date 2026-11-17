@@ -2328,7 +2328,7 @@ function fixture.turns(now: number): C.Turns
 			local tokens = changed.tokens or ((spec.context or 0) * 1e6)
 			facts.feed = { updated_at = now, session_id = facts.omp_session, session_file = file_of(spec.pane),
 				state = view.state, compacting = false, compaction = fixture.cold_compaction(spec.pane),
-				model = key, thinking = if spec.pane == 9214 then "max" else "auto", model_role = if spec.pane == 9214 then "temporary" else nil,
+				model = key, model_role = if spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil,
 				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000 } }
 		end
 		out.panes[tostring(spec.pane)] = facts

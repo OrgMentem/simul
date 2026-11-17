@@ -611,7 +611,7 @@ do
 	extra.options = { worktree = true, model = "smol", thinking = "low" }
 	extra.model_roles = { smol = "provider/small:max" }
 	local started = Route.outcome(sheet, sample.list)
-	check("start payload carries selected options", started.payload.options.worktree and started.payload.options.model == "provider/small:max" and started.payload.options.thinking == "low")
+	check("start payload carries selected options", started.payload.options.worktree and started.payload.options.model == "smol" and started.payload.options.thinking == "low")
 	check("a project's start makes no folder", started.payload.make == nil)
 end
 

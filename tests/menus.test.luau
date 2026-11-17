@@ -184,11 +184,12 @@ do
 	)
 end
 do
-	-- The role the session runs on has no switch entry: /switch to max is slow
-	-- (omp records role "temporary"), any other thinking on that model is default.
+	-- The role the session runs on has no switch entry: omp's recorded role
+	-- while it names the model, else the first role in omp's cycle order that
+	-- does (lib/model_role.luau). The thinking level plays no part.
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
-	local function switches(thinking: string?, hint: string?): string
-		local m = Menus.agent(agent(24, "working", "working", { omp = current, current_model = "anthropic/claude-opus-5-5", thinking = thinking, model_role = hint }), "agents", NOW, user) or {}
+	local function switches(model: string, role: string?): string
+		local m = Menus.agent(agent(24, "working", "working", { omp = current, current_model = model, model_role = role }), "agents", NOW, user) or {}
 		local out = {}
 		for _, e in m do
 			if type(e) == "table" and e.id ~= nil and string.find(e.id, ":switch ", 1, true) ~= nil then
@@ -197,9 +198,9 @@ do
 		end
 		return table.concat(out, " ")
 	end
-	check("on slow (opus at max after a /switch): no slow entry", switches("max", "temporary") == "default smol", switches("max", "temporary"))
-	check("on default (opus, thinking auto): no default entry", switches("auto", "default") == "smol slow", switches("auto", "default"))
-	check("an unknown thinking selector (an older feed writer) hides nothing", switches(nil, nil) == "default smol slow", switches(nil, nil))
+	check("on slow (recorded): no slow entry", switches("anthropic/claude-opus-5-5", "slow") == "default smol", switches("anthropic/claude-opus-5-5", "slow"))
+	check("after a /switch on opus: omp counts it default", switches("anthropic/claude-opus-5-5", "temporary") == "smol slow", switches("anthropic/claude-opus-5-5", "temporary"))
+	check("a model no role names hides nothing", switches("openai/gpt-x", "temporary") == "default smol slow", switches("openai/gpt-x", "temporary"))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "cmd=20:switch bad model; rm -rf"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))

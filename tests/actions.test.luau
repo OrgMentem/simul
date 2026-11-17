@@ -1822,12 +1822,12 @@ do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	local options = { worktree = true, model = "anthropic/claude-opus-5-5:max", thinking = "low" }
+	local options = { worktree = true, model = "slow", thinking = "low" }
 	local acks = cycle(box({ rec("900.b1.1", "start", {
 		payload = { cwd = CWD, prompt = "use these options", options = options },
 	}) }), nil, ctx)
 	local opened = last_call(world, "open")
-	check("start: forwards worktree, model id with suffix, and explicit thinking", show(opened.options) == show(options))
+	check("start: forwards worktree, the role, and explicit thinking", show(opened.options) == show(options))
 	check("start: options do not become a resume file", opened.file == nil and ack_of(acks, "900.b1.1").status == "done")
 	acks = cycle(box({ rec("900.b1.2", "start", {
 		payload = { cwd = CWD, prompt = "use omp defaults", options = { worktree = false, thinking = "auto" } },

@@ -1,22 +1,27 @@
 --!strict
--- Which of omp's model roles a session runs on now. omp records no role for a
--- /switch (its `model_change` says "temporary"), and two roles can name one
--- model with different thinking (the user's `default` is
--- `anthropic/claude-opus-5-5`, his `slow` the same model with `:max`). So the
--- role comes from the session's model and its thinking selector (the feed's
--- `model`, `thinking`), matched against the role selectors (`model_roles`);
--- the role a Ctrl+P named (the feed's `model_role`) breaks a tie. Probed with
--- omp 18.22.0 (2026-11-17): /switch wrote role "temporary" and configured
--- "max", Ctrl+P role "smol" and configured "auto".
+-- Which of omp's model roles a session runs on, by omp's own rule. omp
+-- records the role: each model change appends a `model_change` entry that
+-- names it after Ctrl+P or a start on a role (`omp --model slow`), names none
+-- for `default`, and says "temporary" after /switch. The feed writer passes
+-- on what omp's own reader returns (`getLastModelChangeRole`; FEED.md
+-- `model_role`). omp's Ctrl+P cycle then keeps that role while its selector
+-- names the session's model, and otherwise takes the first role in its cycle
+-- order that does (`getRoleModelCycle`). The thinking level plays no part:
+-- Shift+Tab leaves the role as it is. Read from omp 18.22.0 and probed with
+-- `omp --model smol` (2026-11-17).
 --
 -- No requires: lib/cold.luau (which lib/contracts.luau requires) uses it.
 
 local ModelRole = {}
 
--- omp's chat roles that Radar offers, in its cycle order.
+-- omp's chat roles that Radar offers a switch to, in the menu's order.
 ModelRole.CHAT = { "default", "smol", "slow" }
 
--- omp's thinking selectors, as a role's `:level` suffix or the feed's `thinking`.
+-- omp's default `cycleOrder` setting. The user's is the same; Radar does not
+-- read the setting.
+local CYCLE = { "smol", "default", "slow" }
+
+-- omp's thinking selectors, as a role's `:level` suffix.
 local LEVELS = { auto = true, off = true, minimal = true, low = true, medium = true, high = true, xhigh = true, max = true }
 
 -- A selector's model and its thinking level: `a/b:max` is `a/b`, `max`;
@@ -29,35 +34,32 @@ function ModelRole.split(selector: string): (string, string?)
 	return selector, nil
 end
 
--- The chat role this session runs on, or nil when the model or thinking is
--- unknown, no role names this model, or the roles that do cannot be told apart.
--- A role with a level matches only that level; a role without one matches any.
-function ModelRole.current(roles: { [string]: string }?, model: string?, thinking: string?, hint: string?): string?
-	if roles == nil or model == nil or thinking == nil then
+-- The model a role names. omp's `default` with no selector is the model the
+-- session runs on. A selector omp matches by a short name (`opus`) is not
+-- `provider/id`, so it names no model here.
+local function model_of(roles: { [string]: string }, role: string, model: string): string?
+	local selector = roles[role]
+	if type(selector) == "string" then
+		return (ModelRole.split(selector))
+	end
+	return if role == "default" then model else nil
+end
+
+-- The role omp counts this session on: the recorded `role` (the feed's
+-- `model_role`) while it names the session's model, else the first role in
+-- omp's cycle order that names it. Nil when Radar has not read the roles,
+-- the model is unknown, or no role names the model (a /switch to another
+-- model).
+function ModelRole.current(roles: { [string]: string }?, model: string?, role: string?): string?
+	if roles == nil or model == nil then
 		return nil
 	end
-	local exact: { string } = {}
-	local bare: { string } = {}
-	for _, role in ModelRole.CHAT do
-		local selector = roles[role]
-		if type(selector) ~= "string" then
-			continue
-		end
-		local base, level = ModelRole.split(selector)
-		if base ~= model then
-			continue
-		end
-		if level == nil then
-			table.insert(bare, role)
-		elseif level == thinking then
-			table.insert(exact, role)
-		end
+	if role ~= nil and model_of(roles, role, model) == model then
+		return role
 	end
-	for _, list in { exact, bare } do
-		if #list == 1 then
-			return list[1]
-		elseif #list > 1 then
-			return if hint ~= nil and table.find(list, hint) ~= nil then hint else nil
+	for _, each in CYCLE do
+		if model_of(roles, each, model) == model then
+			return each
 		end
 	end
 	return nil
@@ -67,13 +69,13 @@ end
 -- "show the role on the card next to the model"): the model without its
 -- provider, then its role when ModelRole.current names one
 -- (`claude-opus-5-5 · slow`). Nil when the model is unknown.
-function ModelRole.label(roles: { [string]: string }?, model: string?, thinking: string?, hint: string?): string?
+function ModelRole.label(roles: { [string]: string }?, model: string?, role: string?): string?
 	if model == nil or model == "" then
 		return nil
 	end
 	local name = string.match(model, "[^/]+$") or model
-	local role = ModelRole.current(roles, model, thinking, hint)
-	return if role ~= nil then name .. " · " .. role else name
+	local now_on = ModelRole.current(roles, model, role)
+	return if now_on ~= nil then name .. " · " .. now_on else name
 end
 
 return ModelRole

@@ -50,27 +50,30 @@ check("older Tern thinking suffix matches", Cold.same_model("claude-sonnet-5-5:h
 check("display name is not an invented model id", not Cold.same_model("Sonnet 5.5", "anthropic/claude-sonnet-5-5"))
 check("unknown model never confirms a switch", not Cold.same_model(nil, "anthropic/claude-sonnet-5-5"))
 check("Anthropic write rates also work through a gateway", near(Cold.miss(model, "openrouter/anthropic/opus", 37000, 3600), 0.000008))
-local role, key = Cold.cheaper({ slow = "anthropic/opus:max", default = "anthropic/sonnet" }, "anthropic/opus")
+local role, key = Cold.cheaper({ slow = "anthropic/opus:max", default = "anthropic/sonnet" }, "anthropic/opus", "slow")
 check("cheaper role resolves from omp roles", role == "default" and key == "anthropic/sonnet")
-check("unknown model has no invented role", Cold.cheaper({ default = "a/b" }, "a/c") == nil)
+check("without the session's role there is no step down", Cold.cheaper({ default = "a/b" }, "a/c", nil) == nil)
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
 	local on_slow, to = Cold.cheaper(user, "anthropic/claude-opus-5-5", "slow")
 	check("from slow, a default role on the same model is skipped for the next model down", on_slow == "smol" and to == "mistral/zai-glm-5-3")
 	local ModelRole = require("../lib/model_role")
-	check("the role: an exact thinking level wins over a role without one",
-		ModelRole.current(user, "anthropic/claude-opus-5-5", "max", "temporary") == "slow"
-			and ModelRole.current(user, "anthropic/claude-opus-5-5", "high", "temporary") == "default"
-			and ModelRole.current(user, "mistral/zai-glm-5-3", "auto", nil) == "smol")
-	check("the role: unknown thinking, an unnamed model or two equal roles without a hint give none",
-		ModelRole.current(user, "anthropic/claude-opus-5-5", nil, "slow") == nil
-			and ModelRole.current(user, "openai/gpt-x", "auto", nil) == nil
-			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", nil) == nil
-			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", "slow") == "slow")
+	check("the role: the recorded role while it names the session's model; thinking plays no part",
+		ModelRole.current(user, "anthropic/claude-opus-5-5", "slow") == "slow"
+			and ModelRole.current(user, "anthropic/claude-opus-5-5", "default") == "default"
+			and ModelRole.current({ plan = "openai/gpt-y:high" }, "openai/gpt-y", "plan") == "plan")
+	check("the role: after /switch, no role or a stale one, the first role in omp's cycle order naming the model",
+		ModelRole.current(user, "anthropic/claude-opus-5-5", "temporary") == "default"
+			and ModelRole.current(user, "anthropic/claude-opus-5-5", nil) == "default"
+			and ModelRole.current(user, "mistral/zai-glm-5-3", "slow") == "smol"
+			and ModelRole.current({ slow = "a/b:max" }, "x/y", nil) == "default")
+	check("the role: none when no role names the model or the roles are unread",
+		ModelRole.current(user, "openai/gpt-x", "temporary") == nil
+			and ModelRole.current(nil, "anthropic/claude-opus-5-5", "slow") == nil)
 	check("the context line's model: no provider, then the role, else the model alone",
-		ModelRole.label(user, "anthropic/claude-opus-5-5", "max", "temporary") == "claude-opus-5-5 · slow"
-			and ModelRole.label(user, "openai/gpt-x", "auto", nil) == "gpt-x"
-			and ModelRole.label(user, nil, "auto", nil) == nil)
+		ModelRole.label(user, "anthropic/claude-opus-5-5", "slow") == "claude-opus-5-5 · slow"
+			and ModelRole.label(user, "openai/gpt-x", "temporary") == "gpt-x"
+			and ModelRole.label(user, nil, "slow") == nil)
 	local U = require("../lib/ui")
 	U.use({ node = function(k: string, p: any) return { k = k, p = p } end })
 	check("the context line's model takes the right up to half, the left past it; no model keeps the plain line",

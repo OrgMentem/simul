@@ -146,7 +146,7 @@ function NewAgent.options(sheet: C.Sheet): { [string]: any }
 	local fresh = extra.form ~= nil and extra.form.fresh ~= nil
 	return {
 		worktree = options.worktree == true and not fresh,
-		model = if options.model ~= nil and options.model ~= "default" then (extra.model_roles or {})[options.model] else nil,
+		model = if options.model ~= nil and options.model ~= "default" and (extra.model_roles or {})[options.model] ~= nil then options.model else nil,
 		thinking = options.thinking or "auto",
 	}
 end

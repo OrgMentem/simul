@@ -182,10 +182,11 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off to new session"))
 		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
 		-- omp's /model takes no name; /switch sets this session's model. The
-		-- model leads, its role follows. The role the session runs on now has
-		-- no entry: switching to it changes nothing (lib/model_role.luau).
+		-- model leads, its role follows. The role the session runs on now
+		-- (lib/model_role.luau, omp's own rule) has no entry: switching to it
+		-- changes nothing.
 		table.insert(out, "-")
-		local now_on = ModelRole.current(roles, agent.current_model, agent.thinking, agent.model_role)
+		local now_on = ModelRole.current(roles, agent.current_model, agent.model_role)
 		for _, role in Menus.SWITCH_ROLES do
 			local model = if roles ~= nil then roles[role] else nil
 			if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then

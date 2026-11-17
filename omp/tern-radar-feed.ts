@@ -74,7 +74,6 @@ const LIMIT = {
 	sub_keep_s: 600, // a finished subagent row stays this long
 	spawn_wait_s: 120, // a spawn with no child session by then is dropped
 	task_lines: 64,
-	selection_walk: 50_000, // entries walked back from the leaf for the role and thinking selector
 };
 
 // The parts of omp's extension API this file uses. omp passes its real
@@ -95,6 +94,8 @@ interface FeedCtx {
 		getSessionId?(): unknown;
 		getSessionFile?(): unknown;
 		getLeafEntry?(): unknown;
+		getLeafId?(): unknown;
+		getLastModelChangeRole?(options?: { skipEphemeral?: boolean }): unknown;
 		getEntry?(id: string): unknown;
 		getBranch?(): unknown;
 		getEntries?(): unknown;
@@ -1051,9 +1052,9 @@ class Feed {
 	#contextDirty = true;
 	#context: { tokens: number | null; window: number | null; percent: number | null } | null = null;
 	#modelKey: string | null | undefined = undefined;
-	// The newest `model_change` role and `thinking_level_change` selector on the
-	// branch, and the leaf they were read at (FEED.md `model_role`, `thinking`).
-	#selection: { leaf: string | null; role: string | null; thinking: string | null } = { leaf: null, role: null, thinking: null };
+	// The role omp counts the session on, and the leaf it was read at (FEED.md
+	// `model_role`).
+	#role: { leaf: string | null; role: string | null } = { leaf: null, role: null };
 	#compactionDirty = true;
 	compacted: CompactionInfo | null = null;
 	// What the last /radar-uncompact did to the summary `from` (Radar's shake fallback reads `refused`).
@@ -1169,7 +1170,7 @@ class Feed {
 		this.#compactionDirty = true;
 		this.#contextDirty = true;
 		this.#modelKey = undefined;
-		this.#selection = { leaf: null, role: null, thinking: null };
+		this.#role = { leaf: null, role: null };
 		this.waits.clear();
 		this.compacting = false;
 		this.restore = null;
@@ -1884,53 +1885,32 @@ class Feed {
 		} catch {}
 		const previous = this.#modelKey;
 		this.#modelKey = key;
-		const picked = this.#watchSelection();
+		const picked = this.#watchRole();
 		if (previous === undefined || previous === key) return picked;
 		this.modelChange(key, nowS());
 		return true;
 	}
 
-	// The session's model role and thinking selector. omp has no event for a
-	// /switch, Ctrl+P or Shift+Tab, but each appends a `model_change` (role
-	// "temporary" for /switch, the role's name for Ctrl+P) or a
-	// `thinking_level_change` (`configured`: "auto" or a level) entry. A new
-	// session writes that entry unless it starts on "auto" (omp 18.22.0's
-	// session setup skips it when the selector is "auto"), so a branch walked to
-	// its root without one runs on "auto". Walk back from the leaf only to the
-	// leaf seen last; a reset walks to the newest of each.
-	#watchSelection(): boolean {
+	// The role omp counts the session on, from omp's own reader
+	// (`getLastModelChangeRole`, omp 18.22.0): the newest `model_change` role,
+	// `default` when that entry names none, skipping /switch ("temporary") and
+	// retry ("fallback") entries, as omp's Ctrl+P cycle and retry chain do. omp
+	// has no event for a switch, so this runs at each write and 2 s watch, and
+	// reads again only when the leaf moved. Null on an omp without the reader.
+	#watchRole(): boolean {
 		const sm = this.ctx.sessionManager;
-		let entry: Obj | undefined;
-		try { entry = obj(sm?.getLeafEntry?.()); } catch { return false; }
-		const leaf = str(entry?.id);
-		const seen = this.#selection;
-		if (leaf === null || leaf === seen.leaf) return false;
-		let role: string | null | undefined;
-		let thinking: string | null | undefined;
-		let reached = false;
-		let root = false;
-		for (let steps = 0; entry !== undefined && steps < LIMIT.selection_walk; steps += 1) {
-			if (seen.leaf !== null && str(entry.id) === seen.leaf) {
-				reached = true;
-				break;
-			}
-			if (role === undefined && entry.type === "model_change") role = str(entry.role);
-			if (thinking === undefined && entry.type === "thinking_level_change") thinking = str(entry.configured) ?? str(entry.thinkingLevel);
-			if (role !== undefined && thinking !== undefined) break;
-			const parent = str(entry.parentId);
-			if (parent === null) {
-				root = true;
-				break;
-			}
-			try { entry = obj(sm?.getEntry?.(parent)); } catch { break; }
+		let leaf: string | null = null;
+		let role: string | null = null;
+		try {
+			leaf = str(sm?.getLeafId?.());
+			if (leaf === this.#role.leaf) return false;
+			role = str(sm?.getLastModelChangeRole?.({ skipEphemeral: true }));
+		} catch {
+			return false;
 		}
-		const next = {
-			leaf,
-			role: role !== undefined ? role : reached ? seen.role : null,
-			thinking: thinking !== undefined ? thinking : reached ? seen.thinking : root ? "auto" : null,
-		};
-		this.#selection = next;
-		return next.role !== seen.role || next.thinking !== seen.thinking;
+		const changed = role !== this.#role.role;
+		this.#role = { leaf, role };
+		return changed;
 	}
 
 	// The session entry id of the last ended turn (what the transcript reader
@@ -2124,8 +2104,7 @@ class Feed {
 				: null,
 			usage: this.usage,
 			model: this.#modelKey ?? null,
-			model_role: this.#selection.role,
-			thinking: this.#selection.thinking,
+			model_role: this.#role.role,
 			cache: cache
 				? {
 						at: round3(cache.at),

@@ -250,7 +250,7 @@ local function warns(ctx: any, agent: any, f: Cold.Facts): boolean
 end
 
 function V.line(ctx: any, agent: any): any
-	local node = U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.thinking, agent.model_role))
+	local node = U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role))
 	local f = facts(ctx, agent)
 	if f == nil or not warns(ctx, agent, f) then return node end
 	-- The cold note takes the right end as before, so the line drops its model role.

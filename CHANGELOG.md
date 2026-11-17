@@ -1,5 +1,27 @@
 # Agent Radar changelog
 
+## Changes in 0.145.0
+
+Radar takes a session's omp role from omp, not from its thinking level
+(user, 2026-11-17: "get rid of the thinking-level guessing"). The feed
+writer passes on what omp's own reader returns
+(`sessionManager.getLastModelChangeRole({ skipEphemeral: true })`): the
+newest `model_change` role, `default` when it names none, `temporary` after
+`/switch`. `lib/model_role.luau` then applies omp's Ctrl+P rule: the role
+while its selector names the session's model, else the first role in omp's
+cycle order (`smol`, `default`, `slow`) that does. A Shift+Tab no longer
+moves the label between `default` and `slow`. The feed's `thinking` field,
+the branch walk and the 0.144.1 "auto" rule are gone. `Cold.cheaper` no
+longer guesses a role of its own.
+
+The new-agent form starts omp on the role's name (`omp --model slow`), so
+omp records the role; the resolved model id it passed before recorded none
+(probed: `omp --model smol` writes role `smol`,
+`omp --model mistral/zai-glm-5-3:auto` writes none). omp's `/switch`
+always records `temporary`, so the menu's **Switch to … (slow)** on the
+same model as **default** still reads as **default**, as omp's own Ctrl+P
+counts it.
+
 ## Changes in 0.144.1
 
 The context line names the role of a session that runs on omp's default

@@ -1,10 +1,13 @@
 --!strict
--- Pure new-agent role labels and shell commands. The route resolves a role to
--- its configured model id; only the command removes a thinking suffix.
+-- Pure new-agent role labels and shell commands. A start on a role passes the
+-- role's name (`omp --model slow`): omp resolves it, applies its thinking
+-- suffix and records the role in the session, which a resolved model id
+-- (`--model anthropic/claude-opus-5-5`) does not (omp 18.22.0, 2026-11-17).
 local radar = require("../radar")
 
 local StartOptions = {}
 
+-- `model` is an omp role's name (`slow`); nil or `default` is omp's own.
 export type Options = { worktree: boolean?, model: string?, thinking: string? }
 
 local LEVELS: { [string]: boolean } = { auto = true, off = true, low = true, medium = true, high = true, xhigh = true, max = true }
@@ -49,13 +52,9 @@ function StartOptions.command(options: Options?, overlay_path: string?): string
 	end
 	local command = "omp"
 	local thinking = options.thinking
-	local model = options.model
-	if model ~= nil and model ~= "" and model ~= "default" then
-		local id, suffix = model_parts(model)
-		command ..= " --model " .. radar.shell_quote(id)
-		if thinking == nil or thinking == "auto" then
-			thinking = suffix
-		end
+	local role = options.model
+	if role ~= nil and role ~= "" and role ~= "default" then
+		command ..= " --model " .. radar.shell_quote(role)
 	end
 	if thinking ~= nil and thinking ~= "auto" and thinking ~= "" then
 		command ..= " --thinking " .. radar.shell_quote(thinking)

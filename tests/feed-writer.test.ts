@@ -39,7 +39,19 @@ const ctx = {
 		getSessionFile: () => "/fixture/time_fixture.jsonl",
 		getBranch: () => branch,
 		getLeafEntry: () => branch.at(-1),
+		getLeafId: () => branch.at(-1)?.id ?? null,
 		getEntry: (id: string) => branch.find(entry => entry.id === id),
+		// omp 18.22.0's reader: the newest model_change role, "default" when it
+		// names none; skipEphemeral passes over /switch and retry entries.
+		getLastModelChangeRole: (options?: { skipEphemeral?: boolean }) => {
+			for (const entry of [...branch].reverse()) {
+				if (entry.type !== "model_change") continue;
+				const role = typeof entry.role === "string" ? entry.role : "default";
+				if (options?.skipEphemeral && (role === "temporary" || role === "fallback")) continue;
+				return role;
+			}
+			return undefined;
+		},
 	},
 };
 const emit = (name: string, event: Record<string, unknown> = {}) => {
@@ -390,30 +402,23 @@ try {
 	else process.env.TERN_PANE_SOCKET = modelSocket;
 	console.log("ok   writer: current model at bind and switch, unchanged request models, context refresh and unknown provider");
 
-	// omp appends no thinking_level_change for a session that starts on "auto".
-	assert.equal(currentDocument().thinking, "auto", "a branch without a thinking entry, walked to its root, runs on auto");
-
-	// The role and thinking selector come from the newest entries omp appends
-	// for /switch (role "temporary"), Ctrl+P (the role) and Shift+Tab.
-	// A write reads them too; the 2 s watcher (not ticked here: it also sends
-	// crew notices) reads them between writes.
-	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "temporary" });
-	persist({ type: "thinking_level_change", thinkingLevel: "max", configured: "max" });
+	// The role is omp's own reader's answer, read again when the leaf moves.
+	// A write reads it too; the 2 s watcher (not ticked here: it also sends
+	// crew notices) reads it between writes.
+	persist({ type: "model_change", model: "anthropic/claude-opus-5-5" });
 	message("user", "go on");
 	let picked = flush() && currentDocument();
-	assert.equal(picked.model_role, "temporary");
-	assert.equal(picked.thinking, "max");
-	persist({ type: "model_change", model: "mistral/zai-glm-5-3", role: "smol" });
-	persist({ type: "thinking_level_change", thinkingLevel: "high", configured: "auto" });
+	assert.equal(picked.model_role, "default", "a model_change without a role is omp's default");
+	assert.equal("thinking" in picked, false, "no thinking selector: the role does not come from it");
+	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "slow" });
+	persist({ type: "model_change", model: "openai/gpt-x", role: "temporary" });
 	message("user", "and then");
 	picked = flush() && currentDocument();
-	assert.equal(picked.model_role, "smol");
-	assert.equal(picked.thinking, "auto", "the configured selector, not the level auto resolved to");
+	assert.equal(picked.model_role, "slow", "a /switch keeps the role before it");
 	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
 	picked = flush() && currentDocument();
-	assert.equal(picked.model_role, "smol", "later messages keep the role read before them");
-	assert.equal(picked.thinking, "auto");
-	console.log("ok   writer: model role and thinking selector from the newest entries, walked back to the last leaf only");
+	assert.equal(picked.model_role, "slow", "later messages keep the role");
+	console.log("ok   writer: model role from omp's own reader, read again when the leaf moves");
 
 	// A turn of several replies: a rule check made omp go on after its reply.
 	const turnOf = () => {

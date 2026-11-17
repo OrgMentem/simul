@@ -879,8 +879,7 @@ export type Agent = {
 	-- Fresh feed detail for cold-return prices and safe compaction undo.
 	model_key: string?, -- current model, else the last request's provider/model
 	current_model: string?, -- fresh feed.model; nil for older feed writers
-	model_role: string?, -- fresh feed.model_role: the newest model_change's role ("temporary" after /switch)
-	thinking: string?, -- fresh feed.thinking: the configured thinking selector ("auto" or a level)
+	model_role: string?, -- fresh feed.model_role: omp's own reading of the session's role ("default" when the entry names none, "temporary" after /switch)
 	session_file: string?,
 	context_tokens: number?,
 	compaction: Cold.Compaction?,

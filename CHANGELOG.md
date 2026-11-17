@@ -1,5 +1,27 @@
 # Agent Radar changelog
 
+## Changes in 0.154.1
+
+- **Fix: omp's drawer takes a tap on an option while a field is open**
+  (user, 2026-11-18: "failing to update radio/checkboxes on tap"). While a
+  note, Other's answer, a text field or the search was open, a tap on a
+  radio or a checkbox in the open card did nothing. The cause: while you
+  type, base.css `.ar-keep-active` gives the finger only buttons, fields,
+  links and Tern's clickable nodes (`sf-act`), and a transparent field behind
+  the content takes every other tap, so that the keyboard stays up. Before
+  0.153.0 the card's options were buttons; omp's option rows are not. Now
+  the drawer's option lists carry `actions` (`click = select`), as omp's
+  question tabs do, so a tap picks the option. The open field's text goes
+  into the card's answers first. A stale tab (dimmed until omp draws it)
+  still takes no tap. One cost on the phone: while a field is
+  open, a drag that starts on an option row puts the keyboard away (the
+  field keeps its text); a drag on text, a tab or a button keeps it.
+- **Proven with a real omp 18.22** (haiku, in a sandbox; phone client and
+  Mac): the three-step form of the report (a radio with a note, checks with
+  Other's text, a text field) and a form with two `<select>` fields (omp
+  draws each as a radio list) and a checkbox. Taps took in 0.1 to 0.4 s,
+  omp drew a new tab in about 0.4 s, and Submit gave omp the card's answers.
+
 ## Changes in 0.154.0
 
 - **The recommendation has a badge.** In the cold drawer the recommended

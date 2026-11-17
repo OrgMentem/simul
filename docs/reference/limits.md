@@ -551,18 +551,27 @@
   a probe plugin showed it on 2026-11-17 (Tern 0.9.26, omp 18.22.0). The
   card draws a copy of the pane's nodes, at most 500 (a drawer of a long
   form is about 60; a larger dialog keeps the card's own rows). Proven in a
-  sandbox on fixtures only (omp 18.22's form drawer and omp 18.15's plain
-  ask): on the Mac a pick, a check, Other… typed, a note, the tabs, Next,
-  Submit (the form's answers arrived), Hide and Show, Cancel (the ask
-  closed) and the dialog keys; in Tern's phone client (402 × 874) a tap on
-  Other… and on Note raised the soft keyboard (`softkeys.typing`) with
-  Tern's focus in the card's field, also through omp's own field step, and
-  the typed text reached the field. Not tried: a real omp, the iPhone (its
-  keyboard, touch and hold), and **Add a note** in a row's menu on the
-  iPhone, which opens the note field with no keyboard (tap the field;
-  **Note** raises it). omp draws only the tab it shows: a tab the card
-  moves to shows its last copy, or omp's tab dimmed, until omp draws it
-  (under 0.3 s in the sandbox).
+  sandbox on fixtures (omp 18.22's form drawer and omp 18.15's plain ask):
+  on the Mac a pick, a check, Other… typed, a note, the tabs, Next, Submit
+  (the form's answers arrived), Hide and Show, Cancel (the ask closed) and
+  the dialog keys; in Tern's phone client (402 × 874) a tap on Other… and on
+  Note raised the soft keyboard (`softkeys.typing`) with Tern's focus in the
+  card's field, also through omp's own field step, and the typed text
+  reached the field. Proven with a real omp 18.22.0 (haiku, 2026-11-18,
+  0.154.1), in the phone client and on the Mac: a three-step form (a radio
+  with a note, checks with Other's text, a text field) and a form of two
+  `<select>` fields (omp draws each as a radio list) and a checkbox; taps
+  and clicks took in 0.1 to 0.4 s, omp drew a new tab in about 0.4 s, and
+  Submit gave omp the card's answers (`{"region": "ap", "workers": "2",
+  "spot": "yes"}`; the note with its picked option only). Not tried: the
+  iPhone (its keyboard, touch and hold), and **Add a note** in a row's menu
+  on the iPhone, which opens the note field with no keyboard (tap the field;
+  **Note** raises it). While one of the card's fields is open, a drag that
+  starts on an option row puts the phone's keyboard away (the field keeps
+  its text; tap it again); a drag on text, a tab or a button keeps the
+  keyboard (0.154.1). omp draws only the tab it shows: a tab the card moves
+  to shows its last copy, or omp's tab dimmed, until omp draws it (under
+  0.3 s in the sandbox).
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, and the order changes only where the
   cache does not decide (see **The queue**).

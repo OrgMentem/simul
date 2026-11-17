@@ -382,6 +382,17 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 		table.insert(rows, U.node("item", ip))
 	end
 	p.selected = selected
+	-- The options take their taps while one of the card's fields is open (or
+	-- the search): base.css `.ar-keep-active` leaves the finger only buttons,
+	-- fields, links and Tern's clickable nodes (`sf-act`: a node with actions),
+	-- and the transparent field behind the content takes every other tap
+	-- (user, 2026-11-18: "failing to update radio/checkboxes on tap"). omp's
+	-- question tabs take theirs the same way. A pick puts the open field's text
+	-- into the card's answers first (lib/drawer.luau `select`); a busy drawer
+	-- (an answer on its way, a stale tab) takes none. A drag that starts on a
+	-- row still puts the phone's keyboard away (Tern's list), unlike one that
+	-- starts on text, a tab or a button.
+	p.actions = act(m, "select")
 	local kids: { any } = { U.node("list", p, rows) }
 	if lf ~= nil and lf.other and not m.busy and editing_key(m) ~= "f" .. j then
 		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j), tall))
@@ -520,6 +531,8 @@ local function plain_options(node: any, m: Ctx, path: string): any
 		table.insert(rows, U.node("item", ip))
 	end
 	p.selected = selected
+	-- The options take their taps while a field is open (`form_options`).
+	p.actions = act(m, "select")
 	local fields = m.s.fields
 	fields["other"] = path .. ".opts.g0.other"
 	for n in m.dialog.options do

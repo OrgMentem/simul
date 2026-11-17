@@ -16,7 +16,9 @@ answers it in place, on the Mac and on the phone:
   on the card until **Submit**, a tab or **Next** moves the card's form and
   omp's tab follows, Other… and **Note** (or **Add a note** in an option's
   menu) open the card's field in the drawer. On the phone a transparent
-  field lies over Other… and **Note**, so a tap raises the keyboard. **Hide**
+  field lies over Other… and **Note**, so a tap raises the keyboard. While
+  that field is open, a tap on an option puts the typed text into the
+  answers, then picks the option (0.154.1). **Hide**
   folds the drawer on the card only, and **Show** opens it again. **Cancel**
   is omp's own: the agent hears that the question was cancelled. A closed
   card, and a dialog whose nodes the list does not hold (an older omp, or a

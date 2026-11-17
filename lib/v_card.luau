@@ -1334,7 +1334,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		-- PROTOTYPE (ask-emerge): the ask button is the fold on every screen.
 		local tc = (tray :: any).p and (tray :: any).p.class or ""
 		if string.find(tc, "is-emerge", 1, true) then
-			require("../prototype/emerge/proto").mark(quick, not string.find(tc, "is-folded", 1, true) and not string.find(tc, "is-auto", 1, true))
+			require("../prototype/emerge/proto").mark(quick, not string.find(tc, "is-folded", 1, true) and not string.find(tc, "is-auto", 1, true) and not string.find(tc, "is-em-closing", 1, true))
 		end
 	end
 	if quick ~= nil then

@@ -52,11 +52,47 @@ function P.on(): boolean
 	return ok and d ~= nil and d ~= "now"
 end
 
--- The tray's classes for the bubble and animation shown.
-function P.tray_class(): string
+-- Opening and closing (round 5, the user: "why accept those limits?"). Height
+-- does not animate in Tern, so the card must not reflow while the bubble
+-- moves: for the length of the motion the line and the bubble draw as an
+-- overlay over the reply's foot (P.lift), with the old layout's room kept;
+-- then the card draws the plain layout, which looks the same. A closing
+-- bubble draws on, shrinking, until its timer ends.
+local OPEN_MS, CLOSE_MS = 300, 220
+local phases: { [number]: { name: string, token: number } } = {}
+local token = 0
+
+function P.phase(pane: number): string?
+	local ph = phases[pane]
+	return if ph ~= nil then ph.name else nil
+end
+
+-- Before the ask button's act: which way it goes, and the timer that ends
+-- the motion and draws the card again.
+function P.toggle(roster: any, value: string?)
+	local pane = tonumber(value)
+	if pane == nil or not P.on() then return end
+	local st = (roster.ui.asks or {})[tostring(pane)]
+	local hidden = st == nil or st.folded ~= false or st.auto == true
+	token += 1
+	local mine = token
+	phases[pane] = { name = if hidden then "opening" else "closing", token = mine }
+	tern.timer(if hidden then OPEN_MS else CLOSE_MS, function()
+		local ph = phases[pane]
+		if ph ~= nil and ph.token == mine then
+			phases[pane] = nil
+			pcall(function() roster.cx:render() end)
+		end
+	end)
+end
+
+-- The tray's classes for the bubble, the animation and the motion's phase.
+function P.tray_class(pane: number): string
 	local _, d = pcall(Bar.design)
 	local ok, m = pcall(Bar.second)
+	local ph = P.phase(pane)
 	return " is-emerge is-em-" .. tostring(d) .. " is-em-m-" .. (if ok and m ~= nil then m else "grow")
+		.. (if ph ~= nil then " is-em-" .. ph else "")
 end
 
 function P.bar(roster: any): any
@@ -93,28 +129,54 @@ function P.mark(quick: any, open: boolean)
 	end
 end
 
--- The context line rides up with the open bubble (round 4, the user: "the
--- ctx line should animate up with it"): the line and the bubble go into one
--- wrapper that slides up by the bubble's height while the bubble grows
--- (emerge.css `.ar-em-lift`). Runs after VCold.decorate, which looks for the
--- line at the top of the card. Only while the bubble is open: a mark's
--- pop-out hangs from the line's path, and it opens with the bubble hidden.
+-- A node's copy, for the spacer (the same keys under another parent).
+local function copy(n: any): any
+	if type(n) ~= "table" then return n end
+	local c = {}
+	for k, v in n do c[k] = copy(v) end
+	return c
+end
+
+-- While the bubble opens or closes (round 4, the user: "the ctx line should
+-- animate up with it"; round 5: no reflow while it moves), runs after
+-- VCold.decorate, which looks for the line at the top of the card:
+--   emlift (in the card's flow, the room the line and a btw answer had)
+--     spacer  hidden copies of the line and the btw answer: keeps the room
+--     holder  absolute, its foot on emlift's foot, as tall as the bubble
+--       rail  absolute, the holder's height, the card's colour: it slides
+--             up by its own height (= the bubble's), carrying
+--         head  the real line and btw answer, just above the rail
+--       the bubble
+-- The rail's colour covers the reply from the line down as it rises; the
+-- part below the bubble's foot sits under the quick row and the field.
+-- Outside the motion the card draws the plain layout, which looks the same.
 function P.lift(out: { any })
 	local at_ctx, at_tray: number? = nil, nil
 	for i, node in out do
 		local p = node.p or {}
 		if p.key == "ctx" then at_ctx = i end
-		if p.key == "asks" and string.find(p.class or "", "is-emerge", 1, true)
-			and not string.find(p.class, "is-folded", 1, true) and not string.find(p.class, "is-auto", 1, true) then
+		local c = p.class or ""
+		if p.key == "asks" and (string.find(c, "is-em-opening", 1, true) or string.find(c, "is-em-closing", 1, true))
+			and not string.find(c, "is-folded", 1, true) and not string.find(c, "is-auto", 1, true) then
 			at_tray = i
 		end
 	end
 	if at_ctx == nil or at_tray == nil or (at_tray :: number) < at_ctx then return end
-	local kids: { any } = {}
-	for _ = at_ctx, at_tray :: number do
-		table.insert(kids, table.remove(out, at_ctx))
+	local head: { any } = {}
+	for _ = at_ctx, (at_tray :: number) - 1 do
+		table.insert(head, table.remove(out, at_ctx))
 	end
-	table.insert(out, at_ctx, U.div("ar-em-lift", kids, "emlift"))
+	local tray = table.remove(out, at_ctx)
+	local spacer: { any } = {}
+	for _, n in head do table.insert(spacer, copy(n)) end
+	local phase = if string.find(tray.p.class, "is-em-opening", 1, true) then "is-em-opening" else "is-em-closing"
+	table.insert(out, at_ctx, U.div("ar-em-lift " .. phase, {
+		U.div("ar-em-spacer", spacer, "spacer"),
+		U.div("ar-em-holder", {
+			U.div("ar-em-rail", { U.div("ar-em-head", head, "head") }, "rail"),
+			tray,
+		}, "holder"),
+	}, "emlift"))
 end
 
 return P

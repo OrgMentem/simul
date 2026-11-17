@@ -4375,6 +4375,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		require("./prototype/emerge/protobar").act(act, value, function() pcall(function() roster.cx:render() end) end)
 		return
 	end
+	if act == "ask-tray" then require("./prototype/emerge/proto").toggle(roster, value) end -- PROTOTYPE (ask-emerge)
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "mp-pick" or act == "mp-off" then
 		-- The classifier model row (lib/model_pick.luau).

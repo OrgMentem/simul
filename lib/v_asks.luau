@@ -409,6 +409,9 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	end
 	local st = Asks.state(ctx.ui, agent, items)
 	local folded = Asks.folded(st)
+	-- PROTOTYPE (ask-emerge): a closing bubble draws on while it shrinks.
+	local em_phase = require("../prototype/emerge/proto").phase(agent.pane)
+	if em_phase == "closing" and (folded or st.auto == true) then folded = false end
 	local head: { any } = {
 		U.el("button", {
 			key = "fold",
@@ -447,7 +450,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	if em and not folded and #head > 1 then
 		table.insert(kids, U.div("ar-em-foot", { table.unpack(head, 2) }, "foot"))
 	end
-	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else "") .. (if em then P.tray_class() else ""), kids, "asks")
+	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else "") .. (if em then P.tray_class(agent.pane) else ""), kids, "asks")
 end
 
 -- The pop-out of the mark that is open, for the roster's layer: the

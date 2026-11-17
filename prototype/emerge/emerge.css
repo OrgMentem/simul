@@ -41,8 +41,9 @@
 	border: solid rgb(from var(--ar-warn) r g b / 45%); border-width: 0 1px 1px 0;
 	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
 	transform: rotate(45deg);
-	animation: ar-em-tail 160ms ease-out 170ms both;
 }
+.ar-mk-tray.is-em-opening.is-em-tail::after { animation: ar-em-tail 160ms ease-out 170ms both; }
+.ar-mk-tray.is-em-closing::before, .ar-mk-tray.is-em-closing::after { display: none; }
 @keyframes ar-em-tail { 0% { opacity: 0; transform: rotate(45deg) scale(0.2); } 100% { opacity: 1; transform: rotate(45deg); } }
 
 /* B, stem: a 14 px neck from the foot (over its edge) into the button,
@@ -51,8 +52,12 @@
 	content: ''; position: absolute; right: 10px; bottom: -13px; width: 14px; height: 15px; box-sizing: border-box;
 	border: solid rgb(from var(--ar-warn) r g b / 45%); border-width: 0 1px;
 	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
-	animation: ar-em-stem 150ms ease-out 170ms both;
 }
+.ar-mk-tray.is-em-opening.is-em-stem::after { animation: ar-em-stem 150ms ease-out 170ms both; }
+.ar-mk-tray.is-em-thought::before { right: 34px; bottom: -11px; width: 9px; height: 9px; }
+.ar-mk-tray.is-em-thought::after { right: 30px; bottom: -19px; width: 6px; height: 6px; }
+.ar-mk-tray.is-em-opening.is-em-thought::before { animation: ar-em-dot 140ms ease-out 200ms both; }
+.ar-mk-tray.is-em-opening.is-em-thought::after { animation: ar-em-dot 140ms ease-out 120ms both; }
 @keyframes ar-em-stem { 0% { opacity: 0; transform: translate(0, -50%) scale(1, 0); } 100% { opacity: 1; transform: none; } }
 
 /* C, thought dots: an 8 px and a 5 px dot step down and right from the
@@ -65,36 +70,38 @@
 	border: 1px solid rgb(from var(--ar-warn) r g b / 45%);
 	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
 }
-.ar-mk-tray.is-em-thought::before { right: 34px; bottom: -11px; width: 9px; height: 9px; animation: ar-em-dot 140ms ease-out 200ms both; }
-.ar-mk-tray.is-em-thought::after { right: 30px; bottom: -19px; width: 6px; height: 6px; animation: ar-em-dot 140ms ease-out 120ms both; }
+/* (sizes above) */
 @keyframes ar-em-dot { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
 
-/* Motion (second axis). Scale works about the centre in Tern (ui-engine.md,
-   motion): a translate first puts the small bubble where it starts. */
-/* a, grow: out of the button (bottom right), a soft spring. */
-.ar-mk-tray.is-em-m-grow { animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
+/* Motion (second axis), only while the bubble opens: the card then draws it
+   in the overlay (P.lift), with its foot where it ends. Scale works about
+   the centre in Tern (ui-engine.md, motion): a translate first puts the
+   small bubble where it starts. */
+/* a, grow: out of the button (its centre 26 px under the bubble's foot and
+   17 px in from its right edge), a soft spring. */
+.ar-mk-tray.is-em-opening.is-em-m-grow { animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
 @keyframes ar-em-grow {
-	0% { opacity: 0; transform: translate(46%, 60%) scale(0.08); }
+	0% { opacity: 0; transform: translate(46%, calc(50% + 26px)) scale(0.08); }
 	60% { opacity: 1; }
 	100% { opacity: 1; transform: none; }
 }
 /* b, pop: the same start, faster, past full size and back. */
-.ar-mk-tray.is-em-m-pop { animation: ar-em-pop 320ms ease-out both; }
+.ar-mk-tray.is-em-opening.is-em-m-pop { animation: ar-em-pop 320ms ease-out both; }
 @keyframes ar-em-pop {
-	0% { opacity: 0; transform: translate(46%, 60%) scale(0.05); }
+	0% { opacity: 0; transform: translate(46%, calc(50% + 26px)) scale(0.05); }
 	50% { opacity: 1; transform: scale(1.04); }
 	75% { transform: scale(0.985); }
 	100% { opacity: 1; transform: none; }
 }
 /* c, unfurl: full width at once, unrolling upward from its foot. */
-.ar-mk-tray.is-em-m-unfurl { animation: ar-em-unfurl 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.ar-mk-tray.is-em-opening.is-em-m-unfurl { animation: ar-em-unfurl 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
 @keyframes ar-em-unfurl {
 	0% { opacity: 0; transform: translate(0, 50%) scale(1, 0.02); }
 	40% { opacity: 1; }
 	100% { opacity: 1; transform: none; }
 }
 /* d, rise: no scale; it fades in and slides up 14 px. */
-.ar-mk-tray.is-em-m-rise { animation: ar-em-rise 220ms ease-out both; }
+.ar-mk-tray.is-em-opening.is-em-m-rise { animation: ar-em-rise 220ms ease-out both; }
 @keyframes ar-em-rise {
 	0% { opacity: 0; transform: translate(0, 14px); }
 	100% { opacity: 1; transform: none; }
@@ -112,17 +119,40 @@
 .ar-qa-row.is-em.is-asks-only > .ar-qa-scroll { display: none; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-em.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
 
-/* The context line rides up with the bubble (round 4): the line and the
-   bubble share `.ar-em-lift` (proto.luau P.lift), which starts one bubble
-   height down (its own height less the 18 px line) and slides up on the
-   bubble's timing. The bubble's own start then needs only half its height
-   up plus 26 px (the button's centre under its foot) to begin at the
-   button: the two moves add up to the plain grow's path. */
-.ar-em-lift { display: flex; flex-direction: column; min-width: 0; animation: ar-em-lift 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
-@keyframes ar-em-lift { 0% { transform: translate(0, calc(100% - 18px)); } 100% { transform: none; } }
-.ar-em-lift > .ar-mk-tray.is-em-m-grow { animation-name: ar-em-grow-l; }
-@keyframes ar-em-grow-l {
-	0% { opacity: 0; transform: translate(46%, calc(-50% + 26px)) scale(0.08); }
-	60% { opacity: 1; }
-	100% { opacity: 1; transform: none; }
+/* The motion's overlay (proto.luau P.lift): no reflow while the bubble
+   moves. emlift keeps the room the line (and a btw answer) had before; the
+   holder hangs from its foot, as tall as the bubble; the rail, as tall too,
+   carries the line on its top edge and slides up by its own height while
+   the bubble grows. The rail's colour covers the reply under the line;
+   below the bubble's foot the quick row and the field draw over it. */
+.ar-em-lift { position: relative; z-index: 2; display: flex; flex-direction: column; min-width: 0; }
+.ar-em-spacer { display: flex; flex-direction: column; visibility: hidden; pointer-events: none; }
+.ar-em-holder { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; }
+.ar-em-rail { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: var(--ar-surface); }
+.ar-em-head { position: absolute; left: 0; right: 0; bottom: 100%; display: flex; flex-direction: column; background: var(--ar-surface); }
+.ar-em-holder > .ar-mk-tray.is-emerge { z-index: 1; }
+.ar-em-lift.is-em-opening .ar-em-rail { animation: ar-em-rail-in 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
+@keyframes ar-em-rail-in { 0% { transform: translate(0, 100%); } 100% { transform: none; } }
+/* Closing: the same path backwards, a little faster, and the bubble fades
+   into the button. */
+.ar-em-lift.is-em-closing .ar-em-rail { animation: ar-em-rail-out 200ms cubic-bezier(0.5, 0, 0.75, 0.2) both; }
+@keyframes ar-em-rail-out { 0% { transform: none; } 100% { transform: translate(0, 100%); } }
+.ar-mk-tray.is-em-closing { pointer-events: none; animation: ar-em-shrink 200ms cubic-bezier(0.5, 0, 0.75, 0.2) both; }
+@keyframes ar-em-shrink {
+	0% { opacity: 1; transform: none; }
+	70% { opacity: 1; }
+	100% { opacity: 0; transform: translate(46%, calc(50% + 26px)) scale(0.08); }
 }
+/* The quick row and the field draw over the rail's lower part. */
+.ar-quicks.ar-qa-row.is-em { position: relative; z-index: 3; }
+.ar-card.is-open > .ar-reply { z-index: 3; }
+/* The line as the card draws it under the reply (cards.css, end): 18 px
+   over the reply's foot (emlift's -18 px), its own fade; so the head has no
+   colour of its own. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-lift { margin-top: -18px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-em-spacer, .ar-em-head) > .sf-meter[data-role='ar.context'] {
+	height: 18px; margin: 0; pointer-events: none;
+	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-head > .sf-meter[data-role='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) { top: 4px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-head { background: none; }

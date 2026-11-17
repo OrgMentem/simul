@@ -1,5 +1,13 @@
 # Agent Radar changelog
 
+## Changes in 0.151.1
+
+- Card reply fields use 20px lines and an 80px four-line scrolling cap.
+  Send and Stop stay vertically centred after pixel rounding, without changing
+  font size or button size. Dialog and settings fields keep their existing spacing.
+- The new-agent toolbar has equal top and bottom padding, keeping its height
+  unchanged while centring the send button.
+
 ## Changes in 0.151.0
 
 - Context colours, closed-card marks and counts use the resolved warning and

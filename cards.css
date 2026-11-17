@@ -1309,6 +1309,14 @@
 [data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
 }
+/* Even line heights keep the inset buttons centred after paint rounding. */
+[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) > .sf-editor,
+[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) > .sf-editor :is(.sf-text,span) {
+	line-height: 20px;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) > .sf-editor.capped > .sf-ed-scroll {
+	max-height: 80px !important;
+}
 [data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f,.ar-naf-field.is-message) .sf-editor.capped .sf-caret {
 	box-sizing: content-box;
 	border-bottom: 3px solid transparent;

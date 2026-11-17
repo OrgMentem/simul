@@ -56,17 +56,8 @@
 .ar-cold-opt-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
 .ar-cold-now { font: 600 13px var(--mono); color: var(--t1); white-space: nowrap; }
 .ar-cold-after { font: 10px var(--mono); color: var(--t3); white-space: nowrap; }
-.ar-cold-pop button.ar-cold-foot.ar-cold-foot {
-	display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 6px; height: 28px; padding: 0 2px;
-	border: 0; background: none; box-shadow: none; color: var(--t3); font-size: 11px; white-space: nowrap; cursor: pointer;
-}
-.ar-cold-pop .ar-cold-foot .sf-icon { width: 12px; height: 12px; }
-.ar-cold-foot-t { overflow: hidden; text-overflow: ellipsis; }
 .ar-cold-learning { display: block; margin: 4px 13px 10px; color: var(--t3); font-size: 12px; }
 .ar-cold-setting .ar-choice-segments { flex-wrap: wrap; justify-content: flex-end; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-cold-setting.is-steps { flex-direction: column; align-items: stretch; gap: 8px; }
-.ar-cold-setting.is-steps .ar-set-r { align-self: stretch; width: 100%; min-width: 0; }
-.ar-cold-setting.is-steps .ar-cold-steps { flex-wrap: wrap; justify-content: flex-start; width: 100%; min-width: 0; }
 .ar-cold-held { flex: none; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
 .ar-cold-held-question { display: flex; gap: 6px; align-items: flex-start; color: var(--t2); font-size: 12px; line-height: 16px; }
 .ar-cold-held-question > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--sf-c-accent); }
@@ -88,13 +79,13 @@
 }
 @media (max-width: 520px) {
 	.ar-cold-pop { right: 4px; left: 4px; width: auto; max-width: none; }
-	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-pop button.ar-cold-foot.ar-cold-foot, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
+	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
 	.ar-cold-held button.ar-cold-held-button { height: 44px; min-height: 44px; }
 }
 @media (max-height: 500px) {
 	.ar-cold-pop { top: 8px; bottom: 8px; max-height: none; }
-	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-pop button.ar-cold-foot.ar-cold-foot { min-height: 44px; }
+	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; }
 	.ar-cold-held button.ar-cold-held-button { height: 44px; }
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }

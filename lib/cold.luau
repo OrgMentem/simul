@@ -22,7 +22,9 @@ export type Prices = { key: string, model: Model, ttl: number?, price: number?, 
 export type Facts = { tokens: number, summary: Compaction?, here: Prices, cheaper: Prices?, role: string? }
 export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_worse: number?, cover: number?, status_or_go: boolean, msg_len: number }
 export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
-export type Settings = { rule: string, size: number, cost: number, when: string, anyway: string, steps: { [string]: boolean } }
+-- One threshold (user, 2026-11-17): the next send's price that makes a card
+-- without a summary warn; 0 is off. Unpriced models warn from UNPRICED tokens.
+export type Settings = { cost: number }
 
 local function finite(n: any): boolean
 	return type(n) == "number" and n == n and n >= 0 and n < math.huge
@@ -127,15 +129,13 @@ function Cold.miss(model: Model, key: string, tokens: number, ttl: number?): num
 	return rate / 1e6
 end
 
-function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, steps: { [string]: boolean }?): Prices
+function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?): Prices
 	local function price(n: number): number?
 		local rate = Cold.miss(model, key, n, ttl)
 		return if rate ~= nil then n * rate else nil
 	end
 	local ways: { Way } = {}
 	local function add(id: string, label: string, icon: string, command: string, n: number, call: boolean)
-		local setting = if id == "snap" then "snapcompact" elseif id == "full" then nil else id
-		if steps ~= nil and before == nil and setting ~= nil and steps[setting] == false then return end
 		local later = price(n)
 		table.insert(ways, { id = id, label = label, icon = icon, cmd = command, after = n,
 			price = if call and later ~= nil then tokens * rates(model, tokens).input / 1e6 + later else later,
@@ -155,17 +155,11 @@ function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, be
 	return { key = key, model = model, ttl = ttl, price = price(tokens), ways = ways, fits = tokens <= model.window }
 end
 
+Cold.UNPRICED = 100000
+
 function Cold.settings(raw: any): Settings
 	local r = if type(raw) == "table" then raw else {}
-	local steps = {}
-	for _, id in { "shake", "snapcompact", "compact", "handoff", "model" } do steps[id] = type(r.steps) ~= "table" or r.steps[id] ~= false end
-	return {
-		rule = if table.find({ "size", "cost", "reply", "learn" }, r.rule) ~= nil then r.rule else "cost",
-		size = if table.find({ 0, 50000, 100000, 200000 }, r.size) ~= nil then r.size else 100000,
-		cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1,
-		when = if r.when == "read" then "read" else "reply",
-		anyway = if r.anyway == "keep" or r.anyway == "stop" then r.anyway else "double", steps = steps,
-	}
+	return { cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1 }
 end
 
 function Cold.cold(agent: any, now: number): boolean
@@ -191,16 +185,16 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	end
 	local ttl = if type(agent.cache) == "table" then agent.cache.ttl else nil
 	local before = if summary ~= nil then summary.before else nil
-	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, settings.steps) }
+	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before) }
 	local now_on = ModelRole.current(if type(roles) == "table" then roles else nil, Cold.model_key(agent.current_model), agent.thinking, agent.model_role)
 	local role, cheaper = Cold.cheaper(roles, key, now_on)
-	if settings.steps.model and cheaper ~= nil and models[cheaper] ~= nil then
-		f.cheaper, f.role = Cold.prices(tokens, models[cheaper], cheaper, ttl, before, settings.steps), role
+	if cheaper ~= nil and models[cheaper] ~= nil then
+		f.cheaper, f.role = Cold.prices(tokens, models[cheaper], cheaper, ttl, before), role
 	end
 	return f
 end
 
-function Cold.warns(f: Facts, settings: Settings, typing: boolean, ignored: number): boolean
+function Cold.warns(f: Facts, settings: Settings): boolean
 	if f.summary ~= nil then return true end
 	local base = f.here.price or f.tokens
 	local best = base
@@ -211,12 +205,9 @@ function Cold.warns(f: Facts, settings: Settings, typing: boolean, ignored: numb
 		end
 	end
 	if base <= 0 or 1 - best / base < 0.2 then return false end
-	if settings.rule == "size" or f.here.price == nil then return settings.size > 0 and f.tokens >= settings.size end
 	if settings.cost <= 0 then return false end
-	if settings.rule == "reply" and settings.when == "reply" and not typing then return false end
-	if settings.rule == "learn" and settings.anyway == "stop" and ignored > 0 then return false end
-	local threshold = settings.cost * (if settings.rule == "learn" and settings.anyway == "double" then 2 ^ math.min(ignored, 20) else 1)
-	return (f.here.price :: number) >= threshold
+	if f.here.price == nil then return f.tokens >= Cold.UNPRICED end
+	return (f.here.price :: number) >= settings.cost
 end
 
 -- Lua frontier patterns implement bench5.py's ASCII word boundaries, not substrings.

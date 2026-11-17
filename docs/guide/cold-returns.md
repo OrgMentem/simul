@@ -72,22 +72,14 @@ Read the held default before you send again.
 
 ## A cold agent without a summary
 
-The cold popup offers shake, snapcompact, compact, and handoff when no summary is available.
-It also shows the warning rule and its settings.
+The cold popup offers shake, snapcompact, compact, hand off, and the cheaper model role when no summary is available.
 These choices do not provide the restore action of an undoable summary.
 
-The warning settings control when the context line shows the cold warning:
-
-| Setting | Choices |
-| --- | --- |
-| Size | Off, 50K, 100K, or 200K tokens; default 100K. |
-| Cost | Off, $0.50, $1, $2, or $5; default $1. |
-| At reply | While you write, or always. |
-| Learns | Keep the threshold, double it, or stop this card's warnings after you send while it warns. |
-
-The steps settings enable shake, snapcompact, compact, handoff, and a cheaper model role.
-These settings never disable the summary's undo actions or the recommender's send choice.
-The learning choice applies to this card only during the current roster run.
+One setting controls when such a card shows the cold warning: **Settings → General → Cold cache warning**, the next send's price at which it warns.
+The choices are Off, $0.50, $1, $2, or $5; the default is $1.
+A model without a catalog price warns from 100K tokens of context.
+A card warns only when some choice costs at least 20% less than sending as is.
+A card with an undoable summary always shows its choices, whatever the setting.
 
 ## Prices and the catalog
 

@@ -1,5 +1,16 @@
 # Agent Radar changelog
 
+## Changes in 0.142.1
+
+The cold-cache warning has one setting (user, 2026-11-17: "reduce to one
+threshold, and drop the steps chips too, and the settings button on the
+popup"): **Cold cache warning**, the next send's price at which a card
+without a summary warns (Off, $0.50, **$1**, $2, $5). The Size, At reply
+and Learns rules, their settings and the "Steps the warning offers" chips
+are gone: such a card always offers every step and the cheaper role. A
+model without a catalog price warns from 100K tokens. The popup has no
+settings line at its foot. A saved older setting keeps only its price.
+
 ## Changes in 0.142.0
 
 Radar knows which omp model role a session runs on (user, 2026-11-17: "can

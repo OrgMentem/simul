@@ -36,7 +36,6 @@ local ordinary = Cold.prices(300000, model, "anthropic/opus", 3600, nil)
 check("ordinary cold popup has four steps", #ordinary.ways == 4)
 check("ordinary snap uses half the context", ordinary.ways[2].after == 150000)
 check("a step over the model window cannot run", Cold.prices(37000, { name = "Small", window = 100000, cost = model.cost }, "anthropic/small", 3600, 369000).ways[1].off == true)
-check("settings never hide summary restore choices", #Cold.prices(37000, model, "anthropic/opus", 3600, 369000, { snapcompact = false, handoff = false }).ways == 2)
 check("restore outcomes outside the feed's set read as absent", Cold.restore({ from = "c", outcome = "maybe", at = 1 }) == nil
 	and Cold.restore({ from = "c", outcome = "refused", at = 1 }).outcome == "refused")
 check("room uses 850K tokens", Cold.room(184500) == 665500)
@@ -69,16 +68,14 @@ do
 			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", nil) == nil
 			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", "slow") == "slow")
 end
-local settings = Cold.settings(nil)
-check("warning defaults match the prototype", settings.rule == "cost" and settings.cost == 1 and settings.size == 100000)
+local settings = Cold.settings({ rule = "size", size = 50000 })
+check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)
 local f = { tokens = 37000, summary = summary, here = prices }
-check("summary always exposes the choices", Cold.warns(f, Cold.settings({ cost = 0 }), false, 0))
+check("summary always exposes the choices", Cold.warns(f, Cold.settings({ cost = 0 })))
 local plain = { tokens = 300000, here = ordinary }
-check("ordinary cold cost warning", Cold.warns(plain, settings, false, 0))
-check("at reply rule waits for typing", not Cold.warns(plain, Cold.settings({ rule = "reply" }), false, 0))
-check("at reply rule warns while typing", Cold.warns(plain, Cold.settings({ rule = "reply" }), true, 0))
-check("learned stop hides that warning", not Cold.warns(plain, Cold.settings({ rule = "learn", anyway = "stop" }), false, 1))
-check("learned doubling raises the threshold", not Cold.warns(plain, Cold.settings({ rule = "learn" }), false, 2))
+check("ordinary cold cost warning", Cold.warns(plain, settings))
+check("a higher threshold hides it", not Cold.warns(plain, Cold.settings({ cost = 5 })))
+check("off hides it", not Cold.warns(plain, Cold.settings({ cost = 0 })))
 local status, go = Cold.cues("What is the status?")
 check("status cue", status and not go)
 status, go = Cold.cues("  Please do the changes")

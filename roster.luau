@@ -3595,7 +3595,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		save_now(roster)
 		return
 	end
-	require("./lib/v_cold").sent(roster, agent, text)
 	-- A command held for the turn's end is on its way now (a menu's command
 	-- sent beside it leaves the hold on the field's text).
 	if prompt == nil then

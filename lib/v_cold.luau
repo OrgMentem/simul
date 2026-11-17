@@ -12,7 +12,7 @@ local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
 local function state(ui: any): any
-	if states[ui] == nil then states[ui] = { pop = {}, alt = {}, ignored = {}, held = {}, bypass = {}, sequence = 0 } end
+	if states[ui] == nil then states[ui] = { pop = {}, alt = {}, held = {}, bypass = {}, sequence = 0 } end
 	return states[ui]
 end
 
@@ -245,20 +245,8 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	return true
 end
 
-function V.sent(roster: any, agent: any, text: string)
-	if C.is_command(text) then return end
-	local ctx = context(roster)
-	local d, s = data(ctx), state(roster.ui)
-	local f = facts(ctx, agent)
-	if f ~= nil and d.settings.rule == "learn" and Cold.warns(f, d.settings, true, s.ignored[agent.pane] or 0) then
-		s.ignored[agent.pane] = (s.ignored[agent.pane] or 0) + 1
-		s.pop[agent.pane] = nil
-	end
-end
-
 local function warns(ctx: any, agent: any, f: Cold.Facts): boolean
-	local typing = ctx.ui.editing == agent.pane or string.find(draft_text(ctx.ui, agent.pane), "%S") ~= nil
-	return Cold.warns(f, data(ctx).settings, typing, state(ctx.ui).ignored[agent.pane] or 0)
+	return Cold.warns(f, data(ctx).settings)
 end
 
 function V.line(ctx: any, agent: any): any
@@ -274,10 +262,6 @@ end
 
 local function price(p: Cold.Prices, n: number?, tokens: number): string
 	return if n ~= nil then Cold.money(n) else Cold.short(tokens) .. " tokens"
-end
-
-local function rule_line(settings: Cold.Settings): string
-	return if settings.rule == "size" then "from " .. Cold.short(settings.size) else "from " .. Cold.money(settings.cost)
 end
 
 -- Each choice's name and what the agent keeps after it. After a summary the
@@ -350,9 +334,6 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 		table.insert(opts, option(pane, { id = way.id, label = NAMES[way.id] or way.label, icon = way.icon, after = way.after, price = way.price, estimate = way.estimate, off = way.off }, p, move, decision, sub))
 	end
 	table.insert(out, U.div("ar-cold-opts", opts, "opts"))
-	local rate = Cold.miss(p.model, p.key, f.tokens, p.ttl)
-	table.insert(out, U.el("button", { key = "foot", class = "ar-cold-foot", title = "Prices from omp's model catalog; open the warning settings",
-		actions = { click = "cold-settings" } }, { U.icon("sliders"), U.text("ar-cold-foot-t", (if rate ~= nil then Cold.money(rate * 1e6) .. "/M" else "No catalog price") .. " · warns " .. rule_line(data(ctx).settings), "t") }))
 	return out
 end
 
@@ -403,29 +384,15 @@ local function segments(name: string, current: any, options: { { any } }): any
 	return U.div("ar-choice-segments", kids, "segments")
 end
 
-local function row(key: string, label: string, hint: string, right: any): any
-	return U.div("ar-set ar-choice-setting ar-cold-setting" .. (if key == "cold-steps" then " is-steps" else ""), { U.div("ar-set-b", { U.text("ar-set-l", label), U.text("ar-set-h", hint) }, "b"), U.div("ar-set-r", { right }, "r") }, key)
-end
-
 function V.settings_rows(ctx: any): { any }
 	local settings = data(ctx).settings
 	local raw = get(Cold.COUNTS_KEY)
 	local counts = if type(raw) == "table" then raw else {}
-	local out = { U.text("ar-cold-learning", "Recommendations: " .. tostring(counts.shown or 0) .. " shown · " .. tostring(counts.accepted or 0) .. " accepted", "cold-counts"),
-		row("cold-rule", "Warning rule", "What makes a cold card warn", segments("rule", settings.rule, { { "size", "Size" }, { "cost", "Cost" }, { "reply", "At reply" }, { "learn", "Learns" } })) }
-	if settings.rule == "size" then
-		table.insert(out, row("cold-size", "Cold cache warning", "The context size that shows the warning", segments("size", settings.size, { { 0, "Off" }, { 50000, "50K" }, { 100000, "100K" }, { 200000, "200K" } })))
-	else
-		table.insert(out, row("cold-cost", "Cold cache warning", "The next send's price; unpriced models use the size rule", segments("cost", settings.cost, { { 0, "Off" }, { 0.5, "$0.50" }, { 1, "$1" }, { 2, "$2" }, { 5, "$5" } })))
-		if settings.rule == "reply" then table.insert(out, row("cold-when", "Show the warning", "Show it while writing or whenever the card opens", segments("when", settings.when, { { "reply", "While I write" }, { "read", "Always" } }))) end
-		if settings.rule == "learn" then table.insert(out, row("cold-anyway", "When I send anyway", "Keep, double or stop that card's warning", segments("anyway", settings.anyway, { { "keep", "Keep" }, { "double", "Raise it" }, { "stop", "Stop" } }))) end
-	end
-	local chips = {}
-	for _, step in { { "shake", "shake" }, { "snapcompact", "snapcompact" }, { "compact", "compact" }, { "handoff", "hand off" }, { "model", "Cheaper role" } } do
-		table.insert(chips, U.button(step[1], step[2], "cold-step=" .. step[1], { class = "ar-choice" .. (if settings.steps[step[1]] then " is-primary" else "") }))
-	end
-	table.insert(out, row("cold-steps", "Steps the warning offers", "Summary restore choices always remain available", U.div("ar-choice-segments ar-cold-steps", chips, "segments")))
-	return out
+	return { U.text("ar-cold-learning", "Recommendations: " .. tostring(counts.shown or 0) .. " shown · " .. tostring(counts.accepted or 0) .. " accepted", "cold-counts"),
+		U.div("ar-set ar-choice-setting ar-cold-setting", {
+			U.div("ar-set-b", { U.text("ar-set-l", "Cold cache warning"), U.text("ar-set-h", "Warn when the next send costs this much; cards with a summary always show their choices") }, "b"),
+			U.div("ar-set-r", { segments("cost", settings.cost, { { 0, "Off" }, { 0.5, "$0.50" }, { 1, "$1" }, { 2, "$2" }, { 5, "$5" } }) }, "r"),
+		}, "cold-cost") }
 end
 
 function V.act(roster: any, act: string, value: string?, run: (string, string?) -> ()): boolean
@@ -442,19 +409,11 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 	elseif act == "cold-alt" then
 		local pane, alt = string.match(value or "", "^(%d+):([01])$")
 		if pane ~= nil then s.alt[tonumber(pane)] = alt == "1" end
-	elseif act == "cold-settings" then
-		s.pop = {}
-		run("sheet-settings", nil)
-	elseif act == "cold-set" or act == "cold-step" then
+	elseif act == "cold-set" then
 		local settings = Cold.settings(get(Cold.SETTINGS_KEY))
-		if act == "cold-step" then
-			if value ~= nil and settings.steps[value] ~= nil then settings.steps[value] = not settings.steps[value] end
-		else
-			local name, choice = string.match(value or "", "^(%a+):(.+)$")
-			if name ~= nil then (settings :: any)[name] = tonumber(choice) or choice end
-		end
+		local name, choice = string.match(value or "", "^(%a+):(.+)$")
+		if name ~= nil then (settings :: any)[name] = tonumber(choice) or choice end
 		Kv.shared(tern, Cold.SETTINGS_KEY, Cold.settings(settings))
-		s.ignored = {}
 	elseif act == "cold-go" then
 		local pane_text, way_id, where = string.match(value or "", "^(%d+):(%a+):(%a+)$")
 		local pane = tonumber(pane_text)

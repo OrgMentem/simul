@@ -134,10 +134,10 @@ takes no name, and omp sent `/model haiku` to the model as a message; the
 notice names `/switch NAME`, which sets this session's model.
 
 *From the menu* (0.88.0): an omp card's menu (right-click, or touch and
-hold), for an agent at its prompt or working, has **hand off the context
-(/handoff)**, **Compact the context (/compact)** and **this session on
-default / smol / slow: MODEL** (omp's model roles, `/switch MODEL`; read
-from omp's config at most every 30 s).
+hold), for an agent at its prompt or working, has **Hand off to new
+session** (`/handoff`), **Compact context** (`/compact`) and, in a group of
+their own, **Switch to MODEL (ROLE)** for omp's default, smol and slow roles
+(`/switch MODEL`; read from omp's config at most every 30 s).
 A closed card marks context at 85 % or more with a red percentage;
 open the card to hand off through its menu or quick action.
 Each command goes as typed in the card's field (an empty one), with what it

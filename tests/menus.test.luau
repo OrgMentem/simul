@@ -127,8 +127,8 @@ end
 local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600, seen = false } })
 local menu = agent_menu(needs, "agents")
 check(
-	"needs-you card: new agent, copy path, terminal, git block, Files pane, copy message, snooze, mark as done (its x closes it; no jump or reply: a click reaches them)",
-	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=a7|/work/ledger terminal=/work/ledger git-agent=7 files-agent=7 copy-text=7 snooze=7 dismiss=7",
+	"needs-you card: snooze and mark as done first, then new agent, copy path, copy message, terminal, git block, Files pane (its x closes it; no jump or reply: a click reaches them)",
+	table.concat(ids(menu), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 terminal=/work/ledger git-agent=7 files-agent=7",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
@@ -165,7 +165,7 @@ check("a dismissed undrawn agent's menu restarts it", has(agent_menu(agent(17, "
 check("an undrawn agent in the queue has no restart entry (its card's button does it)", not has(agent_menu(agent(18, "needs", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=18"))
 check("an undrawn agent whose omp the window has not found has no restart entry", not has(agent_menu(agent(19, "working", "working", { undrawn = true }), "agents"), "sheet-restart=19"))
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
-check("no folder but a needs-you card with a cold cache: only copy message and mark as done (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 dismiss=12")
+check("no folder but a needs-you card with a cold cache: only mark as done and copy message (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "dismiss=12 copy-text=12")
 check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
 
 -- omp's own commands: an omp at its prompt or working; a role's /switch only
@@ -174,6 +174,15 @@ local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
 check("an omp's menu hands off and compacts its context", has(omp_menu, "cmd=20:handoff") and has(omp_menu, "cmd=20:compact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
 check("a role's model switches this session", has(omp_menu, "cmd=20:switch anthropic/claude-haiku-5-5") and has(omp_menu, "cmd=20:switch openai-codex/gpt-6.1-terra"))
+do
+	local labelled = Menus.agent(agent(23, "working", "working", { omp = current }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
+	check(
+		"a switch entry names the model without its provider, then the role; a thinking level shows as a word, auto not at all",
+		entry(labelled, "cmd=23:switch anthropic/claude-opus-5-5").label == "Switch to claude-opus-5-5 (default)"
+			and entry(labelled, "cmd=23:switch mistral/zai-glm-5-3:auto").label == "Switch to zai-glm-5-3 (smol)"
+			and entry(labelled, "cmd=23:switch anthropic/claude-opus-5-5:max").label == "Switch to claude-opus-5-5 max (slow)"
+	)
+end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "cmd=20:switch bad model; rm -rf"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
 

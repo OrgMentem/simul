@@ -13,8 +13,8 @@ A worker whose lead closed is in no crew. An agent that nothing spawned,
 or one started before 0.119.0, reports to you and is in no crew: Radar
 never guesses a parent.
 
-A worker's menu has **Leave the crew (it reports to you)**; a spawned
-agent that reports to you has **Join its parent's crew**. The choice is
+A worker's menu has **Leave crew (reports to you)**; a spawned
+agent that reports to you has **Join parent's crew**. The choice is
 kept in one kv key per omp session (`reports_v1.<session>`, so two windows
 never merge one map) and counts while it is newer than the spawn. Leaving
 cancels the lead's messages to the worker that are open at the tap: the

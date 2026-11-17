@@ -28,51 +28,71 @@ replies opened the agent's menu.
 | Where | Entries |
 | --- | --- |
 | An agent's card or line | the agent entries below, when their conditions hold |
-| A background agent's row (in a closed window) | **Copy the path**, **Open a terminal here**, when its folder is known |
-| A project card (its header and the space between its lines) | **Copy the path**, **Open a terminal here**, **Open in the git block** when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane |
-| A past session's line | **Copy the session file's path**, **Copy the resume command**; also **Copy the path** and **Open a terminal here** when the project's folder is known |
+| A background agent's row (in a closed window) | **Copy path**, **Open terminal here**, when its folder is known |
+| A project card (its header and the space between its lines) | **Copy path**, **Open terminal here**, **Open in git block** when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane |
+| A past session's line | **Copy session file path**, **Copy resume command**; also **Copy path** and **Open terminal here** when the project's folder is known |
 
 A menu that would hold only its header is not attached, such as an unknown
 project with fewer than two agents that need you.
 
 ## Agent entries
 
-- **New agent in this project** shows when the agent has a folder, outside
-  the projects view, where the project header already has a plus.
-- **Review the restart** shows for an idle agent on an older omp.
-- **Restart it (Tern stopped drawing it)** shows for an undrawn omp agent
-  outside the needs-you lane. It takes the place of **Review the restart**.
-  A needs-you card already has a restart button.
-- **Copy the path** and **Open a terminal here** show when the agent has a folder.
-- **Open its folder in the git block** and **Show its folder in the Files pane**
-  show when that folder has an absolute path.
-- **Copy the last message** shows when the agent has a nonempty message.
-- **Hand off the context (/handoff)** and **Compact the context (/compact)**
-  show for an omp at its prompt or working, while Tern still draws it.
-  A working agent waits until its turn ends before it runs these commands.
-- **This session on** _role_: _model_ follows those context commands, with one
-  entry for each configured **default**, **smol** or **slow** role (0.88.0).
-  It sends `/switch` with that role's model and changes only this session.
+The entries come in groups, in this order (0.140.0): what moves the card,
+then its folder and text, then omp's context commands, then its models, and
+**Close the agent** last. A line divides two groups. A label is a verb and its
+object, without articles.
+
+What moves the card:
+
 - **Snooze** shows for a needs-you agent outside a crew when its cache has
   more than two minutes left.
 - **Mark as done** shows for every needs-you agent and moves it to idle
   without closing its pane.
 - **Wake: back to needs you** shows for a snoozed agent outside the needs-you lane.
-- **Join its parent's crew** shows for a spawned omp session that reports to you.
-- **Leave the crew (it reports to you)** shows for a spawned omp session
+- **Review the restart** shows for an idle agent on an older omp.
+- **Restart it (Tern stopped drawing it)** shows for an undrawn omp agent
+  outside the needs-you lane. It takes the place of **Review the restart**.
+  A needs-you card already has a restart button.
+- **Join parent's crew** shows for a spawned omp session that reports to you.
+- **Leave crew (reports to you)** shows for a spawned omp session
   that does not report to you.
+
+Its folder and text:
+
+- **New agent here** shows when the agent has a folder, outside
+  the projects view, where the project header already has a plus.
+- **Copy path** shows when the agent has a folder.
+- **Copy last message** shows when the agent has a nonempty message.
+- **Open terminal here** shows when the agent has a folder.
+- **Open in git block** and **Show in Files pane**
+  show when that folder has an absolute path.
+
+omp's commands, for an omp at its prompt or working, while Tern still draws it:
+
+- **Hand off to new session** sends `/handoff` and **Compact context** sends
+  `/compact`. A working agent waits until its turn ends before it runs these
+  commands.
+- **Switch to** _model_ (_role_) shows in a group of its own, with one entry
+  for each configured **default**, **smol** or **slow** role (0.88.0). It
+  sends `/switch` with that role's model and changes only this session. The
+  label leaves out the provider and shows a thinking level as a word:
+  `anthropic/claude-opus-5-5:max` shows as `claude-opus-5-5 max`. The level
+  `auto` does not show.
+
+Last:
+
 - **Close the agent** shows only on a parked agent's row in the idle lane.
   It opens the confirmation sheet and uses red text.
 
 ## What the entries do
 
-- **Open a terminal here** opens a shell tab in the agent's, project's or
+- **Open terminal here** opens a shell tab in the agent's, project's or
   session's folder (`cx.layout:new_tab({ cwd })`, by the window half as the
   `terminal` action). The focus moves to the new tab; no notice says so. A folder that is gone gives an error toast.
-- **Open in the git block** shows the project's folder in Tern's git block,
+- **Open in git block** shows the project's folder in Tern's git block,
   as a tap on the card's git facts does; the menu entry also works while the
   git chip is off or the repo is clean, when the header has no facts.
-- **Show its folder in the Files pane** (0.100.5) shows Tern's own Files pane,
+- **Show in Files pane** (0.100.5) shows Tern's own Files pane,
   the file tree, with the agent's folder: the agent's pane comes forward and
   takes the focus, then the pane shows, and it lists the focused block's
   folder. This works outside a repository, where the git block entry refuses.
@@ -84,11 +104,11 @@ project with fewer than two agents that need you.
 - **Dismiss all that need you** marks each needs-you agent in the project
   as done. The agents leave the queue until their state changes; their panes
   stay open.
-- **Copy the last message** copies the whole message when the roster can read
+- **Copy last message** copies the whole message when the roster can read
   it (an idle agent's transcript, or the full text an open card asked for),
   else the list's own copy, which is cut at 600 characters, and the dock says
   `Message copied (shortened)` (the one copy notice left: a cut message changes what a paste gives).
-- **Copy the resume command** copies `cd -- <folder> && omp --resume <file>`,
+- **Copy resume command** copies `cd -- <folder> && omp --resume <file>`,
   quoted for a POSIX shell (the command the resume tab runs). A live agent has
   no entry: the roster does not hold its session file.
 

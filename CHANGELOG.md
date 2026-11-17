@@ -1,5 +1,26 @@
 # Agent Radar changelog
 
+## Changes in 0.140.0
+
+An agent's menu is shorter and in a clearer order (user, 2026-11-17:
+"increase concision and understanding of the menu"):
+
+- What moves the card comes first: **Snooze** and **Mark as done** on a
+  needs-you card, **Wake**, the restart entries and the crew entries. Then
+  the folder and the text, then omp's context commands, then the models,
+  each group behind a line; **Close the agent** stays last.
+- Labels drop their articles and repeats: **Copy path**, **Copy last
+  message**, **Open terminal here**, **Open in git block**, **Show in Files
+  pane**, **New agent here**, **Join parent's crew**, **Leave crew (reports
+  to you)**. The project and past-line menus use the same words (**Copy
+  session file path**, **Copy resume command**).
+- **Hand off to new session** and **Compact context** say what they do; the
+  slash commands are no longer in the label.
+- A model entry leads with the model and ends with its role, without the
+  provider: **Switch to claude-opus-5-5 max (slow)** for
+  `anthropic/claude-opus-5-5:max` (it was **This session on slow:
+  anthropic/claude-opus-5-5:max**). The thinking level `auto` does not show.
+
 ## Changes in 0.139.2
 
 Radar's styles use Tern's colour tokens by their own names (user,

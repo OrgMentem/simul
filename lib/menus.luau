@@ -88,6 +88,18 @@ local function tidy(entries: { Entry }): { Entry }
 	return out
 end
 
+-- A model selector as a switch entry shows it: no provider, and omp's
+-- thinking level as a word (`anthropic/claude-opus-5-5:max` is
+-- `claude-opus-5-5 max`); `auto`, the level omp picks itself, says nothing.
+local function model_name(model: string): string
+	local name = string.match(model, "[^/]+$") or model
+	local base, level = string.match(name, "^(.-):([%w%-]+)$")
+	if base ~= nil and base ~= "" and level ~= nil then
+		name = if level == "auto" then base else base .. " " .. level
+	end
+	return Menus.clip(name, "Model")
+end
+
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), the restart review of an idle agent on an
@@ -98,51 +110,15 @@ end
 -- at its prompt or working; `roles` are omp's model roles, role -> model),
 -- and close the agent where the card has no x (a needs-you card, a parked
 -- agent's row). Nil when only the header would be left.
+--
+-- Groups (user, 2026-11-17: "increase concision and understanding of the
+-- menu"): what moves the card (snooze, done, wake, restart, crew) first, as
+-- a needs-you card's menu is mostly opened for those; then its folder and
+-- text; then omp's context commands; then its models; close last. Labels
+-- are a verb and its object, without articles.
 function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
-	if agent.cwd ~= "" and view ~= "projects" then
-		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent in this project", "sheet-new"))
-	end
-	-- The restart review lists idle agents on an older omp (Route.restartable).
-	local omp = agent.omp
-	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
-		table.insert(out, item("sheet-restart=" .. pane, "Restart it (Tern stopped drawing it)"))
-	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
-		table.insert(out, item("sheet-restart=" .. pane, "Review the restart"))
-	end
-	if agent.cwd ~= "" then
-		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "Copy the path"))
-		table.insert(out, item("terminal=" .. agent.cwd, "Open a terminal here"))
-		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
-		-- to lighten the header; `g` stays). Outside a repository the window
-		-- refuses before the view moves and the roster says so.
-		if string.sub(agent.cwd, 1, 1) == "/" then
-			table.insert(out, item("git-agent=" .. pane, "Open its folder in the git block", "git-agent"))
-			-- Tern's Files pane (the file tree), which also works outside a
-			-- repository: it follows the focused block, so the agent's pane
-			-- comes forward first.
-			table.insert(out, item("files-agent=" .. pane, "Show its folder in the Files pane", "files-agent"))
-		end
-	end
-	if agent.text ~= nil and agent.text ~= "" then
-		table.insert(out, item("copy-text=" .. pane, "Copy the last message"))
-	end
-	-- omp's own commands, sent as typed in the card's field: what they did
-	-- shows under it (lib/commands.luau). A handoff or a compaction to a
-	-- working agent waits for its turn to end.
-	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
-		table.insert(out, "-")
-		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off the context (/handoff)"))
-		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact the context (/compact)"))
-		-- omp's /model takes no name; /switch sets this session's model.
-		for _, role in Menus.SWITCH_ROLES do
-			local model = if roles ~= nil then roles[role] else nil
-			if type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
-				table.insert(out, item("cmd=" .. pane .. ":switch " .. model, "This session on " .. role .. ": " .. Menus.clip(model, "Model")))
-			end
-		end
-	end
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
 	-- is here (user, 2026-11-06: "change the tick to a cancel x in the
 	-- header - it will kill the session. if the user wants to mark as done
@@ -157,14 +133,61 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	elseif agent.snoozed then
 		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
 	end
+	-- The restart review lists idle agents on an older omp (Route.restartable).
+	local omp = agent.omp
+	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
+		table.insert(out, item("sheet-restart=" .. pane, "Restart it (Tern stopped drawing it)"))
+	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
+		table.insert(out, item("sheet-restart=" .. pane, "Review the restart"))
+	end
 	-- Leave crew and join crew (CONTEXT.md): only for an agent that something
 	-- spawned. One that reports to you joins its parent's crew; one that
 	-- reports to its parent leaves it.
 	if agent.lineage ~= nil and agent.omp_session ~= nil then
 		if agent.reports_to == "user" then
-			table.insert(out, item("crew-join=" .. pane, "Join its parent's crew"))
+			table.insert(out, item("crew-join=" .. pane, "Join parent's crew"))
 		else
-			table.insert(out, item("crew-leave=" .. pane, "Leave the crew (it reports to you)"))
+			table.insert(out, item("crew-leave=" .. pane, "Leave crew (reports to you)"))
+		end
+	end
+	table.insert(out, "-")
+	if agent.cwd ~= "" and view ~= "projects" then
+		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent here", "sheet-new"))
+	end
+	if agent.cwd ~= "" then
+		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "Copy path"))
+	end
+	if agent.text ~= nil and agent.text ~= "" then
+		table.insert(out, item("copy-text=" .. pane, "Copy last message"))
+	end
+	if agent.cwd ~= "" then
+		table.insert(out, item("terminal=" .. agent.cwd, "Open terminal here"))
+		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
+		-- to lighten the header; `g` stays). Outside a repository the window
+		-- refuses before the view moves and the roster says so.
+		if string.sub(agent.cwd, 1, 1) == "/" then
+			table.insert(out, item("git-agent=" .. pane, "Open in git block", "git-agent"))
+			-- Tern's Files pane (the file tree), which also works outside a
+			-- repository: it follows the focused block, so the agent's pane
+			-- comes forward first.
+			table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
+		end
+	end
+	-- omp's own commands, sent as typed in the card's field: what they did
+	-- shows under it (lib/commands.luau). A handoff or a compaction to a
+	-- working agent waits for its turn to end.
+	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
+		table.insert(out, "-")
+		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off to new session"))
+		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
+		-- omp's /model takes no name; /switch sets this session's model. The
+		-- model leads, its role follows.
+		table.insert(out, "-")
+		for _, role in Menus.SWITCH_ROLES do
+			local model = if roles ~= nil then roles[role] else nil
+			if type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
+				table.insert(out, item("cmd=" .. pane .. ":switch " .. model, "Switch to " .. model_name(model) .. " (" .. role .. ")"))
+			end
 		end
 	end
 	-- The x is on a working card, an open idle card, a needs-you card and an
@@ -183,8 +206,8 @@ end
 function Menus.background(row: C.Background): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(row.title, "Agent") } }
 	if row.cwd ~= "" then
-		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "Copy the path"))
-		table.insert(out, item("terminal=" .. row.cwd, "Open a terminal here"))
+		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "Copy path"))
+		table.insert(out, item("terminal=" .. row.cwd, "Open terminal here"))
 	end
 	return if #out > 1 then out else nil
 end
@@ -214,9 +237,9 @@ function Menus.project(facts: ProjectFacts): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(facts.name, "Unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy the path"))
-		table.insert(out, item("terminal=" .. cwd, "Open a terminal here"))
-		table.insert(out, item("git=" .. cwd, "Open in the git block"))
+		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy path"))
+		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
+		table.insert(out, item("git=" .. cwd, "Open in git block"))
 	end
 	if facts.needs >= 2 then
 		table.insert(out, item("dismiss-all=p:" .. facts.name, "Dismiss all that need you"))
@@ -229,15 +252,15 @@ end
 -- in the project's folder and the command that resumes the session.
 function Menus.past(session: C.PastSession, facts: ProjectFacts): { Entry }
 	local out: { Entry } = { { header = Menus.clip(session.title, "Past session") } }
-	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "Copy the session file's path"))
+	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "Copy session file path"))
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("copy-path=" .. origin("s", facts) .. cwd, "Copy the path"))
+		table.insert(out, item("copy-path=" .. origin("s", facts) .. cwd, "Copy path"))
 	end
 	table.insert(out, "-")
-	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "Copy the resume command"))
+	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "Copy resume command"))
 	if cwd ~= nil then
-		table.insert(out, item("terminal=" .. cwd, "Open a terminal here"))
+		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
 	end
 	return tidy(out)
 end

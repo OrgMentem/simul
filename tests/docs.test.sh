@@ -40,7 +40,7 @@ for i, value in enumerate(tokens):
         if j + 1 >= len(tokens) or not tokens[j + 1].startswith(('"', "'")):
             sys.exit("FAIL a menu label is not literal; extend the documentation check")
         # A concatenated label contributes its literal prefix, such as
-        # "This session on " before the configured role and model.
+        # "Switch to " before the configured model and role.
         labels.add(ast.literal_eval(tokens[j + 1]))
     elif value == "label" and tokens[i + 1:i + 2] == ["="]:
         if i + 2 < len(tokens) and tokens[i + 2].startswith(('"', "'")):

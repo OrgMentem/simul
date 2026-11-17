@@ -66,6 +66,9 @@ fixture.model_roles = {
 	commit = "openai-codex/gpt-6-luna:auto",
 	vision = "openai-codex/gpt-6-astra:auto",
 }
+-- omp's `cycleOrder` with a role of the user's own in it (`plan`), so the
+-- sandbox shows a role set other than omp's default.
+fixture.model_cycle = { "smol", "default", "slow", "plan" }
 -- omp's model catalogue (`omp models --json`) as lib/model_pick.luau keeps
 -- it: a sample of 28 of the 2315 chat models the user's omp listed on
 -- 2026-11-15. The sandbox never runs omp.

@@ -96,19 +96,24 @@ function Cold.same_model(current: string?, target: string): boolean
 	return a == b or (string.match(a, "^[^/]+/(.+)$") or a) == (string.match(b, "^[^/]+/(.+)$") or b)
 end
 
--- The next role down from the session's (slow, then default, then smol) that
--- names another model, and that model. `current` is the role the session runs
--- on (ModelRole.current); without it there is no step down.
-function Cold.cheaper(roles: any, model: string?, current: string?): (string?, string?)
-	if type(roles) ~= "table" or model == nil then return nil, nil end
-	local order = { "slow", "default", "smol" }
-	local at = if current ~= nil then table.find(order, current) else nil
-	if at == nil then return nil, nil end
-	for i = at + 1, #order do
-		local key = Cold.model_key(roles[order[i]])
-		if key ~= nil and key ~= model then return order[i], key end
+-- The role to offer a move to before a cold send: among omp's Ctrl+P cycle
+-- (the user's own roles and order, ModelRole.cycle), the one whose model is
+-- another than `model` and makes this send cheapest, when that is cheaper
+-- than `here` (the price as is). `price_of` prices a model key (nil:
+-- unpriced, or the context does not fit). No role is fixed: a user with
+-- other roles gets the cheapest of theirs (user, 2026-11-17: "it needs to
+-- work for users with a modified role set").
+function Cold.cheaper(roles: any, order: { string }?, model: string?, here: number?, price_of: (string) -> Prices?): (string?, Prices?)
+	if type(roles) ~= "table" or model == nil or here == nil then return nil, nil end
+	local best_role: string?, best: Prices? = nil, nil
+	for _, role in (ModelRole.cycle(roles, nil, nil, order)) do
+		local key = Cold.model_key(roles[role])
+		local p = if key ~= nil and key ~= model then price_of(key) else nil
+		if p ~= nil and p.price ~= nil and p.price < here and (best == nil or p.price < (best.price :: number)) then
+			best_role, best = role, p
+		end
 	end
-	return nil, nil
+	return best_role, best
 end
 
 local function rates(model: Model, tokens: number): Rates
@@ -162,7 +167,7 @@ function Cold.cold(agent: any, now: number): boolean
 	return type(cache) == "table" and ((type(cache.deadline) == "number" and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold"))
 end
 
-function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings): Facts?
+function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings, order: { string }?): Facts?
 	if not Cold.cold(agent, now) or agent.parked or agent.undrawn then return nil end
 	local summary = if agent.state == "idle" then Cold.summary(agent.compaction) else nil
 	local key = Cold.model_key(agent.model_key) or ""
@@ -181,11 +186,13 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local ttl = if type(agent.cache) == "table" then agent.cache.ttl else nil
 	local before = if summary ~= nil then summary.before else nil
 	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before) }
-	local now_on = ModelRole.current(if type(roles) == "table" then roles else nil, if key ~= "" then key else nil, agent.model_role)
-	local role, cheaper = Cold.cheaper(roles, key, now_on)
-	if cheaper ~= nil and models[cheaper] ~= nil then
-		f.cheaper, f.role = Cold.prices(tokens, models[cheaper], cheaper, ttl, before), role
-	end
+	local role, cheaper = Cold.cheaper(roles, order, if key ~= "" then key else nil, f.here.price, function(k: string): Prices?
+		local m = models[k]
+		if type(m) ~= "table" then return nil end
+		local p = Cold.prices(tokens, m, k, ttl, before)
+		return if p.fits then p else nil
+	end)
+	f.cheaper, f.role = cheaper, role
 	return f
 end
 

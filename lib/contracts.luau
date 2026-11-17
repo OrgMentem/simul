@@ -1889,7 +1889,8 @@ export type ViewCtx = {
 	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), read by the
 	-- roster while a project's page is open (lib/v_page.luau).
 	probes: { [string]: any }?,
-	model_roles: { [string]: string }?, -- omp roles, snapshotted when the new-agent form opens
+	model_roles: { [string]: string }?, -- omp roles (kv `model_roles`), snapshotted when the new-agent form opens
+	model_cycle: { string }?, -- omp's Ctrl+P role order (kv `model_cycle`, lib/model_role.luau `ModelRole.order`)
 	omp_keys: any?, -- omp's model and thinking chords (lib/omp_keys.luau), read with the roles
 	past: { [string]: { PastSession } }?,
 	-- Find's closed sessions (lib/search.luau Closed); nil with no search.

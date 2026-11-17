@@ -1627,7 +1627,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 				table.insert(out, box)
 			end
 		end
-		table.insert(out, U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role)))
+		table.insert(out, U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle)))
 		answer_area(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
@@ -1880,7 +1880,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	end
 	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
 	-- menu, except over its text fields, which keep their own (Paste).
-	local children = U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles))
+	local children = U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle))
 	-- A copy from this card's menu: a check pops on it (C11).
 	if ctx.copied ~= nil and ctx.copied["a" .. agent.pane] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["a" .. agent.pane]))

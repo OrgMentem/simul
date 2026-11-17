@@ -609,7 +609,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local node = Card.head_row({
 		key = "a" .. tostring(agent.pane),
 		class = class,
-		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles) },
+		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles, ctx.model_cycle) },
 	}, U.text("ar-ptitle", agent.title), agent.window, { lamp }, trail, "button")
 	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end

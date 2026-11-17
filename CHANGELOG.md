@@ -1,5 +1,33 @@
 # Agent Radar changelog
 
+## Changes in 0.147.0
+
+Roles come first everywhere, with the model only where it says something,
+and the user's own role set works (user, 2026-11-17: "the shape i want
+everywhere is role first, and disclose model when relevant. but it needs to
+work for users with a modified role set"; he chose "only when it changes").
+
+- The context line names the role (`slow · 1M`); the model shows only when
+  no role names it (`gpt-6.1-terra · 1M`).
+- The card menu's switch entries read `Switch to smol · zai-glm-5-3` (the
+  role's model, another than the agent's) or `Switch to slow · max` (same
+  model: its thinking level).
+- The cold-cache popup's tabs read `slow · now` and `smol · gpt-6.1-terra`,
+  and a step on the second tab switches the role with omp's Ctrl+P
+  (lib/role_switch.luau) instead of `/switch`, then sends the step once omp
+  is on the role (30 s at most).
+- No role name is fixed. The window reads omp's `cycleOrder` too (kv
+  `model_cycle`); the menu offers the roles of that cycle in its order, the
+  new-agent form offers default, those roles, then `plan`, and the popup's
+  cheaper role is the cycle's role on another model that makes the send
+  cheapest (`Cold.cheaper`), not the fixed "slow, then default, then smol"
+  step. The `stale` fixture's cycle holds `plan` as a user's own role.
+
+Checked in a sandbox with the fixture: the context line `smol · 1M`, the
+popup's tabs, and the menu `Switch to smol · gpt-6.1-terra`,
+`Switch to default · claude-sonnet-5-5`, `Switch to plan · gpt-6-astra` on
+a slow session.
+
 ## Changes in 0.146.0
 
 The menu's **Switch to … (role)** switches the role the way omp's own Ctrl+P

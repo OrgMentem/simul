@@ -44,23 +44,18 @@ local function make()
 end
 
 do
+	-- The move to the cheaper role goes as the menu's role switch (Ctrl+P,
+	-- lib/role_switch.luau); the step waits until omp counts the session on
+	-- that role.
 	local roster, agent, calls, advance, writes, encoded = make()
-	check("popup action is handled", V.act(roster, "cold-go", "7:full:move", function(a, v) table.insert(calls, { act = a, value = v }) end) == true)
-	-- The first refusal leaves no draft and runs no second command.
-	check("no receipt means no context action", #calls == 1 and calls[1].value == "7:switch " .. SONNET)
-	roster, agent, calls, advance, writes, encoded = make()
-	local function run(act, value)
-		table.insert(calls, { act = act, value = value })
-		local draft = Reply.draft(roster.ui, agent, 1)
-		draft.id, draft.state, draft.last_sent = "c" .. #calls, "sent", "/" .. (string.match(value, "^%d+:(.*)$") or "")
-	end
-	V.act(roster, "cold-go", "7:full:move", run)
-	check("switch goes first", #calls == 1 and calls[1].value == "7:switch " .. SONNET)
+	local function run(act, value) table.insert(calls, { act = act, value = value }) end
+	check("popup action is handled", V.act(roster, "cold-go", "7:full:move", run) == true)
+	check("the role switch goes first, by role", #calls == 1 and calls[1].act == "role-switch" and calls[1].value == "7:default")
 	advance(3000)
-	check("receipt alone cannot authorize the next step", #calls == 1)
-	agent.current_model = SONNET
-	advance(3150)
-	check("fresh current model unlocks the context step", #calls == 2 and calls[2].value == "7:radar-uncompact full")
+	check("no context step before omp is on the role", #calls == 1)
+	agent.current_model, agent.model_role = SONNET, "default"
+	advance(3300)
+	check("the role reached unlocks the context step", #calls == 2 and calls[2].value == "7:radar-uncompact full")
 	check("popup log uses the selected model and its price", encoded[1].event == "popup" and encoded[1].model == SONNET and encoded[1].price.full == 1.476)
 	check("popup is not a held recommendation", encoded[1].offer_shown == false)
 	check("any sandbox isolates logs with fixtures off", string.find(writes[1].argv[3], "/tmp/controller-data/cold-offers.jsonl", 1, true) ~= nil and string.find(writes[1].argv[3], "$HOME", 1, true) == nil)
@@ -68,34 +63,11 @@ end
 
 do
 	local roster, agent, calls, advance = make()
-	local function run(act, value)
-		table.insert(calls, { act = act, value = value })
-		local draft = Reply.draft(roster.ui, agent, 1)
-		draft.id, draft.state, draft.last_sent = "c1", "sent", "/switch " .. SONNET
-	end
-	V.act(roster, "cold-go", "7:full:move", run)
-	advance(10050)
-	local draft = roster.ui.drafts["7"]
-	check("model confirmation times out after ten seconds", #calls == 1 and draft.state == "unconfirmed" and draft.detail == "Model switch not confirmed; no context step ran")
-	agent.current_model = SONNET
-	advance(20000)
-	check("a late model change cannot run the context step", #calls == 1)
-end
-
-do
-	local roster, agent, calls, advance = make()
-	agent.current_model = nil
-	local function run(act, value)
-		table.insert(calls, { act = act, value = value })
-		local draft = Reply.draft(roster.ui, agent, 1)
-		draft.id, draft.state, draft.last_sent = "c" .. #calls, "sent", "/" .. (string.match(value, "^%d+:(.*)$") or "")
-	end
-	V.act(roster, "cold-go", "7:full:move", run)
-	advance(300)
-	check("old feed waits while Tern reports the old id", #calls == 1)
-	agent.model = "claude-sonnet-5-5"
-	advance(450)
-	check("old feed can confirm through Tern's model id", #calls == 2)
+	V.act(roster, "cold-go", "7:full:move", function(act, value) table.insert(calls, { act = act, value = value }) end)
+	advance(30400)
+	agent.current_model, agent.model_role = SONNET, "default"
+	advance(60000)
+	check("after 30 s without the role, no context step runs", #calls == 1)
 end
 
 -- Snapcompact refused (the feed's restore outcome): the full context stays,

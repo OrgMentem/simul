@@ -72,19 +72,19 @@ omp's commands, for an omp at its prompt or working, while Tern still draws it:
 - **Hand off to new session** sends `/handoff` and **Compact context** sends
   `/compact`. A working agent waits until its turn ends before it runs these
   commands.
-- **Switch to** _model_ (_role_) shows in a group of its own, with one entry
-  for each configured **default**, **smol** or **slow** role (0.88.0). Since
-  0.146.0 it types omp's own model-cycle key (Ctrl+P, or the backward key
-  when that is fewer presses) into the agent's pane, one press at a time,
-  until the session is on the role, so omp records the role; `/switch`
-  recorded "temporary". It changes only this session. The label leaves out
-  the provider and shows a thinking level as a word:
-  `anthropic/claude-opus-5-5:max` shows as `claude-opus-5-5 max`. The level
-  `auto` does not show. The role the session runs on now has no entry
-  (0.145.0): omp's recorded role while its model is the session's model,
-  else the first role in omp's cycle order with that model, as omp's own
-  Ctrl+P does. When the feed is older or no role names the model, every
-  role shows.
+- **Switch to** _role_ shows in a group of its own, with one entry for each
+  role in omp's Ctrl+P cycle: the user's own roles in the order of omp's
+  `cycleOrder` setting (0.147.0; omp's default is smol, default, slow). It
+  types omp's own model-cycle key (Ctrl+P, or the backward key when that is
+  fewer presses) into the agent's pane, one press at a time, until the
+  session is on the role, so omp records the role (0.146.0). It changes only
+  this session. The label names the role first, then the role's model when
+  it is another model than the agent's (`Switch to smol · zai-glm-5-3`),
+  else the role's thinking level when it sets one (`Switch to slow · max`).
+  The role the session runs on now has no entry (0.145.0): omp's recorded
+  role while its model is the session's model, else the first role in omp's
+  cycle order with that model, as omp's own Ctrl+P does. When the feed is
+  older or no role names the model, every role shows.
 
 Last:
 

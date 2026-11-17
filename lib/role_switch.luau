@@ -23,13 +23,13 @@ export type Plan = { chord: string?, presses: number, why: string? }
 
 -- The next press toward `target`: its chord and how many presses remain.
 -- `presses` 0 with no `why`: the session is on the role.
-function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, model: string?, role: string?, target: string): Plan
-	local list, at = ModelRole.cycle(roles, model, role)
+function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, model: string?, role: string?, target: string, order: { string }?): Plan
+	local list, at = ModelRole.cycle(roles, model, role, order)
 	local to = table.find(list, target)
 	if to == nil then
 		return { presses = 0, why = "omp's Ctrl+P cycle has no " .. target .. " role" }
 	end
-	if ModelRole.current(roles, model, role) == target then
+	if ModelRole.current(roles, model, role, order) == target then
 		return { presses = 0 }
 	end
 	local n = #list
@@ -51,6 +51,7 @@ end
 
 export type Deps = {
 	roles: { [string]: string },
+	order: { string }?, -- omp's `cycleOrder` (ModelRole.order)
 	keys: OmpKeys.Bindings,
 	-- The agent as the roster's list shows it now (nil: gone).
 	agent: () -> any,
@@ -79,7 +80,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			running[pane] = nil
 			return
 		end
-		local plan = RoleSwitch.plan(deps.roles, deps.keys, agent.current_model, agent.model_role, target)
+		local plan = RoleSwitch.plan(deps.roles, deps.keys, agent.current_model, agent.model_role, target, deps.order)
 		if plan.presses == 0 then
 			running[pane] = nil
 			if plan.why ~= nil then deps.notice("Role not switched: " .. plan.why) end

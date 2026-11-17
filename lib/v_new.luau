@@ -246,7 +246,7 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	local model = if type(record[role]) == "string" then StartOptions.short_name(record[role]) else nil
 	local thinking = selected.thinking or "auto"
 	local state = Route.state(ctx)
-	local roles = table.concat(StartOptions.roles(record), " · ")
+	local roles = table.concat(StartOptions.roles(record, extra.model_cycle), " · ")
 	local fresh = if extra.form ~= nil then extra.form.fresh else nil
 	local pills: { any } = {}
 	if fresh ~= nil and fresh.kind == "project" then

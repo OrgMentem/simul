@@ -43,7 +43,8 @@ check("no cached record exposes default only", table.concat(StartOptions.roles(n
 check("a malformed record exposes default only", table.concat(StartOptions.roles(false), ",") == "default")
 check("an empty record exposes default only", table.concat(StartOptions.roles({}), ",") == "default")
 local roles = { smol = "small", slow = "large:max", plan = "planner:high", default = "own:low", extra = "hidden" }
-check("available roles follow the fixed order", table.concat(StartOptions.roles(roles), ",") == "default,slow,plan,smol")
+check("roles follow omp's default cycle order, then plan", table.concat(StartOptions.roles(roles), ",") == "default,smol,slow,plan")
+check("a user's own cycle order and roles", table.concat(StartOptions.roles({ fast = "f", deep = "d:max", default = "x" }, { "deep", "fast" }), ",") == "default,deep,fast")
 check("empty and invalid roles stay hidden", table.concat(StartOptions.roles({ slow = "", plan = " \n\t", smol = 12 }), ",") == "default")
 check("available roles do not need a configured default", table.concat(StartOptions.roles({ plan = "planner" }), ",") == "default,plan")
 check("role enumeration leaves model suffixes intact", roles.slow == "large:max" and roles.default == "own:low")

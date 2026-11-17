@@ -50,13 +50,18 @@ check("older Tern thinking suffix matches", Cold.same_model("claude-sonnet-5-5:h
 check("display name is not an invented model id", not Cold.same_model("Sonnet 5.5", "anthropic/claude-sonnet-5-5"))
 check("unknown model never confirms a switch", not Cold.same_model(nil, "anthropic/claude-sonnet-5-5"))
 check("Anthropic write rates also work through a gateway", near(Cold.miss(model, "openrouter/anthropic/opus", 37000, 3600), 0.000008))
-local role, key = Cold.cheaper({ slow = "anthropic/opus:max", default = "anthropic/sonnet" }, "anthropic/opus", "slow")
-check("cheaper role resolves from omp roles", role == "default" and key == "anthropic/sonnet")
-check("without the session's role there is no step down", Cold.cheaper({ default = "a/b" }, "a/c", nil) == nil)
+do
+	-- The cheapest role in omp's Ctrl+P cycle on another model, priced here by a table.
+	local roles = { default = "a/mid", smol = "a/cheap:auto", slow = "a/dear:max", plan = "a/cheapest:high" }
+	local prices = { ["a/mid"] = 2, ["a/cheap"] = 1, ["a/dear"] = 9, ["a/cheapest"] = 0.5 }
+	local function price_of(k: string): any return if prices[k] ~= nil then { price = prices[k] } else nil end
+	check("the cheapest other role in the default cycle", (Cold.cheaper(roles, nil, "a/dear", 9, price_of)) == "smol")
+	check("a user's own cycle offers its own roles", (Cold.cheaper(roles, { "slow", "plan" }, "a/dear", 9, price_of)) == "plan")
+	check("no role cheaper than the send as is: none", Cold.cheaper(roles, nil, "a/cheap", 1, price_of) == nil)
+	check("an unpriced send offers none", Cold.cheaper(roles, nil, "a/dear", nil, price_of) == nil)
+end
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
-	local on_slow, to = Cold.cheaper(user, "anthropic/claude-opus-5-5", "slow")
-	check("from slow, a default role on the same model is skipped for the next model down", on_slow == "smol" and to == "mistral/zai-glm-5-3")
 	local ModelRole = require("../lib/model_role")
 	check("the role: the recorded role while it names the session's model; thinking plays no part",
 		ModelRole.current(user, "anthropic/claude-opus-5-5", "slow") == "slow"
@@ -70,10 +75,17 @@ do
 	check("the role: none when no role names the model or the roles are unread",
 		ModelRole.current(user, "openai/gpt-x", "temporary") == nil
 			and ModelRole.current(nil, "anthropic/claude-opus-5-5", "slow") == nil)
-	check("the context line's model: no provider, then the role, else the model alone",
-		ModelRole.label(user, "anthropic/claude-opus-5-5", "slow") == "claude-opus-5-5 · slow"
+	check("the context line names the role first, else the model alone",
+		ModelRole.label(user, "anthropic/claude-opus-5-5", "slow") == "slow"
 			and ModelRole.label(user, "openai/gpt-x", "temporary") == "gpt-x"
 			and ModelRole.label(user, nil, "slow") == nil)
+	check("a switch target names its role, then its model when it changes, else its thinking level",
+		ModelRole.target(user, "smol", "anthropic/claude-opus-5-5") == "smol · zai-glm-5-3"
+			and ModelRole.target(user, "slow", "anthropic/claude-opus-5-5") == "slow · max"
+			and ModelRole.target(user, "default", "anthropic/claude-opus-5-5") == "default"
+			and ModelRole.target(user, "slow", nil) == "slow · claude-opus-5-5")
+	check("a user's own cycle order decides between roles on one model",
+		ModelRole.current({ default = "a/b", fast = "a/b:low" }, "a/b", nil, { "fast", "default" }) == "fast")
 	local U = require("../lib/ui")
 	U.use({ node = function(k: string, p: any) return { k = k, p = p } end })
 	check("the context line's model takes the right up to half, the left past it; no model keeps the plain line",

@@ -8,6 +8,7 @@ local Kv = require("./kv")
 local Bridge = require("./cold_window")
 local ReturnKey = require("./return_key")
 local C = require("./contracts")
+local ModelRole = require("./model_role")
 local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -24,14 +25,14 @@ end
 
 local function data(ctx: any): any
 	if ctx.cold == nil then
-		ctx.cold = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles") }
+		ctx.cold = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles"), order = ModelRole.order(get("model_cycle")) }
 	end
 	return ctx.cold
 end
 
 local function facts(ctx: any, agent: any): Cold.Facts?
 	local d = data(ctx)
-	return Cold.facts(agent, ctx.now, d.catalog, d.roles, d.settings)
+	return Cold.facts(agent, ctx.now, d.catalog, d.roles, d.settings, d.order)
 end
 
 local function agent_of(roster: any, pane: number): any
@@ -250,7 +251,7 @@ local function warns(ctx: any, agent: any, f: Cold.Facts): boolean
 end
 
 function V.line(ctx: any, agent: any): any
-	local node = U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role))
+	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle))
 	local f = facts(ctx, agent)
 	if f == nil or not warns(ctx, agent, f) then return node end
 	-- The cold note takes the right end as before, so the line drops its model role.
@@ -308,14 +309,21 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 	local goals = if f.summary ~= nil then f.summary.goals else {}
 	if #goals > 0 then table.insert(out, U.div("ar-cold-goal", { U.md(goals[#goals], "md") }, "goal")) end
 	if f.cheaper ~= nil then
+		-- Role first; the move tab discloses its model, another than the
+		-- agent's (user, 2026-11-17: "role first, and disclose model when
+		-- relevant").
+		local d = data(ctx)
+		local here = ModelRole.label(if type(d.roles) == "table" then d.roles else nil, agent.current_model, agent.model_role, d.order) or f.here.model.name
 		local tabs = {}
 		for _, alt in { false, true } do
 			local q = if alt then f.cheaper else f.here
 			if q ~= nil then
+				local label = if alt then f.role or q.model.name else here
+				local sub = if alt then ModelRole.name(q.key) else "now"
 				table.insert(tabs, U.el("button", { key = if alt then "move" else "stay", class = "ar-cold-tab" .. (if alt == move then " is-on" else ""),
-					title = if alt then "Switch to the " .. (f.role or "") .. " role's model before the step" else "The agent's current model",
+					title = if alt then "Switch to " .. label .. " (" .. sub .. ") before the step" else "The agent's role and model now",
 					actions = { click = "cold-alt=" .. pane .. ":" .. (if alt then "1" else "0") } }, {
-					U.text("ar-cold-tab-l", q.model.name, "l"), U.text("ar-cold-tab-s", if alt then f.role or "" else "now", "s"),
+					U.text("ar-cold-tab-l", label, "l"), U.text("ar-cold-tab-s", sub, "s"),
 				}))
 			end
 		end
@@ -443,10 +451,21 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 					function() redraw(roster) end, function() redraw(roster) end, "Snapcompact not confirmed")
 			elseif chosen ~= nil then run("cmd", pane .. ":" .. chosen.cmd) end
 		end
-		if p ~= f.here then
-			command(roster, pane, "switch " .. p.key, function(text) run("cmd", pane .. ":" .. text) end,
-				function(current) return current ~= nil and current.omp_session == session and Cold.same_model(current.current_model or current.model, p.key) end,
-				apply, function() redraw(roster) end, 10000, "Model switch not confirmed; no context step ran")
+		if p ~= f.here and f.role ~= nil then
+			-- The move goes as the menu's role switch does: omp's Ctrl+P, so
+			-- omp records the role (lib/role_switch.luau); the step follows
+			-- once the session is on the role.
+			local role, d = f.role :: string, data(context(roster))
+			run("role-switch", pane .. ":" .. role)
+			local start = tern.now()
+			local function look()
+				local current = agent_of(roster, pane)
+				if current == nil or current.omp_session ~= session then redraw(roster); return end
+				if ModelRole.current(if type(d.roles) == "table" then d.roles else nil, current.current_model, current.model_role, d.order) == role then apply(); return end
+				if tern.now() - start > 30000 then redraw(roster); return end
+				tern.timer(300, look)
+			end
+			tern.timer(300, look)
 		else apply() end
 		s.pop[pane] = nil
 	else return false end

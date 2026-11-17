@@ -2767,6 +2767,8 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ctx.past = (roster :: any).focus_past or Past.view(ctx.now)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
+		local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
+		ctx.model_cycle = require("./lib/model_role").order(if ok_cycle then cycle else nil)
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct, brief)
@@ -4984,12 +4986,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(pane_text)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
+		local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
 		if pane ~= nil and role ~= nil and ok_roles and type(roles) == "table" then
 			local function current(): any
 				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 			end
 			require("./lib/role_switch").start(pane, role, {
 				roles = roles,
+				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
 				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
 				agent = current,
 				press = function(chord: string): boolean
@@ -5826,9 +5830,11 @@ tern.block.define("roster", {
 		local held = roster :: any
 		if held.roles_at == nil or ctx.now - held.roles_at >= 30 or ctx.now < held.roles_at then
 			local ok_roles, roles = pcall(tern.kv.get, "model_roles")
+			local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
 			held.roles, held.roles_at = if ok_roles and type(roles) == "table" then roles else nil, ctx.now
+			held.cycle = require("./lib/model_role").order(if ok_cycle then cycle else nil)
 		end
-		ctx.model_roles = held.roles
+		ctx.model_roles, ctx.model_cycle = held.roles, held.cycle
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)
 		Carousel.decorate(roster.carousel, ctx, now)

@@ -331,13 +331,13 @@ working and the selected card.
   colour, so the text runs down to it, and the quick replies sit right under
   it; the text also runs up to the header and fades under it (user,
   2026-11-16: "reclaim vertical space").
-  Since 0.143.0 the model and its omp role stand before the window
-  (`claude-opus-5-5 · slow · 1M`; the model alone when Radar cannot tell
-  the role, nothing for an omp whose feed is older). Since 0.144.0 that text
-  takes the side with more room: right of the percent up to half, the
-  line's left end past half, cut with … when the room is short, and it
-  shows at every level. A cold-cache note (`cold 410K`) takes the right end
-  in its place.
+  Since 0.143.0 the session's model stands before the window; since
+  0.147.0 its omp role names it (`slow · 1M`), and the model shows only when
+  no role names it (`gpt-6.1-terra · 1M`); nothing for an omp whose feed is
+  older. Since 0.144.0 that text takes the side with more room: right of the
+  percent up to half, the line's left end past half, cut with … when the
+  room is short, and it shows at every level. A cold-cache note
+  (`cold 410K`) takes the right end in its place.
 - *The context mark* (0.133.0) is a red percentage at the end of a closed
   card's line when context reaches 85 % (`88%`). Open the card to hand off.
   It adds no separate card or row.

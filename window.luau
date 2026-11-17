@@ -539,6 +539,7 @@ function Cross.refresh_model_roles(now: number)
 	if fixture.enabled then
 		if Cross.model_roles_at == nil then
 			require("./lib/kv").shared(tern, "model_roles", fixture.model_roles)
+			require("./lib/kv").shared(tern, "model_cycle", fixture.model_cycle)
 			Cross.read_omp_keys(fixture.omp_keybindings)
 			Cross.model_roles_at = now
 		end
@@ -598,6 +599,23 @@ function Cross.refresh_model_roles(now: number)
 	end)
 	if not started then
 		tern.log.warn("agent-radar: cannot read omp model roles", tostring(err))
+	end
+	-- omp's Ctrl+P role order (`cycleOrder`), for role switches and the role
+	-- a session runs on (lib/model_role.luau): the user's own, not omp's
+	-- default.
+	local cycle_started, cycle_err = pcall(tern.process.run, { versions_bin, "config", "get", "cycleOrder", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
+		local decoded, raw = pcall(tern.json.decode, result.stdout)
+		if result.status ~= 0 or not decoded or type(raw) ~= "table" or raw.key ~= "cycleOrder" or type(raw.value) ~= "table" then
+			tern.log.warn("agent-radar: cannot read omp cycle order")
+			return
+		end
+		local stored, why = pcall(require("./lib/kv").shared, tern, "model_cycle", require("./lib/model_role").order(raw.value))
+		if not stored then
+			tern.log.warn("agent-radar: cannot cache omp cycle order", tostring(why))
+		end
+	end)
+	if not cycle_started then
+		tern.log.warn("agent-radar: cannot read omp cycle order", tostring(cycle_err))
 	end
 end
 

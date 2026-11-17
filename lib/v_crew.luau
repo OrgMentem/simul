@@ -118,7 +118,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			table.insert(kids, child)
 		end
 	end
-	shell.c = U.menu_around_fields(kids, Menus.agent(picked or root, ctx.ui.view, ctx.now, ctx.model_roles))
+	shell.c = U.menu_around_fields(kids, Menus.agent(picked or root, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle))
 	-- A copy from the menu of the member that owns it: one check, also while
 	-- the crew is closed and renders no member body (the open member's own mark
 	-- is among the kids already).

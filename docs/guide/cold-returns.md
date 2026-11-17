@@ -30,10 +30,10 @@ When snapcompact refuses, Radar sends `/shake` to the restored context before an
 Shake makes no model call; it drops tool results and large blocks.
 An omp started before 0.141.0 has the older feed writer; there a refused snapcompact leaves the full context.
 
-The model tabs show the agent's model and its next cheaper role.
-A step on the cheaper tab sends `/switch` first.
-Radar waits for the command receipt and the current model before it sends the step.
-After ten seconds without confirmation, Radar sends nothing more and shows the unconfirmed result on the card.
+The tabs name the agent's role now and the role that makes this send cheapest, with that role's model.
+Radar takes that role from omp's Ctrl+P cycle, the user's own roles and order, and offers it only when it is cheaper than sending as is.
+A step on that tab switches the role first, as the card menu's **Switch to** does: omp's own Ctrl+P, so omp records the role.
+Radar sends the step once omp is on the role; after 30 seconds without it, Radar sends nothing more.
 
 ## Send or cancel
 

@@ -45,10 +45,6 @@ function Menus.caps(act: string): { string }?
 	return caps_of[act]
 end
 
--- omp's model roles an omp card's menu offers for this session (/switch), in
--- omp's own cycle order.
-Menus.SWITCH_ROLES = ModelRole.CHAT
-
 -- A header's name, one line at most 40 characters.
 local HEADER_MAX = 40
 
@@ -89,18 +85,6 @@ local function tidy(entries: { Entry }): { Entry }
 	return out
 end
 
--- A model selector as a switch entry shows it: no provider, and omp's
--- thinking level as a word (`anthropic/claude-opus-5-5:max` is
--- `claude-opus-5-5 max`); `auto`, the level omp picks itself, says nothing.
-local function model_name(model: string): string
-	local name = string.match(model, "[^/]+$") or model
-	local base, level = string.match(name, "^(.-):([%w%-]+)$")
-	if base ~= nil and base ~= "" and level ~= nil then
-		name = if level == "auto" then base else base .. " " .. level
-	end
-	return Menus.clip(name, "Model")
-end
-
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), the restart review of an idle agent on an
@@ -117,7 +101,7 @@ end
 -- a needs-you card's menu is mostly opened for those; then its folder and
 -- text; then omp's context commands; then its models; close last. Labels
 -- are a verb and its object, without articles.
-function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?): { Entry }?
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
@@ -183,15 +167,18 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
-		-- /switch would record "temporary". The model leads, its role
-		-- follows. The role the session runs on now (lib/model_role.luau,
-		-- omp's own rule) has no entry: switching to it changes nothing.
-		table.insert(out, "-")
-		local now_on = ModelRole.current(roles, agent.current_model, agent.model_role)
-		for _, role in Menus.SWITCH_ROLES do
-			local model = if roles ~= nil then roles[role] else nil
-			if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
-				table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. model_name(model) .. " (" .. role .. ")"))
+		-- /switch would record "temporary". One entry for each role in omp's
+		-- Ctrl+P cycle (the user's own roles and order), role first, then
+		-- what changes (ModelRole.target). The role the session runs on now
+		-- (lib/model_role.luau, omp's own rule) has no entry.
+		if roles ~= nil then
+			table.insert(out, "-")
+			local now_on = ModelRole.current(roles, agent.current_model, agent.model_role, order)
+			for _, role in (ModelRole.cycle(roles, nil, nil, order)) do
+				local model = roles[role]
+				if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
+					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(roles, role, agent.current_model), "Role")))
+				end
 			end
 		end
 	end

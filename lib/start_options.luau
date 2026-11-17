@@ -20,13 +20,18 @@ local function model_parts(model: string): (string, string?)
 	return model, nil
 end
 
--- Default always means omp's own model, even when modelRoles.default is set.
-function StartOptions.roles(record: any): { string }
+-- The roles the new-agent form offers: `default` (omp's own model, even when
+-- modelRoles.default is set), then the user's Ctrl+P roles in their order
+-- (omp's `cycleOrder`, kv `model_cycle`; omp's default order when unread),
+-- then omp's `plan` role, each only with a selector.
+function StartOptions.roles(record: any, order: { string }?): { string }
 	local out = { "default" }
 	if type(record) == "table" then
-		for _, role in { "slow", "plan", "smol" } do
+		local names = table.clone(order or require("./model_role").DEFAULT_ORDER)
+		table.insert(names, "plan")
+		for _, role in names do
 			local value = record[role]
-			if type(value) == "string" and string.find(value, "%S") ~= nil then
+			if type(value) == "string" and string.find(value, "%S") ~= nil and table.find(out, role) == nil then
 				table.insert(out, role)
 			end
 		end

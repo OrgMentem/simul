@@ -176,13 +176,22 @@ local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }),
 check("an omp's menu hands off and compacts its context", has(omp_menu, "cmd=20:handoff") and has(omp_menu, "cmd=20:compact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do
-	local labelled = Menus.agent(agent(23, "working", "working", { omp = current }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
+	local labelled = Menus.agent(agent(23, "working", "working", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "default" }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
 	check(
-		"a switch entry names the model without its provider, then the role; a thinking level shows as a word, auto not at all",
-		entry(labelled, "role-switch=23:default").label == "Switch to claude-opus-5-5 (default)"
-			and entry(labelled, "role-switch=23:smol").label == "Switch to zai-glm-5-3 (smol)"
-			and entry(labelled, "role-switch=23:slow").label == "Switch to claude-opus-5-5 max (slow)"
+		"a switch entry names the role first, then the model when it changes, else the thinking level",
+		entry(labelled, "role-switch=23:smol").label == "Switch to smol · zai-glm-5-3"
+			and entry(labelled, "role-switch=23:slow").label == "Switch to slow · max"
+			and not has(labelled, "role-switch=23:default")
 	)
+	-- A user's own roles and Ctrl+P order (omp's `cycleOrder`).
+	local own = Menus.agent(agent(25, "idle", "idle", { omp = current, current_model = "x/y" }), "agents", NOW,
+		{ default = "x/y", fast = "x/z:low", deep = "x/w:max", commit = "x/c" }, { "deep", "fast", "default" }) or {}
+	local seen = {}
+	for _, id in ids(own) do
+		local role = string.match(id, "^role%-switch=25:(.+)$")
+		if role ~= nil then table.insert(seen, role) end
+	end
+	check("a modified role set: its own roles in its own order, none outside the cycle", table.concat(seen, " ") == "deep fast", table.concat(seen, " "))
 end
 do
 	-- The role the session runs on has no switch entry: omp's recorded role
@@ -194,14 +203,14 @@ do
 		local out = {}
 		for _, e in m do
 			if type(e) == "table" and e.id ~= nil and string.find(e.id, "role-switch=", 1, true) ~= nil then
-				table.insert(out, string.match(e.label, "%((%w+)%)$") or "?")
+				table.insert(out, string.match(e.id, "^role%-switch=%d+:(.+)$") or "?")
 			end
 		end
 		return table.concat(out, " ")
 	end
-	check("on slow (recorded): no slow entry", switches("anthropic/claude-opus-5-5", "slow") == "default smol", switches("anthropic/claude-opus-5-5", "slow"))
+	check("on slow (recorded): no slow entry", switches("anthropic/claude-opus-5-5", "slow") == "smol default", switches("anthropic/claude-opus-5-5", "slow"))
 	check("after a /switch on opus: omp counts it default", switches("anthropic/claude-opus-5-5", "temporary") == "smol slow", switches("anthropic/claude-opus-5-5", "temporary"))
-	check("a model no role names hides nothing", switches("openai/gpt-x", "temporary") == "default smol slow", switches("openai/gpt-x", "temporary"))
+	check("a model no role names hides nothing", switches("openai/gpt-x", "temporary") == "smol default slow", switches("openai/gpt-x", "temporary"))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))

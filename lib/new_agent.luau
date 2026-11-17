@@ -130,7 +130,7 @@ function NewAgent.option(sheet: C.Sheet, name: string, direction: number?)
 		-- A new project's folder has no commit and a temp one no git: no worktree there.
 		if extra.form.fresh == nil then options.worktree = not options.worktree end
 	elseif name == "model" then
-		options.model = cycle(StartOptions.roles(extra.model_roles), options.model, direction or 1)
+		options.model = cycle(StartOptions.roles(extra.model_roles, extra.model_cycle), options.model, direction or 1)
 	elseif name == "thinking" then
 		options.thinking = cycle(THINKING, options.thinking, direction or 1)
 	elseif name == "git" then
@@ -273,6 +273,7 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt:
 		filter = { text = "", cursor = 0 }, form = { cwd = cwd or "", prompt = { text = "", cursor = 0 } },
 		options = { worktree = false, model = "default", thinking = "auto" },
 		model_roles = ctx.model_roles or {},
+		model_cycle = ctx.model_cycle,
 		omp_keys = ctx.omp_keys,
 	}
 	NewAgent.back(sheet, ctx)

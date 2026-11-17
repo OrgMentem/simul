@@ -1331,6 +1331,11 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then
 		table.insert(out, tray)
+		-- PROTOTYPE (ask-emerge): the ask button shows the tray it opened.
+		local tc = (tray :: any).p and (tray :: any).p.class or ""
+		if string.find(tc, "is-emerge", 1, true) and not string.find(tc, "is-folded", 1, true) and not string.find(tc, "is-auto", 1, true) then
+			require("../prototype/emerge/proto").mark_open(quick)
+		end
 	end
 	if quick ~= nil then
 		table.insert(out, quick)

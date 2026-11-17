@@ -329,20 +329,19 @@ end
 -- A request the reply does not mark, in the tray: its words (a tap shows
 -- the agent's), its answers, or once answered one line with its answer (a
 -- tap on it takes it back).
-local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: { [number]: string }, done: { [number]: boolean }, typed: { [number]: string }): any
-	local top: { any } = {
-		U.text("ar-mk-i", tostring(it.n), "n"),
-		group_chip(it),
-		U.el("button", {
-			key = "w",
-			class = "ar-mk-need",
-			title = "The agent's words",
-			actions = { click = string.format("ask-quote=%d:%d", agent.pane, it.n) },
-		}, { U.text("ar-mk-need-t", it.need or "The agent asks:", "t") }),
-	}
-	if not it.required then
+local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: { [number]: string }, done: { [number]: boolean }, typed: { [number]: string }, many: boolean?): any
+	local em = require("../prototype/emerge/proto").on() -- PROTOTYPE (ask-emerge)
+	local top: { any } = if em then {} else { U.text("ar-mk-i", tostring(it.n), "n"), group_chip(it) }
+	table.insert(top, U.el("button", {
+		key = "w",
+		class = "ar-mk-need",
+		title = "The agent's words",
+		actions = { click = string.format("ask-quote=%d:%d", agent.pane, it.n) },
+	}, { U.text("ar-mk-need-t", it.need or "The agent asks:", "t") }))
+	if not it.required and not em then
 		table.insert(top, U.text("ar-mk-opt", "Optional", "opt"))
 	end
+	local edge: any? = if em then require("../prototype/emerge/proto").edge_chip(group_chip(it), it.n, many == true) else nil
 	local pick = picks[it.n]
 	-- One of several keeps its toggles, so more can be picked.
 	if pick ~= nil and done[it.n] and pick ~= "set" then
@@ -352,9 +351,12 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			title = "Take this answer back",
 			actions = { click = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, pick) },
 		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick, typed[it.n]), "l") }))
-		return U.div("ar-mk-item is-done", { U.div("ar-mk-top", top, "top") }, "i" .. it.n)
+		local row: { any } = { U.div("ar-mk-top", top, "top") }
+		if edge ~= nil then table.insert(row, 1, edge) end
+		return U.div("ar-mk-item is-done", row, "i" .. it.n)
 	end
 	local kids: { any } = { U.div("ar-mk-top", top, "top") }
+	if edge ~= nil then table.insert(kids, 1, edge) end
 	if (st.quote == it.n or it.need == nil) and it.quote ~= "" then
 		table.insert(kids, U.text("ar-mk-quote", it.quote, "q"))
 	end
@@ -429,7 +431,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 		local list: { any } = {}
 		for _, it in items do
 			if layout == nil or layout.paths[it.n] == nil then
-				table.insert(list, item_node(agent, it, st, picks, answered, typed))
+				table.insert(list, item_node(agent, it, st, picks, answered, typed, #items > 1))
 			end
 		end
 		if #list > 0 then
@@ -438,7 +440,11 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 			table.insert(kids, U.text("ar-mk-sub", "Each one is marked in the reply: a tap on it answers it", "sub"))
 		end
 	end
-	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else ""), kids, "asks")
+	local em = require("../prototype/emerge/proto").on() -- PROTOTYPE (ask-emerge)
+	if em and not folded and #items > 1 and done < #items then
+		table.insert(kids, U.div("ar-em-foot", { U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }) }, "foot"))
+	end
+	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else "") .. (if em then " is-emerge" else ""), kids, "asks")
 end
 
 -- The pop-out of the mark that is open, for the roster's layer: the

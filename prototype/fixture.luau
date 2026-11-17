@@ -1552,6 +1552,15 @@ local function askshape(): { Spec }
 			reason = request_reason(need, requests),
 		})
 	end
+	-- PROTOTYPE (ask-emerge): requests the reply does not quote, so the tray
+	-- lists them (the user's shot of 2026-11-17: one optional decide; and two).
+	add(9520, "CARD: Match under-header gradient", "agent-radar", 9000, "The screenshot run is still going. Meanwhile I checked both larger refactors.\n\n**Type check: not worth a gate now.** It reports 351 distinct errors; most are false alarms from the analyzer itself.", "Say when to start the roster split", {
+		{ quote = "The roster split can start after this release.", kind = "decide", need = "Say when to start the roster split", required = false, only_user = true, answer = "open" },
+	})
+	add(9521, "SPLIT: Two open calls", "agent-radar", 8000, "Both refactors are scoped. I need two calls from you before I start.", "Choose the order", {
+		{ quote = "Pick which refactor goes first.", kind = "decide", need = "Choose which refactor goes first", required = true, only_user = true, answer = "choice", options = { "the roster split", "the type gate" }, recommended = "the roster split" },
+		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
+	})
 	local toasts = "## Options\n\n1. **Remove both settings and the toasts.** You lose the notice for a visible pane without focus, and that pane is already on the screen. This is the clean choice. It also removes two rows from the Settings sheet and the README.\n2. **Keep the toasts, but skip them while a roster shows the agents view.** This removes the one double notice. It adds a check on the roster's state.\n3. **Keep the current behavior.**\n\nI recommend option 1. I made no changes. Tell me which option to build."
 	add(9501, "TOASTS: Toast settings vs banners", "agent-radar", 240, toasts, "Tell me which option to build.", {
 		{ quote = "Tell me which option to build.", kind = "decide", need = "Choose which of the three options to build", required = true, only_user = true, answer = "choice",

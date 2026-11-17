@@ -4371,6 +4371,10 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if string.sub(act, 1, 4) == "tpb-" then -- PROTOTYPE (ask-emerge): the prototype bar
+		require("./prototype/emerge/protobar").act(act, value, function() pcall(function() roster.cx:render() end) end)
+		return
+	end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "mp-pick" or act == "mp-off" then
 		-- The classifier model row (lib/model_pick.luau).
@@ -5671,6 +5675,9 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
 	table.insert(children, require("./lib/focus_controls").scrim(ctx))
+	-- PROTOTYPE (ask-emerge): the prototype bar, last (nil outside a sandbox).
+	local em_bar = require("./prototype/emerge/proto").bar(roster)
+	if em_bar ~= nil then table.insert(children, em_bar) end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
@@ -5865,6 +5872,7 @@ tern.block.define("roster", {
 		roster.view_state.prompt_shown = nil
 		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
+		require("./prototype/emerge/proto").resized(roster) -- PROTOTYPE (ask-emerge)
 		-- The new-agent form's search sits in the one row on a narrow pane.
 		local narrow = require("./lib/v_row").narrow(cols, rows)
 		local new_sheet = roster.ui.sheet
@@ -5920,6 +5928,7 @@ tern.block.define("roster", {
 		if paste_image(roster, key) then
 			return true
 		end
+		if require("./prototype/emerge/proto").key(roster, key) then return true end -- PROTOTYPE (ask-emerge)
 		if require("./lib/v_cold").key(roster, key, function(pane) do_reply(roster, pane) end) then return true end
 		-- The classifier model row's field (lib/model_pick.luau).
 		if roster.ui.sheet ~= nil and require("./lib/model_pick").key(roster.ui.sheet, key, (roster :: any).mp_api, function(text: string) copy_text(roster, text) end) then

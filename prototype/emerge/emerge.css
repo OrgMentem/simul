@@ -1,0 +1,37 @@
+/* PROTOTYPE (ask-emerge): the tray grows out of the ask button; the kind
+   chip sits on each request's top-left edge; no "Optional". Gated by
+   `.is-emerge` (prototype/emerge/proto.luau). */
+
+/* Each request: an outlined box, its kind chip cut into the top edge. The
+   list gets room above the first box, or its scroller clips the chip. */
+.ar-mk-tray.is-emerge .ar-mk-items { gap: 12px; padding-top: 8px; }
+.ar-mk-tray.is-emerge .ar-mk-item { position: relative; padding: 13px 10px 8px; border: 1px solid var(--ar-line2); background: none; }
+.ar-mk-tray.is-emerge .ar-mk-item.is-done { padding: 11px 10px 6px; }
+.ar-mk-tray.is-emerge .ar-mk-item > .ar-mk-g,
+.ar-mk-tray.is-emerge .ar-mk-item > .ar-em-edge { position: absolute; top: -9px; left: 9px; }
+/* The chip masks the edge with the tray's own colour. */
+.ar-mk-tray.is-emerge .ar-mk-g { padding: 0 6px; border-radius: 99px; font: 10.5px/16px var(--mono); background: linear-gradient(var(--well), var(--well)) var(--ar-surface); }
+.ar-em-edge { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--ar-line2); border-radius: 99px; background: linear-gradient(var(--well), var(--well)) var(--ar-surface); }
+.ar-em-edge > .ar-mk-g { border: 0; padding-left: 4px; }
+.ar-em-n { padding-left: 7px; font: 600 10.5px/16px var(--mono); color: var(--ar-fg3); }
+.ar-em-foot { display: flex; justify-content: flex-end; }
+
+/* Phone, upright: no head row; the tray grows from the button's corner. */
+@media (max-width: 520px) {
+	/* + short: by hand, below */
+	.ar-mk-tray.is-emerge { margin-bottom: 0; padding-top: 4px; border-color: rgb(from var(--ar-warn) r g b / 45%); border-bottom-right-radius: 4px; transform-origin: 100% 100%; animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
+	.ar-mk-tray.is-emerge > .ar-mk-bar { display: none; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-em-open { box-shadow: 0 0 0 1.5px rgb(from var(--ar-warn) r g b / 70%); }
+}
+@media (max-height: 500px) {
+	.ar-mk-tray.is-emerge { margin-bottom: 0; padding-top: 4px; border-color: rgb(from var(--ar-warn) r g b / 45%); border-bottom-right-radius: 4px; transform-origin: 100% 100%; animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
+	.ar-mk-tray.is-emerge > .ar-mk-bar { display: none; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-em-open { box-shadow: 0 0 0 1.5px rgb(from var(--ar-warn) r g b / 70%); }
+}
+/* Scale works about the centre in Tern (ui-engine.md, motion): the
+   translate puts the small box on the button, bottom right. */
+@keyframes ar-em-grow {
+	0% { opacity: 0; transform: translate(46%, 60%) scale(0.08); }
+	60% { opacity: 1; }
+	100% { opacity: 1; transform: none; }
+}

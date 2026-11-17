@@ -26,6 +26,7 @@
 -- to a tier's first card.
 
 local C = require("./contracts")
+local Idle = require("./idle")
 local Model = require("./model")
 local U = require("./ui")
 
@@ -48,10 +49,21 @@ local function alert_min(ctx: C.ViewCtx, agent: C.Agent): string
 	return (if agent.snoozed then agent.snooze_alert else nil) or ctx.settings.snooze_alert or "5"
 end
 
+-- The earliest wake, in seconds of cache left, that still comes before omp's
+-- idle compaction (lib/idle.luau), or nil when omp will not compact it first.
+-- A wake after the compaction finds a summary on a cold card, so the wake
+-- comes first, whatever its chip says.
+function Snooze.floor_s(agent: C.Agent): number?
+	local cache = agent.cache
+	return if cache ~= nil then Idle.wake_floor(cache.compacts_at, cache.deadline) else nil
+end
+
 -- A card's wake (or alert) time in seconds of cache left: a snoozed card's
--- own, else the setting's.
+-- own, else the setting's; never after omp's idle compaction.
 function Snooze.alert_s(ctx: C.ViewCtx, agent: C.Agent): number
-	return (tonumber(alert_min(ctx, agent)) or 5) * 60
+	local chosen = (tonumber(alert_min(ctx, agent)) or 5) * 60
+	local floor = Snooze.floor_s(agent)
+	return if floor ~= nil then math.max(chosen, floor) else chosen
 end
 
 -- Seconds of cache left, or nil when unknown or cold.
@@ -70,10 +82,12 @@ end
 
 -- Whether a needs-you agent can be snoozed: not a crew card, and its cache
 -- has more than the shortest wake time left (user, 2026-11-10: "there's no
--- point snoozing cold cards").
+-- point snoozing cold cards"), and more than its wake before omp's idle
+-- compaction: such a snooze would wake at once.
 function Snooze.can(agent: C.Agent, now: number): boolean
 	local left = Snooze.left(agent, now)
-	return agent.lane == "needs" and agent.crew == nil and left ~= nil and left > (tonumber(ALERTS[1]) :: number) * 60
+	local least = math.max((tonumber(ALERTS[1]) :: number) * 60, Snooze.floor_s(agent) or 0)
+	return agent.lane == "needs" and agent.crew == nil and left ~= nil and left > least
 end
 
 -- The wake time a new snooze takes: the setting's, or, when the cache has no
@@ -189,13 +203,34 @@ end
 -- 15] min before cold", only the times still ahead of its cache (and its
 -- own), a dot on the setting's (the user: "need some way to clarify that "5m" =
 -- not in 5m, but 5m before cold"; "no 15m if there's only 10m remaining").
+-- When omp compacts the agent while idle (lib/idle.luau), the times at or
+-- under its wake floor give way to one chip, the floor ("7"), with omp's
+-- compaction icon (as the line's mark): those wakes would all come after the
+-- compaction.
 function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 	local m = alert_min(ctx, agent)
 	local default = ctx.settings.snooze_alert or "5"
 	local left = Snooze.left(agent, ctx.now)
+	local floor = Snooze.floor_s(agent)
+	local floor_min = if floor ~= nil then math.floor(floor / 60) else nil
+	local under = floor_min ~= nil and (tonumber(m) or 5) <= floor_min
 	local chips: { any } = {}
+	if floor_min ~= nil then
+		local cache = agent.cache
+		local at = if cache ~= nil then cache.compacts_at else nil
+		local deadline = if cache ~= nil then cache.deadline else nil
+		local before = if at ~= nil and deadline ~= nil then math.floor((deadline - at) / 60) else floor_min
+		table.insert(chips, U.el("button", {
+			key = "floor",
+			class = "ar-wake-chip is-floor" .. (if under then " is-on" else ""),
+			title = string.format("Wake %d min before the cache goes cold: omp compacts it while idle at %d min (its idle compaction setting)", floor_min, before),
+			actions = { click = "snooze-alert=" .. agent.pane .. ":" .. ALERTS[1] },
+		}, { U.icon("context.compaction"), U.text("ar-wake-chip-t", tostring(floor_min), "t") }))
+	end
 	for _, n in ALERTS do
-		if n == m or left == nil or (tonumber(n) :: number) * 60 < left then
+		local minutes = tonumber(n) :: number
+		local shown = n == m or left == nil or minutes * 60 < left
+		if shown and (floor_min == nil or minutes > floor_min) then
 			table.insert(chips, U.el("button", {
 				key = "n" .. n,
 				class = "ar-wake-chip" .. (if n == m then " is-on" else "") .. (if n == default then " is-default" else ""),
@@ -204,8 +239,10 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 			}, { U.text("ar-wake-chip-t", n, "t") }))
 		end
 	end
+	local wake_s = Snooze.alert_s(ctx, agent)
 	local when = if left ~= nil
-		then "Wakes in " .. Model.age(math.max(0, left - (tonumber(m) or 5) * 60)) .. ", " .. m .. " min before its cache goes cold"
+		then "Wakes in " .. Model.age(math.max(0, left - wake_s)) .. ", " .. math.floor(wake_s / 60) .. " min before its cache goes cold"
+			.. (if under then ", before omp compacts it" else "")
 		else "Its cache is cold: it wakes when its state changes"
 	return U.div("ar-wake", {
 		U.el("span", { key = "moon", class = "ar-wake-i", title = when }, { U.icon("moon") }),

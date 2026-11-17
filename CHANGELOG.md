@@ -1,5 +1,81 @@
 # Agent Radar changelog
 
+## Changes in 0.149.0
+
+Radar shows omp's idle compaction and acts on it (user, 2026-11-16 and 17:
+"show idle compaction threshold on the cache ttl line … make sure any change
+is conditional on the users omp settings"). The prototype `idle-compact`
+decided the look in four rounds.
+
+- **The cache line shows the compaction.** Its colour still says only how
+  close cold is: grey, red in the last quarter. The stretch from omp's
+  compaction point to cold is dashed in that colour (Tern's own meter parts
+  and mark): there a reply finds the full context cached behind a summary.
+  After the compaction the dashed stretch runs on alone until cold, and omp's
+  compaction icon (`context.compaction`, the wand on omp's composer meter)
+  springs from the mark once. The point follows omp's own settings,
+  `compaction.idleEnabled`, `idleThresholdTokens`, `idleTimeoutSeconds` and
+  `methodOrder`: it shows only when idle compaction is on, the context is at
+  the threshold or over it, the cache can expire, and the compaction comes
+  before the deadline: 6 min 5 s before cold on a one-hour cache,
+  `idleTimeoutSeconds` after the turn on any other (`lib/idle.luau`).
+- **The open card's context line says it in words**, in the note on its
+  right, the model's place, so the header keeps its room for the title
+  (the user: "It's going to really cramp the session title"): `✦ compacts in 9m`
+  in the cache's last quarter; `✦ compacted 420K→37K · full context 5m`,
+  grey while the full context is still cached ("make it grey while cached");
+  the cold warning, as before, once a send pays for the cache.
+- **Settings has an Idle compaction row**, read only: one sentence with
+  omp's values and words, a key made of short pieces of the line, and where
+  to change it in omp (`/settings › Context › Idle Compaction`).
+- **omp's settings come with the feed, not by polling** (user, 2026-11-17:
+  "move everything possible to the feed instead of polling"). omp watches its
+  config files and reloads every running omp within 200 ms of a change; the
+  feed writer reads the settings through omp's registry handles and its
+  settings' layers, and writes the feed again when they change (575 ms after
+  a `config.yml` write in a probe with omp 18.22.0). FEED.md §4.9 has five
+  fields:
+  - `idle_compaction`: each omp's own settings, its project file included.
+  - `roles`: `modelRoles` of omp's global config. The window's
+    `omp config get modelRoles` every 5 minutes is gone.
+  - `cycle`: omp's Ctrl+P role order, `cycleOrder` (0.147.0 read it with
+    `omp config get` every 5 minutes; that read is gone too).
+  - `keys`: the chords omp answers to, from omp's live keybindings (omp reads
+    them when it starts). The window's keybindings-file read every 5 minutes
+    is gone.
+  - `models`: the prices of the session's model and of every role's model,
+    from omp's catalog. The host's `omp models --json` every 6 hours is gone.
+
+  With no omp running, the window reads the roles, the role order and the
+  keys once at its start, and the host keeps the last prices. omps started
+  before this release run the older writer: they show no compaction point,
+  and Radar keeps the roles, role order, keys and prices it last had until
+  they restart. The model picker still reads `omp models --json` when the
+  form opens (it needs every model).
+- **A snooze wakes before it.** A wake time later than the compaction moves
+  to the whole minute before it (7 min on a one-hour cache); the wake row
+  shows that time as one chip with omp's compaction icon, in place of the
+  shorter ones. A card that close to its compaction offers no snooze.
+- **A compacted card is cold at once.** A compaction or a model switch used
+  to leave the old deadline on the card, the bar and the snooze, so a card
+  read as warm (`6m`) for its last minutes, and its cold-return choices only
+  showed after. `cache.state` now drops the deadline on a reset.
+- **The full context is the choice while it is still cached.** Until the old
+  deadline, with 30 s to spare, the cold popup prices **Full context** at the
+  cache-read rate and recommends it, and a send restores it before the
+  message, with no question, no recommender and no field-test flip (logged as
+  rule `full`). A probe on 2026-11-17 measured it: the remote compaction does
+  not keep the old context cached past its deadline (a rewind at 62 min wrote
+  20,543 tokens again), and a rewind inside it read 125,951 tokens from the
+  cache and wrote 60. A crew lead decides by its own cache, not the worker's
+  its row shows; a restore that goes unconfirmed is not tried again for that
+  summary, so a retry takes the ordinary path.
+
+The fixture has two scenarios: `idle-compact` (every state at once) and
+`idle-lapse` ("Split the importer" plays its cache from 17 min left to cold
+in 45 s through omp's compaction; its palette command plays it again).
+Checked in a sandbox at 1280 × 860 and in the phone shell at 402 × 874.
+
 ## Changes in 0.148.0
 
 The cold-cache popup's tab for the agent's own role shows what it runs now,

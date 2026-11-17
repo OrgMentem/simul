@@ -85,11 +85,11 @@ end
 
 -- "cache 4 min left", "cache cold" or "" (nothing known).
 local function cache_words(state: cache.State): string
-	if state.state == "unknown" or state.left == nil then
-		return ""
-	end
 	if state.state == "cold" then
 		return "cache cold"
+	end
+	if state.state == "unknown" or state.left == nil then
+		return ""
 	end
 	return string.format("cache %d min left", cache.minutes(state.left))
 end

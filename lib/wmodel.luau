@@ -16,6 +16,7 @@ local radar = require("../radar")
 local Links = require("./links")
 local Feed = require("./feed")
 local Cold = require("./cold")
+local Idle = require("./idle")
 
 local WModel = {}
 
@@ -337,7 +338,7 @@ local function cache_of(agent: radar.Agent, now: number, seen: boolean): C.Cache
 	if left ~= nil then
 		left = if tone == "cold" then 0 else math.max(0, left)
 	end
-	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, seen = seen }
+	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, seen = seen, undo_until = state.undo_until }
 end
 
 
@@ -399,6 +400,7 @@ function WModel.build(input: Input): C.List
 	local named: { [string]: boolean } = {}
 	local projects = 0
 	local agents: { C.Agent } = {}
+	local idle_settings: Idle.Settings? = nil
 	for _, agent in input.agents do
 		local d = memos[agent.pane]
 		local facts = d.facts
@@ -465,6 +467,16 @@ function WModel.build(input: Input): C.List
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
+			-- When omp will compact it while idle, if before its cache goes
+			-- cold: by the settings this omp holds (FEED.md `idle_compaction`).
+			local cached = row.cache
+			local settings = Idle.read(feed.idle_compaction)
+			idle_settings = idle_settings or settings
+			if cached ~= nil and cached.deadline ~= nil then
+				cached.compacts_at = Idle.at(settings, agent.cache, {
+					program = agent.program, state = agent.state, since = agent.since, tokens = row.context_tokens, model_key = row.model_key,
+				})
+			end
 		end
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
@@ -548,6 +560,7 @@ function WModel.build(input: Input): C.List
 			outdated = outdated,
 			restartable = restartable,
 			latest = input.latest,
+			idle = idle_settings,
 			projects = projects,
 			others = WModel.others(input.others, input.focus),
 		},
@@ -650,7 +663,7 @@ function WModel.key(list: C.List): string
 		end
 		local cached = agent.cache
 		if cached ~= nil then
-			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.seen) }, "\1"))
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.seen), field(cached.compacts_at), field(cached.undo_until) }, "\1"))
 		else
 			table.insert(parts, "")
 		end
@@ -677,7 +690,7 @@ function WModel.key(list: C.List): string
 		local own = agent.own_reason
 		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")
 		local own_cache = agent.own_cache
-		table.insert(parts, if own_cache then own_cache.tone .. "\1" .. field(own_cache.deadline) else "")
+		table.insert(parts, if own_cache then table.concat({ own_cache.tone, field(own_cache.deadline), field(own_cache.compacts_at), field(own_cache.undo_until) }, "\1") else "")
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
@@ -703,6 +716,7 @@ function WModel.key(list: C.List): string
 			field(facts.latest), field(facts.projects),
 			table.concat(others, ";"),
 			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
+			if facts.idle ~= nil then table.concat({ field(facts.idle.enabled), field(facts.idle.threshold), field(facts.idle.timeout_s), table.concat(facts.idle.methods, ",") }, "\1") else "-",
 		}, "\t")
 	)
 	local places: { string } = {}

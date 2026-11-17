@@ -35,6 +35,27 @@ Radar takes that role from omp's Ctrl+P cycle, the user's own roles and order, a
 A step on that tab switches the role first, as the card menu's **Switch to** does: omp's own Ctrl+P, so omp records the role.
 Radar sends the step once omp is on the role; after 30 seconds without it, Radar sends nothing more.
 
+## While the full context is still cached
+
+omp's idle compaction runs about 6 minutes before a one-hour cache goes cold.
+Until that old deadline, the context from before the summary is still cached.
+The card is cold from the moment of the compaction, and its choices show at once.
+Its cache line runs on dashed until the old deadline, and the context line's note
+reads `✦ compacted 420K→37K · full context 5m`, grey: nothing costs more yet.
+A tap on the note opens the choices.
+
+In that window, with at least 30 seconds left:
+
+- The popup title says how long the full context stays cached.
+- **Full context** is priced at the cache-read rate and is the recommended choice.
+- A send restores the full context first, then sends your message.
+  It asks no question, waits for no recommendation, and is never part of the field-test flip.
+  The held row reads `Restoring the full context, then sending`.
+  The log records the offer with rule `full`.
+- The cheaper model's tab prices the full context as cold: the cache belongs to the current model.
+
+With less than 30 seconds left, the send follows the recommendation rule below.
+
 ## Send or cancel
 
 A send can wait up to 8 seconds for a recommendation that costs about $0.004.
@@ -83,8 +104,9 @@ A card with an undoable summary always shows its choices, whatever the setting.
 
 ## Prices and the catalog
 
-The host reads `omp models --json` at startup and every six hours.
-The catalog can therefore lag changes in omp's model rates.
+Each omp's feed carries the prices of its model and of every role's model, from omp's own catalog (`models`).
+The host runs no catalog command; a feed writes its prices again when its model or the roles change.
+With no omp running, Radar keeps the last prices it had.
 Radar reads the current model from omp's feed, not the model of the previous request.
 An older feed has no current model; Radar checks Tern's model id before a second command.
 

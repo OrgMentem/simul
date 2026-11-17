@@ -3089,7 +3089,7 @@ local function step()
 	for _, link in links do
 		if link.feed_fresh and link.feed_value ~= nil then table.insert(catalog_feeds, link.feed_value) end
 	end
-	ColdCatalog.tick(tern, host_api, primary, Proc.bin, now, catalog_feeds)
+	ColdCatalog.tick(tern, host_api, primary, now, catalog_feeds)
 	if not tail_busy then
 		run_tails(now, since)
 	end
@@ -3169,7 +3169,7 @@ if fixture.enabled then
 			elect_primary()
 			fixture_step()
 			local now = os.time()
-			ColdCatalog.tick(tern, host_api, primary, nil, now, fixture.cold_feeds(now), fixture.cold_catalog or false)
+			ColdCatalog.tick(tern, host_api, primary, now, fixture.cold_feeds(now), fixture.cold_catalog or false)
 		end)
 		if not ok then
 			warn_once("fixture-step", "tick failed", tostring(err))

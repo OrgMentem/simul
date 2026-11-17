@@ -13,7 +13,7 @@ local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
 local function state(ui: any): any
-	if states[ui] == nil then states[ui] = { pop = {}, alt = {}, held = {}, bypass = {}, sequence = 0 } end
+	if states[ui] == nil then states[ui] = { pop = {}, alt = {}, held = {}, bypass = {}, full_failed = {}, sequence = 0 } end
 	return states[ui]
 end
 
@@ -207,6 +207,33 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	local f = facts(context(roster), agent)
 	if f == nil or f.summary == nil or agent.omp_session == nil or agent.session_file == nil then return false end
 	for other, held in s.held do if held.stage == "waiting" then V.cancel(roster, other) end end
+	-- The context from before the summary is still cached: restore it, then
+	-- send (Cold.decide_full). No recommender, no question, no field-test arm.
+	-- Once a restore of this summary went unconfirmed, a retry takes the
+	-- ordinary path: the restore's own resend would wait on a confirmation.
+	local full = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id then Cold.decide_full(f, text) else nil
+	if full ~= nil then
+		local summary = f.summary :: Cold.Compaction
+		pending = { text = text, session = agent.omp_session, compaction = summary.id, stage = "restoring", send = send, command = run,
+			draft_text = draft_text(roster.ui, pane), chosen = true }
+		pending.offer = Cold.offer(f, agent, full)
+		s.held[pane], s.pop[pane] = pending, nil
+		log(roster, pending.offer, "offer", nil)
+		log(roster, pending.offer, "choice", "full")
+		command(roster, pane, "radar-uncompact full", run, function(current: any): boolean
+			return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
+		end, function()
+			deliver(roster, pane, pending)
+		end, function()
+			s.full_failed[pane] = summary.id
+			if s.held[pane] == pending then
+				V.cancel(roster, pane)
+				redraw(roster)
+			end
+		end, nil, "Full context not confirmed; the message stays in the field")
+		redraw(roster)
+		return true
+	end
 	s.sequence += 1
 	local id = tostring(roster.pane) .. ":" .. tostring(tern.now()) .. ":" .. tostring(s.sequence)
 	pending = { id = id, text = text, session = agent.omp_session, compaction = f.summary.id,
@@ -250,16 +277,69 @@ local function warns(ctx: any, agent: any, f: Cold.Facts): boolean
 	return Cold.warns(f, data(ctx).settings)
 end
 
+-- "4m": how long the full context stays cached (Facts.undo).
+local function cached_for(f: Cold.Facts, now: number): string
+	return tostring(math.max(1, math.floor(((f.undo :: number) - now) / 60))) .. "m"
+end
+
+-- omp's compaction icon (`context.compaction`, the wand on omp's composer
+-- meter) as its nerd-font glyph: the context line's note is text.
+local COMPACT_GLYPH = "\u{f0068}"
+
+-- The note takes the model's place, on the side of the line with more room
+-- (cards.css `ar.context.model`): grey, never the cold warning's colour.
+local function note_role(node: any): string
+	return if (node.p.value or 0) > 0.5 then "ar.context.model.left" else "ar.context.model"
+end
+
+-- The agent's own cache: a crew lead's row carries its most urgent worker's
+-- (lib/links.luau) and keeps its own as `own_cache`, as Cold.facts reads it.
+local function own_cache(agent: any): any
+	return if agent.own_lane ~= nil then agent.own_cache else agent.cache
+end
+
+-- The open card's context line (user, 2026-11-17, round 4 of the idle
+-- compaction prototype: the words go here, not in the header, which keeps
+-- its room for the title). Its note on the right says what Radar knows about
+-- the context beyond its size:
+--   the model, as before;
+--   in the cache's last quarter, before omp compacts it while idle, when:
+--     "✦ compacts in 9m";
+--   after the compaction, while the full context is still cached behind the
+--   summary, grey ("make it grey while cached"): "✦ compacted 420K→37K ·
+--   full context 5m"; a tap opens the choices;
+--   once a send pays for the cache, the cold note in the warning colour
+--   (cold.css), as before: "summary 420K→37K", "cold 369K".
 function V.line(ctx: any, agent: any): any
 	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle))
 	local f = facts(ctx, agent)
-	if f == nil or not warns(ctx, agent, f) then return node end
-	-- The cold note takes the right end as before, so the line drops its model role.
-	node.p.role = "ar.context"
-	node.p.total = if f.summary ~= nil then "summary " .. Cold.short(f.summary.before) .. "→" .. Cold.short(f.summary.after) else "cold " .. Cold.short(f.tokens)
-	node.p.title = (if f.summary ~= nil then "summary · idle remote compaction, no turn since · " else "cold · next send ")
-		.. Cold.short(f.tokens) .. (if f.here.price ~= nil then " ≈ " .. Cold.money(f.here.price) else " tokens")
-	node.p.actions = { click = "cold-pop=" .. tostring(agent.pane) }
+	if f ~= nil and warns(ctx, agent, f) then
+		local summary = f.summary
+		if summary ~= nil and f.undo ~= nil then
+			node.p.role = note_role(node)
+			node.p.total = COMPACT_GLYPH .. " compacted " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) .. " · full context " .. cached_for(f, ctx.now)
+		else
+			-- The cold note takes the right end as before, so the line drops its model role.
+			node.p.role = "ar.context"
+			node.p.total = if summary ~= nil then "summary " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) else "cold " .. Cold.short(f.tokens)
+		end
+		node.p.title = (if summary ~= nil then "summary · idle remote compaction, no turn since · " else "cold · next send ")
+			.. Cold.short(f.tokens) .. (if f.here.price ~= nil then " ≈ " .. Cold.money(f.here.price) else " tokens")
+			.. (if f.undo ~= nil then " · full context cached for " .. cached_for(f, ctx.now) else "")
+		node.p.actions = { click = "cold-pop=" .. tostring(agent.pane) }
+		return node
+	end
+	local cache = own_cache(agent)
+	local at = if type(cache) == "table" then cache.compacts_at else nil
+	local deadline = if type(cache) == "table" then cache.deadline else nil
+	local ttl = if type(cache) == "table" then cache.ttl else nil
+	if at ~= nil and deadline ~= nil and ttl ~= nil and at < deadline and deadline - ctx.now <= ttl / 4 then
+		local until_s = at - ctx.now
+		node.p.role = note_role(node)
+		-- Past its point omp has not compacted yet (it waits while a draft sits in its editor).
+		node.p.total = COMPACT_GLYPH .. (if until_s >= 60 then " compacts in " .. tostring(math.floor(until_s / 60)) .. "m"
+			elseif until_s > 0 then " compacts in under a minute" else " compaction due")
+	end
 	return node
 end
 
@@ -302,8 +382,10 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 	local s, pane = state(ctx.ui), agent.pane
 	local move = s.alt[pane] == true and f.cheaper ~= nil
 	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
-	local decision = decision_of(ctx, agent, f)
-	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", "Cold cache: pick what to send", "t"),
+	-- The cached full context is the agent's own model's: not on the cheaper tab.
+	local decision = (if not move then Cold.decide_full(f, draft_text(ctx.ui, pane)) else nil) or decision_of(ctx, agent, f)
+	local title = if f.undo ~= nil and not move then "Idle summary: the full context is cached for " .. cached_for(f, ctx.now) else "Cold cache: pick what to send"
+	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", title, "t"),
 		U.el("button", { key = "close", class = "ar-cold-x", title = "Close", actions = { click = "cold-pop=" .. pane } }, { U.icon("x") }) }, "head") }
 	-- omp's goal list ends with the current task ("**Done earlier …**" comes first).
 	local goals = if f.summary ~= nil then f.summary.goals else {}
@@ -375,6 +457,15 @@ function V.decorate(ctx: any, agent: any, out: { any })
 					U.el("button", { key = "snap", class = "ar-cold-held-button" .. (if offer.default == "snap" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":snap" } else nil }, { U.text("ar-cold-held-label", "replace, then send") }),
 					U.el("button", { key = "keep", class = "ar-cold-held-button" .. (if offer.default == "keep" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":keep" } else nil }, { U.text("ar-cold-held-label", "keep the summary") }),
 				}, "actions"),
+			}, "quick")
+			local _, at = find(out, "quick")
+			if at ~= nil then out[at] = row else local _, before = find(out, "reply"); table.insert(out, before or (#out + 1), row) end
+		end
+		if pending.stage == "restoring" then
+			-- The cached full context comes back before the send (Cold.decide_full).
+			local row = U.div("ar-cold-held", {
+				U.div("ar-cold-held-question", { U.wait_glyph("revert", "Restoring the full context before the held send", "g"),
+					U.text("ar-cold-held-t", "Restoring the full context, then sending · " .. pending.offer.reason, "t") }, "question"),
 			}, "quick")
 			local _, at = find(out, "quick")
 			if at ~= nil then out[at] = row else local _, before = find(out, "reply"); table.insert(out, before or (#out + 1), row) end

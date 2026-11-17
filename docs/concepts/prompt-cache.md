@@ -7,7 +7,7 @@ last used) and a lifetime (how long it lives after that).
 | --- | --- | --- |
 | warm | The cache lives, with more than a quarter of its lifetime left | amber in the bar; on a card, the plain cache line |
 | expiring | The last quarter of its lifetime: `deadline - now <= lifetime / 4` | red, with the minutes left |
-| cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey in the bar; a card has no cache line |
+| cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey in the bar; a card has no cache line. A drop shows at once: the card no longer counts down to the old deadline |
 | unknown | The clock or the lifetime cannot be told | as warm in the bar, never red; a card has no cache line |
 
 ## The lifetime
@@ -48,6 +48,59 @@ that is not omp there is no transcript here, so only the rule for its `model`
 applies, counted from when the agent stopped or began to wait (an estimate, a
 little generous by the length of the last answer); a model no rule covers is
 `unknown`.
+
+## omp's idle compaction
+
+omp can compact an idle session before its cache goes cold, so the summary call
+reads the warm cache. Agent Radar shows that moment on the cache line without a
+colour of its own: the line's colour says only how close cold is (grey, then red
+in its last quarter), because the cold deadline is still what a reply costs.
+The stretch from omp's compaction point to cold is **dashed** in the line's own
+colour, and a small mark stands at the point (Tern's own meter parts and marks).
+In that stretch a reply finds the full context cached behind a summary, and
+Radar restores it first.
+
+The points show only when omp's own settings say the compaction will happen
+before the deadline. Each omp's feed carries the settings it holds
+(`idle_compaction`, omp/FEED.md): omp reloads its config files within 200 ms of
+a change, in every running omp, and the feed writer writes them again at once.
+Settings → General has an **Idle compaction** row that says what omp will do,
+in omp's words, with a key of the line's pieces.
+
+| Condition (omp 18.22, `session/idle-maintenance.ts`) | Setting |
+| --- | --- |
+| Idle compaction is on | `compaction.idleEnabled` (default off) |
+| The context has at least the threshold | `compaction.idleThresholdTokens` (default 200K), against the feed's context tokens |
+| The agent is idle, not waiting on a question | — |
+| The cache can expire | not `openai-codex` (omp's persistent-cache catalog axis) |
+
+When it runs:
+
+- A one-hour cache (a measured `ephemeral1h`): `last + min(0.9 × lifetime, lifetime − 10 s) − 5 s`,
+  which is 6 min 5 s before cold, or at once when the turn ends after that point.
+- Any other cache: `compaction.idleTimeoutSeconds` (60 to 3600 s, default 300) after the
+  turn ends. A 5-minute cache is cold by then at the default, so its line shows no
+  compaction; OpenAI's 30-minute cache gets its point 5 minutes after the turn.
+
+The open card's context line says it in words, in the note on its right where
+the model's name stands: `✦ compacts in 9m` in the cache's last quarter, then
+`✦ compacted 420K→37K · full context 5m`. The `✦` is omp's compaction icon
+(`context.compaction`, the wand on omp's own composer meter).
+
+A snooze never wakes after the compaction: a wake time later than it moves to
+the whole minute before it, at least 30 s ahead (7 min for a one-hour cache).
+The wake row shows that time as one chip with omp's compaction icon, in place of
+the shorter ones.
+
+After the compaction the card is cold, and its line runs on dashed until the old
+deadline: the context from before the compaction stays cached until then and no
+longer, because the compaction call does not refresh it. omp's icon springs from
+the mark once when it happens. A probe on 2026-11-17 (omp 18.22.0, Opus 5.5,
+one-hour cache) showed both sides. A remote compaction at 54 min and a rewind at
+62 min wrote the messages again (20,543 tokens); a rewind right after the
+compaction read 125,951 tokens from the cache and wrote 60. The summary itself
+has no cache until a send writes it. See
+[Cold returns](../guide/cold-returns.md) for what a send does in that window.
 
 ## Which transcript
 

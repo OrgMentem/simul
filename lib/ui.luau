@@ -295,11 +295,28 @@ end
 -- does at its bad level. Nil while the cache is unknown or cold
 -- (`Model.cache_line`). `act` makes the line part of its card's tap area (the
 -- header's act), so a tap on a card's top edge is never lost.
+--
+-- omp's idle compaction (lib/idle.luau) splits the fill in the meter's own
+-- parts: the stretch from its compaction point to cold is dashed (cards.css),
+-- the rest solid, and the meter's mark stands at the point. The colour stays
+-- the line's: it says how close cold is, which is still what a reply costs
+-- (until cold, Radar restores the full context at the cache-read price); the
+-- dashes say which context a reply finds there, the full context cached
+-- behind a summary. After the compaction the dashed stretch goes on alone
+-- until cold (U.undo_line), and `moment` (Idle.moment) makes omp's
+-- compaction icon spring from the mark once.
 local FULL_LINE = 0.85
-function U.cache_line(cache: C.Cache?, now: number, act: string?): any?
+
+-- The moment omp compacts: its icon springs from the mark once; `key` names
+-- that compaction, so a later render does not play it again.
+local function spark(at: number, key: string): any
+	return U.div("ar-spark-at " .. Model.width_class(at), { U.div("ar-spark", { U.icon("context.compaction") }, "s") }, "spark-" .. key)
+end
+
+function U.cache_line(cache: C.Cache?, now: number, act: string?, moment: string?): any?
 	local line = Model.cache_line(cache, now)
 	if line == nil then
-		return nil
+		return U.undo_line(cache, now, act, moment)
 	end
 	local class = "ar-card-cache"
 	if line.tone == "expiring" then
@@ -314,9 +331,42 @@ function U.cache_line(cache: C.Cache?, now: number, act: string?): any?
 	local title = if line.lifetime ~= nil
 		then string.format("Prompt cache: %s left of %s", line.left, line.lifetime)
 		else string.format("Prompt cache: %s left", line.left)
-	return U.el("div", { class = class, key = "cache", actions = if act ~= nil then { click = act } else nil }, {
-		U.node("meter", { key = "line", role = "ar.cache", style = "bar", value = line.value, label = line.left, total = line.lifetime, title = title }),
-	})
+	local props: { [string]: any } = { key = "line", role = "ar.cache", style = "bar", value = line.value, label = line.left, total = line.lifetime }
+	local c = line.compacts
+	if c ~= nil then
+		title ..= string.format("; omp compacts it while idle at %s left, then keeps its full context cached until cold", line.compacts_left or "?")
+		props.parts = if line.value > c then { { value = c, hatch = true }, { value = line.value - c } } else { { value = line.value, hatch = true } }
+		props.marks = { { at = c } }
+	end
+	props.title = title
+	return U.el("div", { class = class, key = "cache", actions = if act ~= nil then { click = act } else nil }, { U.node("meter", props) })
+end
+
+-- After omp's idle compaction, while the full context is still cached
+-- (cache.State `undo_until`): the dashed stretch alone, running to cold, with
+-- the mark where the compaction fell (Idle.lead: a 1-hour line's 365 s); nil
+-- otherwise.
+function U.undo_line(cache: C.Cache?, now: number, act: string?, moment: string?): any?
+	if cache == nil or cache.undo_until == nil then
+		return nil
+	end
+	local left = (cache.undo_until :: number) - now
+	local ttl = cache.ttl
+	if left <= 0 or ttl == nil or ttl <= 0 then
+		return nil
+	end
+	local value = math.clamp(left / ttl, 0, 1)
+	local lead = require("./idle").lead(ttl)
+	local at = if lead ~= nil then lead / (ttl :: number) else nil
+	local props: { [string]: any } = { key = "line", role = "ar.cache", style = "bar", value = value, label = Model.age(left),
+		parts = { { value = value, hatch = true } }, marks = if at ~= nil then { { at = at } } else nil,
+		title = "Compacted while idle: its full context stays cached for " .. Model.age(left) .. "; a reply in Radar restores it first" }
+	local kids = { U.node("meter", props) }
+	if at ~= nil and moment ~= nil then
+		table.insert(kids, spark(at, moment))
+	end
+	local class = "ar-card-cache is-undo" .. (if left <= (ttl :: number) / 4 then " is-expiring" else "") .. (if cache.seen then " is-seen" else "")
+	return U.el("div", { class = class, key = "cache", actions = if act ~= nil then { click = act } else nil }, kids)
 end
 
 -- A progress bar for done of total.

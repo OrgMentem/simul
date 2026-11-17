@@ -1,16 +1,18 @@
 --!strict
--- The host keeps omp's full price catalogue in memory. Only models used by
--- fresh feeds and their next cheaper role cross kv; a failed refresh preserves
--- the last good publication, including through a host reload.
+-- The host keeps the prices that omp's feeds carry (FEED.md `models`: each
+-- omp's own model and every role's, from omp's catalog) in memory. Only
+-- models used by fresh feeds and their next cheaper role cross kv; a feed set
+-- without prices (no omp runs, older writers) preserves the last good
+-- publication, including through a host reload.
 local C = require("./contracts")
 local Kv = require("./kv")
-local Catalog = { KEY = "cold_catalog_v1", REFRESH_S = 6 * 3600, TIMEOUT_MS = 15000, MAX_MODELS = 32, MAX_BYTES = 12 * 1024 }
+local Catalog = { KEY = "cold_catalog_v1", MAX_MODELS = 32, MAX_BYTES = 12 * 1024 }
 
 export type Cost = { input: number, output: number, cacheRead: number, cacheWrite: number }
 export type Model = { name: string, window: number, cost: Cost, long: any? }
 export type Parsed = { models: { [string]: Model }, aliases: { [string]: string } }
 type State = {
-	catalog: Parsed?, at: number?, next_at: number?, busy: boolean,
+	catalog: Parsed?, at: number?,
 	feeds: { any }, fixture: any?, selection: string?, good: any?,
 }
 local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
@@ -168,39 +170,65 @@ local function publish(api: any, host_api: any, primary: any, state: State)
 	state.selection = signature
 end
 
--- The refresh slot advances before a launch, not after success. A failed or
--- timed-out command therefore never retries on every two-second host beat.
--- Any non-nil fixture value selects fixture mode, even a missing-data sentinel.
-function Catalog.tick(api: any, host_api: any, primary: any, bin: string?, now: number, feeds: { any }, fixture_catalog: any?)
+-- The rows of the feeds' `models` (selector -> { name, window, cost }) as
+-- one catalogue, through the same parser `omp models --json` output took.
+function Catalog.from_feeds(feeds: { any }): Parsed?
+	local rows: { any } = {}
+	for _, feed in feeds do
+		if type(feed) == "table" and type(feed.models) == "table" then
+			for key, row in feed.models do
+				if type(key) == "string" and type(row) == "table" then
+					local provider, id = string.match(key, "^([^/]+)/(.+)$")
+					table.insert(rows, { selector = key, provider = provider, id = id, name = row.name, contextWindow = row.window, cost = row.cost })
+				end
+			end
+		end
+	end
+	return Catalog.parse({ models = rows })
+end
+
+-- The catalogue the host knows: the last parsed one, else the last good
+-- publication (a host reload), as a base the feeds' prices update.
+local function known(state: State): Parsed
+	if state.catalog ~= nil then return state.catalog end
+	local out: Parsed = { models = {}, aliases = {} }
+	local good = state.good
+	if type(good) == "table" and type(good.models) == "table" then
+		for key, model in good.models do out.models[key] = model end
+	end
+	return out
+end
+
+-- Each host beat: the fresh feeds' prices over what the host already knew, so
+-- the model of an omp with an older writer (no `models`) keeps the price it
+-- had; published when the used models or their prices change. Any non-nil
+-- fixture value selects fixture mode, even a missing-data sentinel.
+function Catalog.tick(api: any, host_api: any, primary: any, now: number, feeds: { any }, fixture_catalog: any?)
 	if not primary.owns() then return end
 	local state = states[host_api]
 	if state == nil then
-		state = { busy = false, feeds = feeds, good = seed(host_api) }
+		state = { feeds = feeds, good = seed(host_api) }
 		states[host_api] = state
 	end
 	state.feeds = feeds
-	local fixture_changed = fixture_catalog ~= nil and state.fixture ~= fixture_catalog
-	if not state.busy and (fixture_catalog ~= nil or (type(bin) == "string" and bin ~= ""))
-		and (state.next_at == nil or now >= state.next_at or fixture_changed) then
-		if not primary.owns() then return end
-		state.next_at = now + Catalog.REFRESH_S
-		if fixture_catalog ~= nil then
+	local parsed: Parsed? = nil
+	if fixture_catalog ~= nil then
+		if state.fixture ~= fixture_catalog then
 			state.fixture = fixture_catalog
-			local parsed = Catalog.parse(fixture_catalog)
-			if parsed ~= nil then state.catalog, state.at, state.selection = parsed, now, nil end
-		elseif type(bin) == "string" and bin ~= "" then
-			state.busy = true
-			local started = pcall(api.process.run, { bin, "models", "--json" }, { timeout_ms = Catalog.TIMEOUT_MS }, function(result: any)
-				state.busy = false
-				if not primary.owns() or type(result) ~= "table" or result.status ~= 0 or result.timed_out then return end
-				local decoded, raw = pcall(api.json.decode, result.stdout)
-				local parsed = if decoded then Catalog.parse(raw) else nil
-				if parsed == nil then return end
-				state.catalog, state.at, state.selection = parsed, now, nil
-				publish(api, host_api, primary, state)
-			end)
-			if not started then state.busy = false end
+			parsed = Catalog.parse(fixture_catalog)
 		end
+	else
+		local fresh = Catalog.from_feeds(feeds)
+		if fresh ~= nil then
+			local base = known(state)
+			local merged: Parsed = { models = table.clone(base.models), aliases = table.clone(base.aliases) }
+			for key, model in fresh.models do merged.models[key] = model end
+			for key, selector in fresh.aliases do merged.aliases[key] = selector end
+			parsed = merged
+		end
+	end
+	if parsed ~= nil and (state.catalog == nil or not Kv.equal(parsed, state.catalog)) then
+		state.catalog, state.at, state.selection = parsed, now, nil
 	end
 	publish(api, host_api, primary, state)
 end

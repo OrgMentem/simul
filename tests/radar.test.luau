@@ -1035,8 +1035,10 @@ do
 	local unknown = cache.state(nil, 1000)
 	check("no facts is unknown, with no deadline to turn red", unknown.state == "unknown" and unknown.deadline == nil and unknown.left == nil and unknown.ttl == nil)
 	local reset = cache.state({ last = 1000, ttl = 3600, reset = "compaction", source = "measured" }, 1100)
-	check("a reset is cold although the clock still runs", reset.state == "cold" and reset.reason == "compaction" and reset.left == 3500)
-	check("a reset by a model switch is cold too", cache.state({ last = 1000, ttl = 3600, reset = "model", source = "measured" }, 1100).reason == "model")
+	check("a reset is cold with no deadline: the card, the bar and the snooze treat it as cold now", reset.state == "cold" and reset.reason == "compaction" and reset.deadline == nil and reset.left == nil)
+	check("a compaction keeps the old context's deadline as the undo window", reset.undo_until == 4600 and cache.state({ last = 1000, ttl = 3600, reset = "compaction", source = "measured" }, 4600).undo_until == nil)
+	check("a reset by a model switch is cold too, with no undo window", cache.state({ last = 1000, ttl = 3600, reset = "model", source = "measured" }, 1100).reason == "model" and cache.state({ last = 1000, ttl = 3600, reset = "model", source = "measured" }, 1100).undo_until == nil)
+	check("describe says a reset is cold", cache.describe(reset) == "cache cold: compaction")
 	check("minutes left round up, at least one", cache.minutes(130) == 3 and cache.minutes(120) == 2 and cache.minutes(61) == 2 and cache.minutes(60) == 1 and cache.minutes(1) == 1 and cache.minutes(0.2) == 1)
 	check("describe says what the user needs", cache.describe(cache.state(f, 1100)) == "cache warm, 4 min left of 5 min" and cache.describe(cache.state(f, 1500)) == "cache cold: expired" and cache.describe(unknown) == "cache unknown")
 end

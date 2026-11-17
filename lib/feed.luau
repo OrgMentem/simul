@@ -174,6 +174,34 @@ local function subagent(value: any): boolean
 	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text))
 end
 
+-- omp's model roles as a feed carries them (`roles`: role -> selector), or
+-- nil for anything else.
+function Feed.roles(value: any): { [string]: string }?
+	if type(value) ~= "table" then return nil end
+	local out: { [string]: string } = {}
+	local n = 0
+	for role, model in value do
+		if type(role) == "string" and type(model) == "string" and string.find(model, "%S") ~= nil and #model <= 200 then
+			n += 1
+			if n > 16 then return nil end
+			out[role] = model
+		end
+	end
+	return out
+end
+
+-- omp's Ctrl+P role order as a feed carries it (`cycle`, its `cycleOrder`),
+-- or nil for anything else.
+function Feed.cycle(value: any): { string }?
+	if type(value) ~= "table" or #value == 0 or #value > 16 then return nil end
+	local out: { string } = {}
+	for _, name in value do
+		if type(name) ~= "string" or string.match(name, "^[%w_%-]+$") == nil then return nil end
+		table.insert(out, name)
+	end
+	return out
+end
+
 function Feed.session_id(path: string): string?
 	local id = string.match(path, "_([^_/]+)%.jsonl$")
 	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
@@ -214,6 +242,12 @@ function Feed.validate(value: any, path: string): Value?
 	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
 	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
 	if value.restore ~= nil then value.restore = require("./cold").restore(value.restore) end
+	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
+	value.idle_compaction = require("./idle").read(value.idle_compaction)
+	value.roles = Feed.roles(value.roles)
+	value.cycle = Feed.cycle(value.cycle)
+	value.keys = if type(value.keys) == "table" then require("./omp_keys").read(value.keys) else nil
+	if type(value.models) ~= "table" then value.models = nil end
 	if type(value.model) ~= "string" or string.match(value.model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then value.model = nil end
 	-- The role omp's own reader returns (FEED.md): bad reads as absent.
 	if type(value.model_role) ~= "string" or string.match(value.model_role, "^[%w_%-]+$") == nil or #value.model_role > 40 then value.model_role = nil end

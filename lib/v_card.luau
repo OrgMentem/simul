@@ -65,9 +65,12 @@ local VCold = require("./v_cold")
 
 local Card = {}
 
--- A card's cache edge and the class that replaces its own top border.
+-- A card's cache edge and the class that replaces its own top border; the
+-- moment omp compacts the agent while idle (Idle.moment) plays on it, unless
+-- the edge is a crew lead's worker's (lib/links.luau).
 function Card.cache_edge(agent: C.Agent, now: number): (any?, string)
-	local line = U.cache_line(agent.cache, now, "head=" .. agent.pane)
+	local moment = if agent.own_lane == nil then require("./idle").moment(agent.compaction, now) else nil
+	local line = U.cache_line(agent.cache, now, "head=" .. agent.pane, moment)
 	return line, if line ~= nil then " has-cache" else ""
 end
 

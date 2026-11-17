@@ -749,7 +749,10 @@ export type FormField = {
 }
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.
-export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean }
+-- `compacts_at`: when omp's idle compaction is expected, before the deadline
+-- (lib/idle.luau). `undo_until`: after a compaction, when the context from
+-- before it stops being cached (cache.State).
+export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean, compacts_at: number?, undo_until: number? }
 
 -- Normalized to-do progress (never raw `details`).
 export type Progress = {
@@ -955,6 +958,9 @@ export type Facts = {
 	-- sorted, de-duplicated union, at most 200. Nil when no listed agent's
 	-- feed has the field. Omp's own commands (the builtins) are not in it.
 	commands: { string }?,
+	-- omp's idle compaction settings (FEED.md `idle_compaction`) from the
+	-- first listed agent's fresh feed that has them; nil when none has.
+	idle: { enabled: boolean, threshold: number, timeout_s: number, methods: { string } }?,
 }
 
 -- A Tern session's project (lib/places.luau) that no agent's project names: a

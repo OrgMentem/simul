@@ -74,7 +74,8 @@ omp's commands, for an omp at its prompt or working, while Tern still draws it:
   commands.
 - **Switch to** _role_ shows in a group of its own, with one entry for each
   role in omp's Ctrl+P cycle: the user's own roles in the order of omp's
-  `cycleOrder` setting (0.147.0; omp's default is smol, default, slow). It
+  `cycleOrder` setting (0.147.0; omp's default is smol, default, slow; each
+  omp's feed carries it since 0.149.0, `cycle`). It
   types omp's own model-cycle key (Ctrl+P, or the backward key when that is
   fewer presses) into the agent's pane, one press at a time, until the
   session is on the role, so omp records the role (0.146.0). It changes only

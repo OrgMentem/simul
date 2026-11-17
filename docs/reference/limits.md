@@ -15,8 +15,25 @@
   `~/.local/share/agent-radar/cold-offers.jsonl`.
   Settings → General shows the counters.
 
-- **Cold-return prices:** the host reads `omp models --json` at startup
-  and every six hours. The catalog therefore can lag changes in omp.
+- **omp's idle compaction (0.149.0):** each omp's feed carries the settings
+  that omp holds (`idle_compaction`): its global and project files and
+  runtime overrides, rewritten within about 0.6 s of a config change (omp
+  reloads after 200 ms). An omp started before 0.149.0 runs the older feed
+  writer and shows no compaction point until it restarts. Radar cannot see a
+  draft held in omp's own editor, which makes omp wait; the note then says
+  `compaction due` and the line runs on. The timing follows omp 18.22's
+  source; an omp that changes it moves the compaction, not Radar's point.
+  The moment's icon plays when the window sees the compaction within 6 s
+  (its poll is 3 s); a window that sees it later shows the dashed line only.
+  The undo window comes from one probe (Opus 5.5, one-hour cache, 2026-11-17)
+  and from the cache's documented lifetime; a shorter-lived cache entry would
+  make the restore a cold write. Tested in a fixture sandbox (`idle-compact`
+  and `idle-lapse` scenarios), not on a live omp's compaction.
+
+- **Cold-return prices:** each omp's feed carries the prices of its model and
+  of every role's model, from omp's catalog (`models`), written again when its
+  model or the roles change. A model that no live omp uses or names as a role
+  has no price; with no omp running, the last published prices stay.
   Anthropic's one-hour cache write uses twice the input rate;
   its five-minute cache write uses `cacheWrite`. OpenAI uses the input rate.
   Long-context price tiers apply when the catalog supplies them.
@@ -24,6 +41,12 @@
   These estimates are not bill quotes.
   Cold-return testing uses a fixture sandbox. It does not prove touch,
   keyboard behavior, or delivery on a physical iPhone.
+
+- **omp's roles, role order and keys:** the feeds carry `modelRoles` and
+  `cycleOrder` of omp's global config and the chords each omp answers to.
+  omp reads its keybindings when it starts, so a keybindings change shows
+  after an omp restart, as in omp. With no omp running, the window reads all
+  three once at its start; a change made then shows when an omp starts.
 
 - **Find closed sessions (0.134.0)** indexes every `*.jsonl` one level under
   `~/.omp/agent/sessions` (or the `sessions_dir` setting), not just the ten

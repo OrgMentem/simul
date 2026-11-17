@@ -1,6 +1,6 @@
 /* Design S: choices belong to the existing context line, never a new band. */
-[data-surface^='plugin.agent-radar.'] .ar-card.is-open > .sf-meter[data-role='ar.context'][title^='cold ·'],
-[data-surface^='plugin.agent-radar.'] .ar-card.is-open > .sf-meter[data-role='ar.context'][title^='summary ·'] { cursor: pointer; pointer-events: auto; }
+[data-surface^='plugin.agent-radar.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='cold ·'],
+[data-surface^='plugin.agent-radar.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='summary ·'] { cursor: pointer; pointer-events: auto; }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][title^='cold ·'] .sf-mt-total,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][title^='summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }

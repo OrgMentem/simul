@@ -222,6 +222,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local body: { any } = {}
 	if page == 1 then
 	for _, node in require("./v_cold").settings_rows(ctx) do table.insert(body, node) end
+	-- omp's idle compaction, read-only (lib/v_idle.luau).
+	table.insert(body, require("./v_idle").settings_row(ctx))
 	for i, field in Sheets.SETTINGS do
 		-- The classifier's model is a field over omp's roles and models.
 		if field.name == "classify_model" then

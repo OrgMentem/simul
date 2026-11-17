@@ -362,23 +362,30 @@ export type Facts = {
 export type State = {
 	-- "warm", "expiring" (the last quarter of the lifetime), "cold" or "unknown".
 	state: string,
-	-- Epoch seconds when the cache dies.
+	-- Epoch seconds when the cache dies; nil after a reset (the next request
+	-- starts cold whatever the clock says).
 	deadline: number?,
 	ttl: number?,
-	-- Seconds until the deadline; negative once it has passed.
+	-- Seconds until the deadline; negative once it has passed; nil after a reset.
 	left: number?,
 	-- Why a cold cache is cold: "expired" or the reset.
 	reason: string?,
 	source: string?,
+	-- After a compaction reset: the deadline of the context from before the
+	-- compaction, while it has not passed. The compaction does not refresh
+	-- that entry (probe 2026-11-17: a remote compaction at 54 min left the
+	-- messages to expire at 60), but an undo to it before then reads it warm.
+	undo_until: number?,
 }
 
 -- The share of the lifetime that counts as its last part.
 cache.LAST = 0.25
 
 -- The state at `now`. Cold once the deadline passed, or an action since the
--- last request dropped the cache; expiring in the last quarter of the
--- lifetime (the deadline minus a quarter of the lifetime, inclusive); warm
--- before that. No facts: unknown, which is never urgent.
+-- last request dropped the cache (then no deadline: the clock no longer says
+-- when the next request pays); expiring in the last quarter of the lifetime
+-- (the deadline minus a quarter of the lifetime, inclusive); warm before
+-- that. No facts: unknown, which is never urgent.
 function cache.state(facts: Facts?, now: number): State
 	if facts == nil then
 		return { state = "unknown" }
@@ -389,6 +396,10 @@ function cache.state(facts: Facts?, now: number): State
 	if facts.reset ~= nil then
 		out.state = "cold"
 		out.reason = facts.reset
+		out.deadline, out.left = nil, nil
+		if facts.reset == "compaction" and left > 0 then
+			out.undo_until = deadline
+		end
 	elseif left <= 0 then
 		out.state = "cold"
 		out.reason = "expired"
@@ -513,13 +524,13 @@ end
 
 -- A short, human label of a state for tooltips: "warm, 41 min left of 60".
 function cache.describe(state: State): string
+	if state.state == "cold" then
+		return if state.reason == "expired" then "cache cold: expired" else "cache cold: " .. (state.reason or "reset")
+	end
 	if state.state == "unknown" or state.left == nil or state.ttl == nil then
 		return "cache unknown"
 	end
 	local of = string.format("%d min", math.floor(state.ttl / 60 + 0.5))
-	if state.state == "cold" then
-		return if state.reason == "expired" then "cache cold: expired" else "cache cold: " .. (state.reason or "reset")
-	end
 	return string.format("cache %s, %d min left of %s", state.state, cache.minutes(state.left), of)
 end
 

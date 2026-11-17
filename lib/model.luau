@@ -287,6 +287,8 @@ local function read_cache(v: any): C.Cache?
 		deadline = num(t.deadline),
 		ttl = num(t.ttl),
 		seen = bool(t.seen) == true,
+		compacts_at = num(t.compacts_at),
+		undo_until = num(t.undo_until),
 	}
 end
 
@@ -654,6 +656,7 @@ function Model.read(raw: any): C.List?
 			projects = num(f.projects) or 0,
 			others = read_others(f.others),
 			commands = read_commands(f.commands),
+			idle = require("./idle").read(f.idle),
 		},
 		places = read_places(t.places),
 		background = read_background(t.background),
@@ -1019,20 +1022,28 @@ end
 -- the end of the fill ("46m", as the bar rounds it), the lifetime at the right
 -- ("1h"; nil when unknown) and the tone (`Model.clock`: warm or expiring). Nil
 -- while the cache is unknown or cold: there is no clock to show then.
-export type CacheLine = { value: number, left: string, lifetime: string?, tone: C.Tone }
+-- `compacts` is where omp's idle compaction falls on the line (the share of the
+-- lifetime left at that moment, lib/idle.luau) and `compacts_left` that time
+-- left ("6m"); both nil when omp will not compact it before the deadline.
+export type CacheLine = { value: number, left: string, lifetime: string?, tone: C.Tone, compacts: number?, compacts_left: string? }
 function Model.cache_line(cache: C.Cache?, now: number): CacheLine?
 	local _, tone = Model.clock(cache, now)
 	if cache == nil or cache.deadline == nil or (tone ~= "warm" and tone ~= "expiring") then
 		return nil
 	end
-	local left = (cache.deadline :: number) - now
+	local deadline = cache.deadline :: number
+	local left = deadline - now
 	local ttl = cache.ttl
 	local known = ttl ~= nil and ttl > 0
+	local at = cache.compacts_at
+	local before = if at ~= nil and known and at < deadline then deadline - at else nil
 	return {
 		value = if known then math.clamp(left / (ttl :: number), 0, 1) else 1,
 		left = left_label(left),
 		lifetime = if known then lifetime_label(ttl :: number) else nil,
 		tone = tone,
+		compacts = if before ~= nil then math.clamp(before / (ttl :: number), 0, 1) else nil,
+		compacts_left = if before ~= nil then string.format("%dm", math.floor(before / 60)) else nil,
 	}
 end
 

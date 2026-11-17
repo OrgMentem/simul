@@ -112,8 +112,18 @@ check("the byte cap includes JSON escaping", #encode(bounded) <= Catalog.MAX_BYT
 check("encoding failures produce no publication", Catalog.select(parsed, { "p/slow" }, NOW, function() error("encode failed") end) == nil)
 check("even an oversized empty object fails closed", Catalog.select(parsed, {}, NOW, function() return string.rep("x", Catalog.MAX_BYTES + 1) end) == nil)
 
+-- A feed whose omp carries the prices of its model and of every role's
+-- (FEED.md `models`), as rows of `raw()`.
+local function priced(id: string, changes: any?): any
+	local f = feed(id)
+	f.models = {}
+	for _, r in raw().models do f.models[r.selector] = { name = r.name, window = r.contextWindow, cost = r.cost } end
+	for key, cost in changes or {} do f.models[key].cost = cost end
+	return f
+end
+
 local function harness(store: any?): any
-	local h: any = { store = store or {}, calls = {}, pending = {}, writes = {}, owner = true, bin = "/test/omp", raw = raw(), owns_calls = 0 }
+	local h: any = { store = store or {}, writes = {}, owner = true, owns_calls = 0 }
 	h.host = {
 		kv = {
 			get = function(key) if h.read_error then error("kv unavailable") end; return h.store[key] end,
@@ -127,128 +137,91 @@ local function harness(store: any?): any
 	}
 	h.api = {
 		kv = { set = function() error("must write through host_api") end },
-		json = {
-			encode = encode,
-			decode = function(text) if text == "bad" then error("bad JSON") end; return h.raw end,
-		},
-		process = { run = function(argv, opts, cb)
-			table.insert(h.calls, { argv = argv, opts = opts })
-			if h.spawn_error then error("cannot start") end
-			table.insert(h.pending, cb)
-		end },
+		json = { encode = encode },
+		process = { run = function() error("the catalogue runs no process") end },
 	}
 	h.primary = { owns = function()
 		h.owns_calls += 1
 		return if h.on_owns ~= nil then h.on_owns(h.owns_calls) else h.owner
 	end }
-	function h.tick(at, feeds, fixture) Catalog.tick(h.api, h.host, h.primary, h.bin, at, feeds or { feed("slow") }, fixture) end
-	function h.finish(result)
-		local cb = table.remove(h.pending, 1)
-		assert(cb ~= nil, "no pending command")
-		cb(result or { status = 0, stdout = "ok", stderr = "", timed_out = false })
-	end
+	function h.tick(at, feeds, fixture) Catalog.tick(h.api, h.host, h.primary, at, feeds or { priced("slow") }, fixture) end
 	function h.value() return h.store[Catalog.KEY] end
 	return h
 end
 
 do
 	local h = harness({ model_roles = ROLES })
-	h.tick(NOW)
-	check("startup launches omp models with a 15-second timeout", #h.calls == 1
-		and table.concat(h.calls[1].argv, " ") == "/test/omp models --json" and h.calls[1].opts.timeout_ms == 15000)
-	h.tick(NOW + 1, { feed("default") })
-	check("one command stays in flight", #h.calls == 1)
-	h.finish()
-	check("the callback publishes the latest feed set through host_api", h.value().models["p/default"] ~= nil
+	h.tick(NOW, { priced("default") })
+	check("the feeds' prices publish the used model and its cheaper role through host_api", h.value().models["p/default"] ~= nil
 		and h.value().models["p/smol"] ~= nil and h.value().models["p/slow"] == nil
 		and h.store[Kv.stamp_key(Catalog.KEY)] ~= nil)
 	local writes = #h.writes
-	h.tick(NOW + 2, { feed("default") })
+	h.tick(NOW + 2, { priced("default") })
 	check("unchanged feeds do not rewrite kv", #h.writes == writes)
-	h.tick(NOW + 3, { feed("other") })
-	check("new used models publish from memory before six hours", #h.calls == 1 and count(h.value().models) == 1 and h.value().models["p/other"] ~= nil)
-	h.tick(NOW + Catalog.REFRESH_S - 1, { feed("other") })
-	check("refresh waits six hours", #h.calls == 1)
-	h.tick(NOW + Catalog.REFRESH_S, { feed("other") })
-	check("refresh launches at six hours", #h.calls == 2)
-	h.finish({ status = -1, stdout = "", timed_out = true })
-	h.tick(NOW + Catalog.REFRESH_S + 2, { feed("other") })
-	check("a timeout keeps prices and does not retry on the next beat", #h.calls == 2 and h.value().models["p/other"].cost.input == 0)
+	h.tick(NOW + 3, { priced("other") })
+	check("a new used model publishes at once", count(h.value().models) == 1 and h.value().models["p/other"] ~= nil)
+	h.tick(NOW + 4, { priced("other", { ["p/other"] = { input = 3, output = 9, cacheRead = 0.3, cacheWrite = 4 } }) })
+	check("a changed price republishes", h.value().models["p/other"].cost.input == 3 and h.value().at == NOW + 4)
+	h.tick(NOW + 5, { feed("other") })
+	check("feeds without prices keep the last good prices", h.value().models["p/other"].cost.input == 3)
 end
 
-for _, failure in { "status", "json", "empty", "spawn" } do
+do
 	local good = { at = NOW - 100, models = { ["p/slow"] = parsed.models["p/slow"] } }
 	local h = harness({ [Catalog.KEY] = good, model_roles = ROLES })
-	h.spawn_error = failure == "spawn"
-	h.tick(NOW)
-	check("a reload keeps last-good prices while refresh starts: " .. failure, Kv.equal(h.value(), good))
-	if failure == "empty" then h.raw = { models = {} } end
-	if failure ~= "spawn" then
-		h.finish({ status = if failure == "status" then 1 else 0, stdout = if failure == "json" then "bad" else "ok", timed_out = false })
-	end
+	h.tick(NOW, { feed("slow") })
+	check("a reload keeps last-good prices until a feed brings prices", Kv.equal(h.value(), good))
 	h.tick(NOW + 2)
-	check("failed refresh preserves last good without rapid retries: " .. failure, Kv.equal(h.value(), good) and #h.calls == 1)
-	h.spawn_error = false
-	h.raw = raw()
-	h.tick(NOW + Catalog.REFRESH_S)
-	h.finish()
-	check("the next six-hour refresh replaces a carried value: " .. failure, h.value().at == NOW + Catalog.REFRESH_S and count(h.value().models) == 2)
+	check("a feed with prices replaces a carried value", h.value().at == NOW + 2 and count(h.value().models) == 2)
+end
+
+do
+	-- An omp with an older writer (no `models`) stays on p/carried; a newer omp
+	-- brings the prices of p/slow and its roles.
+	local carried = row("carried", 7)
+	local good = { at = NOW - 100, models = { ["p/carried"] = assert(Catalog.parse({ models = { carried } })).models["p/carried"] } }
+	local h = harness({ [Catalog.KEY] = good, model_roles = ROLES })
+	h.tick(NOW, { feed("carried"), priced("slow") })
+	check("an older writer's model keeps its price beside a newer feed's", h.value().models["p/carried"] ~= nil
+		and h.value().models["p/carried"].cost.input == 7 and h.value().models["p/slow"] ~= nil)
 end
 
 do
 	local h = harness({ model_roles = ROLES })
-	h.bin = nil
-	h.tick(NOW)
-	check("binary discovery does not start a command without a binary", #h.calls == 0)
-	h.bin = "/test/discovered-omp"
-	h.tick(NOW + 2)
-	check("a newly discovered binary gets the startup refresh", #h.calls == 1 and h.calls[1].argv[1] == h.bin)
-	h.finish()
+	local mixed_feed = priced("slow")
+	mixed_feed.models["p/bad"] = { name = "Bad", window = 0, cost = { input = 1, output = 1, cacheRead = 1, cacheWrite = 1 } }
+	mixed_feed.models["not a selector"] = { name = "Bad", window = 1, cost = {} }
+	h.tick(NOW, { mixed_feed })
+	check("a feed's bad rows do not discard its good ones", h.value().models["p/slow"] ~= nil and h.value().models["p/default"] ~= nil)
 end
 
 do
 	local h = harness({ model_roles = ROLES })
 	h.owner = false
 	h.tick(NOW)
-	check("a secondary neither launches nor publishes", #h.calls == 0 and #h.writes == 0)
-	h.owner = true
-	h.tick(NOW + 1)
-	h.owner = false
-	h.finish()
-	check("a callback rechecks ownership before publishing", h.value() == nil and #h.writes == 0)
+	check("a secondary does not publish", #h.writes == 0)
 end
 
 do
 	local h = harness({ model_roles = ROLES })
 	h.on_owns = function(n) return n == 1 end
 	h.tick(NOW)
-	check("the launch rechecks ownership after startup reads", #h.calls == 0 and #h.writes == 0)
-end
-
-do
-	local h = harness({ model_roles = ROLES })
-	h.tick(NOW)
-	h.owns_calls = 0
-	h.on_owns = function(n) return n == 1 end
-	h.finish()
-	check("publication rechecks ownership after parsing", h.value() == nil and #h.writes == 0)
+	check("publication rechecks ownership", h.value() == nil and #h.writes == 0)
 end
 
 do
 	local h = harness({ model_roles = ROLES })
 	local fixture = raw()
-	h.tick(NOW, nil, fixture)
-	check("a fixture uses the same parser without a subprocess", #h.calls == 0 and count(h.value().models) == 2)
+	h.tick(NOW, { feed("slow") }, fixture)
+	check("a fixture uses the same parser", count(h.value().models) == 2)
 	local writes = #h.writes
-	h.tick(NOW + 2, nil, fixture)
+	h.tick(NOW + 2, { feed("slow") }, fixture)
 	check("an unchanged fixture does not republish each beat", #h.writes == writes)
 	h.store.model_roles = { slow = "p/slow", default = "p/other", smol = "p/smol" }
-	h.tick(NOW + 4, nil, fixture)
+	h.tick(NOW + 4, { feed("slow") }, fixture)
 	check("role changes select a fresh cheaper model from memory", count(h.value().models) == 2 and h.value().models["p/other"] ~= nil and h.value().models["p/default"] == nil)
 	h.tick(NOW + 6, {}, fixture)
-	check("removing all feeds removes unused catalogue records", count(h.value().models) == 0 and #h.calls == 0)
-	h.tick(NOW + 8, { feed("slow") }, false)
-	check("missing fixture data never starts a real process", #h.calls == 0 and h.value().models["p/slow"] ~= nil)
+	check("removing all feeds removes unused catalogue records", count(h.value().models) == 0)
 end
 
 do
@@ -259,7 +232,6 @@ do
 	lease.protect({ Catalog.KEY })
 	h.primary = lease
 	h.tick(NOW)
-	h.finish()
 	check("the lease owner publishes a shared catalogue", h.value() ~= nil and h.store[Kv.stamp_key(Catalog.KEY)] ~= nil)
 	h.store[Primary.KEY] = { w = "new-owner", at = NOW, since = NOW - 10 }
 	h.store[Catalog.KEY], h.store[Kv.stamp_key(Catalog.KEY)] = nil, nil

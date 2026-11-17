@@ -25,6 +25,7 @@ local Places = require("../lib/places")
 local cache = require("../cache")
 local radar = require("../radar")
 local StartOptions = require("../lib/start_options")
+local Lapse = require("./lapse")
 
 local fixture = {}
 -- The host's `tern` API: present in a fixture run, absent under the plain
@@ -95,6 +96,9 @@ end
 -- A keybindings file like the user's (2026-11-07): omp's backward model chord
 -- moved to Option-P; the rest stay omp's defaults.
 fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"
+-- omp's idle-compaction settings as a feed carries them (FEED.md
+-- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
+local OMP_IDLE = { enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }
 
 -- A small, synthetic sample of omp's catalogue; no CLI or provider runs.
 fixture.cold_catalog = { models = {
@@ -153,6 +157,10 @@ fixture.SCENARIOS = {
 	"perf",
 	"actions",
 	"askshape",
+	"idle-compact",
+	-- idle-compact's cards, "Split the importer" playing its cache to cold in
+	-- 45 s through omp's idle compaction (prototype/lapse.luau).
+	"idle-lapse",
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -987,6 +995,11 @@ type Spec = {
 	-- The `landing` scenario: the agent works until this many seconds after
 	-- the scenario began, then takes the spec's own state (its turn ends then).
 	finish_after: number?,
+	-- The host facts carry an omp feed (context tokens, model, compaction).
+	feed: boolean?,
+	-- An idle summary (`idle_summary`) written this many seconds before the
+	-- scenario began (default 4200).
+	summary_age: number?,
 }
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
@@ -1251,6 +1264,48 @@ local function stale(): { Spec }
 			text = "The sample catalog had a temporary connection error. It now responds normally. The rest of my previous reply is still correct.",
 			context = 0.037, version = LATEST, idle_summary = true,
 			cache = { age = 70 * 60, ttl = 3600 },
+			reason = { kind = "offers", source = "classifier", need = "Tell me if you want it.", confidence = 0.8 },
+		},
+	}
+	for _, spec in filler() do
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
+-- omp's idle compaction on the cache line and the snooze (lib/idle.luau,
+-- OMP_IDLE): two needs-you cards over the 200K threshold (a tick at
+-- 6 min), one under it (no tick), and one whose idle summary was written a
+-- minute ago, so its full context stays cached for 5 more minutes.
+local function idle_compact(): { Spec }
+	local specs: { Spec } = {
+		{
+			pane = 9231, state = "idle", title = "Wire the payment retries", project = "ledger-app", age = 600,
+			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done", feed = true,
+			text = "Retries now back off for up to five minutes. Should a retry that still fails page someone, or only log it?",
+			context = 0.31, version = LATEST, cache = { age = 1500, ttl = 3600 },
+			reason = { kind = "asks", source = "classifier", need = "Should a retry that still fails page someone, or only log it?", confidence = 0.95 },
+		},
+		{
+			pane = 9232, state = "idle", title = "Split the importer", project = "papyrus", age = 300,
+			model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", feed = true,
+			text = "The importer is split into a reader and a writer. The tests pass. Do you want the old entry point kept for a release?",
+			context = 0.42, version = LATEST, cache = { age = 2700, ttl = 3600 },
+			reason = { kind = "asks", source = "classifier", need = "Do you want the old entry point kept for a release?", confidence = 0.9 },
+		},
+		{
+			pane = 9233, state = "idle", title = "Rename the flags", project = "radar-kit", age = 420,
+			model = "Opus 5.5", from = "working", alert = true, session = 5, result = "done", feed = true,
+			text = "The flags are renamed. The docs still use the old names in two places; shall I fix them?",
+			context = 0.12, version = LATEST, cache = { age = 2400, ttl = 3600 },
+			reason = { kind = "offers", source = "classifier", need = "shall I fix them?", confidence = 0.85 },
+		},
+		{
+			pane = 9234, state = "idle", title = "Speed up the findings reads", project = "rumen", age = 3300,
+			model = "Opus 5.5", from = "working", looked = true, session = 4, result = "done", feed = true,
+			text = "The slow calls come from the size of the listings. Asking `bd` for only the fields rumen needs is a rumen code change. Tell me if you want it.",
+			context = 0.037, version = LATEST, idle_summary = true, summary_age = 60,
+			cache = { age = 3300, ttl = 3600, reset = "compaction" },
 			reason = { kind = "offers", source = "classifier", need = "Tell me if you want it.", confidence = 0.8 },
 		},
 	}
@@ -1898,6 +1953,8 @@ local function specs_of(name: string): { Spec }
 		built = actions()
 	elseif name == "askshape" then
 		built = askshape()
+	elseif name == "idle-compact" or name == "idle-lapse" then
+		built = idle_compact()
 	else
 		built = baseline()
 	end
@@ -2050,15 +2107,28 @@ function fixture.cold_feeds(now: number): { any }
 	return out
 end
 
+-- The `idle-lapse` scenario's card (prototype/lapse.luau): its cache left
+-- now, or nil for every other card and scenario.
+local function lapse_left(spec: Spec): number?
+	if spec.pane ~= Lapse.PANE or fixture.scenario() ~= "idle-lapse" then return nil end
+	local now = os.time()
+	return Lapse.left(now - epoch(now))
+end
+
 function fixture.cold_compaction(pane: number): any
 	local view = find(pane, os.time())
-	if view == nil or not view.spec.idle_summary then return nil end
+	if view == nil then return nil end
+	-- The `idle-lapse` card: omp compacts it once its cache reaches Lapse.AT.
+	local left = lapse_left(view.spec)
+	if not view.spec.idle_summary and (left == nil or left > Lapse.AT) then return nil end
 	local changed = mutations().cold[tostring(pane)] or {}
 	if changed.mode == "full" then return nil end
 	local snap = changed.mode == "snapcompact"
-	return { id = if snap then "snap-9217" else "idle-summary-9217", method = if snap then "snapcompact" else "remote",
-		reason = if snap then "manual" else "idle", at = changed.at or (epoch(os.time()) - 4200),
-		before = 369000, after = if snap then 184500 else 37000,
+	local lapse_at = if left ~= nil then epoch(os.time()) + Lapse.compacted() else nil
+	return { id = (if snap then "snap-" else "idle-summary-") .. tostring(pane) .. (if lapse_at ~= nil then "-" .. tostring(math.floor(lapse_at)) else ""),
+		method = if snap then "snapcompact" else "remote",
+		reason = if snap then "manual" else "idle", at = changed.at or (if lapse_at ~= nil then math.floor(lapse_at) else epoch(os.time()) - (view.spec.summary_age or 4200)),
+		before = if left ~= nil then math.floor((view.spec.context or 0.42) * 1e6) else 369000, after = if snap then 184500 else 37000,
 		-- As omp writes them (markdown, up to 160 characters; the current task last).
 		goals = { "**Done earlier in the session:** made `findings show` read from the sample catalog; it is live as **0.41.0** (`9c2e1f4`).", "**Current task.** The user: \"fetch only the fields rumen needs from bd, keep the CLI output and paging unchanged\"." },
 		cover = 0.22, user_since = if changed.turned then 1 else 0, undo = if changed.turned then "none" else "ok" }
@@ -2067,6 +2137,17 @@ end
 local function cache_of(view: View, t0: number): cache.Facts?
 	local spec = view.spec
 	local c = spec.cache
+	-- The `idle-lapse` card's clock, and omp's compaction once it reaches
+	-- Lapse.AT; a restore's send read the full context, so its hour starts
+	-- again then.
+	local left = lapse_left(spec)
+	if left ~= nil and view.state == "idle" then
+		local changed = mutations().cold[tostring(spec.pane)]
+		if changed ~= nil and changed.mode ~= nil and changed.at ~= nil then
+			return { last = changed.at, ttl = Lapse.TTL, source = "measured" }
+		end
+		return { last = os.time() - (Lapse.TTL - left), ttl = Lapse.TTL, reset = if left <= Lapse.AT then "compaction" else nil, source = "measured" }
+	end
 	-- The `landing` scenario: the clock of a turn that ended on the scenario's
 	-- clock starts when it ended (a working agent keeps renewing it).
 	if spec.finish_after ~= nil and c ~= nil then
@@ -2112,6 +2193,10 @@ local function agent_of(view: View, t0: number): radar.Agent
 	local lost = spec.undrawn == true and not view.restarted
 	local cold = mutations().cold[tostring(spec.pane)]
 	local context = if cold ~= nil and cold.tokens ~= nil then cold.tokens / 1e6 else spec.context
+	-- The `idle-lapse` card's context meter drops to the summary when omp
+	-- compacts it.
+	local lapse = lapse_left(spec)
+	if lapse ~= nil and lapse <= Lapse.AT and (cold == nil or cold.tokens == nil) and view.state == "idle" then context = 0.037 end
 	return {
 		pane = spec.pane,
 		state = view.state,
@@ -2324,16 +2409,25 @@ function fixture.turns(now: number): C.Turns
 		if view.state == "waiting_input" then
 			facts.dialog = asked(spec)
 		end
-		if spec.pane >= 9214 and spec.pane <= 9217 then
+		if (spec.pane >= 9214 and spec.pane <= 9217) or spec.feed == true then
 			local changed = mutations().cold[tostring(spec.pane)] or {}
 			local key = changed.model or (if spec.pane == 9215 then "openai-codex/gpt-6.1-terra" elseif spec.pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
 			local provider, model = string.match(key, "^([^/]+)/(.+)$")
-			local tokens = changed.tokens or ((spec.context or 0) * 1e6)
+			-- The `idle-lapse` card's context drops to the summary when omp
+			-- compacts it, and a restore names that summary.
+			local compaction = fixture.cold_compaction(spec.pane)
+			local lapse = lapse_left(spec)
+			local tokens = changed.tokens or (if lapse ~= nil and compaction ~= nil then compaction.after else (spec.context or 0) * 1e6)
 			facts.feed = { updated_at = now, session_id = facts.omp_session, session_file = file_of(spec.pane),
-				state = view.state, compacting = false, compaction = fixture.cold_compaction(spec.pane),
+				state = view.state, compacting = false, compaction = compaction,
 				model = key, model_role = if spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil,
 				effort = if spec.pane == 9214 then "max" else "high",
-				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000 } }
+				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000 }, idle_compaction = OMP_IDLE,
+				-- omp's roles, role cycle and keys (FEED.md §4.9), as the window takes them.
+				roles = fixture.model_roles, cycle = fixture.model_cycle, keys = require("../lib/omp_keys").parse(fixture.omp_keybindings), bound_at = now - 86400,
+				-- `/radar-uncompact` reports its outcome (omp/FEED.md `restore`).
+				restore = if changed.mode ~= nil and changed.at ~= nil and (spec.idle_summary or lapse ~= nil)
+					then { from = if lapse ~= nil then changed.from or ("idle-summary-" .. tostring(spec.pane)) else "idle-summary-" .. tostring(spec.pane), outcome = "done", at = changed.at } else nil }
 		end
 		out.panes[tostring(spec.pane)] = facts
 	end
@@ -3663,9 +3757,12 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		m.cold = table.clone(m.cold)
 		local changed = table.clone(m.cold[tostring(pane)] or {})
 		if undo ~= nil then
-			if fixture.cold_compaction(pane) == nil or (undo ~= "full" and undo ~= "snapcompact") then return false, "the idle summary can no longer be undone" end
+			local compaction = fixture.cold_compaction(pane)
+			if compaction == nil or (undo ~= "full" and undo ~= "snapcompact") then return false, "the idle summary can no longer be undone" end
 			changed.mode, changed.at = undo, now
-			changed.tokens = if undo == "full" then 369000 else 184500
+			-- The restore names the summary it undid (`idle-lapse` makes a new one each run).
+			changed.from = compaction.id
+			changed.tokens = if undo == "full" then compaction.before else 184500
 		else changed.model = switch end
 		m.cold[tostring(pane)] = changed
 		put(K.mut, m)

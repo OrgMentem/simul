@@ -429,6 +429,44 @@ rejects the rest of the feed. The list's facts carry the sorted,
 de-duplicated union of the field over its live agents' feeds
 (`Contracts.Facts.commands`).
 
+### 4.9 omp's settings, keys and prices (lib/idle.luau, window.luau, lib/cold_catalog.luau)
+
+What Agent Radar used to poll omp for, as this omp holds it. Each field is
+`null` until the writer read it, and for an omp without the API it comes from
+(older omps; omp in rpc mode has no TUI keybindings). Readers accept absence;
+a malformed value reads as absent and never rejects the feed.
+
+omp watches its config folders (`fs.watch` on each folder, so a rename-over
+write counts) and reloads 200 ms after a change, in every running omp at once
+(`config/settings.ts`, `CONFIG_WATCH_DEBOUNCE_MS`). The writer reads settings
+with the registry handles (`lookup(id).get(pi.pi.settings)` from
+`@oh-my-pi/pi-coding-agent/config/registry`, omp's documented extension API),
+observes them with `listen`, and writes the feed again on a change. Probed with
+omp 18.22.0: a rename-over write of `config.yml` fired the listener after
+176 ms, and the feed file held the new values 575 ms after the write.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `idle_compaction.enabled` | B | `compaction.idleEnabled` |
+| `idle_compaction.threshold` | N | `compaction.idleThresholdTokens` |
+| `idle_compaction.timeout_s` | N | `compaction.idleTimeoutSeconds` |
+| `idle_compaction.methods` | S[] | `compaction.methodOrder`, at most 8 |
+| `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`. |
+| `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
+| `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`) and `thinking` (`app.thinking.cycle`): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
+| `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve("@role")`): `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`), at most 8 rows. Resolved again when the model or the roles change. |
+
+`idle_compaction` is the main session's view: the global file, the project
+file of omp's folder and runtime overrides. Agent Radar marks omp's idle
+compaction on the cache line and keeps a snooze ahead of it (lib/idle.luau);
+its window takes `roles`, `cycle` and `keys` from the freshest feed (kv
+`model_roles`, `model_cycle`, `omp_keys`; the newest writer by `bound_at`, so
+two omps started with different keybindings never take turns) and its host
+takes the cold-return prices from `models` (kv `cold_catalog_v1`). The writer
+reads `roles` and `cycle` again on every rebuild of omp's settings' layers
+(`onLayersChange`), since a runtime override can hide a global change from
+a handle's `listen`.
+
 
 ## 5. Mapping to Agent Radar, by consumer
 
@@ -454,6 +492,8 @@ de-duplicated union of the field over its live agents' feeds
 | `Transcript.subagents(pane)` and roster `Subagents.rows(look)` (find + stat + 64 KB tail every second) | `subagents` (`name`/`kind` from `Subagents.label(path)`, `state`, `task`, `tool`) |
 | `cache.fallback` / `NEWEST_SCRIPT` ("cwd" link) | §3.6 |
 | host versions look (`omp --version` per pane, O2) | `omp_version` per session |
+| window `omp config get modelRoles`, `omp config get cycleOrder` and the keybindings file (every 5 min before 0.149.0) | `roles`, `cycle`, `keys` from the freshest feed; one read at window start when no feed has them |
+| host `omp models --json` (every 6 h before 0.149.0) | `models` of the fresh feeds |
 
 ## 6. Size guard
 

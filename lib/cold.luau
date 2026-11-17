@@ -17,9 +17,11 @@ export type Compaction = {
 export type Restore = { from: string, outcome: string, at: number }
 export type Rates = { input: number, output: number, cacheRead: number, cacheWrite: number }
 export type Model = { name: string, window: number, cost: Rates, long: (Rates & { inputThreshold: number })? }
-export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, later: number?, estimate: boolean, off: boolean? }
+export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, later: number?, estimate: boolean, off: boolean?, cached: boolean? }
 export type Prices = { key: string, model: Model, ttl: number?, price: number?, ways: { Way }, fits: boolean }
-export type Facts = { tokens: number, summary: Compaction?, here: Prices, cheaper: Prices?, role: string? }
+-- `undo`: while the context from before an idle summary is still cached
+-- (cache.State `undo_until`, at least UNDO_MARGIN ahead), its deadline.
+export type Facts = { tokens: number, summary: Compaction?, here: Prices, cheaper: Prices?, role: string?, undo: number? }
 export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_worse: number?, cover: number?, status_or_go: boolean, msg_len: number }
 export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
 -- One threshold (user, 2026-11-17): the next send's price that makes a card
@@ -123,7 +125,9 @@ function Cold.miss(model: Model, key: string, tokens: number, ttl: number?): num
 	return rate / 1e6
 end
 
-function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?): Prices
+-- `cached`: the context from before the summary is still in the prompt cache
+-- (Facts.undo), so restoring it reads `before` at the cache-read rate.
+function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?): Prices
 	local function price(n: number): number?
 		local rate = Cold.miss(model, key, n, ttl)
 		return if rate ~= nil then n * rate else nil
@@ -138,6 +142,12 @@ function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, be
 	if before ~= nil then
 		add("snap", "snapcompact instead", "shrink", "radar-uncompact snapcompact", before * 0.5, false)
 		add("full", "full context", "revert", "radar-uncompact full", before, false)
+		if cached == true then
+			local full = ways[#ways]
+			local read = rates(model, before).cacheRead
+			full.price = if read > 0 then before * read / 1e6 else full.price
+			full.cached = true
+		end
 	else
 		-- These medians are estimates, not promises about a particular transcript.
 		add("shake", "shake", "eraser", "shake", tokens * 0.92, false)
@@ -156,10 +166,20 @@ function Cold.settings(raw: any): Settings
 	return { cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1 }
 end
 
+-- The agent's own cache: a crew lead's row carries its most urgent worker's
+-- (lib/links.luau), and keeps its own as `own_cache`.
+local function own(agent: any): any
+	return if agent.own_lane ~= nil then agent.own_cache else agent.cache
+end
+
 function Cold.cold(agent: any, now: number): boolean
-	local cache = agent.cache
+	local cache = own(agent)
 	return type(cache) == "table" and ((type(cache.deadline) == "number" and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold"))
 end
+
+-- The seconds a restore of the full context needs before its cache entry
+-- expires (a `/radar-uncompact full` and its confirmation, then the send).
+Cold.UNDO_MARGIN = 30
 
 function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings, order: { string }?): Facts?
 	if not Cold.cold(agent, now) or agent.parked or agent.undrawn then return nil end
@@ -177,9 +197,14 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	if type(model) ~= "table" then
 		model = { name = agent.model or "Model", window = window or 1e6, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } }
 	end
-	local ttl = if type(agent.cache) == "table" then agent.cache.ttl else nil
+	local cache = own(agent)
+	local ttl = if type(cache) == "table" then cache.ttl else nil
 	local before = if summary ~= nil then summary.before else nil
-	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before) }
+	-- The context from before the summary, while its cache entry still has
+	-- UNDO_MARGIN to run: only on the same model (the cache is per model).
+	local until_at = if summary ~= nil and type(cache) == "table" and finite(cache.undo_until) then cache.undo_until else nil
+	local undo = if until_at ~= nil and until_at - now >= Cold.UNDO_MARGIN then until_at else nil
+	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil), undo = undo }
 	local role, cheaper = Cold.cheaper(roles, order, if key ~= "" then key else nil, f.here.price, function(k: string): Prices?
 		local m = models[k]
 		if type(m) ~= "table" then return nil end
@@ -247,6 +272,26 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 	return { rule = rule, reason = reason, signals = signals, jev_ms = if valid and finite(jev.ms) then jev.ms else nil }
 end
 
+-- While the context from before the summary is still cached (Facts.undo),
+-- restoring it costs a cache read and keeps everything: the send restores it
+-- first, with no recommender and no field-test arm. Nil when it is not cached,
+-- or no longer fits the model's window.
+function Cold.decide_full(f: Facts, message: string): Decision?
+	if f.undo == nil or f.summary == nil then return nil end
+	for _, way in f.here.ways do
+		if way.id == "full" and way.cached and not way.off then
+			local d = Cold.decide(f.summary :: Compaction, message, nil)
+			local reason = "Still cached: it keeps everything"
+			if way.price ~= nil and f.here.price ~= nil then
+				reason = if way.price <= f.here.price then "Still cached: it costs less than the summary"
+					else "Still cached: it keeps everything for +" .. Cold.money(way.price - f.here.price)
+			end
+			return { rule = "full", signals = d.signals, reason = reason }
+		end
+	end
+	return nil
+end
+
 function Cold.arm(session: string, compaction: string): string
 	local hash = 5381
 	for i = 1, #session do hash = (hash * 33 + string.byte(session, i)) % 2147483647 end
@@ -256,7 +301,8 @@ function Cold.arm(session: string, compaction: string): string
 end
 
 function Cold.offer(f: Facts, agent: any, decision: Decision): any
-	local arm = Cold.arm(agent.omp_session or "", (f.summary :: Compaction).id)
+	-- The field test flips keep and snap only; a cached full context is never flipped.
+	local arm = if decision.rule == "full" then "rule" else Cold.arm(agent.omp_session or "", (f.summary :: Compaction).id)
 	local default = if arm == "flip" then (if decision.rule == "keep" then "snap" else "keep") else decision.rule
 	local prices, room = { keep = f.here.price }, { keep = Cold.room(f.tokens) }
 	local snap_est = nil

@@ -176,18 +176,21 @@ Its message keeps its share-based height, not the 78 px cap.
   **Worktree** toggles an omp-managed linked worktree through a config overlay
   containing `worktree.onStart: create`; omp chooses its base directory.
   **Model** cycles `default`, then configured `slow`, `plan`, and `smol` roles
-  from `omp config get modelRoles --json`. **Thinking** cycles `auto`, `off`,
+  of omp's global config, which each omp's feed carries (`roles`); with no omp
+  running, the window reads `omp config get modelRoles --json` once at its
+  start. **Thinking** cycles `auto`, `off`,
   `low`, `medium`, `high`, `xhigh`, and `max`. Every form opens with worktree
   off, default model and auto thinking; it remembers nothing per project.
   Default sends no model flag. A chosen role sends its model ID without the
   thinking suffix; auto preserves that suffix as `--thinking`, while an
   explicit thinking choice wins. Model roles refresh on the Mac only.
   Tap each option to change it, or use omp's own chords (user, 2026-11-07:
-  "the shortcuts should be same as omp for role/effort"): the window reads
-  omp's `~/.omp/agent/keybindings.yml` (or `.json`) with the model roles and
-  takes `app.model.cycleForward`, `app.model.cycleBackward` and
-  `app.thinking.cycle` from it, over omp's defaults `⌃p`, `⌃P` and `⇧⇥`. The
-  dock shows the chord the file sets. Tern hands Option and a letter to a
+  "the shortcuts should be same as omp for role/effort"): each omp's feed
+  carries the chords that omp answers to (`keys`: `app.model.cycleForward`,
+  `app.model.cycleBackward` and `app.thinking.cycle`, read when omp starts);
+  with no omp running, the window reads omp's `~/.omp/agent/keybindings.yml`
+  (or `.json`) once at its start, over omp's defaults `⌃p`, `⌃P` and `⇧⇥`. The
+  dock shows the chord omp uses. Tern hands Option and a letter to a
   plugin as the letter's Option character (`π`) without the Option flag, so
   an `alt+<letter>` chord also matches that character (US layout).
   `⌃⌥w` toggles the worktree (omp has no chord for it). In step 1 `⌃⌥n`

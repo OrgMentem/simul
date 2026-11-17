@@ -483,7 +483,12 @@ local Cross: {
 	wake_roster: (cx: WindowCx, pane: number) -> (),
 	-- New-agent options share this table to avoid another top-level register.
 	StartOptions: typeof(require("./lib/start_options")),
+	-- When the window's one startup read of omp's roles, keys and role cycle ran.
 	model_roles_at: number?,
+	-- The roles, keys and role cycle last stored from a feed, encoded.
+	feed_roles: string?,
+	feed_keys: string?,
+	feed_cycle: string?,
 	overlay_ready: boolean?,
 	refresh_model_roles: (now: number) -> (),
 	read_omp_keys: (text: string?) -> (),
@@ -529,76 +534,104 @@ function Cross.read_omp_keys(text: string?)
 	end
 end
 
--- The host's versions scan already discovers omp (configured override,
--- Tern-managed binary, then the usual paths). Wait for that result rather
--- than spawn a second discovery process or trust the app's PATH.
--- Claim the five-minute slot in kv before spawning, so reloads and other
--- windows share the limit. A failed read keeps the last good role record.
--- The keybindings file is read in the same slot.
+-- omp's model roles, its Ctrl+P role cycle (`cycleOrder`) and its
+-- keybindings (kv `model_roles`, `model_cycle`, `omp_keys`), for the
+-- new-agent form, role switches, the cold return's cheaper role and the model
+-- role names. They come from the freshest omp feed that carries them
+-- (FEED.md §4.9): omp reloads its config files within 200 ms of a change, in
+-- every running omp, and each feed writer then writes them again. With no
+-- such feed (no omp runs), the window reads them once, at its start: `omp
+-- config get modelRoles` and `cycleOrder` (the host's versions scan finds
+-- omp; wait for it rather than spawn a second discovery) and the keybindings
+-- file.
 function Cross.refresh_model_roles(now: number)
-	if fixture.enabled then
-		if Cross.model_roles_at == nil then
-			require("./lib/kv").shared(tern, "model_roles", fixture.model_roles)
-			require("./lib/kv").shared(tern, "model_cycle", fixture.model_cycle)
-			Cross.read_omp_keys(fixture.omp_keybindings)
-			Cross.model_roles_at = now
+	local Kv = require("./lib/kv")
+	local Feed = require("./lib/feed")
+	-- The most recently started omp decides (its `bound_at`, then its session
+	-- id), never the most recently written: two omps that read different
+	-- keybindings at their starts would take turns otherwise.
+	local roles: any, keys: any, cycle: any = nil, nil, nil
+	local roles_rank, keys_rank, cycle_rank = "", "", ""
+	local view = turns_view
+	for _, facts in if view ~= nil then view.panes else {} do
+		local feed = facts.feed
+		if Feed.fresh(feed, now) and type(feed.bound_at) == "number" then
+			local rank = string.format("%020.3f", feed.bound_at) .. tostring(feed.session_id)
+			if feed.roles ~= nil and rank > roles_rank then roles, roles_rank = feed.roles, rank end
+			if feed.keys ~= nil and rank > keys_rank then keys, keys_rank = feed.keys, rank end
+			if feed.cycle ~= nil and rank > cycle_rank then cycle, cycle_rank = feed.cycle, rank end
 		end
+	end
+	local function store(key: string, value: any, last: string?): string?
+		local encoded, text = pcall(tern.json.encode, value)
+		if not encoded or text == last then return last end
+		local stored, why = pcall(Kv.shared, tern, key, value)
+		if not stored then
+			tern.log.warn("agent-radar: cannot cache omp " .. key, tostring(why))
+			return last
+		end
+		return text
+	end
+	if roles ~= nil then Cross.feed_roles = store("model_roles", roles, Cross.feed_roles) end
+	if keys ~= nil then Cross.feed_keys = store("omp_keys", keys, Cross.feed_keys) end
+	if cycle ~= nil then Cross.feed_cycle = store("model_cycle", cycle, Cross.feed_cycle) end
+	if Cross.model_roles_at ~= nil then
+		return
+	end
+	if fixture.enabled then
+		if roles == nil then Kv.shared(tern, "model_roles", fixture.model_roles) end
+		if cycle == nil then Kv.shared(tern, "model_cycle", fixture.model_cycle) end
+		if keys == nil then Cross.read_omp_keys(fixture.omp_keybindings) end
+		Cross.model_roles_at = now
+		return
+	end
+	if roles ~= nil and keys ~= nil and cycle ~= nil then
+		Cross.model_roles_at = now
 		return
 	end
 	if tern.runtime.os ~= "macos" or versions_bin == nil then
 		return
 	end
-	if Cross.model_roles_at ~= nil and now - Cross.model_roles_at >= 0 and now - Cross.model_roles_at < 300 then
-		return
-	end
-	local read_ok, at = pcall(tern.kv.get, "model_roles_checked_at")
-	if not read_ok then
-		return
-	end
-	if type(at) == "number" and now - at >= 0 and now - at < 300 then
-		Cross.model_roles_at = at
-		return
-	end
 	Cross.model_roles_at = now
-	local claimed, claim_error = pcall(require("./lib/kv").shared, tern, "model_roles_checked_at", now)
-	if not claimed then
-		tern.log.warn("agent-radar: cannot cache model role check", tostring(claim_error))
-		return
-	end
-	local dir = (tern.getenv("HOME") or "") .. "/.omp/agent/keybindings"
-	local text: string? = nil
-	for _, ext in { ".yml", ".json" } do
-		local ok, body = pcall(tern.fs.read, dir .. ext, 65536)
-		if ok and type(body) == "string" then
-			text = body
-			break
-		end
-	end
-	Cross.read_omp_keys(text)
-	local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
-		if result.status ~= 0 then
-			tern.log.warn("agent-radar: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
-			return
-		end
-		local decoded, raw = pcall(tern.json.decode, result.stdout)
-		-- `omp config get --json` wraps the setting in { key, value, ... }.
-		if not decoded or type(raw) ~= "table" or raw.key ~= "modelRoles" or type(raw.value) ~= "table" then
-			tern.log.warn("agent-radar: omp model roles returned no setting record")
-			return
-		end
-		local roles: { [string]: string } = {}
-		for role, model in raw.value do
-			if type(role) == "string" and type(model) == "string" and string.find(model, "%S") ~= nil then
-				roles[role] = model
+	if keys == nil then
+		local dir = (tern.getenv("HOME") or "") .. "/.omp/agent/keybindings"
+		local text: string? = nil
+		for _, ext in { ".yml", ".json" } do
+			local ok, body = pcall(tern.fs.read, dir .. ext, 65536)
+			if ok and type(body) == "string" then
+				text = body
+				break
 			end
 		end
-		local stored, why = pcall(require("./lib/kv").shared, tern, "model_roles", roles)
-		if not stored then
-			tern.log.warn("agent-radar: cannot cache omp model roles", tostring(why))
+		Cross.read_omp_keys(text)
+	end
+	if roles == nil then
+		local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
+			if result.status ~= 0 then
+				tern.log.warn("agent-radar: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
+				return
+			end
+			local decoded, raw = pcall(tern.json.decode, result.stdout)
+			-- `omp config get --json` wraps the setting in { key, value, ... }.
+			if not decoded or type(raw) ~= "table" or raw.key ~= "modelRoles" or type(raw.value) ~= "table" then
+				tern.log.warn("agent-radar: omp model roles returned no setting record")
+				return
+			end
+			-- A feed that arrived meanwhile is newer.
+			if Cross.feed_roles ~= nil then
+				return
+			end
+			local stored, why = pcall(Kv.shared, tern, "model_roles", Feed.roles(raw.value) or {})
+			if not stored then
+				tern.log.warn("agent-radar: cannot cache omp model roles", tostring(why))
+			end
+		end)
+		if not started then
+			tern.log.warn("agent-radar: cannot read omp model roles", tostring(err))
 		end
-	end)
-	if not started then
-		tern.log.warn("agent-radar: cannot read omp model roles", tostring(err))
+	end
+	if cycle ~= nil then
+		return
 	end
 	-- omp's Ctrl+P role order (`cycleOrder`), for role switches and the role
 	-- a session runs on (lib/model_role.luau): the user's own, not omp's
@@ -609,7 +642,11 @@ function Cross.refresh_model_roles(now: number)
 			tern.log.warn("agent-radar: cannot read omp cycle order")
 			return
 		end
-		local stored, why = pcall(require("./lib/kv").shared, tern, "model_cycle", require("./lib/model_role").order(raw.value))
+		-- A feed that arrived meanwhile is newer.
+		if Cross.feed_cycle ~= nil then
+			return
+		end
+		local stored, why = pcall(Kv.shared, tern, "model_cycle", require("./lib/model_role").order(raw.value))
 		if not stored then
 			tern.log.warn("agent-radar: cannot cache omp cycle order", tostring(why))
 		end

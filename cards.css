@@ -504,6 +504,51 @@
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	display: none;
 }
+/* omp's idle compaction on the cache line (lib/ui.luau U.cache_line,
+   U.undo_line): the meter's own parts and mark. The colour is the line's
+   alone, grey and red in the last quarter: it says how close cold is, which
+   is what a reply costs. The stretch from omp's compaction point to cold is
+   dashed in that colour: there a reply finds the full context cached behind
+   a summary, and Radar restores it first. The mark stands at the point. */
+[data-surface^='plugin.agent-radar.'] .ar-card-cache {
+	--ar-cf: color-mix(in srgb, var(--t1) 42%, transparent);
+}
+[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring {
+	--ar-cf: var(--bad);
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-part {
+	border-radius: 0;
+	background-color: var(--ar-cf);
+}
+/* A meter with one part draws it as its fill (`.sf-mt-fill.hatch`): the line after the compaction. */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] :is(.sf-mt-part, .sf-mt-fill).hatch {
+	background-color: transparent;
+	background-image: repeating-linear-gradient(90deg, var(--ar-cf) 0 3px, transparent 3px 5px);
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-mark {
+	top: 0;
+	bottom: -4px;
+	width: 2px;
+	margin-left: -1px;
+	border-radius: 0;
+	background: var(--t2);
+	box-shadow: none;
+}
+/* The moment omp compacts the agent while idle (lib/ui.luau spark,
+   lib/idle.luau Idle.moment): its compaction icon springs from the mark once.
+   With reduced motion it stands still for the moment. */
+.ar-spark-at { position: absolute; left: 0; top: 0; z-index: 4; height: 4px; pointer-events: none; }
+.ar-spark { position: absolute; left: 100%; top: -3px; display: flex; width: 11px; height: 11px; margin-left: -5px; color: var(--t1); animation: ar-spark 1.8s ease-out both; }
+.ar-spark .sf-icon { width: 11px; height: 11px; }
+@keyframes ar-spark {
+	0% { opacity: 0; transform: scale(0.3) rotate(-35deg); }
+	30% { opacity: 1; transform: scale(1.4) rotate(0deg); }
+	60% { opacity: 1; transform: scale(1) rotate(0deg); }
+	100% { opacity: 0; transform: scale(1) rotate(0deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-spark { animation: none; }
+}
 .ar-md {
 	min-width: 0;
 	line-height: 1.5;

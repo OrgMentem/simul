@@ -90,6 +90,7 @@ interface FeedCtx {
 	cwd?: unknown;
 	agent?: { kind?: unknown; id?: unknown; name?: unknown; depth?: unknown; parentId?: unknown };
 	model?: { provider?: unknown; id?: unknown };
+	models?: { current?(): unknown; resolve?(spec: string): unknown };
 	sessionManager?: {
 		getSessionId?(): unknown;
 		getSessionFile?(): unknown;
@@ -131,7 +132,7 @@ interface FeedApi {
 	appendEntry?(customType: string, data?: unknown): void;
 	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
 	logger?: { warn?(message: string, data?: unknown): void };
-	pi?: { VERSION?: unknown };
+	pi?: { VERSION?: unknown; settings?: unknown };
 }
 
 function obj(value: unknown): Obj | undefined {
@@ -1023,6 +1024,100 @@ type Usage = {
 let MAIN: Feed | undefined;
 let swept = false;
 
+// omp's settings and keys that Agent Radar used to poll (FEED.md §4.9),
+// as this omp holds them. omp watches its config folders and reloads within
+// 200 ms of a change (`config/settings.ts`), in every omp at once; the
+// registry handles' `listen` (docs/extensions.md, "Runtime setting
+// overrides") tells this writer, which then writes the feed again. Each is
+// null until read, and for an omp without the registry subpath (before 18.3).
+type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; methods: string[] };
+type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
+let IDLE: IdleCompaction | null = null;
+let ROLES: Record<string, string> | null = null;
+// omp's Ctrl+P role order (`cycleOrder`), role names only.
+let CYCLE: string[] | null = null;
+let KEYS: Keys | null = null;
+let settingsWatched = false;
+const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
+const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
+type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
+type SettingsScope = { getGlobalSettings?(): unknown; onLayersChange?(listener: () => void): () => void };
+function watchSettings(pi: FeedApi): void {
+	const scope = pi.pi?.settings as SettingsScope | undefined;
+	if (settingsWatched || scope === undefined) return;
+	settingsWatched = true;
+	const changed = () => {
+		if (MAIN !== undefined && !MAIN.closed) MAIN.dirty();
+	};
+	import("@oh-my-pi/pi-coding-agent/config/registry").then((registry: { lookup(id: string): SettingHandle | undefined }) => {
+		const handles = IDLE_IDS.map(id => registry.lookup(id));
+		if (!handles.some(handle => handle === undefined)) {
+			const [enabled, threshold, timeout, order] = handles as SettingHandle[];
+			const read = () => {
+				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope), methods = order.get(scope);
+				IDLE = typeof on === "boolean" && typeof min === "number" && typeof wait === "number"
+					? { enabled: on, threshold: min, timeout_s: wait,
+						methods: Array.isArray(methods) ? methods.filter((m): m is string => typeof m === "string").slice(0, 8) : [] }
+					: null;
+				changed();
+			};
+			read();
+			for (const handle of handles as SettingHandle[]) handle.listen(scope, read);
+		}
+		// The roles of omp's global config, as `omp config get modelRoles` gave
+		// them: the merged value also holds this session's `--model`, which
+		// names no role for the other sessions. The role order (`cycleOrder`)
+		// likewise, else the value omp runs with (its default). A runtime
+		// override can mask a global change from the handles' `listen`, so
+		// every rebuild of the settings' layers (a write, a reload from disk)
+		// reads them again.
+		const cycleOrder = registry.lookup("cycleOrder");
+		const read = () => {
+			const global = obj(scope.getGlobalSettings?.());
+			const raw = obj(global?.modelRoles);
+			const out: Record<string, string> = {};
+			for (const [role, model] of Object.entries(raw ?? {}).slice(0, 16)) {
+				if (typeof model === "string" && /\S/.test(model) && model.length <= 200) out[role] = model;
+			}
+			const order = Array.isArray(global?.cycleOrder) ? global.cycleOrder : cycleOrder?.get(scope);
+			const cycle = Array.isArray(order) && order.every(name => typeof name === "string" && /^[\w-]+$/.test(name))
+				? (order as string[]).slice(0, 16)
+				: null;
+			if (JSON.stringify(out) === JSON.stringify(ROLES) && JSON.stringify(cycle) === JSON.stringify(CYCLE)) return;
+			ROLES = out;
+			CYCLE = cycle;
+			changed();
+		};
+		if (typeof scope.getGlobalSettings === "function" && typeof scope.onLayersChange === "function") {
+			read();
+			scope.onLayersChange(read);
+		}
+	}).catch(err => report(pi, "settings registry", err));
+	// omp reads its keybindings once, when the TUI starts (it has no reload
+	// on a file change), so these are the keys this omp answers to.
+	import("@oh-my-pi/pi-tui/keybindings").then((keybindings: { getKeybindings(): { getKeys(id: string): unknown } }) => {
+		const live = keybindings.getKeybindings();
+		const keys = {} as Keys;
+		for (const [name, id] of Object.entries(KEY_IDS) as Array<[keyof Keys, string]>) {
+			const list = live.getKeys(id);
+			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string").slice(0, 8) : [];
+		}
+		// An omp without the TUI's bindings (rpc) has none of the three.
+		KEYS = keys.model_next.length + keys.model_prev.length + keys.thinking.length > 0 ? keys : null;
+		changed();
+	}).catch(err => report(pi, "keybindings", err));
+}
+
+// A catalog row as `omp models --json` gives it, for the prices of a cold
+// return: the session's model and every role's (FEED.md `models`).
+type CatalogModel = { name: string; window: number; cost: Obj };
+function catalogRow(value: unknown): [string, CatalogModel] | undefined {
+	const model = obj(value);
+	const provider = str(model?.provider), id = str(model?.id), window = num(model?.contextWindow), cost = obj(model?.cost);
+	if (provider === null || id === null || window === null || cost === undefined) return undefined;
+	return [`${provider}/${id}`, { name: str(model?.name) ?? id, window, cost }];
+}
+
 class Feed {
 	readonly pi: FeedApi;
 	ctx: FeedCtx;
@@ -1053,6 +1148,8 @@ class Feed {
 	#contextDirty = true;
 	#context: { tokens: number | null; window: number | null; percent: number | null } | null = null;
 	#modelKey: string | null | undefined = undefined;
+	// FEED.md `models`, and the model and roles it was resolved for.
+	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
 	// The role omp counts the session on, and the leaf it was read at (FEED.md
 	// `model_role`).
 	#role: { leaf: string | null; role: string | null } = { leaf: null, role: null };
@@ -1876,6 +1973,30 @@ class Feed {
 		this.#writtenPath = undefined;
 	}
 
+	// The prices of this session's model and of each role's model, as omp's
+	// catalog holds them; resolved again when the model or the roles change.
+	#catalog(): Record<string, CatalogModel> | null {
+		const query = this.ctx.models;
+		if (typeof query?.current !== "function" || typeof query.resolve !== "function") return null;
+		const key = `${this.#modelKey ?? ""}\0${JSON.stringify(ROLES)}`;
+		if (this.#models?.key === key) return this.#models.value;
+		const out: Record<string, CatalogModel> = {};
+		try {
+			// The selectors the feed exports in `roles`, not `@role`: this
+			// session's `--model` overrides its own default role.
+			const rows = [query.current(), ...Object.values(ROLES ?? {}).map(selector => query.resolve?.(selector))];
+			for (const row of rows) {
+				const found = catalogRow(row);
+				if (found !== undefined && Object.keys(out).length < 8) out[found[0]] = found[1];
+			}
+		} catch (err) {
+			report(this.pi, "model catalog", err);
+		}
+		const value = Object.keys(out).length > 0 ? out : null;
+		this.#models = { key, value };
+		return value;
+	}
+
 	// The live model, compared with the one seen last: a switch after the last
 	// cache-using request resets the cache, as a `model_change` entry does.
 	#watchModel(): boolean {
@@ -2136,6 +2257,11 @@ class Feed {
 			written_at: round3(this.writtenAt),
 			context: this.#context,
 			compaction: this.compacted,
+			idle_compaction: IDLE,
+			roles: ROLES,
+			cycle: CYCLE,
+			keys: KEYS,
+			models: this.#catalog(),
 			restore: this.restore,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
@@ -2463,6 +2589,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 		const previous = MAIN !== undefined && !MAIN.closed ? MAIN.retire() : undefined;
 		feed = new Feed(pi, ctx, previous);
 		MAIN = feed;
+		watchSettings(pi);
 		if (spawnedAs !== null) {
 			const spawn = spawnedAs;
 			spawnedAs = null;

@@ -641,5 +641,18 @@ deadReload:poll({ PATH }, NOW + 1)
 check("dead checkpoint remains dead across reload", deadReload:alive(PATH, NOW + 1) == false
 	and #deadReloadIO.calls == 0 and deadReload:read(PATH, NOW + 1) == nil)
 
+-- omp's Ctrl+P role order (FEED.md §4.9 `cycle`): role names in omp's order,
+-- anything else reads as absent so the window keeps its last order.
+local cycled = sample()
+cycled.cycle = { "smol", "default", "slow", "plan" }
+local cycle_ok = Feed.validate(cycled, PATH)
+check("the feed's role order reads back in omp's order", cycle_ok ~= nil and cycle_ok.cycle ~= nil
+	and table.concat(cycle_ok.cycle :: { string }, ",") == "smol,default,slow,plan")
+local bad_cycle = sample()
+bad_cycle.cycle = { "smol", "not a role" }
+local bad_ok = Feed.validate(bad_cycle, PATH)
+check("a malformed role order reads as absent, the feed stays", bad_ok ~= nil and bad_ok.cycle == nil
+	and Feed.cycle({}) == nil and Feed.cycle("smol") == nil)
+
 if failures > 0 then error(tostring(failures) .. " feed test(s) failed") end
 print("feed tests passed")

@@ -147,12 +147,20 @@
 .ar-quicks.ar-qa-row.is-em { position: relative; z-index: 3; }
 .ar-card.is-open > .ar-reply { z-index: 3; }
 /* The line as the card draws it under the reply (cards.css, end): 18 px
-   over the reply's foot (emlift's -18 px), its own fade; so the head has no
-   colour of its own. */
+   over the reply's foot (emlift's -18 px), its own fade. The head is the
+   card's colour below the line, so a btw answer's side margins and its foot
+   hide the reply too. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-lift { margin-top: -18px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-em-spacer, .ar-em-head) > .sf-meter[data-role='ar.context'] {
 	height: 18px; margin: 0; pointer-events: none;
 	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-head > .sf-meter[data-role='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) { top: 4px; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-head { background: none; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-em-head { background: linear-gradient(transparent 18px, var(--ar-surface) 18px); }
+/* A btw answer as the card draws it: it grew in once already (its copies
+   and the moved one must not grow in again), and a phone gives it 96 px
+   (cards.css, phone block). */
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-em-spacer, .ar-em-head) > .ar-btw { animation: none; }
+@media (max-width: 520px) {
+	:is(.ar-em-spacer, .ar-em-head) > .ar-btw { max-height: none; min-height: 96px; }
+}

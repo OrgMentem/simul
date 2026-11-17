@@ -2017,6 +2017,12 @@ local function file_of(pane: number): string
 	return dir .. "/agent-" .. tostring(pane) .. ".jsonl"
 end
 
+-- PROTOTYPE (ask-emerge): the stand-in session file, so the card finds the
+-- side questions (btw) written beside it.
+function fixture.session(pane: number): string
+	return file_of(pane)
+end
+
 function fixture.cold_session(pane: number): string
 	local id = "fixture-" .. tostring(pane)
 	if pane == 9217 and (fixture.scenario() == "cold-rule" or fixture.scenario() == "cold-flip") then

@@ -2369,7 +2369,10 @@ end
 local function look_btw(roster: Roster): boolean
 	local ui = roster.ui
 	local pane = C.open_pane(ui)
-	local dir = if pane ~= nil then Btw.dir(Transcript.session(pane)) else nil
+	-- PROTOTYPE (ask-emerge): a fixture agent's side questions sit beside its
+	-- stand-in session file (fixture.session).
+	local session = if pane ~= nil then (if fixture.enabled then fixture.session(pane) else Transcript.session(pane)) else nil
+	local dir = Btw.dir(session)
 	local before = roster.btw
 	local records: { Btw.Record } = {}
 	if dir ~= nil then

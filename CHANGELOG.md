@@ -1,5 +1,19 @@
 # Agent Radar changelog
 
+## Changes in 0.139.1
+
+The context line no longer grows its fill in again when the ask bubble opens
+or closes (user, 2026-11-17: "stop the ctx line reanimating on open"). The
+bubble's motion moved the line to another parent and back, so Tern drew it
+anew, and a new meter grows in from nothing; no style stops that (a
+`transition: none !important` on the fill still grew it in a sandbox). On a
+card with a tray the line, a btw answer and the bubble now always sit in one
+wrapper (`lib/ask_bubble.luau` `Bubble.lift`), laid out as the card would at
+rest, so the line keeps its place in the tree. A mark's pop-out anchors to the
+line's new path (`Bubble.ctx_path`). Measured in a sandbox at 402 × 874: the
+fill held its 148 px through opening and closing, and the line, the bubble and
+the reply kept the same places as in 0.139.0.
+
 ## Changes in 0.139.0
 
 The ask tray is a speech bubble out of the ask button (user, 2026-11-17,

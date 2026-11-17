@@ -499,7 +499,7 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	return U.node("col", nil, {
 		U.node("overlay", {
 			key = "askpop",
-			anchor = { node = path .. ".ctx", side = "below" },
+			anchor = { node = Bubble.ctx_path(path, agent.pane), side = "below" },
 			size = "sm",
 			head = "",
 		}, { U.div("ar-mk-pop", kids, "pop") }),

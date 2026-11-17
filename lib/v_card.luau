@@ -1505,7 +1505,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
-		require("./ask_bubble").lift(out)
+		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out, cache_class
 end
@@ -1629,7 +1629,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		end
 		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
-		require("./ask_bubble").lift(out)
+		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
 end
@@ -1681,7 +1681,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
-		require("./ask_bubble").lift(out)
+		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
 end

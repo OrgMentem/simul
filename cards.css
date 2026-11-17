@@ -2543,31 +2543,38 @@
 .ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--ar-line2);border-radius:99px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
 .ar-mk-tray .ar-mk-kind>.ar-mk-g{border:0;padding-left:4px}
 .ar-mk-kind-n{padding-left:7px;font:600 10.5px/16px var(--mono);color:var(--ar-fg3)}
-/* The motion (lib/ask_bubble.luau): while the bubble opens or closes, the
-   context line, a btw answer and the bubble draw as an overlay that keeps
-   the closed layout's room, so the card does not reflow (height does not
-   animate in Tern). lift keeps the room (spacer: hidden copies of the line
-   and the btw answer); the holder hangs from its foot, as tall as the
-   bubble; the rail, as tall too and the card's colour, carries the real
-   line on its top edge (head) and slides up by its own height while the
+/* The line, a btw answer and the bubble (lib/ask_bubble.luau Bubble.lift):
+   on a card with a tray they always sit in one wrapper, so the line keeps
+   its place in the tree and Tern never draws it anew (a new meter grows
+   its fill in from nothing, and no style stops it; user, 2026-11-17: "stop
+   the ctx line reanimating on open"). At rest the wrapper lays them out as
+   the card would: lift > holder > rail > head (the line and the btw answer),
+   then the bubble. While the bubble opens or closes they draw as an
+   overlay that keeps the closed layout's room, so the card does not reflow
+   (height does not animate in Tern): the spacer (hidden copies of the line
+   and the btw answer) keeps the room; the holder hangs from lift's foot, as
+   tall as the bubble; the rail, as tall too and the card's colour, carries
+   the line on its top edge (head) and slides up by its own height while the
    bubble grows out of the button. Below the bubble's foot the quick row and
    the field draw over the rail. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;min-width:0;margin-top:-18px}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
 .ar-mk-spacer{display:flex;flex-direction:column;visibility:hidden;pointer-events:none}
-.ar-mk-holder{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column}
-.ar-mk-rail{position:absolute;left:0;right:0;top:0;bottom:0;background:var(--ar-surface)}
+.ar-mk-holder,.ar-mk-rail{display:flex;flex-direction:column;min-width:0}
+.ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-holder{position:absolute;left:0;right:0;bottom:0}
+.ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-rail{position:absolute;left:0;right:0;top:0;bottom:0;background:var(--ar-surface)}
 /* The head is the card's colour below the line, so a btw answer's margins
    hide the reply too; the line brings its own fade. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-head{position:absolute;left:0;right:0;bottom:100%;display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-head{position:absolute;left:0;right:0;bottom:100%}
 .ar-mk-holder>.ar-mk-tray{z-index:1}
 .ar-card.is-open>.ar-reply{z-index:3}
 /* The line as the card draws it over the reply's foot (end of this file):
    18 px, its own fade, lift's -18 px. */
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--ar-surface) 0%,transparent),var(--ar-surface) 80%)}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-head>.sf-meter[data-role='ar.context'] :is(.sf-mt-lbl,.sf-mt-total){top:4px}
-/* A btw answer as the card draws it: it grew in once already, and a phone
-   gives it 96 px (the phone block above). */
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-spacer,.ar-mk-head)>.ar-btw{animation:none}
+/* A btw answer as the card draws it: a phone gives it 96 px (the phone
+   block above); its hidden copy does not grow in. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-spacer>.ar-btw{animation:none}
 @media (max-width:520px){:is(.ar-mk-spacer,.ar-mk-head)>.ar-btw{max-height:none;min-height:96px}}
 /* Opening: the bubble grows out of the button (its centre 26 px under the
    foot, 17 px in from the right) with a soft spring, the tail pops in after

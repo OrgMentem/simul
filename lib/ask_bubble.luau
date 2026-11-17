@@ -75,27 +75,35 @@ local function copy(n: any): any
 	return c
 end
 
--- While the bubble opens or closes, the card's children from the context
--- line to the bubble become (after VCold.decorate, which looks for the line
--- at the card's top level):
+-- On a card with a tray, the card's children from the context line to the
+-- bubble always become one wrapper (after VCold.decorate, which looks for
+-- the line at the card's top level), so the line keeps its place in the
+-- tree: moved to another parent, Tern would draw it anew and its fill would
+-- grow in from nothing, and no style stops that (user, 2026-11-17: "stop
+-- the ctx line reanimating on open"). At rest the wrapper lays them out as
+-- the card would; while the bubble opens or closes it is an overlay:
 --   lift (in the card's flow, the room the line and a btw answer had)
---     spacer  hidden copies of the line and the btw answer: keeps the room
+--     spacer  hidden copies of the line and the btw answer, only for the
+--             motion: keeps the room
 --     holder  absolute, its foot on lift's foot, as tall as the bubble
 --       rail  absolute, the holder's height, the card's colour: it slides
 --             up by its own height (the bubble's), carrying
 --         head  the real line and btw answer, just above the rail
 --       the bubble
 -- The rail covers the reply from the line down as it rises; below the
--- bubble's foot the quick row and the field draw over it.
-function Bubble.lift(out: { any })
+-- bubble's foot the quick row and the field draw over it. Styles:
+-- cards.css, "The line, a btw answer and the bubble".
+-- Per pane: whether the card's last drawing wrapped its line (ctx_path).
+local lifted: { [number]: boolean } = {}
+
+function Bubble.lift(out: { any }, pane: number)
+	lifted[pane] = false
 	local at_ctx, at_tray: number? = nil, nil
 	for i, node in out do
 		local p = node.p or {}
 		if p.key == "ctx" then
 			at_ctx = i
-		end
-		local c = p.class or ""
-		if p.key == "asks" and (string.find(c, "is-opening", 1, true) or string.find(c, "is-closing", 1, true)) and Bubble.shown(node) then
+		elseif p.key == "asks" then
 			at_tray = i
 		end
 	end
@@ -117,19 +125,33 @@ function Bubble.lift(out: { any })
 			i += 1
 		end
 	end
-	local spacer: { any } = {}
-	for _, n in head do
-		table.insert(spacer, copy(n))
-	end
-	local phase = if string.find(tray.p.class, "is-opening", 1, true) then "is-opening" else "is-closing"
+	local c = tray.p.class or ""
+	local phase = if not Bubble.shown(tray) then nil
+		elseif string.find(c, "is-opening", 1, true) then "is-opening"
+		elseif string.find(c, "is-closing", 1, true) then "is-closing"
+		else nil
 	local U = require("./ui")
-	table.insert(out, at_ctx, U.div("ar-mk-lift " .. phase, {
-		U.div("ar-mk-spacer", spacer, "spacer"),
-		U.div("ar-mk-holder", {
-			U.div("ar-mk-rail", { U.div("ar-mk-head", head, "head") }, "rail"),
-			tray,
-		}, "holder"),
-	}, "lift"))
+	local kids: { any } = {}
+	if phase ~= nil then
+		local spacer: { any } = {}
+		for _, n in head do
+			table.insert(spacer, copy(n))
+		end
+		table.insert(kids, U.div("ar-mk-spacer", spacer, "spacer"))
+	end
+	table.insert(kids, U.div("ar-mk-holder", {
+		U.div("ar-mk-rail", { U.div("ar-mk-head", head, "head") }, "rail"),
+		tray,
+	}, "holder"))
+	table.insert(out, at_ctx, U.div("ar-mk-lift" .. (if phase ~= nil then " " .. phase else ""), kids, "lift"))
+	lifted[pane] = true
+end
+
+-- The context line's node path under the open card's path `card`, as the
+-- card last drew it (render_main draws the cards before the roster's layer
+-- asks): inside the wrapper (Bubble.lift), else the card's child.
+function Bubble.ctx_path(card: string, pane: number): string
+	return if lifted[pane] then card .. ".lift.holder.rail.head.ctx" else card .. ".ctx"
 end
 
 return Bubble

@@ -324,9 +324,14 @@ working and the selected card.
   along its composer, between the card's text and its quick replies (on a
   working card, which has none, it ends the card). It fills to the share of
   the context window in use, with the percent above the end of the fill and
-  the window at the right (`41%`, `1M`), and turns red from 85 % (omp
-  compacts on its own there). It exists for omp only; any other agent's
-  open card has a plain rule there. Since 0.132.0 the line floats over the
+  the window at the right (`41%`, `1M`). Since 0.151.0 both colour steps come
+  from that session's omp settings (`contextIndicators.warningPercent`,
+  `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
+  `errorTokens`), resolved by omp for its current model window. Radar holds
+  no separate defaults. An older omp without resolved steps keeps a neutral
+  line; update omp to enable the configured colours. The line exists for omp
+  only; any other agent's open card has a plain rule there.
+  Since 0.132.0 the line floats over the
   foot of the text on a short band that fades from clear to the card's
   colour, so the text runs down to it, and the quick replies sit right under
   it; the text also runs up to the header and fades under it (user,
@@ -340,8 +345,13 @@ working and the selected card.
   larger space. It shows at every level. A cold-cache note
   (`cold 410K`) takes the right end in its place.
 - *The context mark* (0.133.0) is a red percentage at the end of a closed
-  card's line when context reaches 85 % (`88%`). Open the card to hand off.
+  card's line when context reaches that omp's error step (`88%`). Open the
+  card to hand off. An older omp without resolved steps has no mark.
   It adds no separate card or row.
+  Fixture examples: [custom warning](../assets/screenshots/context-warning-phone.png),
+  [custom error](../assets/screenshots/context-error-phone.png) and
+  [older omp](../assets/screenshots/context-legacy-phone.png).
+  Regenerate them with `bash tools/shots.sh context`.
 - *The ↳ mark* names the parent of a closed card, or the agent that started
   its working turn, when no crew card already shows that link.
   A tap opens that agent's card. It uses the widget's short name:

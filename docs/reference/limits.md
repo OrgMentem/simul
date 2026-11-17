@@ -298,8 +298,13 @@
   not match it, the click opens the one agent in that directory, if there is
   just one. Windows that know one remote pane under different ids claim its
   notices separately, so each can toast it.
-- The context meter exists for omp only: it reads omp's composer, and shows
-  nothing for any other agent.
+- The context meter exists for omp only. The feed supplies context usage and
+  resolved colour steps; the composer supplies usage when no fresh feed can.
+  An older omp without `getContextUsage().thresholds` keeps the percentage,
+  model and window. A neutral role suppresses renderer warning colours even
+  at 100%, with no warning marks or counts. Update omp to enable its configured steps.
+  Tern-managed omp 18.22.0 does not expose them; a source edit does not deploy
+  an omp update. Radar shows no context for any other agent.
 - The cache state of an agent that is not omp is an estimate from its model's
   rule: a Claude Code agent on a subscription is cold after five minutes here,
   though Anthropic keeps its cache an hour; a wrong early grey costs a glance, as

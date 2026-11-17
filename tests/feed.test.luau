@@ -277,6 +277,14 @@ local malformed = {
 	{ "context shape", function(v) v.context = true end },
 	{ "context tokens", function(v) v.context.tokens = "10000" end },
 	{ "context percent", function(v) v.context.percent = 101 end },
+	{ "context thresholds shape", function(v) v.context.thresholds = true end },
+	{ "context thresholds missing step", function(v) v.context.thresholds = { warn = 0.2 } end },
+	{ "context thresholds text", function(v) v.context.thresholds = { warn = "0.2", bad = 0.8 } end },
+	{ "context thresholds negative", function(v) v.context.thresholds = { warn = -0.1, bad = 0.8 } end },
+	{ "context thresholds above one", function(v) v.context.thresholds = { warn = 0.2, bad = 1.01 } end },
+	{ "context thresholds reversed", function(v) v.context.thresholds = { warn = 0.8, bad = 0.2 } end },
+	{ "context thresholds nan", function(v) v.context.thresholds = { warn = 0 / 0, bad = 0.8 } end },
+	{ "context thresholds infinite", function(v) v.context.thresholds = { warn = 0.2, bad = math.huge } end },
 	{ "subagent shape", function(v) v.subagents = { false } end },
 	{ "subagent state", function(v) v.subagents[1].state = "mystery" end },
 	{ "subagent path", function(v) v.subagents[1].path = {} end },
@@ -512,6 +520,13 @@ factValue.cache = nil
 check("unknown cache remains absent", Feed.obs(factValue) == nil)
 local context = Feed.context(factValue, NOW)
 check("context maps percent and counts", context.value == 0.05 and context.label == "10000" and context.total == "200K")
+check("older context has no invented steps", context.thresholds == nil)
+factValue.context.thresholds = { warn = 0.23, bad = 0.61 }
+local custom_context = Feed.context(factValue, NOW)
+check("custom context steps validate and project unchanged", Feed.validate(factValue, PATH) ~= nil
+	and custom_context.thresholds.warn == 0.23 and custom_context.thresholds.bad == 0.61)
+factValue.context.thresholds = { warn = 0, bad = 1 }
+check("context steps accept normalized limits", Feed.validate(factValue, PATH) ~= nil)
 check("the context window is written as omp writes it", Feed.compact(1000000) == "1M" and Feed.compact(1500000) == "1.5M"
 	and Feed.compact(272000) == "272K" and Feed.compact(8192) == "8.2K" and Feed.compact(999) == "999" and Feed.compact(10000000) == "10M")
 check("stale context is absent", Feed.context(factValue, NOW + 90) == nil)

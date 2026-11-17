@@ -43,8 +43,8 @@ it or after you mark it done. Radar checks every five minutes because
 Its warning lamp and ✓ **Mark as done (until its next turn)** show that need.
 A tap on its row offers **Bring here**; its other icon closes it.
 
-A closed card marks context at 85 % or more with a red percentage, such as
-`88%`; open the card to hand off. The Mac dock's `r Restart review` reviews
+A closed card marks context at its omp's configured error step with a red
+percentage, such as `88%`; open the card to hand off. The Mac dock's `r Restart review` reviews
 older omp agents. The phone view switch's hold has **Restart older omp · N**.
 A card's menu keeps **Review the restart**.
 

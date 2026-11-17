@@ -415,6 +415,7 @@ local function read_agent(v: any): C.Agent?
 		cache = read_cache(t.cache),
 		context = num(t.context),
 		context_total = str(t.context_total),
+		context_thresholds = C.read_context_thresholds(t.context_thresholds),
 		model_key = str(t.model_key),
 		current_model = str(t.current_model),
 		model_role = str(t.model_role),

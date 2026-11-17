@@ -376,57 +376,26 @@ function U.meter(done: number, total: number): any
 	return U.el("div", { class = "ar-meter" }, { U.el("div", { class = "ar-meter-fill " .. Model.width_class(fill) }) })
 end
 
--- The window in tokens from omp's short form of it ("100K", "1M", "1.5M":
--- Feed.compact, omp's formatNumber; the fixture writes "200k"); nil for
--- anything else.
-function U.window_tokens(total: string?): number?
-	if total == nil then
-		return nil
-	end
-	local n, unit = string.match(string.upper(total), "^(%d+%.?%d*)([KMB]?)$")
-	local x = tonumber(n)
-	if x == nil then
-		return nil
-	end
-	return x * (if unit == "K" then 1e3 elseif unit == "M" then 1e6 elseif unit == "B" then 1e9 else 1)
-end
-
--- omp's own colour steps for its composer meter (omp tui
--- `chrome/context-thresholds.ts`, `getContextMeterThresholds`): warning from
--- 50 % or 150K tokens, error from 90 % or 500K tokens, whichever comes first.
--- Radar used fixed 70 % and 85 % until 0.106.0, so a 1M window stayed calm at
--- 40 % (400K tokens) while omp's own line was already orange (user,
--- 2026-11-13: "make sure radar shows accurate ctx indicator").
-function U.context_thresholds(total: string?): { warn: number, bad: number }
-	local window = U.window_tokens(total)
-	local function share(percent: number, tokens: number): number
-		if window == nil or window <= 0 then
-			return percent
-		end
-		return math.min(percent, tokens / window)
-	end
-	return { warn = share(0.5, 150000), bad = share(0.9, 500000) }
-end
-
 -- The context line (user, 2026-10-31 and 2026-11-01): the open card's
 -- context meter, between its text and its answer area, drawn the way omp
 -- draws the line along its composer. It fills to the share of the context
 -- window in use, with the percent above the end of the fill and the window at
--- the right ("41%", "1M"), and changes colour at omp's own steps
--- (U.context_thresholds). Tern's own `meter` node (style `bar`) draws it and
--- cards.css gives it omp's look; with no context it is a plain rule. `model`
--- (ModelRole.label) goes before the window at the right end
--- (`claude-opus-5-5 · slow · 1M`).
-function U.context_line(context: number?, total: string?, model: string?): any
+-- the right ("41%", "1M"), and changes colour at the resolved steps from
+-- its omp feed. Tern's own `meter` node (style `bar`) draws it and cards.css
+-- gives it omp's look; with no context it is a plain rule. `model`
+-- (ModelRole.label) goes before the window at the right end.
+-- A neutral role suppresses Tern's own colour levels, including at 100%.
+function U.context_line(context: number?, total: string?, model: string?, thresholds: C.ContextThresholds?): any
+	local resolved = C.read_context_thresholds(thresholds)
 	local shown = total
 	if model ~= nil then
 		shown = if total ~= nil and total ~= "" then model .. " · " .. total else model
 	end
 	local props: { [string]: any } = {
 		key = "ctx",
-		role = "ar.context",
+		role = if resolved == nil then "ar.context.neutral" else "ar.context",
 		style = "bar",
-		thresholds = U.context_thresholds(total),
+		thresholds = resolved or { warn = 1, bad = 1 },
 		total = shown,
 	}
 	if context ~= nil then
@@ -436,7 +405,7 @@ function U.context_line(context: number?, total: string?, model: string?): any
 		props.label = tostring(percent) .. "%"
 		props.title = string.format("%d%% of its context window", percent)
 		-- CSS uses the rendered text width to move the model before it collides.
-		if model ~= nil then props.role = "ar.context.model" end
+		if model ~= nil then props.role = if resolved == nil then "ar.context.model.neutral" else "ar.context.model" end
 	end
 	return U.node("meter", props)
 end

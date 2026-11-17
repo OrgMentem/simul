@@ -146,6 +146,7 @@ fixture.SCENARIOS = {
 	"reminder",
 	"stale",
 	"cold-rule",
+	"context-thresholds",
 	"undrawn",
 	"background",
 	"error",
@@ -966,6 +967,7 @@ type Spec = {
 	earlier: { C.Reply }?,
 	after: { string }?,
 	context: number?,
+	context_thresholds: C.ContextThresholds?,
 	idle_summary: boolean?,
 	version: string?, -- the omp it runs
 	cache: CacheSpec?,
@@ -1917,6 +1919,23 @@ local function specs_of(name: string): { Spec }
 	local built: { Spec }
 	if name == "empty" then
 		built = {}
+	elseif name == "context-thresholds" then
+		built = {}
+		for i, example in {
+			{ title = "Context warning", value = 0.42, thresholds = { warn = 0.23, bad = 0.61 } },
+			{ title = "Context error", value = 0.72, thresholds = { warn = 0.23, bad = 0.61 } },
+			{ title = "Legacy context", value = 1 },
+			{ title = "OMP integration", value = 0.46, thresholds = { warn = 0.1, bad = 0.45 } },
+		} do
+			table.insert(built, {
+				pane = 9300 + i, state = "idle", from = "working", age = 60 + i,
+				title = example.title, project = "radar-kit", model = "Opus 5.5", session = 1,
+				text = if example.thresholds ~= nil then string.format("Fixture: warning at %d%%, error at %d%%.", example.thresholds.warn * 100, example.thresholds.bad * 100)
+					else "Fixture: missing omp thresholds stay neutral at 100%.",
+				context = example.value, context_thresholds = example.thresholds,
+				feed = true, nocache = true, version = LATEST,
+			})
+		end
 	elseif name == "focus" then
 		built = require("./focus/cases").specs()
 	elseif name == "crew-asks" then
@@ -2418,7 +2437,7 @@ function fixture.turns(now: number): C.Turns
 				state = view.state, compacting = false, compaction = compaction,
 				model = key, model_role = changed.role or (if spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil),
 				effort = if spec.pane == 9214 then "max" else "high",
-				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000 }, idle_compaction = OMP_IDLE,
+				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000, thresholds = spec.context_thresholds }, idle_compaction = OMP_IDLE,
 				-- omp's roles, role cycle and keys (FEED.md §4.9), as the window takes them.
 				roles = fixture.model_roles, cycle = fixture.model_cycle, keys = require("../lib/omp_keys").parse(fixture.omp_keybindings), bound_at = now - 86400,
 				-- `/radar-uncompact` reports its outcome (omp/FEED.md `restore`).

@@ -130,13 +130,11 @@ local function at_line_end(node: any, extra: any)
 	main.c[at] = U.el("div", { class = "ar-origin-line", key = "origin-line" }, { main.c[at], extra })
 end
 
--- The context mark (0.133.0, in the fleet lane's context card's place): an
--- agent at C.THRESHOLD.context_bad or more (omp auto-compacts there) shows its
--- share in the error tone; its open card's context line and quick actions
--- (hand off) take it from there.
+-- A closed card marks context at the error step from its own omp feed.
+-- Older omp builds omit that step, so their cards keep no warning mark.
 function Marks.context(agent: C.Agent): any?
-	local value = agent.context
-	if value == nil or value < C.THRESHOLD.context_bad then
+	local value, thresholds = agent.context, agent.context_thresholds
+	if value == nil or thresholds == nil or value < thresholds.bad then
 		return nil
 	end
 	local pct = tostring(math.floor(value * 100 + 0.5)) .. "%"

@@ -16,7 +16,7 @@ let serial = 0;
 let branch: Entry[] = [];
 let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
 const intervals = new Map<number, { callback: () => void; ms: number }>();
-let usage: { tokens: number; contextWindow: number; percent: number } | undefined;
+let usage: { tokens: number; contextWindow: number; percent: number; thresholds?: unknown } | undefined;
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
@@ -366,15 +366,24 @@ try {
 
 	// `/shake` rewrites the context with no event: the heartbeat reads it again.
 	const contextOf = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).context;
-	usage = { tokens: 72000, contextWindow: 100000, percent: 72 };
+	usage = { tokens: 72000, contextWindow: 100000, percent: 72, thresholds: { warn: 0.23, bad: 0.61 } };
 	message("assistant", [{ type: "text", text: "Read it." }], { stopReason: "stop", usage: { totalTokens: 72000 } });
 	flush();
 	assert.equal(record(contextOf()).percent, 72);
+	assert.deepEqual(record(contextOf()).thresholds, { warn: 0.23, bad: 0.61 }, "the feed copies omp's resolved steps");
 	usage = { tokens: 31700, contextWindow: 100000, percent: 31.7 };
 	const beats = [...intervals.values()].filter(interval => interval.ms === 60000);
 	assert.equal(beats.length, 1, "one heartbeat");
 	beats[0].callback();
 	assert.equal(record(contextOf()).percent, 31.7, "the heartbeat writes the context omp has now");
+	assert.equal(record(contextOf()).thresholds, null, "older omp keeps thresholds unknown");
+	for (const thresholds of [true, {}, { warn: "0.2", bad: 0.8 }, { warn: -0.1, bad: 0.8 },
+		{ warn: 0.2, bad: 1.01 }, { warn: 0.8, bad: 0.2 }, { warn: NaN, bad: 0.8 }, { warn: 0.2, bad: Infinity }]) {
+		usage = { tokens: 31700, contextWindow: 100000, percent: 31.7, thresholds };
+		beats[0].callback();
+		assert.equal(record(contextOf()).thresholds, null, "invalid resolved steps never enter the feed");
+	}
+	console.log("ok   writer: resolved context steps, missing steps and malformed steps");
 	console.log("ok   writer: the heartbeat reads the context again");
 
 	// The existing watcher sees a switch without a message or a heartbeat.
@@ -389,13 +398,14 @@ try {
 	const previousUsage = currentDocument().usage;
 	const previousCache = record(currentDocument().cache);
 	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra" };
-	usage = { tokens: 32000, contextWindow: 500000, percent: 6.4 };
+	usage = { tokens: 32000, contextWindow: 500000, percent: 6.4, thresholds: { warn: 0.12, bad: 0.34 } };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, "openai-codex/gpt-6.1-terra");
 	assert.deepEqual(currentDocument().usage, previousUsage, "a switch does not rewrite the last request's model");
 	assert.deepEqual(record(currentDocument().cache), { ...previousCache, reset: "model" });
 	assert.equal(record(currentDocument().context).window, 500000);
+	assert.deepEqual(record(currentDocument().context).thresholds, { warn: 0.12, bad: 0.34 }, "a switch refreshes resolved steps");
 	ctx.model = { id: "provider-unknown" };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();

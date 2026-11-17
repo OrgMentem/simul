@@ -1702,21 +1702,6 @@ function radar.prediction(composer: Composer?, state: string): string?
 	return composer.ghost
 end
 
--- Context use at or above these fractions shows as a warning and as an error.
-local CONTEXT_WARN = 0.5
-local CONTEXT_BAD = 0.85
-
--- How alarming a context fraction is: "ok", "warn" (50% and up) or "bad" (85%
--- and up, where omp compacts on its own).
-function radar.context_level(value: number): string
-	if value >= CONTEXT_BAD then
-		return "bad"
-	elseif value >= CONTEXT_WARN then
-		return "warn"
-	end
-	return "ok"
-end
-
 -- A context fraction as a whole percentage.
 function radar.percent(value: number): number
 	return math.floor(value * 100 + 0.5)

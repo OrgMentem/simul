@@ -391,16 +391,17 @@ end
 --   once a send pays for the cache, the cold note in the warning colour
 --   (cold.css), as before: "summary 420K→37K", "cold 369K".
 function V.line(ctx: any, agent: any): any
-	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle))
+	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds)
+	local neutral = if string.sub(node.p.role, -8) == ".neutral" then ".neutral" else ""
 	local f = facts(ctx, agent)
 	if f ~= nil and warns(ctx, agent, f) then
 		local summary = f.summary
 		if summary ~= nil and f.undo ~= nil then
-			node.p.role = "ar.context.model"
+			node.p.role = "ar.context.model" .. neutral
 			node.p.total = COMPACT_GLYPH .. " compacted " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) .. " · full context " .. cached_for(f, ctx.now)
 		else
 			-- The cold note takes the right end as before, so the line drops its model role.
-			node.p.role = "ar.context"
+			node.p.role = "ar.context" .. neutral
 			node.p.total = if summary ~= nil then "summary " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) else "cold " .. Cold.short(f.tokens)
 		end
 		-- The plan picked in the drawer takes the note's words (the side and
@@ -422,7 +423,7 @@ function V.line(ctx: any, agent: any): any
 	local ttl = if type(cache) == "table" then cache.ttl else nil
 	if at ~= nil and deadline ~= nil and ttl ~= nil and at < deadline and deadline - ctx.now <= ttl / 4 then
 		local until_s = at - ctx.now
-		node.p.role = "ar.context.model"
+		node.p.role = "ar.context.model" .. neutral
 		-- Past its point omp has not compacted yet (it waits while a draft sits in its editor).
 		node.p.total = COMPACT_GLYPH .. (if until_s >= 60 then " compacts in " .. tostring(math.floor(until_s / 60)) .. "m"
 			elseif until_s > 0 then " compacts in under a minute" else " compaction due")

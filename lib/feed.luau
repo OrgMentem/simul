@@ -299,7 +299,8 @@ function Feed.validate(value: any, path: string): Value?
 	local context = value.context
 	if context ~= nil and (type(context) ~= "table" or not optional(context.tokens, number)
 		or not optional(context.window, number) or not optional(context.percent, number)
-		or (context.percent ~= nil and context.percent > 100)) then return nil end
+		or (context.percent ~= nil and context.percent > 100)
+		or (context.thresholds ~= nil and C.read_context_thresholds(context.thresholds) == nil)) then return nil end
 	if not array(value.subagents, 16, subagent) then return nil end
 	return value
 end
@@ -372,13 +373,14 @@ function Feed.compact(n: number): string
 	return trim1(n / 1e9) .. "B"
 end
 
-function Feed.context(value: any, now: number): { value: number, label: string?, total: string? }?
+function Feed.context(value: any, now: number): { value: number, label: string?, total: string?, thresholds: C.ContextThresholds? }?
 	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
 	local context = value.context
 	if not number(context.percent) then return nil end
 	return { value = math.clamp(context.percent / 100, 0, 1),
 		label = if number(context.tokens) then tostring(context.tokens) else nil,
-		total = if number(context.window) and context.window > 0 then Feed.compact(context.window) else nil }
+		total = if number(context.window) and context.window > 0 then Feed.compact(context.window) else nil,
+		thresholds = C.read_context_thresholds(context.thresholds) }
 end
 
 function Feed.state(value: any, reported: string?, now: number): string

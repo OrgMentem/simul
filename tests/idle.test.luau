@@ -129,6 +129,6 @@ check("compacted, the full context still cached: a grey note with the summary an
 	string.find(cached.total, "compacted 369K→37K · full context 5m", 1, true) ~= nil and string.sub(cached.role, 1, 16) == "ar.context.model"
 	and cached.actions.click == "cold-pop=3")
 local paid = note({ tone = "cold", ttl = 3600, seen = false }, { context = 0.037, context_tokens = 37000, compaction = summary })
-check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context" and paid.total == "summary 369K→37K")
+check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 
 if failures > 0 then error(failures .. " failure(s)") end

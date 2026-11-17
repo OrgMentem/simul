@@ -415,8 +415,7 @@
 	background: none;
 	border-bottom-color: var(--bad);
 }
-/* omp's composer line turns its warning tone from 50 % or 150K tokens
-   (U.context_thresholds); Radar's line does the same since 0.106.0. */
+/* omp resolves both colour steps for the current model and settings. */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-fill {
 	background: none;
 	border-bottom-color: var(--warn);
@@ -454,6 +453,14 @@
 	color: var(--bad);
 	opacity: 1;
 }
+/* An old omp supplies no colour policy. Ignore the renderer's 100% level. */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-fill {
+	border-bottom-color: color-mix(in srgb, var(--t1) 42%, transparent);
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-lbl {
+	color: var(--t1);
+	opacity: 0.45;
+}
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-total,
 [data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role^='ar.context'] .sf-mt-total,
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-full .sf-mt-total {
@@ -464,7 +471,7 @@
    moves the total to the left without moving it down: the empty first line
    has zero height. Cap it to the larger side only when neither side fits.
    Inner width I = W - 24px; percent starts at v × (I - 32px). */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model'] {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model'] {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
@@ -473,12 +480,12 @@
 	box-sizing: border-box;
 	padding: 0 12px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model']::before {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model']::before {
 	content: '';
 	flex: 0 0 calc(40px + var(--sf-meter) * (100% - 32px));
 	height: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model'] .sf-mt-total {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model'] .sf-mt-total {
 	position: relative;
 	left: auto;
 	right: auto;

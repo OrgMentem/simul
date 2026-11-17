@@ -52,6 +52,10 @@
 # plan, the drawer holding the message (cold-held-phone); then the settings
 # sheet's "Ask about the summary before you send" row with its explainer
 # open (cold-settings).
+#
+# `tools/shots.sh context` takes custom omp steps and legacy neutral handling
+# at wide dark/light, narrow, phone and landscape sizes. Each size shows the
+# custom steps, legacy 100% neutrality and omp's resolved 10%/45% proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -273,6 +277,26 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [ "${1:-}" = context ]; then
+	t start
+	t ctl key escape >/dev/null || true
+	for spec in wide-dark:1280:860:dark wide-light:1280:860:light narrow:760:900:dark phone:390:844:dark side:874:402:dark; do
+		IFS=: read -r label width height theme <<<"$spec"
+		t ctl phone off
+		if [ "$label" = phone ] || [ "$label" = side ]; then t ctl phone on; fi
+		t size "$width" "$height"
+		t theme "$theme"
+		scenario context-thresholds
+		t key 1
+		for state in warning error legacy integration; do
+			if [ "$state" = legacy ]; then title="Legacy context"; elif [ "$state" = integration ]; then title="OMP integration"; else title="Context $state"; fi
+			open_title "$title"
+			shot "context-$state-$label"
+		done
+	done
+	t log
+	exit
+fi
 if [ "${1:-}" = rail ]; then
 	t start
 	for palette in signal multicolour mono; do

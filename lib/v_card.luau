@@ -1630,7 +1630,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 				table.insert(out, box)
 			end
 		end
-		table.insert(out, U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle)))
+		table.insert(out, U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds))
 		answer_area(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end

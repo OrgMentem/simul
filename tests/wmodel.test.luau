@@ -531,11 +531,20 @@ do
 		mk(6, "idle", NOW - 700, { project = "radar", launch = launch("18.2.0"), latest = "18.2.0" }),
 	}
 	local others: { C.Other } = { { window = "2", needs = 1, working = 0, idle = 2, bar = false } }
-	local list = build(agents, nil, { latest = "18.2.0", others = others })
+	local source = {
+		[1] = tf({ feed = { updated_at = NOW, context = { thresholds = { warn = 0.6, bad = 0.8 } } } }),
+		[2] = tf({ feed = { updated_at = NOW, context = { thresholds = { warn = 0.1, bad = 0.8 } } } }),
+	}
+	local list = build(agents, source, { latest = "18.2.0", others = others })
 	local facts = list.facts
 	check("the counts per lane", facts.counts.needs == 1 and facts.counts.working == 1 and facts.counts.idle == 3)
 	check("next_cold_s is the queue head's time left", facts.next_cold_s == 200, tostring(facts.next_cold_s))
 	check("context agents by threshold", facts.context_warm == 1 and facts.context_hot == 1)
+	check("context steps pass from the fresh feed", find(list, 1).context_thresholds.warn == 0.6 and find(list, 2).context_thresholds.bad == 0.8)
+	source[1].feed.updated_at, source[2].feed.context.thresholds = NOW - 90, { warn = 0.9, bad = 0.2 }
+	local neutral = build(agents, source)
+	check("stale, invalid and missing steps stay neutral", neutral.facts.context_warm == 0 and neutral.facts.context_hot == 0
+		and find(neutral, 1).context_thresholds == nil and find(neutral, 2).context_thresholds == nil)
 	check("the oldest idle agent's age", facts.oldest_idle_s == 5000, tostring(facts.oldest_idle_s))
 	check("older omp and restartable", facts.outdated == 2 and facts.restartable == 1, string.format("%d %d", facts.outdated, facts.restartable))
 	check("the newest omp", facts.latest == "18.2.0")
@@ -579,6 +588,17 @@ do
 	check("the key changes when the agent is seen", WModel.key(scene(0, "seen")) ~= base)
 	check("the key changes on new progress", WModel.key(scene(0, "progress")) ~= base)
 	check("the key changes on a new context percentage", WModel.key(scene(0, "context")) ~= base)
+	local steps = scene(0)
+	steps.agents[1].context_thresholds = { warn = 0.23, bad = 0.61 }
+	local custom_key = WModel.key(steps)
+	check("the key changes when resolved steps arrive", custom_key ~= base)
+	steps.agents[1].context_thresholds.warn = 0.24
+	check("the key changes on a warning-step change alone", WModel.key(steps) ~= custom_key)
+	custom_key = WModel.key(steps)
+	steps.agents[1].context_thresholds.bad = 0.62
+	check("the key changes on an error-step change alone", WModel.key(steps) ~= custom_key)
+	steps.agents[1].context_thresholds = nil
+	check("the key changes when resolved steps disappear", WModel.key(steps) == base)
 	local queued = build({ finished(1, NOW - 100) })
 	local with_text = build({ finished(1, NOW - 100, { last_message = "changed" }) })
 	check("the key changes on a new message", WModel.key(queued) ~= WModel.key(with_text))

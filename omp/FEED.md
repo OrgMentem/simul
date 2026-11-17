@@ -285,7 +285,22 @@ turn's plan, not this turn's progress.
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
 | `cache.reset` | S? | `"compaction"` or `"model"` when one happened after that request (`session_compact`, `auto_compaction_end`, a model change seen on `ctx.model`, or `compaction` / `model_change` entries at bind time). | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
-| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N? }` (`percent` 0–100). Refreshed after each assistant message, compaction (manual, threshold or idle: omp emits `auto_compaction_end` and `session_compact` for each) or model change, and at every heartbeat, because `/shake`, omp's per-turn pruning and a model switch rewrite the context with no event an extension sees. | the window's context meter (new for the host) |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. | the window's context meter |
+
+The settings live in omp under `contextIndicators`: `warningPercent`,
+`warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
+`errorTokens`. Radar copies only omp's resolved `warn` and `bad` shares; it
+does not duplicate the settings, their defaults or their token/window rule.
+The metadata watcher uses the active session's public API, including custom
+settings instances and runtime overrides. It never watches a global indicator
+settings instance or scans context while the policy and model window stay unchanged.
+Writers on older omp builds emit `thresholds: null`; older writers omit it.
+The reader accepts either, keeps the percentage/window/model displays, uses
+explicit meter steps of `1/1` and a neutral role that suppresses renderer
+warning colours even at 100%, and adds no context warning marks or counts.
+Malformed present steps reject the payload like other invalid nested fields.
+The current Tern-managed omp 18.22.0 needs an omp update that adds these
+resolved steps; changing the omp source checkout alone does not update it.
 
 
 #### Cold-return compaction

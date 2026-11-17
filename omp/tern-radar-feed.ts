@@ -89,7 +89,7 @@ interface FeedCtx {
 	mode?: unknown;
 	cwd?: unknown;
 	agent?: { kind?: unknown; id?: unknown; name?: unknown; depth?: unknown; parentId?: unknown };
-	model?: { provider?: unknown; id?: unknown };
+	model?: { provider?: unknown; id?: unknown; contextWindow?: unknown };
 	models?: { current?(): unknown; resolve?(spec: string): unknown };
 	sessionManager?: {
 		getSessionId?(): unknown;
@@ -104,6 +104,7 @@ interface FeedCtx {
 	isIdle?(): boolean;
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
+	getContextThresholds?(): unknown;
 	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
 	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
 	compact?(options: { mode: "snapcompact" }): Promise<void>;
@@ -1152,7 +1153,10 @@ class Feed {
 	#rev = 0; // writes whose content changed
 	#changedAt: number | null = null;
 	#contextDirty = true;
-	#context: { tokens: number | null; window: number | null; percent: number | null } | null = null;
+	#context: { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null } | null = null;
+	#contextWindow: number | null | undefined = undefined;
+	#contextWarn: number | null = null;
+	#contextBad: number | null = null;
 	#modelKey: string | null | undefined = undefined;
 	// FEED.md `models`, and the model and roles it was resolved for.
 	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
@@ -1253,7 +1257,9 @@ class Feed {
 	// A repeating check that stops with this feed.
 	watch(callback: () => void, ms: number): void {
 		this.#watchTimer = this.ctx.setInterval?.(() => {
-			if (this.#watchModel()) this.dirty();
+			const modelChanged = this.#watchModel();
+			const contextChanged = this.#watchContextMetadata();
+			if (modelChanged || contextChanged) this.dirty();
 			callback();
 		}, ms);
 	}
@@ -1918,6 +1924,7 @@ class Feed {
 		}
 		if (this.#compactionDirty) this.#refreshCompaction();
 		this.#watchModel();
+		this.#watchContextMetadata();
 		this.pollJobs();
 		const sessionId = str(sm?.getSessionId?.());
 		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
@@ -1927,8 +1934,11 @@ class Feed {
 			this.#contextDirty = false;
 			try {
 				const usage = obj(ctx.getContextUsage?.());
+				const thresholds = obj(usage?.thresholds);
+				const warn = num(thresholds?.warn), bad = num(thresholds?.bad);
 				this.#context = usage
-					? { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: round3(num(usage.percent)) }
+					? { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: round3(num(usage.percent)),
+						thresholds: warn !== null && bad !== null && warn >= 0 && warn <= bad && bad <= 1 ? { warn, bad } : null }
 					: null;
 			} catch {
 				this.#context = null;
@@ -2001,6 +2011,25 @@ class Feed {
 		const value = Object.keys(out).length > 0 ? out : null;
 		this.#models = { key, value };
 		return value;
+	}
+
+	// The public session-scoped metadata API does not scan the transcript.
+	// Its settings and same-ID model-window changes invalidate the cached usage.
+	#watchContextMetadata(): boolean {
+		let window: number | null = null, warn: number | null = null, bad: number | null = null;
+		try {
+			window = num(this.ctx.model?.contextWindow);
+			const thresholds = obj(this.ctx.getContextThresholds?.());
+			const w = num(thresholds?.warn), b = num(thresholds?.bad);
+			if (w !== null && b !== null && w >= 0 && w <= b && b <= 1) { warn = w; bad = b; }
+		} catch {}
+		const changed = this.#contextWindow !== undefined
+			&& (this.#contextWindow !== window || this.#contextWarn !== warn || this.#contextBad !== bad);
+		this.#contextWindow = window;
+		this.#contextWarn = warn;
+		this.#contextBad = bad;
+		if (changed) this.#contextDirty = true;
+		return changed;
 	}
 
 	// The live model, compared with the one seen last: a switch after the last

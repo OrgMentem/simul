@@ -400,13 +400,16 @@ Contracts.TIME = {
 	pause_grace_s = 30, -- after a paused hook of the home window resumes, no reload for this long (Model.revive_hold)
 }
 
--- Thresholds -----------------------------------------------------------------
+-- Resolved by omp for its current model and settings, never by Radar.
+export type ContextThresholds = { warn: number, bad: number }
 
-Contracts.THRESHOLD = {
-	context_warn = 0.70, -- muted chip
-	context_bad = 0.85, -- red chip; omp auto-compacts here
-}
-
+function Contracts.read_context_thresholds(raw: any): ContextThresholds?
+	if type(raw) ~= "table" then return nil end
+	local warn, bad = raw.warn, raw.bad
+	if type(warn) ~= "number" or type(bad) ~= "number"
+		or not (warn >= 0 and warn <= bad and bad <= 1) then return nil end
+	return { warn = warn, bad = bad }
+end
 
 -- The classifier ---------------------------------------------------------------
 
@@ -881,6 +884,7 @@ export type Agent = {
 	cache: Cache?,
 	context: number?, -- fraction 0..1
 	context_total: string?, -- the context window as omp writes it ("1M")
+	context_thresholds: ContextThresholds?, -- fresh feed.context.thresholds; nil on older omp
 	-- Fresh feed detail for cold-return prices and safe compaction undo.
 	model_key: string?, -- current model, else the last request's provider/model
 	current_model: string?, -- fresh feed.model; nil for older feed writers
@@ -947,8 +951,8 @@ export type Facts = {
 	counts: { needs: number, working: number, idle: number }, -- add up to #agents
 	in_crews: { needs: number, working: number, idle: number }?,
 	next_cold_s: number?, -- until the queue head's cache goes cold
-	context_warm: number, -- agents from context_warn to context_bad
-	context_hot: number, -- agents at or above context_bad
+	context_warm: number, -- agents from their own omp warning step to their error step
+	context_hot: number, -- agents at or above their own omp error step
 	oldest_idle_s: number?,
 	outdated: number, -- agents on an older omp
 	restartable: number, -- idle ones among them

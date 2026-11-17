@@ -153,9 +153,10 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		table.insert(out.agents, copy);
 		(facts.counts :: { [string]: number })[copy.lane] += 1
 		named[copy.project] = true
-		if copy.context ~= nil then
-			if copy.context >= C.THRESHOLD.context_bad then facts.context_hot += 1
-			elseif copy.context >= C.THRESHOLD.context_warn then facts.context_warm += 1 end
+		local thresholds = copy.context_thresholds
+		if copy.context ~= nil and thresholds ~= nil then
+			if copy.context >= thresholds.bad then facts.context_hot += 1
+			elseif copy.context >= thresholds.warn then facts.context_warm += 1 end
 		end
 		if copy.omp ~= nil and copy.omp.outdated then
 			facts.outdated += 1

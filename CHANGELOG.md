@@ -1,5 +1,24 @@
 # Agent Radar changelog
 
+## Changes in 0.151.0
+
+- Context colours, closed-card marks and counts use the resolved warning and
+  error steps from each omp session's feed. omp owns the `contextIndicators`
+  settings, their defaults and the model-window calculation; Radar no longer
+  keeps a second rule.
+- The feed includes `context.thresholds` from `getContextUsage()`. Its
+  existing 2-second watcher checks cheap, session-scoped `getContextThresholds()`
+  and the model window. A changed policy or same-ID window change refreshes
+  usage through the normal coalesced write. Stable metadata never scans context.
+  Custom settings reach working cards and cold-return lines unchanged.
+- Older omp builds keep the percentage, window and model with explicit
+  neutral meter steps (`1/1`) and a neutral role even at 100%, with no context warning marks or counts.
+  Update the installed omp to enable its configured colours; source changes
+  alone do not update Tern-managed omp 18.22.0.
+- The context labels keep 0.150.1's text-fit placement and ellipsis.
+- A fixture checks custom 23%/61% steps, omp's resolved 10%/45% proof and an
+  older omp at 100% across wide, narrow and phone layouts (`tools/shots.sh context`).
+
 ## Changes in 0.150.2
 
 - **A compaction you start leaves the card cold.** The cache line ran on

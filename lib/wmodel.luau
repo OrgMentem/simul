@@ -467,6 +467,7 @@ function WModel.build(input: Input): C.List
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
+			row.context_thresholds = if type(feed.context) == "table" then C.read_context_thresholds(feed.context.thresholds) else nil
 			-- When omp will compact it while idle, if before its cache goes
 			-- cold: by the settings this omp holds (FEED.md `idle_compaction`).
 			local cached = row.cache
@@ -507,9 +508,10 @@ function WModel.build(input: Input): C.List
 		if context ~= nil then
 			row.context = math.clamp(context.value, 0, 1)
 			row.context_total = if context.total ~= nil then radar.clip(context.total, C.LIMIT.context_total) else nil
-			if context.value >= C.THRESHOLD.context_bad then
+			local thresholds = row.context_thresholds
+			if thresholds ~= nil and context.value >= thresholds.bad then
 				context_hot += 1
-			elseif context.value >= C.THRESHOLD.context_warn then
+			elseif thresholds ~= nil and context.value >= thresholds.warn then
 				context_warm += 1
 			end
 		end
@@ -607,12 +609,14 @@ function WModel.key(list: C.List): string
 		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_areas :: any)[cwd], ",")) end
 	end
 	for _, agent in list.agents do
+		local thresholds = agent.context_thresholds
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
+			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))

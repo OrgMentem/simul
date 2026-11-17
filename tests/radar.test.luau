@@ -674,7 +674,6 @@ do
 	check("a text answer shows nothing", radar.context("no surface") == nil and radar.context(nil) == nil)
 	local clamped = radar.context({ main = { id = "a", k = "meter", p = { role = "omp.composer.context", value = 1.4 } } })
 	check("context is clamped to 0..1", clamped ~= nil and clamped.value == 1)
-	check("context levels", radar.context_level(0) == "ok" and radar.context_level(0.49) == "ok" and radar.context_level(0.5) == "warn" and radar.context_level(0.84) == "warn" and radar.context_level(0.85) == "bad" and radar.context_level(1) == "bad")
 	check("context percent rounds", radar.percent(0.6312) == 63 and radar.percent(0.005) == 1 and radar.percent(0.004) == 0 and radar.percent(1) == 100)
 end
 

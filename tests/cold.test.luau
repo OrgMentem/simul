@@ -127,6 +127,6 @@ local function judged(p: number?): Cold.Decision
 	return Cold.decide({ id = "s", method = "remote", reason = "idle", at = 1, before = 369000, after = 37000, goals = {}, user_since = 0, undo = "ok" },
 		"Use the earlier decision and keep the agreed field names.", if p ~= nil then { ok = true, unrecoverable = p } else nil)
 end
-check("unsure: no verdict, or a verdict in the grey band", Cold.unsure(judged(nil)) and Cold.unsure(judged(0.35)) and Cold.unsure(judged(0.45))
-	and not Cold.unsure(judged(0.1)) and not Cold.unsure(judged(0.65)))
+check("unsure: no verdict, or a verdict in the grey band", Cold.unsure(judged(nil)) and Cold.unsure(judged(0.35)) and Cold.unsure(judged(0.44))
+	and not Cold.unsure(judged(0.45)) and not Cold.unsure(judged(0.3)) and not Cold.unsure(judged(0.1)) and not Cold.unsure(judged(0.65)))
 if failures > 0 then error(tostring(failures) .. " failures") end

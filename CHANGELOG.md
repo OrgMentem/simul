@@ -1,5 +1,27 @@
 # Agent Radar changelog
 
+## Changes in 0.155.0
+
+After the warm-window benchmark (`dev/research/cold-warm-bench/`, 731 real
+returns 5-60 min after idle; user, 2026-11-18):
+
+- **While the full context is still cached, Radar asks.** A send with no
+  plan no longer restores the full context on its own: the drawer opens at
+  once on the Context step, with no judge and no wait, the keys on the
+  recommended row. **Never** follows the recommendation.
+- **The recommendation weighs cost and room** (`Cold.decide_warm`): the
+  summary when the full context fills 70% of the window, or when the agent's
+  last turn made at least as many calls as the break-even (the summary's
+  cheaper calls pay back its first send after a mean 4.9 calls; the work
+  before 709 of 731 returns passed that); else the full context. The
+  judge's question is unchanged: a "new work" field added nothing (AUC
+  +0.009, CI spans 0).
+- **The "When unsure" band is narrower:** 0.35 to under 0.45 (was 0.30 to
+  0.50), and near the window no longer counts as unsure on the judge path.
+- **The ask rate shows** in Settings → General: "Asked on N of M sends · K
+  recommendations taken".
+- The benchmark report and data are in `dev/research/cold-warm-bench/`.
+
 ## Changes in 0.154.1
 
 - **Fix: omp's drawer takes a tap on an option while a field is open**

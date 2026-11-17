@@ -15,8 +15,14 @@
   message and the conversation to its provider. The recommendation is the
   judge's guess and can be wrong; with "When unsure" (the default since
   0.154.0) or "Never", Radar acts on it without asking, snapcompact included.
-  The grey band (0.30 to under 0.50) is a first guess, not tuned on data; the
-  warm-window benchmark (dev/research) tests it. The plan lives in the
+  The grey band (0.35 to under 0.45, 0.155.0) is narrowed from a first guess
+  after the warm-window benchmark (`dev/research/cold-warm-bench/`), whose
+  wider flag asked on 62-70% of labelled returns; the real ask rate shows in
+  Settings → General. While the full context is still cached the
+  recommendation is a code rule on cost and room: the summary unless the
+  agent's last turn made fewer calls than the break-even (a lower bound of
+  the work ahead, not a forecast) and the full context is under 70% of the
+  window. The plan lives in the
   window's memory: a reload drops it. The local append-only log records `offer` and `choice` events
   without message or transcript text: `~/.local/share/agent-radar/cold-offers.jsonl`.
   Settings → General shows the counters. The drawer, the plan and the setting
@@ -25,7 +31,8 @@
   card and their keys (0.152.0) were tested in a fixture sandbox (Tern's phone
   shell, Mac window) and in unit tests; the 70% rule for a cached full
   context was tested in unit tests and a prototype fixture (780K of 1M), not
-  on a live omp near its window.
+  on a live omp near its window. The benchmark's cases are returns 5-60 min
+  after idle (a proxy for omp's 6-min window), with 8 real idle summaries.
 
 - **omp's idle compaction (0.149.0):** each omp's feed carries the settings
   that omp holds (`idle_compaction`): its global and project files and

@@ -97,8 +97,8 @@ The plan belongs to that summary. A new summary, or a reload of Radar, drops it.
 
 When you send without a plan, Radar holds your message.
 
-- **The full context is still cached:** Radar restores it, then sends. It asks nothing (below).
-  The exception: when the full context fills 70% of the model's window or more, Radar asks as below.
+- **The full context is still cached:** the drawer opens at once on the Context step, with a recommendation from cost and room (below). No judge runs, so nothing waits.
+  With **Never**, Radar follows that recommendation without asking.
 - **Otherwise:** omp's judge model reads the conversation and your message (see [How Radar recommends](#how-radar-recommends)).
   Then the setting below decides. When Radar asks, the drawer opens by itself in the card, on the Review, with the recommendation already chosen: **Send** takes it.
   The tabs still change it ("Your message waits." on each step).
@@ -119,7 +119,7 @@ The send waits up to 8 seconds for the judge. Without an answer by then, the sim
 | Setting | When the drawer opens |
 | --- | --- |
 | Every time | On every such send. |
-| When unsure (default) | When the judge's answer is close to its threshold (`unrecoverable` from 0.30 to under 0.50), when the judge gives no answer, or when the full context fills 70% of the window or more. Otherwise Radar follows the recommendation: it keeps the summary, or runs snapcompact first. |
+| When unsure (default) | When the judge's answer is close to its threshold (`unrecoverable` from 0.35 to under 0.45), or when the judge gives no answer. Otherwise Radar follows the recommendation: it keeps the summary, or runs snapcompact first. While the full context is still cached, the drawer always opens. |
 | Never | Never. Radar follows the recommendation. |
 
 The recommendation is a best guess, and it can be wrong. A snapcompact Radar runs without asking costs what the drawer shows for it.
@@ -155,7 +155,7 @@ STATUS_RE = re.compile(r"\b(status|where are we|what remains|progress|summar|rec
 GO_RE = re.compile(r"^\s*(yes|yep|ok|okay|go|go ahead|do it|proceed|continue|merge|push|ship|land|commit|sure|please do)\b", re.I)
 ```
 
-The judge runs on every send with the summary and no plan, in every setting, because the drawer shows its recommendation.
+The judge runs on every send with the summary and no plan, in every setting, because the drawer shows its recommendation. It does not run while the full context is still cached: there the recommendation weighs cost and room only.
 
 ## While the full context is still cached
 
@@ -173,11 +173,13 @@ In that window, with at least 30 seconds left:
   Each row shows the context it leaves in the window (`369K of 1M (37%)`), its first send, and each turn after (`then ≈$0.07 a turn`, a cache read of the context).
   When the summary's cheaper turns win back its dearer first send, the summary's row says after how many turns (`costs less than the full context after 4 turns`).
   When the full context fills 70% of the window or more, its row says `Near the window: little room for the next task`.
-- With no such trade-off, **Full context** is the recommended choice, even with an empty field.
-- A send with no plan restores the full context first, then sends your message, unless it fills 70% of the window or more.
-  It asks no question and waits for no judge.
-  The row over the field reads `Restoring the full context, then sending`.
-  The log records the offer with rule `full`.
+- The recommendation weighs cost and room, not the message (Cold.decide_warm):
+  - **The summary** when the full context fills 70% of the window or more: it leaves room for the work.
+  - **The summary** when the work ahead passes the break-even. Radar takes the agent's last task as the least work ahead: if it took at least as many turns (model calls) as the break-even, the summary costs less. With no count, Radar assumes the work is long.
+  - **Full context** after a short last task (fewer turns than the break-even), or when the summary never costs less.
+  The warm-window benchmark (`dev/research/cold-warm-bench/`, 2026-11-18) found the summary's cheaper turns pay back its first send after a mean 4.9 turns, and the work before 709 of 731 real returns passed that. The summary also had fewer mid-task compactions (5% against 19%). The full context kept more facts (recall 0.81 against 0.72 on 40 labelled cases), which is why Radar asks rather than decides.
+- A send with no plan opens the drawer at once, on the Context step, with the keys on the recommended row. It waits for no judge.
+  With **Never**, Radar restores the full context or keeps the summary as recommended, then sends. A restore shows `Restoring the full context, then sending` over the field.
 - A plan you picked still wins: Radar runs it instead.
 - On the cheaper role, the Method step prices the full context as cold: the cache belongs to the current model.
 
@@ -231,7 +233,8 @@ The log appends `offer` and `choice` events to:
 No message or transcript text enters this log.
 Every sandbox writes this log to its own plugin data folder, even with fixtures off.
 
-Settings → General shows the counters: how many recommendations the drawer showed, and how many you took.
+Settings → General shows the counters: sends with the summary and no plan, how many Radar asked about, and how many recommendations you took (`Asked on 3 of 10 sends · 2 recommendations taken`).
+The log records `offer_shown` on each offer, so the ask rate can be read from it too.
 
 Cold-return testing uses a fixture sandbox.
 It does not prove touch, keyboard behavior, or delivery on a physical iPhone.

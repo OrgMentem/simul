@@ -9,12 +9,12 @@
 -- it skips the rest), Model (only when another role is cheaper), Method,
 -- Review. They run nothing: Done makes them the plan for the next send. The
 -- context line names it; Send runs it in order (role switch, step, message)
--- and asks nothing. Send with no plan restores a still-cached full context
--- (Cold.decide_full) unless it fills 70% of the window, else asks the judge
--- and opens the drawer with the message held: always, or with the opt-in
--- `ask` setting only when the judge recommends snapcompact (or the full
--- context is near the window). A cold card with no summary keeps its
--- choices in the overlay (VCold.popover), and a choice there runs at once.
+-- and asks nothing. Send with no plan, while the full context is still
+-- cached, asks with the cost and room recommendation (Cold.decide_warm);
+-- otherwise the judge decides and the `ask` setting says whether Radar asks
+-- (every time, when unsure, never) or follows the recommendation. A cold
+-- card with no summary keeps its choices in the overlay (VCold.popover), and
+-- a choice there runs at once.
 local Cold = require("./cold")
 local U = require("./ui")
 local Reply = require("./reply")
@@ -76,12 +76,14 @@ local function log(roster: any, offer: any, event: string, choice: string?)
 	if not ok then tern.log.warn("agent-radar: cannot start cold-return log append") end
 end
 
-local function count(shown: number, accepted: number)
+-- The counters in Settings → General: sends with the idle summary and no
+-- plan, the ones Radar asked about, and the recommendations taken.
+local function count(shown: number, accepted: number, sends: number)
 	local raw = get(Cold.COUNTS_KEY)
 	local before = if type(raw) == "table" then raw else {}
+	local function n(v: any): number return if type(v) == "number" then v else 0 end
 	Kv.shared(tern, Cold.COUNTS_KEY, {
-		shown = (if type(before.shown) == "number" then before.shown else 0) + shown,
-		accepted = (if type(before.accepted) == "number" then before.accepted else 0) + accepted,
+		shown = n(before.shown) + shown, accepted = n(before.accepted) + accepted, sends = n(before.sends) + sends,
 	})
 end
 
@@ -211,9 +213,15 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		elseif plan.way == "snap" then
 			snap_or_shake(roster, pane, pending.session, pending.compaction, pending.command, live, function() deliver(roster, pane, pending) end, fail)
 		elseif plan.way == "full" then
+			-- An unconfirmed restore of this summary sends the next try down
+			-- the ordinary path, as V.hold's own restore does: its resend would
+			-- wait on a confirmation.
 			command(roster, pane, "radar-uncompact full", pending.command, function(a: any): boolean
 				return live() and restored(a, pending.session, pending.compaction) ~= nil
-			end, function() deliver(roster, pane, pending) end, fail, nil, "Full context not confirmed; the message stays in the field")
+			end, function() deliver(roster, pane, pending) end, function()
+				s.full_failed[pane] = pending.compaction
+				fail()
+			end, nil, "Full context not confirmed; the message stays in the field")
 		elseif plan.cmd ~= nil then
 			-- A summary with no size before it offers the steps of a card with
 			-- none (Cold.prices): the step's own command, then the message.
@@ -259,22 +267,14 @@ local function pick_held(roster: any, pane: number, way: string)
 	local f = if agent ~= nil then facts(context(roster), agent) else nil
 	if f == nil or f.summary == nil then V.cancel(roster, pane); redraw(roster); return end
 	log(roster, pending.offer, "choice", way)
-	if pending.offer ~= nil and way == pending.offer.rule then count(0, 1) end
+	if pending.offer ~= nil and way == pending.offer.rule then count(0, 1, 0) end
 	s.pop[pane], s.plan[pane] = nil, nil
 	run_plan(roster, pane, pending, plan_for(s, pane, f, way))
 end
 
--- The full context fills 70% of the window or more (user, 2026-11-17:
--- "open the drawer when near the window (+70%). otherwise keep the auto
--- restore"): a send with no plan asks instead of restoring it.
-local NEAR = 0.7
-local function near_window(f: Cold.Facts): boolean
-	if f.undo == nil then return false end
-	for _, way in f.here.ways do
-		if way.id == "full" then return way.after / f.here.model.window >= NEAR end
-	end
-	return false
-end
+-- The agent's last turn's calls (a lower bound of the work ahead), wired by
+-- the roster (the transcript, or the fixture); nil when unknown.
+V.calls = function(_pane: number): number? return nil end
 
 -- Called before Reply.action creates a send record. The recommender runs in
 -- the window, not the block that the phone shares with the Mac.
@@ -303,30 +303,46 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		run_plan(roster, pane, pending, plan)
 		return true
 	end
-	-- With no plan, the context from before the summary is still cached:
-	-- restore it, then send (Cold.decide_full). No judge and no question.
-	-- Once a restore of this summary went unconfirmed, a retry takes the
-	-- ordinary path: the restore's own resend would wait on a confirmation.
-	local full = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id and not near_window(f) then Cold.decide_full(f, text) else nil
-	if full ~= nil then
+	-- With no plan, the context from before the summary is still cached: ask,
+	-- with the cost and room recommendation (Cold.decide_warm; user,
+	-- 2026-11-18, after the warm-window benchmark: "ask"). No judge, no wait.
+	-- "Never" follows it. Once a restore of this summary went unconfirmed, a
+	-- retry takes the ordinary path: the restore's own resend would wait on a
+	-- confirmation.
+	local warm = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id then Cold.decide_warm(f, text, V.calls(pane)) else nil
+	if warm ~= nil then
 		local summary = f.summary :: Cold.Compaction
-		pending = { text = text, session = agent.omp_session, compaction = summary.id, stage = "restoring", send = send, command = run,
-			draft_text = draft_text(roster.ui, pane), chosen = true }
-		pending.offer = Cold.offer(f, agent, full)
-		s.held[pane], s.pop[pane] = pending, nil
+		pending = { text = text, session = agent.omp_session, compaction = summary.id, send = send, command = run,
+			draft_text = draft_text(roster.ui, pane) }
+		pending.offer = Cold.offer(f, agent, warm)
+		s.held[pane] = pending
+		local follow = data(context(roster)).settings.ask == "follow"
+		pending.offer.offer_shown = not follow
 		log(roster, pending.offer, "offer", nil)
-		log(roster, pending.offer, "choice", "full")
-		command(roster, pane, "radar-uncompact full", run, function(current: any): boolean
-			return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
-		end, function()
+		count(0, 0, 1)
+		if not follow then
+			count(1, 0, 0)
+			pending.stage = "offer"
+			s.pop[pane], s.ask[pane] = true, nil
+		elseif warm.rule == "keep" then
+			log(roster, pending.offer, "choice", "keep")
 			deliver(roster, pane, pending)
-		end, function()
-			s.full_failed[pane] = summary.id
-			if s.held[pane] == pending then
-				V.cancel(roster, pane)
-				redraw(roster)
-			end
-		end, nil, "Full context not confirmed; the message stays in the field")
+		else
+			pending.stage, pending.chosen, pending.followed = "restoring", true, true
+			s.pop[pane] = nil
+			log(roster, pending.offer, "choice", "full")
+			command(roster, pane, "radar-uncompact full", run, function(current: any): boolean
+				return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
+			end, function()
+				deliver(roster, pane, pending)
+			end, function()
+				s.full_failed[pane] = summary.id
+				if s.held[pane] == pending then
+					V.cancel(roster, pane)
+					redraw(roster)
+				end
+			end, nil, "Full context not confirmed; the message stays in the field")
+		end
 		redraw(roster)
 		return true
 	end
@@ -356,16 +372,17 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		pending.offer = Cold.offer(f, agent, decision)
 		s.last = { pane = pane, compaction = pending.compaction, text = text, decision = decision }
 		-- The setting (Cold.Settings `ask`): ask every time; ask only when
-		-- the recommendation is unsure (the judge's grey band or no verdict)
-		-- or the full context is near the window; or follow it.
+		-- the recommendation is unsure (the judge's grey band or no verdict);
+		-- or follow it.
 		local mode = data(context(roster)).settings.ask
 		-- A model or role changed during the judge's wait: the verdict was
 		-- priced for the old one, so Radar asks rather than follows.
 		local now_agent = agent_of(roster, pane)
 		local moved = now_agent == nil or now_agent.current_model ~= pending.model or now_agent.model_role ~= pending.role
-		local ask = mode == "always" or moved or (mode == "unsure" and (Cold.unsure(decision) or near_window(f)))
+		local ask = mode == "always" or moved or (mode == "unsure" and Cold.unsure(decision))
 		pending.offer.offer_shown = ask
 		log(roster, pending.offer, "offer", nil)
+		count(0, 0, 1)
 		if not ask and decision.rule == "keep" then
 			log(roster, pending.offer, "choice", "keep")
 			deliver(roster, pane, pending)
@@ -376,7 +393,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			pending.followed = true
 			run_plan(roster, pane, pending, plan_for(s, pane, f, decision.rule))
 		else
-			count(1, 0)
+			count(1, 0, 0)
 			pending.stage = "offer"
 			s.pop[pane], s.ask[pane] = true, nil
 			redraw(roster)
@@ -639,16 +656,21 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 	-- A held send's own message, else the field's.
 	local text = if held then s.held[pane].text else draft_text(ctx.ui, pane)
 	local st = ask_state(s, pane, f)
-	-- A held send opens on the Review with the recommendation answered: one
-	-- tap sends it, the tabs still change it (user, 2026-11-18, prototype
-	-- cold-rec B).
+	-- The cached full context's recommendation (cost and room; no message
+	-- needed), else none.
+	local warm_decision = Cold.decide_warm(f, text, V.calls(pane))
+	-- A held send opens answered with the recommendation (user, 2026-11-18,
+	-- prototype cold-rec B): on the Review, one tap sends it; while the full
+	-- context is still cached, on the Context step, the keys on the
+	-- recommended row (the user: "ask, the drawer, Context step").
 	if st.fresh then
 		st.fresh = nil
 		local offer = if held then s.held[pane].offer else nil
 		local rule = if offer ~= nil then offer.rule else nil
-		if rule ~= nil and not ask_off(f, if rule == "full" and f.undo ~= nil then "warm-full" else "w-" .. rule, false) then
-			if rule == "full" and f.undo ~= nil then st.warm, st.way = true, "full"
-			else st.warm, st.way = if f.undo ~= nil then false else nil, rule end
+		if rule ~= nil and f.undo ~= nil then
+			st.tab, st.cursor, st.cursor_step = 1, if rule == "full" then 1 else 2, "warm"
+		elseif rule ~= nil and not ask_off(f, "w-" .. rule, false) then
+			st.warm, st.way = nil, rule
 			if f.cheaper ~= nil then st.model = "stay" end
 			s.alt[pane] = false
 			st.tab = #ask_steps(f, st)
@@ -656,10 +678,9 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 	end
 	local move = s.alt[pane] == true and f.cheaper ~= nil and st.warm ~= true
 	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
-	-- No recommendation without the message (user, 2026-11-17: "I don't
-	-- think we should give a recommendation if we don't know the user's
-	-- prompt"); the full context's needs none.
-	local warm_decision = if f.undo ~= nil and not near_window(f) then Cold.decide_full(f, text) else nil
+	-- No judge's recommendation without the message (user, 2026-11-17: "I
+	-- don't think we should give a recommendation if we don't know the
+	-- user's prompt").
 	local decision = if string.find(text, "%S") ~= nil then decision_of(ctx, agent, f, text) else nil
 	local steps = ask_steps(f, st)
 	st.tab = math.clamp(st.tab, 1, #steps)
@@ -679,12 +700,6 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		if w == nil then return "" end
 		return (if w.estimate and w.price ~= nil then "≈" else "") .. price(q, w.price, w.after)
 	end
-	-- Each turn after the first: a cache read of the context (what a turn
-	-- adds costs the same either way).
-	local function per_turn(q: Cold.Prices, tokens: number): number
-		local r = if q.model.long ~= nil and tokens > q.model.long.inputThreshold then q.model.long else q.model.cost
-		return tokens * r.cacheRead / 1e6
-	end
 	-- "≈$0.07", or "<$0.01" where a cent would round to nothing.
 	local function turn_money(n: number): string
 		return if n < 0.005 then "<$0.01" else "≈" .. Cold.money(n)
@@ -695,16 +710,12 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 	local full = way_of(f.here, "full")
 	local full_tokens = if full ~= nil then full.after else f.tokens
 	local full_now, keep_now = if full ~= nil then full.price else nil, f.here.price
-	local full_turn, keep_turn = per_turn(f.here, full_tokens), per_turn(f.here, f.tokens)
-	local even: number? = nil
-	if full_now ~= nil and keep_now ~= nil and keep_now > full_now and full_turn > keep_turn then
-		even = math.ceil((keep_now - full_now) / (full_turn - keep_turn))
-	end
-	-- The recommended way and its reason: the cached full context's (none
-	-- when the summary wins back its cost: Radar cannot know the turns),
-	-- else the judge's.
+	local full_turn, keep_turn = Cold.per_turn(f.here, full_tokens), Cold.per_turn(f.here, f.tokens)
+	local even = Cold.break_even(f)
+	-- The recommended way and its reason: the cached full context's
+	-- (Cold.decide_warm: "full", or the summary as "keep"), else the judge's.
 	local rec_way, rec_reason = nil, nil
-	if warm_decision ~= nil and even == nil then rec_way, rec_reason = "full", warm_decision.reason
+	if warm_decision ~= nil then rec_way, rec_reason = warm_decision.rule, warm_decision.reason
 	elseif decision ~= nil then rec_way, rec_reason = decision.rule, decision.reason end
 	local d = data(ctx)
 	local here = ModelRole.label(if type(d.roles) == "table" then d.roles else nil, agent.current_model, agent.model_role, d.order) or f.here.model.name
@@ -751,19 +762,20 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		local priced = keep_now ~= nil and full_now ~= nil
 		local full_detail: { any } = { ask_span("Retains everything · " .. used(full_tokens)) }
 		if priced then table.insert(full_detail, ask_span(" · then " .. turn_money(full_turn) .. " a turn")) end
-		if near_window(f) then
+		if Cold.near_window(f) then
 			table.insert(full_detail, ask_span(" · Near the window: little room for the next task", "warning"))
 		end
 		local sum_detail: { any } = { ask_span("Room to work · " .. used(f.tokens)) }
 		if priced then table.insert(sum_detail, ask_span(" · then " .. turn_money(keep_turn) .. " a turn")) end
-		if even ~= nil then
+		if even ~= nil and even > 0 and not (warm_decision ~= nil and rec_way == "keep") then
 			table.insert(sum_detail, ask_span(" · costs less than the full context after " .. even .. (if even == 1 then " turn" else " turns"), "accent"))
 		end
 		table.insert(sum_detail, ask_span(" · then pick the model and the method", "dim"))
 		table.insert(kids, U.node("list", { key = "warm", role = "omp.ask.options", selected = lit }, {
 			row("warm-full", "Full context, still cached", full_detail, { ask_span(cost(f.here, "full") .. " now") }, st.warm == true, full == nil or full.off,
 				if rec_way == "full" then rec_reason else nil),
-			row("warm-summary", "The summary", sum_detail, if keep_now ~= nil then { ask_span(cost(f.here, "keep") .. " now") } else nil, st.warm == false),
+			row("warm-summary", "The summary", sum_detail, if keep_now ~= nil then { ask_span(cost(f.here, "keep") .. " now") } else nil, st.warm == false, nil,
+				if warm_decision ~= nil and rec_way == "keep" then rec_reason else nil),
 		}))
 	elseif step == "model" and f.cheaper ~= nil then
 		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", text = lead .. "Which model runs the next step?" }))
@@ -811,7 +823,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 			{ k = "Context", v = { ask_span(if st.warm == true then "Full context, still cached" elseif way == nil then "—" elseif way == "keep" then "Keep the summary" else NAMES[way] or way) } },
 			{ k = "Model", v = { ask_span(if move then role else here) } },
 			{ k = "Room", v = if w ~= nil then { ask_span((if w.estimate then "≈" else "") .. Cold.short(w.after) .. " of " .. Cold.short(q.model.window) .. " used") } else { ask_span("—", "dim") } },
-			{ k = "Cost", v = if w ~= nil and way ~= nil then { ask_span(cost(q, way) .. " now, then " .. turn_money(per_turn(q, w.after)) .. " a turn") } else { ask_span("—", "dim") } },
+			{ k = "Cost", v = if w ~= nil and way ~= nil then { ask_span(cost(q, way) .. " now, then " .. turn_money(Cold.per_turn(q, w.after)) .. " a turn") } else { ask_span("—", "dim") } },
 		}
 		-- The recommendation beside your answers, ✓ when it is yours.
 		local follow = rec_way ~= nil and not ask_off(f, if rec_way == "full" and f.undo ~= nil then "warm-full" else "w-" .. rec_way, false)
@@ -935,7 +947,7 @@ function V.decorate(ctx: any, agent: any, out: { any })
 		local words: string? = nil
 		local glyph = "shrink"
 		if pending.stage == "restoring" then
-			-- The cached full context comes back before the send (Cold.decide_full).
+			-- The cached full context comes back before the send ("Never" followed Cold.decide_warm).
 			words, glyph = "Restoring the full context, then sending · " .. pending.offer.reason, "revert"
 		elseif pending.stage == "compacting" and pending.plan ~= nil then
 			local pl = pending.plan
@@ -990,11 +1002,14 @@ function V.settings_rows(ctx: any): { any }
 	if open then
 		table.insert(ask, U.div("ar-cold-more", {
 			U.text("ar-cold-more-p", "The recommendation is a best guess, and it can be wrong. The judge (the judge role in your omp settings) reads the chat from before the summary, the summary, the agent's last reply and your message, and guesses whether your message needs something the summary left out that the agent cannot read back from its files.", "p1"),
-			U.text("ar-cold-more-p", "\"When unsure\" asks when the judge's answer is close to its threshold, when the judge gives no answer, or when the full context nearly fills the window. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept.", "p2"),
-			U.text("ar-cold-more-p", "The judge runs on every send with the summary and no plan, in every mode, and the chat goes to its provider.", "p3"),
+			U.text("ar-cold-more-p", "\"When unsure\" asks when the judge's answer is close to its threshold, or when the judge gives no answer. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept. While the full context is still cached, Radar always asks (except with \"Never\"); its recommendation there weighs cost and room, not your message.", "p2"),
+			U.text("ar-cold-more-p", "The judge runs on every send with the summary and no plan once the full context is no longer cached, in every mode, and the chat goes to its provider.", "p3"),
 		}, "more"))
 	end
-	return { U.text("ar-cold-learning", "Recommendations: " .. tostring(counts.shown or 0) .. " shown · " .. tostring(counts.accepted or 0) .. " accepted", "cold-counts"),
+	-- The ask rate (user, 2026-11-18: "log the ask rate"): sends with the
+	-- summary and no plan, the ones Radar asked about, the recommendations taken.
+	return { U.text("ar-cold-learning", "Asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends · "
+		.. tostring(counts.accepted or 0) .. " recommendations taken", "cold-counts"),
 		U.div("ar-set ar-choice-setting ar-cold-setting", {
 			U.div("ar-set-b", { U.text("ar-set-l", "Cold cache warning"), U.text("ar-set-h", "Warn when the next send costs this much; cards with a summary always show their choices") }, "b"),
 			U.div("ar-set-r", { segments("cost", settings.cost, { { 0, "Off" }, { 0.5, "$0.50" }, { 1, "$1" }, { 2, "$2" }, { 5, "$5" } }) }, "r"),

@@ -66,9 +66,17 @@ local full = nil
 for _, way in open.here.ways do if way.id == "full" then full = way end end
 check("a compacted card offers its choices at once", open ~= nil and open.summary ~= nil)
 check("the cached full context costs a cache read", full ~= nil and full.cached == true and math.abs((full.price :: number) - 369000 * 0.2 / 1e6) < 1e-9)
-check("restoring it is the choice, with no field-test flip", Cold.decide_full(open, "Go on") ~= nil and (Cold.decide_full(open, "Go on") :: Cold.Decision).rule == "full"
-	and Cold.offer(open, { omp_session = "s", pane = 3 }, Cold.decide_full(open, "Go on") :: Cold.Decision).offer_shown == false)
-check("too close to the deadline it is not cached for the send", facts(now + Cold.UNDO_MARGIN - 1).undo == nil and Cold.decide_full(facts(now + Cold.UNDO_MARGIN - 1), "Go on") == nil)
+-- The cost and room rule (Cold.decide_warm; dev/research/cold-warm-bench):
+-- the summary costs 4 calls' cache reads more up front here.
+check("the summary wins back its first send after 4 calls", Cold.break_even(open) == 4)
+check("with the work ahead unknown or long, the summary is recommended", (Cold.decide_warm(open, "Go on", nil) :: Cold.Decision).rule == "keep"
+	and (Cold.decide_warm(open, "Go on", 13) :: Cold.Decision).rule == "keep")
+check("after a short last turn, the cached full context is", (Cold.decide_warm(open, "Go on", 2) :: Cold.Decision).rule == "full"
+	and Cold.offer(open, { omp_session = "s", pane = 3 }, Cold.decide_warm(open, "Go on", 2) :: Cold.Decision).offer_shown == false)
+local near = table.clone(summary); near.before = 780000
+check("near the window the summary is recommended for its room", (Cold.decide_warm(Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = near,
+	cache = { tone = "cold", ttl = 3600, seen = false, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts, "Go on", 2) :: Cold.Decision).rule == "keep")
+check("too close to the deadline it is not cached for the send", facts(now + Cold.UNDO_MARGIN - 1).undo == nil and Cold.decide_warm(facts(now + Cold.UNDO_MARGIN - 1), "Go on", nil) == nil)
 check("a crew lead goes by its own cache, not its worker's", Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = summary,
 	own_lane = "needs", own_cache = { tone = "warm", deadline = now + 900, ttl = 3600, seen = false },
 	cache = { tone = "cold", ttl = 3600, seen = false, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) == nil)

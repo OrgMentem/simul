@@ -276,30 +276,30 @@ do
 end
 
 do
-	-- The full context still cached: a send with no plan restores it, unless
-	-- it fills 70% of the window; then the drawer opens with the message held,
-	-- with "When needed" too, even when the judge keeps the summary.
+	-- The full context still cached: a send with no plan asks at once, with
+	-- no judge, on the Context step, the keys on the recommended row
+	-- (Cold.decide_warm); "Never" follows it.
 	local roster, agent, calls, _, _, _, store = make()
 	agent.cache.undo_until = os.time() + 3000
-	V.hold(roster, agent, "Where are we?", function() end, receipts(roster, agent, calls))
-	check("a cached full context under 70% is restored with no question", calls[1] == "radar-uncompact full" and store[Bridge.request_key(roster.pane)] == nil)
-	local roster2, agent2, calls2, advance2, _, _, store2 = make()
-	store2[Cold.SETTINGS_KEY] = { cost = 1, ask = "snap" }
+	local held = {}
+	V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(held, text) end, receipts(roster, agent, calls))
+	local node = drawer_node(roster, agent)
+	check("a send while the full context is cached asks at once, with no judge", #calls == 0 and #held == 0 and store[Bridge.request_key(roster.pane)] == nil and node ~= nil)
+	check("it opens on the Context step, the summary recommended (work ahead unknown)", node ~= nil and string.find(words(node), "Your message waits", 1, true) ~= nil
+		and Fake.by_key(node, "warm-summary") ~= nil and string.find(words(Fake.by_key(node, "warm-summary")), "Recommended", 1, true) ~= nil)
+	local roster2, agent2, calls2, _, _, _, store2 = make()
+	store2[Cold.SETTINGS_KEY] = { cost = 1, ask = "follow" }
 	agent2.cache.undo_until = os.time() + 3000
-	agent2.compaction.before = 780000
-	local sent = {}
-	V.hold(roster2, agent2, "Where are we?", function(text) table.insert(sent, text) end, receipts(roster2, agent2, calls2))
-	local request = store2[Bridge.request_key(roster2.pane)]
-	check("a cached full context at 78% asks the judge instead", #calls2 == 0 and request ~= nil)
-	store2[Bridge.result_key(roster2.pane)] = { id = request.id, decision = Cold.decide(agent2.compaction, "Where are we?", { ok = true, unrecoverable = 0.1 }) }
-	advance2(100)
-	local node = drawer_node(roster2, agent2)
-	check("near the window the drawer opens with the message held, on the Review", #sent == 0 and node ~= nil and Fake.by_key(node, "answers") ~= nil and Fake.by_key(node, "done").p.text == "Send")
-	-- Back to the Context step with the keys.
-	roster2.ui.open = 7
-	for _ = 1, 3 do V.key(roster2, { name = "left" }, function() end) end
-	node = drawer_node(roster2, agent2)
-	check("the full context row warns of the window", node ~= nil and string.find(words(node), "Your message waits", 1, true) ~= nil and string.find(words(node), "Near the window", 1, true) ~= nil)
+	V.calls = function() return 2 end
+	V.hold(roster2, agent2, "Go on with the fetch.", function() end, receipts(roster2, agent2, calls2))
+	check("\"Never\" after a short last turn restores the full context", calls2[1] == "radar-uncompact full" and not drawer(roster2, agent2))
+	V.calls = function() return nil end
+	local roster3, agent3, calls3 = make()
+	agent3.cache.undo_until = os.time() + 3000
+	agent3.compaction.before = 780000
+	V.hold(roster3, agent3, "Where are we?", function() end, receipts(roster3, agent3, calls3))
+	local node3 = drawer_node(roster3, agent3)
+	check("near the window the full context row warns", #calls3 == 0 and node3 ~= nil and string.find(words(node3), "Near the window", 1, true) ~= nil)
 end
 
 do

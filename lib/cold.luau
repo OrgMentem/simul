@@ -277,8 +277,10 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 	return { rule = rule, reason = reason, signals = signals, jev_ms = if valid and finite(jev.ms) then jev.ms else nil }
 end
 
--- The judge's grey band around the snapcompact threshold (0.40).
-Cold.UNSURE = { 0.30, 0.50 }
+-- The judge's grey band around the snapcompact threshold (0.40), narrowed
+-- after the warm-window benchmark (dev/research/cold-warm-bench: a wider
+-- flag asked on 62-70% of labelled returns; user, 2026-11-18).
+Cold.UNSURE = { 0.35, 0.45 }
 
 -- A recommendation Radar should not follow without asking: the judge gave no
 -- verdict, or its verdict sits in the grey band.
@@ -287,24 +289,64 @@ function Cold.unsure(decision: Decision): boolean
 	return p == nil or (p >= Cold.UNSURE[1] and p < Cold.UNSURE[2])
 end
 
--- While the context from before the summary is still cached (Facts.undo),
--- restoring it costs a cache read and keeps everything: a send with no choice
--- picked restores it first, with no judge and no question. Nil when it is not
--- cached, or no longer fits the model's window.
-function Cold.decide_full(f: Facts, message: string): Decision?
+-- What each call after the first costs: a cache read of the context (what a
+-- call adds costs the same whichever context it starts from).
+function Cold.per_turn(q: Prices, tokens: number): number
+	local r = if q.model.long ~= nil and tokens > q.model.long.inputThreshold then q.model.long else q.model.cost
+	return tokens * r.cacheRead / 1e6
+end
+
+-- The cached full context, while the context from before the summary is
+-- still cached (Facts.undo) and fits the model's window; else nil.
+function Cold.cached_full(f: Facts): any?
 	if f.undo == nil or f.summary == nil then return nil end
 	for _, way in f.here.ways do
-		if way.id == "full" and way.cached and not way.off then
-			local d = Cold.decide(f.summary :: Compaction, message, nil)
-			local reason = "Still cached: it keeps everything"
-			if way.price ~= nil and f.here.price ~= nil then
-				reason = if way.price <= f.here.price then "Still cached: it costs less than the summary"
-					else "Still cached: it keeps everything for +" .. Cold.money(way.price - f.here.price)
-			end
-			return { rule = "full", signals = d.signals, reason = reason }
-		end
+		if way.id == "full" and way.cached and not way.off then return way end
 	end
 	return nil
+end
+
+-- The calls after which the summary's cheaper calls win back its dearer
+-- first send against the cached full context; nil when they never do.
+function Cold.break_even(f: Facts): number?
+	local full = Cold.cached_full(f)
+	if full == nil or full.price == nil or f.here.price == nil then return nil end
+	local full_turn, keep_turn = Cold.per_turn(f.here, full.after), Cold.per_turn(f.here, f.tokens)
+	if f.here.price <= full.price then return 0 end
+	if full_turn <= keep_turn then return nil end
+	return math.ceil((f.here.price - full.price) / (full_turn - keep_turn))
+end
+
+-- The full context that nearly fills the window (user, 2026-11-17: "+70%").
+Cold.NEAR = 0.7
+function Cold.near_window(f: Facts): boolean
+	local full = Cold.cached_full(f)
+	return full ~= nil and full.after / f.here.model.window >= Cold.NEAR
+end
+
+-- The recommendation while the full context is still cached: the summary
+-- or the cached full context, by cost and room (the warm-window benchmark,
+-- dev/research/cold-warm-bench, 2026-11-18: a code rule; the judge's "new
+-- work" field added nothing). The summary's cheaper calls win back its
+-- dearer first send after a mean 4.9 calls, and the previous stretch passed
+-- that in 709 of 731 returns; it also leaves room (mid-task compactions 5%
+-- against 19%). `calls`: the agent's last turn's calls, a lower bound of the
+-- work ahead; nil when unknown. Nil when the full context is not cached.
+function Cold.decide_warm(f: Facts, message: string, calls: number?): Decision?
+	local full = Cold.cached_full(f)
+	if full == nil then return nil end
+	local signals = Cold.decide(f.summary :: Compaction, message, nil).signals
+	local even = Cold.break_even(f)
+	if Cold.near_window(f) then
+		return { rule = "keep", signals = signals, reason = "Near the window: the summary leaves room for the work" }
+	elseif even == nil then
+		return { rule = "full", signals = signals, reason = "Still cached: it costs less than the summary, turn after turn" }
+	elseif calls ~= nil and calls < even then
+		return { rule = "full", signals = signals, reason = "A short follow-up: the last task took " .. calls .. (if calls == 1 then " turn" else " turns")
+			.. ", fewer than the " .. even .. " the summary needs to cost less" }
+	end
+	if even == 0 then return { rule = "keep", signals = signals, reason = "Costs less than the full context from the first send, and leaves room" } end
+	return { rule = "keep", signals = signals, reason = "Costs less than the full context after " .. even .. (if even == 1 then " turn" else " turns") .. ", and leaves room" }
 end
 
 -- The record of one recommendation (`log`). `offer_shown`: whether the

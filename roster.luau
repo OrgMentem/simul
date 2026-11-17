@@ -5754,6 +5754,13 @@ require("./lib/form_answers").source = function(pane: number): any
 	return Transcript.ask_form(pane)
 end
 
+-- The agent's last turn's calls, for the cold choices' cost and room
+-- recommendation (lib/v_cold.luau `calls`, Cold.decide_warm).
+require("./lib/v_cold").calls = function(pane: number): number?
+	local work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane)
+	return if work ~= nil then work.calls else nil
+end
+
 -- What the controls of omp's drawer in the open card call (lib/drawer.luau).
 require("./lib/drawer").wire({
 	perform = perform,

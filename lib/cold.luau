@@ -1,5 +1,7 @@
 --!strict
 -- Cold-return arithmetic and decisions. No Tern, process, clock or file access.
+local ModelRole = require("./model_role")
+
 local Cold = {}
 Cold.ROOM = 850000
 Cold.CATALOG_KEY = "cold_catalog_v1"
@@ -83,8 +85,7 @@ end
 
 function Cold.model_key(value: string?): string?
 	if type(value) ~= "string" or value == "" then return nil end
-	local base, level = string.match(value, "^(.+):([^:]+)$")
-	return if base ~= nil and table.find({ "auto", "off", "minimal", "low", "medium", "high", "xhigh", "max" }, level) ~= nil then base else value
+	return (ModelRole.split(value))
 end
 
 function Cold.same_model(current: string?, target: string): boolean
@@ -93,14 +94,24 @@ function Cold.same_model(current: string?, target: string): boolean
 	return a == b or (string.match(a, "^[^/]+/(.+)$") or a) == (string.match(b, "^[^/]+/(.+)$") or b)
 end
 
-function Cold.cheaper(roles: any, model: string?): (string?, string?)
+-- The next role down from the session's (slow, then default, then smol) that
+-- names another model, and that model. `current` is the role the session runs
+-- on (ModelRole.current); without it, the lowest role naming `model` stands in.
+function Cold.cheaper(roles: any, model: string?, current: string?): (string?, string?)
 	if type(roles) ~= "table" or model == nil then return nil, nil end
-	local current: string? = nil
-	for _, role in { "slow", "default", "smol" } do
-		if Cold.model_key(roles[role]) == model then current = role end
+	local order = { "slow", "default", "smol" }
+	if current == nil then
+		for _, role in order do
+			if Cold.model_key(roles[role]) == model then current = role end
+		end
 	end
-	local role = if current == "slow" then "default" elseif current == "default" then "smol" else nil
-	return role, if role ~= nil then Cold.model_key(roles[role]) else nil
+	local at = if current ~= nil then table.find(order, current) else nil
+	if at == nil then return nil, nil end
+	for i = at + 1, #order do
+		local key = Cold.model_key(roles[order[i]])
+		if key ~= nil and key ~= model then return order[i], key end
+	end
+	return nil, nil
 end
 
 local function rates(model: Model, tokens: number): Rates
@@ -181,7 +192,8 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local ttl = if type(agent.cache) == "table" then agent.cache.ttl else nil
 	local before = if summary ~= nil then summary.before else nil
 	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, settings.steps) }
-	local role, cheaper = Cold.cheaper(roles, key)
+	local now_on = ModelRole.current(if type(roles) == "table" then roles else nil, Cold.model_key(agent.current_model), agent.thinking, agent.model_role)
+	local role, cheaper = Cold.cheaper(roles, key, now_on)
 	if settings.steps.model and cheaper ~= nil and models[cheaper] ~= nil then
 		f.cheaper, f.role = Cold.prices(tokens, models[cheaper], cheaper, ttl, before, settings.steps), role
 	end

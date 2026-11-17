@@ -183,6 +183,24 @@ do
 			and entry(labelled, "cmd=23:switch anthropic/claude-opus-5-5:max").label == "Switch to claude-opus-5-5 max (slow)"
 	)
 end
+do
+	-- The role the session runs on has no switch entry: /switch to max is slow
+	-- (omp records role "temporary"), any other thinking on that model is default.
+	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
+	local function switches(thinking: string?, hint: string?): string
+		local m = Menus.agent(agent(24, "working", "working", { omp = current, current_model = "anthropic/claude-opus-5-5", thinking = thinking, model_role = hint }), "agents", NOW, user) or {}
+		local out = {}
+		for _, e in m do
+			if type(e) == "table" and e.id ~= nil and string.find(e.id, ":switch ", 1, true) ~= nil then
+				table.insert(out, string.match(e.label, "%((%w+)%)$") or "?")
+			end
+		end
+		return table.concat(out, " ")
+	end
+	check("on slow (opus at max after a /switch): no slow entry", switches("max", "temporary") == "default smol", switches("max", "temporary"))
+	check("on default (opus, thinking auto): no default entry", switches("auto", "default") == "smol slow", switches("auto", "default"))
+	check("an unknown thinking selector (an older feed writer) hides nothing", switches(nil, nil) == "default smol slow", switches(nil, nil))
+end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "cmd=20:switch bad model; rm -rf"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
 

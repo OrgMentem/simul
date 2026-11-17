@@ -1,5 +1,32 @@
 # Agent Radar changelog
 
+## Changes in 0.142.0
+
+Radar knows which omp model role a session runs on (user, 2026-11-17: "can
+you read the model role from omp? we probably need this elsewhere too?").
+omp writes no role for a `/switch` (its `model_change` entry says
+`"temporary"`), and the user's `default` and `slow` are the same model at
+different thinking, so the model alone cannot tell them apart:
+
+- The feed writer adds `model_role` (the newest `model_change` role) and
+  `thinking` (the newest `thinking_level_change` selector, `auto` or a
+  level). omp has no event for either: each write and each 2 s watch walks
+  back from the session's leaf to the leaf it saw last. Probed with omp
+  18.22.0: `/switch …:max` wrote role `temporary` and selector `max`, Ctrl+P
+  role `smol` and selector `auto`.
+- `lib/model_role.luau` names the role: the role whose selector has the
+  session's model and thinking level, else the one with that model and no
+  level; `model_role` breaks a tie. An older feed or a tie it cannot break
+  gives no role.
+- The agent menu has no **Switch to** entry for the role the session is on.
+- A cold return's cheaper model steps down from that role and skips a role
+  on the same model: on `slow` (opus at max) it offers `smol`, not `default`
+  (the same opus at the same price). Without a role it guesses from the model
+  as before.
+
+The feed writer is linked from this checkout, so omps started from now on
+write the two fields; running omps write them after they restart.
+
 ## Changes in 0.141.1
 
 Each cold-cache choice shows the context its next send carries (`37K

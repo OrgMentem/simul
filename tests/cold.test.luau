@@ -54,6 +54,21 @@ check("Anthropic write rates also work through a gateway", near(Cold.miss(model,
 local role, key = Cold.cheaper({ slow = "anthropic/opus:max", default = "anthropic/sonnet" }, "anthropic/opus")
 check("cheaper role resolves from omp roles", role == "default" and key == "anthropic/sonnet")
 check("unknown model has no invented role", Cold.cheaper({ default = "a/b" }, "a/c") == nil)
+do
+	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
+	local on_slow, to = Cold.cheaper(user, "anthropic/claude-opus-5-5", "slow")
+	check("from slow, a default role on the same model is skipped for the next model down", on_slow == "smol" and to == "mistral/zai-glm-5-3")
+	local ModelRole = require("../lib/model_role")
+	check("the role: an exact thinking level wins over a role without one",
+		ModelRole.current(user, "anthropic/claude-opus-5-5", "max", "temporary") == "slow"
+			and ModelRole.current(user, "anthropic/claude-opus-5-5", "high", "temporary") == "default"
+			and ModelRole.current(user, "mistral/zai-glm-5-3", "auto", nil) == "smol")
+	check("the role: unknown thinking, an unnamed model or two equal roles without a hint give none",
+		ModelRole.current(user, "anthropic/claude-opus-5-5", nil, "slow") == nil
+			and ModelRole.current(user, "openai/gpt-x", "auto", nil) == nil
+			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", nil) == nil
+			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", "slow") == "slow")
+end
 local settings = Cold.settings(nil)
 check("warning defaults match the prototype", settings.rule == "cost" and settings.cost == 1 and settings.size == 100000)
 local f = { tokens = 37000, summary = summary, here = prices }

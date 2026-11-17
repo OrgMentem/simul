@@ -215,6 +215,9 @@ function Feed.validate(value: any, path: string): Value?
 	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
 	if value.restore ~= nil then value.restore = require("./cold").restore(value.restore) end
 	if type(value.model) ~= "string" or string.match(value.model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then value.model = nil end
+	-- The newest model_change role and thinking selector (FEED.md): bad reads as absent.
+	if type(value.model_role) ~= "string" or string.match(value.model_role, "^[%w_%-]+$") == nil or #value.model_role > 40 then value.model_role = nil end
+	if type(value.thinking) ~= "string" or string.match(value.thinking, "^[%w_%-]+$") == nil or #value.thinking > 40 then value.thinking = nil end
 	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
 	local last = turn.last
 	if last ~= nil then

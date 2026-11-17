@@ -390,6 +390,28 @@ try {
 	else process.env.TERN_PANE_SOCKET = modelSocket;
 	console.log("ok   writer: current model at bind and switch, unchanged request models, context refresh and unknown provider");
 
+	// The role and thinking selector come from the newest entries omp appends
+	// for /switch (role "temporary"), Ctrl+P (the role) and Shift+Tab.
+	// A write reads them too; the 2 s watcher (not ticked here: it also sends
+	// crew notices) reads them between writes.
+	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "temporary" });
+	persist({ type: "thinking_level_change", thinkingLevel: "max", configured: "max" });
+	message("user", "go on");
+	let picked = flush() && currentDocument();
+	assert.equal(picked.model_role, "temporary");
+	assert.equal(picked.thinking, "max");
+	persist({ type: "model_change", model: "mistral/zai-glm-5-3", role: "smol" });
+	persist({ type: "thinking_level_change", thinkingLevel: "high", configured: "auto" });
+	message("user", "and then");
+	picked = flush() && currentDocument();
+	assert.equal(picked.model_role, "smol");
+	assert.equal(picked.thinking, "auto", "the configured selector, not the level auto resolved to");
+	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+	picked = flush() && currentDocument();
+	assert.equal(picked.model_role, "smol", "later messages keep the role read before them");
+	assert.equal(picked.thinking, "auto");
+	console.log("ok   writer: model role and thinking selector from the newest entries, walked back to the last leaf only");
+
 	// A turn of several replies: a rule check made omp go on after its reply.
 	const turnOf = () => {
 		flush();

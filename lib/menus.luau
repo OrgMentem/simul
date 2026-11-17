@@ -13,6 +13,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
+local ModelRole = require("./model_role")
 local U = require("./ui")
 
 local Menus = {}
@@ -46,7 +47,7 @@ end
 
 -- omp's model roles an omp card's menu offers for this session (/switch), in
 -- omp's own cycle order.
-Menus.SWITCH_ROLES = { "default", "smol", "slow" }
+Menus.SWITCH_ROLES = ModelRole.CHAT
 
 -- A header's name, one line at most 40 characters.
 local HEADER_MAX = 40
@@ -181,11 +182,13 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off to new session"))
 		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
 		-- omp's /model takes no name; /switch sets this session's model. The
-		-- model leads, its role follows.
+		-- model leads, its role follows. The role the session runs on now has
+		-- no entry: switching to it changes nothing (lib/model_role.luau).
 		table.insert(out, "-")
+		local now_on = ModelRole.current(roles, agent.current_model, agent.thinking, agent.model_role)
 		for _, role in Menus.SWITCH_ROLES do
 			local model = if roles ~= nil then roles[role] else nil
-			if type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
+			if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
 				table.insert(out, item("cmd=" .. pane .. ":switch " .. model, "Switch to " .. model_name(model) .. " (" .. role .. ")"))
 			end
 		end

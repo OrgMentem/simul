@@ -77,7 +77,11 @@ omp's commands, for an omp at its prompt or working, while Tern still draws it:
   sends `/switch` with that role's model and changes only this session. The
   label leaves out the provider and shows a thinking level as a word:
   `anthropic/claude-opus-5-5:max` shows as `claude-opus-5-5 max`. The level
-  `auto` does not show.
+  `auto` does not show. The role the session runs on now has no entry
+  (0.142.0): Radar matches the session's model and thinking selector against
+  the role selectors, so `/switch` to `claude-opus-5-5:max` counts as **slow**
+  and the same model at another level as **default**. When the feed is older
+  or two roles cannot be told apart, every role shows.
 
 Last:
 

@@ -1,5 +1,13 @@
 # Agent Radar changelog
 
+## Changes in 0.150.1
+
+- The context line keeps the role/model at the right while its rendered text
+  fits beside the percentage, then moves it to the left. Resizing the card
+  and changing the text both update the placement; 50% is no longer a cutoff.
+  Cached-context notes use the same rule. Text that fits neither side still
+  truncates with an ellipsis.
+
 ## Changes in 0.150.0
 
 The cold choices stand apart from the roster and make one decision, applied

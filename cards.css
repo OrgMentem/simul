@@ -459,23 +459,34 @@
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-full .sf-mt-total {
 	display: none;
 }
-/* A line that names the model keeps it at every level, dim, in the room on the
-   side away from the percent (user, 2026-11-17: design A of the ctx-model
-   prototype): right of the label up to half, left of it past half, with … when
-   the room is short. The label's box runs from P to P + 32px,
-   P = 12px + v × (100% − 56px). */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model'] .sf-mt-total {
-	left: calc(12px + var(--sf-meter) * (100% - 56px) + 40px);
-	right: 12px;
-	text-align: right;
+/* Prefer the right until the rendered text cannot clear the percent.
+   A zero-height spacer reserves the percent and its 8px gap. Flex wrapping
+   moves the total to the left without moving it down: the empty first line
+   has zero height. Cap it to the larger side only when neither side fits.
+   Inner width I = W - 24px; percent starts at v × (I - 32px). */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model'] {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-content: flex-start;
+	align-items: flex-start;
+	box-sizing: border-box;
+	padding: 0 12px;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model']::before {
+	content: '';
+	flex: 0 0 calc(40px + var(--sf-meter) * (100% - 32px));
+	height: 0;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model'] .sf-mt-total {
+	position: relative;
+	left: auto;
+	right: auto;
+	flex: 0 0 auto;
+	max-width: max(0px, calc(var(--sf-meter) * (100% - 32px) - 8px), calc(100% - 40px - var(--sf-meter) * (100% - 32px)));
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.model.left'] .sf-mt-total {
-	left: 12px;
-	right: calc(100% - 12px - var(--sf-meter) * (100% - 56px) + 8px);
-	text-align: left;
 }
 .ar-card-cache {
 	flex: none;

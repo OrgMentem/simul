@@ -372,12 +372,6 @@ end
 -- meter) as its nerd-font glyph: the context line's note is text.
 local COMPACT_GLYPH = "\u{f0068}"
 
--- The note takes the model's place, on the side of the line with more room
--- (cards.css `ar.context.model`): grey, never the cold warning's colour.
-local function note_role(node: any): string
-	return if (node.p.value or 0) > 0.5 then "ar.context.model.left" else "ar.context.model"
-end
-
 -- The agent's own cache: a crew lead's row carries its most urgent worker's
 -- (lib/links.luau) and keeps its own as `own_cache`, as Cold.facts reads it.
 local function own_cache(agent: any): any
@@ -402,7 +396,7 @@ function V.line(ctx: any, agent: any): any
 	if f ~= nil and warns(ctx, agent, f) then
 		local summary = f.summary
 		if summary ~= nil and f.undo ~= nil then
-			node.p.role = note_role(node)
+			node.p.role = "ar.context.model"
 			node.p.total = COMPACT_GLYPH .. " compacted " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) .. " · full context " .. cached_for(f, ctx.now)
 		else
 			-- The cold note takes the right end as before, so the line drops its model role.
@@ -428,7 +422,7 @@ function V.line(ctx: any, agent: any): any
 	local ttl = if type(cache) == "table" then cache.ttl else nil
 	if at ~= nil and deadline ~= nil and ttl ~= nil and at < deadline and deadline - ctx.now <= ttl / 4 then
 		local until_s = at - ctx.now
-		node.p.role = note_role(node)
+		node.p.role = "ar.context.model"
 		-- Past its point omp has not compacted yet (it waits while a draft sits in its editor).
 		node.p.total = COMPACT_GLYPH .. (if until_s >= 60 then " compacts in " .. tostring(math.floor(until_s / 60)) .. "m"
 			elseif until_s > 0 then " compacts in under a minute" else " compaction due")

@@ -334,9 +334,10 @@ working and the selected card.
   Since 0.143.0 the session's model stands before the window; since
   0.147.0 its omp role names it (`slow · 1M`), and the model shows only when
   no role names it (`gpt-6.1-terra · 1M`); nothing for an omp whose feed is
-  older. Since 0.144.0 that text takes the side with more room: right of the
-  percent up to half, the line's left end past half, cut with … when the
-  room is short, and it shows at every level. A cold-cache note
+  older. Since 0.150.1 that text stays at the right while it fits clear of
+  the percentage, then moves to the left. The rendered text and card width
+  decide, not a fixed percentage. Text that fits neither side uses … in the
+  larger space. It shows at every level. A cold-cache note
   (`cold 410K`) takes the right end in its place.
 - *The context mark* (0.133.0) is a red percentage at the end of a closed
   card's line when context reaches 85 % (`88%`). Open the card to hand off.

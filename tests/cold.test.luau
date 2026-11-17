@@ -81,13 +81,6 @@ do
 			and ModelRole.target(user, "default", "mistral/zai-glm-5-3") == "default · claude-opus-5-5")
 	check("a user's own cycle order decides between roles on one model",
 		ModelRole.current({ default = "a/b", fast = "a/b:low" }, "a/b", nil, { "fast", "default" }) == "fast")
-	local U = require("../lib/ui")
-	U.use({ node = function(k: string, p: any) return { k = k, p = p } end })
-	check("the context line's model takes the right up to half, the left past it; no model keeps the plain line",
-		U.context_line(0.5, "1M", "gpt-x").p.role == "ar.context.model"
-			and U.context_line(0.51, "1M", "gpt-x").p.role == "ar.context.model.left"
-			and U.context_line(0.9, "1M", nil).p.role == "ar.context"
-			and U.context_line(nil, "1M", "gpt-x").p.role == "ar.context")
 end
 local settings = Cold.settings({ rule = "size", size = 50000 })
 check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)

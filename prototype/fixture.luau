@@ -1552,8 +1552,8 @@ local function askshape(): { Spec }
 			reason = request_reason(need, requests),
 		})
 	end
-	-- PROTOTYPE (ask-emerge): requests the reply does not quote, so the tray
-	-- lists them (the user's shot of 2026-11-17: one optional decide; and two).
+	-- Requests the reply does not quote, so the tray lists them: one optional
+	-- decide under a long reply, two requests, one marked and one not.
 	add(9520, "CARD: Match under-header gradient", "agent-radar", 9000, "The screenshot run is still going. Meanwhile I checked both larger refactors.\n\n**Type check: not worth a gate now.** I tried `luau-lsp` 1.70.1, with `tern.d.luau` loaded as definitions; plain `luau-analyze` cannot load that file. It reports 351 distinct errors. I sampled them, and most are false alarms from the analyzer itself, not faults in Radar:\n\n- `local ok, err = pcall(...)` gives \"Function only returns 1 value\" 60 times.\n- Optional fields read after a nil check give \"Value of type X? could be nil\" 112 times.\n- Table literals passed to typed parameters give \"Type is not compatible\" 95 times.\n\n**Roster split: worth doing after this release.** `roster.luau` is 6,100 lines and sits at 198 of 200 top-level locals. Splitting the act table and the key handler into `lib/` modules frees 40 locals and makes each file reviewable on its own.\n\nThe split touches every act, so it should land between releases, not during one.", "Say when to start the roster split", {
 		{ quote = "The roster split can start after this release.", kind = "decide", need = "Say when to start the roster split", required = false, only_user = true, answer = "open" },
 	})
@@ -2017,8 +2017,8 @@ local function file_of(pane: number): string
 	return dir .. "/agent-" .. tostring(pane) .. ".jsonl"
 end
 
--- PROTOTYPE (ask-emerge): the stand-in session file, so the card finds the
--- side questions (btw) written beside it.
+-- The stand-in session file, so the card finds the side questions (btw)
+-- written beside it.
 function fixture.session(pane: number): string
 	return file_of(pane)
 end

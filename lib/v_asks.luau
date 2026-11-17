@@ -4,6 +4,7 @@
 -- (reply, tray, marked); the roster's layer: roster.luau (popover).
 
 local Asks = require("./asks")
+local Bubble = require("./ask_bubble")
 local C = require("./contracts")
 local Reply = require("./reply")
 local U = require("./ui")
@@ -326,22 +327,34 @@ local function group_chip(it: Asks.Item): any
 	return U.text("ar-mk-g is-" .. it.group, (C.GROUP_LABEL :: { [string]: string })[it.group] or it.group, "g")
 end
 
+-- A request's kind, with its number when the tray lists several. The
+-- first listed request's chip sits on the bubble's top edge (VAsks.tray);
+-- the others' head their own lines.
+local function kind_chip(it: Asks.Item, many: boolean): any
+	if not many then
+		return group_chip(it)
+	end
+	return U.el("span", { key = "g", class = "ar-mk-kind" }, { U.text("ar-mk-kind-n", tostring(it.n), "n"), group_chip(it) })
+end
+
 -- A request the reply does not mark, in the tray: its words (a tap shows
 -- the agent's), its answers, or once answered one line with its answer (a
--- tap on it takes it back).
-local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: { [number]: string }, done: { [number]: boolean }, typed: { [number]: string }, many: boolean?): any
-	local em = require("../prototype/emerge/proto").on() -- PROTOTYPE (ask-emerge)
-	local top: { any } = if em then {} else { U.text("ar-mk-i", tostring(it.n), "n"), group_chip(it) }
-	table.insert(top, U.el("button", {
-		key = "w",
-		class = "ar-mk-need",
-		title = "The agent's words",
-		actions = { click = string.format("ask-quote=%d:%d", agent.pane, it.n) },
-	}, { U.text("ar-mk-need-t", it.need or "The agent asks:", "t") }))
-	if not it.required and not em then
-		table.insert(top, U.text("ar-mk-opt", "Optional", "opt"))
+-- tap on it takes it back). `chip`: its kind chip, unless the bubble's edge
+-- holds it. The words take the whole width: no "Optional" (user,
+-- 2026-11-17).
+local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: { [number]: string }, done: { [number]: boolean }, typed: { [number]: string }, chip: any?): any
+	local top: { any } = {
+		U.el("button", {
+			key = "w",
+			class = "ar-mk-need",
+			title = "The agent's words",
+			actions = { click = string.format("ask-quote=%d:%d", agent.pane, it.n) },
+		}, { U.text("ar-mk-need-t", it.need or "The agent asks:", "t") }),
+	}
+	local kids: { any } = {}
+	if chip ~= nil then
+		table.insert(kids, U.div("ar-mk-kinds", { chip }, "k"))
 	end
-	local edge: any? = if em then require("../prototype/emerge/proto").edge_chip(group_chip(it), it.n, many == true) else nil
 	local pick = picks[it.n]
 	-- One of several keeps its toggles, so more can be picked.
 	if pick ~= nil and done[it.n] and pick ~= "set" then
@@ -351,12 +364,10 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			title = "Take this answer back",
 			actions = { click = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, pick) },
 		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick, typed[it.n]), "l") }))
-		local row: { any } = { U.div("ar-mk-top", top, "top") }
-		if edge ~= nil then table.insert(row, 1, edge) end
-		return U.div("ar-mk-item is-done", row, "i" .. it.n)
+		table.insert(kids, U.div("ar-mk-top", top, "top"))
+		return U.div("ar-mk-item is-done", kids, "i" .. it.n)
 	end
-	local kids: { any } = { U.div("ar-mk-top", top, "top") }
-	if edge ~= nil then table.insert(kids, 1, edge) end
+	table.insert(kids, U.div("ar-mk-top", top, "top"))
 	if (st.quote == it.n or it.need == nil) and it.quote ~= "" then
 		table.insert(kids, U.text("ar-mk-quote", it.quote, "q"))
 	end
@@ -388,69 +399,64 @@ local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item },
 	return layout, items, done, answered, picks, typed
 end
 
--- The requests not answered yet, for the quick row's ask button (a phone
--- shows it in place of the folded tray's row; user, 2026-11-14); nil when
+-- The requests not answered yet, for the quick row's ask button (on every
+-- screen the button opens and folds the tray; user, 2026-11-17); nil when
 -- the card has no tray.
 function VAsks.open_count(ctx: C.ViewCtx, agent: C.Agent): number?
 	local _, items, done = tray_items(ctx, agent)
 	return if #items > 0 then #items - done else nil
 end
 
--- The tray over the bar and the field: what the turn asks and how much is
--- answered, "next" (the first marked request with no answer), "your call
--- on all", and the requests the reply does not mark. Folded until the first
--- tap on a mark. Nil when the card has no tray. A phone hides it while it
--- is folded or a mark unfolded it (`is-auto`): the quick row's ask button
--- stands in for it (quick.css).
+-- The tray: a speech bubble over the quick row whose tail points at the ask
+-- button (user, 2026-11-17, prototype ask-emerge A): the requests the reply
+-- does not mark, then "Next ›" (the first marked request with no answer)
+-- and "Your call on all" at its foot. No head row: the ask button folds it.
+-- Folded until the button or a mark opens it; hidden while folded or opened
+-- only by a mark (`is-auto`), when the mark's pop-out answers. While it opens
+-- or closes (lib/ask_bubble.luau) it carries the phase's class, and a
+-- closing bubble draws on until its motion ends. Nil when the card has no
+-- tray.
 function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	local layout, items, done, answered, picks, typed = tray_items(ctx, agent)
 	if #items == 0 then
 		return nil
 	end
 	local st = Asks.state(ctx.ui, agent, items)
-	local folded = Asks.folded(st)
-	-- PROTOTYPE (ask-emerge): a closing bubble draws on while it shrinks.
-	local em_phase = require("../prototype/emerge/proto").phase(agent.pane)
-	if em_phase == "closing" and (folded or st.auto == true) then folded = false end
-	local head: { any } = {
-		U.el("button", {
-			key = "fold",
-			class = "ar-mk-fold",
-			title = if folded then "Show what it asks" else "Fold it away",
-			actions = { click = "ask-fold=" .. agent.pane },
-		}, {
-			U.icon(if folded then "chev" else "chev-up"),
-			U.text("ar-mk-head", #items .. (if #items == 1 then " question" else " questions") .. (if done > 0 then " (" .. done .. " answered)" else "") .. ":", "t"),
-		}),
-	}
-	if layout ~= nil and Asks.next_open(layout, answered, nil) ~= nil then
-		table.insert(head, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked request with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next ›", "t") }))
+	local phase = Bubble.phase(agent.pane)
+	local hidden = Asks.folded(st) or st.auto == true
+	if hidden and phase ~= "closing" then
+		return U.div("ar-mk-tray" .. (if st.auto then " is-auto" else " is-folded"), {}, "asks")
 	end
-	if #items > 1 and done < #items then
-		table.insert(head, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
-	end
-	local em_on = require("../prototype/emerge/proto").on() -- PROTOTYPE (ask-emerge): no head row
-	local kids: { any } = if em_on then {} else { U.div("ar-mk-bar", head, "head") }
-	if not folded then
-		local list: { any } = {}
-		for _, it in items do
-			if layout == nil or layout.paths[it.n] == nil then
-				table.insert(list, item_node(agent, it, st, picks, answered, typed, #items > 1))
+	local kids: { any } = {}
+	local list: { any } = {}
+	local many = #items > 1
+	for _, it in items do
+		if layout == nil or layout.paths[it.n] == nil then
+			local chip = kind_chip(it, many)
+			if #list == 0 then
+				-- The first one's kind on the bubble's top edge.
+				table.insert(kids, U.div("ar-mk-edge", { chip }, "edge"))
+				chip = nil
 			end
-		end
-		if #list > 0 then
-			table.insert(kids, U.div("ar-mk-items", list, "items"))
-		else
-			table.insert(kids, U.text("ar-mk-sub", "Each one is marked in the reply: a tap on it answers it", "sub"))
+			table.insert(list, item_node(agent, it, st, picks, answered, typed, chip))
 		end
 	end
-	-- PROTOTYPE (ask-emerge): no head row; its links go to the bubble's foot.
-	local P = require("../prototype/emerge/proto")
-	local em = P.on()
-	if em and not folded and #head > 1 then
-		table.insert(kids, U.div("ar-em-foot", { table.unpack(head, 2) }, "foot"))
+	if #list > 0 then
+		table.insert(kids, U.div("ar-mk-items", list, "items"))
+	else
+		table.insert(kids, U.text("ar-mk-sub", "Each one is marked in the reply: a tap on it answers it", "sub"))
 	end
-	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else "") .. (if em then P.tray_class(agent.pane) else ""), kids, "asks")
+	local links: { any } = {}
+	if layout ~= nil and Asks.next_open(layout, answered, nil) ~= nil then
+		table.insert(links, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked request with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next ›", "t") }))
+	end
+	if many and done < #items then
+		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
+	end
+	if #links > 0 then
+		table.insert(kids, U.div("ar-mk-foot", links, "foot"))
+	end
+	return U.div("ar-mk-tray" .. (if phase ~= nil then " is-" .. phase else ""), kids, "asks")
 end
 
 -- The pop-out of the mark that is open, for the roster's layer: the
@@ -476,9 +482,6 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	local picks, typed = Asks.read(items, field_of(ctx, agent))
 	local at = table.find(layout.order, pop.n) or 1
 	local top: { any } = { group_chip(it), U.text("ar-mk-pop-need", it.need or "The agent asks this", "need") }
-	if not it.required then
-		table.insert(top, U.text("ar-mk-opt", "Optional", "opt"))
-	end
 	table.insert(top, U.ibutton("x", "x", "Close · esc", "ask-close=" .. agent.pane, "ar-mk-x"))
 	local nav: any? = nil
 	if #layout.order > 1 then

@@ -237,16 +237,19 @@ the answers. After a pick the small card goes on to the next request
 with no answer. An answered mark turns green and its badge says the
 answer (`✓ yes`). The requests leave the top of the open card (the
 need sentence and its list). With one request that the reply marks,
-the mark is all: the quick-reply bar answers it. With more, a tray over
-the bar holds the index, folded until the first tap on a mark:
-"4 questions (1 answered):", next › (the first marked request with
-no answer), your call on all, and any request whose words the reply
-does not have word for word (a quote over a line break or with
-Markdown inside it, or in a code block), each with its answers. On a
-phone (≤ 520 px wide) the folded tray takes no row: a round orange
-button over the right end of the quick-reply bar, its face the count
-of requests not answered yet (a check once all are), folds it open and
-shut; the quick replies scroll under it and fade out before it. A
+the mark is all: the quick-reply bar answers it. With more, a round
+orange button over the right end of the quick-reply bar, its face the
+count of requests not answered yet (a check once all are), opens and
+folds the tray on every screen (0.139.0); the quick replies scroll under
+it and fade out before it. The tray is a speech bubble whose tail points
+at the button: it grows out of the button and the context line rides up
+with it, and the card's text does not move. It holds any request whose
+words the reply does not have word for word (a quote over a line break
+or with Markdown inside it, or in a code block), each with its answers,
+the first one's kind on the bubble's top edge (with its number when it
+lists several), then next › (the first marked request with no answer)
+and your call on all at its foot. A tap on a mark opens that mark's own
+pop-out and leaves the tray folded. A
 block that holds a mark draws as Tern's Markdown draws it, the mark on
 its words: bold, italic, strike, code and link text (also where a mark
 cuts through them), nested list items with their depth, task boxes and

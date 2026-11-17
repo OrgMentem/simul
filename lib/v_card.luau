@@ -1331,11 +1331,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then
 		table.insert(out, tray)
-		-- PROTOTYPE (ask-emerge): the ask button is the fold on every screen.
-		local tc = (tray :: any).p and (tray :: any).p.class or ""
-		if string.find(tc, "is-emerge", 1, true) then
-			require("../prototype/emerge/proto").mark(quick, not string.find(tc, "is-folded", 1, true) and not string.find(tc, "is-auto", 1, true) and not string.find(tc, "is-em-closing", 1, true))
-		end
+		require("./ask_bubble").mark(quick, tray)
 	end
 	if quick ~= nil then
 		table.insert(out, quick)
@@ -1509,7 +1505,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
-		require("../prototype/emerge/proto").lift(out) -- PROTOTYPE (ask-emerge)
+		require("./ask_bubble").lift(out)
 	end
 	return out, cache_class
 end
@@ -1633,7 +1629,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		end
 		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
-		require("../prototype/emerge/proto").lift(out) -- PROTOTYPE (ask-emerge)
+		require("./ask_bubble").lift(out)
 	end
 	return out
 end
@@ -1685,7 +1681,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
-		require("../prototype/emerge/proto").lift(out) -- PROTOTYPE (ask-emerge)
+		require("./ask_bubble").lift(out)
 	end
 	return out
 end

@@ -1,0 +1,125 @@
+--!strict
+-- The ask tray's motion (user, 2026-11-17, prototype ask-emerge A with
+-- grow): a tap on the quick row's ask button grows the tray out of the
+-- button as a speech bubble, and the context line rides up with it; a
+-- second tap shrinks it back into the button.
+--
+-- Height does not animate in Tern, so the card must not reflow while the
+-- bubble moves ("why accept those limits?"). For the motion's length the
+-- line, a btw answer and the bubble draw as an overlay over the reply's foot
+-- (Bubble.lift) that keeps the room the closed layout had; then the card
+-- draws its plain layout, which looks the same (the reply keeps its scroll
+-- top). A closing bubble draws on, shrinking, until its timer ends.
+-- Styles: cards.css, "The ask bubble".
+
+local Bubble = {}
+
+local OPEN_MS, CLOSE_MS = 300, 220
+
+-- Per pane, in this window: the motion running and its token (a later tap
+-- takes over from an earlier one's timer).
+local phases: { [number]: { name: string, token: number } } = {}
+local token = 0
+
+-- "opening", "closing" or nil.
+function Bubble.phase(pane: number): string?
+	local ph = phases[pane]
+	return if ph ~= nil then ph.name else nil
+end
+
+-- Before the ask button's act (`ask-tray`) changes the tray: which way it
+-- goes, and the timer that ends the motion and draws the card again. `st`:
+-- the pane's ask state as Asks.state keeps it (nil when none yet).
+function Bubble.toggle(pane: number, st: any?, render: () -> ())
+	local hidden = st == nil or st.folded ~= false or st.auto == true
+	token += 1
+	local mine = token
+	phases[pane] = { name = if hidden then "opening" else "closing", token = mine }
+	tern.timer(if hidden then OPEN_MS else CLOSE_MS, function()
+		local ph = phases[pane]
+		if ph ~= nil and ph.token == mine then
+			phases[pane] = nil
+			render()
+		end
+	end)
+end
+
+-- Whether a tray node shows (open, or closing).
+function Bubble.shown(tray: any): boolean
+	local c = (tray.p and tray.p.class) or ""
+	return string.find(c, "is-folded", 1, true) == nil and string.find(c, "is-auto", 1, true) == nil
+end
+
+-- Marks the quick row's ask button while the bubble is open.
+function Bubble.mark(quick: any?, tray: any)
+	local c = (tray.p and tray.p.class) or ""
+	if quick == nil or not Bubble.shown(tray) or string.find(c, "is-closing", 1, true) ~= nil then
+		return
+	end
+	for _, kid in quick.c or {} do
+		if kid.p ~= nil and kid.p.key == "asks" then
+			kid.p.class = (kid.p.class or "") .. " is-open"
+		end
+	end
+end
+
+-- A node's copy, for the spacer (the same keys under another parent).
+local function copy(n: any): any
+	if type(n) ~= "table" then
+		return n
+	end
+	local c = {}
+	for k, v in n do
+		c[k] = copy(v)
+	end
+	return c
+end
+
+-- While the bubble opens or closes, the card's children from the context
+-- line to the bubble become (after VCold.decorate, which looks for the line
+-- at the card's top level):
+--   lift (in the card's flow, the room the line and a btw answer had)
+--     spacer  hidden copies of the line and the btw answer: keeps the room
+--     holder  absolute, its foot on lift's foot, as tall as the bubble
+--       rail  absolute, the holder's height, the card's colour: it slides
+--             up by its own height (the bubble's), carrying
+--         head  the real line and btw answer, just above the rail
+--       the bubble
+-- The rail covers the reply from the line down as it rises; below the
+-- bubble's foot the quick row and the field draw over it.
+function Bubble.lift(out: { any })
+	local at_ctx, at_tray: number? = nil, nil
+	for i, node in out do
+		local p = node.p or {}
+		if p.key == "ctx" then
+			at_ctx = i
+		end
+		local c = p.class or ""
+		if p.key == "asks" and (string.find(c, "is-opening", 1, true) or string.find(c, "is-closing", 1, true)) and Bubble.shown(node) then
+			at_tray = i
+		end
+	end
+	if at_ctx == nil or at_tray == nil or (at_tray :: number) < at_ctx then
+		return
+	end
+	local head: { any } = {}
+	for _ = at_ctx, (at_tray :: number) - 1 do
+		table.insert(head, table.remove(out, at_ctx))
+	end
+	local tray = table.remove(out, at_ctx)
+	local spacer: { any } = {}
+	for _, n in head do
+		table.insert(spacer, copy(n))
+	end
+	local phase = if string.find(tray.p.class, "is-opening", 1, true) then "is-opening" else "is-closing"
+	local U = require("./ui")
+	table.insert(out, at_ctx, U.div("ar-mk-lift " .. phase, {
+		U.div("ar-mk-spacer", spacer, "spacer"),
+		U.div("ar-mk-holder", {
+			U.div("ar-mk-rail", { U.div("ar-mk-head", head, "head") }, "rail"),
+			tray,
+		}, "holder"),
+	}, "lift"))
+end
+
+return Bubble

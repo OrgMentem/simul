@@ -1,0 +1,114 @@
+--!strict
+-- A role switch from an agent's menu (user, 2026-11-17: "make the menu
+-- switch use ctrl+p so omp records the role"). omp's /switch records role
+-- "temporary"; only its Ctrl+P cycle (or a start on a role) records the role
+-- itself. So the switch types omp's own model-cycle chord into the pane, one
+-- press at a time: two presses typed at once moved omp one role only (a
+-- sandbox, omp 18.22.0). After each press it waits until the agent's feed
+-- shows another role or model, then plans again from there, until the
+-- session is on the role. The shorter way round wins: omp's backward chord
+-- (the user's `alt+p`) when it is fewer presses and a terminal can type it.
+
+local ModelRole = require("./model_role")
+local OmpKeys = require("./omp_keys")
+
+local RoleSwitch = {}
+
+-- How long one press may take to show in the feed (its 2 s watch, the
+-- window's poll), and the most presses one switch sends.
+RoleSwitch.STEP_S = 15
+RoleSwitch.MAX_PRESSES = 6
+
+export type Plan = { chord: string?, presses: number, why: string? }
+
+-- The next press toward `target`: its chord and how many presses remain.
+-- `presses` 0 with no `why`: the session is on the role.
+function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, model: string?, role: string?, target: string): Plan
+	local list, at = ModelRole.cycle(roles, model, role)
+	local to = table.find(list, target)
+	if to == nil then
+		return { presses = 0, why = "omp's Ctrl+P cycle has no " .. target .. " role" }
+	end
+	if ModelRole.current(roles, model, role) == target then
+		return { presses = 0 }
+	end
+	local n = #list
+	local forward, backward = (to - at) % n, (at - to) % n
+	if forward == 0 then
+		-- omp stands on the role's place in its cycle but on another model
+		-- (a /switch): a full turn round brings it back to the role.
+		forward, backward = n, n
+	end
+	local next_chord = OmpKeys.typeable(keys.model_next)
+	local prev_chord = OmpKeys.typeable(keys.model_prev)
+	if prev_chord ~= nil and (backward < forward or next_chord == nil) then
+		return { chord = prev_chord, presses = backward }
+	elseif next_chord ~= nil then
+		return { chord = next_chord, presses = forward }
+	end
+	return { presses = 0, why = "omp's model-cycle keys cannot be typed into its pane" }
+end
+
+export type Deps = {
+	roles: { [string]: string },
+	keys: OmpKeys.Bindings,
+	-- The agent as the roster's list shows it now (nil: gone).
+	agent: () -> any,
+	-- Sends one chord to the agent's pane; false when the action could not go.
+	press: (chord: string) -> boolean,
+	-- One line under the roster's top.
+	notice: (text: string) -> (),
+	now: () -> number, -- seconds
+	after: (ms: number, fn: () -> ()) -> (),
+}
+
+local running: { [number]: boolean } = {}
+
+local function seen(agent: any): string
+	return tostring(agent.current_model) .. "\1" .. tostring(agent.model_role)
+end
+
+-- Starts a switch of `pane` to role `target`; a second switch of the same
+-- pane while one runs does nothing.
+function RoleSwitch.start(pane: number, target: string, deps: Deps)
+	if running[pane] then return end
+	local pressed = 0
+	local function step()
+		local agent = deps.agent()
+		if agent == nil then
+			running[pane] = nil
+			return
+		end
+		local plan = RoleSwitch.plan(deps.roles, deps.keys, agent.current_model, agent.model_role, target)
+		if plan.presses == 0 then
+			running[pane] = nil
+			if plan.why ~= nil then deps.notice("Role not switched: " .. plan.why) end
+			return
+		end
+		if pressed >= RoleSwitch.MAX_PRESSES or not deps.press(plan.chord :: string) then
+			running[pane] = nil
+			deps.notice("Role not switched: omp did not take the model-cycle key")
+			return
+		end
+		pressed += 1
+		local before, since = seen(agent), deps.now()
+		local function wait()
+			local now_agent = deps.agent()
+			if now_agent == nil then
+				running[pane] = nil
+			elseif seen(now_agent) ~= before then
+				step()
+			elseif deps.now() - since > RoleSwitch.STEP_S then
+				running[pane] = nil
+				deps.notice("Role switch not confirmed: omp's feed did not change")
+			else
+				deps.after(300, wait)
+			end
+		end
+		deps.after(300, wait)
+	end
+	running[pane] = true
+	step()
+end
+
+return RoleSwitch

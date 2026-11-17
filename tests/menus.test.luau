@@ -37,6 +37,7 @@ local ACTS: { [string]: boolean } = {
 	["crew-leave"] = true,
 	["crew-join"] = true,
 	["cmd"] = true,
+	["role-switch"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
@@ -168,19 +169,19 @@ check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "i
 check("no folder but a needs-you card with a cold cache: only mark as done and copy message (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "dismiss=12 copy-text=12")
 check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
 
--- omp's own commands: an omp at its prompt or working; a role's /switch only
+-- omp's own commands: an omp at its prompt or working; a role switch only
 -- for a role omp names a model for.
 local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt-6.1-terra", slow = "bad model; rm -rf" }
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
 check("an omp's menu hands off and compacts its context", has(omp_menu, "cmd=20:handoff") and has(omp_menu, "cmd=20:compact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
-check("a role's model switches this session", has(omp_menu, "cmd=20:switch anthropic/claude-haiku-5-5") and has(omp_menu, "cmd=20:switch openai-codex/gpt-6.1-terra"))
+check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do
 	local labelled = Menus.agent(agent(23, "working", "working", { omp = current }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
 	check(
 		"a switch entry names the model without its provider, then the role; a thinking level shows as a word, auto not at all",
-		entry(labelled, "cmd=23:switch anthropic/claude-opus-5-5").label == "Switch to claude-opus-5-5 (default)"
-			and entry(labelled, "cmd=23:switch mistral/zai-glm-5-3:auto").label == "Switch to zai-glm-5-3 (smol)"
-			and entry(labelled, "cmd=23:switch anthropic/claude-opus-5-5:max").label == "Switch to claude-opus-5-5 max (slow)"
+		entry(labelled, "role-switch=23:default").label == "Switch to claude-opus-5-5 (default)"
+			and entry(labelled, "role-switch=23:smol").label == "Switch to zai-glm-5-3 (smol)"
+			and entry(labelled, "role-switch=23:slow").label == "Switch to claude-opus-5-5 max (slow)"
 	)
 end
 do
@@ -192,7 +193,7 @@ do
 		local m = Menus.agent(agent(24, "working", "working", { omp = current, current_model = model, model_role = role }), "agents", NOW, user) or {}
 		local out = {}
 		for _, e in m do
-			if type(e) == "table" and e.id ~= nil and string.find(e.id, ":switch ", 1, true) ~= nil then
+			if type(e) == "table" and e.id ~= nil and string.find(e.id, "role-switch=", 1, true) ~= nil then
 				table.insert(out, string.match(e.label, "%((%w+)%)$") or "?")
 			end
 		end
@@ -202,7 +203,7 @@ do
 	check("after a /switch on opus: omp counts it default", switches("anthropic/claude-opus-5-5", "temporary") == "smol slow", switches("anthropic/claude-opus-5-5", "temporary"))
 	check("a model no role names hides nothing", switches("openai/gpt-x", "temporary") == "default smol slow", switches("openai/gpt-x", "temporary"))
 end
-check("a model name that is not a plain id gets no entry", not has(omp_menu, "cmd=20:switch bad model; rm -rf"))
+check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.

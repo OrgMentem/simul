@@ -65,6 +65,32 @@ function ModelRole.current(roles: { [string]: string }?, model: string?, role: s
 	return nil
 end
 
+-- omp's Ctrl+P cycle (`getRoleModelCycle`): the roles in its cycle order that
+-- have a selector (`default` always), and where the session stands in it —
+-- the recorded role while it is in the cycle and names the model, else the
+-- first role that names the model, else the first (omp's index 0).
+function ModelRole.cycle(roles: { [string]: string }, model: string?, role: string?): ({ string }, number)
+	local list: { string } = {}
+	for _, each in CYCLE do
+		if type(roles[each]) == "string" or each == "default" then
+			table.insert(list, each)
+		end
+	end
+	if model == nil then
+		return list, 1
+	end
+	local at = if role ~= nil then table.find(list, role) else nil
+	if at ~= nil and model_of(roles, list[at], model) == model then
+		return list, at
+	end
+	for i, each in list do
+		if model_of(roles, each, model) == model then
+			return list, i
+		end
+	end
+	return list, 1
+end
+
 -- What the context line shows for the session's model (user, 2026-11-17:
 -- "show the role on the card next to the model"): the model without its
 -- provider, then its role when ModelRole.current names one

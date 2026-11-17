@@ -1,5 +1,22 @@
 # Agent Radar changelog
 
+## Changes in 0.146.0
+
+The menu's **Switch to … (role)** switches the role the way omp's own Ctrl+P
+does, so omp records it (user, 2026-11-17: "make the menu switch use
+ctrl+p so omp records the role"). `/switch` always recorded "temporary", so
+a switch to **slow** on the same model as **default** still read as
+**default**. `lib/role_switch.luau` plans the presses from omp's cycle
+(`ModelRole.cycle`), takes omp's backward key when that is fewer presses,
+and types one press at a time (window act `model-cycle`, one key into the
+pane): two presses typed at once moved omp one role only. After each press
+it waits for the feed to show the change, for at most 15 s, then plans
+again. A chord a terminal cannot type (omp's default backward
+`shift+ctrl+p`) is not used; `OmpKeys.bytes` turns `ctrl+p` into `\x10` and
+`alt+p` into `ESC p`. Checked in a sandbox with a real omp 18.22.0:
+default → slow (Ctrl+P), slow → smol (Ctrl+P), smol → slow (⌥P), each
+recorded by omp.
+
 ## Changes in 0.145.0
 
 Radar takes a session's omp role from omp, not from its thinking level

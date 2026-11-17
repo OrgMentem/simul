@@ -1204,6 +1204,28 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, worked, err)
 end
 
+-- One press of omp's model-cycle chord (payload.chord, `ctrl+p`) in an omp
+-- at its prompt or working: a role switch from the card's menu sends one per
+-- step (lib/role_switch.luau). Only a chord a terminal can type goes.
+local function act_model_cycle(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local chord = if record.payload ~= nil then record.payload.chord else nil
+	local bytes = if type(chord) == "string" then require("./omp_keys").bytes(chord) else nil
+	local identity = record.identity
+	if bytes == nil or record.pane == nil or identity == nil then
+		return make_ack(ctx, "failed", "no key to type")
+	end
+	local ok, reason = Actions.identity_ok(Model.by_pane(ctx.agents, record.pane), identity)
+	if not ok then
+		return make_ack(ctx, "refused", reason)
+	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, true)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
+	local sent, err = ctx.verbs.keys(cx, record.pane, bytes)
+	return verb_ack(ctx, sent, err)
+end
+
 local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local kind = record.act
 	local pane = record.pane
@@ -1214,6 +1236,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_answer(cx, record, ctx)
 	elseif kind == "recall" then
 		return act_recall(cx, record, ctx)
+	elseif kind == "model-cycle" then
+		return act_model_cycle(cx, record, ctx)
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then

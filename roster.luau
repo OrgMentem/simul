@@ -4977,6 +4977,30 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				do_send(roster, agent.pane, text)
 			end
 		end
+	elseif act == "role-switch" then
+		-- A role from a card's menu (`role-switch=<pane>:<role>`): omp's own
+		-- model-cycle chord, one press at a time (lib/role_switch.luau).
+		local pane_text, role = string.match(value or "", "^(%d+):([%w_%-]+)$")
+		local pane = tonumber(pane_text)
+		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
+		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
+		if pane ~= nil and role ~= nil and ok_roles and type(roles) == "table" then
+			local function current(): any
+				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+			end
+			require("./lib/role_switch").start(pane, role, {
+				roles = roles,
+				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
+				agent = current,
+				press = function(chord: string): boolean
+					local agent = current()
+					return agent ~= nil and make_action(roster, "model-cycle", pane, identity_of(agent), { chord = chord }) ~= nil
+				end,
+				notice = function(text: string) notice(roster, text) end,
+				now = function(): number return tern.now() / 1000 end,
+				after = function(ms: number, fn: () -> ()) tern.timer(ms, fn) end,
+			})
+		end
 	elseif act == "jump" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then

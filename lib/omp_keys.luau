@@ -78,6 +78,44 @@ function OmpKeys.read(record: any): Bindings
 	return out
 end
 
+-- The bytes a terminal sends for `chord`, typed into omp's pane: `ctrl+` a
+-- letter is its control byte, `alt+` a key is ESC and the key (or the
+-- control byte). Nil for a chord a plain terminal cannot type (shift with
+-- ctrl, cmd, a named key). Probed in a sandbox with omp 18.22.0: `\x10`
+-- cycled the role as Ctrl+P does (2026-11-17).
+function OmpKeys.bytes(chord: string): string?
+	local ctrl, alt, base = false, false, nil
+	for part in string.gmatch(chord, "[^%+]+") do
+		if part == "ctrl" then
+			ctrl = true
+		elseif part == "alt" or part == "option" then
+			alt = true
+		elseif base == nil and #part == 1 then
+			base = part
+		else
+			return nil
+		end
+	end
+	if base == nil or (not ctrl and not alt) then
+		return nil
+	end
+	local key = base :: string
+	if ctrl then
+		if string.match(key, "^%a$") == nil then return nil end
+		key = string.char(string.byte(string.lower(key)) - 96)
+	end
+	return if alt then "\27" .. key else key
+end
+
+-- The first of `chords` a terminal can type, and its bytes.
+function OmpKeys.typeable(chords: { string }): (string?, string?)
+	for _, chord in chords do
+		local bytes = OmpKeys.bytes(chord)
+		if bytes ~= nil then return chord, bytes end
+	end
+	return nil, nil
+end
+
 -- What macOS types for Option and a letter on the US layout: Tern hands such
 -- a key to a plugin as that character without the Option flag (Tern 0.9.12),
 -- so `alt+p` must also match `π`.

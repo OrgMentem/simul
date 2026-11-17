@@ -1,5 +1,39 @@
 # Agent Radar changelog
 
+## Changes in 0.153.0
+
+The open card draws omp's own ask drawer (user, 2026-11-17, of the card
+beside omp's dialog: "this is a poor replacement for the original … is there
+any way we can draw the real ask drawer? switching panes isn't a good option
+for mobile"). The prototype `ask-drawer` compared today's card, the drawer in
+the card (A) and the drawer as a sheet in the dock (B); the user chose A.
+
+- **omp's drawer in the open card.** The window reads the drawer's nodes
+  from the pane with the question and publishes them with it
+  (`Ask.tree`, at most 500 nodes); the card draws the same nodes, and Tern
+  draws them as omp's drawer: the question tabs, the question and its text
+  with bold, code and lists, every option in full, Other…, and omp's Hide,
+  Cancel, Next, Note and Submit. The card's own answers show on omp's rows,
+  and each control does what the card's own did: a pick answers a single
+  question at once, a form keeps its answers on the card until Submit, a tab
+  or Next moves the card's form, and omp's tab follows the card's (a quiet
+  `answer` record, `tab_to`). A closed card, and a dialog the list holds no
+  nodes for, keep the card's own rows.
+- **Other… and Note raise the phone's keyboard.** omp's rows and buttons take
+  no field inside them, so a transparent field lies over Other… and over
+  Note; the card's field opens in the drawer and keeps its path through
+  omp's own field step, so the focus stays (proven in Tern's phone client,
+  not on the iPhone).
+- **New: Hide and Cancel on the card.** Hide folds the drawer to omp's hidden
+  bar on the card only (omp's drawer stays open); Show opens it. Cancel is
+  omp's own (`Ask.plan` payload `cancel`): the agent hears that the question
+  was cancelled.
+- **Fixture.** The scenario `askdrawer` holds the ask the user saw drawn badly
+  (an omp 18.22 HTML form with context, a numbered list and long options),
+  the release form and a plain ask of two questions; the form fixture now
+  draws omp 18.22's drawer from the parse's sections (`Form.parse_parts`).
+  `tools/shots.sh dialog` takes the dialog shots alone.
+
 ## Changes in 0.152.0
 
 - **The cold choices sit in the card, as omp's ask drawer.** With a summary,

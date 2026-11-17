@@ -467,6 +467,11 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 			roster.frame.scroll_end = nil
 		end
 		local focus = ViewState.frame_focus(roster.frame)
+		if focus ~= nil and roster.ui.editing ~= nil then
+			-- The card's field that omp's drawer drew since the focus was queued
+			-- (lib/v_drawer.luau `focus_now`).
+			focus = require("./lib/v_drawer").focus_now(roster.ui, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, roster.ui.editing), focus)
+		end
 		if focus ~= nil then
 			table.insert(ops, { "focus", focus })
 		end
@@ -536,6 +541,10 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		roots_env = tern.getenv("AGENT_RADAR_ROOTS"),
 		-- Closes waiting for their undo time (lib/close_undo.luau).
 		held = require("./lib/close_undo").view(roster),
+		-- The card's answers to forms (omp's drawer in the open card), and the
+		-- roster's own `ui`, which a crew member's view copies.
+		forms = roster.forms,
+		ui_root = roster.ui,
 	}
 end
 
@@ -684,11 +693,12 @@ end
 -- The node path of an agent's card in the view on screen: its lane's card in
 -- the agents view, its line in the projects view. Model.editor_suffix names
 -- its reply or dialog field; editor and send are children of that wrapper.
-local function card_path(roster: Roster, agent: C.Agent): string
-	local list = Search.current(roster, os.time())
+-- `ctx`: the context of the view being drawn, so none is built again.
+local function card_path(roster: Roster, agent: C.Agent, ctx: C.ViewCtx?): string
+	local list = if ctx ~= nil then ctx.list else Search.current(roster, os.time())
 	agent = Model.by_pane(if list ~= nil then list.agents else nil, agent.pane) or agent
 	if roster.ui.view == "projects" then
-		for _, entry in Projects.order(ctx_of(roster)) do
+		for _, entry in Projects.order(ctx or ctx_of(roster)) do
 			if entry.pane == agent.pane then
 				return entry.path
 			end
@@ -715,7 +725,8 @@ local function reveal_reply(roster: Roster, agent: C.Agent, place: boolean?)
 	if place and roster.ui.view ~= "projects" then
 		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start")
 	end
-	local path = card_path(roster, agent) .. Model.editor_suffix(roster.ui, agent)
+	-- A field omp's drawer in the card draws has the drawer's path.
+	local path = require("./lib/v_drawer").field_base(roster.ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(roster.ui, agent))
 	-- A working agent's send shows its modes in the send button's place.
 	local last = if roster.ui.choosing == agent.pane then ".modes" else ".send"
 	queue_frame(roster, { path .. ".editor", path .. last }, nil, "nearest")
@@ -1598,7 +1609,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					require("./lib/form_answers").drop(roster.forms, record.pane, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane))
 				end
 			end
-			if status ~= "done" then
+			-- The drawer's quiet tab move (lib/drawer.luau `after`) goes again
+			-- by itself: its refusal says nothing.
+			if status ~= "done" and not (record.payload ~= nil and record.payload.tab_to ~= nil) then
 				notice(roster, "Not answered: " .. (detail or status))
 			end
 		end
@@ -2459,6 +2472,10 @@ local function tick()
 			end
 			if not ok then
 				warn_once("look", "cannot read the roster", tostring(due))
+			end
+			if ok and due then
+				-- omp's tab follows the open card's form tab (lib/drawer.luau).
+				pcall(require("./lib/drawer").after, roster)
 			end
 			if (ok and due) or asked then
 				pcall(function()
@@ -3801,7 +3818,7 @@ local function open_field(roster: Roster, agent: C.Agent)
 	select_pane(roster, agent.pane)
 	Reply.draft(ui, agent, os.time())
 	ui.editing = agent.pane
-	local editor = card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
+	local editor = (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor"
 	queue_frame(roster, { editor }, editor)
 end
 
@@ -4374,6 +4391,8 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	-- omp's drawer in the open card (lib/drawer.luau).
+	if string.sub(act, 1, 7) == "drawer-" and require("./lib/drawer").act(roster, act, value) then return end
 	if act == "ask-tray" and tonumber(value) ~= nil then
 		-- The ask bubble's motion (lib/ask_bubble.luau), before the act turns it.
 		local pane = tonumber(value) :: number
@@ -5300,6 +5319,11 @@ local function on_focus(roster: Roster, id: string)
 	local keep = string.match(id, "%.keep%-([^%.]+)%.editor$")
 	if keep ~= nil then
 		keep = string.gsub(keep, "%%(%x%x)", function(byte) return string.char(tonumber(byte, 16) :: number) end)
+		-- Other… and Note in omp's drawer (lib/v_drawer.luau) open a field: an
+		-- open search closes first, as before any other field (below).
+		if ui.search_open and (string.match(keep, "^drawer%-other=") ~= nil or string.match(keep, "^drawer%-note=") ~= nil) then
+			close_search(roster, false)
+		end
 		local resume = if keep == "unchoose" then ui.choosing else nil
 		local searching = ui.search_open == true and (keep == "stay" or keep == "row-clear" or string.match(keep, "^view%-") ~= nil
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
@@ -5318,7 +5342,7 @@ local function on_focus(roster: Roster, id: string)
 			if path ~= nil then queue_frame(roster, nil, path) end
 		elseif ui.editing ~= nil then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing)
-			if agent ~= nil then queue_frame(roster, nil, card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor") end
+			if agent ~= nil then queue_frame(roster, nil, (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor") end
 		else
 			queue_frame(roster, nil, "main.app")
 		end
@@ -5730,6 +5754,22 @@ require("./lib/form_answers").source = function(pane: number): any
 	return Transcript.ask_form(pane)
 end
 
+-- What the controls of omp's drawer in the open card call (lib/drawer.luau).
+require("./lib/drawer").wire({
+	perform = perform,
+	form_change = form_change,
+	send_answer = send_answer,
+	make_action = make_action,
+	identity = Route.identity,
+	answer_form_field = answer_form_field,
+	open_field = open_field,
+	commit = form_text,
+	find_agent = find_agent,
+	drop_form = function(roster: any, pane: number, agent: any?)
+		require("./lib/form_answers").drop(roster.forms, pane, agent)
+	end,
+})
+
 tern.block.define("roster", {
 	-- Native editing (lib/native.luau): a click or tap places the caret in the
 	-- field that holds Tern's focus, a drag or ⇧-arrows select, and an edit over
@@ -5792,6 +5832,10 @@ tern.block.define("roster", {
 		local extra: any = ctx
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
+		-- Where the open card's drawer draws its rows and fields (lib/v_drawer.luau).
+		extra.card_path = function(open: C.Agent): string
+			return card_path(roster, open, ctx)
+		end
 		local restore_ready = roster.started
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
@@ -5873,7 +5917,7 @@ tern.block.define("roster", {
 		if roster.view_state.pending then
 			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
 				elseif ui.search_open then Search.ROW
-				elseif ui.editing ~= nil and agent ~= nil then card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
+				elseif ui.editing ~= nil and agent ~= nil then (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor"
 				else nil
 			ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
 				function(callback) queue_frame(roster, nil, nil, nil, callback) end,
@@ -6017,6 +6061,7 @@ tern.block.define("roster", {
 			return true
 		end
 		perform(roster, command.act, command.value, command.n, command.key)
+		require("./lib/drawer").after(roster)
 		return true
 	end,
 
@@ -6028,6 +6073,7 @@ tern.block.define("roster", {
 			if not roster.excess then
 				local ok, due = pcall(look, roster)
 				if ok and due then
+					pcall(require("./lib/drawer").after, roster)
 					cx:render()
 				end
 			end
@@ -6059,6 +6105,16 @@ tern.block.define("roster", {
 			perform(roster, "crew-pick", (ev :: any).item, nil, nil)
 			cx:render()
 			return
+		elseif ev.ev == "select" and require("./lib/drawer").select(roster, ev) then
+			-- A row or a tab of omp's drawer in the open card (lib/drawer.luau).
+		elseif ev.ev == "focus" and type(ev.id) == "string" and require("./lib/v_drawer").focus_target(roster.ui, ev.id) ~= nil then
+			-- One of Radar's fields in omp's drawer (lib/drawer.luau). An open
+			-- search closes first, as before any other field (`on_focus`).
+			if roster.ui.search_open then
+				close_search(roster, false)
+				queue_frame(roster, nil, ev.id)
+			end
+			require("./lib/drawer").focus(roster, ev.id)
 		elseif ev.ev == "focus" and type(ev.id) == "string" then
 			-- A tap on the classifier model row's field (lib/model_pick.luau).
 			local picked = require("./lib/model_pick").focus(roster.ui.sheet, ev.id, (roster :: any).mp_api)
@@ -6148,6 +6204,8 @@ tern.block.define("roster", {
 		else
 			return
 		end
+		-- omp's tab follows the tab the open card's drawer shows.
+		require("./lib/drawer").after(roster)
 		pcall(function()
 			cx:render()
 			cx:save()

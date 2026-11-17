@@ -328,6 +328,8 @@ end
 function FormAnswers.dialog(state: State): C.Dialog
 	local dialog = Ask.dialog(read_of(state));
 	(dialog :: any).answers = true
+	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
+	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
 	return dialog
 end
 

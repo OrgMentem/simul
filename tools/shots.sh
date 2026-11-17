@@ -8,11 +8,12 @@
 # second card folded to its header (a click on it), and the last steps open a
 # line in place, start an agent through the common composer and resume a past
 # session (projects-open, projects-new-agent, projects-resuming and the phone
-# shots). The dialog-* shots answer an agent's ask dialog
-# on its card (the fixture's dock, answered by its stub): busy6's two
+# shots). The dialog-* shots answer an agent's ask dialog in omp's drawer
+# on its open card (the fixture's dock, answered by its stub): busy6's two
 # questions (the second multi-select, then the review), the baseline's
 # Other… with an answer typed in the card, and a note added to one of its
-# options (dialog-note). The wide header is one row (view tabs, the search and
+# options (dialog-note); `tools/shots.sh dialog` takes them alone, with omp
+# 18.22's HTML form (dialog-drawer). The wide header is one row (view tabs, the search and
 # the settings icon); at 640 px wide or less, or 500 px high or less, the one
 # row at the roster's foot takes its place (lib/v_row.luau). The names are the
 # ones the docs site references under docs/assets/screenshots/.
@@ -275,6 +276,74 @@ travel() {
 # A failed refresh is one error toast (about 4 s long) over the last good
 # roster, no banner and no status: shoot it as soon as it is up.
 toast_shot() { t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
+# A dialog answered in omp's drawer on its open card (0.153.0; the default run
+# and `tools/shots.sh dialog`), at the window's size: busy6's SHIP asks two
+# questions, the second multi-select. Answers change only the fixture, and a
+# scenario switch forgets them. The digit chords are ⌃1–⌃8 (Tern takes ⌥1–⌥9
+# and ⌘1–⌘9 for its tabs). A click on an open card's header closes it
+# (0.24.2), so `esc` first: then the click on the dialog card's header opens it
+# whatever was open before.
+dialog_wide() {
+	scenario busy6
+	t key 1
+	t key escape
+	t click '.ar-card.is-needs.is-dialog .ar-card-main'
+	shot dialog-card
+	# ⌃2 answers the first question; the second, a multi-select one, shows.
+	t key ctrl+2
+	sleep 2
+	# ⌃1 and ⌃3 check two rows; nothing goes until the button.
+	t key ctrl+1
+	t key ctrl+3
+	shot dialog-checks
+	# ⌥⏎ presses next: the review lists the answers before Submit.
+	t ctl key Alt+Enter >/dev/null
+	shot dialog-review
+	# The baseline's SHIP: the field over Other… opens the card's own field,
+	# and omp's own field step follows with the same field.
+	scenario baseline
+	t key 1
+	t key escape
+	t click '.ar-card.is-needs.is-dialog .ar-card-main'
+	sleep 1.5
+	t click '.ar-card.is-dialog .ar-dw-other .sf-editor'
+	sleep 1.5
+	t type 'after the release notes are merged'
+	shot dialog-own
+	# The draft goes, so no later shot shows it.
+	t key cmd+a
+	t key backspace
+	t key escape
+	# ⇥ gives the dialog the keys, the cursor on SHIP's recommended second
+	# option, and n opens omp's field for its note; the card's field keeps the
+	# focus meanwhile.
+	scenario baseline
+	t key 1
+	t key escape
+	t click '.ar-card.is-needs.is-dialog .ar-card-main'
+	sleep 1.5
+	t key tab
+	t key n
+	sleep 2.5
+	t type 'tag after the notes are merged'
+	t key cmd+enter
+	shot dialog-note
+	t key escape
+}
+# busy6's dialog card on the phone layout: the message it asked with, then
+# omp's drawer, all in the card's one scroller; then the scroller moved down to
+# the options (the lane stays where it is).
+dialog_phone() {
+	scenario busy6
+	t key escape
+	t click '.ar-card.is-needs.is-dialog .ar-card-main'
+	shot phone-dialog
+	t ctl move 190 520
+	t ctl wheel 0 600
+	# The pointer leaves the card, so no option shows its hover.
+	t ctl move 380 830
+	shot phone-dialog-options
+}
 mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
@@ -296,6 +365,32 @@ if [ "${1:-}" = context ]; then
 			shot "context-$state-$label"
 		done
 	done
+	t log
+	exit
+fi
+# `tools/shots.sh dialog`: the dialog shots alone, then omp 18.22's HTML form
+# (the askdrawer scenario's COMPCT, first in its queue) in the open card:
+# context with bold, code and a numbered list, its long options in full, Other…
+# and omp's buttons (dialog-drawer, phone-dialog-drawer).
+if [ "${1:-}" = dialog ]; then
+	t start
+	sleep 2
+	t key escape
+	t click '[title="Agents"]'
+	t size 1728 1050
+	t theme dark
+	dialog_wide
+	scenario askdrawer
+	t key 1
+	t key escape
+	open_title COMPCT
+	shot dialog-drawer
+	t size 390 844
+	dialog_phone
+	scenario askdrawer
+	t key escape
+	open_title COMPCT
+	shot phone-dialog-drawer
 	t log
 	exit
 fi
@@ -695,9 +790,12 @@ if [[ "${1:-}" = return-key* ]]; then
 					t click '.ar-card.is-needs.is-dialog .ar-card-main'
 					sleep 0.6
 					if [ "$field" = answer ]; then
-						t click '.ar-card.is-dialog .ar-ask-field.is-other .sf-editor'
+						# The field over Other… in omp's drawer.
+						t click '.ar-card.is-dialog .ar-dw-other .sf-editor'
 					else
-						t click '.ar-card.is-dialog .ar-ask-field.is-note2 .sf-editor'
+						# The dialog's keys: a note on SHIP's recommended second option.
+						t key tab
+						t key n
 					fi
 					sleep 1
 					;;
@@ -1011,54 +1109,8 @@ scenario quiet
 shot quiet
 scenario baseline
 
-# --- A dialog answered on its card (1728 x 1050, dark) ---------------------------
-# busy6's SHIP asks two questions, the second multi-select. Answers change only
-# the fixture, and a scenario switch forgets them. The digit chords are ⌃1–⌃8
-# (Tern takes ⌥1–⌥9 and ⌘1–⌘9 for its tabs).
-# A click on an open card's header closes it (0.24.2), so `esc` first: then
-# the click on the dialog card's header opens it whatever was open before.
-scenario busy6
-t key 1
-t key escape
-t click '.ar-card.is-needs.is-dialog .ar-card-main'
-shot dialog-card
-# ⌃2 answers the first question; the second, a multi-select one, shows.
-t key ctrl+2
-sleep 2
-# ⌃1 and ⌃3 check two rows; nothing goes until the button.
-t key ctrl+1
-t key ctrl+3
-shot dialog-checks
-# ⌥⏎ presses next: the review lists the answers before Submit.
-t ctl key Alt+Enter >/dev/null
-shot dialog-review
-# The baseline's SHIP: Other… opens omp's field and the card's own field.
-scenario baseline
-t key 1
-t key escape
-t click '.ar-card.is-needs.is-dialog .ar-card-main'
-sleep 1.5
-t click '.ar-card.is-dialog .ar-ask-field.is-other .sf-editor'
-sleep 1.5
-t type 'after the release notes are merged'
-shot dialog-own
-# The draft goes, so no later shot shows it.
-t key cmd+a
-t key backspace
-t key escape
-# The editor over SHIP's second pencil opens omp's field for that note.
-# The same card field keeps focus while the pane changes its dialog step.
-scenario baseline
-t key 1
-t key escape
-t click '.ar-card.is-needs.is-dialog .ar-card-main'
-sleep 1.5
-t click '.ar-card.is-dialog .ar-ask-field.is-note2 .sf-editor'
-sleep 2.5
-t type 'tag after the notes are merged'
-t key cmd+enter
-shot dialog-note
-t key escape
+# --- A dialog answered in omp's drawer on its card (1728 x 1050, dark) ---------
+dialog_wide
 
 # --- 1200 x 860: three columns (needs you, working, idle) ------------------------
 scenario baseline
@@ -1130,18 +1182,7 @@ t size 390 844
 # A tap on the dialog card: the card before it shows its header alone above it.
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-second
-# busy6's dialog card: the message it asked with, its first question and the
-# options as 40 px buttons, all in the card's one scroller; then the scroller
-# moved down to the options (the lane stays where it is).
-scenario busy6
-t key escape
-t click '.ar-card.is-needs.is-dialog .ar-card-main'
-shot phone-dialog
-t ctl move 190 520
-t ctl wheel 0 600
-# The pointer leaves the card, so no option shows its hover.
-t ctl move 380 830
-shot phone-dialog-options
+dialog_phone
 # The carousel: busy6's fourth card open, the header of the third at the
 # lane's top edge and the header of the fifth right above the fade. The dialog
 # card's options were scrolled above, so the tap would land on an option (or

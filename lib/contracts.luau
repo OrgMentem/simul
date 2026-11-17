@@ -688,7 +688,9 @@ export type Reason = {
 -- transcript (the ask call's first question: the card shows them as text and
 -- `answer in its pane`) or, with `live`, from the dialog in the agent's pane
 -- (lib/ask.luau), which the card answers (act `answer`).
-export type Dialog = { question: string, options: { string }, live: Live? }
+-- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
+-- the open card draws again (lib/v_drawer.luau); nil without one.
+export type Dialog = { question: string, options: { string }, live: Live?, tree: any? }
 
 -- What the dialog in the pane shows now (omp 18.15, read through
 -- `cx.session:surface`). `step`: question (its options), custom (omp's own
@@ -1940,6 +1942,17 @@ export type ViewCtx = {
 	glide_caught: Lane?,
 	-- The carousel's distances, roll and place (lib/carousel.luau).
 	carousel: CarouselView?,
+	-- The card's own answers to forms by pane (roster.forms,
+	-- lib/form_answers.luau), for the ✓ on the tabs of omp's drawer in the
+	-- open card (lib/v_drawer.luau).
+	forms: { [number]: any }?,
+	-- A card's node path as the roster finds it (roster.luau `card_path`), for
+	-- the paths of the drawer's rows and fields.
+	card_path: ((agent: Agent) -> string)?,
+	-- The roster's own `ui`: a crew member's view draws with a copy of it
+	-- (lib/v_crew.luau), and the drawer keeps its state by the roster's
+	-- (lib/v_drawer.luau).
+	ui_root: Ui?,
 }
 
 -- Node paths ------------------------------------------------------------------

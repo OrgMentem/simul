@@ -1,0 +1,870 @@
+--!strict
+-- omp's own ask drawer in the open card (0.153.0; user, 2026-11-17, of the
+-- card beside omp's drawer: "this is a poor replacement for the original … is
+-- there any way we can draw the real ask drawer? switching panes isn't a good
+-- option for mobile"; then design A of branch prototype/ask-drawer: "build A").
+--
+-- The window half reads the agent's dialog from its pane and publishes the
+-- drawer's nodes with it (`dialog.tree`, lib/ask.luau `Ask.tree`). The open
+-- card draws those nodes again, with the same kinds, roles and spans, in the
+-- place of its own question and rows: Tern's stylesheet styles omp's drawer by
+-- role, not by pane, so the card shows omp's drawer (a probe plugin showed it
+-- on 2026-11-17, Tern 0.9.26, omp 18.22.0): its tabs, its text with bold, code
+-- and lists, every option in full, Other…, Hide, Cancel, Next, Note, Submit.
+-- Over omp's nodes go the card's own answers (picks, checks, Other's text,
+-- notes, text fields, errors, the tabs' ✓ and the Review's rows), and each
+-- control does the card's act (lib/drawer.luau). Without a tree (an older
+-- omp, a dialog past Ask.tree's size) the card draws its own rows.
+--
+-- omp draws only the tab it shows. A tab the card shows that omp does not draw
+-- yet comes from the last copy of that tab, else omp's, dimmed, until the next
+-- read; the roster moves omp's tab to the card's (lib/drawer.luau `after`).
+--
+-- Keys: the root is `drawer`; every other node of omp's takes `m` + omp's id
+-- with its punctuation as `_` (unique in the drawer). Radar's own fields (a
+-- text field, Other's answer, a note) sit in a group `g<field>` beside the
+-- field's options (`g0`, inside the options' wrapper `opts`, for a plain ask),
+-- so a field keeps its path from closed to open and through omp's own field
+-- step, and the phone keeps its keyboard. Other… and Note lead straight to
+-- typing: a transparent field over each takes the tap (roster.luau `on_focus`
+-- keep-taps), since the iPhone raises its keyboard only for a tap that lands
+-- on a field, and omp's rows and buttons take no field inside them.
+
+local C = require("./contracts")
+local Model = require("./model")
+local AskKeys = require("./ask_keys")
+local U = require("./ui")
+
+local V = {}
+
+-- What a drawn node is, for a select on it: a list (form field `field` of the
+-- shown tab, or a plain ask's options), one of its rows (option `n`, or
+-- Other…), or the tabs (their items' ids in order).
+export type NodeInfo = {
+	kind: string,
+	field: number?,
+	n: number?,
+	other: boolean?,
+	multi: boolean?,
+	ids: { string }?,
+	form: boolean?,
+}
+
+-- The card's field maker (lib/v_card.luau `dialog_field`).
+export type FieldMaker = (ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?) -> any
+
+type Cache = { sig: string, tabs: { [number]: any } }
+
+-- What the drawer keeps by pane: each drawn node's info by its full path, the
+-- full path of each of Radar's fields by key ("f2", "note1@2" for a note on
+-- option 1 of field 2, "other", "note3"), the last copy of each tab, the ask
+-- Hide folded (its root's id: omp keeps its own drawer open, and the next ask
+-- shows open), the row a tap last touched in each field and the last of
+-- them (omp's highlighted row; field 0 is a plain ask's list), the step and
+-- tab it last drew, and the card's path it drew under.
+type PaneState = {
+	nodes: { [string]: NodeInfo },
+	fields: { [string]: string },
+	cache: Cache?,
+	hidden: string?,
+	touched: { [number]: number | string },
+	last: { j: number, row: number | string }?,
+	place: string?,
+	card: string?,
+}
+-- By roster (its `ui`, a weak key: a roster that closes takes its state with
+-- it), then by pane: two rosters may show the same agent, each under its own
+-- card path.
+local rosters: { [any]: { [number]: PaneState } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function panes_of(ui: any): { [number]: PaneState }
+	local panes = rosters[ui]
+	if panes == nil then
+		local made: { [number]: PaneState } = {}
+		rosters[ui] = made
+		return made
+	end
+	return panes
+end
+
+local function pane_state(ui: any, pane: number): PaneState
+	local panes = panes_of(ui)
+	local s: PaneState? = panes[pane]
+	if s == nil then
+		local made: PaneState = { nodes = {}, fields = {}, cache = nil, hidden = nil, touched = {}, last = nil, place = nil, card = nil }
+		panes[pane] = made
+		return made
+	end
+	return s
+end
+
+-- The state of `pane` in the roster of `ui`, if the drawer drew it there.
+local function state_of(ui: any, pane: number): PaneState?
+	local panes = rosters[ui]
+	return if panes ~= nil then panes[pane] else nil
+end
+
+-- Drops what the drawer kept for panes whose agent no longer shows a drawer.
+local function prune(ui: any, list: C.List?)
+	local panes = rosters[ui]
+	if panes == nil or next(panes) == nil then
+		return
+	end
+	local shown: { [number]: boolean } = {}
+	for _, agent in (if list ~= nil then list.agents else {}) :: { C.Agent } do
+		local dialog = Model.live(agent)
+		if dialog ~= nil and dialog.tree ~= nil then
+			shown[agent.pane] = true
+		end
+	end
+	for pane in panes do
+		if not shown[pane] then
+			panes[pane] = nil
+		end
+	end
+end
+
+function V.key(id: string): string
+	return "m" .. string.gsub(id, "[^%w]", "_")
+end
+
+local function walk(node: any, visit: (any) -> boolean): any?
+	if type(node) ~= "table" then
+		return nil
+	end
+	if visit(node) then
+		return node
+	end
+	for _, kid in (if type(node.c) == "table" then node.c else {}) :: { any } do
+		local found = walk(kid, visit)
+		if found ~= nil then
+			return found
+		end
+	end
+	return nil
+end
+
+local function role_of(node: any): string
+	return if type(node.p) == "table" and type(node.p.role) == "string" then node.p.role else ""
+end
+
+local function spans_text(spans: any): string
+	local out: { string } = {}
+	for _, span in (if type(spans) == "table" then spans else {}) :: { any } do
+		if type(span) == "table" and type(span.t) == "string" and span.s ~= "success" then
+			table.insert(out, span.t)
+		end
+	end
+	return table.concat(out)
+end
+
+local function span(t: string, s: string?): any
+	return if s ~= nil then { t = t, s = s } else { t = t }
+end
+
+-- Which tab (1-based, the Review last) the tree draws, and its tabs' items.
+local function tree_tab(tree: any): (number?, { any })
+	local tabs = walk(tree, function(node: any): boolean
+		return node.k == "tabs" and role_of(node) == "omp.ask.questions"
+	end)
+	if tabs == nil then
+		return nil, {}
+	end
+	local items: { any } = if type(tabs.p.items) == "table" then tabs.p.items else {}
+	for i, item in items do
+		if type(item) == "table" and item.id == tabs.p.active then
+			return i, items
+		end
+	end
+	return nil, items
+end
+
+-- The tab the card shows (1-based, the Review after the last question).
+local function card_tab(live: C.Live, count: number): number?
+	if live.step == "review" then
+		return count
+	end
+	return live.at or (if count > 0 then 1 else nil)
+end
+
+local function signature(tree: any, items: { any }): string
+	local parts: { string } = { tostring(tree.id) }
+	for _, item in items do
+		table.insert(parts, spans_text(if type(item) == "table" then item.label else nil))
+	end
+	return table.concat(parts, "\1")
+end
+
+-- The tree to draw for the card's tab: omp's when it draws that tab, else the
+-- last copy of it, else omp's (stale: it draws dimmed and inert).
+local function pick_tree(s: PaneState, tree: any, live: C.Live): (any, boolean)
+	local at, items = tree_tab(tree)
+	if at == nil then
+		return tree, false
+	end
+	local sig = signature(tree, items)
+	local held = s.cache
+	if held == nil or held.sig ~= sig then
+		held = { sig = sig, tabs = {} }
+		s.cache = held
+	end
+	local tabs = (held :: Cache).tabs
+	tabs[at] = tree
+	local want = card_tab(live, #items)
+	if want == nil or want == at then
+		return tree, false
+	end
+	local copy = tabs[want]
+	if copy ~= nil then
+		return copy, false
+	end
+	return tree, true
+end
+
+-- The tab the card shows and the one omp draws (lib/drawer.luau moves omp's).
+function V.wanted_tab(agent: C.Agent): (number?, number?)
+	local dialog, live = Model.live(agent)
+	local tree = if dialog ~= nil then dialog.tree else nil
+	if tree == nil or live == nil then
+		return nil, nil
+	end
+	local at, items = tree_tab(tree)
+	return card_tab(live, #items), at
+end
+
+-- The ✓ of each tab whose every field has an answer in the card's store.
+local function done_tabs(store: any): { [number]: boolean }?
+	if type(store) ~= "table" or type(store.spec) ~= "table" then
+		return nil
+	end
+	local out: { [number]: boolean } = {}
+	for t, tab in store.spec.tabs do
+		local done = #tab.fields > 0
+		for _, fi in tab.fields do
+			local field = store.spec.fields[fi]
+			local value = store.values[fi]
+			local answered = false
+			if field.kind == "text" then
+				answered = value ~= nil and string.find(value.text or "", "%S") ~= nil
+			elseif value ~= nil then
+				answered = next(value.picks) ~= nil or (value.other and string.find(value.own or "", "%S") ~= nil)
+			end
+			if not answered then
+				done = false
+			end
+		end
+		out[t] = done
+	end
+	return out
+end
+
+type Ctx = {
+	ctx: C.ViewCtx,
+	agent: C.Agent,
+	dialog: C.Dialog,
+	live: C.Live,
+	pane: number,
+	s: PaneState,
+	store: any?,
+	field: FieldMaker,
+	stop: AskKeys.Stop?,
+	busy: boolean,
+	j: number,
+}
+
+local function act(m: Ctx, value: string): any?
+	return if m.busy then nil else { click = value }
+end
+
+-- The key of the card's field open on this dialog, and a note's form field.
+local function editing_key(m: Ctx): (string?, number?)
+	local ui = m.ctx.ui
+	if ui.editing ~= m.pane or not Model.answer_field(ui, m.agent) then
+		return nil, nil
+	end
+	return Model.answer_input_key(ui, m.agent), Model.answer_input_group(ui, m.agent)
+end
+
+local function note_detail(note: string?, picked: boolean): any?
+	if note == nil or note == "" then
+		return nil
+	end
+	return { span(if picked then "  ✎ " else "  ✎ draft · ", "dim"), span((string.gsub(note, "%s+", " ")), "em") }
+end
+
+-- The highlighted row of form field `j` (0: a plain ask's list): the dialog
+-- keys' cursor, else the row last touched.
+local function highlight(m: Ctx, j: number): (number | string)?
+	local stop = m.stop
+	if stop ~= nil and stop.kind == "option" and (stop.fi or 0) == j then
+		return stop.n
+	end
+	if stop ~= nil and stop.kind == "other" and j == 0 then
+		return "other"
+	end
+	return m.s.touched[j]
+end
+
+-- Other…'s tap field, over the options' last row: its focus opens Radar's
+-- field for the answer (`drawer-other`), so the phone's keyboard comes up with
+-- it, as the card's own Other is a field. `tall`: the row has omp's hint line.
+local function other_tap(value: string, tall: boolean): any
+	return U.tap_field("ar-keep-tap ar-dw-other" .. (if tall then " is-tall" else ""), "keep-drawer-other=" .. value)
+end
+
+local convert: (node: any, m: Ctx, path: string, key: string?) -> any?
+
+local function kids_of(node: any, m: Ctx, path: string): { any }
+	local out: { any } = {}
+	for _, kid in (if type(node.c) == "table" then node.c else {}) :: { any } do
+		local made = convert(kid, m, path, nil)
+		if made ~= nil then
+			table.insert(out, made)
+		end
+	end
+	return out
+end
+
+-- A form field's options (under the field node at `path`): the card's picks,
+-- Other's text and notes over omp's rows, and Other…'s tap field, in the
+-- wrapper `opts`.
+local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j: number): any
+	local key = V.key(node.id)
+	local mine = path .. ".opts." .. key
+	local p = table.clone(node.p or {})
+	p.key = key
+	local multi = lf ~= nil and lf.kind == "many"
+	m.s.nodes[mine] = { kind = "list", field = j, multi = multi, form = true }
+	local rows: { any } = {}
+	local lit = highlight(m, j)
+	local selected: string? = nil
+	local tall = false
+	for _, item in (if type(node.c) == "table" then node.c else {}) :: { any } do
+		if type(item) ~= "table" or item.k ~= "item" then
+			continue
+		end
+		local ikey = V.key(item.id)
+		local ipath = mine .. "." .. ikey
+		local ip = table.clone(item.p or {})
+		ip.key = ikey
+		local tail = string.match(item.id, "/([^/]+)$") or ""
+		local at = tonumber(string.match(tail, "^o(%d+)$"))
+		if at ~= nil then
+			local n = at + 1
+			m.s.nodes[ipath] = { kind = "row", field = j, n = n, multi = multi, form = true }
+			if lf ~= nil then
+				local picked = lf.picked[n] == true
+				ip.tone = if picked then "accent" else nil
+				ip.icon = if picked and multi then "check" else nil
+				local noted = note_detail(if lf.notes ~= nil then lf.notes[tostring(n)] else nil, picked)
+				if noted ~= nil then
+					ip.detail = noted
+				end
+			end
+			ip.actions = if ip.disabled or m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d:%d", m.pane, j, n), label = "Add a note", icon = "pen" } } }
+			if lit == n then
+				selected = ipath
+			end
+		elseif tail == "other" then
+			m.s.nodes[ipath] = { kind = "row", field = j, other = true, multi = multi, form = true }
+			if lf ~= nil then
+				local own = lf.own or ""
+				ip.label = if own ~= "" then { span("Other: ", "muted"), span((string.gsub(own, "%s+", " "))) } else { span("Other…") }
+				ip.tone = if own ~= "" then "accent" else nil
+				ip.icon = if own ~= "" and multi then "check" else nil
+			end
+			ip.actions = nil
+			tall = ip.detail ~= nil
+			if lit == "other" then
+				selected = ipath
+			end
+		end
+		table.insert(rows, U.node("item", ip))
+	end
+	p.selected = selected
+	local kids: { any } = { U.node("list", p, rows) }
+	if lf ~= nil and lf.other and not m.busy and editing_key(m) ~= "f" .. j then
+		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j), tall))
+	end
+	return U.div("ar-dw-opts", kids, "opts")
+end
+
+-- One field of a form's shown tab (omp's `omp.ask.field` col), with the card's
+-- answer over omp's: the options' picks, and Radar's own field for a text
+-- field, for Other's answer while it is open, and for a note while it is open.
+local function form_field(node: any, m: Ctx, path: string): any
+	m.j += 1
+	local j = m.j
+	local key = V.key(node.id)
+	local mine = path .. "." .. key
+	local lf = if m.live.fields ~= nil then m.live.fields[j] else nil
+	local open, group = editing_key(m)
+	local gkey, fkey = "g" .. j, "f" .. j
+	local fields = m.s.fields
+	local kids: { any } = {}
+	local had_error = false
+	local text_drawn = false
+	for _, kid in (if type(node.c) == "table" then node.c else {}) :: { any } do
+		if type(kid) ~= "table" then
+			continue
+		end
+		local role = role_of(kid)
+		if kid.k == "list" and role == "omp.ask.options" then
+			table.insert(kids, form_options(kid, m, mine, lf, j))
+		elseif role == "omp.ask.label" then
+			local made = convert(kid, m, mine, nil)
+			if made ~= nil then
+				table.insert(kids, made)
+			end
+		elseif role == "omp.ask.error" then
+			had_error = true
+			if lf ~= nil and lf.error ~= nil then
+				local p = table.clone(kid.p or {})
+				p.key = V.key(kid.id)
+				p.spans = { span(lf.error, "error") }
+				table.insert(kids, U.node(kid.k, p))
+			end
+		elseif lf ~= nil and lf.kind == "text" and not text_drawn then
+			-- A text field's well or omp's live editor: Radar's own field in its
+			-- place, once; a one-line field (omp's well, its live input) keeps
+			-- one line's height.
+			text_drawn = true
+			local line = role == "omp.ask.well" or kid.k == "input"
+			local label = if lf.label ~= "" then lf.label else "Your answer"
+			table.insert(kids, U.div("ar-dw-group" .. (if line then " is-line" else ""), {
+				m.field(m.ctx, m.agent, fkey, label .. "…", open == fkey, lf.value),
+			}, gkey))
+		end
+		-- Anything else (omp's own Other or note editor, its note line): the
+		-- card's field stands in below while it is open.
+	end
+	if lf ~= nil and lf.kind == "text" then
+		fields[fkey] = mine .. "." .. gkey .. "." .. fkey
+	elseif lf ~= nil then
+		-- Every field this one can open has its path known before it opens, so
+		-- the roster's focus right after the tap finds it (it draws on the next
+		-- render, which comes before the focus).
+		if lf.other then
+			fields[fkey] = mine .. "." .. gkey .. "." .. fkey
+		end
+		for n in lf.options do
+			fields["note" .. n .. "@" .. j] = mine .. "." .. gkey .. ".note" .. n .. ".target"
+		end
+		local open_kids: { any } = {}
+		if lf.other and open == fkey then
+			table.insert(open_kids, m.field(m.ctx, m.agent, fkey, "Your own answer…", true, lf.own))
+		end
+		if open ~= nil and group == j and string.match(open, "^note%d+$") ~= nil then
+			local n = tonumber(string.sub(open, 5)) :: number
+			table.insert(open_kids, U.node("text", { key = "notefor", role = "omp.ask.note", spans = { span("Note for " .. (lf.options[n] or "the answer")) }, wrap = "word" }))
+			table.insert(open_kids, m.field(m.ctx, m.agent, open, "Your note…", true, if lf.notes ~= nil then lf.notes[tostring(n)] else nil, nil))
+		end
+		if #open_kids > 0 then
+			table.insert(kids, U.div("ar-dw-group", open_kids, gkey))
+		end
+	end
+	if not had_error and lf ~= nil and lf.error ~= nil then
+		table.insert(kids, U.node("text", { key = "err", role = "omp.ask.error", spans = { span(lf.error, "error") } }))
+	end
+	local p = table.clone(node.p or {})
+	p.key = key
+	return U.node(node.k, p, kids)
+end
+
+-- A plain ask's options (omp 18.15's shape; their parent at `path`): the
+-- card's checks over omp's rows, Other…'s tap field, and Radar's field for
+-- Other's answer or a note once it opens, before omp's own field step shows
+-- (`g0`, the path that step's field keeps).
+local function plain_options(node: any, m: Ctx, path: string): any
+	local key = V.key(node.id)
+	local mine = path .. ".opts." .. key
+	local p = table.clone(node.p or {})
+	p.key = key
+	local live = m.live
+	m.s.nodes[mine] = { kind = "list", multi = live.multi, form = false }
+	local held = m.ctx.ui.checks
+	local checks = if held ~= nil then held[tostring(m.pane)] else nil
+	local picked = if live.multi and checks ~= nil and checks.question == m.dialog.question then checks.picked else live.picked
+	local lit = highlight(m, 0)
+	local selected: string? = nil
+	local tall = false
+	local rows: { any } = {}
+	for _, item in (if type(node.c) == "table" then node.c else {}) :: { any } do
+		if type(item) ~= "table" or item.k ~= "item" then
+			continue
+		end
+		local ikey = V.key(item.id)
+		local ipath = mine .. "." .. ikey
+		local ip = table.clone(item.p or {})
+		ip.key = ikey
+		local tail = string.match(item.id, "/([^/]+)$") or ""
+		local at = tonumber(string.match(tail, "^option:(%d+)$"))
+		if at ~= nil then
+			local n = at + 1
+			m.s.nodes[ipath] = { kind = "row", n = n, multi = live.multi, form = false }
+			local on = picked[n] == true
+			ip.tone = if on then "accent" else nil
+			ip.icon = if on and live.multi then "check" else nil
+			ip.actions = if m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d", m.pane, n), label = "Add a note", icon = "pen" } } }
+			if lit == n then
+				selected = ipath
+			end
+		elseif tail == "other" then
+			m.s.nodes[ipath] = { kind = "row", other = true, form = false }
+			ip.actions = nil
+			tall = ip.detail ~= nil
+			if lit == "other" then
+				selected = ipath
+			end
+		end
+		table.insert(rows, U.node("item", ip))
+	end
+	p.selected = selected
+	local fields = m.s.fields
+	fields["other"] = path .. ".opts.g0.other"
+	for n in m.dialog.options do
+		fields["note" .. n] = path .. ".opts.g0.note" .. n .. ".target"
+	end
+	local kids: { any } = { U.node("list", p, rows) }
+	local open = editing_key(m)
+	if open == "other" or (open ~= nil and string.match(open, "^note%d+$") ~= nil) then
+		local note = open ~= "other"
+		table.insert(kids, U.div("ar-dw-group", { m.field(m.ctx, m.agent, open :: string, if note then "Your note…" else "Your answer…", true, nil) }, "g0"))
+	elseif live.other and not m.busy then
+		table.insert(kids, other_tap(tostring(m.pane), tall))
+	end
+	return U.div("ar-dw-opts", kids, "opts")
+end
+
+-- The tabs: the card's tab active, a ✓ on each tab before it that the card's
+-- answers fill (omp marks the tabs it has left).
+local function tabs_node(node: any, m: Ctx, path: string): any
+	local key = V.key(node.id)
+	local p = table.clone(node.p or {})
+	p.key = key
+	local items: { any } = {}
+	local ids: { string } = {}
+	local done = done_tabs(m.store)
+	local count = if type(node.p.items) == "table" then #node.p.items else 0
+	local want = card_tab(m.live, count)
+	for i, item in (if type(node.p.items) == "table" then node.p.items else {}) :: { any } do
+		local copy = table.clone(item)
+		table.insert(ids, tostring(item.id))
+		if done ~= nil and i < count then
+			local label = spans_text(item.label)
+			copy.label = if done[i] and want ~= nil and i < want then { span("✓ ", "success"), span(label) } else { span(label) }
+		end
+		table.insert(items, copy)
+		if want == i then
+			p.active = item.id
+		end
+	end
+	p.items = items
+	p.title = nil
+	p.actions = if m.busy then nil else { click = "select" }
+	m.s.nodes[path .. "." .. key] = { kind = "tabs", ids = ids, form = m.live.form == true }
+	return U.node("tabs", p)
+end
+
+-- The Review's rows and line from the card's answers.
+local function review_node(node: any, m: Ctx): any
+	local p = table.clone(node.p or {})
+	p.key = V.key(node.id)
+	local role = role_of(node)
+	if role == "omp.ask.notice" and m.live.notice ~= nil then
+		local notice = m.live.notice :: string
+		local cut = string.find(notice, " · ", 1, true)
+		if string.find(notice, "a fix", 1, true) ~= nil and cut ~= nil then
+			p.spans = { span(string.sub(notice, 1, cut - 1), "warning"), span(string.sub(notice, cut)) }
+		else
+			p.spans = { span(notice) }
+		end
+	elseif role == "omp.ask.answers" and m.live.answers ~= nil then
+		local items: { any } = {}
+		for _, row in m.live.answers :: { { k: string, v: string } } do
+			table.insert(items, { k = row.k, v = if row.v ~= "" then { span(row.v) } else { span("—", "dim") } })
+		end
+		p.items = items
+	end
+	return U.node(node.k, p)
+end
+
+-- omp's buttons by their action, and the card's act for each.
+local BUTTON_ACT: { [string]: string } = {
+	hide = "drawer-hide",
+	cancel = "drawer-cancel",
+	next = "drawer-next",
+	submit = "drawer-submit",
+	note = "drawer-note",
+	show = "answer-go",
+}
+
+local function button_node(node: any, m: Ctx): any?
+	local p = table.clone(node.p or {})
+	local key = V.key(node.id)
+	p.key = key
+	p.keys = nil
+	local click = if type(p.actions) == "table" then p.actions.click else nil
+	local step = m.live.step
+	if step == "custom" or step == "note" then
+		-- omp's own field (Other…, a note on a plain ask, or a form's note):
+		-- the card's field sends (Submit, a form note's Save), Back closes it,
+		-- and omp's external editor has no place here.
+		if click == "submit" or click == "save-note" then
+			p.actions = act(m, "send=" .. m.pane)
+		elseif click == "cancel" then
+			p.actions = act(m, "answer-back=" .. m.pane)
+		else
+			return nil
+		end
+		return U.node("button", p)
+	end
+	local mapped = if type(click) == "string" then BUTTON_ACT[click] else nil
+	if mapped == nil then
+		return nil
+	end
+	if click == "note" then
+		-- Note leads straight to typing: a transparent field over it takes the
+		-- tap (roster.luau `on_focus` keep-taps), so the phone's keyboard comes
+		-- up with the note's field. No click as well: a Mac click fires both.
+		p.actions = nil
+		if m.busy then
+			return U.node("button", p)
+		end
+		return U.div("ar-keep-control ar-dw-tapped", {
+			U.node("button", p),
+			U.tap_field("ar-keep-tap", "keep-" .. mapped .. "=" .. m.pane),
+		}, key)
+	end
+	p.actions = act(m, mapped .. "=" .. m.pane)
+	return U.node("button", p)
+end
+
+-- omp's own field step (Other… or a note on a plain ask): the card's field,
+-- open as long as omp's is (with the draft, as the card's own), under `path`
+-- (the drawer's root) at the place the question step gave it (`opts.g0`), so
+-- the focus and the phone's keyboard stay through the switch.
+local function field_slot(m: Ctx, path: string): any
+	local open = Model.answer_input_key(m.ctx.ui, m.agent)
+	local note = m.live.step == "note" or string.match(open, "^note%d+$") ~= nil
+	-- The card's field wraps its editor in `target` for a note's key only
+	-- (lib/v_card.luau `dialog_field`), whatever the step.
+	m.s.fields[open] = path .. ".opts.g0." .. open .. (if string.match(open, "^note%d+$") ~= nil then ".target" else "")
+	return U.div("ar-dw-opts", {
+		U.div("ar-dw-group", { m.field(m.ctx, m.agent, open, if note then "Your note…" else "Your answer…", true, nil) }, "g0"),
+	}, "opts")
+end
+
+local function holds_editor(node: any): boolean
+	return walk(node, function(kid: any): boolean
+		return kid.k == "editor" or kid.k == "input"
+	end) ~= nil
+end
+
+convert = function(node: any, m: Ctx, path: string, key: string?): any?
+	if type(node) ~= "table" or type(node.k) ~= "string" then
+		return nil
+	end
+	local role = role_of(node)
+	if node.k == "tabs" and role == "omp.ask.questions" then
+		return tabs_node(node, m, path)
+	elseif role == "omp.ask.field" then
+		return form_field(node, m, path)
+	elseif node.k == "list" and role == "omp.ask.options" and not m.live.form and m.live.step == "question" then
+		return plain_options(node, m, path)
+	elseif role == "omp.ask.notice" or role == "omp.ask.answers" then
+		return review_node(node, m)
+	elseif node.k == "button" then
+		return button_node(node, m)
+	end
+	local own = key or V.key(node.id)
+	local p = table.clone(node.p or {})
+	p.key = own
+	local mine = path .. "." .. own
+	if key ~= "drawer" or (m.live.step ~= "custom" and m.live.step ~= "note") then
+		return U.node(node.k, p, kids_of(node, m, mine))
+	end
+	-- The root of omp's own field step: the part that holds omp's editor
+	-- becomes the card's field.
+	local kids: { any } = {}
+	local placed = false
+	for _, kid in (if type(node.c) == "table" then node.c else {}) :: { any } do
+		if not placed and holds_editor(kid) then
+			placed = true
+			table.insert(kids, field_slot(m, mine))
+		else
+			local made = convert(kid, m, mine, nil)
+			if made ~= nil then
+				table.insert(kids, made)
+			end
+		end
+	end
+	return U.node(node.k, p, kids)
+end
+
+-- The drawer folded (Hide): omp's own hidden look, on the card only.
+local function hidden(m: Ctx, tree: any): any
+	local title = m.dialog.question
+	local _, items = tree_tab(tree)
+	local at = card_tab(m.live, #items)
+	if at ~= nil and items[at] ~= nil then
+		title = spans_text(items[at].label)
+	end
+	return U.node("col", { key = "drawer", role = "omp.editor.ask.hidden", gap = "md" }, {
+		U.node("row", { key = "acts", role = "omp.actions", align = "center", gap = "sm" }, {
+			U.node("text", { key = "sum", role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(title) }, truncate = "end" }),
+			U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = act(m, "drawer-cancel=" .. m.pane) }),
+			U.node("button", { key = "show", role = "omp.btn", text = "Show", tone = "accent", actions = act(m, "drawer-show=" .. m.pane) }),
+		}),
+	})
+end
+
+-- The open card's drawer: the `ask` node in the place of the card's question
+-- and rows, or nil when the list has no drawer for the agent's dialog (the
+-- card then draws its own). Its paths start at the card's own path, as the
+-- roster finds the card (`ctx.card_path`, roster.luau `card_path`); its state
+-- goes by the roster's own `ui` (a crew member draws with a copy of it).
+function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
+	local dialog, live = Model.live(agent)
+	local tree = if dialog ~= nil then dialog.tree else nil
+	local owner = ctx.ui_root or ctx.ui
+	if dialog == nil or live == nil or type(tree) ~= "table" then
+		-- The card draws its own rows: none of the drawer's paths hold.
+		local panes = rosters[owner]
+		if panes ~= nil then
+			panes[agent.pane] = nil
+		end
+		return nil
+	end
+	prune(owner, ctx.raw_list or ctx.list)
+	local pane = agent.pane
+	local s = pane_state(owner, pane)
+	s.nodes, s.fields = {}, {}
+	local drawn, stale = pick_tree(s, tree, live)
+	-- A row touched on one tab, or of another ask, is no row of this one:
+	-- omp's cursor starts again on each tab and each ask.
+	local place = tostring(tree.id) .. ":" .. live.step .. ":" .. tostring(live.at)
+	if s.place ~= place then
+		s.place, s.touched, s.last = place, {}, nil
+	end
+	local at = AskKeys.at(ctx.ui, agent, dialog, live)
+	local card = if ctx.card_path ~= nil then ctx.card_path(agent) else C.path_card(agent.lane, agent.pane)
+	s.card = card
+	local m: Ctx = {
+		ctx = ctx,
+		agent = agent,
+		dialog = dialog,
+		live = live,
+		pane = pane,
+		s = s,
+		store = if ctx.forms ~= nil then ctx.forms[pane] else nil,
+		field = field,
+		stop = if at ~= nil then AskKeys.stops(dialog, live)[at] else nil,
+		busy = Model.answering(ctx.ui, agent) ~= nil or stale,
+		j = 0,
+	}
+	local node: any?
+	if s.hidden ~= nil and s.hidden == tostring(tree.id) and (live.step == "question" or live.step == "review") then
+		node = hidden(m, drawn)
+	else
+		node = convert(drawn, m, card .. ".scroll.inner.ask", "drawer")
+		if node ~= nil and stale then
+			node.p.class = if node.p.class ~= nil then node.p.class .. " ar-dw-stale" else "ar-dw-stale"
+		end
+	end
+	if node == nil then
+		return nil
+	end
+	return U.div("ar-dw", { node }, "ask")
+end
+
+-- Hide folds the agent's drawer (the ask whose root id it names); Show opens it.
+function V.hide(ui: C.Ui, pane: number, id: string?)
+	pane_state(ui, pane).hidden = id
+end
+
+-- The row a tap touched in form field `j` (0: a plain ask's list).
+function V.touch(ui: C.Ui, pane: number, j: number, row: number | string)
+	local s = pane_state(ui, pane)
+	s.touched[j] = row
+	s.last = { j = j, row = row }
+end
+
+function V.touched(ui: C.Ui, pane: number, j: number): (number | string)?
+	local s = state_of(ui, pane)
+	return if s ~= nil then s.touched[j] else nil
+end
+
+-- The field and row a tap touched last on the tab shown (omp's highlighted
+-- row, which its Note notes).
+function V.last_touched(ui: C.Ui, pane: number): (number?, (number | string)?)
+	local s = state_of(ui, pane)
+	local last = if s ~= nil then s.last else nil
+	if last == nil then
+		return nil, nil
+	end
+	return last.j, last.row
+end
+
+-- The focus to send for the card being edited: a field of its dialog queued
+-- before omp's drawer drew the card (a click on a field of a closed card opens
+-- the card, and the drawer takes its rows' place) becomes the drawer's field
+-- for the same answer (roster.luau `queue_frame`). Only a wide window draws
+-- a closed card's fields where they take a click: in the phone's carousel the
+-- cards around the open one show their headers (sandbox, 2026-11-18).
+function V.focus_now(ui: C.Ui, agent: C.Agent?, focus: string): string
+	local s = if agent ~= nil then state_of(ui, agent.pane) else nil
+	if agent == nil or s == nil or s.card == nil then
+		return focus
+	end
+	local base = V.field_base(ui, agent)
+	local ask = (s.card :: string) .. ".scroll.inner.ask."
+	if base == nil or focus == base .. ".editor" or string.sub(focus, 1, #ask) ~= ask then
+		return focus
+	end
+	return base .. ".editor"
+end
+
+-- The node path of the card's open field when the drawer draws it (without
+-- `.editor`), for the roster's focus and reveal; nil when it does not.
+function V.field_base(ui: C.Ui, agent: C.Agent): string?
+	local s = state_of(ui, agent.pane)
+	if s == nil or not Model.answer_field(ui, agent) then
+		return nil
+	end
+	local key = Model.answer_input_key(ui, agent)
+	local group = Model.answer_input_group(ui, agent)
+	return if group ~= nil then s.fields[key .. "@" .. group] or s.fields[key] else s.fields[key]
+end
+
+-- What a focus on `id` in the roster of `ui` opens: the pane, the card's field
+-- key and a note's form field, when `id` is one of the drawer's fields.
+function V.focus_target(ui: C.Ui, id: string): (number?, string?, number?)
+	for pane, s in rosters[ui] or {} do
+		for key, path in s.fields do
+			if path .. ".editor" == id then
+				local plain, group = string.match(key, "^(.-)@(%d+)$")
+				if plain ~= nil then
+					return pane, plain, tonumber(group)
+				end
+				return pane, key, tonumber(string.match(key, "^f(%d+)$"))
+			end
+		end
+	end
+	return nil, nil, nil
+end
+
+-- What a `select` on `id` in the roster of `ui` is (a list, with its row
+-- `item`; or the tabs).
+function V.target(ui: C.Ui, id: string, item: string?): (number?, NodeInfo?, NodeInfo?)
+	for pane, s in rosters[ui] or {} do
+		local node = s.nodes[id]
+		if node ~= nil then
+			local row = if node.kind == "list" and type(item) == "string" then s.nodes[item] else nil
+			return pane, node, row
+		end
+	end
+	return nil, nil, nil
+end
+
+return V

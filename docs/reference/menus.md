@@ -31,6 +31,7 @@ replies opened the agent's menu.
 | A background agent's row (in a closed window) | **Copy path**, **Open terminal here**, when its folder is known |
 | A project card (its header and the space between its lines) | **Copy path**, **Open terminal here**, **Open in git block** when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane |
 | A past session's line | **Copy session file path**, **Copy resume command**; also **Copy path** and **Open terminal here** when the project's folder is known |
+| An option of omp's drawer in the open card (0.153.0) | **Add a note**, as omp's own option menu: the note field opens for that option |
 
 A menu that would hold only its header is not attached, such as an unknown
 project with fewer than two agents that need you.

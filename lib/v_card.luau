@@ -62,6 +62,7 @@ local Steps = require("./steps")
 local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
 local VCold = require("./v_cold")
+local VDrawer = require("./v_drawer")
 
 local Card = {}
 
@@ -1387,7 +1388,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	local now_dialog, live = Model.live(agent)
 	if now_dialog ~= nil or dialog then
 		local head: { any }
-		if now_dialog ~= nil and live ~= nil then
+		-- The open card draws omp's own drawer when the list has its nodes
+		-- (lib/v_drawer.luau), in the place of the card's question and rows.
+		local drawer = if open and now_dialog ~= nil then VDrawer.card(ctx, agent, dialog_field) else nil
+		if drawer ~= nil then
+			head, ask = {}, drawer
+		elseif now_dialog ~= nil and live ~= nil then
 			head, ask = live_nodes(ctx, agent, now_dialog, live)
 		else
 			head = dialog_nodes(ctx, agent)

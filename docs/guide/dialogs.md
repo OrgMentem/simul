@@ -4,6 +4,23 @@
 ask tool in agent radar"). An agent that waits on omp's `ask` dialog shows
 that dialog on its card, read from its pane each second, and the card
 answers it in place, on the Mac and on the phone:
+- *omp's own drawer* (0.153.0; user, 2026-11-17, of the card beside omp's
+  dialog: "is there any way we can draw the real ask drawer? switching panes
+  isn't a good option for mobile"): the open card draws omp's drawer itself,
+  from the nodes the window reads in the pane with the question. Tern draws
+  them as omp's drawer: the question tabs, the question and its text with
+  bold, code and lists, every option in full, Other…, and omp's **Hide**,
+  **Cancel**, **Next**, **Note** and **Submit**. The card's own answers show
+  on omp's rows, and each control does what the card's own did (the items
+  below): a pick answers a single question at once, a form keeps its answers
+  on the card until **Submit**, a tab or **Next** moves the card's form and
+  omp's tab follows, Other… and **Note** (or **Add a note** in an option's
+  menu) open the card's field in the drawer. On the phone a transparent
+  field lies over Other… and **Note**, so a tap raises the keyboard. **Hide**
+  folds the drawer on the card only, and **Show** opens it again. **Cancel**
+  is omp's own: the agent hears that the question was cancelled. A closed
+  card, and a dialog whose nodes the list does not hold (an older omp, or a
+  drawer over 500 nodes), keep the card's own rows.
 - *What it asked with* (0.30.0; the user: "the card should also show the
   pre-question response"): the open card shows the message the agent wrote
   with its question, the text before its `ask` call, and the question and

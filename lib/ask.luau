@@ -147,6 +147,9 @@ export type Read = {
 	-- (plain asks: "0".."n-1", "submit"; forms: "t0".."tn-1", "review").
 	tabs_id: string?,
 	tab_ids: { string },
+	-- The dialog's root node as the pane drew it (`Ask.dialog` copies it into
+	-- the list's `tree`).
+	root: any?,
 }
 
 export type Event = { [string]: any }
@@ -601,12 +604,47 @@ function Ask.read(tree: any): Read?
 		return nil
 	end
 	local step = ROOTS[root.p.role]
+	local read: Read?
 	if step == "hidden" then
-		return read_hidden(root, budget)
+		read = read_hidden(root, budget)
 	elseif step == "custom" then
-		return read_custom(root, budget)
+		read = read_custom(root, budget)
+	else
+		read = read_form(root, { n = Ask.MAX_NODES }) or read_ask(root, budget)
 	end
-	return read_form(root, { n = Ask.MAX_NODES }) or read_ask(root, budget)
+	if read ~= nil then
+		read.root = root
+	end
+	return read
+end
+
+-- The nodes of omp's drawer as the pane drew them, which the open card draws
+-- again (lib/v_drawer.luau): a copy of the dialog's root with each node's id,
+-- kind, props and children; nil past TREE_NODES nodes, so a huge dialog keeps
+-- the list small and the card falls back to its own rows (omp 18.22's drawer
+-- of a long form is about 60 nodes).
+local TREE_NODES = 500
+function Ask.tree(root: any): any?
+	local budget = TREE_NODES
+	local function copy(node: any): any?
+		if type(node) ~= "table" or budget <= 0 then
+			return nil
+		end
+		budget -= 1
+		local kids: { any }? = nil
+		if type(node.c) == "table" then
+			kids = {}
+			for _, kid in node.c do
+				local made = copy(kid)
+				if made == nil then
+					return nil
+				end
+				table.insert(kids :: { any }, made)
+			end
+		end
+		return { id = node.id, k = node.k, p = node.p, c = kids }
+	end
+	return copy(root)
 end
 
 -- What the list publishes: the question and options clipped as every card
@@ -714,7 +752,7 @@ function Ask.dialog(read: Read): C.Dialog
 			live.note_for = radar.clip(read.note_for, LIMIT.option)
 		end
 	end
-	return { question = radar.clip(read.question, LIMIT.question), options = options, live = live }
+	return { question = radar.clip(read.question, LIMIT.question), options = options, live = live, tree = if read.root ~= nil then Ask.tree(read.root) else nil }
 end
 
 -- The steps that show the same question: an answer made on one may find the
@@ -1042,6 +1080,24 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	end
 	local step = read.step
 	local field_open = step == "custom" or step == "note"
+	if payload.cancel == true then
+		-- The drawer's Cancel, as omp's own: the agent hears that the user
+		-- cancelled the question.
+		local cancel = action(read, "cancel")
+		if cancel == nil or field_open then
+			return nil, "the question cannot be cancelled now"
+		end
+		return { cancel }, nil
+	end
+	if type(payload.tab_to) == "number" then
+		-- A tab of the drawer by its place (the Review last), so omp draws the
+		-- tab the card shows.
+		local item = read.tab_ids[payload.tab_to]
+		if field_open or read.tabs_id == nil or item == nil then
+			return nil, "no such question"
+		end
+		return { { ev = "select", id = read.tabs_id, item = item } }, nil
+	end
 	if payload.show == true then
 		local show = if step == "hidden" then action(read, "show") else nil
 		if show == nil then

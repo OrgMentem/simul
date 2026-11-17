@@ -27,6 +27,7 @@ local Route = require("./route")
 local Search = require("./search")
 local Sheets = require("./v_sheets")
 local TextEdit = require("./textedit")
+local VDrawer = require("./v_drawer")
 
 local Native = {}
 
@@ -54,7 +55,8 @@ function Native.path(roster: any, hooks: Hooks): string?
 	elseif ui.editing ~= nil then
 		local agent = hooks.find_agent(roster.list, ui.editing)
 		if agent ~= nil then
-			return hooks.card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
+			-- A field omp's drawer in the card draws has the drawer's path.
+			return (VDrawer.field_base(ui, agent) or (hooks.card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor"
 		end
 	end
 	return nil

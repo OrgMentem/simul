@@ -111,11 +111,12 @@ window's turn ending.
 | omp's guess in the reply field | ![omp's guess](../assets/screenshots/reply-guess.png) |
 | A working agent's empty reply field: stop in the send's slot | ![Stop in the reply field](../assets/screenshots/reply-stop.png) |
 | A working agent's send: how omp takes it | ![Delivery modes](../assets/screenshots/reply-modes.png) |
-| A dialog's options on its card | ![Dialog](../assets/screenshots/dialog-card.png) |
+| A dialog's options in omp's drawer on its open card | ![Dialog](../assets/screenshots/dialog-card.png) |
 | A dialog's second question, multi-select, with checks | ![Dialog checks](../assets/screenshots/dialog-checks.png) |
 | A dialog's review before Submit | ![Dialog review](../assets/screenshots/dialog-review.png) |
 | An answer of your own in the card's field (omp's own field is open) | ![Dialog, your own answer](../assets/screenshots/dialog-own.png) |
-| A note added to an option (the pencil, then the card's field) | ![Dialog, a note](../assets/screenshots/dialog-note.png) |
+| A note added to an option (the dialog keys' `n`, then the card's field) | ![Dialog, a note](../assets/screenshots/dialog-note.png) |
+| omp 18.22's HTML form in the drawer: context with bold, code and a numbered list, long options in full | ![Dialog, omp's drawer](../assets/screenshots/dialog-drawer.png) |
 | Long question | ![Long question](../assets/screenshots/long-question.png) |
 | Three need you | ![Three](../assets/screenshots/busy-3.png) |
 | Six need you | ![Six](../assets/screenshots/busy-6.png) |
@@ -181,8 +182,9 @@ window's turn ending.
 | Phone, naming a new project, 390 × 844 | ![Phone, name](../assets/screenshots/phone-new-agent-name.png) |
 | Phone, a new project's details with git init, 390 × 844 | ![Phone, new project](../assets/screenshots/phone-new-agent-project.png) |
 | Phone, temp, no project, 390 × 844 | ![Phone, temp](../assets/screenshots/phone-new-agent-temp.png) |
-| Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](../assets/screenshots/phone-dialog.png) |
+| Phone, a dialog card: the message it asked with, then omp's drawer, in one scroller | ![Phone, dialog](../assets/screenshots/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](../assets/screenshots/phone-dialog-options.png) |
+| Phone, omp 18.22's HTML form in the drawer | ![Phone, omp's drawer](../assets/screenshots/phone-dialog-drawer.png) |
 | Phone, a tapped card (the lane's first after the crew card, whose header shows alone above it); the cards run edge to edge and end at the rail | ![Phone, open card](../assets/screenshots/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](../assets/screenshots/phone-carousel.png) |
 | Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](../assets/screenshots/phone-undrawn.png) |

@@ -542,6 +542,24 @@
   was read only from a probe capture. Not tried: your own agents, a phone
   tap on a real form, a `<select>` field, and a form with more than 8 fields
   on one tab (the card says how many it left out).
+- **omp's drawer in the open card (0.153.0)** depends on Tern drawing omp's
+  drawer by its roles (`omp.editor.ask`, `omp.ask.questions`,
+  `omp.ask.options`, `omp.btn`, …) in any block, not only in a pane's dock:
+  a probe plugin showed it on 2026-11-17 (Tern 0.9.26, omp 18.22.0). The
+  card draws a copy of the pane's nodes, at most 500 (a drawer of a long
+  form is about 60; a larger dialog keeps the card's own rows). Proven in a
+  sandbox on fixtures only (omp 18.22's form drawer and omp 18.15's plain
+  ask): on the Mac a pick, a check, Other… typed, a note, the tabs, Next,
+  Submit (the form's answers arrived), Hide and Show, Cancel (the ask
+  closed) and the dialog keys; in Tern's phone client (402 × 874) a tap on
+  Other… and on Note raised the soft keyboard (`softkeys.typing`) with
+  Tern's focus in the card's field, also through omp's own field step, and
+  the typed text reached the field. Not tried: a real omp, the iPhone (its
+  keyboard, touch and hold), and **Add a note** in a row's menu on the
+  iPhone, which opens the note field with no keyboard (tap the field;
+  **Note** raises it). omp draws only the tab it shows: a tab the card
+  moves to shows its last copy, or omp's tab dimmed, until omp draws it
+  (under 0.3 s in the sandbox).
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, and the order changes only where the
   cache does not decide (see **The queue**).

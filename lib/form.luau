@@ -67,10 +67,20 @@ export type Field = {
 	pattern: string?,
 }
 
+-- `parts` (only from `Form.parse_parts`): a tab's sections as omp
+-- draws them, each with its global index, its title spans and its blocks
+-- (text spans, a list's items, a field's index, or an `other` block whose
+-- content the parse does not keep). The fixture draws omp 18.22's drawer from
+-- them (prototype/fixture.luau `form_section`).
+export type PartSpan = { text: string, style: string? }
+export type PartBlock = { kind: string, spans: { PartSpan }, items: { { PartSpan } }, ordered: boolean?, heading: boolean?, field: number? }
+export type Part = { index: number, title: { PartSpan }, blocks: { PartBlock } }
+
 export type Tab = {
 	label: string,
 	fields: { number },
 	texts: { string },
+	parts: { Part }?,
 }
 
 export type Spec = { tabs: { Tab }, fields: { Field } }
@@ -760,6 +770,8 @@ type Block = {
 	spans: { Span },
 	items: { { Span } },
 	field: Field?,
+	ordered: boolean?, -- an `<ol>` list
+	heading: boolean?, -- a heading's text
 }
 
 type Section = { title: { Span }, blocks: { Block } }
@@ -779,19 +791,21 @@ local function text_block(spans: { Span }): Block
 	return { kind = "text", spans = spans, items = {}, field = nil }
 end
 
-local function list_block(items: { { Span } }): Block
-	return { kind = "list", spans = {}, items = items, field = nil }
+local function list_block(items: { { Span } }, ordered: boolean?): Block
+	return { kind = "list", spans = {}, items = items, field = nil, ordered = ordered }
 end
 
 local function other_block(): Block
 	return { kind = "other", spans = {}, items = {}, field = nil }
 end
 
-local function flush(ctx: Ctx)
+local function flush(ctx: Ctx, heading: boolean?)
 	local spans = collapse_spans(ctx.inline)
 	ctx.inline = {}
 	if #spans > 0 then
-		table.insert(ctx.section.blocks, text_block(spans))
+		local block = text_block(spans)
+		block.heading = heading
+		table.insert(ctx.section.blocks, block)
 	end
 end
 
@@ -1091,7 +1105,7 @@ local function list_el(ctx: Ctx, node: Node)
 		end
 	end
 	if #items > 0 then
-		table.insert(ctx.section.blocks, list_block(items))
+		table.insert(ctx.section.blocks, list_block(items, node.name == "ol"))
 	end
 end
 
@@ -1254,7 +1268,7 @@ walk = function(ctx: Ctx, node: Node, style: string?)
 	if HEADING[tag] then
 		flush(ctx)
 		children(ctx, node, style)
-		flush(ctx)
+		flush(ctx, true)
 		return
 	end
 	if BLOCK[tag] then
@@ -1407,7 +1421,7 @@ end
 -- omp's `at`: sections split into tabs at each section that holds a field.
 type PendingTab = { label: string, sections: { number }, fields: { number } }
 
-local function build_tabs(sections: { Section }, fields: { Field }, index_of: { [Field]: number }): { Tab }
+local function build_tabs(sections: { Section }, fields: { Field }, index_of: { [Field]: number }, with_parts: boolean): { Tab }
 	local tabs: { PendingTab } = {}
 	local pending: { number } = {}
 	for index, section in sections do
@@ -1450,8 +1464,25 @@ local function build_tabs(sections: { Section }, fields: { Field }, index_of: { 
 	local out: { Tab } = {}
 	for _, tab in tabs do
 		local texts: { string } = {}
+		local parts: { Part }? = if with_parts then {} else nil
 		for _, index in tab.sections do
+			local part: Part? = nil
+			if parts ~= nil then
+				part = { index = index, title = sections[index].title, blocks = {} }
+				table.insert(parts, part :: Part)
+			end
 			for _, block in sections[index].blocks do
+				if part ~= nil then
+					local field = block.field
+					table.insert(part.blocks, {
+						kind = block.kind,
+						spans = block.spans,
+						items = block.items,
+						ordered = block.ordered,
+						heading = block.heading,
+						field = if field ~= nil then index_of[field] else nil,
+					})
+				end
 				if block.kind == "text" then
 					local line = collapse_text(spans_text(block.spans))
 					if line ~= "" then
@@ -1467,16 +1498,14 @@ local function build_tabs(sections: { Section }, fields: { Field }, index_of: { 
 				end
 			end
 		end
-		table.insert(out, { label = tab.label, fields = tab.fields, texts = texts })
+		table.insert(out, { label = tab.label, fields = tab.fields, texts = texts, parts = parts })
 	end
 	return out
 end
 
 local Form = {}
 
--- What omp draws for `html`: the first `<form>`'s tabs and fields, or nil when
--- it holds no field.
-function Form.parse(html: string): Spec?
+local function parse(html: string, with_parts: boolean): Spec?
 	local root = parse_html(html)
 	local scope = find_first(root, "form") or root
 	local built = build(scope)
@@ -1484,7 +1513,18 @@ function Form.parse(html: string): Spec?
 		return nil
 	end
 	fill_questions(built.sections)
-	return { tabs = build_tabs(built.sections, built.fields, built.index_of), fields = built.fields }
+	return { tabs = build_tabs(built.sections, built.fields, built.index_of, with_parts), fields = built.fields }
+end
+
+-- What omp draws for `html`: the first `<form>`'s tabs and fields, or nil when
+-- it holds no field.
+function Form.parse(html: string): Spec?
+	return parse(html, false)
+end
+
+-- `Form.parse` with each tab's `parts` too (the fixture's drawer).
+function Form.parse_parts(html: string): Spec?
+	return parse(html, true)
 end
 
 return Form

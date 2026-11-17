@@ -1030,7 +1030,10 @@ let swept = false;
 // registry handles' `listen` (docs/extensions.md, "Runtime setting
 // overrides") tells this writer, which then writes the feed again. Each is
 // null until read, and for an omp without the registry subpath (before 18.3).
-type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; methods: string[] };
+// `changed_at`: when the three settings that re-arm omp's idle compaction
+// timer last changed while this omp ran (omp's `cfgIdleCompaction`: enabled,
+// threshold, delay; null until one does). omp counts a delay from then.
+type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; methods: string[]; changed_at: number | null };
 type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
 let IDLE: IdleCompaction | null = null;
 let ROLES: Record<string, string> | null = null;
@@ -1055,9 +1058,12 @@ function watchSettings(pi: FeedApi): void {
 			const [enabled, threshold, timeout, order] = handles as SettingHandle[];
 			const read = () => {
 				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope), methods = order.get(scope);
+				const before = IDLE;
 				IDLE = typeof on === "boolean" && typeof min === "number" && typeof wait === "number"
 					? { enabled: on, threshold: min, timeout_s: wait,
-						methods: Array.isArray(methods) ? methods.filter((m): m is string => typeof m === "string").slice(0, 8) : [] }
+						methods: Array.isArray(methods) ? methods.filter((m): m is string => typeof m === "string").slice(0, 8) : [],
+						changed_at: before === null ? null
+							: before.enabled !== on || before.threshold !== min || before.timeout_s !== wait ? nowS() : before.changed_at }
 					: null;
 				changed();
 			};

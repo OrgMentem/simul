@@ -33,6 +33,15 @@
 # (lib/widget.luau) placed twice, as a ring (its default) and as text
 # (docs/assets/screenshots/widget.png). A fresh Tern has no widget bar, so this step starts its
 # window with `tern-sandbox --widgets`.
+#
+# `tools/shots.sh idle` takes omp's idle compaction (`idle-compact` scenario)
+# at 1280 x 860 dark and light and 390 x 844: "Split the importer" open, its
+# cache line dashed from the compaction point and its context line's note
+# "compacts in 8m" (idle-compact-<size>), then "Speed up the findings reads",
+# compacted a minute before, its line dashed to cold and its note "compacted
+# 369K→37K · full context 4m" (idle-compacted-<size>), then the settings
+# sheet's Idle compaction row (idle-settings). The scenario's clock starts at
+# its switch, so each size switches it again.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -329,6 +338,33 @@ if [ "${1:-}" = active ]; then
 	set_choice Ring
 	t click '.ar-card.is-parked .ar-card-main'
 	shot active-ring-parked-dark
+	t log
+	exit
+fi
+if [ "${1:-}" = idle ]; then
+	t start
+	# Tern opens its macOS permissions sheet in a fresh config; close it.
+	sleep 1
+	t ctl key escape >/dev/null || true
+	for spec in wide-dark:1280:860:dark wide-light:1280:860:light phone:390:844:dark; do
+		IFS=: read -r label width height theme <<<"$spec"
+		t ctl phone off
+		if [ "$label" = phone ]; then t ctl phone on; fi
+		t size "$width" "$height"
+		t theme "$theme"
+		scenario idle-compact
+		t key 1
+		open_title "Split the importer"
+		shot "idle-compact-$label"
+		open_title "Speed up the findings"
+		shot "idle-compacted-$label"
+	done
+	t ctl phone off
+	t size 1280 860
+	t theme dark
+	t key ,
+	shot idle-settings
+	t key escape
 	t log
 	exit
 fi

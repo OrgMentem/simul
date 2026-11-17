@@ -960,7 +960,7 @@ export type Facts = {
 	commands: { string }?,
 	-- omp's idle compaction settings (FEED.md `idle_compaction`) from the
 	-- first listed agent's fresh feed that has them; nil when none has.
-	idle: { enabled: boolean, threshold: number, timeout_s: number, methods: { string } }?,
+	idle: { enabled: boolean, threshold: number, timeout_s: number, methods: { string }, changed_at: number? }?,
 }
 
 -- A Tern session's project (lib/places.luau) that no agent's project names: a

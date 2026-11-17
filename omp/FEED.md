@@ -451,6 +451,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `idle_compaction.threshold` | N | `compaction.idleThresholdTokens` |
 | `idle_compaction.timeout_s` | N | `compaction.idleTimeoutSeconds` |
 | `idle_compaction.methods` | S[] | `compaction.methodOrder`, at most 8 |
+| `idle_compaction.changed_at` | N? | When `idleEnabled`, `idleThresholdTokens` or `idleTimeoutSeconds` last changed while this omp ran (epoch s; `null` until one does): omp starts an idle session's compaction delay again from then (`IdleMaintenance.refresh`). |
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
 | `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`) and `thinking` (`app.thinking.cycle`): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |

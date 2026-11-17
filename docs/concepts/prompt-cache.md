@@ -87,6 +87,14 @@ the model's name stands: `✦ compacts in 9m` in the cache's last quarter, then
 `✦ compacted 420K→37K · full context 5m`. The `✦` is omp's compaction icon
 (`context.compaction`, the wand on omp's own composer meter).
 
+![A card before omp's compaction: its cache line dashed from the mark to cold, and the note "compacts in 8m"](../assets/screenshots/idle-compact-wide-dark.png)
+
+![A card a minute after the compaction: the dashed stretch alone, and the grey note "compacted 369K→37K · full context 4m"](../assets/screenshots/idle-compacted-wide-light.png)
+
+![The same card on a phone](../assets/screenshots/idle-compacted-phone.png)
+
+![Settings → General: the Idle compaction row, in omp's words, with a key of the line's pieces](../assets/screenshots/idle-settings.png)
+
 A snooze never wakes after the compaction: a wake time later than it moves to
 the whole minute before it, at least 30 s ahead (7 min for a one-hour cache).
 The wake row shows that time as one chip with omp's compaction icon, in place of

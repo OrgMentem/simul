@@ -35,7 +35,9 @@ decided the look in four rounds.
   settings' layers, and writes the feed again when they change (575 ms after
   a `config.yml` write in a probe with omp 18.22.0). FEED.md §4.9 has five
   fields:
-  - `idle_compaction`: each omp's own settings, its project file included.
+  - `idle_compaction`: each omp's own settings, its project file included,
+    and when they last changed (`changed_at`): omp starts an idle agent's
+    delay again then, and so does Radar's compaction point.
   - `roles`: `modelRoles` of omp's global config. The window's
     `omp config get modelRoles` every 5 minutes is gone.
   - `cycle`: omp's Ctrl+P role order, `cycleOrder` (0.147.0 read it with

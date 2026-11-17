@@ -30,9 +30,11 @@ export type Settings = {
 	enabled: boolean,
 	threshold: number,
 	timeout_s: number,
-	-- `compaction.methodOrder`: the method omp tries first decides whether
-	-- the summary can be undone (remote) or not.
+	-- `compaction.methodOrder`: the method omp tries first (Settings names it).
 	methods: { string },
+	-- When `enabled`, `threshold` or `timeout_s` last changed while that omp
+	-- ran (epoch s): omp then starts its idle delay again from that moment.
+	changed_at: number?,
 }
 
 -- The seconds a snooze wakes ahead of the compaction, at least.
@@ -51,7 +53,8 @@ function Idle.read(raw: any): Settings?
 			table.insert(methods, method)
 		end
 	end
-	return { enabled = raw.enabled, threshold = raw.threshold, timeout_s = raw.timeout_s, methods = methods }
+	return { enabled = raw.enabled, threshold = raw.threshold, timeout_s = raw.timeout_s, methods = methods,
+		changed_at = if type(raw.changed_at) == "number" and raw.changed_at == raw.changed_at then raw.changed_at else nil }
 end
 
 export type Subject = {
@@ -80,11 +83,15 @@ function Idle.at(s: Settings?, facts: { last: number, ttl: number, source: strin
 		return nil
 	end
 	local deadline = facts.last + facts.ttl
+	-- omp starts the stretch's delay again when the settings change while the
+	-- agent is idle (`IdleMaintenance.refresh`): it counts from the later of
+	-- the two.
+	local start = math.max(who.since, s.changed_at or who.since)
 	local at: number
 	if facts.source == "measured" and facts.ttl == 3600 then
-		at = math.max(who.since, facts.last + math.floor(math.min(facts.ttl * 0.9, facts.ttl - 10)) - 5)
+		at = math.max(start, facts.last + math.floor(math.min(facts.ttl * 0.9, facts.ttl - 10)) - 5)
 	else
-		at = who.since + math.clamp(s.timeout_s, 60, 3600)
+		at = start + math.clamp(s.timeout_s, 60, 3600)
 	end
 	return if at < deadline then at else nil
 end

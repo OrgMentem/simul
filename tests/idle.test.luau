@@ -32,6 +32,10 @@ check("a 5 min cache compacts after it is cold (300 s delay): nothing on its lin
 local quick = table.clone(s); quick.timeout_s = 60
 check("a 60 s delay compacts a 5 min cache while warm", Idle.at(quick, { last = 1000, ttl = 300, source = "measured" }, { program = "omp", state = "idle", since = 1020, tokens = 300000 }) == 1080)
 check("a 30 min OpenAI cache compacts the delay after it settles", Idle.at(s, { last = 1000, ttl = 1800, source = "rule" }, { program = "omp", state = "idle", since = 1020, tokens = 300000, model_key = "openai/gpt-6.1-sol" }) == 1320)
+local rearmed = table.clone(s); rearmed.changed_at = 1620
+check("a settings change while idle starts omp's delay again from it", Idle.at(rearmed, { last = 1000, ttl = 1800, source = "rule" }, { program = "omp", state = "idle", since = 1020, tokens = 300000, model_key = "openai/gpt-6.1-sol" }) == 1920
+	and (Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, methods = {}, changed_at = 1620 }) :: Idle.Settings).changed_at == 1620)
+check("a change before the agent went idle moves nothing", Idle.at(rearmed, hour, { program = "omp", state = "idle", since = 1700, tokens = 300000 }) == 1000 + 3235)
 
 -- The cache line and the snooze.
 local now = 2000

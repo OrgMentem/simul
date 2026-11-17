@@ -1552,6 +1552,19 @@ local function askshape(): { Spec }
 			reason = request_reason(need, requests),
 		})
 	end
+	-- Requests the reply does not quote, so the tray lists them: one optional
+	-- decide under a long reply, two requests, one marked and one not.
+	add(9520, "CARD: Match under-header gradient", "agent-radar", 9000, "The screenshot run is still going. Meanwhile I checked both larger refactors.\n\n**Type check: not worth a gate now.** I tried `luau-lsp` 1.70.1, with `tern.d.luau` loaded as definitions; plain `luau-analyze` cannot load that file. It reports 351 distinct errors. I sampled them, and most are false alarms from the analyzer itself, not faults in Radar:\n\n- `local ok, err = pcall(...)` gives \"Function only returns 1 value\" 60 times.\n- Optional fields read after a nil check give \"Value of type X? could be nil\" 112 times.\n- Table literals passed to typed parameters give \"Type is not compatible\" 95 times.\n\n**Roster split: worth doing after this release.** `roster.luau` is 6,100 lines and sits at 198 of 200 top-level locals. Splitting the act table and the key handler into `lib/` modules frees 40 locals and makes each file reviewable on its own.\n\nThe split touches every act, so it should land between releases, not during one.", "Say when to start the roster split", {
+		{ quote = "The roster split can start after this release.", kind = "decide", need = "Say when to start the roster split", required = false, only_user = true, answer = "open" },
+	})
+	add(9521, "SPLIT: Two open calls", "agent-radar", 8000, "Both refactors are scoped. I need two calls from you before I start.", "Choose the order", {
+		{ quote = "Pick which refactor goes first.", kind = "decide", need = "Choose which refactor goes first", required = true, only_user = true, answer = "choice", options = { "the roster split", "the type gate" }, recommended = "the roster split" },
+		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
+	})
+	add(9522, "MIXED: One marked, one not", "agent-radar", 7000, "The split is ready to start. Should I start the roster split now?", "Say if the split starts now", {
+		{ quote = "Should I start the roster split now?", kind = "decide", need = "Say if the split starts now", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
+	})
 	local toasts = "## Options\n\n1. **Remove both settings and the toasts.** You lose the notice for a visible pane without focus, and that pane is already on the screen. This is the clean choice. It also removes two rows from the Settings sheet and the README.\n2. **Keep the toasts, but skip them while a roster shows the agents view.** This removes the one double notice. It adds a check on the roster's state.\n3. **Keep the current behavior.**\n\nI recommend option 1. I made no changes. Tell me which option to build."
 	add(9501, "TOASTS: Toast settings vs banners", "agent-radar", 240, toasts, "Tell me which option to build.", {
 		{ quote = "Tell me which option to build.", kind = "decide", need = "Choose which of the three options to build", required = true, only_user = true, answer = "choice",
@@ -2002,6 +2015,12 @@ end
 local function file_of(pane: number): string
 	local dir = tern.getenv("AGENT_RADAR_FIXTURE_DIR") or DEFAULT_DIR
 	return dir .. "/agent-" .. tostring(pane) .. ".jsonl"
+end
+
+-- The stand-in session file, so the card finds the side questions (btw)
+-- written beside it.
+function fixture.session(pane: number): string
+	return file_of(pane)
 end
 
 function fixture.cold_session(pane: number): string

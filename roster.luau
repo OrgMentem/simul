@@ -2369,7 +2369,9 @@ end
 local function look_btw(roster: Roster): boolean
 	local ui = roster.ui
 	local pane = C.open_pane(ui)
-	local dir = if pane ~= nil then Btw.dir(Transcript.session(pane)) else nil
+	-- A fixture agent's side questions sit beside its stand-in session file.
+	local session = if pane ~= nil then (if fixture.enabled then fixture.session(pane) else Transcript.session(pane)) else nil
+	local dir = Btw.dir(session)
 	local before = roster.btw
 	local records: { Btw.Record } = {}
 	if dir ~= nil then
@@ -4371,6 +4373,11 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "ask-tray" and tonumber(value) ~= nil then
+		-- The ask bubble's motion (lib/ask_bubble.luau), before the act turns it.
+		local pane = tonumber(value) :: number
+		require("./lib/ask_bubble").toggle(pane, (ui.asks or {})[tostring(pane)], function() pcall(function() roster.cx:render() end) end)
+	end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "mp-pick" or act == "mp-off" then
 		-- The classifier model row (lib/model_pick.luau).

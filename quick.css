@@ -9,62 +9,36 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick { flex: none; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.has-corner { position: relative; overflow: visible; }
 
-/* The ask button on a phone, in place of the folded ask tray's own row
-   (lib/v_quick.luau; user, 2026-11-14, prototype askpin A/5): a circle as
-   tall as the quick replies, its face the count of requests not answered
-   yet (optional ones too) in the marks' orange, a check once all are
-   answered. It sits over the row's right end; the replies scroll under it
-   and fade out before they reach it, and the scroller's right padding lets
-   the last one scroll clear. A tap folds the tray open. A phone on its side
-   (any window under 500 px tall), where height is scarcest, does the same
-   (user, 2026-11-15). Wider, taller screens keep the tray's row and never
-   show it. min-width beats the phone's 56 px for quick replies (cards.css). */
+/* The ask button: the ask tray's open and fold control on every screen
+   (lib/v_quick.luau; user, 2026-11-14, prototype askpin A/5, and
+   2026-11-17, prototype ask-emerge: "the numbered button is the open/close
+   fold"): a circle as tall as the quick replies, its face the count of
+   requests not answered yet (optional ones too) in the marks' orange, a
+   check once all are answered. It sits over the row's right end; the
+   replies scroll under it and fade out before they reach it, and the
+   scroller's right padding lets the last one scroll clear. While the tray
+   shows (`is-open`), a ring in the tray's edge colour joins it to the tray's
+   tail. The row draws over the ask bubble's rail (cards.css). min-width
+   beats the phone's 56 px for quick replies (cards.css). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks {
-	display: none; position: absolute; top: 9px; right: 12px; z-index: 1;
+	display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
 	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
 	color: var(--ar-warn);
 	/* The tint has alpha: lay it on the card's colour, so a reply under the
 	   button never shows through it. */
 	background: linear-gradient(rgb(from var(--ar-warn) r g b / 22%), rgb(from var(--ar-warn) r g b / 22%)) var(--ar-surface);
 }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--ar-warn) r g b / 45%); }
 .ar-qa-asks-c { font: 600 14px/1 var(--mono); }
-/* Tern's CSS has no min-width media feature: hide the row of the ask button
-   alone everywhere, then show it again on a phone, upright or on its side.
-   tools/short_css.py generates the short copy: Tern's queries take no list. */
-.ar-quicks.ar-qa-row.is-asks-only { display: none; }
-@media (max-width: 520px) {
-	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: inline-flex; }
-	/* Folded, or unfolded only by a tap on a mark: the ask button stands in
-	   for it. Also while the field has the keys, which hides the button. */
-	.ar-mk-tray.is-folded, .ar-mk-tray.is-auto { display: none; }
-	.ar-quicks.ar-qa-row.has-asks { position: relative; }
-	.ar-qa-row.has-asks > .ar-qa-scroll {
-		padding-right: 60px;
-		mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
-	}
-	/* No replies: the button alone, in the row's flow. */
-	.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
-	.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
+.ar-quicks.ar-qa-row.has-asks { position: relative; z-index: 3; }
+.ar-qa-row.has-asks > .ar-qa-scroll {
+	padding-right: 60px;
+	mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
 }
-/* short copy (tools/short_css.py) */
-@media (max-height: 500px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks { display: inline-flex; }
-	/* Folded, or unfolded only by a tap on a mark: the ask button stands in
-	   for it. Also while the field has the keys, which hides the button. */
-	.ar-mk-tray.is-folded, .ar-mk-tray.is-auto { display: none; }
-	.ar-quicks.ar-qa-row.has-asks { position: relative; }
-	.ar-qa-row.has-asks > .ar-qa-scroll {
-		padding-right: 60px;
-		mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
-	}
-	/* No replies: the button alone, in the row's flow. */
-	.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
-	.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
-}
-/* end short copy */
+/* No replies: the button alone, in the row's flow. */
+.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
+.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
 
 /* The chip: lowercase, mono, a pill on the button's top-right corner. */
 .ar-qa-chip {

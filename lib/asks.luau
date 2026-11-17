@@ -864,9 +864,8 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		return { reveal = (layout :: Layout).paths[to] }
 	end
 	if act == "ask-open" then
-		-- The first tap on a mark unfolds the tray (folded until then). A
-		-- phone keeps it behind its ask button (`auto`, quick.css): its own
-		-- row there is what the button replaced.
+		-- The first tap on a mark opens its pop-out and leaves the tray behind
+		-- the ask button (`auto`): the pop-out answers it.
 		if st.folded == nil then
 			st.folded, st.auto = false, true
 		end
@@ -875,11 +874,9 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		ui.ask_pop = nil
 	elseif act == "ask-next" then
 		return if layout ~= nil then open(Asks.next_open(layout, Asks.answered(picks, typed), nil)) else {}
-	elseif act == "ask-fold" then
-		st.folded, st.auto = not Asks.folded(st), nil
 	elseif act == "ask-tray" then
-		-- The phone's ask button: shows the tray when the phone hides it
-		-- (folded, or unfolded only by a mark), else folds it.
+		-- The quick row's ask button: shows the tray when it is folded or
+		-- opened only by a mark, else folds it.
 		local hidden = Asks.folded(st) or st.auto == true
 		st.folded, st.auto = not hidden, nil
 	elseif act == "ask-quote" then

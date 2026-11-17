@@ -1,5 +1,31 @@
 # Agent Radar changelog
 
+## Changes in 0.139.0
+
+The ask tray is a speech bubble out of the ask button (user, 2026-11-17,
+prototype ask-emerge, design A with the grow motion: "show the panel emerge
+from the button, no '1 question' row"; "why accept those limits?"):
+
+- The round ask button over the quick row opens and folds the tray on every
+  screen, not only on a phone; the tray's "N questions:" head row and its
+  fold chevron are gone (the `ask-fold` act with them).
+- The tray is a bubble whose tail points at the button. It grows out of the
+  button, and the context line (and a btw answer) rides up with it; folding
+  it shrinks it back. For the motion the card draws the line and the bubble
+  as an overlay that keeps the old room (`lib/ask_bubble.luau`), so the
+  reply's text does not move. Measured in a sandbox at 402 × 874: the reply
+  box kept its height for the whole motion and the line ended within 1 px of
+  the plain layout, with and without a btw answer.
+- The first listed request's kind sits on the bubble's top edge, numbered
+  when the tray lists several; no inner box and no "Optional" pill (also
+  gone from a mark's pop-out), so the request's words take the whole width.
+- "Next ›" and "Your call on all" sit at the bubble's foot.
+- A tap on a mark opens its pop-out and leaves the tray folded on every
+  screen (a Mac used to unfold it).
+- Fixture: scenario `askshape` has three cards whose requests the reply does
+  not all quote, and fixture agents read side questions (btw) beside their
+  stand-in session files.
+
 ## Changes in 0.138.1
 
 More rules written once, nothing changed on screen (user, 2026-11-16: "go

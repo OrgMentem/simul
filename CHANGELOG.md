@@ -1,5 +1,13 @@
 # Agent Radar changelog
 
+## Changes in 0.141.1
+
+Each cold-cache choice shows the context its next send carries (`37K
+after`, `≈185K after`) where it showed the room left before an 850K
+compaction (user, 2026-11-17: "that is more important than room"). The
+held send's question ends the same way. Compact and hand off, without a
+summary, say what the send after them costs.
+
 ## Changes in 0.141.0
 
 The cold-cache choices are clear buttons with plain words (user,

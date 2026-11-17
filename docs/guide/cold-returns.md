@@ -13,7 +13,7 @@ The line appears only when all these conditions hold:
 - Its newest compaction on the active branch uses the remote method for idle compaction.
 - omp can undo that compaction.
 
-The popup shows the current task from the summary's goal, price estimates, and room up to an 850K-token target.
+The popup shows the current task from the summary's goal, and for each choice its price and the context the next send carries (`37K after`; `≈` marks an estimate).
 The snapcompact size estimate uses half the context size before compaction.
 Neither estimate guarantees the final size or the model's context limit.
 

@@ -299,7 +299,8 @@ local function option(pane: number, way: any, p: Cold.Prices, move: boolean, dec
 		actions = if not way.off then { click = "cold-go=" .. pane .. ":" .. way.id .. ":" .. (if move then "move" else "stay") } else nil }, {
 		U.icon(way.icon), U.div("ar-cold-opt-b", left, "b"),
 		U.div("ar-cold-opt-r", { U.text("ar-cold-now", (if way.estimate and way.price ~= nil then "≈" else "") .. price(p, way.price, way.after), "now"),
-			U.text("ar-cold-room", Cold.short(Cold.room(way.after)) .. " room", "room") }, "r"),
+			-- The context the next send carries (user, 2026-11-17: "more important than room").
+			U.text("ar-cold-after", (if way.estimate then "≈" else "") .. Cold.short(way.after) .. " after", "after") }, "r"),
 	})
 end
 
@@ -345,7 +346,7 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 	if f.summary ~= nil and #p.ways > 0 then table.insert(opts, U.text("ar-cold-group", "Replace the summary:", "group")) end
 	for _, way in p.ways do
 		local sub = KEEPS[way.id]
-		if sub == nil and way.estimate then sub = "≈" .. Cold.short(way.after) .. " after" .. (if way.later ~= nil then ", then " .. Cold.money(way.later) else "") end
+		if sub == nil and way.later ~= nil then sub = "Then " .. Cold.money(way.later) .. " to send" end
 		table.insert(opts, option(pane, { id = way.id, label = NAMES[way.id] or way.label, icon = way.icon, after = way.after, price = way.price, estimate = way.estimate, off = way.off }, p, move, decision, sub))
 	end
 	table.insert(out, U.div("ar-cold-opts", opts, "opts"))
@@ -376,7 +377,7 @@ function V.decorate(ctx: any, agent: any, out: { any })
 			local busy = pending.stage == "compacting"
 			local row = U.div("ar-cold-held", {
 				U.div("ar-cold-held-question", { if busy then U.wait_glyph("shrink", "Snapcompact before the held send", "g") else U.icon("sparkle"),
-					U.text("ar-cold-held-t", (if offer.arm == "flip" and offer.rule == "keep" then offer.reason else "Replace the summary with snapcompact? " .. offer.reason) .. " · +" .. Cold.money(extra) .. " · " .. Cold.short(offer.room.snap) .. " room", "t") }, "question"),
+					U.text("ar-cold-held-t", (if offer.arm == "flip" and offer.rule == "keep" then offer.reason else "Replace the summary with snapcompact? " .. offer.reason) .. " · +" .. Cold.money(extra) .. (if offer.snap_est ~= nil then " · ≈" .. Cold.short(offer.snap_est) .. " after" else ""), "t") }, "question"),
 				U.div("ar-cold-held-actions", {
 					U.el("button", { key = "snap", class = "ar-cold-held-button" .. (if offer.default == "snap" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":snap" } else nil }, { U.text("ar-cold-held-label", "replace, then send") }),
 					U.el("button", { key = "keep", class = "ar-cold-held-button" .. (if offer.default == "keep" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":keep" } else nil }, { U.text("ar-cold-held-label", "keep the summary") }),

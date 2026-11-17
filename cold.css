@@ -55,7 +55,7 @@
 }
 .ar-cold-opt-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
 .ar-cold-now { font: 600 13px var(--mono); color: var(--t1); white-space: nowrap; }
-.ar-cold-room { font: 10px var(--mono); color: var(--t3); white-space: nowrap; }
+.ar-cold-after { font: 10px var(--mono); color: var(--t3); white-space: nowrap; }
 .ar-cold-pop button.ar-cold-foot.ar-cold-foot {
 	display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 6px; height: 28px; padding: 0 2px;
 	border: 0; background: none; box-shadow: none; color: var(--t3); font-size: 11px; white-space: nowrap; cursor: pointer;

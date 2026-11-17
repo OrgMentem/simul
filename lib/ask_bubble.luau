@@ -102,11 +102,21 @@ function Bubble.lift(out: { any })
 	if at_ctx == nil or at_tray == nil or (at_tray :: number) < at_ctx then
 		return
 	end
+	-- Only the line and a btw answer ride; anything else between them (the
+	-- cold line's anchor and pop-out, VCold.decorate) stays the card's child,
+	-- as its styles measure against the card.
+	local tray = table.remove(out, at_tray :: number)
 	local head: { any } = {}
-	for _ = at_ctx, (at_tray :: number) - 1 do
-		table.insert(head, table.remove(out, at_ctx))
+	local i = at_ctx :: number
+	while i < (at_tray :: number) and out[i] ~= nil do
+		local key = (out[i].p or {}).key
+		if key == "ctx" or key == "btw" then
+			table.insert(head, table.remove(out, i))
+			at_tray = (at_tray :: number) - 1
+		else
+			i += 1
+		end
 	end
-	local tray = table.remove(out, at_ctx)
 	local spacer: { any } = {}
 	for _, n in head do
 		table.insert(spacer, copy(n))

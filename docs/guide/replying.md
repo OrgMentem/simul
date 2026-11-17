@@ -285,6 +285,10 @@ landed on its line); not on the iPhone. [Mac](../assets/screenshots/ask-marks.pn
 scenario `askshape` (eight real requests), phone, phone with the
 keyboard up, on its side and Mac, dark and light; not on the iPhone.
 [Mac](../assets/screenshots/ask-options.png), [phone](../assets/screenshots/ask-options-phone.png).
+The ask bubble (0.139.0): checked in a fixture sandbox (`askshape`, the
+CARD, SPLIT and MIXED cards) on the phone client at 402 × 874, with and
+without a btw answer, and on the Mac at 1280 × 860; not on the iPhone.
+[Mac](../assets/screenshots/ask-bubble.png).
 
 ## Receipt states
 

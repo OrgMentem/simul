@@ -1,5 +1,10 @@
 # Agent Radar changelog
 
+## Changes in 0.147.3
+
+The cold-cache popup's move tab discloses `model:effort` too, as the menu
+does (`smol` over `gpt-6.1-terra:auto`; `ModelRole.runs`).
+
 ## Changes in 0.147.2
 
 A switch entry in the card menu discloses what the role runs as,

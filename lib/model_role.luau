@@ -125,6 +125,13 @@ function ModelRole.label(roles: { [string]: string }?, model: string?, role: str
 	return ModelRole.current(roles, model, role, order) or ModelRole.name(model)
 end
 
+-- What a selector runs as, `model:effort` without the provider
+-- (`anthropic/claude-opus-5-5:max` is `claude-opus-5-5:max`).
+function ModelRole.runs(selector: string): string
+	local _, level = ModelRole.split(selector)
+	return ModelRole.name(selector) .. (if level ~= nil then ":" .. level else "")
+end
+
 -- A role to switch to, role first, then what it runs as `model:effort`
 -- without the provider (`slow · claude-opus-5-5:max`, `smol ·
 -- zai-glm-5-3:auto`). Only a role on the session's model `now` with no
@@ -140,7 +147,7 @@ function ModelRole.target(roles: { [string]: string }, role: string, now: string
 	if now ~= nil and model == now and level == nil then
 		return role
 	end
-	return role .. " · " .. ModelRole.name(selector) .. (if level ~= nil then ":" .. level else "")
+	return role .. " · " .. ModelRole.runs(selector)
 end
 
 return ModelRole

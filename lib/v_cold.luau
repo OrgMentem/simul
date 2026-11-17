@@ -319,7 +319,8 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 			local q = if alt then f.cheaper else f.here
 			if q ~= nil then
 				local label = if alt then f.role or q.model.name else here
-				local sub = if alt then ModelRole.name(q.key) else "now"
+				local selector = if alt and f.role ~= nil and type(d.roles) == "table" then d.roles[f.role] else nil
+				local sub = if not alt then "now" elseif type(selector) == "string" then ModelRole.runs(selector) else ModelRole.name(q.key)
 				table.insert(tabs, U.el("button", { key = if alt then "move" else "stay", class = "ar-cold-tab" .. (if alt == move then " is-on" else ""),
 					title = if alt then "Switch to " .. label .. " (" .. sub .. ") before the step" else "The agent's role and model now",
 					actions = { click = "cold-alt=" .. pane .. ":" .. (if alt then "1" else "0") } }, {

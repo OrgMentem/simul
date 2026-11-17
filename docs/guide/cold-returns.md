@@ -17,20 +17,26 @@ A tap on the right end of the line opens the choices.
 
 ## The choices
 
-The choices open in a panel over a dimmed, blurred scrim, so the rest of the roster steps back.
-On a phone (a pane of 60 columns or fewer, or 22 rows or fewer) the panel is a drawer from the foot of the screen.
-On a wider pane it opens above the context line.
-A tap on the scrim, the × or `esc` closes it.
+With a summary, the choices open in the card, in the place of the quick replies, as omp's own ask drawer.
+They come in steps, like an ask with several questions. A tab at the top names each step, and a ✓ marks each step you answered.
+An answer moves on to the next step. **Hide**, a second tap on the context line, or `esc` closes the drawer.
 
-![The choices in the drawer on the phone](../assets/screenshots/cold-drawer-phone.png)
+| Step | Shows when | The question |
+| --- | --- | --- |
+| Context | The full context is still cached (see [below](#while-the-full-context-is-still-cached)). | Continue from the full context, or from the summary? The full context ends the choice: the next step is the Review. |
+| Model | Another role in your omp Ctrl+P cycle makes this send cheaper. | Which role runs the next step? |
+| Method | Always, unless you took the cached full context. | Keep the summary, snapcompact, or full context. |
+| Review | Always. | What runs, on which model, the context it leaves, and what it costs. **Done** makes it the plan. |
 
-| Choice | What it does |
+![The choices in the card on the phone](../assets/screenshots/cold-drawer-phone.png)
+
+| Method | What it does |
 | --- | --- |
 | Keep the summary | Continue with the current summary. It costs least and leaves the most context free. |
-| Replace the summary: Snapcompact | Restore the context, then run snapcompact. It retains most detail and makes no model call. |
-| Replace the summary: Full context | Restore the context from before the compaction. It retains everything. |
+| Snapcompact | Restore the context, then run snapcompact. It retains most detail and makes no model call. |
+| Full context | Restore the context from before the compaction. It retains everything. |
 
-Each choice shows its price and the context the next send carries (`37K after`; `≈` marks an estimate).
+Each method shows its price and the context the next send carries (`37K after`; `≈` marks an estimate).
 The snapcompact size estimate uses half the context size before compaction.
 Neither estimate guarantees the final size or the model's context limit.
 
@@ -39,33 +45,40 @@ When snapcompact refuses, Radar sends `/shake` to the restored context before an
 Shake makes no model call; it drops tool results and large blocks.
 An omp started before 0.141.0 has the older feed writer; there a refused snapcompact leaves the full context.
 
+### Keys
+
+The drawer takes the keys of omp's ask while the reply field is not active:
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ | Move between the rows. |
+| ⏎ or the row's number | Answer with that row and go to the next step. |
+| ⏎ on the Review | **Done** (or **Send** when a message waits). |
+| ← → | Go to the previous or the next step. |
+| `esc` | Close the drawer. When a message waits, cancel the send. |
+
 ### A cheaper role
 
-When another role in your omp Ctrl+P cycle makes this send cheaper, two tabs show above the choices: the agent's role now and that role, each with its model.
-The line under the tabs says what the other role costs and when to use it, for example:
-
-```text
-smol: $0.04 instead of $0.30. Use when the next task suits a smaller model.
-```
-
-Those are the prices of the send as is. The choices below show the prices of the tab you pick.
+When another role in your omp Ctrl+P cycle makes this send cheaper, the Model step shows.
+The agent's role comes first, marked `(current)`, then that role. Each row names its model and the prices of keeping the summary and of snapcompact on it.
+The method step that follows shows the prices of the role you picked.
 The switch is omp's own Ctrl+P, as the card menu's **Switch to** does, so omp records the role.
 The agent stays on that role after the send, until you switch it back.
 
 ### Recommended
 
-**Recommended** marks the choice Radar suggests, with its reason.
-With an empty reply field, no choice is recommended: there is no message to judge.
+The method Radar suggests says `Recommended:` and its reason.
+With an empty reply field, no method is recommended: there is no message to judge.
 The one exception is a still-cached full context (below), which is cheaper whatever you write.
 
 ## Pick first, then send
 
-With the summary, a choice in the panel runs nothing. It is the plan for your next send.
+With the summary, the choices run nothing. They are the plan for your next send.
 
-1. Tap the context line. The panel says "Nothing runs until you send."
-2. Pick a tab, then a choice. The panel closes.
+1. Tap the context line. The Review says "Nothing runs until you send."
+2. Answer the steps, then tap **Done** on the Review. The drawer closes.
    The context line names the plan, for example `on send: snapcompact · smol`.
-   The panel marks it **Selected** when it opens again. A second tap on it drops the plan.
+   When the drawer opens again, it starts from that plan.
 3. Write your message and send it. Radar asks nothing.
    A row over the field names the steps while they run, for example "Switching to smol, then snapcompact, then your message".
    The role switch, the step and your message go in that order.
@@ -82,24 +95,25 @@ The plan belongs to that summary. A new summary, or a reload of Radar, drops it.
 When you send without a plan, Radar holds your message.
 
 - **The full context is still cached:** Radar restores it, then sends. It asks nothing (below).
+  The exception: when the full context fills 70% of the model's window or more, Radar asks as below.
 - **Otherwise:** omp's judge model reads the conversation and your message (see [How "When needed" decides](#how-when-needed-decides)).
-  Then the panel opens by itself: "Your message waits: pick how to send it", with the recommendation for your message.
-  A choice runs its steps and sends the message.
-  A tap on the scrim, the × or `esc` cancels the send. Your message stays in the field. Editing the draft cancels it too.
-  Return takes the recommended choice.
+  Then the drawer opens by itself in the card: "Your message waits.", with the recommendation for your message on the Method step.
+  **Send** on the Review runs the steps and sends the message.
+  **Cancel**, a second tap on the context line or `esc` cancels the send. Your message stays in the field. Editing the draft cancels it too.
+  Return in the reply field takes the recommended method.
 
 The send waits up to 8 seconds for the judge. Without an answer by then, the simpler check decides alone.
 
-![The panel holding a message](../assets/screenshots/cold-held-phone.png)
+![The drawer holding a message](../assets/screenshots/cold-held-phone.png)
 
 ### Ask every time, or only when needed
 
-**Settings → General → Ask about the summary before you send** chooses when the panel opens on a send with no plan:
+**Settings → General → Ask about the summary before you send** chooses when the drawer opens on a send with no plan:
 
-| Setting | When the panel opens |
+| Setting | When the drawer opens |
 | --- | --- |
 | Every time (default) | On every such send. |
-| When needed | Only when the judge recommends replacing the summary. Every other send keeps the summary without asking. |
+| When needed | Only when the judge recommends replacing the summary, or the full context fills 70% of the window or more. Every other send keeps the summary without asking. |
 
 **When needed** is for when you trust the judge. It is a best guess, and it can be wrong.
 The ⓘ button next to the setting explains how it decides.
@@ -133,7 +147,7 @@ STATUS_RE = re.compile(r"\b(status|where are we|what remains|progress|summar|rec
 GO_RE = re.compile(r"^\s*(yes|yep|ok|okay|go|go ahead|do it|proceed|continue|merge|push|ship|land|commit|sure|please do)\b", re.I)
 ```
 
-The judge runs on every send with the summary and no plan, in both settings, because the panel shows its recommendation.
+The judge runs on every send with the summary and no plan, in both settings, because the drawer shows its recommendation.
 
 ## While the full context is still cached
 
@@ -147,20 +161,28 @@ A tap on the note opens the choices.
 
 In that window, with at least 30 seconds left:
 
-- The panel's title says how long the full context stays cached.
-- **Full context** is priced at the cache-read rate and is the recommended choice, even with an empty field.
-- A send with no plan restores the full context first, then sends your message.
+- The Context step comes first: "The full context is still cached for 4m. Continue from it, or from the summary?"
+  Each row shows the context it leaves in the window (`369K of 1M (37%)`), its first send, and each turn after (`then ≈$0.07 a turn`, a cache read of the context).
+  When the summary's cheaper turns win back its dearer first send, the summary's row says after how many turns (`costs less than the full context after 4 turns`).
+  When the full context fills 70% of the window or more, its row says `Near the window: little room for the next task`.
+- With no such trade-off, **Full context** is the recommended choice, even with an empty field.
+- A send with no plan restores the full context first, then sends your message, unless it fills 70% of the window or more.
   It asks no question and waits for no judge.
   The row over the field reads `Restoring the full context, then sending`.
   The log records the offer with rule `full`.
 - A plan you picked still wins: Radar runs it instead.
-- The cheaper role's tab prices the full context as cold: the cache belongs to the current model.
+- On the cheaper role, the Method step prices the full context as cold: the cache belongs to the current model.
+
+![The Context step while the full context is cached](../assets/screenshots/cold-context-phone.png)
 
 With less than 30 seconds left, a send follows [Send with no plan](#send-with-no-plan).
 
 ## A cold agent without a summary
 
-The panel offers shake, snapcompact, compact, hand off, and the cheaper role when no summary is available.
+With no summary, the choices open in a panel over a dimmed, blurred scrim, so the rest of the roster steps back.
+On a phone (a pane of 60 columns or fewer, or 22 rows or fewer) the panel is a drawer from the foot of the screen; on a wider pane it opens above the context line.
+A tap on the scrim, the × or `esc` closes it.
+The panel offers shake, snapcompact, compact, hand off, and the cheaper role, as two tabs over the choices: the agent's role now and that role, each with its model.
 Here a choice runs at once; a send never waits.
 These choices do not provide the restore action of an undoable summary.
 
@@ -201,11 +223,11 @@ The log appends `offer` and `choice` events to:
 No message or transcript text enters this log.
 Every sandbox writes this log to its own plugin data folder, even with fixtures off.
 
-Settings → General shows the counters: how many recommendations the panel showed, and how many you took.
+Settings → General shows the counters: how many recommendations the drawer showed, and how many you took.
 
 Cold-return testing uses a fixture sandbox.
 It does not prove touch, keyboard behavior, or delivery on a physical iPhone.
 
-![The choices over the roster in the dark theme](../assets/screenshots/cold-drawer-wide-dark.png)
+![The choices in the card in the dark theme](../assets/screenshots/cold-drawer-wide-dark.png)
 
 See [Limits](../reference/limits.md) for the other cache and platform limits.

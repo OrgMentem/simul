@@ -8,14 +8,13 @@
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
 .sf-region[data-surface='plugin.agent-radar.roster'] button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
-/* The choices in the roster's layer (lib/v_cold.luau VCold.popover; user,
-   2026-11-17, prototype cold-sep C): Tern's overlay brings the panel, its
-   ring and shadow; a scrim under it dims and blurs the whole block, the dock
-   too, and closes on a tap. A bottom drawer on a phone, anchored on the
-   context line elsewhere (held inside the pane: the panel starts at the
-   line's left edge). The choices are filled buttons, 8% text over the panel
-   and 14% on hover, no ring; the recommended one in the accent; the plan's
-   one with an accent ring and a "Selected" tag. */
+/* The choices of a cold card with no summary, in the roster's layer
+   (lib/v_cold.luau VCold.popover; user, 2026-11-17, prototype cold-sep C):
+   Tern's overlay brings the panel, its ring and shadow; a scrim under it dims
+   and blurs the whole block, the dock too, and closes on a tap. A bottom
+   drawer on a phone, anchored on the context line elsewhere (held inside the
+   pane: the panel starts at the line's left edge). The choices are filled
+   buttons, 8% text over the panel and 14% on hover, no ring. */
 .sf-layer[data-surface='plugin.agent-radar.roster'] {
 	& .ar-cold-layer { position: absolute; inset: 0; font-family: var(--sans); color: var(--t1); }
 	& .ar-cold-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--page) r g b / 62%); backdrop-filter: blur(3px); cursor: default; }
@@ -34,8 +33,6 @@
 .ar-cold-pop .sf-icon { flex: none; width: 14px; height: 14px; }
 .ar-cold-head { display: flex; flex: none; align-items: center; gap: 8px; }
 .ar-cold-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--t1); }
-/* What a tap does: nothing runs until the send. */
-.ar-cold-note { flex: none; margin-top: -6px; font-size: 12px; color: var(--t3); }
 .ar-cold-tabs { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
 .ar-cold-pop button.ar-cold-tab.ar-cold-tab {
 	display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
@@ -50,30 +47,19 @@
 .ar-cold-pop .ar-cold-advice .sf-icon { width: 12px; height: 12px; margin-top: 2px; }
 .ar-cold-advice-t { font-size: 11.5px; line-height: 16px; white-space: normal; }
 .ar-cold-opts { display: flex; flex: none; flex-direction: column; gap: 6px; }
-.ar-cold-group { margin: 4px 2px -2px; font-size: 11px; color: var(--t3); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt {
 	display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 10px; min-height: 48px; height: auto; padding: 7px 12px;
 	border: 0; border-radius: 8px; box-shadow: none; text-align: left; cursor: pointer;
 	background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1);
 }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
-.ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-best { background: rgb(from var(--accent) r g b / 18%); }
-.ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-best:hover { background: rgb(from var(--accent) r g b / 26%); }
-.ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-plan { box-shadow: inset 0 0 0 1.5px var(--sf-c-accent); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-off { opacity: 0.45; cursor: default; }
 .ar-cold-opt > .sf-icon { color: var(--t2); }
 .ar-cold-pop .ar-cold-opt > .sf-icon { width: 16px; height: 16px; }
-.ar-cold-opt.is-best > .sf-icon { color: var(--sf-c-accent); }
 .ar-cold-opt-b { display: flex; flex: 1 1 auto; min-width: 0; flex-direction: column; gap: 2px; }
 .ar-cold-opt-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ar-cold-opt-l { font-size: 13px; font-weight: 600; color: var(--t1); white-space: nowrap; }
 .ar-cold-opt-s { font-size: 11px; line-height: 15px; color: var(--t3); }
-.ar-cold-opt-why { font-size: 11px; line-height: 15px; color: var(--sf-c-accent); }
-.ar-cold-tag {
-	flex: none; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 15px;
-	color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 16%);
-}
-.ar-cold-tag.is-plan { color: #161616; background: var(--sf-c-accent); }
 .ar-cold-opt-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
 .ar-cold-now { font: 600 13px var(--mono); color: var(--t1); white-space: nowrap; }
 .ar-cold-after { font: 10px var(--mono); color: var(--t3); white-space: nowrap; }
@@ -94,9 +80,28 @@
 @media (max-width: 640px) {
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }
+
+/* With the summary the choices are omp's ask drawer in the open card
+   (lib/v_cold.luau ask_drawer). Tern's stylesheet draws omp's drawer by role;
+   these rules only place it and give back what the roster's button reset takes
+   from omp's buttons outside a dock. */
+.ar-cold-ask { display: flex; flex: none; flex-direction: column; margin: 6px 10px 4px; }
+.ar-cold-ask > .sf-col[data-role='omp.editor.ask'] { gap: 10px; padding: 10px 6px 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--l1); }
+.ar-cold-ask > .sf-col[data-role='omp.editor.ask'] > .sf-row[data-role='omp.actions']:last-child {
+	flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin: 2px -6px 0; padding: 10px; box-shadow: inset 0 1px 0 var(--l1);
+}
+.ar-cold-ask > .sf-col > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) { padding: 2px 12px; }
+[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] {
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px;
+	border-radius: 999px; font: 500 12.5px/1 var(--sans); white-space: nowrap;
+}
+[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn']:not([data-tone]) { color: var(--t2); box-shadow: inset 0 0 0 1px var(--l2); }
+[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'][disabled] { opacity: 0.45; }
 @media (max-width: 520px) {
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
+	.ar-cold-ask { margin: 6px 6px 4px; }
+	[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] { height: 40px; padding: 0 16px; }
 }
 @media (max-height: 500px) {
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; }

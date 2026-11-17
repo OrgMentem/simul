@@ -6052,7 +6052,10 @@ tern.block.define("roster", {
 				attach_image = attach_image,
 			}
 		end
-		if ev.ev == "select" and string.find(ev.id or "", "crew-tabs", 1, true) ~= nil then
+		if ev.ev == "select" and require("./lib/v_cold").select(roster, ev) then
+			-- The cold choices' drawer in the card: a step's tab or a row.
+			return
+		elseif ev.ev == "select" and string.find(ev.id or "", "crew-tabs", 1, true) ~= nil then
 			perform(roster, "crew-pick", (ev :: any).item, nil, nil)
 			cx:render()
 			return

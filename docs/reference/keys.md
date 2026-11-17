@@ -219,8 +219,13 @@ See [Cold returns](../guide/cold-returns.md) for the choices, the plan and the r
 
 | Keys or action | Does |
 | --- | --- |
-| Tap the context line's note | Open the choices |
-| Tap a choice (with the summary) | Make it the plan for the next send; a second tap drops it |
-| `esc`, the ×, or a tap on the scrim | Close the choices; with a held message, cancel the send and keep the draft |
-| `⏎` while the choices hold a message | Take the recommended choice and send |
+| Tap the context line's note | Open the choices (with the summary, a drawer in the card) |
+| `↑` `↓` in the drawer | Move between the rows of the step |
+| `⏎` or a row's number in the drawer | Answer with that row and go to the next step |
+| `⏎` on the Review | Done: make the answers the plan (Send when a message waits) |
+| `←` `→` in the drawer | Go to the previous or the next step |
+| `esc`, Hide, or a second tap on the note | Close the choices; with a held message, cancel the send and keep the draft |
+| `⏎` in the reply field while the drawer holds a message | Take the recommended method and send |
 | Edit the draft while a message is held | Cancel the held send without sending |
+
+The drawer's keys work while the reply field is not active.

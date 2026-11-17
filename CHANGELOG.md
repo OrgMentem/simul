@@ -1,5 +1,33 @@
 # Agent Radar changelog
 
+## Changes in 0.152.0
+
+- **The cold choices sit in the card, as omp's ask drawer.** With a summary,
+  a tap on the context line opens the choices in the open card, in the place
+  of the quick replies, drawn with omp's own ask roles, in steps like an ask
+  with several questions (user, 2026-11-17, prototype cold-ask B):
+  **Context** (only while the full context is still cached: it, or the
+  summary), **Model** (only when another role is cheaper; the agent's role
+  first, `<role> (current)`), **Method** (keep the summary, snapcompact, full
+  context) and **Review** (what runs, on which model, the room and the
+  cost). Taking the cached full context skips Model and Method. **Done** on
+  the Review makes the plan; with a held message it is **Send**. A card with
+  no summary keeps its choices over the scrim.
+- **The Context step weighs both ways.** Each row shows the room it leaves
+  (`369K of 1M (37%)`), its first send and each turn after (a cache read of
+  the context), and the summary's row says after how many turns it costs
+  less than the full context.
+- **Near the window Radar asks.** A send with no plan still restores a
+  cached full context with no question, unless that context fills 70% of the
+  model's window or more: then the drawer opens with the message held (with
+  "When needed" too), and the full context's row warns `Near the window`.
+- **Keys, as omp's ask:** ↑↓ move over the rows, ⏎ or a row's number
+  answers and moves on, ⏎ on the Review is Done (Send), ←→ change step, esc
+  hides (and cancels a held send). They work while the reply field is not
+  active.
+- The plan no longer drops on a second tap: Done always sets it, and the
+  drawer opens again at the plan's answers.
+
 ## Changes in 0.151.1
 
 - Card reply fields use 20px lines and an 80px four-line scrolling cap.

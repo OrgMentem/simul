@@ -4,7 +4,8 @@ local V = require("../lib/v_cold")
 local Reply = require("../lib/reply")
 local Bridge = require("../lib/cold_window")
 local Cold = require("../lib/cold")
-require("../lib/ui").use(require("./helpers/fake_ui").ui)
+local Fake = require("./helpers/fake_ui")
+require("../lib/ui").use(Fake.ui)
 local failures = 0
 local function check(name: string, ok: boolean)
 	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
@@ -100,7 +101,7 @@ do
 	V.act(roster2, "cold-pick", "7:keep", function() end)
 	check("a kept summary is a plan too", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total == "on send: keep summary")
 	V.act(roster2, "cold-pick", "7:keep", function() end)
-	check("a second tap on the plan drops it", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total ~= "on send: keep summary")
+	check("Done again keeps the plan", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total == "on send: keep summary")
 end
 
 -- A send with no plan: the judge's verdict, then the drawer or the send.
@@ -115,8 +116,25 @@ local function judged(jev: number, ask: string?, message: string?)
 	advance(100)
 	return roster, agent, calls, advance, sent
 end
+-- The drawer in the card (with the summary the choices are not in the layer).
+local function drawer_node(roster: any, agent: any): any
+	agent.lane = agent.lane or "needs"
+	local out = {}
+	V.decorate({ ui = roster.ui, now = 1 }, agent, out)
+	return Fake.find({ k = "col", p = {}, c = out }, function(node) return Fake.has_class(node, "ar-cold-ask") end)
+end
 local function drawer(roster: any, agent: any): boolean
-	return V.popover({ ui = roster.ui, now = 1 }, agent, "main.a7") ~= nil
+	return drawer_node(roster, agent) ~= nil and V.popover({ ui = roster.ui, now = 1 }, agent, "main.a7") == nil
+end
+-- The words of a drawer: its texts, and its rows' labels and details.
+local function words(node: any): string
+	local t = { Fake.text(node) }
+	Fake.walk(node, function(n)
+		for _, field in { "label", "detail" } do
+			if type(n.p[field]) == "table" then for _, span in n.p[field] do table.insert(t, span.t) end end
+		end
+	end)
+	return table.concat(t, " ")
 end
 do
 	local roster, agent, _, _, sent = judged(0.1, nil, "Where are we?")
@@ -219,6 +237,49 @@ do
 	Reply.replace(draft, "My new draft")
 	V.cancel(roster, agent.pane)
 	check("cancelling keeps a later edit", draft.buf.text == "My new draft")
+end
+
+do
+	-- The full context still cached: a send with no plan restores it, unless
+	-- it fills 70% of the window; then the drawer opens with the message held,
+	-- with "When needed" too, even when the judge keeps the summary.
+	local roster, agent, calls, _, _, _, store = make()
+	agent.cache.undo_until = os.time() + 3000
+	V.hold(roster, agent, "Where are we?", function() end, receipts(roster, agent, calls))
+	check("a cached full context under 70% is restored with no question", calls[1] == "radar-uncompact full" and store[Bridge.request_key(roster.pane)] == nil)
+	local roster2, agent2, calls2, advance2, _, _, store2 = make()
+	store2[Cold.SETTINGS_KEY] = { cost = 1, ask = "snap" }
+	agent2.cache.undo_until = os.time() + 3000
+	agent2.compaction.before = 780000
+	local sent = {}
+	V.hold(roster2, agent2, "Where are we?", function(text) table.insert(sent, text) end, receipts(roster2, agent2, calls2))
+	local request = store2[Bridge.request_key(roster2.pane)]
+	check("a cached full context at 78% asks the judge instead", #calls2 == 0 and request ~= nil)
+	store2[Bridge.result_key(roster2.pane)] = { id = request.id, decision = Cold.decide(agent2.compaction, "Where are we?", { ok = true, unrecoverable = 0.1 }) }
+	advance2(100)
+	local node = drawer_node(roster2, agent2)
+	check("near the window the drawer opens with the message held", #sent == 0 and node ~= nil and string.find(words(node), "Your message waits", 1, true) ~= nil)
+	check("the full context row warns of the window", node ~= nil and string.find(words(node), "Near the window", 1, true) ~= nil)
+end
+
+do
+	-- The drawer's steps by keys: 2 takes the summary, 1 the agent's role
+	-- (first, "(current)"), ⏎ keeps the summary, ⏎ on the Review is Done.
+	local roster, agent = make()
+	agent.cache.undo_until = os.time() + 3000
+	roster.ui.open = 7
+	V.act(roster, "cold-pop", "7", function() end)
+	check("the drawer opens at the context step", drawer_node(roster, agent) ~= nil)
+	local function key(k: any) return V.key(roster, k, function() end) end
+	key({ name = "2", text = "2" })
+	local node = drawer_node(roster, agent)
+	local stay = if node ~= nil then Fake.by_key(node, "m-stay") else nil
+	check("the model step lists the agent's role first, as current", stay ~= nil and stay.p.label[1].t == "slow (current)")
+	key({ name = "1", text = "1" })
+	key({ name = "enter" })
+	check("the review shows before anything runs", V.line({ ui = roster.ui, now = 1 }, agent).p.total ~= "on send: keep summary")
+	key({ name = "enter" })
+	check("⏎ on the review makes the plan and closes the drawer", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: keep summary" and drawer_node(roster, agent) == nil)
 end
 
 do

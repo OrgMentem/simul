@@ -45,13 +45,15 @@
 #
 # `tools/shots.sh cold` takes the cold choices (`cold-rule` scenario) at
 # 1280 x 860 dark and 390 x 844: "Speed up the findings reads" open, its
-# choices over the scrim (cold-drawer-wide-dark, cold-drawer-phone); on the
-# phone snapcompact picked as the plan, the context line saying "on send:
-# snapcompact" (cold-plan-phone), then a send with that plan, its
-# steps in words over the field (cold-running-phone), then a send with no
-# plan, the drawer holding the message (cold-held-phone); then the settings
-# sheet's "Ask about the summary before you send" row with its explainer
-# open (cold-settings).
+# choices as a drawer in the card at the Model step (cold-drawer-wide-dark,
+# cold-drawer-phone); on the phone the agent's role, snapcompact and Done by
+# keys, the context line saying "on send: snapcompact" (cold-plan-phone),
+# then a send with that plan, its steps in words over the field
+# (cold-running-phone), then a send with no plan, the drawer holding the
+# message (cold-held-phone); then the `idle-compact` card with its full
+# context still cached, at the Context step (cold-context-phone); then the
+# settings sheet's "Ask about the summary before you send" row with its
+# explainer open (cold-settings).
 #
 # `tools/shots.sh context` takes custom omp steps and legacy neutral handling
 # at wide dark/light, narrow, phone and landscape sizes. Each size shows the
@@ -426,8 +428,11 @@ if [ "${1:-}" = cold ]; then
 		t click '.ar-cold-hit'
 		shot "cold-drawer-$label"
 		if [ "$label" = phone ]; then
-			# The second choice is snapcompact: the plan for the next send.
-			tap_nth '.ar-cold-opt' 1
+			# The agent's role, then snapcompact (the method's second row),
+			# then Done on the Review: the plan for the next send.
+			t key 1
+			t key 2
+			t key enter
 			shot "cold-plan-$label"
 		else
 			t key escape
@@ -443,10 +448,20 @@ if [ "${1:-}" = cold ]; then
 	scenario cold-rule
 	t key 1
 	open_title "Speed up the findings"
+	# The planned send's text is still in the field (the fixture's agent
+	# takes nothing): clear it, then a new message with no plan.
+	t click '.ar-card.is-open .ar-reply-clear'
 	t click '.ar-card.is-open .ar-reply'
 	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
 	t click '.ar-card.is-open .ar-reply-send'
 	shot cold-held-phone
+	t key escape
+	# A summary whose full context is still cached: the Context step first.
+	scenario idle-compact
+	t key 1
+	open_title "Speed up the findings"
+	t click '.ar-cold-hit'
+	shot cold-context-phone
 	t key escape
 	t ctl phone off
 	t size 1280 860

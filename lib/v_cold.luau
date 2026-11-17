@@ -1,17 +1,20 @@
 --!strict
--- The cold choices: the context line's note, the choices in a drawer over a
--- scrim (the roster's layer, VCold.popover), the plan for the next send, the
--- held send and its steps. Runtime state belongs to one roster UI and never
--- survives a reload as a send.
+-- The cold choices: the context line's note, the choices, the plan for the
+-- next send, the held send and its steps. Runtime state belongs to one
+-- roster UI and never survives a reload as a send.
 --
--- With the idle summary, a choice in the drawer runs nothing: it is the plan
--- for the next send (user, 2026-11-17, prototype cold-sep: "one decision,
--- made in the drawer, applied at send"). The context line names it; Send runs
--- it in order (role switch, step, message) and asks nothing. Send with no
--- plan restores a still-cached full context (Cold.decide_full), else asks the
--- judge and opens the drawer with the message held: always, or with the
--- opt-in `ask` setting only when the judge recommends snapcompact. A cold
--- card with no summary keeps the old way: a choice runs at once.
+-- With the idle summary the choices sit in the open card as omp's ask drawer
+-- draws a question, in steps (user, 2026-11-17, prototype cold-ask B):
+-- Context (only while the full context is still cached: it, or the summary;
+-- it skips the rest), Model (only when another role is cheaper), Method,
+-- Review. They run nothing: Done makes them the plan for the next send. The
+-- context line names it; Send runs it in order (role switch, step, message)
+-- and asks nothing. Send with no plan restores a still-cached full context
+-- (Cold.decide_full) unless it fills 70% of the window, else asks the judge
+-- and opens the drawer with the message held: always, or with the opt-in
+-- `ask` setting only when the judge recommends snapcompact (or the full
+-- context is near the window). A cold card with no summary keeps its
+-- choices in the overlay (VCold.popover), and a choice there runs at once.
 local Cold = require("./cold")
 local U = require("./ui")
 local Reply = require("./reply")
@@ -24,7 +27,7 @@ local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
 local function state(ui: any): any
-	if states[ui] == nil then states[ui] = { pop = {}, alt = {}, held = {}, bypass = {}, full_failed = {}, plan = {}, sequence = 0 } end
+	if states[ui] == nil then states[ui] = { pop = {}, alt = {}, held = {}, bypass = {}, full_failed = {}, plan = {}, ask = {}, sequence = 0 } end
 	return states[ui]
 end
 
@@ -261,6 +264,18 @@ local function pick_held(roster: any, pane: number, way: string)
 	run_plan(roster, pane, pending, plan_for(s, pane, f, way))
 end
 
+-- The full context fills 70% of the window or more (user, 2026-11-17:
+-- "open the drawer when near the window (+70%). otherwise keep the auto
+-- restore"): a send with no plan asks instead of restoring it.
+local NEAR = 0.7
+local function near_window(f: Cold.Facts): boolean
+	if f.undo == nil then return false end
+	for _, way in f.here.ways do
+		if way.id == "full" then return way.after / f.here.model.window >= NEAR end
+	end
+	return false
+end
+
 -- Called before Reply.action creates a send record. The recommender runs in
 -- the window, not the block that the phone shares with the Mac.
 function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> ()): boolean
@@ -292,7 +307,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	-- restore it, then send (Cold.decide_full). No judge and no question.
 	-- Once a restore of this summary went unconfirmed, a retry takes the
 	-- ordinary path: the restore's own resend would wait on a confirmation.
-	local full = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id then Cold.decide_full(f, text) else nil
+	local full = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id and not near_window(f) then Cold.decide_full(f, text) else nil
 	if full ~= nil then
 		local summary = f.summary :: Cold.Compaction
 		pending = { text = text, session = agent.omp_session, compaction = summary.id, stage = "restoring", send = send, command = run,
@@ -340,8 +355,9 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		pending.offer = Cold.offer(f, agent, decision)
 		s.last = { pane = pane, compaction = pending.compaction, text = text, decision = decision }
 		-- The drawer opens with the message held: on every such send, or with
-		-- the opt-in setting only when the judge recommends snapcompact.
-		local ask = data(context(roster)).settings.ask ~= "snap" or decision.rule == "snap"
+		-- the opt-in setting only when the judge recommends snapcompact or the
+		-- full context is near the window.
+		local ask = data(context(roster)).settings.ask ~= "snap" or decision.rule == "snap" or near_window(f)
 		pending.offer.offer_shown = ask
 		log(roster, pending.offer, "offer", nil)
 		if not ask then
@@ -350,7 +366,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		else
 			count(1, 0)
 			pending.stage = "offer"
-			s.pop[pane] = true
+			s.pop[pane], s.ask[pane] = true, nil
 			redraw(roster)
 		end
 	end
@@ -442,19 +458,13 @@ end
 local NAMES = { snap = "Snapcompact", full = "Full context", shake = "Shake", snapcompact = "Snapcompact", compact = "Compact", handoff = "Hand off" }
 local KEEPS = { snap = "Retains most detail", full = "Retains everything" }
 
--- One choice. `act`: what a tap does (the plan pick, the held send's pick,
--- or a step at once); `chosen`: the plan's choice, marked "Selected".
-local function option(way: any, p: Cold.Prices, decision: Cold.Decision?, sub: string?, act: string, chosen: boolean): any
-	local best = decision ~= nil and way.id == decision.rule
-	local top = { U.text("ar-cold-opt-l", way.label, "l") }
-	if chosen then table.insert(top, U.text("ar-cold-tag is-plan", "Selected", "plan")) end
-	if best then table.insert(top, U.text("ar-cold-tag", "Recommended", "tag")) end
-	local left = { U.div("ar-cold-opt-top", top, "top") }
+-- One choice of the overlay (a cold card with no summary): a tap runs it.
+local function option(pane: number, way: any, p: Cold.Prices, move: boolean, sub: string?): any
+	local left = { U.div("ar-cold-opt-top", { U.text("ar-cold-opt-l", way.label, "l") }, "top") }
 	if sub ~= nil then table.insert(left, U.text("ar-cold-opt-s", sub, "s")) end
-	if best and decision ~= nil then table.insert(left, U.text("ar-cold-opt-why", decision.reason, "why")) end
-	return U.el("button", { key = "w-" .. way.id, class = "ar-cold-opt" .. (if best then " is-best" else "") .. (if chosen then " is-plan" else "") .. (if way.off then " is-off" else ""),
+	return U.el("button", { key = "w-" .. way.id, class = "ar-cold-opt" .. (if way.off then " is-off" else ""),
 		title = Cold.short(way.after) .. " after" .. (if way.estimate then " (estimate)" else ""), disabled = way.off,
-		actions = if not way.off then { click = act } else nil }, {
+		actions = if not way.off then { click = "cold-go=" .. pane .. ":" .. way.id .. ":" .. (if move then "move" else "stay") } else nil }, {
 		U.icon(way.icon), U.div("ar-cold-opt-b", left, "b"),
 		U.div("ar-cold-opt-r", { U.text("ar-cold-now", (if way.estimate and way.price ~= nil then "≈" else "") .. price(p, way.price, way.after), "now"),
 			-- The context the next send carries (user, 2026-11-17: "more important than room").
@@ -469,27 +479,14 @@ local function decision_of(ctx: any, agent: any, f: Cold.Facts): Cold.Decision?
 	return if f.summary ~= nil then Cold.decide(f.summary, text, nil) else nil
 end
 
+-- The overlay's choices (a cold card with no summary): the role tabs, then
+-- the steps; a tap runs one at once.
 local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 	local s, pane = state(ctx.ui), agent.pane
-	local summary = f.summary
-	local held = summary ~= nil and s.held[pane] ~= nil and s.held[pane].stage == "offer"
-	local plan = plan_of(s, pane, f)
 	local move = s.alt[pane] == true and f.cheaper ~= nil
 	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
-	-- The cached full context is the agent's own model's: not on the cheaper
-	-- tab. Its recommendation needs no message; the judge's needs one, so an
-	-- empty field shows none (user, 2026-11-17: "I don't think we should give
-	-- a recommendation if we don't know the user's prompt").
-	local text = draft_text(ctx.ui, pane)
-	local decision = (if not move then Cold.decide_full(f, text) else nil)
-		or (if string.find(text, "%S") ~= nil then decision_of(ctx, agent, f) else nil)
-	local title = if held then "Your message waits: pick how to send it"
-		elseif f.undo ~= nil and not move then "Idle summary: the full context is cached for " .. cached_for(f, ctx.now)
-		elseif summary ~= nil then "Cold cache: pick for your next send"
-		else "Cold cache: pick what to send"
-	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", title, "t"),
-		U.el("button", { key = "close", class = "ar-cold-x", title = if held then "Cancel the send" else "Close", actions = { click = "cold-pop=" .. pane } }, { U.icon("x") }) }, "head") }
-	if summary ~= nil and not held then table.insert(out, U.text("ar-cold-note", "Nothing runs until you send.", "note")) end
+	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", "Cold cache: pick what to send", "t"),
+		U.el("button", { key = "close", class = "ar-cold-x", title = "Close", actions = { click = "cold-pop=" .. pane } }, { U.icon("x") }) }, "head") }
 	local d = data(ctx)
 	if f.cheaper ~= nil then
 		-- Role first; the move tab discloses its model, another than the
@@ -520,34 +517,346 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 				.. Cold.money(f.cheaper.price :: number) .. " instead of " .. Cold.money(f.here.price :: number) .. ". Use when the next task suits a smaller model.", "t") }, "advice"))
 		end
 	end
-	local keep = { id = "keep", label = if summary ~= nil then "Keep the summary" elseif move then "Switch to " .. (f.role or "it") else "Send as is",
+	local keep = { id = "keep", label = if move then "Switch to " .. (f.role or "it") else "Send as is",
 		icon = "check", after = f.tokens, price = p.price, estimate = false, off = not p.fits }
-	local keep_sub = nil
-	if summary ~= nil then
-		-- A still-cached full context can cost less than the summary.
-		local least = p.price ~= nil
-		for _, way in p.ways do if least and way.price ~= nil and not way.off and way.price < (p.price :: number) then least = false end end
-		keep_sub = if least then "Costs least, leaves the most context free" else "Leaves the most context free"
-	end
-	-- With the summary a tap picks the plan (again: no plan), or picks for the
-	-- held message; with none it runs the step at once.
-	local function act(id: string): string
-		if summary == nil then return "cold-go=" .. pane .. ":" .. id .. ":" .. (if move then "move" else "stay") end
-		return "cold-pick=" .. pane .. ":" .. id
-	end
-	local function chosen(id: string): boolean
-		return plan ~= nil and plan.way == id and (plan.role ~= nil) == move
-	end
-	local opts = { option(keep, p, decision, keep_sub, act("keep"), chosen("keep")) }
-	if summary ~= nil and #p.ways > 0 then table.insert(opts, U.text("ar-cold-group", "Replace the summary:", "group")) end
+	local opts = { option(pane, keep, p, move, nil) }
 	for _, way in p.ways do
 		local sub = KEEPS[way.id]
 		if sub == nil and way.later ~= nil then sub = "Then " .. Cold.money(way.later) .. " to send" end
-		table.insert(opts, option({ id = way.id, label = NAMES[way.id] or way.label, icon = way.icon, after = way.after, price = way.price, estimate = way.estimate, off = way.off },
-			p, decision, sub, act(way.id), chosen(way.id)))
+		table.insert(opts, option(pane, { id = way.id, label = NAMES[way.id] or way.label, icon = way.icon, after = way.after, price = way.price, estimate = way.estimate, off = way.off }, p, move, sub))
 	end
 	table.insert(out, U.div("ar-cold-opts", opts, "opts"))
 	return out
+end
+
+-- The choices of a card with the idle summary, in the open card as omp's ask
+-- drawer draws a question: its node kinds and roles (`omp.editor.ask`,
+-- `omp.ask.questions`, `omp.ask.option`, `omp.ask.answers`, `omp.btn`, …), so
+-- Tern draws it as omp's drawer. Its steps:
+--   warm    only while the full context is still cached (Facts.undo, the
+--           cache line's dotted stretch): it, or the summary. The full
+--           context ends the choice: no model, no method.
+--   model   only when another role makes the send cheaper; the agent's
+--           role first, "(current)".
+--   method  keep the summary, snapcompact, full context, on the model picked
+--           (no full context while it is still cached: that is warm's).
+--   review  what runs, on which model, the room and the cost.
+-- Per pane (`s.ask`): the step shown, the answers, and the row the keys stand
+-- on; the model is also the role tab, `s.alt`.
+local function ask_span(t: string, s: string?): any
+	return if s ~= nil then { t = t, s = s } else { t = t }
+end
+
+local function ask_button(key: string, text: string, act: string?, accent: boolean?): any
+	return U.node("button", { key = key, role = "omp.btn", text = text, tone = if accent then "accent" else nil,
+		disabled = act == nil, actions = if act ~= nil then { click = act } else nil })
+end
+
+-- The steps for the answers so far.
+local function ask_steps(f: Cold.Facts, st: any): { string }
+	local steps: { string } = {}
+	if f.undo ~= nil then table.insert(steps, "warm") end
+	if st.warm ~= true then
+		if f.cheaper ~= nil then table.insert(steps, "model") end
+		table.insert(steps, "method")
+	end
+	table.insert(steps, "review")
+	return steps
+end
+
+-- The rows of a step, in order (the drawer, its taps and its keys).
+local function ask_rows(f: Cold.Facts, step: string, move: boolean): { string }
+	if step == "warm" then return { "warm-full", "warm-summary" } end
+	if step == "model" then return { "m-stay", "m-move" } end
+	if step ~= "method" then return {} end
+	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
+	local rows = { "w-keep" }
+	for _, w in p.ways do if not (w.id == "full" and f.undo ~= nil and not move) then table.insert(rows, "w-" .. w.id) end end
+	return rows
+end
+
+-- The row the keys stand on: the step's answer, else the first row.
+local function ask_cursor(st: any, step: string, rows: { string }): number
+	if st.cursor == nil or st.cursor_step ~= step then
+		local answer = if step == "warm" then (if st.warm == true then "warm-full" elseif st.warm == false then "warm-summary" else nil)
+			elseif step == "model" then (if st.model ~= nil then "m-" .. st.model else nil)
+			elseif step == "method" then (if st.way ~= nil then "w-" .. st.way else nil) else nil
+		st.cursor, st.cursor_step = (if answer ~= nil then table.find(rows, answer) else nil) or 1, step
+	end
+	return math.clamp(st.cursor, 1, math.max(1, #rows))
+end
+
+-- The drawer's state for a pane; it starts from the plan, the role tab too
+-- (answers hidden unfinished leave no role behind).
+local function ask_state(s: any, pane: number, f: Cold.Facts): any
+	local st = s.ask[pane]
+	if st ~= nil then return st end
+	local plan = plan_of(s, pane, f)
+	st = { tab = 1 }
+	if plan ~= nil and f.undo ~= nil and plan.way == "full" and plan.role == nil then st.warm, st.way = true, "full"
+	elseif plan ~= nil then
+		st.warm, st.way = if f.undo ~= nil then false else nil, plan.way
+		st.model = if plan.role ~= nil then "move" else "stay"
+	end
+	s.alt[pane] = plan ~= nil and plan.role ~= nil
+	s.ask[pane] = st
+	return st
+end
+
+-- A row that cannot be taken: a way that does not fit the window, or none.
+local function ask_off(f: Cold.Facts, item: string, move: boolean): boolean
+	local id = if item == "warm-full" then "full" elseif string.sub(item, 1, 2) == "w-" then string.sub(item, 3) else nil
+	if id == nil then return false end
+	local p = if move and item ~= "warm-full" and f.cheaper ~= nil then f.cheaper else f.here
+	if id == "keep" then return not p.fits end
+	for _, w in p.ways do if w.id == id then return w.off == true end end
+	return true
+end
+
+-- The answers are complete and can run: the way they make, else nil.
+local function ask_ready(f: Cold.Facts, st: any, move: boolean): string?
+	local way = if st.warm == true then "full" elseif st.way ~= nil and (f.cheaper == nil or st.model ~= nil) then st.way else nil
+	if way == nil or ask_off(f, if st.warm == true then "warm-full" else "w-" .. way, move) then return nil end
+	return way
+end
+
+local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
+	local s, pane = state(ctx.ui), agent.pane
+	local held = s.held[pane] ~= nil and s.held[pane].stage == "offer"
+	local text = draft_text(ctx.ui, pane)
+	local st = ask_state(s, pane, f)
+	local move = s.alt[pane] == true and f.cheaper ~= nil and st.warm ~= true
+	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
+	-- No recommendation without the message (user, 2026-11-17: "I don't
+	-- think we should give a recommendation if we don't know the user's
+	-- prompt"); the full context's needs none.
+	local warm_decision = if f.undo ~= nil then Cold.decide_full(f, text) else nil
+	local decision = if string.find(text, "%S") ~= nil then decision_of(ctx, agent, f) else nil
+	local steps = ask_steps(f, st)
+	st.tab = math.clamp(st.tab, 1, #steps)
+	local tab = st.tab
+	local step = steps[tab]
+	local rows = ask_rows(f, step, move)
+	-- A list's `selected` is a row's full node path.
+	local lit_row = rows[ask_cursor(st, step, rows)]
+	local lit = if lit_row ~= nil then C.path_card(agent.lane, agent.pane) .. ".quick.drawer." .. step .. "." .. lit_row else nil
+	local function way_of(q: Cold.Prices, id: string): any?
+		if id == "keep" then return { id = "keep", price = q.price, after = f.tokens, estimate = false, off = not q.fits } end
+		for _, w in q.ways do if w.id == id then return w end end
+		return nil
+	end
+	local function cost(q: Cold.Prices, id: string): string
+		local w = way_of(q, id)
+		if w == nil then return "" end
+		return (if w.estimate and w.price ~= nil then "≈" else "") .. price(q, w.price, w.after)
+	end
+	-- Each turn after the first: a cache read of the context (what a turn
+	-- adds costs the same either way).
+	local function per_turn(q: Cold.Prices, tokens: number): number
+		local r = if q.model.long ~= nil and tokens > q.model.long.inputThreshold then q.model.long else q.model.cost
+		return tokens * r.cacheRead / 1e6
+	end
+	-- "≈$0.07", or "<$0.01" where a cent would round to nothing.
+	local function turn_money(n: number): string
+		return if n < 0.005 then "<$0.01" else "≈" .. Cold.money(n)
+	end
+	local d = data(ctx)
+	local here = ModelRole.label(if type(d.roles) == "table" then d.roles else nil, agent.current_model, agent.model_role, d.order) or f.here.model.name
+	local role = f.role or (if f.cheaper ~= nil then f.cheaper.model.name else "")
+	local names = { warm = "Context", model = "Model", method = "Method", review = "Review" }
+	local function answered(name: string): boolean
+		if name == "warm" then return st.warm ~= nil end
+		if name == "model" then return st.model ~= nil end
+		if name == "method" then return st.way ~= nil end
+		return false
+	end
+	local items: { any } = {}
+	for i, name in steps do
+		table.insert(items, { id = name, label = if answered(name) and i ~= tab then { ask_span("✓ ", "success"), ask_span(names[name]) } else { ask_span(names[name]) } })
+	end
+	local kids: { any } = { U.node("row", { key = "head", role = "omp.ask.head" }, {
+		U.node("tabs", { key = "tabs", role = "omp.ask.questions", active = step, items = items, actions = { click = "select" } }),
+	}) }
+	local lead = if held then "Your message waits. " else ""
+	local function row(key: string, label: string, detail: { any }?, value: { any }?, on: boolean, off: boolean?): any
+		return U.node("item", { key = key, role = "omp.ask.option", label = { ask_span(label) }, detail = detail, value = value,
+			tone = if on then "accent" else nil, disabled = off })
+	end
+	if step == "warm" then
+		-- Both ways at full worth (user, 2026-11-17: "if ctx is near full and
+		-- the next task needs headroom, summary may be a better choice. and
+		-- the true cost is broader than simply the first cache write"): the
+		-- room each leaves, the first send, each turn after it, and when the
+		-- summary's cheaper turns win back its dearer first send.
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question",
+			text = lead .. "The full context is still cached for " .. cached_for(f, ctx.now) .. ". Continue from it, or from the summary?" }))
+		local full = way_of(f.here, "full")
+		local window = f.here.model.window
+		local function used(tokens: number): string
+			return Cold.short(tokens) .. " of " .. Cold.short(window) .. " (" .. math.floor(tokens / window * 100 + 0.5) .. "%)"
+		end
+		local full_tokens = if full ~= nil then full.after else f.tokens
+		local full_now, keep_now = if full ~= nil then full.price else nil, f.here.price
+		local full_turn, keep_turn = per_turn(f.here, full_tokens), per_turn(f.here, f.tokens)
+		local even: number? = nil
+		if full_now ~= nil and keep_now ~= nil and keep_now > full_now and full_turn > keep_turn then
+			even = math.ceil((keep_now - full_now) / (full_turn - keep_turn))
+		end
+		local priced = keep_now ~= nil and full_now ~= nil
+		local full_detail: { any } = { ask_span("Retains everything · " .. used(full_tokens)) }
+		if priced then table.insert(full_detail, ask_span(" · then " .. turn_money(full_turn) .. " a turn")) end
+		if near_window(f) then
+			table.insert(full_detail, ask_span(" · Near the window: little room for the next task", "warning"))
+		elseif warm_decision ~= nil and even == nil then
+			table.insert(full_detail, ask_span(" · Recommended: " .. warm_decision.reason, "accent"))
+		end
+		local sum_detail: { any } = { ask_span("Room to work · " .. used(f.tokens)) }
+		if priced then table.insert(sum_detail, ask_span(" · then " .. turn_money(keep_turn) .. " a turn")) end
+		if even ~= nil then
+			table.insert(sum_detail, ask_span(" · costs less than the full context after " .. even .. (if even == 1 then " turn" else " turns"), "accent"))
+		end
+		table.insert(sum_detail, ask_span(" · then pick the model and the method", "dim"))
+		table.insert(kids, U.node("list", { key = "warm", role = "omp.ask.options", selected = lit }, {
+			row("warm-full", "Full context, still cached", full_detail, { ask_span(cost(f.here, "full") .. " now") }, st.warm == true, full == nil or full.off),
+			row("warm-summary", "The summary", sum_detail, if keep_now ~= nil then { ask_span(cost(f.here, "keep") .. " now") } else nil, st.warm == false),
+		}))
+	elseif step == "model" and f.cheaper ~= nil then
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", text = lead .. "Which model runs the next step?" }))
+		local function sends(q: Cold.Prices): string
+			return "Keep the summary " .. cost(q, "keep") .. " · Snapcompact " .. cost(q, "snap")
+		end
+		local selector = if f.role ~= nil and type(d.roles) == "table" then d.roles[f.role] else nil
+		local stay_model = ModelRole.name(agent.current_model or f.here.key) .. (if agent.effort ~= nil then ":" .. agent.effort else "")
+		local move_model = if type(selector) == "string" then ModelRole.runs(selector) else ModelRole.name((f.cheaper :: Cold.Prices).key)
+		-- The agent's role first (user, 2026-11-17: "put the current model
+		-- at top with "<role> (current)"").
+		table.insert(kids, U.node("list", { key = "model", role = "omp.ask.options", selected = lit }, {
+			row("m-stay", here .. " (current)", { ask_span(stay_model .. " · " .. sends(f.here)) }, nil, st.model == "stay"),
+			row("m-move", role, { ask_span(move_model .. " · " .. sends(f.cheaper :: Cold.Prices)),
+				ask_span(" · Use when the next task suits a smaller model. The agent stays on " .. role .. ".", "dim") }, nil, st.model == "move"),
+		}))
+	elseif step == "method" then
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question",
+			text = lead .. "How should the agent continue" .. (if move then " on **" .. role .. "**" else "") .. "?" }))
+		local list: { any } = {}
+		for _, key in rows do
+			local id = string.sub(key, 3)
+			local w = way_of(p, id)
+			if w == nil then continue end
+			local least = true
+			if id == "keep" then
+				for _, other in p.ways do if other.price ~= nil and p.price ~= nil and not other.off and other.price < p.price then least = false end end
+			end
+			local sub = if id == "keep" then (if least then "Costs least, leaves the most context free" else "Leaves the most context free")
+				else KEEPS[id] or (if w.later ~= nil then "Then " .. Cold.money(w.later) .. " to send" else nil)
+			local detail: { any } = {}
+			if sub ~= nil then table.insert(detail, ask_span(sub .. " · " .. (if w.estimate then "≈" else "") .. Cold.short(w.after) .. " after")) end
+			if decision ~= nil and decision.rule == id then table.insert(detail, ask_span(" · Recommended: " .. decision.reason, "accent")) end
+			table.insert(list, row(key, if id == "keep" then "Keep the summary" else NAMES[id] or id, if #detail > 0 then detail else nil,
+				{ ask_span(cost(p, id)) }, st.way == id, w.off))
+		end
+		table.insert(kids, U.node("list", { key = "method", role = "omp.ask.options", selected = lit }, list))
+	else
+		-- The Review: what runs, the room it leaves, what it costs now and on
+		-- each turn after.
+		local way = if st.warm == true then "full" else st.way
+		local q = if st.warm == true then f.here else p
+		local w = if way ~= nil then way_of(q, way) else nil
+		table.insert(kids, U.node("text", { key = "notice", role = "omp.ask.notice", spans = { ask_span(if held then "Send runs these, then your message" else "Nothing runs until you send") } }))
+		table.insert(kids, U.node("kv", { key = "answers", role = "omp.ask.answers", items = {
+			{ k = "Context", v = { ask_span(if st.warm == true then "Full context, still cached" elseif way == nil then "—" elseif way == "keep" then "Keep the summary" else NAMES[way] or way) } },
+			{ k = "Model", v = { ask_span(if move then role else here) } },
+			{ k = "Room", v = if w ~= nil then { ask_span((if w.estimate then "≈" else "") .. Cold.short(w.after) .. " of " .. Cold.short(q.model.window) .. " used") } else { ask_span("—", "dim") } },
+			{ k = "Cost", v = if w ~= nil and way ~= nil then { ask_span(cost(q, way) .. " now, then " .. turn_money(per_turn(q, w.after)) .. " a turn") } else { ask_span("—", "dim") } },
+		} }))
+	end
+	local acts: { any } = { ask_button("hide", if held then "Cancel" else "Hide", "cold-pop=" .. pane) }
+	if tab < #steps then
+		table.insert(acts, ask_button("next", "Next", if step == "review" or answered(step) then "cold-next=" .. pane else nil, true))
+	else
+		local ready = ask_ready(f, st, move)
+		table.insert(acts, ask_button("done", if held then "Send" else "Done", if ready ~= nil then "cold-pick=" .. pane .. ":" .. ready else nil, true))
+	end
+	table.insert(kids, U.node("row", { key = "actions", role = "omp.actions" }, acts))
+	return U.div("ar-cold-ask", { U.node("col", { key = "drawer", role = "omp.editor.ask" }, kids) }, "quick")
+end
+
+-- An answer, from a tap or the keys; it moves on to the next step, as omp's
+-- ask does. A row that cannot be taken is no answer.
+local function ask_pick(s: any, pane: number, st: any, item: string, f: Cold.Facts)
+	if ask_off(f, item, s.alt[pane] == true and f.cheaper ~= nil and st.warm ~= true) then return end
+	if item == "warm-full" then
+		st.warm, st.way = true, "full"
+		s.alt[pane] = false
+	elseif item == "warm-summary" then
+		st.warm = false
+		if st.way == "full" then st.way = nil end
+	elseif item == "m-stay" or item == "m-move" then
+		st.model = if item == "m-move" then "move" else "stay"
+		s.alt[pane] = item == "m-move"
+	elseif string.sub(item, 1, 2) == "w-" then
+		st.way = string.sub(item, 3)
+	else
+		return
+	end
+	st.tab += 1
+	st.cursor = nil
+end
+
+-- A `select` on the drawer: a step's tab or a row. False when it is not the
+-- drawer's.
+function V.select(roster: any, ev: any): boolean
+	if type(ev.id) ~= "string" then return false end
+	local pane = tonumber(string.match(ev.id, "%.a(%d+)%.quick%.drawer%."))
+	local list = string.match(ev.id, "([^%.]+)$")
+	local s = state(roster.ui)
+	local st = if pane ~= nil then s.ask[pane] else nil
+	if pane == nil or st == nil or list == nil then return false end
+	local agent = agent_of(roster, pane)
+	local f = if agent ~= nil then facts(context(roster), agent) else nil
+	if f == nil then return true end
+	local item = string.match(tostring(ev.item or ""), "([^%.]+)$") or ""
+	if list == "tabs" then
+		local at = table.find(ask_steps(f, st), item)
+		if at ~= nil then st.tab, st.cursor = at, nil end
+	else
+		ask_pick(s, pane, st, item, f)
+	end
+	redraw(roster)
+	return true
+end
+
+-- The drawer's keys, as omp's ask takes them: ↑↓ move over the rows, ⏎ or a
+-- row's number answers and moves on, ⏎ on the Review is Done (Send), ←→ go
+-- between the steps. Esc is V.key's: it hides, and cancels a held send.
+local function ask_key(roster: any, key: any): boolean
+	local s, pane = state(roster.ui), C.open_pane(roster.ui)
+	local st = if pane ~= nil then s.ask[pane] else nil
+	-- Not while a field takes the keys: the reply's or the search's.
+	if pane == nil or st == nil or not s.pop[pane] or roster.ui.editing ~= nil or roster.ui.search_open then return false end
+	local agent = agent_of(roster, pane)
+	local f = if agent ~= nil then facts(context(roster), agent) else nil
+	if f == nil or f.summary == nil then return false end
+	local steps = ask_steps(f, st)
+	local tab = math.clamp(st.tab, 1, #steps)
+	local move = s.alt[pane] == true and f.cheaper ~= nil and st.warm ~= true
+	local rows = ask_rows(f, steps[tab], move)
+	local cur = ask_cursor(st, steps[tab], rows)
+	local digit = if type(key.text) == "string" then tonumber(string.match(key.text, "^([1-9])$")) else nil
+	if key.name == "up" or key.name == "down" then
+		if #rows > 0 then st.cursor = math.clamp(cur + (if key.name == "up" then -1 else 1), 1, #rows) end
+	elseif key.name == "left" or key.name == "right" then
+		st.tab, st.cursor = math.clamp(tab + (if key.name == "left" then -1 else 1), 1, #steps), nil
+	elseif digit ~= nil and rows[digit] ~= nil then
+		ask_pick(s, pane, st, rows[digit], f)
+	elseif ReturnKey.submit(key, true) or key.name == "enter" then
+		local ready = ask_ready(f, st, move)
+		if rows[cur] ~= nil then ask_pick(s, pane, st, rows[cur], f)
+		elseif ready ~= nil then V.act(roster, "cold-pick", pane .. ":" .. ready, s.perform or function() end) end
+	else
+		return false
+	end
+	return true
 end
 
 local function find(nodes: { any }, key: string): (any, number?)
@@ -589,6 +898,13 @@ function V.decorate(ctx: any, agent: any, out: { any })
 	if at ~= nil then
 		local kids = { U.el("button", { key = "hit", class = "ar-cold-hit", title = "Context choices", actions = { click = "cold-pop=" .. pane } }) }
 		table.insert(out, at + 1, U.div("ar-cold-anchor", kids, "cold"))
+	end
+	-- With the summary the choices are a drawer in the card, in the place of
+	-- the ask's row.
+	if s.pop[pane] and f.summary ~= nil then
+		local node = ask_drawer(ctx, agent, f)
+		local _, q = find(out, "quick")
+		if q ~= nil then out[q] = node else local _, before = find(out, "reply"); table.insert(out, before or (#out + 1), node) end
 	end
 end
 
@@ -638,32 +954,31 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 			-- Closing the drawer that holds a message cancels the send.
 			if s.pop[pane] and s.held[pane] ~= nil and s.held[pane].stage == "offer" then V.cancel(roster, pane)
 			else s.pop[pane] = not s.pop[pane] or nil end
+			-- Each opening starts at the first step.
+			s.ask[pane] = nil
 		end
+	elseif act == "cold-next" then
+		local st = s.ask[tonumber(value) or -1]
+		if st ~= nil then st.tab, st.cursor = st.tab + 1, nil end
 	elseif act == "cold-pick" then
+		-- The drawer's Done (or Send): its answers, with the role of the model step.
 		local pane_text, way = string.match(value or "", "^(%d+):(%a+)$")
 		local pane = tonumber(pane_text)
 		local agent = if pane ~= nil then agent_of(roster, pane) else nil
 		local f = if agent ~= nil then facts(context(roster), agent) else nil
 		if pane == nil or way == nil or f == nil or f.summary == nil then return true end
+		s.ask[pane] = nil
 		if s.held[pane] ~= nil and s.held[pane].stage == "offer" then pick_held(roster, pane, way); return true end
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
 		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane) end
-		local plan = plan_for(s, pane, f, way)
-		local old = plan_of(s, pane, f)
-		s.plan[pane] = if old ~= nil and old.way == plan.way and old.role == plan.role then nil else plan
+		s.plan[pane] = plan_for(s, pane, f, way)
 		s.pop[pane] = nil
 	elseif act == "cold-alt" then
+		-- The overlay's role tab (a cold card with no summary).
 		local pane_text, alt = string.match(value or "", "^(%d+):([01])$")
 		local pane = tonumber(pane_text)
-		if pane ~= nil then
-			s.alt[pane] = alt == "1"
-			-- The tab changes the plan's role too.
-			local pl = s.plan[pane]
-			local agent = if pl ~= nil then agent_of(roster, pane) else nil
-			local f = if agent ~= nil then facts(context(roster), agent) else nil
-			if pl ~= nil then pl.role = if alt == "1" and f ~= nil then f.role else nil end
-		end
+		if pane ~= nil then s.alt[pane] = alt == "1" end
 	elseif act == "cold-info" then
 		s.info = not s.info or nil
 	elseif act == "cold-set" then
@@ -713,6 +1028,7 @@ end
 function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 	if type(key) ~= "table" or roster.ui.sheet ~= nil then return false end
 	local s, pane = state(roster.ui), C.open_pane(roster.ui)
+	if ask_key(roster, key) then redraw(roster); return true end
 	local pending = if pane ~= nil then s.held[pane] else nil
 	if pending ~= nil and pane ~= nil then
 		if key.name == "escape" then V.cancel(roster, pane); edit(pane); redraw(roster); return true end
@@ -729,7 +1045,7 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 			local held = s.held[open]
 			if held ~= nil and held.stage == "offer" then V.cancel(roster, open) end
 		end
-		s.pop = {}
+		s.pop, s.ask = {}, {}
 		redraw(roster)
 		return true
 	end
@@ -742,16 +1058,17 @@ function V.held(ui: any, pane: number): boolean
 	return pending ~= nil and (pending.stage == "compacting" or pending.stage == "restoring")
 end
 
--- The choices in the roster's layer (user, 2026-11-17, prototype cold-sep
--- C: "better separation from the other UI when open, esp mobile"): Tern's
--- overlay over a scrim that dims the block and closes on a tap. On a phone
--- (the settings sheet's rule: ≤ 60 columns or ≤ 22 rows) a bottom drawer;
--- elsewhere anchored on the context line, opening above it, as the ask
--- pop-out. `path`: the open card's node path. Nil when they do not show.
+-- The choices of a cold card with no summary in the roster's layer (user,
+-- 2026-11-17, prototype cold-sep C: "better separation from the other UI
+-- when open, esp mobile"): Tern's overlay over a scrim that dims the block
+-- and closes on a tap. On a phone (the settings sheet's rule: ≤ 60 columns
+-- or ≤ 22 rows) a bottom drawer; elsewhere anchored on the context line,
+-- opening above it, as the ask pop-out. `path`: the open card's node path.
+-- Nil when they do not show (with the summary they are in the card).
 function V.popover(ctx: any, agent: any, path: string?): any?
 	if agent == nil or path == nil or not state(ctx.ui).pop[agent.pane] then return nil end
 	local f = facts(ctx, agent)
-	if f == nil or not warns(ctx, agent, f) then return nil end
+	if f == nil or f.summary ~= nil or not warns(ctx, agent, f) then return nil end
 	local pane = agent.pane
 	local body = U.div("ar-cold-pop", popup(ctx, agent, f), "pop")
 	local drawer = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22

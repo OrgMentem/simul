@@ -1,6 +1,6 @@
 # Limits
 
-- **Cold returns (0.137.0, the plan and drawer 0.150.0):** the summary line
+- **Cold returns (0.137.0, the plan and drawer 0.150.0, the steps in the card 0.152.0):** the summary line
   requires an idle omp with a cold cache, an active remote compaction, and an
   available undo. It does not appear for a warm cache, a working agent, or a
   compaction that omp cannot undo. See [Cold returns](../guide/cold-returns.md)
@@ -18,7 +18,11 @@
   without message or transcript text: `~/.local/share/agent-radar/cold-offers.jsonl`.
   Settings → General shows the counters. The drawer, the plan and the setting
   were tested in a fixture sandbox (Mac window, Tern's phone shell); the
-  role switch's Ctrl+P was the fixture's, not a live omp's.
+  role switch's Ctrl+P was the fixture's, not a live omp's. The steps in the
+  card and their keys (0.152.0) were tested in a fixture sandbox (Tern's phone
+  shell, Mac window) and in unit tests; the 70% rule for a cached full
+  context was tested in unit tests and a prototype fixture (780K of 1M), not
+  on a live omp near its window.
 
 - **omp's idle compaction (0.149.0):** each omp's feed carries the settings
   that omp holds (`idle_compaction`): its global and project files and

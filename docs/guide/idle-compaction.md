@@ -82,7 +82,7 @@ On a phone the note sits in the same place; the header keeps its room for the ti
 ## Reply after the compaction
 
 - **While the full context is still cached** (the note counts it down): reply in Radar as usual.
-  Radar restores the full context first, then sends your message.
+  Radar restores the full context first, then sends your message, unless it fills 70% of the model's window or more: then the choices open and your message waits.
   The row over the field reads `Restoring the full context, then sending`.
   The restore reads the cache: a probe on 2026-11-17 read 125,951 tokens from the cache and wrote 60.
   With less than 30 seconds left, Radar treats the cache as cold.

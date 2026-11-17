@@ -71,6 +71,13 @@ do
 		ModelRole.label(user, "anthropic/claude-opus-5-5", "max", "temporary") == "claude-opus-5-5 · slow"
 			and ModelRole.label(user, "openai/gpt-x", "auto", nil) == "gpt-x"
 			and ModelRole.label(user, nil, "auto", nil) == nil)
+	local U = require("../lib/ui")
+	U.use({ node = function(k: string, p: any) return { k = k, p = p } end })
+	check("the context line's model takes the right up to half, the left past it; no model keeps the plain line",
+		U.context_line(0.5, "1M", "gpt-x").p.role == "ar.context.model"
+			and U.context_line(0.51, "1M", "gpt-x").p.role == "ar.context.model.left"
+			and U.context_line(0.9, "1M", nil).p.role == "ar.context"
+			and U.context_line(nil, "1M", "gpt-x").p.role == "ar.context")
 end
 local settings = Cold.settings({ rule = "size", size = 50000 })
 check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)

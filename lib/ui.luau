@@ -384,6 +384,9 @@ function U.context_line(context: number?, total: string?, model: string?): any
 		props.value = value
 		props.label = tostring(percent) .. "%"
 		props.title = string.format("%d%% of its context window", percent)
+		-- A meter takes no class, so the role tells cards.css where the model
+		-- goes: the room right of the percent, or left of it past half.
+		if model ~= nil then props.role = if value > 0.5 then "ar.context.model.left" else "ar.context.model" end
 	end
 	return U.node("meter", props)
 end

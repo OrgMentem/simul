@@ -253,6 +253,8 @@ function V.line(ctx: any, agent: any): any
 	local node = U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.thinking, agent.model_role))
 	local f = facts(ctx, agent)
 	if f == nil or not warns(ctx, agent, f) then return node end
+	-- The cold note takes the right end as before, so the line drops its model role.
+	node.p.role = "ar.context"
 	node.p.total = if f.summary ~= nil then "summary " .. Cold.short(f.summary.before) .. "→" .. Cold.short(f.summary.after) else "cold " .. Cold.short(f.tokens)
 	node.p.title = (if f.summary ~= nil then "summary · idle remote compaction, no turn since · " else "cold · next send ")
 		.. Cold.short(f.tokens) .. (if f.here.price ~= nil then " ≈ " .. Cold.money(f.here.price) else " tokens")

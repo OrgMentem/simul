@@ -1,5 +1,19 @@
 # Agent Radar changelog
 
+## Changes in 0.144.0
+
+The model on an open card's context line takes the side with more room
+(user, 2026-11-17: design A of the ctx-model prototype, "at high context,
+should we switch the model name to the side with more room"). Up to half
+it stays right of the percent; past half it moves to the line's left end.
+It fills the room up to the percent and ends with … when the room is
+short, and it stays dim at the bad level, which used to hide it with the
+window. A meter takes no class, so `U.context_line` gives the line the role
+`ar.context.model` or `ar.context.model.left`, and the line's styles match
+`ar.context` by prefix; a cold-cache note keeps the plain role and the
+right end. Checked in a sandbox at 1280 × 860 (47 %, 72 %, 93 %) and
+402 × 908 (47 %, clipped with …).
+
 ## Changes in 0.143.0
 
 An open card's context line shows the model and its omp role before the

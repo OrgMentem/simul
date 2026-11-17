@@ -12,9 +12,12 @@
   decisions model, Jev 1.14 when no judge role is set; any other model gives
   no answer, and only the names-and-paths check decides. omp's
   `retry.fallbackChains` are not followed. The judge's request sends the
-  message and the conversation to its provider. "When needed" is the judge's
-  guess and can be wrong. The plan lives in the window's memory: a reload
-  drops it. The local append-only log records `offer` and `choice` events
+  message and the conversation to its provider. The recommendation is the
+  judge's guess and can be wrong; with "When unsure" (the default since
+  0.154.0) or "Never", Radar acts on it without asking, snapcompact included.
+  The grey band (0.30 to under 0.50) is a first guess, not tuned on data; the
+  warm-window benchmark (dev/research) tests it. The plan lives in the
+  window's memory: a reload drops it. The local append-only log records `offer` and `choice` events
   without message or transcript text: `~/.local/share/agent-radar/cold-offers.jsonl`.
   Settings → General shows the counters. The drawer, the plan and the setting
   were tested in a fixture sandbox (Mac window, Tern's phone shell); the

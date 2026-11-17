@@ -50,11 +50,12 @@
 # cold-drawer-phone); on the phone the agent's role, snapcompact and Done by
 # keys, the context line saying "on send: snapcompact" (cold-plan-phone),
 # then a send with that plan, its steps in words over the field
-# (cold-running-phone), then a send with no plan, the drawer holding the
-# message (cold-held-phone); then the `idle-compact` card with its full
-# context still cached, at the Context step (cold-context-phone); then the
-# settings sheet's "Ask about the summary before you send" row with its
-# explainer open (cold-settings).
+# (cold-running-phone), then a send with no plan and an unsure verdict, the
+# drawer holding the message on its Review (cold-held-phone), then a sure
+# verdict that Radar follows (cold-followed-phone); then the `idle-compact`
+# card with its full context still cached, at the Context step
+# (cold-context-phone); then the settings sheet's "Ask about the summary
+# before you send" row with its explainer open (cold-settings).
 #
 # `tools/shots.sh context` takes custom omp steps and legacy neutral handling
 # at wide dark/light, narrow, phone and landscape sizes. Each size shows the
@@ -539,7 +540,9 @@ if [ "${1:-}" = cold ]; then
 	t click '.ar-card.is-open .ar-reply-send'
 	sleep 0.5
 	t shot "$OUT/cold-running-phone.png"
-	# A send with no plan: the message waits in the drawer.
+	# A send with no plan and an unsure verdict ("maybe": the fixture's grey
+	# band): the message waits in the drawer, on the Review, the
+	# recommendation answered.
 	scenario cold-rule
 	t key 1
 	open_title "Speed up the findings"
@@ -547,10 +550,21 @@ if [ "${1:-}" = cold ]; then
 	# takes nothing): clear it, then a new message with no plan.
 	t click '.ar-card.is-open .ar-reply-clear'
 	t click '.ar-card.is-open .ar-reply'
-	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
+	t type 'Maybe the bd fetch should skip closed beads; keep the paging the same'
 	t click '.ar-card.is-open .ar-reply-send'
 	shot cold-held-phone
 	t key escape
+	# A sure verdict: When unsure follows it, snapcompact then the message.
+	scenario cold-rule
+	t key 1
+	open_title "Speed up the findings"
+	t click '.ar-card.is-open .ar-reply-clear'
+	t click '.ar-card.is-open .ar-reply'
+	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
+	t click '.ar-card.is-open .ar-reply-send'
+	# Before the fixture's snapcompact ends and the card leaves the lane.
+	sleep 0.6
+	t shot "$OUT/cold-followed-phone.png"
 	# A summary whose full context is still cached: the Context step first.
 	scenario idle-compact
 	t key 1

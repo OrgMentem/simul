@@ -121,5 +121,12 @@ for _, rule in { "keep", "snap" } do
 	check(rule .. " log shape", logged.v == 1 and logged.at == 1234 and logged.event == "choice" and logged.choice == "snap" and logged.price.full ~= nil and logged.room.snap == 665500 and logged.arm == null)
 	check(rule .. " log has no text", logged.message == nil and logged.text == nil and logged.session_file == nil)
 end
-check("the ask setting is opt-in", Cold.settings(nil).ask == "always" and Cold.settings({ ask = "snap" }).ask == "snap" and Cold.settings({ ask = "x" }).ask == "always")
+check("the ask setting defaults to When unsure", Cold.settings(nil).ask == "unsure" and Cold.settings({ ask = "snap" }).ask == "unsure"
+	and Cold.settings({ ask = "always" }).ask == "always" and Cold.settings({ ask = "follow" }).ask == "follow" and Cold.settings({ ask = "x" }).ask == "unsure")
+local function judged(p: number?): Cold.Decision
+	return Cold.decide({ id = "s", method = "remote", reason = "idle", at = 1, before = 369000, after = 37000, goals = {}, user_since = 0, undo = "ok" },
+		"Use the earlier decision and keep the agreed field names.", if p ~= nil then { ok = true, unrecoverable = p } else nil)
+end
+check("unsure: no verdict, or a verdict in the grey band", Cold.unsure(judged(nil)) and Cold.unsure(judged(0.35)) and Cold.unsure(judged(0.45))
+	and not Cold.unsure(judged(0.1)) and not Cold.unsure(judged(0.65)))
 if failures > 0 then error(tostring(failures) .. " failures") end

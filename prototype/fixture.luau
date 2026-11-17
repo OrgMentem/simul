@@ -108,10 +108,13 @@ fixture.cold_catalog = { models = {
 	{ selector = "commandcode/gpt-6.1-terra", name = "GPT-6.1 Terra", contextWindow = 1050000, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } },
 } }
 
+-- The judge's verdict: low for a status question or a go-ahead, in the grey
+-- band (Cold.unsure) for a message with "maybe", else high.
 function fixture.cold_recommend(message: string): any
 	local status, go = require("../lib/cold").cues(message)
+	local unsure = string.find(string.lower(message), "maybe", 1, true) ~= nil
 	return { ok = true, missing = if status or go then 0.1 else 0.8,
-		worse = if status or go then 0.08 else 0.6, unrecoverable = if status or go then 0.05 else 0.65, ms = 250 }
+		worse = if status or go then 0.08 else 0.6, unrecoverable = if status or go then 0.05 elseif unsure then 0.35 else 0.65, ms = 250 }
 end
 
 local function project_dir(project: string): string

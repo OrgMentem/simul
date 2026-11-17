@@ -26,9 +26,11 @@ export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_wo
 export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
 -- `cost` (user, 2026-11-17): the next send's price that makes a card
 -- without a summary warn; 0 is off. Unpriced models warn from UNPRICED tokens.
--- `ask` (user, 2026-11-17, prototype cold-sep): when a send with the idle
--- summary and no choice picked opens the choices: "always", or "snap" only
--- when the recommendation is snapcompact (opt-in: the user trusts the judge).
+-- `ask` (user, 2026-11-18, prototype cold-rec): when a send with the idle
+-- summary and no plan opens the choices: "always"; "unsure" (the default)
+-- only when the recommendation is unsure (Cold.unsure), else Radar follows
+-- it; "follow": never, Radar follows the recommendation. 0.150.0's "snap"
+-- (ask only when snapcompact is recommended) reads as "unsure".
 export type Settings = { cost: number, ask: string }
 
 local function finite(n: any): boolean
@@ -167,7 +169,7 @@ Cold.UNPRICED = 100000
 function Cold.settings(raw: any): Settings
 	local r = if type(raw) == "table" then raw else {}
 	return { cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1,
-		ask = if r.ask == "snap" then "snap" else "always" }
+		ask = if r.ask == "always" or r.ask == "follow" then r.ask else "unsure" }
 end
 
 -- The agent's own cache: a crew lead's row carries its most urgent worker's
@@ -273,6 +275,16 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 		rule, reason = "snap", "The summary leaves out recent names and paths"
 	end
 	return { rule = rule, reason = reason, signals = signals, jev_ms = if valid and finite(jev.ms) then jev.ms else nil }
+end
+
+-- The judge's grey band around the snapcompact threshold (0.40).
+Cold.UNSURE = { 0.30, 0.50 }
+
+-- A recommendation Radar should not follow without asking: the judge gave no
+-- verdict, or its verdict sits in the grey band.
+function Cold.unsure(decision: Decision): boolean
+	local p = decision.signals.jev_unrecoverable
+	return p == nil or (p >= Cold.UNSURE[1] and p < Cold.UNSURE[2])
 end
 
 -- While the context from before the summary is still cached (Facts.undo),

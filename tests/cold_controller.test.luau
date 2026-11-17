@@ -126,25 +126,60 @@ end
 local function drawer(roster: any, agent: any): boolean
 	return drawer_node(roster, agent) ~= nil and V.popover({ ui = roster.ui, now = 1 }, agent, "main.a7") == nil
 end
--- The words of a drawer: its texts, and its rows' labels and details.
+-- The words of a drawer: its texts, its rows' labels and details, and the Review's answers.
 local function words(node: any): string
 	local t = { Fake.text(node) }
 	Fake.walk(node, function(n)
 		for _, field in { "label", "detail" } do
 			if type(n.p[field]) == "table" then for _, span in n.p[field] do table.insert(t, span.t) end end
 		end
+		if n.k == "kv" then for _, item in n.p.items or {} do table.insert(t, item.k); for _, span in item.v do table.insert(t, span.t) end end end
 	end)
 	return table.concat(t, " ")
 end
 do
-	local roster, agent, _, _, sent = judged(0.1, nil, "Where are we?")
-	check("by default the drawer opens even when the judge keeps the summary", #sent == 0 and drawer(roster, agent))
+	local roster, agent, _, _, sent = judged(0.1, "always", "Where are we?")
+	check("\"Every time\" opens the drawer even when the judge keeps the summary", #sent == 0 and drawer(roster, agent))
 	V.act(roster, "cold-pop", "7", function() end)
 	check("closing that drawer cancels the send", #sent == 0 and not drawer(roster, agent) and not V.held(roster.ui, 7))
-	local roster2, agent2, _, _, sent2 = judged(0.1, "snap", "Where are we?")
-	check("\"When needed\" sends with the summary when the judge keeps it", #sent2 == 1 and not drawer(roster2, agent2))
-	local roster3, agent3, _, _, sent3 = judged(0.65, "snap")
-	check("\"When needed\" opens the drawer when the judge recommends snapcompact", #sent3 == 0 and drawer(roster3, agent3))
+	local roster2, agent2, _, _, sent2 = judged(0.1, nil, "Where are we?")
+	check("by default (When unsure) a sure keep sends with the summary", #sent2 == 1 and not drawer(roster2, agent2))
+	local roster3, agent3, calls3, _, sent3 = judged(0.65, nil)
+	check("by default a sure snapcompact runs without asking, then the message waits for it",
+		#sent3 == 0 and not drawer(roster3, agent3) and calls3[1] == "radar-uncompact snapcompact")
+	local node3 = Fake.find({ k = "col", p = {}, c = (function() local out = {}; agent3.lane = "needs"; V.decorate({ ui = roster3.ui, now = 1 }, agent3, out); return out end)() },
+		function(node) return Fake.has_class(node, "ar-cold-held-t") end)
+	check("its row says the recommendation was followed", node3 ~= nil and string.find(node3.p.text, "Recommended:", 1, true) ~= nil)
+	local roster4, agent4, calls4, _, sent4 = judged(0.35, nil)
+	local node4 = drawer_node(roster4, agent4)
+	check("a verdict in the grey band asks", #sent4 == 0 and #calls4 == 0 and node4 ~= nil)
+	check("the held drawer opens on the Review with the recommendation answered", node4 ~= nil and Fake.by_key(node4, "answers") ~= nil
+		and string.find(words(node4), "Recommended", 1, true) ~= nil and Fake.by_key(node4, "done").p.actions.click == "cold-pick=7:snap")
+	local roster5, agent5, calls5 = judged(0.35, "follow")
+	check("\"Never\" follows even an unsure recommendation", calls5[1] == "radar-uncompact snapcompact" and not drawer(roster5, agent5))
+end
+
+do
+	-- A role switch during the judge's wait: Radar asks rather than follows.
+	local roster, agent, calls, advance, _, _, store = make()
+	local message = "Use the earlier decision and preserve the field names in the agreed plan."
+	V.hold(roster, agent, message, function() end, receipts(roster, agent, calls))
+	local request = store[Bridge.request_key(roster.pane)]
+	agent.current_model, agent.model_role = SONNET, "default"
+	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message, { ok = true, unrecoverable = 0.65 }) }
+	advance(100)
+	check("a role changed during the wait asks instead of following", #calls == 0 and drawer(roster, agent))
+end
+
+do
+	-- "Always follow the recommendation" on the Review: it runs now and sets the setting.
+	local roster, agent, calls, _, sent = judged(0.65, "always")
+	local node = drawer_node(roster, agent)
+	local link = if node ~= nil then Fake.by_key(node, "follow") else nil
+	check("the Review offers to always follow the recommendation", #sent == 0 and link ~= nil and Fake.act(link) == "cold-follow=7:snap")
+	local store = getfenv(V.act).tern.kv
+	V.act(roster, "cold-follow", "7:snap", function() end)
+	check("following takes the recommendation now and sets \"Never\"", calls[1] == "radar-uncompact snapcompact" and store.get(Cold.SETTINGS_KEY).ask == "follow")
 end
 
 do
@@ -197,6 +232,7 @@ end
 
 do
 	local roster, agent, calls, advance, _, _, store = make()
+	store[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
 	local submitted = "Use the earlier decision and preserve the field names in the agreed plan."
 	agent.prediction = submitted
 	local draft = Reply.draft(roster.ui, agent, 1)
@@ -258,8 +294,12 @@ do
 	store2[Bridge.result_key(roster2.pane)] = { id = request.id, decision = Cold.decide(agent2.compaction, "Where are we?", { ok = true, unrecoverable = 0.1 }) }
 	advance2(100)
 	local node = drawer_node(roster2, agent2)
-	check("near the window the drawer opens with the message held", #sent == 0 and node ~= nil and string.find(words(node), "Your message waits", 1, true) ~= nil)
-	check("the full context row warns of the window", node ~= nil and string.find(words(node), "Near the window", 1, true) ~= nil)
+	check("near the window the drawer opens with the message held, on the Review", #sent == 0 and node ~= nil and Fake.by_key(node, "answers") ~= nil and Fake.by_key(node, "done").p.text == "Send")
+	-- Back to the Context step with the keys.
+	roster2.ui.open = 7
+	for _ = 1, 3 do V.key(roster2, { name = "left" }, function() end) end
+	node = drawer_node(roster2, agent2)
+	check("the full context row warns of the window", node ~= nil and string.find(words(node), "Your message waits", 1, true) ~= nil and string.find(words(node), "Near the window", 1, true) ~= nil)
 end
 
 do

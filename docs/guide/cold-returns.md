@@ -67,9 +67,12 @@ The agent stays on that role after the send, until you switch it back.
 
 ### Recommended
 
-The method Radar suggests says `Recommended:` and its reason.
+The method Radar recommends has a **Recommended** badge after its name, and its reason first in the line under it.
+The Review names the recommendation beside your answers, with ✓ when your answer is the same.
 With an empty reply field, no method is recommended: there is no message to judge.
 The one exception is a still-cached full context (below), which is cheaper whatever you write.
+
+**Always follow the recommendation**, under the Review, takes the recommendation now and sets the setting below to **Never**.
 
 ## Pick first, then send
 
@@ -96,31 +99,36 @@ When you send without a plan, Radar holds your message.
 
 - **The full context is still cached:** Radar restores it, then sends. It asks nothing (below).
   The exception: when the full context fills 70% of the model's window or more, Radar asks as below.
-- **Otherwise:** omp's judge model reads the conversation and your message (see [How "When needed" decides](#how-when-needed-decides)).
-  Then the drawer opens by itself in the card: "Your message waits.", with the recommendation for your message on the Method step.
-  **Send** on the Review runs the steps and sends the message.
+- **Otherwise:** omp's judge model reads the conversation and your message (see [How Radar recommends](#how-radar-recommends)).
+  Then the setting below decides. When Radar asks, the drawer opens by itself in the card, on the Review, with the recommendation already chosen: **Send** takes it.
+  The tabs still change it ("Your message waits." on each step).
   **Cancel**, a second tap on the context line or `esc` cancels the send. Your message stays in the field. Editing the draft cancels it too.
   Return in the reply field takes the recommended method.
+  When Radar follows the recommendation without asking, the row over the field names it, for example `Snapcompact, then your message · Recommended: Needs a decision or plan the summary leaves out`.
 
 The send waits up to 8 seconds for the judge. Without an answer by then, the simpler check decides alone.
 
-![The drawer holding a message](../assets/screenshots/cold-held-phone.png)
+![The drawer holding a message on its Review](../assets/screenshots/cold-held-phone.png)
 
-### Ask every time, or only when needed
+![Radar following a sure recommendation](../assets/screenshots/cold-followed-phone.png)
+
+### When Radar asks
 
 **Settings → General → Ask about the summary before you send** chooses when the drawer opens on a send with no plan:
 
 | Setting | When the drawer opens |
 | --- | --- |
-| Every time (default) | On every such send. |
-| When needed | Only when the judge recommends replacing the summary, or the full context fills 70% of the window or more. Every other send keeps the summary without asking. |
+| Every time | On every such send. |
+| When unsure (default) | When the judge's answer is close to its threshold (`unrecoverable` from 0.30 to under 0.50), when the judge gives no answer, or when the full context fills 70% of the window or more. Otherwise Radar follows the recommendation: it keeps the summary, or runs snapcompact first. |
+| Never | Never. Radar follows the recommendation. |
 
-**When needed** is for when you trust the judge. It is a best guess, and it can be wrong.
-The ⓘ button next to the setting explains how it decides.
+The recommendation is a best guess, and it can be wrong. A snapcompact Radar runs without asking costs what the drawer shows for it.
+0.150.0's **When needed** reads as **When unsure**.
+The ⓘ button next to the setting explains how Radar recommends.
 
 ![The setting with its explanation open](../assets/screenshots/cold-settings.png)
 
-### How "When needed" decides
+### How Radar recommends
 
 The judge is the model of the `judge` role in your omp settings.
 It reads the conversation from before the summary, the summary, the agent's last reply and your message.
@@ -147,7 +155,7 @@ STATUS_RE = re.compile(r"\b(status|where are we|what remains|progress|summar|rec
 GO_RE = re.compile(r"^\s*(yes|yep|ok|okay|go|go ahead|do it|proceed|continue|merge|push|ship|land|commit|sure|please do)\b", re.I)
 ```
 
-The judge runs on every send with the summary and no plan, in both settings, because the drawer shows its recommendation.
+The judge runs on every send with the summary and no plan, in every setting, because the drawer shows its recommendation.
 
 ## While the full context is still cached
 

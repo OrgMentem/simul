@@ -1,5 +1,25 @@
 # Agent Radar changelog
 
+## Changes in 0.154.0
+
+- **The recommendation has a badge.** In the cold drawer the recommended
+  row shows a **Recommended** pill after its name and its reason first in
+  the line under it; the Review names the recommendation beside your
+  answers, ✓ when it is yours (user, 2026-11-18, prototype cold-rec B).
+- **A held send opens answered.** When Radar holds a message to ask, the
+  drawer opens on the Review with the recommendation already chosen: one
+  tap on **Send** (or ⏎) takes it; the tabs still change it.
+- **Ask: Every time, When unsure, Never.** The setting "Ask about the
+  summary before you send" has three levels. **When unsure** (the new
+  default; 0.150.0's "When needed" reads as it) asks only when the judge's
+  answer is in its grey band (`unrecoverable` 0.30 to under 0.50), when it
+  gives no answer, or when the full context fills 70% of the window;
+  otherwise Radar follows the recommendation, snapcompact included, and the
+  row over the field says so. **Never** always follows it.
+- **Always follow the recommendation**, a link under the Review, takes it
+  now and sets the setting to Never.
+- The fixture's judge answers in the grey band for a message with "maybe".
+
 ## Changes in 0.153.0
 
 The open card draws omp's own ask drawer (user, 2026-11-17, of the card

@@ -67,6 +67,10 @@ do
 			and ModelRole.current(user, "openai/gpt-x", "auto", nil) == nil
 			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", nil) == nil
 			and ModelRole.current({ default = "a/b", slow = "a/b" }, "a/b", "auto", "slow") == "slow")
+	check("the context line's model: no provider, then the role, else the model alone",
+		ModelRole.label(user, "anthropic/claude-opus-5-5", "max", "temporary") == "claude-opus-5-5 · slow"
+			and ModelRole.label(user, "openai/gpt-x", "auto", nil) == "gpt-x"
+			and ModelRole.label(user, nil, "auto", nil) == nil)
 end
 local settings = Cold.settings({ rule = "size", size = 50000 })
 check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)

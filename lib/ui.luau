@@ -363,14 +363,20 @@ end
 -- window in use, with the percent above the end of the fill and the window at
 -- the right ("41%", "1M"), and changes colour at omp's own steps
 -- (U.context_thresholds). Tern's own `meter` node (style `bar`) draws it and
--- cards.css gives it omp's look; with no context it is a plain rule.
-function U.context_line(context: number?, total: string?): any
+-- cards.css gives it omp's look; with no context it is a plain rule. `model`
+-- (ModelRole.label) goes before the window at the right end
+-- (`claude-opus-5-5 · slow · 1M`).
+function U.context_line(context: number?, total: string?, model: string?): any
+	local shown = total
+	if model ~= nil then
+		shown = if total ~= nil and total ~= "" then model .. " · " .. total else model
+	end
 	local props: { [string]: any } = {
 		key = "ctx",
 		role = "ar.context",
 		style = "bar",
 		thresholds = U.context_thresholds(total),
-		total = total,
+		total = shown,
 	}
 	if context ~= nil then
 		local value = math.clamp(context, 0, 1)

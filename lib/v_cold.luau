@@ -250,7 +250,7 @@ local function warns(ctx: any, agent: any, f: Cold.Facts): boolean
 end
 
 function V.line(ctx: any, agent: any): any
-	local node = U.context_line(agent.context, agent.context_total)
+	local node = U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.thinking, agent.model_role))
 	local f = facts(ctx, agent)
 	if f == nil or not warns(ctx, agent, f) then return node end
 	node.p.total = if f.summary ~= nil then "summary " .. Cold.short(f.summary.before) .. "→" .. Cold.short(f.summary.after) else "cold " .. Cold.short(f.tokens)

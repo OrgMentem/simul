@@ -63,4 +63,17 @@ function ModelRole.current(roles: { [string]: string }?, model: string?, thinkin
 	return nil
 end
 
+-- What the context line shows for the session's model (user, 2026-11-17:
+-- "show the role on the card next to the model"): the model without its
+-- provider, then its role when ModelRole.current names one
+-- (`claude-opus-5-5 · slow`). Nil when the model is unknown.
+function ModelRole.label(roles: { [string]: string }?, model: string?, thinking: string?, hint: string?): string?
+	if model == nil or model == "" then
+		return nil
+	end
+	local name = string.match(model, "[^/]+$") or model
+	local role = ModelRole.current(roles, model, thinking, hint)
+	return if role ~= nil then name .. " · " .. role else name
+end
+
 return ModelRole

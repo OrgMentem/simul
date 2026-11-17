@@ -1,5 +1,16 @@
 # Agent Radar changelog
 
+## Changes in 0.143.0
+
+An open card's context line shows the model and its omp role before the
+window: `gpt-6.1-terra · smol · 1M` (user, 2026-11-17: "show the role on
+the card next to the model"). The provider is left out; when Radar cannot
+tell the role (`lib/model_role.luau`), the model shows alone, and an omp
+with an older feed shows only the window as before. A cold-cache note and
+the percent at the bad level still take the right end. The `stale` fixture's
+cold cards carry the feed fields, so a sandbox shows it. Checked in a
+sandbox at 1280 × 860 and 390 × 844.
+
 ## Changes in 0.142.1
 
 The cold-cache warning has one setting (user, 2026-11-17: "reduce to one

@@ -331,6 +331,10 @@ working and the selected card.
   colour, so the text runs down to it, and the quick replies sit right under
   it; the text also runs up to the header and fades under it (user,
   2026-11-16: "reclaim vertical space").
+  Since 0.143.0 the model and its omp role stand before the window
+  (`claude-opus-5-5 · slow · 1M`; the model alone when Radar cannot tell
+  the role, nothing for an omp whose feed is older). A cold-cache note
+  (`cold 410K`) and the bad level's percent take that place when they show.
 - *The context mark* (0.133.0) is a red percentage at the end of a closed
   card's line when context reaches 85 % (`88%`). Open the card to hand off.
   It adds no separate card or row.

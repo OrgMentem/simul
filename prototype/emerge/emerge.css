@@ -1,6 +1,7 @@
-/* PROTOTYPE (ask-emerge): the tray grows out of the ask button; the kind
-   chip sits on each request's top-left edge; no "Optional". Gated by
-   `.is-emerge` (prototype/emerge/proto.luau). */
+/* PROTOTYPE (ask-emerge): on every screen the ask button is the tray's fold;
+   the tray is a speech bubble out of it; the kind chip sits on each
+   request's top-left edge; no "Optional". Gated by `.is-emerge` (tray) and
+   `.is-em` (quick row), prototype/emerge/proto.luau. */
 
 /* Each request: an outlined box, its kind chip cut into the top edge. The
    list gets room above the first box, or its scroller clips the chip. */
@@ -16,22 +17,45 @@
 .ar-em-n { padding-left: 7px; font: 600 10.5px/16px var(--mono); color: var(--ar-fg3); }
 .ar-em-foot { display: flex; justify-content: flex-end; }
 
-/* Phone, upright: no head row; the tray grows from the button's corner. */
-@media (max-width: 520px) {
-	/* + short: by hand, below */
-	.ar-mk-tray.is-emerge { margin-bottom: 0; padding-top: 4px; border-color: rgb(from var(--ar-warn) r g b / 45%); border-bottom-right-radius: 4px; transform-origin: 100% 100%; animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
-	.ar-mk-tray.is-emerge > .ar-mk-bar { display: none; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-em-open { box-shadow: 0 0 0 1.5px rgb(from var(--ar-warn) r g b / 70%); }
+/* The bubble: no head row (the button folds it); its right edge lines up
+   with the button's, and a tail from its foot points down at the button.
+   The button sits 12 px in from the row's right end and is 34 px wide, so
+   its centre is 17 px in from the bubble's right edge: a 16 px square
+   turned 45° at right 9 px. Its centre on the bubble's foot puts its tip
+   11 px down, under the button's top (the row's 9 px padding). */
+.ar-mk-tray.is-emerge {
+	position: relative; z-index: 2;
+	margin-right: 12px; margin-bottom: 0; padding-top: 4px;
+	border-color: rgb(from var(--ar-warn) r g b / 45%);
+	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
+	animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both;
 }
-@media (max-height: 500px) {
-	.ar-mk-tray.is-emerge { margin-bottom: 0; padding-top: 4px; border-color: rgb(from var(--ar-warn) r g b / 45%); border-bottom-right-radius: 4px; transform-origin: 100% 100%; animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
-	.ar-mk-tray.is-emerge > .ar-mk-bar { display: none; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.ar-qa-asks.is-em-open { box-shadow: 0 0 0 1.5px rgb(from var(--ar-warn) r g b / 70%); }
+.ar-mk-tray.is-emerge::after {
+	content: ''; position: absolute; right: 9px; bottom: -8px; width: 16px; height: 16px; box-sizing: border-box;
+	border: solid rgb(from var(--ar-warn) r g b / 45%); border-width: 0 1px 1px 0;
+	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
+	transform: rotate(45deg);
 }
+.ar-mk-tray.is-emerge > .ar-mk-bar { display: none; }
+/* Folded, or opened only by a tap on a mark: the button stands in for it,
+   on every screen. */
+.ar-mk-tray.is-emerge.is-folded, .ar-mk-tray.is-emerge.is-auto { display: none; }
 /* Scale works about the centre in Tern (ui-engine.md, motion): the
-   translate puts the small box on the button, bottom right. */
+   translate puts the small bubble on the button, bottom right. */
 @keyframes ar-em-grow {
 	0% { opacity: 0; transform: translate(46%, 60%) scale(0.08); }
 	60% { opacity: 1; }
 	100% { opacity: 1; transform: none; }
 }
+
+/* The ask button on every screen (today: a phone only, quick.css). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-em .ar-quick.ar-qa-asks { display: inline-flex; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-em .ar-quick.ar-qa-asks.is-em-open { box-shadow: 0 0 0 1px rgb(from var(--ar-warn) r g b / 45%); }
+.ar-quicks.ar-qa-row.is-em.has-asks { position: relative; }
+.ar-qa-row.is-em.has-asks > .ar-qa-scroll {
+	padding-right: 60px;
+	mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
+}
+.ar-quicks.ar-qa-row.is-em.is-asks-only { display: flex; justify-content: flex-end; }
+.ar-qa-row.is-em.is-asks-only > .ar-qa-scroll { display: none; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-row.is-em.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }

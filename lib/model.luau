@@ -415,6 +415,7 @@ local function read_agent(v: any): C.Agent?
 		model_key = str(t.model_key),
 		current_model = str(t.current_model),
 		model_role = str(t.model_role),
+		effort = str(t.effort),
 		session_file = str(t.session_file),
 		context_tokens = num(t.context_tokens),
 		compaction = Cold.compaction(t.compaction),

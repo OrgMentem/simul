@@ -1,5 +1,18 @@
 # Agent Radar changelog
 
+## Changes in 0.148.0
+
+The cold-cache popup's tab for the agent's own role shows what it runs now,
+`model:effort`, in place of "now", and each tab puts that line under the
+role (user, 2026-11-17: "why "now" but not showing actual? and put it
+newline on button"). The feed writer adds `effort`, omp's
+`pi.getThinkingLevel()` (under `auto`, the level auto resolved to), read at
+each write and 2 s watch, for display only (`omp/FEED.md`); an omp started
+before this shows the model alone. The writer's comment and test fake also
+now say what omp's reader skips: retry and prewalk entries, not `/switch`.
+Checked in a sandbox: `slow` over `claude-opus-5-5:max`, `smol` over
+`gpt-6.1-terra:auto`.
+
 ## Changes in 0.147.3
 
 The cold-cache popup's move tab discloses `model:effort` too, as the menu

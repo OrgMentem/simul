@@ -127,6 +127,7 @@ interface FeedApi {
 	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
 	getSessionName?(): string | undefined;
 	getCommands?(): unknown;
+	getThinkingLevel?(): unknown;
 	appendEntry?(customType: string, data?: unknown): void;
 	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
 	logger?: { warn?(message: string, data?: unknown): void };
@@ -1055,6 +1056,7 @@ class Feed {
 	// The role omp counts the session on, and the leaf it was read at (FEED.md
 	// `model_role`).
 	#role: { leaf: string | null; role: string | null } = { leaf: null, role: null };
+	#effort: string | null = null;
 	#compactionDirty = true;
 	compacted: CompactionInfo | null = null;
 	// What the last /radar-uncompact did to the summary `from` (Radar's shake fallback reads `refused`).
@@ -1171,6 +1173,7 @@ class Feed {
 		this.#contextDirty = true;
 		this.#modelKey = undefined;
 		this.#role = { leaf: null, role: null };
+		this.#effort = null;
 		this.waits.clear();
 		this.compacting = false;
 		this.restore = null;
@@ -1885,18 +1888,20 @@ class Feed {
 		} catch {}
 		const previous = this.#modelKey;
 		this.#modelKey = key;
-		const picked = this.#watchRole();
+		const role = this.#watchRole();
+		const picked = this.#watchEffort() || role;
 		if (previous === undefined || previous === key) return picked;
 		this.modelChange(key, nowS());
 		return true;
 	}
 
 	// The role omp counts the session on, from omp's own reader
-	// (`getLastModelChangeRole`, omp 18.22.0): the newest `model_change` role,
-	// `default` when that entry names none, skipping /switch ("temporary") and
-	// retry ("fallback") entries, as omp's Ctrl+P cycle and retry chain do. omp
-	// has no event for a switch, so this runs at each write and 2 s watch, and
-	// reads again only when the leaf moved. Null on an omp without the reader.
+	// (`getLastModelChangeRole({ skipEphemeral: true })`, omp 18.22.0): the
+	// newest `model_change` role, `default` when that entry names none,
+	// "temporary" after /switch; retry ("fallback") and "prewalk" entries are
+	// passed over. omp has no event for a switch, so this runs at each write
+	// and 2 s watch, and reads again only when the leaf moved. Null on an omp
+	// without the reader.
 	#watchRole(): boolean {
 		const sm = this.ctx.sessionManager;
 		let leaf: string | null = null;
@@ -1911,6 +1916,18 @@ class Feed {
 		const changed = role !== this.#role.role;
 		this.#role = { leaf, role };
 		return changed;
+	}
+
+	// The thinking level the session runs at now (`pi.getThinkingLevel()`;
+	// under "auto", the level auto resolved to), for display only (FEED.md
+	// `effort`): the role never comes from it. A cheap call, so it is read at
+	// each write and 2 s watch.
+	#watchEffort(): boolean {
+		let effort: string | null = null;
+		try { effort = str(this.pi.getThinkingLevel?.()); } catch { return false; }
+		if (effort === this.#effort) return false;
+		this.#effort = effort;
+		return true;
 	}
 
 	// The session entry id of the last ended turn (what the transcript reader
@@ -2105,6 +2122,7 @@ class Feed {
 			usage: this.usage,
 			model: this.#modelKey ?? null,
 			model_role: this.#role.role,
+			effort: this.#effort,
 			cache: cache
 				? {
 						at: round3(cache.at),

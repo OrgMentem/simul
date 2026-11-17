@@ -880,6 +880,7 @@ export type Agent = {
 	model_key: string?, -- current model, else the last request's provider/model
 	current_model: string?, -- fresh feed.model; nil for older feed writers
 	model_role: string?, -- fresh feed.model_role: omp's own reading of the session's role ("default" when the entry names none, "temporary" after /switch)
+	effort: string?, -- fresh feed.effort: the thinking level it runs at now, for display only
 	session_file: string?,
 	context_tokens: number?,
 	compaction: Cold.Compaction?,

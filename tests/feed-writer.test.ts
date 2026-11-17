@@ -42,12 +42,13 @@ const ctx = {
 		getLeafId: () => branch.at(-1)?.id ?? null,
 		getEntry: (id: string) => branch.find(entry => entry.id === id),
 		// omp 18.22.0's reader: the newest model_change role, "default" when it
-		// names none; skipEphemeral passes over /switch and retry entries.
+		// names none; skipEphemeral passes over retry ("fallback") and
+		// "prewalk" entries, not /switch ("temporary").
 		getLastModelChangeRole: (options?: { skipEphemeral?: boolean }) => {
 			for (const entry of [...branch].reverse()) {
 				if (entry.type !== "model_change") continue;
 				const role = typeof entry.role === "string" ? entry.role : "default";
-				if (options?.skipEphemeral && (role === "temporary" || role === "fallback")) continue;
+				if (options?.skipEphemeral && (role === "fallback" || role === "prewalk")) continue;
 				return role;
 			}
 			return undefined;
@@ -130,7 +131,9 @@ try {
 	// While set, `tern inspect` waits for it (a slow pane list).
 	let inspectHold: Promise<void> | undefined;
 	let enterFails = false;
+	let effortNow: string | undefined = "high";
 	const api: Parameters<typeof install>[0] = {
+		getThinkingLevel: () => effortNow,
 		on(name, handler) { handlers.set(name, handler); },
 		// A catalog with a duplicate, a slashed name, a bad name, a missing
 		// source, and more rows than a file keeps.
@@ -410,14 +413,21 @@ try {
 	let picked = flush() && currentDocument();
 	assert.equal(picked.model_role, "default", "a model_change without a role is omp's default");
 	assert.equal("thinking" in picked, false, "no thinking selector: the role does not come from it");
+	assert.equal(picked.effort, "high", "the level the session runs at now, for display");
 	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "slow" });
-	persist({ type: "model_change", model: "openai/gpt-x", role: "temporary" });
+	persist({ type: "model_change", model: "openai/gpt-x", role: "fallback" });
+	effortNow = "max";
 	message("user", "and then");
 	picked = flush() && currentDocument();
-	assert.equal(picked.model_role, "slow", "a /switch keeps the role before it");
+	assert.equal(picked.model_role, "slow", "a retry fallback keeps the role before it");
+	assert.equal(picked.effort, "max", "a new level shows at the next write");
+	persist({ type: "model_change", model: "openai/gpt-x", role: "temporary" });
+	message("user", "switched");
+	picked = flush() && currentDocument();
+	assert.equal(picked.model_role, "temporary", "a /switch is the role omp reads");
 	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
 	picked = flush() && currentDocument();
-	assert.equal(picked.model_role, "slow", "later messages keep the role");
+	assert.equal(picked.model_role, "temporary", "later messages keep the role");
 	console.log("ok   writer: model role from omp's own reader, read again when the leaf moves");
 
 	// A turn of several replies: a rule check made omp go on after its reply.

@@ -24,12 +24,13 @@
 .ar-cold-goal .ar-md p { margin: 0; }
 .ar-cold-tabs { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
 .ar-cold-pop button.ar-cold-tab.ar-cold-tab {
-	display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 8px;
+	display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
 	border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--t2); font-size: 12px; white-space: nowrap; cursor: pointer;
 }
 .ar-cold-pop button.ar-cold-tab.is-on { background: color-mix(in srgb, var(--t1) 16%, transparent); color: var(--t1); }
-.ar-cold-tab-l { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.ar-cold-tab-s { flex: none; font-size: 10px; color: var(--t3); }
+.ar-cold-tab-l { max-width: 100%; font-weight: 600; line-height: 15px; overflow: hidden; text-overflow: ellipsis; }
+/* The model:effort under the role (user, 2026-11-17: "put it newline on button"). */
+.ar-cold-tab-s { max-width: 100%; font-size: 10px; line-height: 13px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
 .ar-cold-opts { display: flex; flex: none; flex-direction: column; gap: 6px; }
 .ar-cold-group { margin: 4px 2px -2px; font-size: 11px; color: var(--t3); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt {

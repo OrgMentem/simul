@@ -462,6 +462,7 @@ function WModel.build(input: Input): C.List
 			end
 			row.current_model = if type(feed.model) == "string" then feed.model else nil
 			row.model_role = if type(feed.model_role) == "string" then feed.model_role else nil
+			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
 		end
@@ -585,7 +586,7 @@ function WModel.key(list: C.List): string
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.session_file), field(agent.context_tokens) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.effort), field(agent.session_file), field(agent.context_tokens) }, "\1"))
 		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then

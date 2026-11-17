@@ -323,6 +323,16 @@ reason into the session. Legacy entries use these fallbacks, in order:
 These last two known reasons are estimates, not recorded omp facts. An
 unsupported automatic reason, such as `incomplete`, remains `null`.
 
+`restore` is `null` until `/radar-uncompact` rewinds a summary in this session
+binding (a tree, branch or session move clears it). Agent Radar reads it only
+for the summary it asked to replace.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `restore.from` | S | The id of the compaction that the command undid. |
+| `restore.outcome` | S | `running` while snapcompact runs after the rewind; `done` after `full`, a finished snapcompact or any other new compaction; `refused` when snapcompact left no new compaction, so the full context stays. Agent Radar then sends `/shake` (no model call), which drops tool results and large blocks; extensions cannot run `/shake`, and `ctx.compact` has no shake mode. |
+| `restore.at` | T | When the outcome was written. |
+
 `/radar-uncompact [snapcompact|full]` defaults to `snapcompact`. It refuses
 while work or compaction runs, after any user message following the compaction,
 or when the parent entry is missing. Each refusal shows a notification and

@@ -142,6 +142,30 @@ local function command(roster: any, pane: number, text: string, run: (string) ->
 	tern.timer(150, look)
 end
 
+-- What `/radar-uncompact snapcompact` did to summary `from`, once it finished:
+-- a new snapcompact on the branch is `done` even from an older feed writer
+-- without `restore`; `refused` leaves the full context, and Radar shakes it.
+local function restored(agent: any, session: string?, from: string): string?
+	if agent == nil or agent.omp_session ~= session then return nil end
+	local c = Cold.compaction(agent.compaction)
+	if c ~= nil and c.id ~= from and c.method == "snapcompact" and c.user_since == 0 then return "done" end
+	local r = agent.restore
+	if r ~= nil and r.from == from and r.outcome ~= "running" then return r.outcome end
+	return nil
+end
+
+-- Snapcompact first; when it refuses, `/shake` (no model call) before `done`.
+local function snap_or_shake(roster: any, pane: number, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
+	command(roster, pane, "radar-uncompact snapcompact", run, function(agent: any): boolean
+		return live() and restored(agent, session, from) ~= nil
+	end, function()
+		if restored(agent_of(roster, pane), session, from) ~= "refused" then done(); return end
+		command(roster, pane, "shake", run, function(agent: any): boolean
+			return live() and agent ~= nil and agent.omp_session == session
+		end, done, failed, nil, detail)
+	end, failed, nil, detail)
+end
+
 function V.choose(roster: any, pane: number, choice: string)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
@@ -154,10 +178,8 @@ function V.choose(roster: any, pane: number, choice: string)
 	if choice ~= "snap" then return end
 	count(0, 1)
 	pending.stage = "compacting"
-	command(roster, pane, "radar-uncompact snapcompact", pending.command, function(agent: any): boolean
-		if s.held[pane] ~= pending or agent == nil or agent.omp_session ~= pending.session then return false end
-		local c = Cold.compaction(agent.compaction)
-		return c ~= nil and c.id ~= pending.compaction and c.method == "snapcompact" and c.user_since == 0
+	snap_or_shake(roster, pane, pending.session, pending.compaction, pending.command, function(): boolean
+		return s.held[pane] == pending
 	end, function()
 		deliver(roster, pane, pending)
 	end, function()
@@ -258,17 +280,46 @@ local function rule_line(settings: Cold.Settings): string
 	return if settings.rule == "size" then "from " .. Cold.short(settings.size) else "from " .. Cold.money(settings.cost)
 end
 
+-- Each choice's name and what the agent keeps after it. After a summary the
+-- rewinds sit under "Replace the summary:" (user, 2026-11-17: design A2 of
+-- the cold-pop prototype; benchmark 9 in prototype/cold/NOTES.md for why shake
+-- is only the fallback when snapcompact refuses).
+local NAMES = { snap = "Snapcompact", full = "Full context", shake = "Shake", snapcompact = "Snapcompact", compact = "Compact", handoff = "Hand off" }
+local KEEPS = { snap = "Retains most detail", full = "Retains everything" }
+
+local function option(pane: number, way: any, p: Cold.Prices, move: boolean, decision: Cold.Decision?, sub: string?): any
+	local best = decision ~= nil and way.id == decision.rule
+	local top = { U.text("ar-cold-opt-l", way.label, "l") }
+	if best then table.insert(top, U.text("ar-cold-tag", "Recommended", "tag")) end
+	local left = { U.div("ar-cold-opt-top", top, "top") }
+	if sub ~= nil then table.insert(left, U.text("ar-cold-opt-s", sub, "s")) end
+	if best and decision ~= nil then table.insert(left, U.text("ar-cold-opt-why", decision.reason, "why")) end
+	return U.el("button", { key = "w-" .. way.id, class = "ar-cold-opt" .. (if best then " is-best" else "") .. (if way.off then " is-off" else ""),
+		title = Cold.short(way.after) .. " after" .. (if way.estimate then " (estimate)" else ""), disabled = way.off,
+		actions = if not way.off then { click = "cold-go=" .. pane .. ":" .. way.id .. ":" .. (if move then "move" else "stay") } else nil }, {
+		U.icon(way.icon), U.div("ar-cold-opt-b", left, "b"),
+		U.div("ar-cold-opt-r", { U.text("ar-cold-now", (if way.estimate and way.price ~= nil then "≈" else "") .. price(p, way.price, way.after), "now"),
+			U.text("ar-cold-room", Cold.short(Cold.room(way.after)) .. " room", "room") }, "r"),
+	})
+end
+
+local function decision_of(ctx: any, agent: any, f: Cold.Facts): Cold.Decision?
+	local s, pane = state(ctx.ui), agent.pane
+	local text = draft_text(ctx.ui, pane)
+	if s.last ~= nil and s.last.pane == pane and s.last.compaction == (if f.summary ~= nil then f.summary.id else "") and s.last.text == text then return s.last.decision end
+	return if f.summary ~= nil then Cold.decide(f.summary, text, nil) else nil
+end
+
 local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 	local s, pane = state(ctx.ui), agent.pane
 	local move = s.alt[pane] == true and f.cheaper ~= nil
 	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
-	local out: { any } = {}
-	local text = draft_text(ctx.ui, pane)
-	local decision = if s.last ~= nil and s.last.pane == pane and s.last.compaction == (if f.summary ~= nil then f.summary.id else "") and s.last.text == text then s.last.decision
-		elseif f.summary ~= nil then Cold.decide(f.summary, text, nil) else nil
-	if decision ~= nil then
-		table.insert(out, U.div("ar-cold-recommend", { U.icon("sparkle"), U.text("ar-cold-recommend-t", "Recommended: " .. (if decision.rule == "snap" then "snapcompact. " else "keep the summary. ") .. decision.reason, "t") }, "recommend"))
-	end
+	local decision = decision_of(ctx, agent, f)
+	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", "Cold cache: pick what to send", "t"),
+		U.el("button", { key = "close", class = "ar-cold-x", title = "Close", actions = { click = "cold-pop=" .. pane } }, { U.icon("x") }) }, "head") }
+	-- omp's goal list ends with the current task ("**Done earlier …**" comes first).
+	local goals = if f.summary ~= nil then f.summary.goals else {}
+	if #goals > 0 then table.insert(out, U.div("ar-cold-goal", { U.md(goals[#goals], "md") }, "goal")) end
 	if f.cheaper ~= nil then
 		local tabs = {}
 		for _, alt in { false, true } do
@@ -277,30 +328,27 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 				table.insert(tabs, U.el("button", { key = if alt then "move" else "stay", class = "ar-cold-tab" .. (if alt == move then " is-on" else ""),
 					title = if alt then "Switch to the " .. (f.role or "") .. " role's model before the step" else "The agent's current model",
 					actions = { click = "cold-alt=" .. pane .. ":" .. (if alt then "1" else "0") } }, {
-					U.text("ar-cold-tab-l", q.model.name, "l"), U.text("ar-cold-tab-s", if alt then f.role or "" else "Agent's model", "s"),
+					U.text("ar-cold-tab-l", q.model.name, "l"), U.text("ar-cold-tab-s", if alt then f.role or "" else "now", "s"),
 				}))
 			end
 		end
 		table.insert(out, U.div("ar-cold-tabs", tabs, "tabs"))
 	end
+	local keep = { id = "keep", label = if f.summary ~= nil then "Keep the summary" elseif move then "Switch to " .. (f.role or "it") else "Send as is",
+		icon = "check", after = f.tokens, price = p.price, estimate = false, off = not p.fits }
+	local keep_sub = nil
 	if f.summary ~= nil then
-		local goals = {}
-		for i, goal in f.summary.goals do table.insert(goals, U.text("ar-cold-summary-line", goal, "g" .. i)) end
-		table.insert(out, U.div("ar-cold-summary", goals, "summary"))
+		keep_sub = "Goal, progress, next steps"
+		if f.summary.cover ~= nil then keep_sub ..= " · " .. math.floor(f.summary.cover * 100 + 0.5) .. "% of recent names and paths" end
 	end
-	local ways: { any } = { { id = "keep", label = if f.summary ~= nil then "keep the summary" elseif move then "switch to " .. (f.role or "it") else "send as is", icon = "send", after = f.tokens, price = p.price, off = not p.fits } }
-	for _, way in p.ways do table.insert(ways, way) end
-	for _, way in ways do
-		local recommended = decision ~= nil and way.id == decision.rule
-		table.insert(out, U.el("button", { key = "w-" .. way.id, class = "ar-cold-price" .. (if way.off then " is-off" else "") .. (if recommended then " is-recommended" else ""),
-			title = Cold.short(way.after) .. " after" .. (if way.estimate then " (estimate)" else ""), disabled = way.off,
-			actions = if not way.off then { click = "cold-go=" .. pane .. ":" .. way.id .. ":" .. (if move then "move" else "stay") } else nil }, {
-			U.div("ar-cold-price-l", { U.icon(if recommended then "sparkle" else way.icon), U.text("ar-cold-label", way.label, "t") }, "l"),
-			U.div("ar-cold-figures", { U.text("ar-cold-now", price(p, way.price, way.after), "now"),
-				U.text("ar-cold-room", " · " .. Cold.short(Cold.room(way.after)) .. " room", "room") }, "figures"),
-			if way.estimate then U.text("ar-cold-detail", "≈ " .. Cold.short(way.after) .. " after (estimate)" .. (if way.later ~= nil then " · then " .. Cold.money(way.later) else ""), "detail") else nil,
-		}))
+	local opts = { option(pane, keep, p, move, decision, keep_sub) }
+	if f.summary ~= nil and #p.ways > 0 then table.insert(opts, U.text("ar-cold-group", "Replace the summary:", "group")) end
+	for _, way in p.ways do
+		local sub = KEEPS[way.id]
+		if sub == nil and way.estimate then sub = "≈" .. Cold.short(way.after) .. " after" .. (if way.later ~= nil then ", then " .. Cold.money(way.later) else "") end
+		table.insert(opts, option(pane, { id = way.id, label = NAMES[way.id] or way.label, icon = way.icon, after = way.after, price = way.price, estimate = way.estimate, off = way.off }, p, move, decision, sub))
 	end
+	table.insert(out, U.div("ar-cold-opts", opts, "opts"))
 	local rate = Cold.miss(p.model, p.key, f.tokens, p.ttl)
 	table.insert(out, U.el("button", { key = "foot", class = "ar-cold-foot", title = "Prices from omp's model catalog; open the warning settings",
 		actions = { click = "cold-settings" } }, { U.icon("sliders"), U.text("ar-cold-foot-t", (if rate ~= nil then Cold.money(rate * 1e6) .. "/M" else "No catalog price") .. " · warns " .. rule_line(data(ctx).settings), "t") }))
@@ -328,10 +376,10 @@ function V.decorate(ctx: any, agent: any, out: { any })
 			local busy = pending.stage == "compacting"
 			local row = U.div("ar-cold-held", {
 				U.div("ar-cold-held-question", { if busy then U.wait_glyph("shrink", "Snapcompact before the held send", "g") else U.icon("sparkle"),
-					U.text("ar-cold-held-t", (if offer.arm == "flip" and offer.rule == "keep" then offer.reason else "Snapcompact first? " .. offer.reason) .. " · +" .. Cold.money(extra) .. " · " .. Cold.short(offer.room.snap) .. " room", "t") }, "question"),
+					U.text("ar-cold-held-t", (if offer.arm == "flip" and offer.rule == "keep" then offer.reason else "Replace the summary with snapcompact? " .. offer.reason) .. " · +" .. Cold.money(extra) .. " · " .. Cold.short(offer.room.snap) .. " room", "t") }, "question"),
 				U.div("ar-cold-held-actions", {
-					U.el("button", { key = "snap", class = "ar-cold-held-button" .. (if offer.default == "snap" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":snap" } else nil }, { U.text("ar-cold-held-label", "snapcompact, then send") }),
-					U.el("button", { key = "keep", class = "ar-cold-held-button" .. (if offer.default == "keep" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":keep" } else nil }, { U.text("ar-cold-held-label", "send as is") }),
+					U.el("button", { key = "snap", class = "ar-cold-held-button" .. (if offer.default == "snap" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":snap" } else nil }, { U.text("ar-cold-held-label", "replace, then send") }),
+					U.el("button", { key = "keep", class = "ar-cold-held-button" .. (if offer.default == "keep" then " is-default" else ""), disabled = busy, actions = if not busy then { click = "cold-choice=" .. pane .. ":keep" } else nil }, { U.text("ar-cold-held-label", "keep the summary") }),
 				}, "actions"),
 			}, "quick")
 			local _, at = find(out, "quick")
@@ -428,7 +476,10 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 				logged.offer_shown = false
 				log(roster, logged, "popup", way_id)
 			end
-			if chosen ~= nil then run("cmd", pane .. ":" .. chosen.cmd) end
+			if chosen ~= nil and chosen.id == "snap" and cid ~= nil then
+				snap_or_shake(roster, pane, session, cid, function(text) run("cmd", pane .. ":" .. text) end, function(): boolean return true end,
+					function() redraw(roster) end, function() redraw(roster) end, "Snapcompact not confirmed")
+			elseif chosen ~= nil then run("cmd", pane .. ":" .. chosen.cmd) end
 		end
 		if p ~= f.here then
 			command(roster, pane, "switch " .. p.key, function(text) run("cmd", pane .. ":" .. text) end,
@@ -459,6 +510,13 @@ end
 function V.held(ui: any, pane: number): boolean
 	local pending = state(ui).held[pane]
 	return pending ~= nil and pending.stage ~= "waiting"
+end
+
+-- The choices show over this open card: its text dims behind them (cold.css).
+function V.popped(ctx: any, agent: any): boolean
+	if not state(ctx.ui).pop[agent.pane] then return false end
+	local f = facts(ctx, agent)
+	return f ~= nil and warns(ctx, agent, f)
 end
 
 return V

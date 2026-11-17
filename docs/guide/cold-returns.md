@@ -13,7 +13,7 @@ The line appears only when all these conditions hold:
 - Its newest compaction on the active branch uses the remote method for idle compaction.
 - omp can undo that compaction.
 
-The popup shows goals, price estimates, and room up to an 850K-token target.
+The popup shows the current task from the summary's goal, price estimates, and room up to an 850K-token target.
 The snapcompact size estimate uses half the context size before compaction.
 Neither estimate guarantees the final size or the model's context limit.
 
@@ -21,10 +21,14 @@ Open the line to compare the choices:
 
 | Choice | What it does |
 | --- | --- |
-| Keep the summary | Continue with the current summary. |
-| Snapcompact instead | Restore the context, then run snapcompact. Snapcompact makes no model call. |
-| Full context | Restore the context from before the compaction. |
-| Hand off | Ask omp to hand off the context. |
+| Keep the summary | Continue with the current summary. The row shows the share of recent names and paths that the summary keeps. |
+| Replace the summary: Snapcompact | Restore the context, then run snapcompact. It retains most detail and makes no model call. |
+| Replace the summary: Full context | Restore the context from before the compaction. It retains everything. |
+
+The popup offers no handoff after a summary: a handoff would summarize the summary.
+When snapcompact refuses, Radar sends `/shake` to the restored context before anything else.
+Shake makes no model call; it drops tool results and large blocks.
+An omp started before 0.141.0 has the older feed writer; there a refused snapcompact leaves the full context.
 
 The model tabs show the agent's model and its next cheaper role.
 A step on the cheaper tab sends `/switch` first.

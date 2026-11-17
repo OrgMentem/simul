@@ -454,6 +454,7 @@ function WModel.build(input: Input): C.List
 		local feed = if facts ~= nil then facts.feed else nil
 		if Feed.fresh(feed, now) then
 			row.compaction = feed.compaction
+			row.restore = feed.restore
 			row.session_file = if type(feed.session_file) == "string" then feed.session_file else nil
 			local usage = feed.usage or feed.cache
 			if type(usage) == "table" and type(usage.provider) == "string" and type(usage.model) == "string" then
@@ -582,6 +583,7 @@ function WModel.key(list: C.List): string
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
+		table.insert(parts, Cold.restore_key(agent.restore))
 		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.session_file), field(agent.context_tokens) }, "\1"))
 		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason

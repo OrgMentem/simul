@@ -1,5 +1,31 @@
 # Agent Radar changelog
 
+## Changes in 0.141.0
+
+The cold-cache choices are clear buttons with plain words (user,
+2026-11-17: "the compaction screen is busy and the options arent obviously
+clickable"; he chose design A2 of four prototypes). Each choice is a filled
+button with its price and room; the recommended one is tinted, tagged
+"Recommended" and says why. Under the title, one line names the summary's
+current task; the summary's own row says how much of the recent names and
+paths it keeps. The rewinds sit under "Replace the summary:": Snapcompact
+("Retains most detail") and Full context ("Retains everything"). The card's
+text dims behind the choices, and a close button shuts them.
+
+After a summary there is no hand off any more: it wrote its note from the
+summary, so it could only lose detail. When snapcompact refuses after the
+rewind, Radar sends `/shake` before anything else (no model call; it drops
+tool results and large blocks). Benchmark 9 (prototype/cold-alert,
+`prototype/cold/NOTES.md`) chose shake as the fallback, not a choice of its
+own: on the 40 cold returns it kept as much as snapcompact (closed-book loss
+0.104 against 0.110; open-book recall 0.78 against 0.76) at 0.82 of the
+context, so it costs more and leaves less room. The omp feed tells Radar the
+outcome in a new `restore` field (`omp/FEED.md`); an omp started before this
+release keeps the old writer, and there a refusal leaves the full context.
+
+The held send asks "Replace the summary with snapcompact?" and its buttons
+read "replace, then send" and "keep the summary".
+
 ## Changes in 0.140.0
 
 An agent's menu is shorter and in a clearer order (user, 2026-11-17:

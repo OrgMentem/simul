@@ -1052,6 +1052,8 @@ class Feed {
 	#modelKey: string | null | undefined = undefined;
 	#compactionDirty = true;
 	compacted: CompactionInfo | null = null;
+	// What the last /radar-uncompact did to the summary `from` (Radar's shake fallback reads `refused`).
+	restore: { from: string; outcome: "running" | "done" | "refused"; at: number } | null = null;
 	autoReason: CompactionReason | null = null;
 	autoCompactionId: string | null = null;
 	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
@@ -1165,6 +1167,7 @@ class Feed {
 		this.#modelKey = undefined;
 		this.waits.clear();
 		this.compacting = false;
+		this.restore = null;
 		this.autoReason = null;
 		this.autoCompactionId = null;
 		this.retrying = false;
@@ -2085,6 +2088,7 @@ class Feed {
 			written_at: round3(this.writtenAt),
 			context: this.#context,
 			compaction: this.compacted,
+			restore: this.restore,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
 			commands: this.commands,
@@ -2500,23 +2504,34 @@ export default function ternRadarFeed(pi: FeedApi) {
 			try {
 				const result = await ctx.navigateTree(parent, { summarize: false });
 				if (result.cancelled) { notify("Radar: context restoration was cancelled. No context changed."); return; }
-				if (feed && bind(ctx) === "main") { resession(feed, ctx); feed.flush(false); }
+				if (feed && bind(ctx) === "main") {
+					resession(feed, ctx);
+					feed.restore = { from: str(entry.id) ?? "", outcome: mode === "full" ? "done" : "running", at: nowS() };
+					feed.flush(false);
+				}
 			} catch (err) {
 				notify(`Radar: cannot restore context: ${err instanceof Error ? err.message : String(err)}`, "error");
 				return;
 			}
 			if (mode === "full") { notify("Radar: full context restored. No model call.", "info"); return; }
 			const beforeSnap = activeCompaction(ctx)?.entry.id;
+			// `refused`: no new compaction, so the full context stays; Radar then sends /shake.
+			let outcome: "done" | "refused" = "refused";
 			try {
 				await ctx.compact!({ mode: "snapcompact" });
 				const after = activeCompaction(ctx)?.entry;
+				if (after && after.id !== beforeSnap) outcome = "done";
 				if (!after || after.id === beforeSnap || after.method !== "snapcompact")
 					notify("Radar: snapcompact did not finish. The full context stays restored.");
 				else notify("Radar: context restored and snapcompacted. No model call.", "info");
 			} catch (err) {
 				notify(`Radar: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
 			} finally {
-				if (feed && bind(ctx) === "main") { resession(feed, ctx); feed.dirty(); }
+				if (feed && bind(ctx) === "main") {
+					resession(feed, ctx);
+					feed.restore = { from: str(entry.id) ?? "", outcome, at: nowS() };
+					feed.dirty();
+				}
 			}
 		},
 	});

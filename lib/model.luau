@@ -417,6 +417,7 @@ local function read_agent(v: any): C.Agent?
 		session_file = str(t.session_file),
 		context_tokens = num(t.context_tokens),
 		compaction = Cold.compaction(t.compaction),
+		restore = Cold.restore(t.restore),
 		turn_chars = num(t.turn_chars),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),

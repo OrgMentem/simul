@@ -948,11 +948,15 @@ try {
 	assert.deepEqual(compactMode, { mode: "snapcompact" });
 	assert.match(notices.pop()!, /full context stays restored: fixture render refused/);
 	assert.equal(branch.at(-1)!.id, "tool");
+	flush();
+	// Radar's shake fallback reads this: no snapcompact, the full context stays.
+	assert.deepEqual({ ...record(coldFeed().restore), at: 0 }, { from: "cold", outcome: "refused", at: 0 });
 	rejectSnap = false;
 	resetCold([...pre, remote]);
 	await uncompact("snapcompact", coldCtx);
 	flush();
 	assert.equal(record(coldFeed().compaction).method, "snapcompact");
+	assert.equal(record(coldFeed().restore).outcome, "done");
 	assert.equal(record(coldFeed().compaction).reason, "manual");
 	assert.equal(record(coldFeed().context).tokens, 23000);
 	assert.equal(appended.filter(e => e.customType !== "tern-radar-lineage").length, 0, "metadata never writes a session entry");

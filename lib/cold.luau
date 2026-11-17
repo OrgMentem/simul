@@ -10,6 +10,9 @@ export type Compaction = {
 	id: string, method: string?, reason: string?, at: number,
 	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
 }
+-- The feed's `restore`: what the last `/radar-uncompact` did to the summary `from`.
+-- `refused` means snapcompact did not run and the full context stays restored.
+export type Restore = { from: string, outcome: string, at: number }
 export type Rates = { input: number, output: number, cacheRead: number, cacheWrite: number }
 export type Model = { name: string, window: number, cost: Rates, long: (Rates & { inputThreshold: number })? }
 export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, later: number?, estimate: boolean, off: boolean? }
@@ -51,6 +54,16 @@ function Cold.compaction_key(v: Compaction?): string
 	if v == nil then return "" end
 	return table.concat({ v.id, v.method or "", v.reason or "", tostring(v.at), tostring(v.before), tostring(v.after),
 		tostring(v.cover), tostring(v.user_since), v.undo, table.concat(v.goals, "\n") }, "\1")
+end
+
+function Cold.restore(v: any): Restore?
+	if type(v) ~= "table" or type(v.from) ~= "string" or v.from == "" or #v.from > 256 or not finite(v.at)
+		or (v.outcome ~= "running" and v.outcome ~= "done" and v.outcome ~= "refused") then return nil end
+	return { from = v.from, outcome = v.outcome, at = v.at }
+end
+
+function Cold.restore_key(v: Restore?): string
+	return if v == nil then "" else v.from .. "\1" .. v.outcome .. "\1" .. tostring(v.at)
 end
 
 function Cold.short(n: number?): string
@@ -126,7 +139,8 @@ function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, be
 		add("snapcompact", "snapcompact", "shrink", "compact snapcompact", tokens * 0.5, false)
 		add("compact", "compact", "file", "compact remote", tokens * 0.12, true)
 	end
-	add("handoff", "hand off", "share", "handoff", if before ~= nil then 15000 else tokens * 0.06, true)
+	-- After a summary there is no hand off: it would write a summary of the summary.
+	if before == nil then add("handoff", "hand off", "share", "handoff", tokens * 0.06, true) end
 	return { key = key, model = model, ttl = ttl, price = price(tokens), ways = ways, fits = tokens <= model.window }
 end
 

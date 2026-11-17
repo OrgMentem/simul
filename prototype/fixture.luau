@@ -2056,7 +2056,8 @@ function fixture.cold_compaction(pane: number): any
 	return { id = if snap then "snap-9217" else "idle-summary-9217", method = if snap then "snapcompact" else "remote",
 		reason = if snap then "manual" else "idle", at = changed.at or (epoch(os.time()) - 4200),
 		before = 369000, after = if snap then 184500 else 37000,
-		goals = { "1. Make findings reads fast in the sample catalog.", "2. Fetch only the fields rumen needs from bd.", "3. Keep the CLI output and paging unchanged." },
+		-- As omp writes them (markdown, up to 160 characters; the current task last).
+		goals = { "**Done earlier in the session:** made `findings show` read from the sample catalog; it is live as **0.41.0** (`9c2e1f4`).", "**Current task.** The user: \"fetch only the fields rumen needs from bd, keep the CLI output and paging unchanged\"." },
 		cover = 0.22, user_since = if changed.turned then 1 else 0, undo = if changed.turned then "none" else "ok" }
 end
 

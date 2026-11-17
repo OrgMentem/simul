@@ -98,6 +98,42 @@ do
 	check("old feed can confirm through Tern's model id", #calls == 2)
 end
 
+-- Snapcompact refused (the feed's restore outcome): the full context stays,
+-- so Radar sends /shake before the held message; a finished snapcompact does not.
+local function held_snap(outcome: string?)
+	local roster, agent, calls, advance, _, _, store = make()
+	local sent = {}
+	local function run(text)
+		table.insert(calls, text)
+		local draft = Reply.draft(roster.ui, agent, 1)
+		draft.id, draft.state, draft.last_sent = "c" .. #calls, "sent", "/" .. text
+	end
+	local message = "Use the earlier decision and preserve the field names in the agreed plan."
+	V.hold(roster, agent, message, function(text) table.insert(sent, text) end, run)
+	local request = store[Bridge.request_key(roster.pane)]
+	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message, { ok = true, unrecoverable = 0.65 }) }
+	advance(100)
+	V.choose(roster, agent.pane, "snap")
+	agent.compaction = nil
+	agent.restore = { from = "summary", outcome = "running", at = 2 }
+	advance(400)
+	local before = #calls + #sent
+	if outcome == "refused" then
+		agent.restore = { from = "summary", outcome = "refused", at = 3 }
+	else
+		agent.compaction = { id = "snap", method = "snapcompact", reason = "manual", at = 3, goals = {}, user_since = 0, undo = "ok" }
+	end
+	advance(1000)
+	return calls, sent, before
+end
+do
+	local calls, sent, before = held_snap("refused")
+	check("nothing follows snapcompact while it runs", before == 1 and calls[1] == "radar-uncompact snapcompact")
+	check("a refused snapcompact shakes, then sends the held message", #calls == 2 and calls[2] == "shake" and #sent == 1)
+	calls, sent = held_snap(nil)
+	check("a finished snapcompact sends without a shake", #calls == 1 and #sent == 1)
+end
+
 do
 	local roster, agent, calls, advance, _, _, store = make()
 	local submitted = "Use the earlier decision and preserve the field names in the agreed plan."

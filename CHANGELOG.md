@@ -1,5 +1,23 @@
 # Agent Radar changelog
 
+## Changes in 0.150.2
+
+- **A compaction you start leaves the card cold.** The cache line ran on
+  dashed after every compaction, with its mark at omp's idle point. A
+  `/compact` 37 minutes before cold showed dashes past that mark, as if the
+  agent was still before its compaction (user, 2026-11-17). Radar restores
+  the full context only behind omp's idle summary, so only that summary keeps
+  the dashed line now. After a `/compact` or a threshold compaction the card
+  has no line, as before 0.149.0.
+- **The mark stands where the compaction fell.** After omp's idle summary
+  the mark comes from the feed's `compaction.at`, not from omp's usual point
+  (6 min 5 s before cold), so the dashes never pass it. A summary written
+  later than that point (a turn that ended late, a settings change while
+  idle) and a shorter-lived cache now get the true mark.
+- The fixture's `idle-lapse` clock runs at the real pace for the 6 seconds
+  after the compaction, so the summary's time agrees with the card's clock
+  while omp's icon plays.
+
 ## Changes in 0.150.1
 
 - The context line keeps the role/model at the right while its rendered text

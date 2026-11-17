@@ -87,7 +87,12 @@ remote compaction at 54 min and a rewind at 62 min wrote the messages again
 (20,543 tokens); a rewind right after the compaction read 125,951 tokens from
 the cache and wrote 60. The summary itself has no cache until a send writes it.
 So the line's colour says how close cold is, and its dashes say which context a
-reply finds.
+reply finds. Radar restores that context only behind omp's idle summary (a
+remote compaction with the reason `idle` and no user message since, the cold
+return's `Cold.summary`). After any other compaction the window drops the
+undo window (`lib/wmodel.luau`), so the card is cold and has no line. After
+the idle summary the mark stands at the feed's `compaction.at`, so the dashes
+never pass it.
 
 ## Which transcript
 

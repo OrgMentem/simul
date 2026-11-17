@@ -51,6 +51,12 @@ The dashes say what a reply finds there: the full context, cached behind a summa
 
 When omp compacts an agent while you look, omp's compaction icon (✦, the wand on omp's own context meter) springs from the mark once.
 At the same moment the context line at the foot of the open card drops to the summary's size.
+After that, the dashed stretch runs on alone until cold, and the mark stays where the compaction fell.
+
+Only omp's idle compaction keeps the line.
+After any other compaction, such as your own `/compact` or omp's compaction at its context limit, the card has no line, as for a cold cache.
+The full context stays cached for a while, but Radar restores it only after omp's idle compaction.
+A reply then goes on from the summary, which is not cached yet.
 
 ## Read the note
 
@@ -100,7 +106,7 @@ A card closer than that to its compaction offers no snooze.
 - omps started before Radar 0.149.0 run an older feed writer. Radar shows no compaction point for them until they restart.
 - Radar cannot see a draft in omp's own editor. omp waits then, and the note says `compaction due`.
 - The icon plays only when Radar sees the compaction within 6 seconds of it.
-- The line follows omp 18.22's timing. A later omp that changes it moves the compaction, not Radar's mark.
+- Before the compaction, the mark follows omp 18.22's timing. A later omp that changes it moves the compaction, not the mark. After the compaction, the mark stands where it fell.
 
 [The prompt cache](../concepts/prompt-cache.md#omps-idle-compaction) has the rules behind the timing, and [Limits](../reference/limits.md) has the other limits.
 

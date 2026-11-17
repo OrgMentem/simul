@@ -750,9 +750,11 @@ export type FormField = {
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.
 -- `compacts_at`: when omp's idle compaction is expected, before the deadline
--- (lib/idle.luau). `undo_until`: after a compaction, when the context from
--- before it stops being cached (cache.State).
-export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean, compacts_at: number?, undo_until: number? }
+-- (lib/idle.luau). `undo_until`: after omp's idle summary (Cold.summary), when
+-- the context from before it stops being cached (cache.State), and
+-- `compacted_at` when that summary was written; both nil after any other
+-- compaction, whose full context Radar never restores (lib/wmodel.luau).
+export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean, compacts_at: number?, undo_until: number?, compacted_at: number? }
 
 -- Normalized to-do progress (never raw `details`).
 export type Progress = {

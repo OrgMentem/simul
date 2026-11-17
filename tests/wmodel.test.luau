@@ -736,6 +736,23 @@ do
 	check("the summary names no list revs: the window fills them after the store", summary.lists == nil)
 end
 
+-- After a compaction the context from before it stays cached until its old
+-- deadline, but Radar restores it only behind omp's idle summary: only that
+-- card keeps the window, with the summary's time for the line's mark. A
+-- manual one 37 min before cold (user, 2026-11-17) leaves the card cold.
+do
+	local function compacted(reason: string): C.Cache
+		local a = mk(1, "idle", NOW - 1500, { cache = { last = NOW - 2830, ttl = 3600, source = "measured", reset = "compaction" } })
+		local feed = { updated_at = NOW, compaction = { id = "c1", method = "remote", reason = reason, at = NOW - 1470, before = 841234,
+			after = 46588, goals = {}, user_since = 0, undo = "ok" } }
+		return find(build({ a }, { [1] = tf({ feed = feed }) }), 1).cache :: C.Cache
+	end
+	local idle, manual = compacted("idle"), compacted("manual")
+	check("behind omp's idle summary the full context stays cached until the old deadline, the summary's time kept",
+		idle.tone == "cold" and idle.undo_until == NOW + 770 and idle.compacted_at == NOW - 1470)
+	check("after a manual compaction the card is cold, with no undo window", manual.tone == "cold" and manual.undo_until == nil and manual.compacted_at == nil)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

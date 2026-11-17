@@ -21,7 +21,8 @@
 -- draft sits in its editor; Radar cannot see that.
 --
 -- After it, the context before the compaction stays cached only until its own
--- deadline (probe 2026-11-17): `cache.state` carries that as `undo_until`.
+-- deadline (probe 2026-11-17): `cache.state` carries that as `undo_until`,
+-- and the window keeps it only behind omp's idle summary (lib/wmodel.luau).
 
 local Idle = {}
 
@@ -108,8 +109,8 @@ end
 
 -- Seconds of cache left when omp compacts a 1-hour (long-tier) entry while
 -- idle: ttl - (min(0.9 ttl, ttl - 10) - 5) = 365 s, a fixed point on the
--- line, where its mark stays after the compaction. Nil for any other entry:
--- omp compacts those a delay after the run settles.
+-- line (the Settings row says it in minutes). Nil for any other entry: omp
+-- compacts those a delay after the run settles.
 function Idle.lead(ttl: number?): number?
 	if ttl ~= 3600 then
 		return nil

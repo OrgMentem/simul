@@ -2117,9 +2117,13 @@ function fixture.cold_compaction(pane: number): any
 	if changed.mode == "full" then return nil end
 	local snap = changed.mode == "snapcompact"
 	local lapse_at = if left ~= nil then epoch(os.time()) + Lapse.compacted() else nil
+	-- The summary's time on the card's cache clock (its deadline less
+	-- Lapse.AT), where the line's mark stands: that clock runs fast in the
+	-- lapse, and at the real pace while the moment plays (prototype/lapse.luau).
+	local clock_at = if left ~= nil then os.time() + left - Lapse.AT else nil
 	return { id = (if snap then "snap-" else "idle-summary-") .. tostring(pane) .. (if lapse_at ~= nil then "-" .. tostring(math.floor(lapse_at)) else ""),
 		method = if snap then "snapcompact" else "remote",
-		reason = if snap then "manual" else "idle", at = changed.at or (if lapse_at ~= nil then math.floor(lapse_at) else epoch(os.time()) - (view.spec.summary_age or 4200)),
+		reason = if snap then "manual" else "idle", at = changed.at or clock_at or epoch(os.time()) - (view.spec.summary_age or 4200),
 		before = if left ~= nil then math.floor((view.spec.context or 0.42) * 1e6) else 369000, after = if snap then 184500 else 37000,
 		-- As omp writes them (markdown, up to 160 characters; the current task last).
 		goals = { "**Done earlier in the session:** made `findings show` read from the sample catalog; it is live as **0.41.0** (`9c2e1f4`).", "**Current task.** The user: \"fetch only the fields rumen needs from bd, keep the CLI output and paging unchanged\"." },

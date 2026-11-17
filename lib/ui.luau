@@ -343,26 +343,27 @@ function U.cache_line(cache: C.Cache?, now: number, act: string?, moment: string
 end
 
 -- After omp's idle compaction, while the full context is still cached
--- (cache.State `undo_until`): the dashed stretch alone, running to cold, with
--- the mark where the compaction fell (Idle.lead: a 1-hour line's 365 s); nil
+-- (C.Cache `undo_until`, which the window keeps only behind omp's idle
+-- summary): the dashed stretch alone, running to cold, with the mark where
+-- the compaction fell (`compacted_at`), so the dashes never pass it; nil
 -- otherwise.
 function U.undo_line(cache: C.Cache?, now: number, act: string?, moment: string?): any?
-	if cache == nil or cache.undo_until == nil then
+	if cache == nil or cache.undo_until == nil or cache.compacted_at == nil then
 		return nil
 	end
-	local left = (cache.undo_until :: number) - now
+	local until_at = cache.undo_until :: number
+	local left = until_at - now
 	local ttl = cache.ttl
 	if left <= 0 or ttl == nil or ttl <= 0 then
 		return nil
 	end
 	local value = math.clamp(left / ttl, 0, 1)
-	local lead = require("./idle").lead(ttl)
-	local at = if lead ~= nil then lead / (ttl :: number) else nil
+	local at = math.clamp((until_at - (cache.compacted_at :: number)) / ttl, 0, 1)
 	local props: { [string]: any } = { key = "line", role = "ar.cache", style = "bar", value = value, label = Model.age(left),
-		parts = { { value = value, hatch = true } }, marks = if at ~= nil then { { at = at } } else nil,
+		parts = { { value = value, hatch = true } }, marks = { { at = at } },
 		title = "Compacted while idle: its full context stays cached for " .. Model.age(left) .. "; a reply in Radar restores it first" }
 	local kids = { U.node("meter", props) }
-	if at ~= nil and moment ~= nil then
+	if moment ~= nil then
 		table.insert(kids, spark(at, moment))
 	end
 	local class = "ar-card-cache is-undo" .. (if left <= (ttl :: number) / 4 then " is-expiring" else "") .. (if cache.seen then " is-seen" else "")

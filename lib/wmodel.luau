@@ -478,6 +478,23 @@ function WModel.build(input: Input): C.List
 				})
 			end
 		end
+		-- The context from before any compaction stays cached until its own
+		-- deadline (cache.State `undo_until`), but Radar restores it only behind
+		-- omp's idle summary (Cold.summary): only then does the line run on
+		-- dashed, its mark where the summary was written. After any other
+		-- compaction (a /compact, a threshold one) the card is cold (user,
+		-- 2026-11-17: a manual compaction 37 min before cold showed dashes past
+		-- the 6 min mark).
+		local kept = row.cache
+		if kept ~= nil and kept.undo_until ~= nil then
+			local summary = Cold.summary(row.compaction)
+			local until_at, ttl = kept.undo_until :: number, kept.ttl
+			if summary ~= nil and ttl ~= nil and summary.at < until_at and summary.at >= until_at - ttl then
+				kept.compacted_at = summary.at
+			else
+				kept.undo_until = nil
+			end
+		end
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
 		if lane == "needs" then
@@ -663,7 +680,7 @@ function WModel.key(list: C.List): string
 		end
 		local cached = agent.cache
 		if cached ~= nil then
-			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.seen), field(cached.compacts_at), field(cached.undo_until) }, "\1"))
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.seen), field(cached.compacts_at), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
 		else
 			table.insert(parts, "")
 		end
@@ -690,7 +707,7 @@ function WModel.key(list: C.List): string
 		local own = agent.own_reason
 		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")
 		local own_cache = agent.own_cache
-		table.insert(parts, if own_cache then table.concat({ own_cache.tone, field(own_cache.deadline), field(own_cache.compacts_at), field(own_cache.undo_until) }, "\1") else "")
+		table.insert(parts, if own_cache then table.concat({ own_cache.tone, field(own_cache.deadline), field(own_cache.compacts_at), field(own_cache.undo_until), field(own_cache.compacted_at) }, "\1") else "")
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then

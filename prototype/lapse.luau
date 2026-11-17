@@ -6,9 +6,12 @@
 -- its full context still cached until cold. The clock slows around the
 -- compaction, so the line's dashes, its mark, the moment and the context
 -- line's note can be watched without waiting (user, 2026-11-17: "I want to
--- be able to see that without having to wait in the sandbox"). The window's
--- 3 s poll moves it, and the meter's own transition smooths each step. The
--- scenario's palette command plays it again.
+-- be able to see that without having to wait in the sandbox"). For the
+-- moment after the compaction (Idle.MOMENT_S) it runs at the real pace, so
+-- the summary's time on the cache's clock (fixture.cold_compaction) is the
+-- real one while the moment plays. The window's 3 s poll moves it, and the
+-- meter's own transition smooths each step. The scenario's palette command
+-- plays it again.
 
 local Idle = require("../lib/idle")
 
@@ -20,7 +23,7 @@ L.TTL = 3600
 L.AT = Idle.lead(L.TTL) :: number
 
 -- (seconds since the scenario began, cache left): straight lines between.
-local KEYS = { { 0, 17 * 60 }, { 6, 15 * 60 }, { 15, 8 * 60 }, { 33, 5.25 * 60 }, { 45, 0 } }
+local KEYS = { { 0, 17 * 60 }, { 6, 15 * 60 }, { 15, 8 * 60 }, { 27, L.AT }, { 27 + Idle.MOMENT_S, L.AT - Idle.MOMENT_S }, { 45, 0 } }
 
 -- Seconds of cache left `t` seconds after the scenario began; negative once cold.
 function L.left(t: number): number

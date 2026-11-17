@@ -98,11 +98,15 @@ check("the stretch from the compaction point to cold is the meter's hatched firs
 	and math.abs(ahead.marks[1].at - 365 / 3600) < 1e-9)
 local plain = meter(U.cache_line({ tone = "warm" :: any, deadline = 4600, ttl = 3600, seen = false }, now) :: any)
 check("no compaction: one fill, no mark", plain.parts == nil and plain.marks == nil)
-local kept = U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 300 }, now, nil, "c1") :: any
+local kept = U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 300, compacted_at = now - 65 }, now, nil, "c1") :: any
 local kept_meter = meter(kept)
 check("after the compaction the line runs on hatched to cold, the mark where it fell, the moment's icon once",
 	#kept_meter.parts == 1 and kept_meter.parts[1].hatch == true and math.abs(kept_meter.value - 300 / 3600) < 1e-9
 	and math.abs(kept_meter.marks[1].at - 365 / 3600) < 1e-9 and kept.c[2] ~= nil and kept.c[2].p.key == "spark-c1")
+local early = meter(U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 770, compacted_at = now - 1470 }, now) :: any)
+check("a summary written 37 min before cold: the mark where it fell, the dashes short of it",
+	math.abs(early.marks[1].at - 2240 / 3600) < 1e-9 and early.value < early.marks[1].at)
+check("without the summary's time there is no line", U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 300 }, now) == nil)
 check("a cold cache with nothing cached has no line", U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false }, now) == nil)
 check("the moment lasts Idle.MOMENT_S, for idle compactions only", Idle.moment(summary, summary.at + 1) == "c1"
 	and Idle.moment(summary, summary.at + Idle.MOMENT_S) == nil and Idle.moment({ id = "m", reason = "manual", at = 1000 }, 1001) == nil)

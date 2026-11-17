@@ -27,7 +27,11 @@
   writer and shows no compaction point until it restarts. Radar cannot see a
   draft held in omp's own editor, which makes omp wait; the note then says
   `compaction due` and the line runs on. The timing follows omp 18.22's
-  source; an omp that changes it moves the compaction, not Radar's point.
+  source; an omp that changes it moves the compaction, not Radar's point
+  (after the compaction, the mark stands where it fell, from the feed's
+  `compaction.at`). Only omp's idle summary keeps the dashed line after it
+  (0.150.2): after a `/compact` or a threshold compaction the card is cold,
+  because Radar does not restore that full context.
   The moment's icon plays when the window sees the compaction within 6 s
   (its poll is 3 s); a window that sees it later shows the dashed line only.
   The undo window comes from one probe (Opus 5.5, one-hour cache, 2026-11-17)

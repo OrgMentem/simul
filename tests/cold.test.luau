@@ -120,24 +120,13 @@ check("450K excludes both snap signals", Cold.decide(big, long, jev).rule == "ke
 local covered = table.clone(summary); covered.cover = 0.3
 check("coverage threshold is strict", Cold.decide(covered, long, nil).rule == "keep")
 check("Jev keeps all three probabilities and latency", Cold.decide(summary, long, jev).signals.jev_missing == 0.7 and Cold.decide(summary, long, jev).jev_ms == 321)
-local flips = 0
-for i = 1, 1000 do
-	local arm = Cold.arm("session" .. i, "compaction")
-	if arm == "flip" then flips += 1 end
-	check("stable arm " .. i, arm == Cold.arm("session" .. i, "compaction"))
+for _, rule in { "keep", "snap" } do
+	local offer = Cold.offer(f, { pane = 7, omp_session = "s" }, { rule = rule, reason = "Reason", signals = { status_or_go = false, msg_len = 100 } })
+	check(rule .. " default is the rule", offer.default == rule and offer.reason == "Reason")
+	local null = {}
+	local logged = Cold.log(offer, "choice", "snap", 1234, null)
+	check(rule .. " log shape", logged.v == 1 and logged.at == 1234 and logged.event == "choice" and logged.choice == "snap" and logged.price.full ~= nil and logged.room.snap == 665500 and logged.arm == null)
+	check(rule .. " log has no text", logged.message == nil and logged.text == nil and logged.session_file == nil)
 end
-check("one fifth of stable offers flip", flips >= 180 and flips <= 220)
-local identities = {}
-for i = 1, 50 do identities[Cold.arm("session" .. i, "c1")] = "session" .. i end
-for _, arm in { "rule", "flip" } do
-	for _, rule in { "keep", "snap" } do
-		local offer = Cold.offer(f, { pane = 7, omp_session = identities[arm] }, { rule = rule, reason = "Reason", signals = { status_or_go = false, msg_len = 100 } })
-		check(arm .. " " .. rule .. " default", offer.default == (if arm == "flip" then (if rule == "keep" then "snap" else "keep") else rule))
-		check(arm .. " " .. rule .. " hold", offer.offer_shown == (rule == "snap" or arm == "flip"))
-		local null = {}
-		local logged = Cold.log(offer, "choice", "snap", 1234, null)
-		check(arm .. " " .. rule .. " log shape", logged.v == 1 and logged.at == 1234 and logged.event == "choice" and logged.choice == "snap" and logged.price.full ~= nil and logged.room.snap == 665500)
-		check(arm .. " " .. rule .. " log has no text", logged.message == nil and logged.text == nil and logged.session_file == nil)
-	end
-end
+check("the ask setting is opt-in", Cold.settings(nil).ask == "always" and Cold.settings({ ask = "snap" }).ask == "snap" and Cold.settings({ ask = "x" }).ask == "always")
 if failures > 0 then error(tostring(failures) .. " failures") end

@@ -4,24 +4,36 @@
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][title^='cold ·'] .sf-mt-total,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][title^='summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
-/* The choices (user, 2026-11-17: the cold-pop prototype's design A2): filled
-   buttons, 8% text over the card and 14% on hover, no ring; the recommended
-   one in the accent; the rewinds under "Replace the summary:". */
-.ar-card.has-cold-pop > .ar-card-body, .ar-card.has-cold-pop > .ar-card-scroll { opacity: 0.2; }
-.ar-cold-pop { position: absolute; right: 8px; bottom: 116px; display: flex; flex-direction: column; gap: 8px; width: 354px; max-width: calc(100% - 16px); max-height: calc(100% - 180px); overflow-y: auto; overscroll-behavior: contain; padding: 10px; border: 1px solid var(--l2); border-radius: var(--ar-ri); background: var(--ar-surface); box-shadow: 0 10px 32px rgb(0 0 0 / 50%); z-index: 20; font-family: var(--sans); }
-.ar-cold-pop .sf-icon { flex: none; width: 14px; height: 14px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+/* The choices in the roster's layer (lib/v_cold.luau VCold.popover; user,
+   2026-11-17, prototype cold-sep C): Tern's overlay brings the panel, its
+   ring and shadow; a scrim under it dims and blurs the whole block, the dock
+   too, and closes on a tap. A bottom drawer on a phone, anchored on the
+   context line elsewhere (held inside the pane: the panel starts at the
+   line's left edge). The choices are filled buttons, 8% text over the panel
+   and 14% on hover, no ring; the recommended one in the accent; the plan's
+   one with an accent ring and a "Selected" tag. */
+.sf-layer[data-surface='plugin.agent-radar.roster'] {
+	& .ar-cold-layer { position: absolute; inset: 0; font-family: var(--sans); color: var(--t1); }
+	& .ar-cold-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--page) r g b / 62%); backdrop-filter: blur(3px); cursor: default; }
+	& .sf-overlay.at-node[data-role='ar.coldpop'] .sf-ov-card { max-width: calc(100% - 16px); }
+	& button.ar-cold-x { flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer; }
+	& button.ar-cold-x:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
+	/* Settings › General: the ask setting's info button and its explainer. */
+	& .ar-cold-set-top { display: flex; align-items: center; gap: 4px; }
+	& button.ar-cold-info.ar-cold-info { flex: none; width: 28px; height: 28px; margin: -6px 0; padding: 0; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--t3); cursor: pointer; }
+	& button.ar-cold-info.ar-cold-info.is-on { color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 14%); }
+	& .ar-cold-info .sf-icon { width: 14px; height: 14px; }
+	& .ar-cold-more { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px 10px; border-left: 2px solid rgb(from var(--accent) r g b / 50%); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--t1) 5%, transparent); }
+	& .ar-cold-more-p { font: 11.5px/1.4 var(--sans); color: var(--t2); white-space: normal; }
+}
+.ar-cold-pop { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 0; font-family: var(--sans); }
+.ar-cold-pop .sf-icon { flex: none; width: 14px; height: 14px; }
 .ar-cold-head { display: flex; flex: none; align-items: center; gap: 8px; }
 .ar-cold-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--t1); }
-.sf-region[data-surface='plugin.agent-radar.roster'] button.ar-cold-x {
-	flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px;
-	background: none; box-shadow: none; color: var(--t3); cursor: pointer;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] button.ar-cold-x:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
-/* The current task, one line under the title. */
-.ar-cold-goal { flex: none; min-width: 0; margin-top: -4px; font-size: 12px; color: var(--t2); }
-.ar-cold-goal .ar-md { max-height: 17px; overflow: hidden; line-height: 17px; }
-.ar-cold-goal .ar-md p { margin: 0; }
+/* What a tap does: nothing runs until the send. */
+.ar-cold-note { flex: none; margin-top: -6px; font-size: 12px; color: var(--t3); }
 .ar-cold-tabs { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
 .ar-cold-pop button.ar-cold-tab.ar-cold-tab {
 	display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
@@ -31,6 +43,10 @@
 .ar-cold-tab-l { max-width: 100%; font-weight: 600; line-height: 15px; overflow: hidden; text-overflow: ellipsis; }
 /* The model:effort under the role (user, 2026-11-17: "put it newline on button"). */
 .ar-cold-tab-s { max-width: 100%; font-size: 10px; line-height: 13px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+/* Under the tabs: why the other role, and when; one muted line. */
+.ar-cold-advice { display: flex; flex: none; align-items: flex-start; gap: 6px; margin: -2px 4px 2px; color: var(--t3); }
+.ar-cold-pop .ar-cold-advice .sf-icon { width: 12px; height: 12px; margin-top: 2px; }
+.ar-cold-advice-t { font-size: 11.5px; line-height: 16px; white-space: normal; }
 .ar-cold-opts { display: flex; flex: none; flex-direction: column; gap: 6px; }
 .ar-cold-group { margin: 4px 2px -2px; font-size: 11px; color: var(--t3); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt {
@@ -41,6 +57,7 @@
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-best { background: rgb(from var(--accent) r g b / 18%); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-best:hover { background: rgb(from var(--accent) r g b / 26%); }
+.ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-plan { box-shadow: inset 0 0 0 1.5px var(--sf-c-accent); }
 .ar-cold-pop button.ar-cold-opt.ar-cold-opt.is-off { opacity: 0.45; cursor: default; }
 .ar-cold-opt > .sf-icon { color: var(--t2); }
 .ar-cold-pop .ar-cold-opt > .sf-icon { width: 16px; height: 16px; }
@@ -54,19 +71,16 @@
 	flex: none; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 15px;
 	color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 16%);
 }
+.ar-cold-tag.is-plan { color: #161616; background: var(--sf-c-accent); }
 .ar-cold-opt-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
 .ar-cold-now { font: 600 13px var(--mono); color: var(--t1); white-space: nowrap; }
 .ar-cold-after { font: 10px var(--mono); color: var(--t3); white-space: nowrap; }
 .ar-cold-learning { display: block; margin: 4px 13px 10px; color: var(--t3); font-size: 12px; }
 .ar-cold-setting .ar-choice-segments { flex-wrap: wrap; justify-content: flex-end; }
+/* A held send's steps, in the quick replies' place. */
 .ar-cold-held { flex: none; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
 .ar-cold-held-question { display: flex; gap: 6px; align-items: flex-start; color: var(--t2); font-size: 12px; line-height: 16px; }
 .ar-cold-held-question > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--sf-c-accent); }
-.ar-cold-held-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.ar-cold-held button.ar-cold-held-button { height: 30px; padding: 0 10px; border: 0; border-radius: var(--ar-rt); font-size: 12px; color: var(--t1); background: var(--l1); }
-.ar-cold-held button.ar-cold-held-button.is-default { color: var(--sf-c-accent); background: var(--ar-primary); }
-.ar-cold-held button:hover { background: var(--sf-shade); }
-.ar-cold-held button:disabled { opacity: 0.5; cursor: default; }
 .ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; min-height: 64px; }
 @media (max-width: 1100px) {
 	.ar-card.has-cold-held > .ar-card-body { flex: 0 1 auto; max-height: 120px; }
@@ -79,14 +93,10 @@
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }
 @media (max-width: 520px) {
-	.ar-cold-pop { right: 4px; left: 4px; width: auto; max-width: none; }
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
-	.ar-cold-held button.ar-cold-held-button { height: 44px; min-height: 44px; }
 }
 @media (max-height: 500px) {
-	.ar-cold-pop { top: 8px; bottom: 8px; max-height: none; }
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; }
-	.ar-cold-held button.ar-cold-held-button { height: 44px; }
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }

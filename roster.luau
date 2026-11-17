@@ -5865,6 +5865,10 @@ tern.block.define("roster", {
 				ui.ask_pop = nil
 			end
 		end
+		-- The cold choices (lib/v_cold.luau) when no sheet or pop-out is up.
+		if layer == nil and ui.sheet == nil and open_agent ~= nil then
+			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
+		end
 		local view = { main = main, dock = Dock.render(ctx), layer = layer }
 		if roster.view_state.pending then
 			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)

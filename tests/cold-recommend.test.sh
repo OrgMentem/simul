@@ -28,4 +28,15 @@ with tempfile.TemporaryDirectory(prefix="radar-cold-ancestry-") as directory:
     assert state["summary"] == "Selected summary"
     assert state["new_message"] == "Continue"
 print("ok   cold recommender: target ancestry excludes abandoned transcript and last reply")
+judge = helper["judge_model"]
+assert judge(None) == "typesafe/jev-1.14"
+assert judge("openrouter/typesafe/jev-1.14") == "typesafe/jev-1.14"
+assert judge("openrouter/typesafe/jev-2:high") == "typesafe/jev-2"
+for selector in ("anthropic/claude-opus-5-5", "openrouter/", "openrouter/typesafe/", 7):
+    try:
+        judge(selector)
+    except ValueError:
+        continue
+    raise AssertionError(selector)
+print("ok   cold recommender: the judge is omp's judge role when it is a decisions model")
 PY

@@ -13,6 +13,23 @@ JEV_QUESTIONS = {
     "unrecoverable": {"type": "noul", "instructions": "A coding agent's `transcript` will be replaced by `summary` plus its most recent turns. Does `new_message` need a decision, plan, preference or result from `transcript` that is missing from `summary` and that the agent could not read back from the project's files, git history or pull requests?"},
 }
 
+# omp's `judge` role picks the decisions model. OpenRouter's decisions API
+# serves only TypeSafe's models, so a judge on another model gives no verdict
+# (the block's names-and-paths rule decides alone); no judge role keeps Jev.
+DEFAULT_JUDGE = "typesafe/jev-1.14"
+
+def judge_model(selector):
+    if selector is None:
+        return DEFAULT_JUDGE
+    if not isinstance(selector, str):
+        raise ValueError("The judge role is not a model selector")
+    model = selector.split(":", 1)[0]
+    if model.startswith("openrouter/"):
+        model = model[len("openrouter/"):]
+    if not model.startswith("typesafe/") or len(model) <= len("typesafe/"):
+        raise ValueError("The judge role is not a decisions model")
+    return model
+
 
 def text_of(message):
     content = message.get("content")
@@ -90,12 +107,14 @@ def main():
     signal.signal(signal.SIGALRM, timed_out)
     signal.setitimer(signal.ITIMER_REAL, 20)
     try:
-        state = decision_state(json.load(sys.stdin))
+        request_in = json.load(sys.stdin)
+        model = judge_model(request_in.get("judge") if isinstance(request_in, dict) else None)
+        state = decision_state(request_in)
         # Never forward token stderr or exception text: either can contain credentials.
         token = subprocess.run(["omp", "token", "openrouter"], capture_output=True, text=True, timeout=max(0.01, 20 - (time.monotonic() - started)), check=False)
         if token.returncode or not token.stdout.strip():
             raise ValueError("OpenRouter token unavailable")
-        body = json.dumps({"model": "typesafe/jev-1.14", "state": state, "questions": JEV_QUESTIONS}).encode()
+        body = json.dumps({"model": model, "state": state, "questions": JEV_QUESTIONS}).encode()
         request = urllib.request.Request("https://openrouter.ai/api/alpha/decisions", data=body, headers={
             "Authorization": "Bearer " + token.stdout.strip(),
             "Content-Type": "application/json",

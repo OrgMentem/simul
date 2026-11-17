@@ -1,19 +1,24 @@
 # Limits
 
-- **Cold returns (0.137.0):** the summary line requires an idle omp with a
-  cold cache, an active remote compaction, and an available undo.
-  It does not appear for a warm cache, a working agent, or a compaction
-  that omp cannot undo. See [Cold returns](../guide/cold-returns.md) for
-  the choices, exact recommendation rule, and deterministic one-in-five flip.
+- **Cold returns (0.137.0, the plan and drawer 0.150.0):** the summary line
+  requires an idle omp with a cold cache, an active remote compaction, and an
+  available undo. It does not appear for a warm cache, a working agent, or a
+  compaction that omp cannot undo. See [Cold returns](../guide/cold-returns.md)
+  for the choices, the plan and the exact recommendation rule.
   The 850K room target and snapcompact size (half the pre-compaction
   context) are estimates, not guarantees about the model's context limit.
-  Send waits up to 8 s for a recommendation that costs about $0.004;
-  the full backend run can take up to 20 s.
-  Recommendation requests send the message and transcript to OpenRouter's
-  `typesafe/jev-1.14`. The local append-only log records `offer`, `choice`,
-  and `popup` events without message or transcript text:
-  `~/.local/share/agent-radar/cold-offers.jsonl`.
-  Settings → General shows the counters.
+  A send with no plan waits up to 8 s for the judge; the full backend run can
+  take up to 20 s. The judge is omp's `judge` role when it names a TypeSafe
+  decisions model, Jev 1.14 when no judge role is set; any other model gives
+  no answer, and only the names-and-paths check decides. omp's
+  `retry.fallbackChains` are not followed. The judge's request sends the
+  message and the conversation to its provider. "When needed" is the judge's
+  guess and can be wrong. The plan lives in the window's memory: a reload
+  drops it. The local append-only log records `offer` and `choice` events
+  without message or transcript text: `~/.local/share/agent-radar/cold-offers.jsonl`.
+  Settings → General shows the counters. The drawer, the plan and the setting
+  were tested in a fixture sandbox (Mac window, Tern's phone shell); the
+  role switch's Ctrl+P was the fixture's, not a live omp's.
 
 - **omp's idle compaction (0.149.0):** each omp's feed carries the settings
   that omp holds (`idle_compaction`): its global and project files and

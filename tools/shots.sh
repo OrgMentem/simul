@@ -42,6 +42,16 @@
 # 369K→37K · full context 4m" (idle-compacted-<size>), then the settings
 # sheet's Idle compaction row (idle-settings). The scenario's clock starts at
 # its switch, so each size switches it again.
+#
+# `tools/shots.sh cold` takes the cold choices (`cold-rule` scenario) at
+# 1280 x 860 dark and 390 x 844: "Speed up the findings reads" open, its
+# choices over the scrim (cold-drawer-wide-dark, cold-drawer-phone); on the
+# phone snapcompact picked as the plan, the context line saying "on send:
+# snapcompact" (cold-plan-phone), then a send with that plan, its
+# steps in words over the field (cold-running-phone), then a send with no
+# plan, the drawer holding the message (cold-held-phone); then the settings
+# sheet's "Ask about the summary before you send" row with its explainer
+# open (cold-settings).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -364,6 +374,63 @@ if [ "${1:-}" = idle ]; then
 	t theme dark
 	t key ,
 	shot idle-settings
+	t key escape
+	t log
+	exit
+fi
+if [ "${1:-}" = cold ]; then
+	t start
+	# Tern opens its macOS permissions sheet in a fresh config; close it.
+	sleep 1
+	t ctl key escape >/dev/null || true
+	tap_nth() {
+		local rect x y
+		rect=$(t ctl tree "$1" | jq -c ".nodes[$2].rect")
+		x=$(jq -n "$rect | .[0] + .[2] / 2")
+		y=$(jq -n "$rect | .[1] + .[3] / 2")
+		t ctl click "$x" "$y" >/dev/null
+	}
+	for spec in wide-dark:1280:860:dark phone:390:844:dark; do
+		IFS=: read -r label width height theme <<<"$spec"
+		t ctl phone off
+		if [ "$label" = phone ]; then t ctl phone on; fi
+		t size "$width" "$height"
+		t theme "$theme"
+		scenario cold-rule
+		t key 1
+		open_title "Speed up the findings"
+		t click '.ar-cold-hit'
+		shot "cold-drawer-$label"
+		if [ "$label" = phone ]; then
+			# The second choice is snapcompact: the plan for the next send.
+			tap_nth '.ar-cold-opt' 1
+			shot "cold-plan-$label"
+		else
+			t key escape
+		fi
+	done
+	# A send with the plan: its steps in words over the field, while they run.
+	t click '.ar-card.is-open .ar-reply'
+	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
+	t click '.ar-card.is-open .ar-reply-send'
+	sleep 0.5
+	t shot "$OUT/cold-running-phone.png"
+	# A send with no plan: the message waits in the drawer.
+	scenario cold-rule
+	t key 1
+	open_title "Speed up the findings"
+	t click '.ar-card.is-open .ar-reply'
+	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
+	t click '.ar-card.is-open .ar-reply-send'
+	shot cold-held-phone
+	t key escape
+	t ctl phone off
+	t size 1280 860
+	t key escape
+	t key ,
+	sleep 1
+	t click '.ar-cold-info'
+	shot cold-settings
 	t key escape
 	t log
 	exit

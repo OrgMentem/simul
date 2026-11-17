@@ -1839,7 +1839,6 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if open then
 		class ..= " is-open"
 		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
-		if VCold.popped(ctx, agent) then class ..= " has-cold-pop" end
 		if first then
 			class ..= " is-first"
 		end

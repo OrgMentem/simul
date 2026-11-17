@@ -215,15 +215,12 @@ The other icons offer **Bring here** and **Close**; a tap on the row offers
 
 ## Cold returns
 
-See [Cold returns](../guide/cold-returns.md) for the summary choices and recommendation rule.
-These controls apply while a cold-return offer holds a send.
+See [Cold returns](../guide/cold-returns.md) for the choices, the plan and the recommendation rule.
 
 | Keys or action | Does |
 | --- | --- |
-| `⏎` or `⌘⏎` | Choose the held default and send |
-| **send** | Choose the held default and send |
-| `esc` | Cancel the held send without sending; keep the draft |
-| Edit the draft | Cancel the held send without sending |
-
-The held default can keep the summary or use snapcompact.
-Read the default before sending again; the deterministic flip can change the rule's choice.
+| Tap the context line's note | Open the choices |
+| Tap a choice (with the summary) | Make it the plan for the next send; a second tap drops it |
+| `esc`, the ×, or a tap on the scrim | Close the choices; with a held message, cancel the send and keep the draft |
+| `⏎` while the choices hold a message | Take the recommended choice and send |
+| Edit the draft while a message is held | Cancel the held send without sending |

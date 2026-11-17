@@ -146,7 +146,6 @@ fixture.SCENARIOS = {
 	"reminder",
 	"stale",
 	"cold-rule",
-	"cold-flip",
 	"undrawn",
 	"background",
 	"error",
@@ -1943,7 +1942,7 @@ local function specs_of(name: string): { Spec }
 		built = palette()
 	elseif name == "reminder" then
 		built = reminder()
-	elseif name == "stale" or name == "cold-rule" or name == "cold-flip" then
+	elseif name == "stale" or name == "cold-rule" then
 		built = stale()
 	elseif name == "undrawn" then
 		built = undrawn()
@@ -2084,14 +2083,7 @@ function fixture.session(pane: number): string
 end
 
 function fixture.cold_session(pane: number): string
-	local id = "fixture-" .. tostring(pane)
-	if pane == 9217 and (fixture.scenario() == "cold-rule" or fixture.scenario() == "cold-flip") then
-		local arm = if fixture.scenario() == "cold-flip" then "flip" else "rule"
-		local n = 0
-		while require("../lib/cold").arm(id .. "-" .. n, "idle-summary-9217") ~= arm do n += 1 end
-		return id .. "-" .. n
-	end
-	return id
+	return "fixture-" .. tostring(pane)
 end
 
 function fixture.cold_feeds(now: number): { any }
@@ -2420,7 +2412,7 @@ function fixture.turns(now: number): C.Turns
 			local tokens = changed.tokens or (if lapse ~= nil and compaction ~= nil then compaction.after else (spec.context or 0) * 1e6)
 			facts.feed = { updated_at = now, session_id = facts.omp_session, session_file = file_of(spec.pane),
 				state = view.state, compacting = false, compaction = compaction,
-				model = key, model_role = if spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil,
+				model = key, model_role = changed.role or (if spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil),
 				effort = if spec.pane == 9214 then "max" else "high",
 				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000 }, idle_compaction = OMP_IDLE,
 				-- omp's roles, role cycle and keys (FEED.md §4.9), as the window takes them.
@@ -4227,7 +4219,10 @@ end
 -- `cx:run` into the pane: omp's open dialog reads the keys. The arrows move
 -- the highlight over the question's rows (they stop at the ends), and `n`
 -- opens omp's field for a note on the highlighted option (on Other… it
--- does nothing here). Anything else changes nothing.
+-- does nothing here). With no dialog, omp's model-cycle chords (Ctrl+P on,
+-- Alt+P back, fixture.omp_keybindings) move a cold-return agent (panes
+-- 9214 to 9217) along fixture.model_cycle, as a role switch from the menu or
+-- the cold choices types them. Anything else changes nothing.
 function verbs.keys(pane: number, text: string): (boolean, string?)
 	local now = os.time()
 	record("keys", pane)
@@ -4235,6 +4230,26 @@ function verbs.keys(pane: number, text: string): (boolean, string?)
 		return false, "the fixture is off"
 	end
 	local questions, state, m = open_ask(pane, now)
+	local step = if text == "\16" then 1 elseif text == "\27p" then -1 else nil
+	if questions == nil and step ~= nil and pane >= 9214 and pane <= 9217 then
+		local mut = mutations()
+		mut.cold = table.clone(mut.cold)
+		local changed = table.clone(mut.cold[tostring(pane)] or {})
+		local function model_of(role: string): string
+			return (string.match(fixture.model_roles[role] or "", "^([^:]+)") or "")
+		end
+		local current = changed.model or (if pane == 9215 then "openai-codex/gpt-6.1-terra" elseif pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
+		local cycle = fixture.model_cycle
+		local at = 1
+		for i, role in cycle do
+			if role == changed.role or (changed.role == nil and model_of(role) == current) then at = i; break end
+		end
+		local nxt = cycle[(at - 1 + step) % #cycle + 1]
+		changed.role, changed.model = nxt, model_of(nxt)
+		mut.cold[tostring(pane)] = changed
+		put(K.mut, mut)
+		return true, nil
+	end
 	if questions == nil or state == nil or m == nil or state.field or state.hidden or state.tab > #questions then
 		return true, nil
 	end

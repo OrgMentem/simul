@@ -24,9 +24,12 @@ export type Prices = { key: string, model: Model, ttl: number?, price: number?, 
 export type Facts = { tokens: number, summary: Compaction?, here: Prices, cheaper: Prices?, role: string?, undo: number? }
 export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_worse: number?, cover: number?, status_or_go: boolean, msg_len: number }
 export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
--- One threshold (user, 2026-11-17): the next send's price that makes a card
+-- `cost` (user, 2026-11-17): the next send's price that makes a card
 -- without a summary warn; 0 is off. Unpriced models warn from UNPRICED tokens.
-export type Settings = { cost: number }
+-- `ask` (user, 2026-11-17, prototype cold-sep): when a send with the idle
+-- summary and no choice picked opens the choices: "always", or "snap" only
+-- when the recommendation is snapcompact (opt-in: the user trusts the judge).
+export type Settings = { cost: number, ask: string }
 
 local function finite(n: any): boolean
 	return type(n) == "number" and n == n and n >= 0 and n < math.huge
@@ -163,7 +166,8 @@ Cold.UNPRICED = 100000
 
 function Cold.settings(raw: any): Settings
 	local r = if type(raw) == "table" then raw else {}
-	return { cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1 }
+	return { cost = if table.find({ 0, 0.5, 1, 2, 5 }, r.cost) ~= nil then r.cost else 1,
+		ask = if r.ask == "snap" then "snap" else "always" }
 end
 
 -- The agent's own cache: a crew lead's row carries its most urgent worker's
@@ -259,10 +263,9 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 		cover = compaction.cover, status_or_go = status or go, msg_len = utf8.len(message) or #message,
 	}
 	local eligible = compaction.before ~= nil and compaction.before < 450000
-	-- The reason names the signal that decided: an empty draft has no message to judge yet.
-	local empty = string.match(message, "^%s*$") ~= nil
-	local rule, reason = "keep", if empty then "Cheapest, and the most room"
-		elseif status then "Status question; the summary covers it"
+	-- The reason names the signal that decided. The choices show no
+	-- recommendation for an empty draft (lib/v_cold.luau): nothing to judge.
+	local rule, reason = "keep", if status then "Status question; the summary covers it"
 		else "Your message needs nothing it leaves out"
 	if eligible and signals.jev_unrecoverable ~= nil and signals.jev_unrecoverable >= 0.40 then
 		rule, reason = "snap", "Needs a decision or plan the summary leaves out"
@@ -273,9 +276,9 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 end
 
 -- While the context from before the summary is still cached (Facts.undo),
--- restoring it costs a cache read and keeps everything: the send restores it
--- first, with no recommender and no field-test arm. Nil when it is not cached,
--- or no longer fits the model's window.
+-- restoring it costs a cache read and keeps everything: a send with no choice
+-- picked restores it first, with no judge and no question. Nil when it is not
+-- cached, or no longer fits the model's window.
 function Cold.decide_full(f: Facts, message: string): Decision?
 	if f.undo == nil or f.summary == nil then return nil end
 	for _, way in f.here.ways do
@@ -292,18 +295,9 @@ function Cold.decide_full(f: Facts, message: string): Decision?
 	return nil
 end
 
-function Cold.arm(session: string, compaction: string): string
-	local hash = 5381
-	for i = 1, #session do hash = (hash * 33 + string.byte(session, i)) % 2147483647 end
-	hash = (hash * 33) % 2147483647
-	for i = 1, #compaction do hash = (hash * 33 + string.byte(compaction, i)) % 2147483647 end
-	return if hash % 5 == 0 then "flip" else "rule"
-end
-
+-- The record of one recommendation (`log`). `offer_shown`: whether the
+-- choices opened for it; the caller sets it.
 function Cold.offer(f: Facts, agent: any, decision: Decision): any
-	-- The field test flips keep and snap only; a cached full context is never flipped.
-	local arm = if decision.rule == "full" then "rule" else Cold.arm(agent.omp_session or "", (f.summary :: Compaction).id)
-	local default = if arm == "flip" then (if decision.rule == "keep" then "snap" else "keep") else decision.rule
 	local prices, room = { keep = f.here.price }, { keep = Cold.room(f.tokens) }
 	local snap_est = nil
 	for _, way in f.here.ways do
@@ -315,8 +309,7 @@ function Cold.offer(f: Facts, agent: any, decision: Decision): any
 	return { session_id = agent.omp_session or "", compaction_id = (f.summary :: Compaction).id,
 		pane = agent.pane, model = f.here.key, before = (f.summary :: Compaction).before, after = (f.summary :: Compaction).after,
 		ctx = f.tokens, snap_est = snap_est, price = prices, room = room, signals = decision.signals, jev_ms = decision.jev_ms,
-		rule = decision.rule, reason = if arm == "flip" and decision.rule == "keep" then "Field test: snapcompact first?" else decision.reason,
-		arm = arm, default = default, offer_shown = decision.rule == "snap" or arm == "flip" }
+		rule = decision.rule, reason = decision.reason, default = decision.rule, offer_shown = false }
 end
 
 -- Only these fields reach the append-only log. Never copy the draft or request.

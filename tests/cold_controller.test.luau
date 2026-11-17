@@ -4,6 +4,7 @@ local V = require("../lib/v_cold")
 local Reply = require("../lib/reply")
 local Bridge = require("../lib/cold_window")
 local Cold = require("../lib/cold")
+require("../lib/ui").use(require("./helpers/fake_ui").ui)
 local failures = 0
 local function check(name: string, ok: boolean)
 	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
@@ -44,48 +45,95 @@ local function make()
 end
 
 do
-	-- The move to the cheaper role goes as the menu's role switch (Ctrl+P,
+	-- A cold card with no summary: a choice runs at once. The move to the
+	-- cheaper role goes as the menu's role switch (Ctrl+P,
 	-- lib/role_switch.luau); the step waits until omp counts the session on
 	-- that role.
-	local roster, agent, calls, advance, writes, encoded = make()
+	local roster, agent, calls, advance = make()
+	agent.compaction, agent.context_tokens = nil, 369000
 	local function run(act, value) table.insert(calls, { act = act, value = value }) end
-	check("popup action is handled", V.act(roster, "cold-go", "7:full:move", run) == true)
+	check("popup action is handled", V.act(roster, "cold-go", "7:compact:move", run) == true)
 	check("the role switch goes first, by role", #calls == 1 and calls[1].act == "role-switch" and calls[1].value == "7:default")
 	advance(3000)
 	check("no context step before omp is on the role", #calls == 1)
 	agent.current_model, agent.model_role = SONNET, "default"
 	advance(3300)
-	check("the role reached unlocks the context step", #calls == 2 and calls[2].value == "7:radar-uncompact full")
-	check("popup log uses the selected model and its price", encoded[1].event == "popup" and encoded[1].model == SONNET and encoded[1].price.full == 1.476)
-	check("popup is not a held recommendation", encoded[1].offer_shown == false)
-	check("any sandbox isolates logs with fixtures off", string.find(writes[1].argv[3], "/tmp/controller-data/cold-offers.jsonl", 1, true) ~= nil and string.find(writes[1].argv[3], "$HOME", 1, true) == nil)
+	check("the role reached unlocks the context step", #calls == 2 and calls[2].value == "7:compact remote")
 end
 
 do
 	local roster, agent, calls, advance = make()
-	V.act(roster, "cold-go", "7:full:move", function(act, value) table.insert(calls, { act = act, value = value }) end)
+	agent.compaction, agent.context_tokens = nil, 369000
+	V.act(roster, "cold-go", "7:compact:move", function(act, value) table.insert(calls, { act = act, value = value }) end)
 	advance(30400)
 	agent.current_model, agent.model_role = SONNET, "default"
 	advance(60000)
 	check("after 30 s without the role, no context step runs", #calls == 1)
 end
 
--- Snapcompact refused (the feed's restore outcome): the full context stays,
--- so Radar sends /shake before the held message; a finished snapcompact does not.
-local function held_snap(outcome: string?)
-	local roster, agent, calls, advance, _, _, store = make()
-	local sent = {}
-	local function run(text)
+-- A send's commands: each gets its receipt at once.
+local function receipts(roster: any, agent: any, calls: { any }): (string) -> ()
+	return function(text)
 		table.insert(calls, text)
 		local draft = Reply.draft(roster.ui, agent, 1)
 		draft.id, draft.state, draft.last_sent = "c" .. #calls, "sent", "/" .. text
 	end
-	local message = "Use the earlier decision and preserve the field names in the agreed plan."
-	V.hold(roster, agent, message, function(text) table.insert(sent, text) end, run)
+end
+
+do
+	-- With the summary a choice is the plan: it runs nothing, the line names
+	-- it, and the next send runs it with no judge and no question.
+	local roster, agent, calls, advance, writes, encoded, store = make()
+	local sent = {}
+	check("a pick is handled", V.act(roster, "cold-pick", "7:snap", function() end) == true)
+	check("a pick runs nothing", #calls == 0)
+	check("the line names the plan", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: snapcompact")
+	V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
+	check("the planned send asks no judge", store[Bridge.request_key(roster.pane)] == nil)
+	check("the plan's step goes first", #calls == 1 and calls[1] == "radar-uncompact snapcompact" and #sent == 0)
+	agent.compaction = { id = "snap", method = "snapcompact", reason = "manual", at = 3, goals = {}, user_since = 0, undo = "ok" }
+	advance(1000)
+	check("then the message", #sent == 1 and sent[1] == "Go on with the fetch.")
+	check("any sandbox isolates logs with fixtures off", string.find(writes[1].argv[3], "/tmp/controller-data/cold-offers.jsonl", 1, true) ~= nil and string.find(writes[1].argv[3], "$HOME", 1, true) == nil)
+	check("the log records the planned choice", encoded[1].event == "choice" and encoded[1].choice == "snap")
+	local roster2, agent2 = make()
+	V.act(roster2, "cold-pick", "7:keep", function() end)
+	check("a kept summary is a plan too", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total == "on send: keep summary")
+	V.act(roster2, "cold-pick", "7:keep", function() end)
+	check("a second tap on the plan drops it", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total ~= "on send: keep summary")
+end
+
+-- A send with no plan: the judge's verdict, then the drawer or the send.
+local function judged(jev: number, ask: string?, message: string?)
+	local roster, agent, calls, advance, _, _, store = make()
+	if ask ~= nil then store[Cold.SETTINGS_KEY] = { cost = 1, ask = ask } end
+	local sent = {}
+	message = message or "Use the earlier decision and preserve the field names in the agreed plan."
+	V.hold(roster, agent, message, function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
 	local request = store[Bridge.request_key(roster.pane)]
-	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message, { ok = true, unrecoverable = 0.65 }) }
+	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message :: string, { ok = true, unrecoverable = jev }) }
 	advance(100)
-	V.choose(roster, agent.pane, "snap")
+	return roster, agent, calls, advance, sent
+end
+local function drawer(roster: any, agent: any): boolean
+	return V.popover({ ui = roster.ui, now = 1 }, agent, "main.a7") ~= nil
+end
+do
+	local roster, agent, _, _, sent = judged(0.1, nil, "Where are we?")
+	check("by default the drawer opens even when the judge keeps the summary", #sent == 0 and drawer(roster, agent))
+	V.act(roster, "cold-pop", "7", function() end)
+	check("closing that drawer cancels the send", #sent == 0 and not drawer(roster, agent) and not V.held(roster.ui, 7))
+	local roster2, agent2, _, _, sent2 = judged(0.1, "snap", "Where are we?")
+	check("\"When needed\" sends with the summary when the judge keeps it", #sent2 == 1 and not drawer(roster2, agent2))
+	local roster3, agent3, _, _, sent3 = judged(0.65, "snap")
+	check("\"When needed\" opens the drawer when the judge recommends snapcompact", #sent3 == 0 and drawer(roster3, agent3))
+end
+
+-- Snapcompact refused (the feed's restore outcome): the full context stays,
+-- so Radar sends /shake before the held message; a finished snapcompact does not.
+local function held_snap(outcome: string?)
+	local roster, agent, calls, advance, sent = judged(0.65, nil)
+	V.act(roster, "cold-pick", "7:snap", function() end)
 	agent.compaction = nil
 	agent.restore = { from = "summary", outcome = "running", at = 2 }
 	advance(400)
@@ -124,7 +172,7 @@ do
 	local request = store[Bridge.request_key(roster.pane)]
 	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, submitted, { ok = true, unrecoverable = 0.65 }) }
 	advance(100)
-	V.choose(roster, agent.pane, "keep")
+	V.act(roster, "cold-pick", "7:keep", function() end)
 	check("the held send uses the captured prediction", received == submitted and #calls == 1 and calls[1].payload.text == submitted)
 	check("the send keeps the captured text until its receipt", draft.sent_text == submitted and draft.buf.text == submitted)
 end

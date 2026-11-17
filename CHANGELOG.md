@@ -1,5 +1,49 @@
 # Agent Radar changelog
 
+## Changes in 0.150.0
+
+The cold choices stand apart from the roster and make one decision, applied
+at send (user, 2026-11-17: "the compaction choice popup needs better
+separation from the other UI when open, esp mobile"; then "we need to clarify
+the actual order of steps here and how this works in with the user's flow").
+The prototype `cold-sep` decided it in eight rounds.
+
+- **The choices open over a scrim.** Tern's overlay, as the ask pop-out, over
+  a scrim that dims and blurs the roster and closes on a tap: a drawer from
+  the foot on a phone (60 columns or fewer, or 22 rows or fewer), anchored on
+  the context line elsewhere. The card's text no longer dims behind an
+  in-card box.
+- **With the summary a choice is the plan for the next send.** It runs
+  nothing ("Nothing runs until you send."); the context line names it
+  (`on send: snapcompact · smol`), the panel marks it **Selected**, and a
+  second tap drops it. Send runs it in order, the role switch, the step, then
+  the message, with a row naming the steps, and asks nothing. Before, a choice
+  ran at once and left no record, and Send asked again in the held row.
+- **Send with no plan opens the same panel**, holding the message, with the
+  recommendation for it ("Your message waits: pick how to send it"). The scrim,
+  × or `esc` cancels; Return takes the recommendation. The held row is gone. A
+  still-cached full context is restored without a question, as in 0.149.0.
+- **New setting: Ask about the summary before you send.** Every time (the
+  default) or When needed (only when the judge recommends snapcompact; other
+  sends keep the summary without asking). An info button explains how When
+  needed decides, and that it is a guess.
+- **The judge is omp's `judge` role.** Radar took `typesafe/jev-1.14`
+  hard-coded; it now uses the role when it names a TypeSafe decisions model,
+  Jev 1.14 when no role is set, and the names-and-paths check alone for any
+  other model.
+- **Plainer copy.** No current-task line (it repeated your last request);
+  "Keep the summary" says "Costs least, leaves the most context free"; no
+  recommendation with an empty field; under the role tabs, "smol: $0.04
+  instead of $0.30. Use when the next task suits a smaller model."
+- **No flip field test.** The one-in-five arm that reversed the rule's
+  choice is gone; the log's `arm` is null and `default` is the rule. The
+  `cold-flip` fixture scenario is gone. The fixture now plays omp's
+  model-cycle chords on the cold-return agents, so a role switch completes in
+  a sandbox.
+- A cold card with no summary keeps the old way: a choice runs at once.
+- Docs: [Cold returns](docs/guide/cold-returns.md) rewritten for the plan and
+  the setting; new screenshots (`tools/shots.sh cold`).
+
 ## Changes in 0.149.0
 
 Radar shows omp's idle compaction and acts on it (user, 2026-11-16 and 17:

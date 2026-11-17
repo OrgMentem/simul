@@ -1,7 +1,7 @@
 # Cold returns
 
 A cold cache makes the next message read the context again at the model's cold-input price.
-The cold returns feature in 0.137.0 lets you compare a summary with other ways to resume before you send.
+Cold returns let you choose how the agent continues before you send: with omp's summary, with more detail, or on a cheaper model.
 
 ## Read the summary line
 
@@ -13,27 +13,127 @@ The line appears only when all these conditions hold:
 - Its newest compaction on the active branch uses the remote method for idle compaction.
 - omp can undo that compaction.
 
-The popup shows the current task from the summary's goal, and for each choice its price and the context the next send carries (`37K after`; `≈` marks an estimate).
-The snapcompact size estimate uses half the context size before compaction.
-Neither estimate guarantees the final size or the model's context limit.
+A tap on the right end of the line opens the choices.
 
-Open the line to compare the choices:
+## The choices
+
+The choices open in a panel over a dimmed, blurred scrim, so the rest of the roster steps back.
+On a phone (a pane of 60 columns or fewer, or 22 rows or fewer) the panel is a drawer from the foot of the screen.
+On a wider pane it opens above the context line.
+A tap on the scrim, the × or `esc` closes it.
+
+![The choices in the drawer on the phone](../assets/screenshots/cold-drawer-phone.png)
 
 | Choice | What it does |
 | --- | --- |
-| Keep the summary | Continue with the current summary. The row shows the share of recent names and paths that the summary keeps. |
+| Keep the summary | Continue with the current summary. It costs least and leaves the most context free. |
 | Replace the summary: Snapcompact | Restore the context, then run snapcompact. It retains most detail and makes no model call. |
 | Replace the summary: Full context | Restore the context from before the compaction. It retains everything. |
 
-The popup offers no handoff after a summary: a handoff would summarize the summary.
+Each choice shows its price and the context the next send carries (`37K after`; `≈` marks an estimate).
+The snapcompact size estimate uses half the context size before compaction.
+Neither estimate guarantees the final size or the model's context limit.
+
+There is no handoff after a summary: a handoff would summarize the summary.
 When snapcompact refuses, Radar sends `/shake` to the restored context before anything else.
 Shake makes no model call; it drops tool results and large blocks.
 An omp started before 0.141.0 has the older feed writer; there a refused snapcompact leaves the full context.
 
-The tabs name the agent's role now and the role that makes this send cheapest, with that role's model.
-Radar takes that role from omp's Ctrl+P cycle, the user's own roles and order, and offers it only when it is cheaper than sending as is.
-A step on that tab switches the role first, as the card menu's **Switch to** does: omp's own Ctrl+P, so omp records the role.
-Radar sends the step once omp is on the role; after 30 seconds without it, Radar sends nothing more.
+### A cheaper role
+
+When another role in your omp Ctrl+P cycle makes this send cheaper, two tabs show above the choices: the agent's role now and that role, each with its model.
+The line under the tabs says what the other role costs and when to use it, for example:
+
+```text
+smol: $0.04 instead of $0.30. Use when the next task suits a smaller model.
+```
+
+Those are the prices of the send as is. The choices below show the prices of the tab you pick.
+The switch is omp's own Ctrl+P, as the card menu's **Switch to** does, so omp records the role.
+The agent stays on that role after the send, until you switch it back.
+
+### Recommended
+
+**Recommended** marks the choice Radar suggests, with its reason.
+With an empty reply field, no choice is recommended: there is no message to judge.
+The one exception is a still-cached full context (below), which is cheaper whatever you write.
+
+## Pick first, then send
+
+With the summary, a choice in the panel runs nothing. It is the plan for your next send.
+
+1. Tap the context line. The panel says "Nothing runs until you send."
+2. Pick a tab, then a choice. The panel closes.
+   The context line names the plan, for example `on send: snapcompact · smol`.
+   The panel marks it **Selected** when it opens again. A second tap on it drops the plan.
+3. Write your message and send it. Radar asks nothing.
+   A row over the field names the steps while they run, for example "Switching to smol, then snapcompact, then your message".
+   The role switch, the step and your message go in that order.
+
+![The plan on the context line](../assets/screenshots/cold-plan-phone.png)
+
+![A planned send running its steps](../assets/screenshots/cold-running-phone.png)
+
+If a step fails (the role does not arrive within 30 seconds, or omp refuses a command), nothing more is sent and your message stays in the field.
+The plan belongs to that summary. A new summary, or a reload of Radar, drops it.
+
+## Send with no plan
+
+When you send without a plan, Radar holds your message.
+
+- **The full context is still cached:** Radar restores it, then sends. It asks nothing (below).
+- **Otherwise:** omp's judge model reads the conversation and your message (see [How "When needed" decides](#how-when-needed-decides)).
+  Then the panel opens by itself: "Your message waits: pick how to send it", with the recommendation for your message.
+  A choice runs its steps and sends the message.
+  A tap on the scrim, the × or `esc` cancels the send. Your message stays in the field. Editing the draft cancels it too.
+  Return takes the recommended choice.
+
+The send waits up to 8 seconds for the judge. Without an answer by then, the simpler check decides alone.
+
+![The panel holding a message](../assets/screenshots/cold-held-phone.png)
+
+### Ask every time, or only when needed
+
+**Settings → General → Ask about the summary before you send** chooses when the panel opens on a send with no plan:
+
+| Setting | When the panel opens |
+| --- | --- |
+| Every time (default) | On every such send. |
+| When needed | Only when the judge recommends replacing the summary. Every other send keeps the summary without asking. |
+
+**When needed** is for when you trust the judge. It is a best guess, and it can be wrong.
+The ⓘ button next to the setting explains how it decides.
+
+![The setting with its explanation open](../assets/screenshots/cold-settings.png)
+
+### How "When needed" decides
+
+The judge is the model of the `judge` role in your omp settings.
+It reads the conversation from before the summary, the summary, the agent's last reply and your message.
+It guesses whether your message needs a decision, plan or result that the summary left out and that the agent cannot read back from its files or git history.
+
+- A judge role on a TypeSafe decisions model (for example `openrouter/typesafe/jev-1.14`) is used as set.
+- With no judge role, Radar uses `typesafe/jev-1.14`.
+- A judge role on any other model gives no answer: the simpler check decides alone.
+
+The simpler check looks at how many of the recent names and paths the summary kept.
+It can recommend snapcompact for a message of 40 characters or more that is not a status question or a go-ahead.
+Neither check recommends snapcompact when the conversation before the summary was 450,000 tokens or more.
+
+Exact rule:
+
+- Snapcompact when the judge reports `unrecoverable >= 0.40`.
+- Snapcompact when the summary kept under 30% of the recent names and paths (`cover < 0.30`), the message has at least 40 characters (`utf8.len`), and neither cue below matches.
+- Otherwise, keep the summary.
+
+Both cue patterns ignore case:
+
+```python
+STATUS_RE = re.compile(r"\b(status|where are we|what remains|progress|summar|recap|done\?|what'?s left|update me)\b", re.I)
+GO_RE = re.compile(r"^\s*(yes|yep|ok|okay|go|go ahead|do it|proceed|continue|merge|push|ship|land|commit|sure|please do)\b", re.I)
+```
+
+The judge runs on every send with the summary and no plan, in both settings, because the panel shows its recommendation.
 
 ## While the full context is still cached
 
@@ -47,54 +147,21 @@ A tap on the note opens the choices.
 
 In that window, with at least 30 seconds left:
 
-- The popup title says how long the full context stays cached.
-- **Full context** is priced at the cache-read rate and is the recommended choice.
-- A send restores the full context first, then sends your message.
-  It asks no question, waits for no recommendation, and is never part of the field-test flip.
-  The held row reads `Restoring the full context, then sending`.
+- The panel's title says how long the full context stays cached.
+- **Full context** is priced at the cache-read rate and is the recommended choice, even with an empty field.
+- A send with no plan restores the full context first, then sends your message.
+  It asks no question and waits for no judge.
+  The row over the field reads `Restoring the full context, then sending`.
   The log records the offer with rule `full`.
-- The cheaper model's tab prices the full context as cold: the cache belongs to the current model.
+- A plan you picked still wins: Radar runs it instead.
+- The cheaper role's tab prices the full context as cold: the cache belongs to the current model.
 
-With less than 30 seconds left, the send follows the recommendation rule below.
-
-## Send or cancel
-
-A send can wait up to 8 seconds for a recommendation that costs about $0.004.
-The full backend run has a 20-second limit; the send does not wait that long.
-The offer holds your message and names its default choice.
-
-Press Return or the send control again to choose the held default and send the message.
-Outside a held offer, Return follows the **Return key** setting; `⌘⏎` always sends.
-Press `esc` or edit the draft to cancel the held send without sending.
-
-### The recommendation rule
-
-The context before compaction must contain fewer than 450,000 tokens.
-Then either condition can recommend snapcompact:
-
-- Jev reports `unrecoverable >= 0.40`.
-- The feed reports `cover < 0.30`, the message has at least 40 characters, and neither cue matches.
-
-Only the coverage condition requires the character count and cue checks.
-Character counts use `utf8.len`, not byte length.
-Both cue patterns ignore case:
-
-```python
-STATUS_RE = re.compile(r"\b(status|where are we|what remains|progress|summar|recap|done\?|what'?s left|update me)\b", re.I)
-GO_RE = re.compile(r"^\s*(yes|yep|ok|okay|go|go ahead|do it|proceed|continue|merge|push|ship|land|commit|sure|please do)\b", re.I)
-```
-
-Otherwise, the rule keeps the summary.
-Jev's scores are model judgments, not proof that a summary preserves every detail.
-
-One in five offers uses a deterministic flip arm that reverses the rule's choice.
-The flip can offer snapcompact when the rule says keep.
-When the rule says snapcompact and the flip says keep, keeping the summary becomes the held default.
-Read the held default before you send again.
+With less than 30 seconds left, a send follows [Send with no plan](#send-with-no-plan).
 
 ## A cold agent without a summary
 
-The cold popup offers shake, snapcompact, compact, hand off, and the cheaper model role when no summary is available.
+The panel offers shake, snapcompact, compact, hand off, and the cheaper role when no summary is available.
+Here a choice runs at once; a send never waits.
 These choices do not provide the restore action of an undoable summary.
 
 One setting controls when such a card shows the cold warning: **Settings → General → Cold cache warning**, the next send's price at which it warns.
@@ -123,9 +190,9 @@ The prices and size projections are estimates, not bill quotes.
 
 ## Data and counters
 
-A recommendation sends your message and transcript to OpenRouter's `typesafe/jev-1.14`.
-This request leaves your machine.
-The log appends `offer`, `choice`, and `popup` events to:
+The judge's request sends your message and the conversation to the judge's provider (OpenRouter for a TypeSafe model).
+This request leaves your machine. It costs about $0.004 with Jev 1.14.
+The log appends `offer` and `choice` events to:
 
 ```text
 ~/.local/share/agent-radar/cold-offers.jsonl
@@ -134,12 +201,11 @@ The log appends `offer`, `choice`, and `popup` events to:
 No message or transcript text enters this log.
 Every sandbox writes this log to its own plugin data folder, even with fixtures off.
 
-Settings → General shows the counters.
+Settings → General shows the counters: how many recommendations the panel showed, and how many you took.
 
 Cold-return testing uses a fixture sandbox.
 It does not prove touch, keyboard behavior, or delivery on a physical iPhone.
 
-![Summary choices in the dark theme](../assets/screenshots/cold-popup-wide-dark.png)
+![The choices over the roster in the dark theme](../assets/screenshots/cold-drawer-wide-dark.png)
 
-![Held recommendation on the phone](../assets/screenshots/cold-held-rule-phone.png)
 See [Limits](../reference/limits.md) for the other cache and platform limits.

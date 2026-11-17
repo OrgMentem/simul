@@ -18,33 +18,85 @@
 .ar-em-foot { display: flex; justify-content: flex-end; }
 
 /* The bubble: no head row (the button folds it); its right edge lines up
-   with the button's, and a tail from its foot points down at the button.
-   The button sits 12 px in from the row's right end and is 34 px wide, so
-   its centre is 17 px in from the bubble's right edge: a 16 px square
-   turned 45° at right 9 px. Its centre on the bubble's foot puts its tip
-   11 px down, under the button's top (the row's 9 px padding). */
+   with the button's. The button sits 12 px in from the row's right end and
+   is 34 px wide, so its centre is 17 px in from the bubble's right edge and
+   its top 9 px under the bubble's foot (the row's padding). z-index 0 keeps
+   the button (z-index 1) over whatever reaches it. */
 .ar-mk-tray.is-emerge {
-	position: relative; z-index: 2;
+	position: relative; z-index: 0;
 	margin-right: 12px; margin-bottom: 0; padding-top: 4px;
 	border-color: rgb(from var(--ar-warn) r g b / 45%);
 	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
-	animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both;
-}
-.ar-mk-tray.is-emerge::after {
-	content: ''; position: absolute; right: 9px; bottom: -8px; width: 16px; height: 16px; box-sizing: border-box;
-	border: solid rgb(from var(--ar-warn) r g b / 45%); border-width: 0 1px 1px 0;
-	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
-	transform: rotate(45deg);
 }
 .ar-mk-tray.is-emerge > .ar-mk-bar { display: none; }
 /* Folded, or opened only by a tap on a mark: the button stands in for it,
    on every screen. */
 .ar-mk-tray.is-emerge.is-folded, .ar-mk-tray.is-emerge.is-auto { display: none; }
-/* Scale works about the centre in Tern (ui-engine.md, motion): the
-   translate puts the small bubble on the button, bottom right. */
+.ar-em-foot { gap: 14px; }
+
+/* A, tail: a 16 px square turned 45° at right 9 px; its centre on the foot
+   puts its tip 11 px down, just under the button's top. */
+.ar-mk-tray.is-em-tail::after {
+	content: ''; position: absolute; right: 9px; bottom: -8px; width: 16px; height: 16px; box-sizing: border-box;
+	border: solid rgb(from var(--ar-warn) r g b / 45%); border-width: 0 1px 1px 0;
+	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
+	transform: rotate(45deg);
+	animation: ar-em-tail 160ms ease-out 170ms both;
+}
+@keyframes ar-em-tail { 0% { opacity: 0; transform: rotate(45deg) scale(0.2); } 100% { opacity: 1; transform: rotate(45deg); } }
+
+/* B, stem: a 14 px neck from the foot (over its edge) into the button,
+   which wears the same edge (the open ring, below). */
+.ar-mk-tray.is-em-stem::after {
+	content: ''; position: absolute; right: 10px; bottom: -13px; width: 14px; height: 15px; box-sizing: border-box;
+	border: solid rgb(from var(--ar-warn) r g b / 45%); border-width: 0 1px;
+	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
+	animation: ar-em-stem 150ms ease-out 170ms both;
+}
+@keyframes ar-em-stem { 0% { opacity: 0; transform: translate(0, -50%) scale(1, 0); } 100% { opacity: 1; transform: none; } }
+
+/* C, thought dots: an 8 px and a 5 px dot step down and right from the
+   foot to the button's upper left, clear of its circle (the gap is only
+   9 px high, so they go beside it, not over it). The one by the button
+   shows first. */
+.ar-mk-tray.is-em-thought::before,
+.ar-mk-tray.is-em-thought::after {
+	content: ''; position: absolute; box-sizing: border-box; border-radius: 50%;
+	border: 1px solid rgb(from var(--ar-warn) r g b / 45%);
+	background: linear-gradient(var(--well), var(--well)) var(--ar-surface);
+}
+.ar-mk-tray.is-em-thought::before { right: 34px; bottom: -11px; width: 9px; height: 9px; animation: ar-em-dot 140ms ease-out 200ms both; }
+.ar-mk-tray.is-em-thought::after { right: 30px; bottom: -19px; width: 6px; height: 6px; animation: ar-em-dot 140ms ease-out 120ms both; }
+@keyframes ar-em-dot { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
+
+/* Motion (second axis). Scale works about the centre in Tern (ui-engine.md,
+   motion): a translate first puts the small bubble where it starts. */
+/* a, grow: out of the button (bottom right), a soft spring. */
+.ar-mk-tray.is-em-m-grow { animation: ar-em-grow 260ms cubic-bezier(0.2, 1.1, 0.35, 1) both; }
 @keyframes ar-em-grow {
 	0% { opacity: 0; transform: translate(46%, 60%) scale(0.08); }
 	60% { opacity: 1; }
+	100% { opacity: 1; transform: none; }
+}
+/* b, pop: the same start, faster, past full size and back. */
+.ar-mk-tray.is-em-m-pop { animation: ar-em-pop 320ms ease-out both; }
+@keyframes ar-em-pop {
+	0% { opacity: 0; transform: translate(46%, 60%) scale(0.05); }
+	50% { opacity: 1; transform: scale(1.04); }
+	75% { transform: scale(0.985); }
+	100% { opacity: 1; transform: none; }
+}
+/* c, unfurl: full width at once, unrolling upward from its foot. */
+.ar-mk-tray.is-em-m-unfurl { animation: ar-em-unfurl 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+@keyframes ar-em-unfurl {
+	0% { opacity: 0; transform: translate(0, 50%) scale(1, 0.02); }
+	40% { opacity: 1; }
+	100% { opacity: 1; transform: none; }
+}
+/* d, rise: no scale; it fades in and slides up 14 px. */
+.ar-mk-tray.is-em-m-rise { animation: ar-em-rise 220ms ease-out both; }
+@keyframes ar-em-rise {
+	0% { opacity: 0; transform: translate(0, 14px); }
 	100% { opacity: 1; transform: none; }
 }
 

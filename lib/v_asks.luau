@@ -426,7 +426,8 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	if #items > 1 and done < #items then
 		table.insert(head, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
 	end
-	local kids: { any } = { U.div("ar-mk-bar", head, "head") }
+	local em_on = require("../prototype/emerge/proto").on() -- PROTOTYPE (ask-emerge): no head row
+	local kids: { any } = if em_on then {} else { U.div("ar-mk-bar", head, "head") }
 	if not folded then
 		local list: { any } = {}
 		for _, it in items do
@@ -440,11 +441,13 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 			table.insert(kids, U.text("ar-mk-sub", "Each one is marked in the reply: a tap on it answers it", "sub"))
 		end
 	end
-	local em = require("../prototype/emerge/proto").on() -- PROTOTYPE (ask-emerge)
-	if em and not folded and #items > 1 and done < #items then
-		table.insert(kids, U.div("ar-em-foot", { U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }) }, "foot"))
+	-- PROTOTYPE (ask-emerge): no head row; its links go to the bubble's foot.
+	local P = require("../prototype/emerge/proto")
+	local em = P.on()
+	if em and not folded and #head > 1 then
+		table.insert(kids, U.div("ar-em-foot", { table.unpack(head, 2) }, "foot"))
 	end
-	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else "") .. (if em then " is-emerge" else ""), kids, "asks")
+	return U.div("ar-mk-tray" .. (if folded then " is-folded" elseif st.auto then " is-auto" else "") .. (if em then P.tray_class() else ""), kids, "asks")
 end
 
 -- The pop-out of the mark that is open, for the roster's layer: the

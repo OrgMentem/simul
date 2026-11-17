@@ -1561,6 +1561,10 @@ local function askshape(): { Spec }
 		{ quote = "Pick which refactor goes first.", kind = "decide", need = "Choose which refactor goes first", required = true, only_user = true, answer = "choice", options = { "the roster split", "the type gate" }, recommended = "the roster split" },
 		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
 	})
+	add(9522, "MIXED: One marked, one not", "agent-radar", 7000, "The split is ready to start. Should I start the roster split now?", "Say if the split starts now", {
+		{ quote = "Should I start the roster split now?", kind = "decide", need = "Say if the split starts now", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
+	})
 	local toasts = "## Options\n\n1. **Remove both settings and the toasts.** You lose the notice for a visible pane without focus, and that pane is already on the screen. This is the clean choice. It also removes two rows from the Settings sheet and the README.\n2. **Keep the toasts, but skip them while a roster shows the agents view.** This removes the one double notice. It adds a check on the roster's state.\n3. **Keep the current behavior.**\n\nI recommend option 1. I made no changes. Tell me which option to build."
 	add(9501, "TOASTS: Toast settings vs banners", "agent-radar", 240, toasts, "Tell me which option to build.", {
 		{ quote = "Tell me which option to build.", kind = "decide", need = "Choose which of the three options to build", required = true, only_user = true, answer = "choice",

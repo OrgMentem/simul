@@ -8,30 +8,55 @@
 -- "cant it connect to the button like a speech bubble? and why different on
 -- mac? the numbered button is the open/close fold".
 --
+-- Round 3: "Next ›" joins "Your call on all" at the bubble's foot; variants
+-- of the bubble (designs) and of the animation (second axis).
+--
 -- Designs (prototype bar, `[` `]`; kv `proto_emerge`):
---   now     today's tray: a "N questions:" head row, a kind chip and
---           "Optional" in each request's row; the ask button on a phone only
---   emerge  (A) on every screen the ask button is the fold: the tray has no
---           head row and grows out of the button as a speech bubble whose
---           tail points at it; each request's kind (with its number when
---           there are several) sits on its box's top-left edge; no
---           "Optional"
--- Gated by the classes `is-emerge` (tray) and `is-em` (quick row), emerge.css.
+--   now      today's tray: a "N questions:" head row, a kind chip and
+--            "Optional" in each request's row; the ask button on a phone only
+--   tail     (A) a speech bubble whose pointed tail touches the button
+--   stem     (B) a neck as wide as the button's middle joins the bubble's
+--            foot to the button, which takes the bubble's edge colour
+--   thought  (C) two dots of falling size lead from the bubble to the button
+-- Every bubble: the ask button is the fold on every screen; no head row (its
+-- links sit at the foot); each request's kind (with its number when there
+-- are several) sits on its box's top-left edge; no "Optional".
+-- Animation (second axis, `-` `=`; kv `proto_emerge_anim`):
+--   grow    (a) scales up out of the button, a soft spring
+--   pop     (b) the same, faster, with an overshoot
+--   unfurl  (c) unrolls upward from its foot
+--   rise    (d) fades in and slides up a little; no scale
+-- Gated by the classes `is-emerge is-em-<design> is-em-m-<animation>` (tray)
+-- and `is-em` (quick row), emerge.css.
 
 local U = require("../../lib/ui")
 local Bar = require("./protobar")
 
 local P = {}
 
-Bar.setup({ name = "ask-emerge", kv = "proto_emerge", default = "emerge", designs = {
+Bar.setup({ name = "ask-emerge", kv = "proto_emerge", default = "tail", designs = {
 	{ key = "now", letter = "0", label = "today" },
-	{ key = "emerge", letter = "A", label = "Speech bubble" },
-} })
+	{ key = "tail", letter = "A", label = "Tail" },
+	{ key = "stem", letter = "B", label = "Stem" },
+	{ key = "thought", letter = "C", label = "Thought dots" },
+}, second = { name = "motion", kv = "proto_emerge_anim", default = "grow", designs = {
+	{ key = "grow", letter = "a", label = "Grow" },
+	{ key = "pop", letter = "b", label = "Pop" },
+	{ key = "unfurl", letter = "c", label = "Unfurl" },
+	{ key = "rise", letter = "d", label = "Rise" },
+} } })
 
 -- Off where Tern has no kv (the unit tests).
 function P.on(): boolean
 	local ok, d = pcall(Bar.design)
-	return ok and d == "emerge"
+	return ok and d ~= nil and d ~= "now"
+end
+
+-- The tray's classes for the bubble and animation shown.
+function P.tray_class(): string
+	local _, d = pcall(Bar.design)
+	local ok, m = pcall(Bar.second)
+	return " is-emerge is-em-" .. tostring(d) .. " is-em-m-" .. (if ok and m ~= nil then m else "grow")
 end
 
 function P.bar(roster: any): any
@@ -58,7 +83,8 @@ end
 -- button open while the tray shows.
 function P.mark(quick: any, open: boolean)
 	if quick == nil or quick.p == nil then return end
-	quick.p.class = (quick.p.class or "") .. " is-em"
+	local _, d = pcall(Bar.design)
+	quick.p.class = (quick.p.class or "") .. " is-em is-em-" .. tostring(d)
 	if not open then return end
 	for _, kid in quick.c or {} do
 		if kid.p ~= nil and kid.p.key == "asks" then

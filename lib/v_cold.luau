@@ -187,7 +187,6 @@ local function plan_of(s: any, pane: number, f: Cold.Facts): any?
 	if pl ~= nil and (f.summary == nil or pl.summary ~= (f.summary :: Cold.Compaction).id) then s.plan[pane] = nil; return nil end
 	return pl
 end
-
 -- Runs a plan for a held message, in order: the role switch (omp's Ctrl+P,
 -- as the menu's, lib/role_switch.luau), the step, then the message. A
 -- failure cancels and the message stays in the field.
@@ -198,16 +197,27 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 	local function fail() if live() then V.cancel(roster, pane); redraw(roster) end end
 	local function step()
 		if not live() then return end
+		-- The step belongs to the summary it was picked for: another branch's
+		-- (navigated to during the role switch) cancels.
+		local current = agent_of(roster, pane)
+		local summary = if current ~= nil then Cold.summary(current.compaction) else nil
+		if current == nil or current.omp_session ~= pending.session or summary == nil or summary.id ~= pending.compaction then fail(); return end
 		pending.doing = plan.way
 		redraw(roster)
 		if plan.way == "keep" then deliver(roster, pane, pending)
 		elseif plan.way == "snap" then
 			snap_or_shake(roster, pane, pending.session, pending.compaction, pending.command, live, function() deliver(roster, pane, pending) end, fail)
-		else
+		elseif plan.way == "full" then
 			command(roster, pane, "radar-uncompact full", pending.command, function(a: any): boolean
 				return live() and restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, fail, nil, "Full context not confirmed; the message stays in the field")
-		end
+		elseif plan.cmd ~= nil then
+			-- A summary with no size before it offers the steps of a card with
+			-- none (Cold.prices): the step's own command, then the message.
+			command(roster, pane, plan.cmd, pending.command, function(a: any): boolean
+				return live() and a ~= nil and a.omp_session == pending.session
+			end, function() deliver(roster, pane, pending) end, fail)
+		else fail() end
 	end
 	if plan.role == nil or s.perform == nil then step(); return end
 	pending.doing = "role"
@@ -226,6 +236,16 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 	redraw(roster)
 end
 
+-- A choice's plan: the way, the role of the tab it was picked on, its
+-- summary, and the command of a way other than keep, snap and full.
+local function plan_for(s: any, pane: number, f: Cold.Facts, way: string): any
+	local move = s.alt[pane] == true and f.cheaper ~= nil
+	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
+	local cmd = nil
+	for _, w in p.ways do if w.id == way then cmd = w.cmd end end
+	return { way = way, role = if move then f.role else nil, summary = (f.summary :: Cold.Compaction).id, cmd = cmd }
+end
+
 -- A choice for the message the drawer holds: it runs now, with the role tab.
 local function pick_held(roster: any, pane: number, way: string)
 	local s = state(roster.ui)
@@ -234,11 +254,11 @@ local function pick_held(roster: any, pane: number, way: string)
 	if not valid(roster, pane, pending) then V.cancel(roster, pane); redraw(roster); return end
 	local agent = agent_of(roster, pane)
 	local f = if agent ~= nil then facts(context(roster), agent) else nil
-	local move = s.alt[pane] == true and f ~= nil and f.cheaper ~= nil
+	if f == nil or f.summary == nil then V.cancel(roster, pane); redraw(roster); return end
 	log(roster, pending.offer, "choice", way)
 	if pending.offer ~= nil and way == pending.offer.rule then count(0, 1) end
 	s.pop[pane], s.plan[pane] = nil, nil
-	run_plan(roster, pane, pending, { way = way, role = if move and f ~= nil then f.role else nil, summary = pending.compaction })
+	run_plan(roster, pane, pending, plan_for(s, pane, f, way))
 end
 
 -- Called before Reply.action creates a send record. The recommender runs in
@@ -393,7 +413,7 @@ function V.line(ctx: any, agent: any): any
 		-- colour stay): "on send: snapcompact · smol".
 		local plan = if ctx.ui ~= nil then plan_of(state(ctx.ui), agent.pane, f) else nil
 		if plan ~= nil then
-			node.p.total = "on send: " .. (if plan.way == "keep" then "keep summary" elseif plan.way == "snap" then "snapcompact" else "full context")
+			node.p.total = "on send: " .. (if plan.way == "keep" then "keep summary" elseif plan.way == "snap" then "snapcompact" elseif plan.way == "full" then "full context" else plan.way)
 				.. (if plan.role ~= nil then " · " .. plan.role else "")
 		end
 		node.p.title = (if summary ~= nil then "summary · idle remote compaction, no turn since · " else "cold · next send ")
@@ -555,10 +575,11 @@ function V.decorate(ctx: any, agent: any, out: { any })
 			words, glyph = "Restoring the full context, then sending · " .. pending.offer.reason, "revert"
 		elseif pending.stage == "compacting" and pending.plan ~= nil then
 			local pl = pending.plan
-			local then_send = if pl.way == "keep" then "your message" elseif pl.way == "snap" then "snapcompact, then your message" else "full context, then your message"
+			local name = NAMES[pl.way] or pl.way
+			local then_send = if pl.way == "keep" then "your message" else string.lower(name) .. ", then your message"
 			words = if pending.doing == "role" then "Switching to " .. pl.role .. ", then " .. then_send
 				elseif pl.way == "keep" then "Sending your message"
-				else (if pl.way == "snap" then "Snapcompact" else "Full context") .. ", then your message"
+				else name .. ", then your message"
 			if pl.way == "full" then glyph = "revert" end
 		end
 		if words ~= nil then
@@ -630,8 +651,10 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local f = if agent ~= nil then facts(context(roster), agent) else nil
 		if pane == nil or way == nil or f == nil or f.summary == nil then return true end
 		if s.held[pane] ~= nil and s.held[pane].stage == "offer" then pick_held(roster, pane, way); return true end
-		local move = s.alt[pane] == true and f.cheaper ~= nil
-		local plan = { way = way, role = if move then f.role else nil, summary = (f.summary :: Cold.Compaction).id }
+		-- A send still waiting for the judge gives way to the plan: its message
+		-- goes back to the field, to be sent with the plan.
+		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane) end
+		local plan = plan_for(s, pane, f, way)
 		local old = plan_of(s, pane, f)
 		s.plan[pane] = if old ~= nil and old.way == plan.way and old.role == plan.role then nil else plan
 		s.pop[pane] = nil
@@ -705,7 +728,16 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 		end
 		if roster.ui.editing == pane and (key.text ~= nil or key.name == "backspace" or key.name == "delete" or key.name == "paste") then V.cancel(roster, pane) end
 	end
-	if key.name == "escape" and next(s.pop) ~= nil then s.pop = {}; redraw(roster); return true end
+	if key.name == "escape" and next(s.pop) ~= nil then
+		-- A drawer that holds a message cancels its send as it closes.
+		for open in s.pop do
+			local held = s.held[open]
+			if held ~= nil and held.stage == "offer" then V.cancel(roster, open) end
+		end
+		s.pop = {}
+		redraw(roster)
+		return true
+	end
 	return false
 end
 

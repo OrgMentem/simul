@@ -129,6 +129,29 @@ do
 	check("\"When needed\" opens the drawer when the judge recommends snapcompact", #sent3 == 0 and drawer(roster3, agent3))
 end
 
+do
+	-- A pick while the send waits for the judge: that send is cancelled, so
+	-- the judge's verdict cannot send the message without the step.
+	local roster, agent, calls, advance, _, _, store = make()
+	store[Cold.SETTINGS_KEY] = { cost = 1, ask = "snap" }
+	local sent = {}
+	V.hold(roster, agent, "Where are we?", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
+	local request = store[Bridge.request_key(roster.pane)]
+	V.act(roster, "cold-pick", "7:snap", function() end)
+	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, "Where are we?", nil) }
+	advance(9000)
+	check("a pick during the judge's wait cancels that send", #sent == 0 and #calls == 0 and V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: snapcompact")
+	-- The next send runs the plan.
+	V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
+	check("a plan's step waits for nothing else", #calls == 1)
+	local roster2, agent2, calls2, _, _, _ = make()
+	local sent2 = {}
+	V.act(roster2, "cold-pick", "7:keep", function() end)
+	agent2.compaction = table.clone(agent2.compaction); agent2.compaction.id = "other"
+	V.hold(roster2, agent2, "Go on.", function(text) table.insert(sent2, text) end, receipts(roster2, agent2, calls2))
+	check("a plan for another summary is not used", #calls2 == 0)
+end
+
 -- Snapcompact refused (the feed's restore outcome): the full context stays,
 -- so Radar sends /shake before the held message; a finished snapcompact does not.
 local function held_snap(outcome: string?)

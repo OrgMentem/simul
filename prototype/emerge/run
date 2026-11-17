@@ -1,0 +1,26 @@
+#!/bin/bash
+# PROTOTYPE (ask-emerge): the ask tray as a panel that grows out of the
+# quick row's ask button, in one sandbox window.
+#   run [start]   open sandbox `emerge` on the phone
+#   run sync      load the current files
+#   run stop      close it
+# Switch designs, devices and light/dark from the bar at the window's foot.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd)
+SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
+export AGENT_RADAR_FIXTURE=1
+t() { "$SB" --front --plugin "$here" emerge "$@"; }
+case ${1:-start} in
+  stop) t stop ;;
+  sync) t sync ;;
+  start)
+    t start
+    # Tern opens its macOS permissions sheet in a fresh config; close it.
+    sleep 1
+    t ctl key escape >/dev/null || true
+    t ctl phone on >/dev/null
+    t size 402 908 >/dev/null
+    t ctl home-indicator 34 >/dev/null
+    ;;
+  *) echo 'Usage: prototype/emerge/run [start|sync|stop]' >&2; exit 2 ;;
+esac

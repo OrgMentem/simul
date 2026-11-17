@@ -1,5 +1,10 @@
 # Agent Radar changelog
 
+## Changes in 0.147.1
+
+`Cold.same_model` is gone: the cold popup's move confirms the role
+(0.147.0), not the model, so nothing called it.
+
 ## Changes in 0.147.0
 
 Roles come first everywhere, with the model only where it says something,

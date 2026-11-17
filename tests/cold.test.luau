@@ -44,11 +44,6 @@ check("token size formatting", Cold.short(369000) == "369K" and Cold.short(10000
 check("money formatting", Cold.money(1.476) == "$1.48" and Cold.money(1) == "$1")
 check("thinking suffix strips", Cold.model_key("anthropic/opus:max") == "anthropic/opus")
 check("model id suffix stays", Cold.model_key("openrouter/model:free") == "openrouter/model:free")
-check("current full selector matches", Cold.same_model("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-5"))
-check("older Tern model id matches", Cold.same_model("claude-sonnet-5-5", "anthropic/claude-sonnet-5-5"))
-check("older Tern thinking suffix matches", Cold.same_model("claude-sonnet-5-5:high", "anthropic/claude-sonnet-5-5"))
-check("display name is not an invented model id", not Cold.same_model("Sonnet 5.5", "anthropic/claude-sonnet-5-5"))
-check("unknown model never confirms a switch", not Cold.same_model(nil, "anthropic/claude-sonnet-5-5"))
 check("Anthropic write rates also work through a gateway", near(Cold.miss(model, "openrouter/anthropic/opus", 37000, 3600), 0.000008))
 do
 	-- The cheapest role in omp's Ctrl+P cycle on another model, priced here by a table.

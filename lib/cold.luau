@@ -90,12 +90,6 @@ function Cold.model_key(value: string?): string?
 	return (ModelRole.split(value))
 end
 
-function Cold.same_model(current: string?, target: string): boolean
-	local a, b = Cold.model_key(current), Cold.model_key(target)
-	if a == nil or b == nil then return false end
-	return a == b or (string.match(a, "^[^/]+/(.+)$") or a) == (string.match(b, "^[^/]+/(.+)$") or b)
-end
-
 -- The role to offer a move to before a cold send: among omp's Ctrl+P cycle
 -- (the user's own roles and order, ModelRole.cycle), the one whose model is
 -- another than `model` and makes this send cheapest, when that is cheaper

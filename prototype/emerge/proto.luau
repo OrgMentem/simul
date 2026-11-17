@@ -93,4 +93,28 @@ function P.mark(quick: any, open: boolean)
 	end
 end
 
+-- The context line rides up with the open bubble (round 4, the user: "the
+-- ctx line should animate up with it"): the line and the bubble go into one
+-- wrapper that slides up by the bubble's height while the bubble grows
+-- (emerge.css `.ar-em-lift`). Runs after VCold.decorate, which looks for the
+-- line at the top of the card. Only while the bubble is open: a mark's
+-- pop-out hangs from the line's path, and it opens with the bubble hidden.
+function P.lift(out: { any })
+	local at_ctx, at_tray: number? = nil, nil
+	for i, node in out do
+		local p = node.p or {}
+		if p.key == "ctx" then at_ctx = i end
+		if p.key == "asks" and string.find(p.class or "", "is-emerge", 1, true)
+			and not string.find(p.class, "is-folded", 1, true) and not string.find(p.class, "is-auto", 1, true) then
+			at_tray = i
+		end
+	end
+	if at_ctx == nil or at_tray == nil or (at_tray :: number) < at_ctx then return end
+	local kids: { any } = {}
+	for _ = at_ctx, at_tray :: number do
+		table.insert(kids, table.remove(out, at_ctx))
+	end
+	table.insert(out, at_ctx, U.div("ar-em-lift", kids, "emlift"))
+end
+
 return P

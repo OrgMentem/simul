@@ -609,7 +609,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local node = Card.head_row({
 		key = "a" .. tostring(agent.pane),
 		class = class,
-		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles, ctx.model_cycle) },
+		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "line")) },
 	}, U.text("ar-ptitle", agent.title), agent.window, { lamp }, trail, "button")
 	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end
@@ -676,7 +676,7 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 		key = "past",
 		class = class,
 		title = "Resume this session",
-		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts) },
+		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts, Menus.place(ctx.ui, "line")) },
 	}, kids)
 	return if ctx.ui.search_open then U.keep_tap(node, "resume=" .. session.file) else node
 end
@@ -694,7 +694,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 		class ..= " is-c" .. tostring(project.color)
 	end
 	local facts = facts_of(box)
-	local menu = Menus.project(facts)
+	local menu = Menus.project(facts, Menus.place(ctx.ui, "card"))
 	local children: { any } = { header(box, ctx, menu) }
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))

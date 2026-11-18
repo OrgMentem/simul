@@ -145,10 +145,10 @@ end
 
 -- The row shows on the CSS's narrow (640 px) and short (500 px) layouts.
 do
-	check("a phone's pane is narrow", Row.narrow(47, 44))
-	check("a phone on its side is short", Row.narrow(105, 20))
-	check("a Mac pane is not", not Row.narrow(150, 45))
-	check("an unknown size is not", not Row.narrow(nil, nil))
+	check("a phone's pane is narrow", C.narrow(47, 44))
+	check("a phone on its side is short", C.narrow(105, 20))
+	check("a Mac pane is not", not C.narrow(150, 45))
+	check("an unknown size is not", not C.narrow(nil, nil))
 end
 
 -- The pane's width classes the CSS reads (pane_css.py): a block beside a
@@ -230,7 +230,7 @@ do
 	check("on a wide screen the form keeps its own field", Sheets.field_path(wide) == "main.app.new.body.prompt.editor")
 	local message, step2 = form({ row = true, step = 2 })
 	check("at step 2 the message is the form's field, and the row is the row again", Sheets.field_path(step2) == "main.app.new.body.prompt.editor" and Fake.by_key(Row.render(message), "views") ~= nil)
-	-- Row.narrow reads the pane and the CSS the window: a narrow split in a
+	-- C.narrow reads the pane and the CSS the window: a narrow split in a
 	-- wide window still shows the row that holds the field.
 	local function shown(ui): boolean
 		return string.find(" " .. C.root_class(ui, nil) .. " ", " has-row-field ", 1, true) ~= nil

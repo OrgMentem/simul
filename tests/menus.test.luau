@@ -96,11 +96,12 @@ local function entry(menu: { any }, id: string): any
 	return nil
 end
 
--- Every id is `<act>=<value>` with a known act and a value.
+-- Every id is `<act>=<value>` with a known act and a value, or `copy` (Tern's
+-- own copy of the held node's text, under the plugin's label).
 local function wellformed(menu: { any }): boolean
 	for _, id in ids(menu) do
 		local act, value = string.match(id, "^([^=]+)=(.+)$")
-		if act == nil or value == nil or not ACTS[act] then
+		if id ~= "copy" and (act == nil or value == nil or not ACTS[act]) then
 			return false
 		end
 	end
@@ -129,7 +130,7 @@ local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "cl
 local menu = agent_menu(needs, "agents")
 check(
 	"needs-you card: snooze and mark as done first, then new agent, copy path, copy message, terminal, git block, Files pane (its x closes it; no jump or reply: a click reaches them)",
-	table.concat(ids(menu), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 terminal=/work/ledger git-agent=7 files-agent=7",
+	table.concat(ids(menu), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 terminal=/work/ledger git-agent=7 files-agent=7 copy",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
@@ -166,7 +167,7 @@ check("a dismissed undrawn agent's menu restarts it", has(agent_menu(agent(17, "
 check("an undrawn agent in the queue has no restart entry (its card's button does it)", not has(agent_menu(agent(18, "needs", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=18"))
 check("an undrawn agent whose omp the window has not found has no restart entry", not has(agent_menu(agent(19, "working", "working", { undrawn = true }), "agents"), "sheet-restart=19"))
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
-check("no folder but a needs-you card with a cold cache: only mark as done and copy message (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "dismiss=12 copy-text=12")
+check("no folder but a needs-you card with a cold cache: only mark as done and copy message (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "dismiss=12 copy-text=12 copy")
 check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
 
 -- omp's own commands: an omp at its prompt or working; a role switch only
@@ -236,12 +237,12 @@ local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs
 local pmenu = Menus.project(facts) or {}
 check(
 	"project card: copy path, a terminal and the git block (no new agent, resume, older, restart or fold: the card's controls do them)",
-	table.concat(ids(pmenu), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger",
+	table.concat(ids(pmenu), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger copy",
 	table.concat(ids(pmenu), " ")
 )
 check("the project header names it; ids are acts; separators tidy", pmenu[1].header == "ledger" and wellformed(pmenu) and tidy(pmenu))
 local many = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {}
-check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger dismiss-all=p:ledger", table.concat(ids(many), " "))
+check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger dismiss-all=p:ledger copy", table.concat(ids(many), " "))
 check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
 -- A copy entry names the row it came from, so one check pops on that row only.
 local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
@@ -256,12 +257,12 @@ end
 local bare = Menus.project({ name = "", cwd = nil, needs = 0 })
 check("the unknown project with nothing to offer has no menu (not a header alone)", bare == nil)
 local bare_many = Menus.project({ name = "", cwd = nil, needs = 3 }) or {}
-check("the unknown project with several needs-you agents: dismiss all", #bare_many == 2 and bare_many[2].id == "dismiss-all=p:")
+check("the unknown project with several needs-you agents: dismiss all", table.concat(ids(bare_many), " ") == "dismiss-all=p: copy")
 local past: C.PastSession = { file = "/s/b.jsonl", title = "an older chat", at = NOW - 99 } :: any
 local past_menu = Menus.past(past, facts)
 check(
 	"past line: copy its file's path, the folder's, the resume command and a terminal (no resume or card entries)",
-	table.concat(ids(past_menu), " ") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl terminal=/work/ledger",
+	table.concat(ids(past_menu), " ") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl terminal=/work/ledger copy",
 	table.concat(ids(past_menu), " ")
 )
 check(
@@ -269,6 +270,19 @@ check(
 	has(Menus.past(past, keyed), "copy-path=s3|/s/b.jsonl") and has(Menus.past(past, keyed), "copy-path=s3|/work/ledger") and has(Menus.past(past, keyed), "copy-resume=s3|/s/b.jsonl")
 )
 check("the past line's menu is well formed and tidy", wellformed(past_menu) and tidy(past_menu) and past_menu[1].header == "an older chat")
+
+-- Tern's own copy row: named, so Tern adds no bare Copy; last, after a line;
+-- its label says what it copies.
+do
+	local last = menu[#menu]
+	check("the copy row comes last, after a line, and names the card", last.id == "copy" and last.label == "Copy card text" and menu[#menu - 1] == "-")
+	local line = Menus.agent(needs, "projects", NOW, nil, nil, { noun = "line" }) or {}
+	check("an agent's line names a line", line[#line].label == "Copy line text")
+	local row = Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, { noun = "row" }) or {}
+	check("a background row names a row", row[#row].label == "Copy row text" and wellformed(row) and tidy(row))
+	check("a past line names a line", (Menus.past(past, facts, { noun = "line" }))[#past_menu].label == "Copy line text")
+	check("a menu with only its header still has none (no copy row alone)", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil and Menus.background({ pane = 5, title = "bg", cwd = "" } :: any) == nil)
+end
 
 -- The views carry the menus ----------------------------------------------------------
 
@@ -367,6 +381,32 @@ check("every past session's line carries a menu that copies that session's resum
 	end
 	return true
 end)())
+
+-- A small pane (the phone's layouts) leaves out the entries that act in the
+-- Mac window: the phone runs no window half.
+do
+	local small: Menus.Place = { narrow = true }
+	local function mac(m: { any }): boolean
+		for _, id in ids(m) do
+			if string.match(id, "^terminal=") or string.match(id, "^git=") or string.match(id, "^git%-agent=") or string.match(id, "^files%-agent=") then
+				return true
+			end
+		end
+		return false
+	end
+	local narrow_agent = Menus.agent(needs, "agents", NOW, nil, nil, small) or {}
+	check("a small pane's agent menu keeps copy path and message, without terminal, git block or Files pane",
+		table.concat(ids(narrow_agent), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 copy", table.concat(ids(narrow_agent), " "))
+	check("a small pane's project, past and background menus have none either",
+		not mac(Menus.project(facts, small) or {}) and not mac(Menus.past(past, facts, small))
+			and table.concat(ids(Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, small) or {}), " ") == "copy-path=g4|/work/ledger copy")
+	-- The views read the pane's size (C.narrow: 77 columns or 26 rows).
+	ui.settings_cols, ui.settings_rows = 46, 42
+	check("a card in a phone-sized pane carries the small menu", not mac(menu_of(Fake.by_key(Card.render(ctx_of(nil), needs) :: Fake.Node, "main"))))
+	ui.settings_cols, ui.settings_rows = 150, 45
+	check("a card in a Mac-sized pane keeps them", mac(menu_of(Fake.by_key(Card.render(ctx_of(nil), needs) :: Fake.Node, "main"))))
+	ui.settings_cols, ui.settings_rows = nil, nil
+end
 
 -- The settings switches -----------------------------------------------------------------
 

@@ -20,6 +20,16 @@ local Menus = {}
 
 export type Entry = any
 
+-- Where a menu opens. `narrow`: a narrow or short pane (`C.narrow`, the
+-- phone's layouts). `noun`: what the copy row names ("card", "line", "row").
+export type Place = { narrow: boolean?, noun: string? }
+
+-- The place of a menu in a pane of `ui`'s size. The block cannot tell the
+-- phone from the Mac (one view serves both), so the pane's size stands for it.
+function Menus.place(ui: C.Ui, noun: string): Place
+	return { narrow = C.narrow(ui.settings_cols, ui.settings_rows), noun = noun }
+end
+
 -- Tern draws a right-click menu outside the plugin's stylesheet and writes a
 -- letter in capitals (`x` shows X, `X` shows ⇧X), which breaks the no-caps rule
 -- (C9) and reads as shift+letter. So a row shows caps only when none of its
@@ -85,6 +95,29 @@ local function tidy(entries: { Entry }): { Entry }
 	return out
 end
 
+-- The entries that act in the Mac window (its window half): a shell tab, the
+-- git block and the Files pane. The phone runs no window half, so a choice
+-- there opened them on the Mac, out of sight (user, 2026-11-18: hide them on
+-- small screens). A narrow Mac pane leaves them out too.
+local function mac_window(place: Place?): boolean
+	return place == nil or place.narrow ~= true
+end
+
+-- Tern adds its own Copy (the held node's text: omp's title glyph, the title,
+-- the kind pill, counts) to a menu that names no `copy`. Naming it puts that
+-- same copy under this label, last; a plugin cannot drop it (Tern 0.9.26
+-- sandbox, 2026-11-18). The user (2026-11-18): "Copy on that menu is
+-- ambiguous". Nil when only the header would be left, as before.
+local function finish(out: { Entry }, place: Place?): { Entry }?
+	out = tidy(out)
+	if #out <= 1 then
+		return nil
+	end
+	table.insert(out, "-")
+	table.insert(out, { id = "copy", label = "Copy " .. (if place ~= nil and place.noun ~= nil then place.noun else "card") .. " text" })
+	return out
+end
+
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), the restart review of an idle agent on an
@@ -94,14 +127,16 @@ end
 -- folder, copy its last message, omp's context and model commands (an omp
 -- at its prompt or working; `roles` are omp's model roles, role -> model),
 -- and close the agent where the card has no x (a needs-you card, a parked
--- agent's row). Nil when only the header would be left.
+-- agent's row). Nil when only the header would be left. `place`: a small
+-- pane leaves out the entries that act in the Mac window; the copy row names
+-- its `noun`.
 --
 -- Groups (user, 2026-11-17: "increase concision and understanding of the
 -- menu"): what moves the card (snooze, done, wake, restart, crew) first, as
 -- a needs-you card's menu is mostly opened for those; then its folder and
 -- text; then omp's context commands; then its models; close last. Labels
 -- are a verb and its object, without articles.
-function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?): { Entry }?
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
@@ -145,7 +180,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	if agent.text ~= nil and agent.text ~= "" then
 		table.insert(out, item("copy-text=" .. pane, "Copy last message"))
 	end
-	if agent.cwd ~= "" then
+	if agent.cwd ~= "" and mac_window(place) then
 		table.insert(out, item("terminal=" .. agent.cwd, "Open terminal here"))
 		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
 		-- to lighten the header; `g` stays). Outside a repository the window
@@ -188,20 +223,21 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, "-")
 		table.insert(out, item("sheet-close=" .. pane, "Close the agent", "sheet-close", { danger = true }))
 	end
-	out = tidy(out)
-	return if #out > 1 then out else nil
+	return finish(out, place)
 end
 
 -- A background agent's row (an agent in a session of a closed window): only
 -- what its icons do not reach, the path and a shell tab in its folder. Nil
 -- when only the header would be left.
-function Menus.background(row: C.Background): { Entry }?
+function Menus.background(row: C.Background, place: Place?): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(row.title, "Agent") } }
 	if row.cwd ~= "" then
 		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "Copy path"))
-		table.insert(out, item("terminal=" .. row.cwd, "Open terminal here"))
+		if mac_window(place) then
+			table.insert(out, item("terminal=" .. row.cwd, "Open terminal here"))
+		end
 	end
-	return if #out > 1 then out else nil
+	return finish(out, place)
 end
 
 export type ProjectFacts = {
@@ -225,24 +261,25 @@ end
 -- while the git chip is on and the repo is not clean) and, with two or more
 -- agents that need you, dismiss them all (the check of each card, one by
 -- one). Nil when only the header would be left.
-function Menus.project(facts: ProjectFacts): { Entry }?
+function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(facts.name, "Unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil then
 		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy path"))
-		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
-		table.insert(out, item("git=" .. cwd, "Open in git block"))
+		if mac_window(place) then
+			table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
+			table.insert(out, item("git=" .. cwd, "Open in git block"))
+		end
 	end
 	if facts.needs >= 2 then
 		table.insert(out, item("dismiss-all=p:" .. facts.name, "Dismiss all that need you"))
 	end
-	out = tidy(out)
-	return if #out > 1 then out else nil
+	return finish(out, place)
 end
 
 -- A past session's line: copy its file's path, the project's, then a shell tab
 -- in the project's folder and the command that resumes the session.
-function Menus.past(session: C.PastSession, facts: ProjectFacts): { Entry }
+function Menus.past(session: C.PastSession, facts: ProjectFacts, place: Place?): { Entry }
 	local out: { Entry } = { { header = Menus.clip(session.title, "Past session") } }
 	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "Copy session file path"))
 	local cwd = facts.cwd
@@ -251,10 +288,11 @@ function Menus.past(session: C.PastSession, facts: ProjectFacts): { Entry }
 	end
 	table.insert(out, "-")
 	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "Copy resume command"))
-	if cwd ~= nil then
+	if cwd ~= nil and mac_window(place) then
 		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
 	end
-	return tidy(out)
+	-- The header and the session file's entry: never nil.
+	return finish(out, place) :: { Entry }
 end
 
 return Menus

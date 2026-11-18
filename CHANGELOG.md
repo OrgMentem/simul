@@ -1,5 +1,25 @@
 # Agent Radar changelog
 
+## Changes in 0.156.0
+
+The card menus (right-click, or touch and hold on the phone; user,
+2026-11-18: "Copy on that menu is ambiguous, and the actual copy target
+isnt very helpful"):
+
+- **Tern's Copy row has a name.** Each card, line and row menu now ends with
+  **Copy card text** (a card or a project card), **Copy line text** (an
+  agent's line or a past session's line) or **Copy row text** (a background
+  row), after a line. It is Tern's own copy of the held node's text (omp's
+  title glyph, the title, the kind pill, counts), so the text is the same as
+  before: a plugin cannot drop the row or choose its text (Tern 0.9.26
+  sandbox). The request to Stencil is item 35 of
+  `~/@dev/tern-plugins/dev/tern-bug-notes.md`, not sent.
+- **A small pane leaves out the Mac-only entries.** **Open terminal here**,
+  **Open in git block** and **Show in Files pane** act in the Mac window, so
+  from the phone they opened out of sight. A pane at most 77 columns wide or
+  26 rows high no longer shows them; a narrow Mac pane loses them too. The
+  size test moved from `Row.narrow` to `C.narrow`.
+
 ## Changes in 0.155.0
 
 After the warm-window benchmark (`dev/research/cold-warm-bench/`, 731 real

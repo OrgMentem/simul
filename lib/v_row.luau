@@ -60,13 +60,6 @@ local ICON: { [string]: string } = { needs = "bell", working = "run", idle = "pa
 local SHORT: { [string]: string } = { needs = "Needs", working = "Working", idle = "Idle" }
 local TIER_ICON: { [number]: string } = { [0] = "sun", [1] = "pause" }
 
--- Whether a pane of this size is narrow: the narrow (640 px) and short (500
--- px) layouts of the CSS, in cells (about 8.3 px a column and 19 px a row in
--- Tern's phone client). The new-agent form's search goes in the row then.
-function Row.narrow(cols: number?, rows: number?): boolean
-	return (cols or 999) <= 77 or (rows or 999) <= 26
-end
-
 -- An agent's title without the icon omp puts first (a private-use glyph,
 -- which a sheet's font may not have).
 function Row.title(title: string): string

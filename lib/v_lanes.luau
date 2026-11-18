@@ -130,7 +130,7 @@ end
 -- last line does). At most SHOWN rows; the rest are a count.
 Lanes.SHOWN = 50
 local function history_lane(ctx: C.ViewCtx): C.Lane
-	local narrow = require("./v_row").narrow(ctx.ui.settings_cols, ctx.ui.settings_rows)
+	local narrow = C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows)
 	return if narrow then ctx.ui.lane else "idle"
 end
 

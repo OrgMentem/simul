@@ -2017,7 +2017,7 @@ function Contracts.root_class(ui: Ui, list: List?): string
 		table.insert(parts, "is-replying")
 	end
 	-- A field in the one row (find's, or the new-agent form's search) keeps
-	-- the row shown at any size: lib/v_row.luau `Row.narrow` reads the pane's
+	-- the row shown at any size: `Contracts.narrow` reads the pane's
 	-- rows too, where the CSS reads the window's height (`max-height`).
 	local sheet: any = ui.sheet
 	if ui.search_open == true or (sheet ~= nil and sheet.kind == "new" and sheet.row == true and (sheet.step or 1) == 1) then
@@ -2049,6 +2049,14 @@ function Contracts.pane_class(cols: number?): string
 		end
 	end
 	return out
+end
+
+-- Whether a pane of this size is narrow: the narrow (640 px) and short (500
+-- px) layouts of the CSS, in cells (about 8.3 px a column and 19 px a row in
+-- Tern's phone client). The new-agent form's search goes in the row then,
+-- and the menus leave out the entries that act in the Mac window.
+function Contracts.narrow(cols: number?, rows: number?): boolean
+	return (cols or 999) <= 77 or (rows or 999) <= 26
 end
 
 -- The command words of omp's test for a shell prompt pasted after `$ `

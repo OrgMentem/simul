@@ -2800,7 +2800,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		-- On a narrow screen step 1's search is the one row's field
 		-- (lib/v_row.luau `row`); resize moves it.
 		local extra = Route.extra(sheet)
-		extra.row = require("./lib/v_row").narrow(ui.settings_cols, ui.settings_rows)
+		extra.row = C.narrow(ui.settings_cols, ui.settings_rows)
 		ui.sheet = sheet
 		ui.leaving = nil
 		if direct then
@@ -5657,7 +5657,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui, #Sheets.SETTINGS)
 	-- A new-agent form saved open puts its search in the row on a narrow pane.
 	if ui.sheet ~= nil and ui.sheet.kind == "new" then
-		Route.extra(ui.sheet).row = require("./lib/v_row").narrow(cx.cols, cx.rows)
+		Route.extra(ui.sheet).row = C.narrow(cx.cols, cx.rows)
 	end
 	local settings = read_settings(nil)
 	return {
@@ -5957,7 +5957,7 @@ tern.block.define("roster", {
 		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
 		-- The new-agent form's search sits in the one row on a narrow pane.
-		local narrow = require("./lib/v_row").narrow(cols, rows)
+		local narrow = C.narrow(cols, rows)
 		local new_sheet = roster.ui.sheet
 		if new_sheet ~= nil and new_sheet.kind == "new" and narrow ~= (Route.extra(new_sheet).row == true) then
 			Route.extra(new_sheet).row = narrow

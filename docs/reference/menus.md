@@ -11,8 +11,27 @@ the plus, the older button, the restart pill and folding have no entry.
 the agent; **Snooze** also lives here because a phone hides its header icon.
 A choice sends the same
 action a click sends; its value names that card, project or session, never the
-cursor's selection. Tern adds its own **Copy** at the end of every menu (the
-text of the node you clicked).
+cursor's selection.
+
+Tern adds its own **Copy** to every menu that does not name one. It copies
+all the text of the node you held: omp's title glyph, the title, a kind pill
+such as `asks`, counts such as `· 4/6`, the step line. Since 0.156.0 each
+card, line and row menu names that row itself, last, after a line: **Copy
+card text** on a card or a project card, **Copy line text** on an agent's
+line or a past session's line, **Copy row text** on a background row. It
+still copies the same text: a plugin cannot remove Tern's row or choose its
+text (Tern 0.9.26 sandbox, 2026-11-18; a Stencil request is drafted). A card
+whose menu sits around its fields copies only the part you held (the header,
+the text, the context line). The plugin's own entries (**Copy path**, **Copy
+last message**) copy only their one thing.
+
+On a small pane the menus leave out the entries that act in the Mac window:
+**Open terminal here**, **Open in git block** and **Show in Files pane**
+(0.156.0; user, 2026-11-18). The phone runs no window half, so these opened
+on the Mac, out of sight. The block cannot tell the phone from the Mac (one
+view serves both), so a pane at most 77 columns wide or 26 rows high counts
+as small, as for the phone's layouts. A Mac pane that small loses them too;
+a pane beside a shell in a 1728 px window (about 107 columns) keeps them.
 
 The text fields have no plugin menu around them (0.37.1): Tern opens the
 innermost menu, so a card's menu on the card itself took the place of the
@@ -28,13 +47,14 @@ replies opened the agent's menu.
 | Where | Entries |
 | --- | --- |
 | An agent's card or line | the agent entries below, when their conditions hold |
-| A background agent's row (in a closed window) | **Copy path**, **Open terminal here**, when its folder is known |
-| A project card (its header and the space between its lines) | **Copy path**, **Open terminal here**, **Open in git block** when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane |
-| A past session's line | **Copy session file path**, **Copy resume command**; also **Copy path** and **Open terminal here** when the project's folder is known |
+| A background agent's row (in a closed window) | **Copy path**, **Open terminal here** (not on a small pane), when its folder is known; **Copy row text** |
+| A project card (its header and the space between its lines) | **Copy path**, **Open terminal here**, **Open in git block** (these two not on a small pane) when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane; **Copy card text** |
+| A past session's line | **Copy session file path**, **Copy resume command**; also **Copy path** and **Open terminal here** (not on a small pane) when the project's folder is known; **Copy line text** |
 | An option of omp's drawer in the open card (0.153.0) | **Add a note**, as omp's own option menu: the note field opens for that option |
 
 A menu that would hold only its header is not attached, such as an unknown
-project with fewer than two agents that need you.
+project with fewer than two agents that need you; the copy row alone does not
+count.
 
 ## Agent entries
 
@@ -66,9 +86,10 @@ Its folder and text:
   the projects view, where the project header already has a plus.
 - **Copy path** shows when the agent has a folder.
 - **Copy last message** shows when the agent has a nonempty message.
-- **Open terminal here** shows when the agent has a folder.
+- **Open terminal here** shows when the agent has a folder, on a pane that
+  is not small.
 - **Open in git block** and **Show in Files pane**
-  show when that folder has an absolute path.
+  show when that folder has an absolute path, on a pane that is not small.
 
 omp's commands, for an omp at its prompt or working, while Tern still draws it:
 
@@ -95,6 +116,9 @@ Last:
 
 - **Close the agent** shows only on a parked agent's row in the idle lane.
   It opens the confirmation sheet and uses red text.
+- **Copy card text** (**Copy line text** on an agent's line in the projects
+  view) ends every agent menu, after a line: Tern's own copy of the text you
+  held.
 
 ## What the entries do
 

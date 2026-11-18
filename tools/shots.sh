@@ -12,8 +12,9 @@
 # on its open card (the fixture's dock, answered by its stub): busy6's two
 # questions (the second multi-select, then the review), the baseline's
 # Other… with an answer typed in the card, and a note added to one of its
-# options (dialog-note); `tools/shots.sh dialog` takes them alone, with omp
-# 18.22's HTML form (dialog-drawer). The wide header is one row (view tabs, the search and
+# options (dialog-note); `tools/shots.sh dialog` also captures omp's HTML form,
+# marked questions, their options and the two quick-action rows (ImageMagick).
+# The wide header is one row (view tabs, the search and
 # the settings icon); at 640 px wide or less, or 500 px high or less, the one
 # row at the roster's foot takes its place (lib/v_row.luau). The names are the
 # ones the docs site references under docs/assets/screenshots/.
@@ -21,8 +22,8 @@
 # is the palette command plugin.simul.fixture-<name>.
 #
 # `tools/shots.sh rail` takes the rail (lib/rail.luau) of the `palette`
-# scenario, which has every tone in one roster: the open card is the seventh
-# of its lane, opened by a tap on its pip, for each of the three palettes
+# scenario, which has every tone in one roster: it opens the MAILROOM card
+# by a tap on its pip, for each of the three palettes
 # (signal, multicolour, mono: the Palette setting, chosen in the settings
 # sheet) at wide 1280 x 860 dark and light, narrow 760 x 900, phone 390 x 844
 # and a phone on its side 874 x 402 (docs/assets/screenshots/rail-<palette>-<size>-<theme>.png),
@@ -63,14 +64,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
-# One sandbox per checkout: two worktrees shooting at once each drive their own
-# window (2026-11-04: two runs that shared the name `phone` drove one window).
-NAME=shots-$(basename "$here")
-if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
-if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
-if [ "${1:-}" = settings ]; then NAME="set-$(basename "$here")"; fi
-if [ "${1:-}" = new-agent ]; then NAME=shots-new-agent; fi
-if [ "${1:-}" = stream ]; then NAME=stream-ui; fi
+# Each step drives its own window, even across concurrent worktrees.
+NAME=shots-$(basename "$here")${1:+-$1}
 OUT=$here/docs/assets/screenshots
 export SIMUL_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -89,12 +84,39 @@ t() {
 		done
 		return 0
 	fi
+	if [ "$1" = shot ]; then
+		# A covered sandbox can return the previous pixels even when its
+		# tree is current. A real resize forces a paint without taking focus.
+		local w h
+		read -r w h < <(t ctl state | jq -r '.viewport | map(round) | @tsv')
+		t size "$((w + 1))" "$h"
+		sleep 0.15
+		t size "$w" "$h"
+		sleep 0.25
+	fi
 	"$SB" --plugin "$here" "$NAME" "$@"
 }
+# A fresh Tern can open its permissions sheet over the roster. Give the
+# roster the keys again; dismissing the sheet alone does not focus it.
+start() {
+	"$SB" --plugin "$here" "$@" "$NAME" start
+	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	t click '[title="Agents"]'
+}
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
-shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
+shot() { sleep 3; t shot "$OUT/$1.png"; }
 check_shot() { (OUT="${TMPDIR:-/tmp}/simul-checks"; mkdir -p "$OUT"; shot "$1"); }
 scenario() { t ctl plugins run "plugin.simul.fixture-$1"; sleep 1.5; }
+# Two members of the release crew now need attention even in `quiet`.
+# Mark them done so only the idle agents remain in these layout shots.
+quiet_roster() {
+	scenario quiet
+	for _ in 1 2; do
+		t click '.ar-lane.is-needs .ar-card-head'
+		t key d
+		sleep 1
+	done
+}
 # The needs lane's pip number N (1 is the lane's first card) is a tap away
 # from its card: tap it and let the carousel settle (the step, the scroll, the
 # second placing of the open card). With no card open the needs lane has no
@@ -224,19 +246,15 @@ set_choice() {
 set_palette() {
 	case "$1" in signal) set_choice Signal ;; multicolour) set_choice Multicolour ;; *) set_choice Mono ;; esac
 }
-# `set_switch LABEL` clicks the switch of the settings row whose title starts
-# with LABEL, in the open settings sheet. By label, not by place: rows added
-# above (the cold-cache rows) moved `.ar-set:nth-child(N)`.
+# Click the row itself. Its nested switch can change its drawing without
+# saving the setting. Find the row by its label rather than a row number.
 set_switch() {
-	local rect top bottom x y
+	local rect x y
 	rect=$(t ctl tree '.ar-set' | jq -c "[.nodes[] | select(.text | startswith(\"$1\"))][0].rect")
 	if [ "$rect" = null ]; then
 		echo "shots.sh: no settings row starting \"$1\"" >&2
 		return 1
 	fi
-	top=$(jq -n "$rect | .[1]")
-	bottom=$(jq -n "$rect | .[1] + .[3]")
-	rect=$(t ctl tree '.ar-set .sf-switch' | jq -c "[.nodes[] | select(.rect[1] >= $top and .rect[1] < $bottom)][0].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	t ctl click "$x" "$y" >/dev/null
@@ -255,28 +273,36 @@ click_edge() {
 	done
 	t ctl click "$(jq -n "$rect | .[0] + 4")" "$(jq -n "$rect | .[1] + .[3] / 2")" >/dev/null
 }
+# Direct CLI calls use only the disposable instance's daemon.
+cli() {
+	local base=/tmp/tern-sandbox/simul/$NAME
+	env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" "$@"
+}
 # Frames of what the next tap does: `travel NAME PIP` taps pip number PIP and
-# takes frames for about 0.7 s (the tool's own `shot` is too slow for this).
-# The Tern CLI needs the instance's environment and control socket.
+# takes ten frames in quick succession. Use the direct CLI: the sandbox's
+# usual `shot` waits too long to capture the motion.
 travel() {
-	local base=/tmp/tern-sandbox/simul/$NAME rect x y i
-	local tc=(env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin
-		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" ctl --control "$base/control.sock")
-	t ctl tree >/dev/null # keep the window awake
+	local base=/tmp/tern-sandbox/simul/$NAME rect x y i w h
+	local tc=(cli ctl --control "$base/control.sock")
+	read -r w h < <(t ctl state | jq -r '.viewport | map(round) | @tsv')
 	rect=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -c ".nodes[$(($2 - 1))].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
-	mkdir -p "$OUT/.frames"
-	rm -f "$OUT/.frames/$1"-*.png
 	"${tc[@]}" click "$x" "$y" >/dev/null
 	for i in 0 1 2 3 4 5 6 7 8 9; do
-		"${tc[@]}" shot "$1-$i" >/dev/null 2>&1 || true
+		# Repaint a covered window without the still-shot delays.
+		"${tc[@]}" resize "$((w + 1))" "$h" >/dev/null
+		"${tc[@]}" resize "$w" "$h" >/dev/null
+		"${tc[@]}" shot "$1-$i" >/dev/null
 	done
+	# ctl writes into the sandbox. Keep the frames before the EXIT trap removes it.
+	mv "$base/shots/live/$1"-*.png "$OUT/"
 	sleep 2.2
 }
 # A failed refresh is one error toast (about 4 s long) over the last good
 # roster, no banner and no status: shoot it as soon as it is up.
-toast_shot() { t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
+toast_shot() { t shot "$OUT/$1.png"; }
 # A dialog answered in omp's drawer on its open card (0.153.0; the default run
 # and `tools/shots.sh dialog`), at the window's size: busy6's SHIP asks two
 # questions, the second multi-select. Answers change only the fixture, and a
@@ -370,8 +396,7 @@ trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
 if [ "${1:-}" = context ]; then
-	t start
-	t ctl key escape >/dev/null || true
+	start
 	for spec in wide-dark:1280:860:dark wide-light:1280:860:light narrow:760:900:dark phone:390:844:dark side:874:402:dark; do
 		IFS=: read -r label width height theme <<<"$spec"
 		t ctl phone off
@@ -396,10 +421,7 @@ fi
 # last tab on the phone, omp's five buttons at once (phone-dialog-buttons),
 # with `check_buttons`.
 if [ "${1:-}" = dialog ]; then
-	t start
-	sleep 2
-	t key escape
-	t click '[title="Agents"]'
+	start
 	t size 1728 1050
 	t theme dark
 	dialog_wide
@@ -420,11 +442,50 @@ if [ "${1:-}" = dialog ]; then
 	shot phone-dialog-buttons
 	check_buttons
 	t ctl phone off
+	t size 1280 860
+	scenario palette
+	open_title MAILROOM
+	t click '.ar-card.is-open .ar-mk.is-optional'
+	t click '.ar-mk-step[title="The request before"]'
+	t click '.ar-mk-pick[title$=": yes"]'
+	t click '.ar-card.is-open .ar-mk.is-optional'
+	shot ask-marks
+	t ctl phone on
+	t size 390 844
+	shot ask-marks-phone
+	t ctl phone off
+	t size 1280 860
+	scenario askshape
+	open_title TOASTS
+	t click '.ar-card.is-open .ar-mk'
+	shot ask-options
+	t ctl phone on
+	t size 390 844
+	shot ask-options-phone
+	t ctl phone off
+	t size 1280 860
+	open_title SPLIT
+	t click '.ar-card.is-open .ar-qa-asks'
+	shot ask-bubble
+	scenario actions
+	open_title AUDIT
+	# Only one card opens at a time. Pair the actual card crops for the
+	# side-by-side comparison in the guide. ctl gives logical pixels.
+	cards=/tmp/tern-sandbox/simul/$NAME/shots
+	for lane in needs working; do
+		if [ "$lane" = working ]; then t click '.ar-lane.is-working .ar-card-main'; fi
+		(OUT=$cards; shot "$lane")
+		width=$(magick identify -format '%w' "$cards/$lane.png")
+		crop=$(t ctl tree ".ar-lane.is-$lane .ar-card.is-open" | jq -er --argjson w "$width" '
+			.nodes[0].rect | map(. * $w / 1280 | round) | "\(.[2]+4)x\(.[3]+4)+\(.[0]-2)+\(.[1]-2)"')
+		magick "$cards/$lane.png" -crop "$crop" +repage "$cards/$lane-card.png"
+	done
+	magick "$cards/needs-card.png" "$cards/working-card.png" +append "$OUT/quick-actions.png"
 	t log
 	exit
 fi
 if [ "${1:-}" = rail ]; then
-	t start
+	start
 	for palette in signal multicolour mono; do
 		t ctl phone off
 		t size 1280 860
@@ -462,13 +523,13 @@ if [ "${1:-}" = rail ]; then
 	exit
 fi
 # `tools/shots.sh active`: the active card (0.86.0), the baseline's crew card
-# with the keys and another lane's open card beside it: the accent ring at
-# wide dark and light, narrow, phone and on its side, then a parked card open
+# with the keys and the other lanes beside it: the accent ring at wide dark
+# and light, narrow, phone and on its side, then a parked card open
 # in its activity lane. The Active card setting's Spotlight follows at wide
 # dark and light and phone (docs/assets/screenshots/active-<ring|spot>-*.png)
 # and its row in the settings sheet.
 if [ "${1:-}" = active ]; then
-	t start
+	start
 	for mode in ring spot; do
 		t ctl phone off
 		t size 1280 860
@@ -495,6 +556,7 @@ if [ "${1:-}" = active ]; then
 	t ctl wheel 0 2000 >/dev/null
 	sleep 0.8
 	shot settings-active-card
+	t click '.ar-sheet-f .ar-btn'
 	set_choice Ring
 	t click '.ar-card.is-parked .ar-card-main'
 	shot active-ring-parked-dark
@@ -502,10 +564,7 @@ if [ "${1:-}" = active ]; then
 	exit
 fi
 if [ "${1:-}" = idle ]; then
-	t start
-	# Tern opens its macOS permissions sheet in a fresh config; close it.
-	sleep 1
-	t ctl key escape >/dev/null || true
+	start
 	for spec in wide-dark:1280:860:dark wide-light:1280:860:light phone:390:844:dark; do
 		IFS=: read -r label width height theme <<<"$spec"
 		t ctl phone off
@@ -529,10 +588,7 @@ if [ "${1:-}" = idle ]; then
 	exit
 fi
 if [ "${1:-}" = cold ]; then
-	t start
-	# Tern opens its macOS permissions sheet in a fresh config; close it.
-	sleep 1
-	t ctl key escape >/dev/null || true
+	start
 	tap_nth() {
 		local rect x y
 		rect=$(t ctl tree "$1" | jq -c ".nodes[$2].rect")
@@ -566,8 +622,21 @@ if [ "${1:-}" = cold ]; then
 	t click '.ar-card.is-open .ar-reply'
 	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
 	t click '.ar-card.is-open .ar-reply-send'
-	sleep 0.5
-	t shot "$OUT/cold-running-phone.png"
+	# The judge and the render tick do not finish at a fixed delay. Capture
+	# the short-lived progress row only after it says which plan is running.
+	cold_progress_shot() {
+		local i
+		for i in {1..40}; do
+			if t ctl tree '.ar-card.is-open .ar-cold-held-t' | jq -e --arg words "$2" 'any(.nodes[]; .text | contains($words))' >/dev/null; then
+				t shot "$OUT/$1.png"
+				return
+			fi
+			sleep 0.1
+		done
+		echo "shots.sh: did not see cold progress: $2" >&2
+		return 1
+	}
+	cold_progress_shot cold-running-phone 'then your message'
 	# A send with no plan and an unsure verdict ("maybe": the fixture's grey
 	# band): the message waits in the drawer, on the Review, the
 	# recommendation answered.
@@ -590,9 +659,7 @@ if [ "${1:-}" = cold ]; then
 	t click '.ar-card.is-open .ar-reply'
 	t type 'Now make the bd fetch skip closed beads and keep the paging the same'
 	t click '.ar-card.is-open .ar-reply-send'
-	# Before the fixture's snapcompact ends and the card leaves the lane.
-	sleep 0.6
-	t shot "$OUT/cold-followed-phone.png"
+	cold_progress_shot cold-followed-phone 'Recommended:'
 	# A summary whose full context is still cached: the Context step first.
 	scenario idle-compact
 	t key 1
@@ -612,30 +679,40 @@ if [ "${1:-}" = cold ]; then
 	exit
 fi
 if [ "${1:-}" = crews ]; then
-	t start
+	start
 	for state in asks both; do
 		for spec in wide-dark:1280:860:dark wide-light:1280:860:light phone:390:844:dark side:874:402:dark; do
 			IFS=: read -r label width height theme <<<"$spec"
 			t ctl phone off
-			if [ "$label" = phone ] || [ "$label" = side ]; then t ctl phone on; fi
-			t size "$width" "$height"
+			t size 1280 860
 			t theme "$theme"
 			scenario "crew-$state"
 			t key 1
-			t click '.ar-crew .ar-crew-head'
+			# At landscape height the open header can sit under Tern's pane
+			# handle. Select the crew at wide size before framing each shot.
 			t key escape
-			shot "crew-$state-$label-closed"
-			test "$(t ctl tree | jq '[.. | objects | select((.class? // "") | contains("is-cursor"))] | length')" = 1
 			t click '.ar-crew .ar-crew-head'
+			sleep 0.5
+			t key escape
+			if [ "$label" = phone ] || [ "$label" = side ]; then t ctl phone on; fi
+			t size "$width" "$height"
+			shot "crew-$state-$label-closed"
+			test "$(t ctl tree '.is-cursor' | jq '.count')" = 1
+			t ctl phone off
+			t size 1280 860
+			sleep 0.5
+			t click '.ar-crew:not(.is-open) .ar-crew-head'
+			if [ "$label" = phone ] || [ "$label" = side ]; then t ctl phone on; fi
+			t size "$width" "$height"
 			shot "crew-$state-$label-open"
-			test "$(t ctl tree | jq '[.. | objects | select((.class? // "") | contains("is-cursor"))] | length')" = 1
+			test "$(t ctl tree '.is-cursor' | jq '.count')" = 1
 		done
 	done
 	t log
 	exit
 fi
 if [ "${1:-}" = new-agent ]; then
-	t start
+	start
 	scenario baseline
 	for spec in wide:1280:860 phone:390:844 typing:390:464; do
 		IFS=: read -r label width height <<<"$spec"
@@ -711,7 +788,7 @@ if [ "${1:-}" = new-agent ]; then
 	exit
 fi
 if [ "${1:-}" = settings ]; then
-	t start
+	start
 	scenario baseline
 	t theme dark
 	t size 1280 860
@@ -742,10 +819,12 @@ if [ "${1:-}" = settings ]; then
 	t key backspace
 	t click '.ar-pref-tab:nth-child(2)'
 	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
-	t key cmd+a
+	# The first tap opens the editor; wait for its field to take focus.
+	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor.focused'
+	t key cmd+a backspace
 	t type 'fixture reply'
 	t key tab
-	t key cmd+a
+	t key cmd+a backspace
 	t type 'fixture prompt'
 	t key enter
 	check_shot settings-reply-saved
@@ -799,7 +878,7 @@ if [ "${1:-}" = settings ]; then
 	exit
 fi
 if [[ "${1:-}" = return-key* ]]; then
-	t start
+	start
 	t theme dark
 	specs="wide:1280:860 phone:390:844 landscape:874:402"
 	if [ "${1:-}" = return-key-phone ]; then specs="phone:390:844 landscape:874:402"; fi
@@ -867,7 +946,7 @@ fi
 # The open PILOT stream: a fold and call open, with agents & jobs above its
 # foot pill. This mode also checks the narrow and landscape layouts.
 if [ "${1:-}" = stream ]; then
-	t start
+	start
 	t size 1280 860
 	t theme dark
 	scenario baseline
@@ -875,7 +954,7 @@ if [ "${1:-}" = stream ]; then
 	t key l
 	t click '.ar-s-fold'
 	t click '.ar-s-fold-in .ar-s-call'
-	t click '.ar-s-seg[title="agents & jobs"]'
+	t click '.ar-s-seg[title="Agents & jobs"]'
 	for layout in wide-dark wide-light narrow phone side; do
 		case "$layout" in
 			wide-dark) t size 1280 860; t theme dark ;;
@@ -901,12 +980,39 @@ if [ "${1:-}" = native ]; then
 		done
 	}
 	export SIMUL_FIXTURE_LOADING=1
-	t start
+	start
 	matrix loading
 	t log
 	t stop
 	unset SIMUL_FIXTURE_LOADING
-	t start
+	start
+	# Give the split screenshot a plain fixture prompt, not the user's shell setup.
+	t size 1728 1050
+	t theme dark
+	roster=$(t ctl state | jq -er '.focused.id')
+	pane=$(cli split "$roster" right -- /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color 'PS1=fixture $ ' /bin/sh -i)
+	cli move "$pane" left-of "$roster"
+	cli focus "$roster"
+	shot split-beside-shell
+	cli close "$pane"
+	# The project page and its last section on the phone, before the
+	# session explorer and glimpse take over this window.
+	t size 1280 860
+	t theme dark
+	scenario baseline
+	t key 2
+	t click '.ar-pbox .ar-pname'
+	shot page-wide-dark
+	t ctl phone on
+	t size 390 844
+	shot page-phone
+	t ctl move 180 510
+	t ctl wheel 0 2200
+	shot page-phone-omp
+	t click '.ar-pg-back'
+	t ctl phone off
+	t size 1280 860
+	t click '[title="Agents"]'
 	scenario empty
 	matrix empty
 	scenario calm
@@ -916,24 +1022,25 @@ if [ "${1:-}" = native ]; then
 	t type zzzz-no-match
 	t key enter
 	matrix filtered
-	t key /
-	t key escape
-	t key 2
-	t click '.ar-pold'
+	t size 1280 860
+	t click '.ar-row-x'
+	t click '[title="Projects"]'
+	# The first older-session button now belongs to quill-notes. Only
+	# ledger-app's import.py has a real glimpse file in prototype/files.
+	t click '.ar-pbox:has([title="Settings for ledger-app"]) .ar-pold'
 	t click '.ar-ses-row.is-sel'
 	matrix session
 	t ctl move 600 180
 	t ctl wheel 0 800
 	shot native-session-files-landscape
 	t size 1280 860
-	t click '.ar-ses-file.is-glimpse'
+	t click '.ar-ses-file.is-glimpse[title$="/jobs/import.py"]'
 	matrix glimpse
 	t log
 	exit
 fi
 if [ "${1:-}" = widget ]; then
-	"$SB" --plugin "$here" --widgets '[{"id":"status"},{"id":"simul/queue"},{"id":"simul/queue","style":"text"}]' "$NAME" start
-	t key escape # a fresh Tern opens its macOS permissions sheet over the window
+	start --widgets '[{"id":"status"},{"id":"simul/queue"},{"id":"simul/queue","style":"text"}]'
 	t size 1280 860
 	t theme dark
 	scenario baseline
@@ -944,7 +1051,7 @@ fi
 # Sentence-case proof: the main roster, settings pages, keys and new-agent flow.
 # All state comes from the fixture; no message is sent and no folder is made.
 if [ "${1:-}" = case ]; then
-	t start
+	start
 	scenario baseline
 	t theme dark
 	case_shot() {
@@ -988,12 +1095,7 @@ if [ "${1:-}" = case ]; then
 	exit
 fi
 
-t start
-sleep 2
-# A fresh Tern can show its permissions sheet. Dismiss it, then focus the
-# roster: dismissing the sheet alone leaves the roster's keys inactive.
-t key escape
-t click '[title="Agents"]'
+start
 
 # --- 1728 x 1050, dark and light: both views of the baseline -------------------
 t size 1728 1050
@@ -1083,10 +1185,12 @@ sleep 1.5
 t key r
 shot restart-sheet
 t key escape
-t key shift+x
+# Only a working agent asks before closing. An idle one now offers Undo.
+t click '.ar-lane.is-working .ar-card-head'
+t key x
 shot close-sheet
 t key escape
-t key l
+t click '.ar-lane.is-working .ar-card-head'
 t key i
 shot interrupt-sheet
 t key escape
@@ -1114,7 +1218,7 @@ shot agents-rail
 # Two agents Tern no longer draws (`not drawn`): TOUCH's card open, with its
 # note and restart where the reply field would be, then its restart sheet.
 scenario undrawn
-t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
+open_title TOUCH
 shot undrawn
 t key r
 shot undrawn-sheet
@@ -1140,6 +1244,7 @@ sleep 3
 scenario error
 toast_shot error
 scenario noquestion
+open_title LEDGER
 shot no-question
 scenario otherwindow
 shot other-window
@@ -1148,7 +1253,7 @@ shot other-window
 # Lean has no parked agents; quiet is all clear with nothing working.
 scenario lean
 shot agents-lean
-scenario quiet
+quiet_roster
 shot quiet
 scenario baseline
 
@@ -1170,7 +1275,7 @@ shot projects-1000
 t key 1
 scenario pair
 shot pair-1000
-scenario quiet
+quiet_roster
 shot quiet-1000
 scenario baseline
 
@@ -1245,27 +1350,30 @@ scenario undrawn
 sleep 1.5
 t key escape
 sleep 1
-t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
+open_title TOUCH
 shot phone-undrawn
 # The view switch's closed-window row searches for its agents, even with
 # all_windows off. Show its working row in the working lane.
 scenario background
 sleep 1.5
 hold_row '.ar-row-views' 'Window 2 is closed'
+t key enter # Keep the filter and give the lane toggle back its tap.
 lane working
 shot phone-background
-t key /
-t key escape
+t click '.ar-row-x'
 scenario baseline
 lane working
 shot phone-working
 t key 2
+t ctl move 180 460
+t ctl wheel 0 -2400
+sleep 0.8
 shot phone-projects
 click_edge '.ar-pbox.ar-ord-2 .ar-phead'
 shot phone-projects-folded
 click_edge '.ar-pbox.ar-ord-2 .ar-phead'
-t key 1
-t key ,
+t click '.ar-row-views'
+hold_row '.ar-row-views' 'Settings'
 shot phone-settings
 t key escape
 sleep 3

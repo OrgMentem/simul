@@ -20,6 +20,12 @@ are unchanged, so each window can show the segments, the widget or both.
   needs you (a cache in its last quarter is in the queue, so it is warn too),
   `muted` when clear. `widget.css` fills the ring in the tone's colour (Tern
   fills plugin rings from `--wg-fill`, which only built-in widgets set).
+- **Hover card:** on Tern 0.9.27 the card replaces the tooltip: up to 6
+  agents as short `#n` rows (name, reason, compact cache) with a `Go to`
+  button that focuses that agent, then the head's cache and lifetime, the
+  queue order, the rest count, the working and idle counts, and what
+  a click does. Rows fit Tern's 296 px popover, so long text is clipped.
+  Older clients still read the tooltip below.
 - **Tooltip:** two columns: the head, its cache and where the lifetime comes
   from, the queue order, up to 6 queued agents with reason and cache, the
   working and idle counts, and what a click does.

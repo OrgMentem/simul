@@ -29,8 +29,22 @@ local Model = require("./model")
 local W = {}
 
 W.ID = "queue"
--- Queue lines in the tooltip.
+-- Queue lines in the tooltip; agent rows in the hover card too.
 W.TOOLTIP_ROWS = 6
+
+export type CardButton = {
+	id: string,
+	label: string,
+}
+
+export type CardRow = {
+	id: string?,
+	label: string?,
+	text: string,
+	href: string?,
+	tone: string?,
+	actions: { CardButton }?,
+}
 
 export type View = {
 	text: string,
@@ -39,6 +53,7 @@ export type View = {
 	title: string?,
 	command: string?,
 	value: number?,
+	card: { CardRow }?,
 }
 
 export type Counts = { working: number, idle: number }
@@ -69,6 +84,19 @@ local function failed(agent: radar.Agent): boolean
 	return agent.result == "failed" or agent.reason_kind == "failed"
 end
 
+-- Clips `text` to `max` characters on a UTF-8 boundary with "…".
+local function clip_text(text: string, max: number): string
+	local length = utf8.len(text)
+	if length == nil then
+		return if #text <= max then text else string.sub(text, 1, max - 1) .. "…"
+	end
+	if length <= max then
+		return text
+	end
+	local cut = utf8.offset(text, max) or (#text + 1)
+	return string.sub(text, 1, cut - 1) .. "…"
+end
+
 local function warm(state: cache.State): boolean
 	return (state.state == "warm" or state.state == "expiring") and state.left ~= nil and state.ttl ~= nil
 end
@@ -94,8 +122,89 @@ local function cache_words(state: cache.State): string
 	return string.format("cache %d min left", cache.minutes(state.left))
 end
 
--- The widget's view. `queue` is radar.attention's order. The tooltip is
--- `label: value` rows, which Tern's hover card draws as two columns.
+-- Compact cache words for a card row: "4m", "cold" or "".
+local function card_cache(state: cache.State): string
+	if state.state == "cold" then
+		return "cold"
+	end
+	if state.state == "unknown" or state.left == nil then
+		return ""
+	end
+	return string.format("%dm", cache.minutes(state.left))
+end
+
+-- A card row's text clipped to `max` characters on a UTF-8 boundary. Tern
+-- squeezes the label first when label + text do not fit its 272 px popover,
+-- so this clips the text instead, keeping the id up front.
+local function card_text(text: string, max: number): string
+	return clip_text(text, max)
+end
+
+-- The hover card rows for `W.view`: one row per queued agent (capped at
+-- TOOLTIP_ROWS, like the tooltip) plus summary rows for the head's cache,
+-- its lifetime, the queue order, the rest count and the totals. Measured
+-- Tern 0.9.27 popover: 272 px, ~7.1 px per character; a row with the Go to
+-- button keeps label + text within 28 characters, a row without a label
+-- within 38, so Tern never squeezes a label. Labels stay short ("#n");
+-- the agent's name leads the text, the tone carries the severity, and
+-- every clip lands on a UTF-8 boundary.
+function W.card(queue: { radar.Agent }, counts: Counts, now: number): { CardRow }
+	local rows: { CardRow } = {}
+	for i, agent in queue do
+		if i > W.TOOLTIP_ROWS then
+			break
+		end
+		local label = "#" .. tostring(i)
+		local body = W.short(agent) .. " " .. W.reason(agent)
+		local words = card_cache(cache.state(agent.cache, now))
+		if words ~= "" then
+			body ..= " · " .. words
+		end
+		table.insert(rows, {
+			id = tostring(agent.pane),
+			label = label,
+			text = card_text(body, 28 - #label),
+			tone = if failed(agent) then "error" else "warn",
+			actions = { { id = "go", label = "Go to" } },
+		})
+	end
+	if #queue > W.TOOLTIP_ROWS then
+		table.insert(rows, {
+			text = card_text(string.format("+%d more need you", #queue - W.TOOLTIP_ROWS), 38),
+			tone = "muted",
+		})
+	end
+	local head = queue[1]
+	if head ~= nil then
+		local head_cache = cache.state(head.cache, now)
+		local head_text = if head_cache.state == "unknown" then "Head " .. W.short(head) .. " · no cache yet"
+			elseif head_cache.state == "cold" then "Head " .. W.short(head) .. " · cache cold"
+			else string.format(
+				"Head %s · %dm left of %dm",
+				W.short(head),
+				cache.minutes(head_cache.left :: number),
+				math.floor((head_cache.ttl :: number) / 60 + 0.5)
+			)
+		table.insert(rows, { text = card_text(head_text, 38), tone = "muted" })
+		if head_cache.state ~= "unknown" then
+			table.insert(rows, {
+				text = card_text("Lifetime " .. (string.gsub(cache.basis(head.cache), "^lifetime ", "")), 38),
+				tone = "muted",
+			})
+		end
+	end
+	table.insert(rows, { text = "Soonest cold cache first", tone = "muted" })
+	table.insert(rows, {
+		text = card_text(string.format("%d working · %d idle", counts.working, counts.idle), 38),
+		tone = "muted",
+	})
+	table.insert(rows, { text = "Click to go to the head", tone = "muted" })
+	return rows
+end
+
+-- The widget's view. `queue` is radar.attention's order. The tooltip's
+-- `label: value` rows stay for older clients; `card` carries the same
+-- information as structured rows on 0.9.27 (the client's card wins).
 function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: Commands): View
 	local n = #queue
 	local also = string.format("Also: %d working · %d idle", counts.working, counts.idle)
@@ -106,6 +215,11 @@ function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: C
 			title = "Queue: nothing needs you\n" .. also .. "\nClick: show Simul",
 			command = commands.open,
 			value = 0,
+			card = {
+				{ text = "Nothing needs you", tone = "muted" },
+				{ text = string.format("%d working · %d idle", counts.working, counts.idle), tone = "muted" },
+				{ text = "Click shows Simul", tone = "muted" },
+			},
 		}
 	end
 	local head = queue[1]
@@ -153,9 +267,9 @@ function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: C
 		title = table.concat(lines, "\n"),
 		command = commands.head,
 		value = W.life(head_cache),
+		card = W.card(queue, counts, now),
 	}
 end
-
 -- Window-half state ----------------------------------------------------------------
 
 local state = {
@@ -165,8 +279,28 @@ local state = {
 	key = "",
 }
 
+local function card_key(card: { CardRow }?): string
+	local parts: { string } = {}
+	for _, row in card or {} do
+		table.insert(parts, string.format("%s|%s|%s|%s", row.id or "", row.label or "", row.text, row.tone or ""))
+		for _, act in row.actions or {} do
+			table.insert(parts, string.format("=%s:%s", act.id, act.label))
+		end
+	end
+	return table.concat(parts, "\n")
+end
+
 local function view_key(v: View): string
-	return string.format("%s|%s|%s|%s|%s", v.text, v.tone or "", v.title or "", v.command or "", tostring(v.value))
+	return string.format("%s|%s|%s|%s|%s|%s", v.text, v.tone or "", v.title or "", v.command or "", tostring(v.value), card_key(v.card))
+end
+
+-- The pane id of the widget card's Go to button (`ev.row`): nil unless the
+-- row id is a pane number.
+function W.action_pane(ev: { widget: string?, row: string?, act: string? }): number?
+	if ev.widget ~= W.ID or ev.act ~= "go" then
+		return nil
+	end
+	return tonumber(ev.row or "")
 end
 
 -- Offers the widget to the widget bar, once at the window half's load. Never

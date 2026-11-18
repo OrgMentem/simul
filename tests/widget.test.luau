@@ -107,6 +107,55 @@ do
 	check("failed head: error", h.tone == "error", h.tone)
 end
 
+-- The hover card: one row per agent, the pane id as the row id, a Go to
+-- button, error for failed agents, muted meta rows, and a cap.
+do
+	local function rows(v: any): { any }
+		return v.card :: { any }
+	end
+	local queue = {
+		agent(11, "W3: Fix the build", { reason_kind = "dialog", cache = warm(300, 225) }),
+		agent(22, "W2: Docs", { reason_kind = "failed" }),
+		agent(13, "Plain title", { state = "waiting_input" }),
+	}
+	local v = W.view(queue, COUNTS, NOW, COMMANDS)
+	local card = rows(v)
+	check("card: one row per agent plus meta rows", #card == 8, tostring(#card))
+	check("card: label #1", card[1].label == "#1", card[1].label)
+	check("card: row id is the pane id", card[1].id == "11" and card[2].id == "22" and card[3].id == "13", (card[1] :: any).id)
+	check("card: agent row has one Go to button", #(card[1].actions or {}) == 1 and card[1].actions[1].id == "go", "no go button")
+	check("card: name leads the agent text", string.find(card[1].text, "W3", 1, true) ~= nil, card[1].text)
+	check("card: warn for a queued agent", card[1].tone == "warn", card[1].tone)
+	check("card: error for a failed agent", card[2].tone == "error", card[2].tone)
+	check("card: agent cache is compact", string.find(card[1].text, "4m", 1, true) ~= nil, card[1].text)
+	local label_len = utf8.len(card[1].label) or 0
+	check("card: label plus text fits with the button", label_len + (utf8.len(card[1].text) or 0) <= 28, card[1].label .. " " .. card[1].text)
+	check("card: head row fits the popover", (utf8.len((card[4] :: any).text) or 0) <= 38, (card[4] :: any).text)
+	check("card: meta rows have no button and full width", card[7].actions == nil and card[7].label == nil, "meta row")
+	check("card: meta rows are muted", card[7].tone == "muted" and card[8].tone == "muted", "meta tone")
+	check("card: click hint has no period", (card[8] :: any).text == "Click to go to the head", (card[8] :: any).text)
+	check("card: title unchanged", has(v.title, "Head: W3 · dialog"), v.title)
+	check("card: empty queue has a card", #(rows(W.view({}, COUNTS, NOW, COMMANDS)) :: { any }) == 3, "empty card")
+	local long = {}
+	for i = 1, W.TOOLTIP_ROWS + 2 do
+		table.insert(long, agent(i, string.format("A%d: x", i)))
+	end
+	local lv = W.view(long, COUNTS, NOW, COMMANDS)
+	check("card: more row when the queue is long", has((rows(lv)[W.TOOLTIP_ROWS + 1] :: any).text, "more need you"), "no more row")
+	check("card: capped at TOOLTIP_ROWS agent rows", #(rows(lv) :: { any }) == W.TOOLTIP_ROWS + 5, tostring(#(rows(lv) :: { any })))
+	check("card: UTF-8 text clips on a boundary", string.find(W.card({ agent(1, "W3: x", { reason_kind = "Waits‑—long‑—reason‑—words‑—here‑—today", cache = warm(300, 225) }) }, COUNTS, NOW)[1].text, "�") == nil, "bad clip")
+	check("card: redraws when only the card changes", (function()
+		local warm_cache: { [string]: any } = warm(300, 225)
+		local a = W.view({ agent(1, "W3: x", { reason_kind = "dialog", cache = warm_cache }) }, COUNTS, NOW, COMMANDS)
+		local b = W.view({ agent(1, "W3: x", { reason_kind = "asks", cache = warm_cache }) }, COUNTS, NOW, COMMANDS)
+		return (a.title ~= b.title) and ((a.card :: { any })[1].text ~= (b.card :: { any })[1].text)
+	end)(), "view key misses the card")
+	check("action: go maps to the pane", W.action_pane({ widget = "queue", row = "22", act = "go" }) == 22, "action pane")
+	check("action: other widgets ignored", W.action_pane({ widget = "other", row = "22", act = "go" }) == nil, "widget leak")
+	check("action: other buttons ignored", W.action_pane({ widget = "queue", row = "22", act = "no" }) == nil, "act leak")
+	check("action: a missing row is quiet", W.action_pane({ widget = "queue", act = "go" }) == nil, "missing row")
+end
+
 -- A long queue: the tooltip lists TOOLTIP_ROWS agents and counts the rest.
 do
 	local queue = {}

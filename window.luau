@@ -2712,6 +2712,23 @@ local function jump_attention(cx: WindowCx)
 	reveal(cx, target.pane, target.session)
 end
 
+-- The widget card's Go to button (lib/widget.luau): focuses that row's
+-- pane, like the widget's click focuses the head. A pane that is gone
+-- (closed since the view was built) does nothing, quietly.
+tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx)
+	local pane = Cross.Widget.action_pane(ev :: any)
+	if pane == nil then
+		return
+	end
+	poll_if_due(cx)
+	local target = Model.by_pane(agents, pane)
+	if target == nil then
+		return
+	end
+	reveal(cx, target.pane, target.session)
+	return true
+end)
+
 -- Focuses the head of the queue: the agent the bar item names. The Hammerspoon
 -- hotkey sends this from another app, where "the next one after the focused
 -- pane" is not what the user means. Already there: nothing to do.

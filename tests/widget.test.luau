@@ -131,10 +131,12 @@ end
 
 -- rename transition (Agent Radar → Simul): remove in phase 3
 do
-	local left = table.freeze({ id = "cwd", style = "text" })
-	local old = table.freeze({ id = "agent-radar/queue", style = "ring", options = { size = 2 } })
-	local right = table.freeze({ id = "agents", style = "text" })
-	local widgets: { any } = table.freeze({ left, old, right })
+	local protected = { __metatable = false }
+	local left = setmetatable({ id = "cwd", style = "text" }, protected)
+	local old = setmetatable({ id = "agent-radar/queue", style = "ring", options = { size = 2 } }, protected)
+	local right = setmetatable({ id = "agents", style = "text" }, protected)
+	local original = setmetatable({ left, old, right }, protected)
+	local widgets: { any } = original
 	local writes = 0
 	local warnings: { string } = {}
 	local function warn(message: string) table.insert(warnings, message) end
@@ -145,6 +147,7 @@ do
 		end,
 		set = function(_, key: string, value: any)
 			assert(key == "widgets")
+			assert(getmetatable(value) == nil and getmetatable(value[2]) == nil)
 			writes += 1
 			widgets = value
 		end,
@@ -152,7 +155,7 @@ do
 	W.migrate_settings(cx, warn)
 	check("migration replaces the old id in place", writes == 1 and #warnings == 0 and #widgets == 3 and widgets[2].id == "simul/queue")
 	check("migration keeps the other fields and leaves the original entry alone",
-		widgets[2].style == old.style and widgets[2].options == old.options and old.id ~= widgets[2].id)
+		widgets[2].style == old.style and widgets[2].options == old.options and original[2] == old and old.id == "agent-radar/queue")
 	check("migration keeps the other widgets unchanged", widgets[1] == left and widgets[3] == right)
 	W.migrate_settings(cx, warn)
 	check("migration does not write if the old id is absent", writes == 1 and #warnings == 0)

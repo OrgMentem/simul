@@ -1,5 +1,23 @@
 # Agent Radar changelog
 
+## Changes in 0.156.1
+
+- **Fix: omp's buttons no longer overlap on the phone** (user, 2026-11-18:
+  "the note and submit buttons overlap"). Hide, Cancel, Next, Note and
+  Submit did not fit at the card's width, and the row shrank Note's
+  wrapper under its button, so Submit lay over Note. Now Note keeps its
+  width, the buttons take 12 px padding and 13 px text (still 40 px high),
+  Hide has no ring (as Tern draws it in a dock), and a row that still does
+  not fit wraps Submit to a second row at the right. Seen in a sandbox: one
+  row at 402 px, Submit on a second row at 360 px.
+- **A closed card draws omp's drawer folded** (user, 2026-11-18: "i see
+  the old ask form style appear, ie if i tap the card header"). A tap on the
+  open card's header folds it, and a folded or closed card showed the
+  card's old question, rows and Next. Now a closed card with omp's drawer
+  shows the drawer as omp's Hide draws it: `Question`, the shown tab's
+  title, **Cancel** and **Show**; **Show** opens the card. On the Mac too:
+  a closed card's options no longer take a click there.
+
 ## Changes in 0.156.0
 
 The card menus (right-click, or touch and hold on the phone; user,

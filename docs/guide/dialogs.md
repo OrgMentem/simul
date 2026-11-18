@@ -20,9 +20,14 @@ answers it in place, on the Mac and on the phone:
   that field is open, a tap on an option puts the typed text into the
   answers, then picks the option (0.154.1). **Hide**
   folds the drawer on the card only, and **Show** opens it again. **Cancel**
-  is omp's own: the agent hears that the question was cancelled. A closed
-  card, and a dialog whose nodes the list does not hold (an older omp, or a
-  drawer over 500 nodes), keep the card's own rows.
+  is omp's own: the agent hears that the question was cancelled. On the
+  phone the buttons are 40 px high; when they do not fit in one row,
+  **Submit** goes to a second row at the right (0.156.1). A closed card
+  draws the drawer folded, as omp's Hide draws it: `Question`, the shown
+  tab's title, **Cancel** and **Show**, which opens the card (0.156.1;
+  before, a closed card and a card folded by a tap on its header showed the
+  card's own rows). A dialog whose nodes the list does not hold (an older
+  omp, or a drawer over 500 nodes) keeps the card's own rows.
 - *What it asked with* (0.30.0; the user: "the card should also show the
   pre-question response"): the open card shows the message the agent wrote
   with its question, the text before its `ask` call, and the question and

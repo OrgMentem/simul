@@ -1389,8 +1389,9 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	if now_dialog ~= nil or dialog then
 		local head: { any }
 		-- The open card draws omp's own drawer when the list has its nodes
-		-- (lib/v_drawer.luau), in the place of the card's question and rows.
-		local drawer = if open and now_dialog ~= nil then VDrawer.card(ctx, agent, dialog_field) else nil
+		-- (lib/v_drawer.luau), in the place of the card's question and rows;
+		-- a closed card draws it folded, as omp hides it.
+		local drawer = if now_dialog == nil then nil elseif open then VDrawer.card(ctx, agent, dialog_field) else VDrawer.folded(ctx, agent)
 		if drawer ~= nil then
 			head, ask = {}, drawer
 		elseif now_dialog ~= nil and live ~= nil then

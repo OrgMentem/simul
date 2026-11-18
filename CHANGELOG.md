@@ -1,5 +1,24 @@
 # Agent Radar changelog
 
+## Changes in 0.157.0
+
+The card menus again (user, 2026-11-18: "isnt 'copy header text' more
+accurate? can all the copy options be grouped?"):
+
+- **The copy entries are one group.** Each menu now has a group of what opens
+  somewhere else (New agent here, Open terminal here, Open in git block, Show
+  in Files pane), then a group of what copies (Copy path, Copy last message,
+  Copy resume command, …), which Tern's copy row ends. Before, the copy entries
+  sat among the open entries and Tern's row came last, after omp's commands.
+  A project card's **Dismiss all that need you** comes after the copy group.
+- **The copy row names the part it copies.** Tern copies only the node you
+  held (Tern 0.9.26 sandbox), so "header" is right only on an open card:
+  **Copy header text** on an open card's header (a crew's or a member's) and on
+  a project card; **Copy card text** on a closed card, which copies all of
+  it; **Copy cache line text**, **Copy context line text**, **Copy quick
+  replies text** or **Copy body text** on those parts of an open card;
+  **Copy line text** and **Copy row text** as before.
+
 ## Changes in 0.156.1
 
 - **Fix: omp's buttons no longer overlap on the phone** (user, 2026-11-18:

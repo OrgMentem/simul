@@ -15,15 +15,25 @@ cursor's selection.
 
 Tern adds its own **Copy** to every menu that does not name one. It copies
 all the text of the node you held: omp's title glyph, the title, a kind pill
-such as `asks`, counts such as `· 4/6`, the step line. Since 0.156.0 each
-card, line and row menu names that row itself, last, after a line: **Copy
-card text** on a card or a project card, **Copy line text** on an agent's
-line or a past session's line, **Copy row text** on a background row. It
-still copies the same text: a plugin cannot remove Tern's row or choose its
-text (Tern 0.9.26 sandbox, 2026-11-18; a Stencil request is drafted). A card
-whose menu sits around its fields copies only the part you held (the header,
-the text, the context line). The plugin's own entries (**Copy path**, **Copy
-last message**) copy only their one thing.
+such as `asks`, counts such as `· 4/6`, the step line. Each menu names that
+row itself (0.156.0), at the end of its copy group (0.157.0; user,
+2026-11-18: "can all the copy options be grouped?"), with the part it copies
+(Tern 0.9.26 sandbox, 2026-11-18):
+
+| You hold | The row | It copies |
+| --- | --- | --- |
+| A closed card | **Copy card text** | the whole card: the header and its preview or step lines |
+| An open card's header (a crew's header, a member's header) | **Copy header text** | that header: glyph, title, age or kind pill |
+| An open card's cache line, context line or quick replies | **Copy cache line text**, **Copy context line text**, **Copy quick replies text** | that part only |
+| An open parked card's body | **Copy body text** | that part only |
+| A project card | **Copy header text** | its header: tile letter, name, cache state |
+| An agent's line or a past session's line | **Copy line text** | that line |
+| A background row | **Copy row text** | that row |
+
+It still copies the node's text: a plugin cannot remove Tern's row or
+choose its text (a Stencil request is drafted). The plugin's own entries
+(**Copy path**, **Copy last message**, **Copy resume command**) copy only
+their one thing.
 
 On a small pane the menus leave out the entries that act in the Mac window:
 **Open terminal here**, **Open in git block** and **Show in Files pane**
@@ -47,9 +57,9 @@ replies opened the agent's menu.
 | Where | Entries |
 | --- | --- |
 | An agent's card or line | the agent entries below, when their conditions hold |
-| A background agent's row (in a closed window) | **Copy path**, **Open terminal here** (not on a small pane), when its folder is known; **Copy row text** |
-| A project card (its header and the space between its lines) | **Copy path**, **Open terminal here**, **Open in git block** (these two not on a small pane) when its folder is known; **Dismiss all that need you** with two or more agents in its needs-you lane; **Copy card text** |
-| A past session's line | **Copy session file path**, **Copy resume command**; also **Copy path** and **Open terminal here** (not on a small pane) when the project's folder is known; **Copy line text** |
+| A background agent's row (in a closed window) | **Open terminal here** (not on a small pane), then **Copy path**, when its folder is known; **Copy row text** |
+| A project card (its header and the space between its lines) | **Open terminal here**, **Open in git block** (not on a small pane), then **Copy path**, when its folder is known; **Copy header text**; then **Dismiss all that need you** with two or more agents in its needs-you lane |
+| A past session's line | **Open terminal here** (not on a small pane) when the project's folder is known; then **Copy session file path**, **Copy path** (when the folder is known), **Copy resume command**, **Copy line text** |
 | An option of omp's drawer in the open card (0.153.0) | **Add a note**, as omp's own option menu: the note field opens for that option |
 
 A menu that would hold only its header is not attached, such as an unknown
@@ -58,10 +68,10 @@ count.
 
 ## Agent entries
 
-The entries come in groups, in this order (0.140.0): what moves the card,
-then its folder and text, then omp's context commands, then its models, and
-**Close the agent** last. A line divides two groups. A label is a verb and its
-object, without articles.
+The entries come in groups, in this order (0.140.0; split in 0.157.0): what
+moves the card, then what opens somewhere else, then what copies, then omp's
+context commands, then its models, and **Close the agent** last. A line
+divides two groups. A label is a verb and its object, without articles.
 
 What moves the card:
 
@@ -80,16 +90,21 @@ What moves the card:
 - **Leave crew (reports to you)** shows for a spawned omp session
   that does not report to you.
 
-Its folder and text:
+What opens somewhere else:
 
 - **New agent here** shows when the agent has a folder, outside
   the projects view, where the project header already has a plus.
-- **Copy path** shows when the agent has a folder.
-- **Copy last message** shows when the agent has a nonempty message.
 - **Open terminal here** shows when the agent has a folder, on a pane that
   is not small.
 - **Open in git block** and **Show in Files pane**
   show when that folder has an absolute path, on a pane that is not small.
+
+What copies:
+
+- **Copy path** shows when the agent has a folder.
+- **Copy last message** shows when the agent has a nonempty message.
+- **Copy card text**, **Copy header text** or another part's row (table
+  above) ends the group: Tern's own copy of the text you held.
 
 omp's commands, for an omp at its prompt or working, while Tern still draws it:
 
@@ -116,9 +131,6 @@ Last:
 
 - **Close the agent** shows only on a parked agent's row in the idle lane.
   It opens the confirmation sheet and uses red text.
-- **Copy card text** (**Copy line text** on an agent's line in the projects
-  view) ends every agent menu, after a line: Tern's own copy of the text you
-  held.
 
 ## What the entries do
 

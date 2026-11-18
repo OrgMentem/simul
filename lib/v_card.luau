@@ -1889,7 +1889,13 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	end
 	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
 	-- menu, except over its text fields, which keep their own (Paste).
-	local children = U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card")))
+	-- Tern's copy takes the held part: all of a closed card, one part of an
+	-- open one (its header, cache line, context line, quick replies).
+	local menu = Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"))
+	local children = U.menu_around_fields(kids, menu)
+	if open then
+		Menus.label_parts(children, menu)
+	end
 	-- A copy from this card's menu: a check pops on it (C11).
 	if ctx.copied ~= nil and ctx.copied["a" .. agent.pane] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["a" .. agent.pane]))

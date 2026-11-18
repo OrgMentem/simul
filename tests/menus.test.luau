@@ -129,8 +129,8 @@ end
 local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600, seen = false } })
 local menu = agent_menu(needs, "agents")
 check(
-	"needs-you card: snooze and mark as done first, then new agent, copy path, copy message, terminal, git block, Files pane (its x closes it; no jump or reply: a click reaches them)",
-	table.concat(ids(menu), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 terminal=/work/ledger git-agent=7 files-agent=7 copy",
+	"needs-you card: snooze and mark as done first, then new agent, terminal, git block, Files pane, then copy path, copy message and the card's text (its x closes it; no jump or reply: a click reaches them)",
+	table.concat(ids(menu), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger terminal=/work/ledger git-agent=7 files-agent=7 copy-path=a7|/work/ledger copy-text=7 copy",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
@@ -236,13 +236,13 @@ check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", 
 local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 1 }
 local pmenu = Menus.project(facts) or {}
 check(
-	"project card: copy path, a terminal and the git block (no new agent, resume, older, restart or fold: the card's controls do them)",
-	table.concat(ids(pmenu), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger copy",
+	"project card: a terminal and the git block, then copy path and the header's text (no new agent, resume, older, restart or fold: the card's controls do them)",
+	table.concat(ids(pmenu), " ") == "terminal=/work/ledger git=/work/ledger copy-path=/work/ledger copy",
 	table.concat(ids(pmenu), " ")
 )
 check("the project header names it; ids are acts; separators tidy", pmenu[1].header == "ledger" and wellformed(pmenu) and tidy(pmenu))
 local many = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {}
-check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger dismiss-all=p:ledger copy", table.concat(ids(many), " "))
+check("two or more agents that need you: dismiss all of them, after the copy group", table.concat(ids(many), " ") == "terminal=/work/ledger git=/work/ledger copy-path=/work/ledger copy dismiss-all=p:ledger", table.concat(ids(many), " "))
 check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
 -- A copy entry names the row it came from, so one check pops on that row only.
 local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
@@ -257,12 +257,12 @@ end
 local bare = Menus.project({ name = "", cwd = nil, needs = 0 })
 check("the unknown project with nothing to offer has no menu (not a header alone)", bare == nil)
 local bare_many = Menus.project({ name = "", cwd = nil, needs = 3 }) or {}
-check("the unknown project with several needs-you agents: dismiss all", table.concat(ids(bare_many), " ") == "dismiss-all=p: copy")
+check("the unknown project with several needs-you agents: dismiss all", table.concat(ids(bare_many), " ") == "copy dismiss-all=p:")
 local past: C.PastSession = { file = "/s/b.jsonl", title = "an older chat", at = NOW - 99 } :: any
 local past_menu = Menus.past(past, facts)
 check(
-	"past line: copy its file's path, the folder's, the resume command and a terminal (no resume or card entries)",
-	table.concat(ids(past_menu), " ") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl terminal=/work/ledger copy",
+	"past line: a terminal, then copy its file's path, the folder's, the resume command and the line's text (no resume or card entries)",
+	table.concat(ids(past_menu), " ") == "terminal=/work/ledger copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl copy",
 	table.concat(ids(past_menu), " ")
 )
 check(
@@ -271,16 +271,33 @@ check(
 )
 check("the past line's menu is well formed and tidy", wellformed(past_menu) and tidy(past_menu) and past_menu[1].header == "an older chat")
 
--- Tern's own copy row: named, so Tern adds no bare Copy; last, after a line;
--- its label says what it copies.
+-- Tern's own copy row: named, so Tern adds no bare Copy; it closes the copy
+-- group (user, 2026-11-18: "can all the copy options be grouped?"); its
+-- label says what the held node is.
+local function group_of(m: { any }, id: string): string
+	local group: { string } = {}
+	for _, e in m do
+		if e == "-" then
+			if table.find(group, id) ~= nil then
+				break
+			end
+			group = {}
+		elseif type(e) == "table" and e.id ~= nil then
+			table.insert(group, e.id)
+		end
+	end
+	return if table.find(group, id) ~= nil then table.concat(group, " ") else ""
+end
 do
-	local last = menu[#menu]
-	check("the copy row comes last, after a line, and names the card", last.id == "copy" and last.label == "Copy card text" and menu[#menu - 1] == "-")
+	check("the copy entries are one group, the copy row last in it", group_of(menu, "copy") == "copy-path=a7|/work/ledger copy-text=7 copy" and entry(menu, "copy").label == "Copy card text", group_of(menu, "copy"))
+	local busy = Menus.agent(agent(20, "working", "working", { omp = current, text = "done" }), "agents", NOW, roles) or {}
+	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "cmd=20:handoff") :: number), table.concat(ids(busy), " "))
 	local line = Menus.agent(needs, "projects", NOW, nil, nil, { noun = "line" }) or {}
-	check("an agent's line names a line", line[#line].label == "Copy line text")
+	check("an agent's line names a line", entry(line, "copy").label == "Copy line text")
+	check("an open card names its header", entry(Menus.agent(needs, "agents", NOW, nil, nil, { noun = "header" }) or {}, "copy").label == "Copy header text")
 	local row = Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, { noun = "row" }) or {}
-	check("a background row names a row", row[#row].label == "Copy row text" and wellformed(row) and tidy(row))
-	check("a past line names a line", (Menus.past(past, facts, { noun = "line" }))[#past_menu].label == "Copy line text")
+	check("a background row names a row; its copy entries are one group", entry(row, "copy").label == "Copy row text" and group_of(row, "copy") == "copy-path=g4|/work/ledger copy" and wellformed(row) and tidy(row))
+	check("a past line names a line; its copy entries are one group", entry(Menus.past(past, facts, { noun = "line" }), "copy").label == "Copy line text" and group_of(past_menu, "copy") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl copy")
 	check("a menu with only its header still has none (no copy row alone)", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil and Menus.background({ pane = 5, title = "bg", cwd = "" } :: any) == nil)
 end
 
@@ -320,6 +337,14 @@ Fake.walk(open_card, function(node: Fake.Node, parents: { Fake.Node })
 end)
 check("an open card's text fields sit under no menu", fields > 0 and covered == 0, string.format("%d fields, %d menus around them", fields, covered))
 check("the open card's header still carries the menu", has(menu_of(Fake.by_key(open_card, "main")), "dismiss=7"))
+check("an open card's copy row names its header, a closed card's the card", entry(menu_of(Fake.by_key(open_card, "main")), "copy").label == "Copy header text" and entry(menu_of(card_head), "copy").label == "Copy card text")
+check("each other open part names itself (Tern copies only the held part)", (function(): boolean
+	local quick = Fake.by_key(open_card, "quick")
+	local ctx_line = Fake.by_key(open_card, "ctx")
+	return quick ~= nil and entry(menu_of(quick), "copy").label == "Copy quick replies text"
+		and ctx_line ~= nil and entry(menu_of(ctx_line), "copy").label == "Copy context line text"
+		and has(menu_of(quick), "dismiss=7")
+end)())
 ui.open = nil
 
 ui.view = "projects"

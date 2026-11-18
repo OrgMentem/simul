@@ -694,7 +694,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 		class ..= " is-c" .. tostring(project.color)
 	end
 	local facts = facts_of(box)
-	local menu = Menus.project(facts, Menus.place(ctx.ui, "card"))
+	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
 	local children: { any } = { header(box, ctx, menu) }
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))

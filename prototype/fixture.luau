@@ -3881,7 +3881,6 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		return false, "the agent changed"
 	end
 	local undo = string.match(text, "^/simul%-uncompact (%a+)$")
-	undo = undo or string.match(text, "^/radar%-uncompact (%a+)$") -- rename transition (Agent Radar → Simul): remove in phase 3
 	local switch = string.match(text, "^/switch (%S+)$")
 	if undo ~= nil or switch ~= nil then
 		local m = mutations()

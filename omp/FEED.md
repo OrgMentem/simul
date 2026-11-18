@@ -211,7 +211,6 @@ Closed edges no longer create crews; their delivery facts still place completed 
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
 A second guard refuses a bash call that starts omp in a Tern pane (`tern new|split … -- omp`, also through `env`, `exec` or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`): the spawn tool does that and records the lineage.
 The spawn tool runs `tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry. A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
-During the rename, the extension falls back to `TERN_RADAR_SPAWN` and removes both spawn variables at load.
 
 Three messages follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Simul's leave or join choice (`reports_v1.<session>` in `plugin-data/simul/kv.json`, beside Tern's daemon socket; a choice counts while it is newer than the lineage).
 
@@ -365,7 +364,6 @@ snapcompact refuses, the full context remains and a notification gives the
 reason. Tree navigation changes the active branch; it does not delete the old
 summary or its branch.
 
-During the rename, `/radar-uncompact` runs the same command with the same arguments.
 
 `tools/cold-recommend` accepts one JSON object on stdin:
 `{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON

@@ -50,15 +50,6 @@ return function(source)
 	eq(J.decode(f.file).mode, nil, "writer: cannot-name clears own mode")
 	M.focus_observe(state, { error = "assertions_unknown", modes = value.modes, looks = value.looks }, f.api)
 	eq(f.writes, 1, "writer: cannot-name clears only once")
-	-- rename transition (Agent Radar → Simul): remove in phase 3
-	f, state = fixture('{"version":1,"mode":"Atlas","by":"agent-radar-hammerspoon"}'), {}
-	M.focus_observe(state, { error = "assertions_unknown" }, f.api)
-	eq(J.decode(f.file).mode, nil, "writer: cannot-name clears legacy owned mode")
-	eq(J.decode(f.file).by, "simul-hammerspoon", "writer: clearing a legacy file writes the new tag")
-	f.file = f.file:gsub('"by":"simul%-hammerspoon"', '"by":"agent-radar-hammerspoon"')
-	M.focus_observe(state, value, f.api)
-	eq(J.decode(f.file).mode, "Atlas", "recovery: restores a matching legacy clear")
-	eq(J.decode(f.file).by, "simul-hammerspoon", "recovery: restoring a legacy clear writes the new tag")
 	for _, initial in { external, false } do
 		f = fixture(initial or nil)
 		M.focus_observe({}, { error = "assertions_unreadable" }, f.api)

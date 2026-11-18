@@ -44,7 +44,6 @@ check("parse: a name runs into other text", Commands.parse("/btw?") == nil)
 check("check: a handoff to a working agent waits for its turn to end", Commands.check("/handoff", true) == "hold")
 check("check: a compaction too", Commands.check("/compact soft", true) == "hold")
 check("check: restoring context waits for the turn to end", Commands.check("/simul-uncompact full", true) == "hold")
-check("check: the old restore command also waits", Commands.check("/radar-uncompact full", true) == "hold") -- rename transition (Agent Radar → Simul): remove in phase 3
 check("check: an idle agent takes them now", Commands.check("/handoff", false) == "send")
 check("check: a side question goes beside the turn", Commands.check("/btw what now?", true) == "send")
 local verdict, why = Commands.check("/model haiku", false)

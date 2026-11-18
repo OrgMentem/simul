@@ -30,7 +30,6 @@ guards = [
     ('first look', 'elseif first and existing and M.focus_text(existing, 0) == M.focus_text(value, 0) then', 'elseif false then', 'writer: first look compares file'),
     ('writer ownership', 'if not existing or not existing.mode or not focus_owned(raw.by) then return false end', 'if not existing or not existing.mode then return false end', 'writer: cannot-name leaves another writer'),
     ('clear own unknown mode', 'if not existing or not existing.mode or not focus_owned(raw.by) then return false end', 'if true then return false end', 'writer: cannot-name clears own mode'),
-    ('legacy writer ownership', 'if by == "agent-radar-hammerspoon" then return true end', 'if false then return true end', 'writer: cannot-name clears legacy owned mode'),  # rename transition (Agent Radar → Simul): remove in phase 3
     ('retain modes', 'modes = value.modes or existing.modes', 'modes = value.modes', 'writer: failed read preserves modes'),
     ('retain looks', 'looks = value.looks or existing.looks', 'looks = value.looks', 'writer: failed read preserves looks'),
     ('retry first failure', 'if value.error and not confirmed then return "retry" end', 'if false then return "retry" end', 'writer: failed read requests delayed retry'),

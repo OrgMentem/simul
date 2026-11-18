@@ -199,10 +199,8 @@ function lineageIn(sm: FeedCtx["sessionManager"]): Lineage | null {
 // Read once at load and removed from this process's environment, so nothing
 // the agent runs (a bash call, a nested omp) inherits it.
 let spawnedAs: Lineage | null = (() => {
-	let raw = process.env[SPAWN_ENV];
-	raw ??= process.env.TERN_RADAR_SPAWN; // rename transition (Agent Radar → Simul): remove in phase 3
+	const raw = process.env[SPAWN_ENV];
 	delete process.env[SPAWN_ENV];
-	delete process.env.TERN_RADAR_SPAWN; // rename transition (Agent Radar → Simul): remove in phase 3
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
@@ -2748,7 +2746,6 @@ export default function simulFeed(pi: FeedApi) {
 		},
 	};
 	pi.registerCommand?.("simul-uncompact", uncompact);
-	pi.registerCommand?.("radar-uncompact", uncompact); // rename transition (Agent Radar → Simul): remove in phase 3
 
 	main("session_compact", (f, event) => {
 		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");

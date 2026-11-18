@@ -11,7 +11,7 @@ local function check(name: string, ok: boolean)
 	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
 end
 local OPUS, SONNET = "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"
-local UNCOMPACT = "radar-uncompact" -- rename transition (Agent Radar → Simul): remove in phase 3
+local UNCOMPACT = "simul-uncompact"
 local function make()
 	local now, timers, calls, writes, encoded = 0, {}, {}, {}, {}
 	local store = { model_roles = { slow = OPUS, default = SONNET }, cold_catalog_v1 = { models = {

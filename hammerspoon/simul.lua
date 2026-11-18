@@ -244,7 +244,6 @@ end
 local FOCUS_BY = "simul-hammerspoon"
 
 local function focus_owned(by)
-  if by == "agent-radar-hammerspoon" then return true end -- rename transition (Agent Radar → Simul): remove in phase 3
   return by == FOCUS_BY
 end
 

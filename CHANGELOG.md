@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.166.0
+
+- **The rename to Simul is complete.** Every omp in the user's Tern now runs
+  the Simul extension, so the one-release transition is gone: Simul sends
+  `/simul-uncompact`, the extension no longer answers `/radar-uncompact` or
+  reads `TERN_RADAR_SPAWN`, the Hammerspoon module owns only a focus file
+  that says `simul-hammerspoon`, a window no longer renames an
+  `agent-radar/queue` widget, and `tools/migrate-to-simul.sh` is gone.
+
 ## Changes in 0.165.0
 
 - **The rename to Simul reaches the inside names.** The core module is

@@ -4994,7 +4994,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
 			or command == "compact snapcompact" or command == "compact remote"
 			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
-			or command == "radar-uncompact snapcompact" or command == "radar-uncompact full" -- rename transition (Agent Radar → Simul): remove in phase 3
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
 			local draft = Reply.draft(roster.ui, agent, os.time())

@@ -8,7 +8,7 @@ Cold.CATALOG_KEY = "cold_catalog_v1"
 Cold.COUNTS_KEY = "cold_counts_v1"
 Cold.SETTINGS_KEY = "cold_settings_v1"
 
-local UNCOMPACT = "radar-uncompact" -- rename transition (Agent Radar → Simul): remove in phase 3
+local UNCOMPACT = "simul-uncompact"
 Cold.UNCOMPACT_SNAP = UNCOMPACT .. " snapcompact"
 Cold.UNCOMPACT_FULL = UNCOMPACT .. " full"
 

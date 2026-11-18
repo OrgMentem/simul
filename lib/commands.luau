@@ -46,7 +46,6 @@ local KINDS: { [string]: Kind } = {
 	compact = "context",
 	shake = "context",
 	["simul-uncompact"] = "context",
-	["radar-uncompact"] = "context", -- rename transition (Agent Radar → Simul): remove in phase 3
 }
 
 -- What the card says while a context command runs and omp shows nothing.
@@ -55,7 +54,6 @@ local RUNNING: { [string]: string } = {
 	compact = "omp is compacting the context",
 	shake = "omp is shaking the context",
 	["simul-uncompact"] = "omp is restoring the context",
-	["radar-uncompact"] = "omp is restoring the context", -- rename transition (Agent Radar → Simul): remove in phase 3
 }
 
 -- How long a command's outcome is looked for, from its send (seconds): a

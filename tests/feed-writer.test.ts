@@ -121,10 +121,8 @@ try {
 	// The fixture session is a spawned child: the module reads its lineage once.
 	const spawnedLineage = { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: "spawn01", at: 1000 };
 	process.env.SIMUL_SPAWN = JSON.stringify(spawnedLineage);
-	process.env.TERN_RADAR_SPAWN = JSON.stringify({ ...spawnedLineage, spawn_id: "old-spawn" }); // rename transition (Agent Radar → Simul): remove in phase 3
 	const { default: install } = await import("../omp/simul-feed.ts");
 	assert.equal(process.env.SIMUL_SPAWN, undefined, "the spawn variable leaves the environment at load");
-	assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the old variable also leaves the environment"); // rename transition (Agent Radar → Simul): remove in phase 3
 	const warnings: unknown[] = [];
 	let handoff: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
 	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string; keep_open?: boolean };
@@ -193,21 +191,6 @@ try {
 			return { code: enterFails && args[2] === "keys" ? 1 : 0, stdout: "", stderr: enterFails ? "enter failed" : "" };
 		},
 	};
-	{ // rename transition (Agent Radar → Simul): remove in phase 3
-		// Load a fresh module instance to test its import with only the old variable.
-		const legacyPath = path.join(dir, "legacy-spawn.ts");
-		fs.copyFileSync(path.join(import.meta.dir, "../omp/simul-feed.ts"), legacyPath);
-		process.env.TERN_RADAR_SPAWN = JSON.stringify(spawnedLineage);
-		const { default: installLegacy }: { default: typeof install } = await import(legacyPath);
-		assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the old variable leaves the environment at load");
-		const entries: typeof appended = [];
-		installLegacy({ on: api.on, appendEntry: (customType, data) => entries.push({ customType, data }) });
-		emit("session_start");
-		emit("session_shutdown");
-		handlers.clear();
-		assert.deepEqual(entries, [{ customType: "tern-radar-lineage", data: spawnedLineage }]);
-		console.log("ok   lineage: a child of an old lead still records its lineage");
-	}
 
 	install(api);
 	emit("session_start");
@@ -965,14 +948,6 @@ try {
 		registerCommand(name, options) { coldCommands.set(name, options.handler); } });
 	const uncompact = coldCommands.get("simul-uncompact");
 	assert.ok(uncompact);
-	{ // rename transition (Agent Radar → Simul): remove in phase 3
-		const legacyUncompact = coldCommands.get("radar-uncompact");
-		assert.ok(legacyUncompact);
-		assert.equal(legacyUncompact, uncompact, "both command names register the same handler");
-		await legacyUncompact("invalid", coldCtx);
-		await uncompact("invalid", coldCtx);
-		assert.deepEqual(notices.splice(0), Array(2).fill("Simul: use /simul-uncompact [snapcompact|full]."));
-	}
 	const coldEmit = (name: string, event: Record<string, unknown> = {}) => coldHandlers.get(name)!(event, coldCtx);
 	const coldFeed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
 	const resetCold = (entries: Entry[]) => { branch = entries; coldEmit("session_tree"); flush(); };

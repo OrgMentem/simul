@@ -6,7 +6,11 @@ px layouts when its pane is that narrow, so in a 1728 px window split with
 a shell (835 px each) it shows the two stacks: the roster puts its pane's
 width classes on its roots (`pw-1100`, `pw-900`; `lib/contracts.luau`
 `pane_class`), and a generated copy of each 1100 and 900 px `@media` block
-follows it under those classes (`tools/pane_css.py`). The phone's layouts
+follows it under those classes (`tools/pane_css.py`). The classes follow
+the Mac's pane (0.170.1): Tern gives the pane the size of the client that
+holds it, and one view serves the Mac and the iPhone, so while the iPhone
+holds the pane the roster keeps the last size that is not a phone's (under
+65 columns or 25 rows, the Return key's guess). The phone's layouts
 (640 px, 520 px, 500 px high) follow the window alone, at once:
 - Above 1100 px: three columns, needs you, working and idle.
   Needs you is 1.5 times wider (3 : 2 : 2), except when all clear.

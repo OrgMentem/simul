@@ -5751,7 +5751,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `active_card` at `spot` fades every card but the active one
 	-- (cards.css); `bar_hide` hides Tern's phone top bar (base.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. C.pane_class(ui.settings_cols)
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. C.pane_class((C.desk(ui)))
 	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
 	return U.node("col", nil, { U.div(class, children, "app") })
@@ -5838,8 +5838,7 @@ tern.block.define("roster", {
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
 		local ui = roster.ui
-		roster.ui.settings_cols, roster.ui.settings_rows = cx.cols, cx.rows
-		roster.ui.return_touch = require("./lib/return_key").touch(cx.cols, cx.rows)
+		C.note_size(roster.ui, cx.cols, cx.rows)
 		if roster.excess then
 			return {
 				main = U.node("col", nil, {
@@ -5966,8 +5965,7 @@ tern.block.define("roster", {
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
 		roster.view_state.prompt_shown = nil
-		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
-		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
+		C.note_size(roster.ui, cols, rows)
 		-- The new-agent form's search sits in the one row on a narrow pane.
 		local narrow = C.narrow(cols, rows)
 		local new_sheet = roster.ui.sheet

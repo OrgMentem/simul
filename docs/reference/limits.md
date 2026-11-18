@@ -1,5 +1,16 @@
 # Limits
 
+- **The Mac's layout while the iPhone holds the pane (0.170.1):** the
+  roster cannot tell its clients apart (Tern hands a block one size, that
+  of the client holding the pane), so it guesses by size: under 65
+  columns or 25 rows is a phone, as for the Return key. A Mac pane that
+  small keeps the layout of the last larger one (its pane classes, its
+  lanes' columns and their reading hold) until it is larger again. The
+  Return key, the narrow row, the menus and the drawers follow the client
+  in hand, so while the phone holds the pane the Mac's drawers and menus
+  take the phone's form until a Mac key takes it back. Not checked with a
+  real iPhone and Mac at once: a sandbox has one window.
+
 - **Lane moves on Tern's layout transitions (0.170.0):** the transition
   belongs to the whole lanes container, so a render that must not glide
   stops every card's glide, not one card's. A lane move jumps, as a closed

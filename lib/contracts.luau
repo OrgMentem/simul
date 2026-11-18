@@ -1274,6 +1274,10 @@ export type Ui = {
 	return_touch: boolean?,
 	settings_cols: number?,
 	settings_rows: number?,
+	-- The pane's last size that is not a phone's (Contracts.note_size): the
+	-- Mac's layout follows it. Never saved.
+	desk_cols: number?,
+	desk_rows: number?,
 	focus_panel: boolean?,
 	focus_cursor: number?,
 	focus_info: boolean?,
@@ -2041,6 +2045,7 @@ end
 -- `@media` alone, because the host learns the pane's size late when the
 -- iPhone takes the pane (0.101.0 drew every width from these classes, and a
 -- phone showed the wide layout for about 10 s at each open; 2026-11-13).
+-- Callers pass the Mac's size (Contracts.desk), not the phone's.
 -- Cells are 7.8 x 16.1 px at Tern's default font (sandbox, 2026-11-12: a
 -- full tab 1100 px wide is 136 columns, 900 px 111).
 local PANE_STEPS: { { number } } = { { 1100, 136 }, { 900, 111 } }
@@ -2053,6 +2058,35 @@ function Contracts.pane_class(cols: number?): string
 		end
 	end
 	return out
+end
+
+-- One view serves every client of the roster's pane, and Tern gives the
+-- pane the size of the client that holds it: while the iPhone holds it,
+-- `cx.cols` is the phone's. Pane classes from that size gave the Mac the two
+-- stacks and a half-height open card until a Mac key took the pane back
+-- (user, 2026-11-18: "when i use simul on mobile, I see the active card on
+-- the Mac resize to half it's height"). So the Mac's layout (the pane
+-- classes, the lanes' columns and their reading hold, lib/v_lanes.luau)
+-- follows the last size that does not look like a phone's (the Return key's
+-- guess, lib/return_key.luau: under 65 columns or 25 rows), and what the
+-- client in hand needs (the Return key, the narrow row, the menus, the
+-- drawers) keeps the current size. The phone loses nothing: its window is
+-- its pane, so its `@media` blocks hold the same rules.
+function Contracts.note_size(ui: Ui, cols: number, rows: number)
+	local touch = require("./return_key").touch(cols, rows)
+	ui.settings_cols, ui.settings_rows, ui.return_touch = cols, rows, touch
+	if not touch then
+		ui.desk_cols, ui.desk_rows = cols, rows
+	end
+end
+
+-- The Mac's size (Contracts.note_size); the current size until the pane
+-- first had one that is not a phone's.
+function Contracts.desk(ui: Ui): (number?, number?)
+	if ui.desk_cols ~= nil then
+		return ui.desk_cols, ui.desk_rows
+	end
+	return ui.settings_cols, ui.settings_rows
 end
 
 -- Whether a pane of this size is narrow: the narrow (640 px) and short (500

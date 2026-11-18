@@ -52,12 +52,15 @@ local function leaving(ctx: C.ViewCtx): boolean
 	return ctx.leaving ~= nil and next(ctx.leaving) ~= nil
 end
 
+-- The hold and the lanes' columns follow the Mac's size (Contracts.desk):
+-- while the iPhone holds the pane, the Mac's columns stay as they were.
 function Lanes.prepare(ctx: C.ViewCtx)
 	local ui = ctx.ui
-	local cols = ui.settings_cols or 0
+	local desk_cols, desk_rows = C.desk(ui)
+	local cols = desk_cols or 0
 	local state = layouts[ui]
 	if ui.view ~= "agents" or ui.open == nil or cols <= 136
-		or (ui.settings_rows or 99) <= 31 or ctx.matched_projects ~= nil
+		or (desk_rows or 99) <= 31 or ctx.matched_projects ~= nil
 		or leaving(ctx)
 		or (state ~= nil and state.cols ~= cols) then
 		layouts[ui] = nil
@@ -261,7 +264,8 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	local count = Top.counts(list, Top.background(ctx, list))[lane]
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0
 	local layout = layouts[ctx.ui]
-	local wide = (ctx.ui.settings_cols or 0) >= 160 and (ctx.ui.settings_rows or 99) > 31
+	local desk_cols, desk_rows = C.desk(ctx.ui)
+	local wide = (desk_cols or 0) >= 160 and (desk_rows or 99) > 31
 	if lane == "working" and wide then gone = false end
 	if layout ~= nil then
 		if not gone then layout.shown[lane] = true end
@@ -371,10 +375,11 @@ function Lanes.render(ctx: C.ViewCtx): any
 			variant = "center", grow = 1,
 		}) }, "lanes", ctx.ui.search_open == true)
 	end
+	local desk_cols, desk_rows = C.desk(ctx.ui)
 	if layouts[ctx.ui] == nil and ctx.ui.open ~= nil and ctx.ui.view == "agents"
-		and (ctx.ui.settings_cols or 0) > 136 and (ctx.ui.settings_rows or 99) > 31
+		and (desk_cols or 0) > 136 and (desk_rows or 99) > 31
 		and ctx.matched_projects == nil and not leaving(ctx) then
-		layouts[ctx.ui] = { shown = {}, cols = ctx.ui.settings_cols or 0,
+		layouts[ctx.ui] = { shown = {}, cols = desk_cols or 0,
 			clear = Lanes.needs(ctx, list) == 0 }
 	end
 	-- The hold keeps a lane that empties, never a narrow one that fills: a

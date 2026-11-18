@@ -573,7 +573,7 @@ function Sheets.render(ctx: C.ViewCtx): any?
 		actions = { click = if sheet.kind == "settings" then "settings-close" else "sheet-cancel" },
 	})
 	-- "layer" is the region's name in the path; the col carries no key.
-	return U.node("col", nil, { U.div((if sheet.kind == "settings" then "ar-sheet-layer" else "ar-scrim is-" .. sheet.kind) .. C.pane_class(ctx.ui.settings_cols), { backdrop, content }, "scrim") })
+	return U.node("col", nil, { U.div((if sheet.kind == "settings" then "ar-sheet-layer" else "ar-scrim is-" .. sheet.kind) .. C.pane_class((C.desk(ctx.ui))), { backdrop, content }, "scrim") })
 end
 
 return Sheets

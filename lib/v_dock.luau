@@ -109,7 +109,7 @@ function Dock.render(ctx: C.ViewCtx): any
 	end
 	table.insert(children, U.div("ar-fill", nil, "fill"))
 	table.insert(children, U.div("ar-hints", hints, "hints"))
-	local bar = U.div((if notice ~= nil then "ar-dock has-notice" else "ar-dock") .. C.pane_class(ctx.ui.settings_cols), children, "bar")
+	local bar = U.div((if notice ~= nil then "ar-dock has-notice" else "ar-dock") .. C.pane_class((C.desk(ctx.ui))), children, "bar")
 	return U.node("col", nil, { bar })
 end
 

@@ -163,6 +163,24 @@ do
 	check("an unknown size has none", classes(nil) == "")
 end
 
+-- The Mac's size (Contracts.note_size, Contracts.desk): while the iPhone
+-- holds the pane, `cx.cols` is the phone's; the Mac's layout keeps the last
+-- size that is not a phone's (user, 2026-11-18: the Mac's open card went to
+-- half its height while he used Simul on the phone).
+do
+	local ui: any = {}
+	C.note_size(ui, 217, 60)
+	C.note_size(ui, 47, 44)
+	local cols, rows = C.desk(ui)
+	check("the phone holding the pane keeps the Mac's size and classes", cols == 217 and rows == 60 and C.pane_class(cols) == "", tostring(cols) .. "x" .. tostring(rows))
+	check("what the phone needs follows the phone", ui.settings_cols == 47 and ui.return_touch == true)
+	C.note_size(ui, 102, 19)
+	check("the phone on its side keeps it too", (C.desk(ui)) == 217)
+	C.note_size(ui, 107, 60)
+	check("a Mac split beside a shell is the Mac's new size", C.pane_class((C.desk(ui))) == " pw-1100 pw-900" and ui.return_touch == false)
+	check("before the pane had a Mac size, the current size", (C.desk({ settings_cols = 47, settings_rows = 44 } :: any)) == 47)
+end
+
 -- The row itself: the view switch goes to the other view; ＋ is the field of
 -- the new-agent form's search; the search open in the row is ‹ and the field.
 do

@@ -1,5 +1,34 @@
 # Simul changelog
 
+## Changes in 0.170.1
+
+- **Fix: Simul on the iPhone no longer shrinks the Mac's open card**
+  (user, 2026-11-18: "when I use simul on mobile, I see the active card
+  on the Mac resize to half it's height. when i switch cards on Mac it
+  restores full height"). One view serves every client of the roster's
+  pane, and Tern gives the pane the size of the client that holds it.
+  While the iPhone held it, the roster built its pane classes
+  (`pw-1100 pw-900`, since 0.101.2) from the phone's 46 columns, so the
+  Mac drew the 1100 px two stacks: the open card lost the carousel's fill
+  and took a capped height, until a Mac key took the pane back. Since
+  0.170.0 the lanes also glided into that layout, so the flip showed as a
+  shrink. The Mac's layout (the pane classes, the lanes' columns and
+  their reading hold) now follows the last size that is not a phone's
+  (`Contracts.note_size`, `Contracts.desk`; under 65 columns or 25 rows
+  is a phone, the Return key's guess); the Return key, the narrow row,
+  the menus and the drawers keep the size of the client in hand. The
+  phone loses nothing: its window is its pane, so its own `@media` blocks
+  hold the same rules. Limit: a Mac pane under 65 columns (about 500 px)
+  or 25 rows keeps the layout of the last larger one
+  (`docs/reference/limits.md`). In a fixture sandbox the root classes
+  were none at 1280 × 860, none at the phone's 402 × 874 and 874 × 402
+  (0.170.0: `pw-1100 pw-900`), none at 1280 × 860 again and
+  `pw-1100 pw-900` at a split's 835 × 900. `tests/row.test.luau` checks
+  the sizes. `tools/layout-diff.sh` against 0.170.0: on the 69 screens
+  both records reached, the phone sizes' roots lost `pw-1100 pw-900` (51
+  nodes) and one scroll view took Tern's `up` class; no node moved or
+  changed size, and the Mac sizes did not change.
+
 ## Changes in 0.170.0
 
 - **A card that changes lane glides there in 220 ms, on Tern 0.9.27's

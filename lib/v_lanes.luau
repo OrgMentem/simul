@@ -37,6 +37,10 @@ local Lanes = {}
 -- Per block, not per render or pane. Do not save a reading hold across reloads.
 type Layout = { shown: { [string]: boolean }, cols: number, clear: boolean }
 local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
+-- The lanes' shape each block drew last (its stacks and the all-clear
+-- panel; per block like `layouts`, never saved): a render that changes it
+-- moves every lane at once (Lanes.render).
+local shapes: { [C.Ui]: string } = setmetatable({}, { __mode = "k" }) :: any
 
 function Lanes.release(ui: C.Ui)
 	layouts[ui] = nil
@@ -66,13 +70,20 @@ function Lanes.needs(ctx: C.ViewCtx, list: C.List): number
 	return Top.counts(list, Top.background(ctx, list)).needs
 end
 
--- `is-all-clear` (Contracts.root_class) follows the lane's cards, and the
--- open card's hold keeps it while the card stays open.
+-- Whether the needs-you lane holds the all-clear panel: it follows the
+-- lane's cards, and the open card's hold keeps it while the card stays open.
+local function all_clear(ctx: C.ViewCtx): boolean
+	local state = layouts[ctx.ui]
+	if state ~= nil then
+		return state.clear
+	end
+	return ctx.list ~= nil and Lanes.needs(ctx, ctx.list :: C.List) == 0
+end
+
+-- `is-all-clear` (Contracts.root_class) follows all_clear.
 function Lanes.root_class(ctx: C.ViewCtx, class: string): string
 	class = string.gsub(class, " is%-all%-clear", "")
-	local state = layouts[ctx.ui]
-	local clear = if state ~= nil then state.clear else ctx.list ~= nil and Lanes.needs(ctx, ctx.list :: C.List) == 0
-	return class .. (if clear then " is-all-clear" else "")
+	return class .. (if all_clear(ctx) then " is-all-clear" else "")
 end
 
 -- A lane header: the count, the name and the open card's place in the lane
@@ -166,10 +177,9 @@ end
 
 local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Agent }): any
 	-- A close in its undo time leaves its lane at once, so the neighbours
-	-- close up and take a tap; its Undo is in the one row (0.161.0; user,
+	-- close up and take a tap; its Undo is in the one row (0.163.0; user,
 	-- 2026-11-18: the undo line in the card's place "blocks the user from
-	-- tapping in that direction (prev/next) until done"). roster.order leaves
-	-- it out too, so a glide's ghost index matches these cards.
+	-- tapping in that direction (prev/next) until done").
 	local agents = all
 	if ctx.held ~= nil then
 		agents = {}
@@ -180,13 +190,11 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 		end
 	end
 	local kids: { any } = {}
-	local ghost = ctx.glide_ghost
-	local held = ghost ~= nil and ghost.lane == lane
 	local background = background_nodes(ctx, list, lane)
 	for _, node in history_nodes(ctx, lane) do
 		table.insert(background, node)
 	end
-	if #agents == 0 and not held and #background == 0 then
+	if #agents == 0 and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
@@ -196,27 +204,21 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 			variant = "center",
 		}))
 	end
-	local lead = #kids
 	-- The carousel (lib/carousel.luau): each card's signed distance from the
-	-- open card of this lane. While the open card glides to another lane
-	-- (lib/glide.luau), the ghost it left holds its place, so the cards around
-	-- it keep theirs. A lane without the open card is quiet (headers alone,
-	-- faded) under the `quiet` setting while another lane has it. The lane's
-	-- first and last cards are marked for the open one, which keeps a missing
-	-- neighbour's room empty, so it stays in the middle (carousel.css). A card
-	-- on its way out (`is-leaving`, which folds to nothing) is no neighbour:
-	-- counted, it left the open card a header's room short when it went, the
-	-- lane's scroll end came up, and the card sat lower, then grew to the full
-	-- room as the list dropped the agent and ran off the lane's bottom (user,
-	-- 2026-11-13, after the undo time of a close of a lane's last card).
+	-- open card of this lane. A lane without the open card is quiet (headers
+	-- alone, faded) under the `quiet` setting while another lane has it. The
+	-- lane's first and last cards are marked for the open one, which keeps a
+	-- missing neighbour's room empty, so it stays in the middle
+	-- (carousel.css). A card on its way out (`is-leaving`, which folds to
+	-- nothing) is no neighbour: counted, it left the open card a header's
+	-- room short when it went, the lane's scroll end came up, and the card
+	-- sat lower, then grew to the full room as the list dropped the agent
+	-- and ran off the lane's bottom (user, 2026-11-13, after the undo time
+	-- of a close of a lane's last card).
 	local at: number? = nil
-	if held and ghost ~= nil then
-		at = ghost.index - 0.5
-	else
-		for i, agent in agents do
-			if agent.pane == ctx.ui.open then
-				at = i
-			end
+	for i, agent in agents do
+		if agent.pane == ctx.ui.open then
+			at = i
 		end
 	end
 	local function gone(agent: C.Agent): boolean
@@ -232,16 +234,13 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	local view = ctx.carousel
 	local quiet = at == nil and view ~= nil and view.quiet and view.lane ~= lane
 	for i, agent in agents do
-		local d = if at ~= nil then (if i < at then math.floor(i - at) else math.ceil(i - at)) else nil
+		local d = if at ~= nil then i - at else nil
 		local node = Card.member(ctx, agent, i <= first_in, i >= last_in, d, quiet)
 		local crew = Crew.find(list, agent.pane)
 		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) else Marks.decorate(ctx, agent, node) end
 		-- After the crew's drawing, which replaces the card's parts.
 		Arrival.decorate(ctx, agent, node, d)
 		table.insert(kids, node)
-	end
-	if held and ghost ~= nil then
-		table.insert(kids, math.clamp(lead + ghost.index, 1, #kids + 1), ghost.node)
 	end
 	if lane == "idle" then
 		kids = Snooze.idle_lane(ctx, list, kids)
@@ -260,8 +259,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	-- The header shows the count without the cards on their way out
 	-- (Model.settled_count); the lane stays while they still draw.
 	local count = Top.counts(list, Top.background(ctx, list))[lane]
-	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
-	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and not held
+	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0
 	local layout = layouts[ctx.ui]
 	local wide = (ctx.ui.settings_cols or 0) >= 160 and (ctx.ui.settings_rows or 99) > 31
 	if lane == "working" and wide then gone = false end
@@ -271,7 +269,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	end
 	local class = "ar-lane is-" .. lane
 	local history = ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0 and history_lane(ctx) == lane
-	if count == 0 and not held and not history then
+	if count == 0 and not history then
 		class ..= " is-empty"
 	end
 	if history then
@@ -296,7 +294,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	if foot ~= nil then
 		table.insert(kids, foot)
 	end
-	return U.div(class, kids, lane), gone, count == 0 and not held
+	return U.div(class, kids, lane), gone, count == 0
 end
 
 -- A stack (key `a`: needs you above working; `b`: idle alone) and how many
@@ -319,6 +317,38 @@ local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane
 	end
 	local shown = (if upper_gone then 0 else 1) + (if lower_gone then 0 else 1)
 	return U.div(class, if lower ~= nil then { upper, lower } else { upper }, key), shown
+end
+
+-- Whether a card drawn on this render plays its own entrance or exit by hand
+-- keyframes (cards.css): `is-leaving` folds a card that was sent, dismissed
+-- or closed (a close its undo time holds is not drawn; a sent card stays
+-- folded until its ack), a started agent's card drops in (`is-started`, for
+-- the drop-in's 320 ms alone: ctx.dropping), and `is-arrived` lights a card
+-- that came into needs you and left it again. Under the layout transition
+-- the same node would move two ways at once (conventions C11: never both
+-- on one node). The transition belongs to the whole container, so the
+-- other cards jump too while this lasts.
+local function hand_motion(ctx: C.ViewCtx, list: C.List): boolean
+	local function drawn(pane: number): boolean
+		return ctx.held == nil or ctx.held[pane] == nil
+	end
+	if ctx.leaving ~= nil then
+		for pane in ctx.leaving do
+			if drawn(pane) then return true end
+		end
+	end
+	if ctx.dropping ~= nil then
+		for pane in ctx.dropping do
+			if drawn(pane) then return true end
+		end
+	end
+	if ctx.arrived ~= nil then
+		for pane in ctx.arrived do
+			local agent = Model.by_pane(list.agents, pane)
+			if agent ~= nil and agent.lane ~= "needs" and drawn(pane) then return true end
+		end
+	end
+	return false
 end
 
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
@@ -357,8 +387,29 @@ function Lanes.render(ctx: C.ViewCtx): any
 	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
 	local b, in_b = stack_node(ctx, list, "b", "idle", nil)
-	-- `n-<lanes shown>` lets lanes.css choose columns by width and count.
-	return U.div("ar-lanes n-" .. tostring(in_a + in_b), { a, b }, "lanes")
+	-- `n-<lanes shown>` lets lanes.css choose columns by width and count. The
+	-- lanes container carries Tern's layout transition (Tern 0.9.27), so a
+	-- card that changes lane glides across the scrollers on its motionKey,
+	-- in 220 ms, the roll's own time (Carousel.MS; the user chose it in the
+	-- motion review, 2026-11-18). Three kinds of render draw without it:
+	-- - A carousel step (an active roll, lib/carousel.luau): the roll moves
+	--   the cards alone. Under both, a card moved two ways at two speeds
+	--   ("very janky"); under the glide alone, the glide moved the card's
+	--   box, but its level's scale (carousel.css) is no part of the glide
+	--   and snapped in at the end: the next card "moves into place then
+	--   shrinks abruptly" (user, 2026-11-18).
+	-- - A card's own entrance or exit (hand_motion).
+	-- - A new shape (a lane comes or goes, or the all-clear panel): the lanes
+	--   take their new columns at once, and cards gliding from their old
+	--   places would cross them (review of 0.170.0).
+	local lanes = U.div("ar-lanes n-" .. tostring(in_a + in_b), { a, b }, "lanes")
+	local shape = a.p.class .. "|" .. b.p.class .. (if all_clear(ctx) then "|clear" else "")
+	local was = shapes[ctx.ui]
+	shapes[ctx.ui] = shape
+	if was == shape and (ctx.carousel == nil or ctx.carousel.roll == nil) and not hand_motion(ctx, list) then
+		lanes.p.transition, lanes.p.transitionMs = "layout", 220
+	end
+	return lanes
 end
 
 return Lanes

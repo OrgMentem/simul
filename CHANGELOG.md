@@ -1,5 +1,57 @@
 # Simul changelog
 
+## Changes in 0.170.0
+
+- **A card that changes lane glides there in 220 ms, on Tern 0.9.27's
+  layout transitions** (the user chose design B of three in the motion
+  review, 2026-11-18: "go ahead and build B"). The lanes container
+  carries `transition = "layout"` and each agent card a stable
+  `motionKey` (`"agent:" .. pane`), so Tern moves the card across the
+  lane scrollers itself, and the cards round it to their new places.
+  Every card glides, open or closed; the old glide moved the open card
+  alone. Tern skips the motion under reduced motion and fades a dropped
+  card itself. The roster still reveals the moved open card (first, when
+  its old lane's next card opens; then that card in its place), and its
+  needs-you banners still show, without a second arrival tint. A close
+  still takes the card out of its lane at once, with Undo in the row; Tern
+  now fades it, and the cards round it glide up (a close of the open card
+  hands on with a roll instead).
+- **The hand glide is gone:** `lib/glide.luau` (the ghost, four timings
+  from 320 ms to 2.8 s, and a timer that drew the roster again after the
+  ghost left), `glide.css` (direction rules for each layout, and their
+  pane copies) and `tests/glide.test.luau`. The styles Tern loads drop
+  from 253,805 to 245,009 bytes (`css-strip --size`; raw 327,968 to
+  318,201). 0.169.0 was 147 bytes under the 248 KiB margin of
+  `tests/styles.test.sh`; 0.170.0 is 8,943 bytes under it.
+- **One motion per card: three kinds of render draw without the
+  transition.** (1) A carousel step: the roll moves the cards alone. In the
+  review, under both, a card moved two ways at two speeds ("very janky");
+  under the glide alone, the next card "moves into place then shrinks
+  abruptly": the glide moves a card's box, but its level's scale
+  (`carousel.css`) is no part of the glide, so the scale snapped in when
+  the glide ended. (2) A card's own entrance or exit by `cards.css`
+  keyframes: the fold of a sent, dismissed or closed card while it waits
+  for the ack or the list, a started agent's 320 ms drop-in
+  (`ctx.dropping`, `Fx.DROP_MS`), and the accent of a card that came into
+  needs you and left it again. (3) A new shape of the lanes (a lane comes
+  or goes, or the all-clear panel): the lanes and their cards take their
+  new places at once, as in 0.169.0, because cards gliding from their old
+  places would cross the new lanes. Two review rounds of the branch
+  against 0.167.0 (its base then) found (2), (3), the reveal order above
+  and the drop-in's window. The transition belongs to the whole
+  container, so during these moments every lane move jumps;
+  `docs/reference/limits.md` lists them. `tests/carousel.test.luau` checks
+  each kind and the render after it. `docs/guide/motion.md` (Lane moves)
+  says so; the stills `lane-move-before.png` and `lane-move-after.png`
+  replace `glide-*.png`.
+- **Checks.** `tools/layout-diff.sh` of the branch against 0.167.0 (its
+  base then): of 70 screens, 55 differ only by Tern's `sf-transition`
+  class on the lanes container and 15 (projects, a project page, new
+  agent) not at all; no node moved or changed size. In a fixture sandbox,
+  `ctl tree` showed the transition off while a replied card folded out and
+  on again in the render that moved its agent to working. Not checked: the
+  iPhone and a real agent.
+
 ## Changes in 0.169.0
 
 - **Fix: a tap on a settings switch changes the setting again** (user,

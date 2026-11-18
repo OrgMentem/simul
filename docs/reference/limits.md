@@ -1,5 +1,20 @@
 # Limits
 
+- **Lane moves on Tern's layout transitions (0.170.0):** the transition
+  belongs to the whole lanes container, so a render that must not glide
+  stops every card's glide, not one card's. A lane move jumps, as a closed
+  card's did in 0.169.0, during a carousel step (220 ms; quick steps 150
+  and 100 ms), while a sent, dismissed or closed card folds and waits for
+  its ack or the list, during a started agent's 320 ms drop-in, and for
+  2.5 s after a card that came into needs you left it again. It also jumps
+  when it makes a lane come or go, or brings or ends the all-clear panel:
+  0.169.0 still played the open card's 320 ms exit in the old layout
+  first. An arrival's 420 ms dim fade (`ar-ld-dim`, opacity alone) can run
+  while its card glides. A Tern before 0.9.27 has no layout transitions:
+  there every lane move jumps. Checked in fixture sandboxes, with
+  `tools/layout-diff.sh` and in `tests/carousel.test.luau`; not on an
+  iPhone or with a real agent. See [Motion](../guide/motion.md).
+
 - **Cold returns (0.137.0, the plan and drawer 0.150.0, the steps in the card 0.152.0):** the summary line
   requires an idle omp with a cold cache, an active remote compaction, and an
   available undo. It does not appear for a warm cache, a working agent, or a
@@ -206,7 +221,7 @@
   phone's tab says `4/6` and the reply and keyboard layouts hold. Not proven:
   the iPhone itself (its scroll snap, a fling), a wheel's snap on the Mac
   after this build (the prototype showed it), the reduced-motion rules, the
-  roll during a glide, and a list update that adds a card above the open
+  roll when a card moves lane, and a list update that adds a card above the open
   one in this build (the prototype measured it; `tests/carousel.test.luau`
   covers the comparison). Tern facts it rests on: a block gets no scroll
   event, so a wheel cannot step the open card; `@media` takes `max-width`

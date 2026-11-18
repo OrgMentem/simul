@@ -1763,7 +1763,7 @@ end
 -- without the open card under the `quiet` setting: the carousel's classes
 -- (lib/carousel.luau).
 function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
-	local open = ctx.ui.open == agent.pane and ctx.glide_hold ~= agent.pane
+	local open = ctx.ui.open == agent.pane
 	-- Share the rendered scroller with the roster, including a crew member
 	-- drawn through a cloned context. A card with no text has no target.
 	local scroll_box = (ctx :: any).card_scroll_box
@@ -1877,12 +1877,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
 		class ..= " is-leaving"
 	end
-	if ctx.glide_came ~= nil and ctx.glide_came.pane == agent.pane then
-		class ..= " is-glide-came " .. ctx.glide_came.class
-	end
-	if open and ctx.glide_handed ~= nil and ctx.glide_handed.pane == agent.pane then
-		class ..= " is-glide-handed " .. ctx.glide_handed.class
-	end
+	-- A lane move animates by Tern's layout transition (motionKey on the card,
+	-- transition on the lanes container, Tern 0.9.27): no hand keyframes here.
 	-- Its side question's answer shows (btw_box): on the phone the answer
 	-- takes the card's height before the message does (cards.css).
 	if open and ctx.btw ~= nil and ctx.btw.pane == agent.pane then
@@ -1911,10 +1907,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	local node = U.el("div", {
 		class = class,
 		key = "a" .. agent.pane,
+		motionKey = "agent:" .. agent.pane,
 	}, children)
-	if open and ctx.glide_capture ~= nil then
-		ctx.glide_capture.pane, ctx.glide_capture.node = agent.pane, node
-	end
 	return node
 end
 

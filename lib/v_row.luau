@@ -187,8 +187,7 @@ end
 
 -- Two halves: the lane shown, lit, with its word and the open card's place
 -- (`2/6`, ticking as the carousel rolls), and the lane a tap goes to, its
--- glyph and count. A count that went up pops (keyed by the count); a card
--- that glides to another lane lands on the toggle (glide.css).
+-- glyph and count. A count that went up pops (keyed by the count).
 local function lane_toggle(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
 	local counts = Top.counts(list, Top.background(ctx, list))
@@ -234,7 +233,7 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	end
 	return U.el("button", {
 		key = "lane",
-		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
+		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else ""),
 		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and idle" else "idle") else ""),
 		attrs = { ["aria-label"] = if agents then "Lanes: show " .. (if next_lane == "working" then "working" else "needs you") else "Agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },

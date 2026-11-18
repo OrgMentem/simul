@@ -19,8 +19,7 @@
 -- step within Carousel.QUICK_GAP of the one before goes up one speed
 -- (`cs-q<1..>`, Carousel.SPEEDS), a slower one starts again at the first
 -- (user, 2026-11-09: "what if the animation speed ramps up on successive
--- taps?"). A lane change (h/l), and a card that moves lanes
--- (lib/glide.luau), roll nothing.
+-- taps?"). A lane change (h/l), and a card that moves lanes, roll nothing.
 --
 -- The projects view gives the lines of the project card that holds the open
 -- card the same classes (agent lines `a<pane>`, the last line `p1`).
@@ -114,6 +113,10 @@ function Carousel.classes(view: View?, key: string, d: number?, quiet: boolean?)
 	local roll = view.roll
 	local was = if roll ~= nil then roll.prev[key] else nil
 	local tag = if roll == nil then "" elseif roll.speed > 0 then roll.tag .. " cs-q" .. roll.speed else roll.tag
+	-- The roll alone owns a step's motion (Tern 0.9.27: the lanes container
+	-- drops its layout transition for a roll's renders, v_lanes.luau), so a
+	-- card never animates two ways at two speeds at once. A lane-change
+	-- render carries no roll and keeps the transition.
 	if roll ~= nil and was ~= nil and view.lane ~= nil and was ~= d then
 		-- The agents view's lane travels (carousel.css): every card that
 		-- moved starts where it was, by `slots` places from its own.

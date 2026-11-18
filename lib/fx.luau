@@ -15,6 +15,9 @@ local Fx = {}
 -- COPIED_MS (cards.css `ar-copied`); a started agent's card drops in once.
 Fx.COPIED_MS = 1800
 Fx.STARTED_MS = 2500
+-- How long the drop-in itself plays (cards.css `ar-drop-in`, 320 ms): the
+-- lanes' layout transition waits for it (lib/v_lanes.luau `hand_motion`).
+Fx.DROP_MS = 340
 -- How long a started agent may take to show in the list before its drop-in
 -- is forgotten.
 local STARTING_MS = 30000
@@ -110,10 +113,12 @@ local function stamps_live(stamps: { [any]: number }, ms: number): { [any]: numb
 	return out
 end
 
--- Sets ctx.copied and ctx.started from the stamps; the old ones go.
+-- Sets ctx.copied, ctx.started and ctx.dropping from the stamps; the old
+-- ones go.
 function Fx.view(roster: any, ctx: any)
 	ctx.copied = stamps_live(roster.copied_at, Fx.COPIED_MS)
 	ctx.started = live(roster.started_at, Fx.STARTED_MS)
+	ctx.dropping = live(roster.started_at, Fx.DROP_MS)
 end
 
 return Fx

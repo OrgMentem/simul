@@ -44,7 +44,6 @@ local NewFolder = require("./lib/new_folder")
 local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
-local Glide = require("./lib/glide")
 local Carousel = require("./lib/carousel")
 local U = require("./lib/ui")
 local ViewState = require("./lib/view_state")
@@ -137,7 +136,6 @@ type Roster = {
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
 	starting: { [number]: number }, -- pane -> started, not listed yet
-	glide: Glide.State,
 	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
@@ -1250,7 +1248,23 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	note_arrivals(roster, before_visible, after_visible :: C.List)
 	require("./lib/fx").listed(roster, list)
-	local moving = Glide.note(roster.glide, before_visible, after_visible :: C.List, prev, ui, roster.leaving_at, tern.now())
+	-- A lane change glides on the card's motionKey (Tern 0.9.27 layout
+	-- transition): the roster keeps no move state. The open card's move is
+	-- noted for the reveal below, and its needs-you arrival tint is dropped
+	-- at once, so the card does not also play that entrance (its banners
+	-- still show); a closed card keeps its arrival.
+	local moved_path: string? = nil
+	do
+		local open = ui.open
+		if open ~= nil and ui.view == "agents" and not ui.open_in_projects and before_visible ~= nil and roster.leaving_at[open] == nil then
+			local was = Model.by_pane(before_visible.agents, open)
+			local now_agent = Model.by_pane((after_visible :: C.List).agents, open)
+			if was ~= nil and now_agent ~= nil and was.lane ~= now_agent.lane then
+				moved_path = C.path_card(now_agent.lane, open)
+				roster.arrived_at[open] = nil
+			end
+		end
+	end
 	-- The cards' own answers to their forms stand in for the new list's
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
@@ -1326,14 +1340,17 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	advance_resumes(roster, now)
 	Past.want(roster.pane, project_dirs(list, now))
 	want_layers(roster)
-	local reveal_to = if moving then Glide.apply(roster.glide, ui) else nil
 	-- The open card took the selection to its new lane (repair), or a first
-	-- list chose a lane: its tab and card come into sight.
+	-- list chose a lane: its tab and card come into sight. A card that moved
+	-- lane reveals in its new place, where the layout transition lands it;
+	-- when its old lane's next card opened, the moved card comes into sight
+	-- first and the successor after it (place_open below queues it; one
+	-- reveal goes out per tick), as the hand glide did up to 0.169.0.
 	local followed = ui.lane ~= lane_was
-	if followed or not moving and (ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil) then
+	if moved_path ~= nil and not followed then
+		queue_frame(roster, { moved_path }, nil)
+	elseif followed or ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
 		queue_frame(roster, reveal_paths(roster), nil)
-	elseif reveal_to ~= nil then
-		queue_frame(roster, { reveal_to }, nil)
 	end
 	-- Tern keeps a lane's scroll anchored while cards above come and go, but
 	-- not one at its top, so the open card must take its place again when it
@@ -1343,17 +1360,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- loads again whenever Tern reloads its settings, see docs/contributing/
 	-- how-it-works.md "A load keeps what the last run stored") draws the lanes anew, scrolled to the top
 	-- (seen in a sandbox, 2026-11-03).
-	if moving then
-		local move, pane = roster.glide.move, ui.open
-		tern.timer(Glide.LEAVE_MS + 20, function()
-			pcall(function()
-				if roster.glide.move == move and roster.ui.view == "agents" and roster.ui.open == pane then
-					roster.cx:render()
-					if pane ~= nil then place_open(roster) end
-				end
-			end)
-		end)
-	elseif ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
+	if ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
 		place_open(roster)
 	end
 end
@@ -2038,7 +2045,7 @@ local function look(roster: Roster): boolean
 		roster.ui.notice = nil
 		due = true
 	end
-	return due or roster.glide.move ~= nil
+	return due
 end
 
 -- Stores the open rosters' ids when they changed; closed ones drop out and
@@ -5706,7 +5713,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		copied_at = {},
 		started_at = {},
 		starting = {},
-		glide = Glide.new(),
 		carousel = Carousel.new(),
 		pastes = 0,
 		full_since = nil,
@@ -5748,9 +5754,6 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. C.pane_class(ui.settings_cols)
 	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
-	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
-		class = string.gsub(class, " is%-all%-clear", "")
-	end
 	return U.node("col", nil, { U.div(class, children, "app") })
 end
 
@@ -5897,7 +5900,6 @@ tern.block.define("roster", {
 		end
 		ctx.model_roles, ctx.model_cycle = held.roles, held.cycle
 		local now = tern.now()
-		Glide.decorate(roster.glide, ctx, now)
 		Carousel.decorate(roster.carousel, ctx, now)
 		-- A card that opened shows its response first, its prompt above it
 		-- (lib/v_prompt.luau): this render's text boxes only.

@@ -1934,19 +1934,16 @@ export type ViewCtx = {
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.
 	copied: { [string]: number }?, -- row key stem -> the copy's stamp (ms)
 	started: { [number]: boolean }?,
+	-- The started cards whose drop-in still plays (Fx.DROP_MS): the lanes'
+	-- layout transition waits for them (lib/v_lanes.luau `hand_motion`).
+	dropping: { [number]: boolean }?,
 	-- The cards that came into the needs-you lane a moment ago and their
 	-- banners (lib/arrival.luau `Arrival.view`), once per render.
 	arrival: any?,
 	layers: Layers?,
 	-- The open card's side question (lib/btw.luau), read by the roster.
 	btw: { pane: number, record: any }?,
-	-- One open card crossing lanes (lib/glide.luau); never saved.
-	glide_capture: { pane: number?, node: any? }?,
-	glide_ghost: { lane: Lane, index: number, node: any, pane: number }?,
-	glide_hold: number?,
-	glide_came: { pane: number, class: string }?,
-	glide_handed: { pane: number, class: string }?,
-	glide_caught: Lane?,
+	-- (Tern 0.9.27: it fades a dropped keyed node itself; no ghost needed.)
 	-- The carousel's distances, roll and place (lib/carousel.luau).
 	carousel: CarouselView?,
 	-- The card's own answers to forms by pane (roster.forms,

@@ -7,10 +7,7 @@ motion: "all of them"). Each plays once as its node appears, and only for
 what changed a moment ago, so a reload plays nothing; reduced motion plays
 none:
 
-| Moment | What moves |
-| --- | --- |
-| a card comes into the needs-you lane (from one list to the next) | in the agents view (0.99.0, see Changes in 0.99.0 in CHANGELOG.md): its header takes a sheen and its class's badge in the tone of its reason, its pip grows and rings, and a banner on the next card's header opens it for 6 s; in the projects view it slides in, with an accent border and tint for 1.8 s |
-| the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
+| a card changes lane (Tern 0.9.27 layout transition) | its keyed card glides across the lanes to its new place in 220 ms |
 | the open card steps to another card of its lane (0.73.0, the rail) | the lane travels in 220 ms (`cubic-bezier(0.2, 0.8, 0.2, 1)`): each card that moved starts where it was, as many places away as it moved (a jump of several cards too), and the lane's `2 of 6` ticks in over 240 ms; a step within 600 ms of the one before travels faster, 150 ms, then 100 ms (0.73.8); no travel or tick under reduced motion |
 | the open card steps to another line of its project card (0.52.0) | the lines roll in 220 ms, quick steps in 150 and 100 ms as in the lane: each line whose distance changed grows, shrinks and moves from where it was |
 | a lane's count goes up | the number pops in the accent colour |
@@ -24,31 +21,45 @@ Tern's engine animates only transform and opacity smoothly (probed
 box-shadow, so a fold is a step at the end and a highlight holds, then
 goes.
 
-## Glide
+## Lane moves
 
-(0.50.0; the user chose it from the lane-move prototype). The open
-card keeps its exact rendered content while it leaves, including Markdown
-and its reply field. Its destination starts entering after 140 ms and keeps
-an accent border for 1.1 s. The selection stays in the old lane while it
-has cards. When the open card was its lane's last, the selection goes with
-it (0.53.1; user, 2026-11-05: "prompting the last agent in the needs you
-lane should probably follow the agent's focus to the working lane"): the
-card opens in its new lane while its copy leaves the old one, and that
-lane (on a phone, its tab) becomes the cursor lane. A dismissed card does
-not take the selection along. On a phone,
-or in a short landscape window, the card shrinks toward the destination
-tab and the tab lights up. An empty source lane keeps its space until the
-exit ends. Each lane clips its cards, so the motion has an exit and an
-entrance rather than a card drawn across the gap between columns.
+(Tern 0.9.27; 0.170.0). The lanes container carries `transition = "layout"`
+and every agent card a stable `motionKey` (`"agent:" .. pane`, one card per
+agent), so a card that changes lane glides across the scrollers to its new
+place in 220 ms, the roll's own time (the user chose it from three in the
+motion review, 2026-11-18). Every card that changes lane glides, open or
+closed (the old glide moved the open card alone), and the cards round it
+glide to their new places. The selection follows the repair rules: the
+open card stays open in its new lane, and the successor opens in the old
+lane when cards stay there; the moved card comes into sight in its new
+lane first, then the successor in its place. The projects view, which has
+no transition, keeps its own motion. Tern skips the glide under reduced
+motion (the end state shows at once), and fades a dropped card itself, so
+no ghost is needed: a close in its undo time takes the card out of its
+lane at once, Tern fades it, and the cards round it glide up (a close of
+the open card hands on with a roll instead).
 
-Glide applies only to the open card in the agents view. Dismiss keeps its
-own exit; closed cards and the projects view keep their existing behavior.
-A return to the old lane, a disappearing card, a filter that hides it or
-a changed selection cancels the pending motion. Reduced motion keeps the outgoing
-card still for the short handoff, then shows its successor without animation.
-The state belongs to one roster and does not survive a reload.
-Fixture stills: [before the reply](../assets/screenshots/glide-before.png) and
-[after the move](../assets/screenshots/glide-after.png).
+Three kinds of render draw without the transition, so that one card never
+moves two ways at once and never apart from its lane:
+
+- *A step of the carousel* (an active roll). The engine's glide moves a
+  card's box, but a card's level is a scale (`carousel.css`) that is no
+  part of the glide: under the glide alone, the next card moved into place
+  and then shrank at once, and under both, a card moved two ways at two
+  speeds.
+- *A card's own entrance or exit:* the fold of a card that was sent,
+  dismissed or closed (it waits for the ack or the list too), a started
+  agent's 320 ms drop-in, and the accent of a card that came into needs
+  you and left it again (`cards.css`). The transition belongs to the
+  whole lanes container, so in those moments every lane move jumps
+  ([Limits](../reference/limits.md)).
+- *A new shape:* a lane comes or goes, or the all-clear panel comes or
+  goes. The lanes take their new columns at once, and so do the cards, as
+  before 0.170.0; gliding from their old places, they would cross the new
+  lanes.
+
+Fixture stills: [before the reply](../assets/screenshots/lane-move-before.png)
+and [after the move](../assets/screenshots/lane-move-after.png).
 
 ## The carousel
 
@@ -63,9 +74,8 @@ to three or more) at 85 % opacity whatever the distance (0.105.0) and
 nudged toward it
 (idle rows less, so no scaled row reaches its neighbour). The lane header
 says where the open card is, `2 of 6` (the phone's tab `needs you 2/6`).
-A step with `j`/`k`, the arrows or a tap rolls the stack (above). Glide
-still moves the open card when its agent changes lanes; the cards around
-its place keep their distances while it leaves.
+A step with `j`/`k`, the arrows or a tap rolls the stack (above). A card
+that changes lane glides to its new place on its motionKey instead.
 - *Two stacks* (641-1100 px wide): each lane is too short for the fill
   (at 760 × 900 the open card's text was cut), so every card keeps its own
   height and contents; only the zoom, the fade and the roll play.

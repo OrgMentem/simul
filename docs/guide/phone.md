@@ -470,6 +470,19 @@ without a transform. This checks the rules, not the OS preference signal.
 Not checked on an iPhone or against a real agent. The prototype controls,
 variant setting, linger and follow do not ship.
 
+0.170.0, the lane move on Tern's layout transitions (Tern 0.9.27 fixture
+sandboxes, 2026-11-18): the user judged three designs in one window with the
+prototype bar (0: no glide, A: 400 ms, B: 220 ms) at its device presets
+and saw no regressions ("although I may have missed some"); he chose B.
+Sampled every 0.15 s around a quick reply, `ctl tree` showed the lanes
+container without `sf-transition` while the card folded out, and with it
+in the render that moved its agent to working. During a `j` step,
+`ctl stats` (the same gate on the 400 ms build) listed only the roll's
+cards (`cs-roll` classes) and their meters as animating.
+`tools/layout-diff.sh` against 0.167.0 (the branch's base then): no node moved or changed size on
+its 70 screens. Not checked on an iPhone or against a real agent; a shot
+cannot show motion.
+
 0.48.1, subagents of every kind (Tern 0.9.11 sandbox, 2026-11-05): a real
 omp 18.16 (haiku) ran `/tan run bash \`sleep 45\` then reply ok`; its idle
 card listed `tan bcac` tagged `background`, running with `sleep 45`, and

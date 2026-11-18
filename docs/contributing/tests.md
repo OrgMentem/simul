@@ -20,16 +20,15 @@ click, that every entry is an act the roster runs, that no label holds agent
 text) and the settings switches, folded
 project cards, when the roster reloads a stopped window half, and the cache
 tones through Luau and through the bar script's `jq`.
-`tests/glide.test.luau` covers the outgoing content, delayed successor,
-layout direction, rapid returns, selection and filter changes, independent
-rosters, expiry, and a successor that moves during its own entrance.
 `tests/carousel.test.luau` covers the carousel's distance classes, the roll a
 step starts (only within the open card's stack, alternating tags, ending
 after 260 ms), the open card's place, the quiet setting, the cards above the
-open one that a list update compares, the `start` alignment, and the
-distances around a glide's ghost; the view tests check the classes, the
-`3 of 4` and `3/4` texts, the quiet lanes, the rich fill and the projects
-view's lines. `tests/styles.test.sh` checks that `carousel.css` is what
+open one that a list update compares, the `start` alignment, and the lane
+move under Tern's layout transition (the container's transition, every
+card's unique motionKey, the moved card's place, the successor opening at
+once, no ghost classes); the view tests check the classes, the `3 of 4` and
+`3/4` texts, the quiet lanes, the rich fill and the projects view's lines.
+`tests/styles.test.sh` checks that `carousel.css` is what
 `tools/carousel-css.py` writes and that the styles stay under Tern's 256 KiB.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run

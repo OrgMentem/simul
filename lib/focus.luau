@@ -53,7 +53,7 @@
 -- | 15 | roster title, roster.luau:5385 | view | The title counts needs in view. |
 -- | 16 | all-clear/empty/care/lane facts, lib/v_lanes.luau:280,344; lib/model.luau:964 | view | No hidden counts or care messages. |
 -- | 17 | Top.note/Row.other rows, lib/v_top.luau:83; lib/v_row.luau:260 | view | Other-window counts use this refresh's view. |
--- | 18 | Rail/Snooze/Carousel/Glide drawing, lib/v_lanes.luau:309; lib/carousel.luau:84; lib/glide.luau:90 | view | No hidden pip, ghost or adjacent card. |
+-- | 18 | Rail/Snooze/Carousel drawing, lib/v_lanes.luau:309; lib/carousel.luau:84 | view | No hidden pip or adjacent card. |
 -- | 19 | sender link, lib/v_card.luau:327 | view | Hidden senders have no clickable name. |
 -- | 20 | Route.selected/project_cwd/context, lib/route.luau:198,217,319 | view | Keys and dock actions cannot target a hidden selection. |
 -- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view + engaged pin | Keep an engaged agent sheet drawn until the user leaves. |

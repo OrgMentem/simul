@@ -3,11 +3,10 @@
 -- lib/carousel.luau: the distance classes, the roll a step starts and when it
 -- ends, the place of the open card, the reveal's alignment and what a list
 -- update compares to place the open card again; then the lanes it draws
--- through the fake `tern.ui`, during a glide too.
+-- through the fake `tern.ui`, and the layout transition of a lane move.
 local C = require("../lib/contracts")
 local Carousel = require("../lib/carousel")
 local Fake = require("./helpers/fake_ui")
-local Glide = require("../lib/glide")
 local Lanes = require("../lib/v_lanes")
 local Model = require("../lib/model")
 local U = require("../lib/ui")
@@ -233,34 +232,88 @@ do
 	end
 	check("a render records the lane's distances from the open card", table.concat(seen, ",") == "-1,0,1,2", table.concat(seen, ","))
 	check("then a step to the next card rolls", Carousel.step(state, needs[2].pane, needs[3].pane, 10))
+	-- The step's render: the roll alone moves the cards. Under the layout
+	-- transition too, a card moved two ways at two speeds, and under the
+	-- glide alone its level's scale snapped in at the glide's end (user,
+	-- 2026-11-18: the next card "moves into place then shrinks abruptly").
+	local rolling = context(needs[3].pane)
+	Carousel.decorate(Carousel.new(), rolling, 0)
+	Lanes.render(rolling)
+	Carousel.decorate(state, rolling, 20)
+	local rolled = Fake.by_key(Lanes.render(rolling), "lanes")
+	check("a step's render carries no layout transition", rolled ~= nil and rolling.carousel.roll ~= nil and rolled.p.transition == nil, if rolled ~= nil then "transition=" .. tostring(rolled.p.transition) else "no lanes node")
+	Carousel.decorate(state, rolling, 20 + Carousel.MS)
+	local after = Fake.by_key(Lanes.render(rolling), "lanes")
+	check("the render after the roll carries it again", after ~= nil and rolling.carousel.roll == nil and after.p.transition == "layout")
 
-	-- A glide: the open card leaves for another lane; its ghost keeps its
-	-- place, so the cards around it keep their distances, and the card that
-	-- comes after it is held closed.
-	local glide = Glide.new()
-	local before = clone(sample.list)
-	local gctx = context(101)
-	Glide.decorate(glide, gctx, 0)
-	Carousel.decorate(Carousel.new(), gctx, 0)
-	Lanes.render(gctx)
-	local after = clone(before)
-	for _, a in after.agents do
+	-- A lane move under Tern's layout transition (Tern 0.9.27): the lanes
+	-- container carries the transition and every agent card a unique stable
+	-- motionKey, so the engine glides the card across the lanes itself.
+	local moved = clone(sample.list)
+	for _, a in moved.agents do
 		if a.pane == 101 then
 			a.lane, a.state = "working", "working"
 		end
 	end
-	assert(Glide.note(glide, before, after, { needs = { 102, 101, 104, 103 } }, gctx.ui, {}, 100))
 	local during = context(104)
-	during.list = after
-	Glide.apply(glide, during.ui)
-	Glide.decorate(glide, during, 200)
 	local cs = Carousel.new()
+	Carousel.decorate(cs, during, 100)
+	Lanes.render(during)
+	during.list = moved
 	Carousel.decorate(cs, during, 200)
 	local root = Lanes.render(during)
-	local ghost = Fake.by_class(root, "is-glide-ghost")[1]
-	check("the ghost keeps the open card's classes", ghost ~= nil and Fake.has_class(ghost, "cs-n0"))
-	check("the cards around the ghost keep their distances", cs.seen.a102 == -1 and cs.seen.a104 == 1 and cs.seen.a103 == 2, string.format("%s %s %s", tostring(cs.seen.a102), tostring(cs.seen.a104), tostring(cs.seen.a103)))
-	check("the held card is drawn closed beside its ghost", not Fake.has_class(Fake.by_key(root, "a104"), "is-open"))
+	local lanes = Fake.by_key(root, "lanes")
+	check("the lanes container carries the layout transition", lanes ~= nil and lanes.p.transition == "layout" and lanes.p.transitionMs == 220, if lanes ~= nil then "transition=" .. tostring(lanes.p.transition) .. " ms=" .. tostring(lanes.p.transitionMs) else "no lanes node")
+	local keys: { [string]: boolean } = {}
+	local cards = Fake.all(root, function(node)
+		return type(node.p.key) == "string" and string.match(node.p.key, "^a%d+$") ~= nil and node.p.motionKey ~= nil
+	end)
+	local dup: string? = nil
+	for _, card in cards do
+		if keys[card.p.motionKey] then dup = card.p.motionKey end
+		keys[card.p.motionKey] = true
+	end
+	check("every rendered agent card carries a unique motionKey", dup == nil and next(keys) ~= nil, dup or "no keys")
+	local working = Fake.by_key(Fake.by_key(root, "working"), "a101")
+	check("the moved card keeps its key in the new lane", working ~= nil and working.p.motionKey == "agent:101")
+	check("the successor opens in the old lane at once", Fake.has_class(Fake.by_key(root, "a104"), "is-open"))
+
+	-- A card's own entrance or exit (cards.css keyframes) draws without the
+	-- transition, so one node never moves two ways at once; a close its undo
+	-- time holds out of the lane is not drawn, so the cards round it glide.
+	local fx = context(104)
+	Carousel.decorate(Carousel.new(), fx, 0)
+	Lanes.render(fx)
+	local function transition(c: any): string?
+		local node = Fake.by_key(Lanes.render(c), "lanes")
+		return if node ~= nil then node.p.transition else "no lanes node"
+	end
+	check("an unchanged render carries the transition", transition(fx) == "layout")
+	fx.leaving = { [needs[2].pane] = true }
+	check("a card folding out: no transition", transition(fx) == nil)
+	fx.held = { [needs[2].pane] = { title = "x", gen = 1 } }
+	check("a close its undo time holds out of the lane keeps it", transition(fx) == "layout")
+	fx.leaving, fx.held = nil, nil
+	fx.arrived = { [needs[2].pane] = true }
+	check("an arrival in needs you keeps it (no is-arrived there)", transition(fx) == "layout")
+	fx.arrived = { [Model.lane(list, "working")[1].pane] = true }
+	check("a card lit by is-arrived outside needs you: no transition", transition(fx) == nil)
+	fx.arrived = nil
+	fx.started, fx.dropping = { [needs[2].pane] = true }, { [needs[2].pane] = true }
+	check("a started card while it drops in: no transition", transition(fx) == nil)
+	fx.dropping = nil
+	check("a started card after its 320 ms drop-in keeps it", transition(fx) == "layout")
+	fx.started = nil
+	-- A lane that goes: the lanes take their new columns at once.
+	local no_working = clone(sample.list)
+	local kept = {}
+	for _, a in no_working.agents do
+		if a.lane ~= "working" then table.insert(kept, a) end
+	end
+	no_working.agents = kept
+	fx.list = no_working
+	check("a render where a lane goes: no transition", transition(fx) == nil)
+	check("the next render carries it again", transition(fx) == "layout")
 end
 
 if failures > 0 then

@@ -1562,7 +1562,8 @@ shot projects-carousel
 t key escape
 t key 1
 
-# --- Glide: a quick action moves the open fixture card into working -------------
+# --- Lane move: a quick action moves the open fixture card into working -----
+# (Tern 0.9.27: its layout transition glides the keyed card across the lanes).
 t size 1280 860
 t click '[title="Agents"]'
 scenario baseline
@@ -1571,8 +1572,8 @@ t ctl move 100 220
 t ctl wheel 0 -2000
 sleep 0.3
 t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
-shot glide-before
+shot lane-move-before
 t click '.ar-card.is-open .ar-qa-scroll .ar-quick:first-child'
-shot glide-after
+shot lane-move-after
 
 printf 'Screenshots: %s/*.png\n' "$OUT"

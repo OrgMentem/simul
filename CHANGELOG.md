@@ -1,4 +1,16 @@
-# Agent Radar changelog
+# Simul changelog
+
+## Changes in 0.161.0
+
+- **Agent Radar is now Simul.** The plugin id is `simul`. Commands use
+  `plugin.simul.*`, environment variables use `SIMUL_*`, and plugin folders
+  use the new name. The SketchyBar item now uses `simul.*` and the
+  `simul_changed` event. The Hammerspoon module is `hammerspoon/simul.lua`
+  and its URL is `hammerspoon://simul`. The omp extension is
+  `omp/simul-feed.ts`. It writes to `~/.omp/run/simul` and registers
+  `/simul-uncompact`. The repository is now [OrgMentem/simul](https://github.com/OrgMentem/simul).
+  For this release only, Simul also reads `~/.omp/run/tern-radar` and sends
+  `/radar-uncompact` to omp sessions that still run the old extension.
 
 ## Changes in 0.161.0
 

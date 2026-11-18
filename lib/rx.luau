@@ -2,7 +2,7 @@
 -- The pattern dialect of settings › Areas (pattern mode): a small regular
 -- expression subset. Tern's API has no regex and Luau has only Lua patterns,
 -- which an agent (or a user) would write wrong as often as right. Carried
--- over from the areas prototype (branch prototype/areas). Only Agent Radar
+-- over from the areas prototype (branch prototype/areas). Only Simul
 -- reads this dialect: the areas file holds the plain folders it matched. The
 -- dialect, as the hidden prompt of the agent button states it:
 --   literal characters; \ escapes the next one (\. is a dot)

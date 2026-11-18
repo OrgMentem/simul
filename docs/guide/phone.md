@@ -3,7 +3,7 @@
 At 640 px or less, or 500 px high or less, the roster has no header: one row
 at its foot holds every control, so one thumb reaches all of them (0.84.0;
 user, 2026-11-10: "a Zen type mode or a one-handed phone mode for Agent
-Radar. It would have the carousel and under that a single row in which all
+Simul. It would have the carousel and under that a single row in which all
 the options need to be"). From the left, for a right thumb:
 
 | Control | A tap | A touch and hold |
@@ -26,7 +26,7 @@ Search shows matching closed-window agents in their activity lanes even
 with **List the agents of every Tern window** off.
 A closed-window row that needs you has ✓ **Mark as done (until its next turn)**,
 **Bring here** and **Close**. Its row tap offers **Bring here**.
-Radar checks every five minutes for a turn that ends after it first sees
+Simul checks every five minutes for a turn that ends after it first sees
 the pane or after you mark it done; it cannot read that agent's requests.
 
 The **Thumb** setting (Right or Left, also in the view switch's hold) mirrors
@@ -199,7 +199,7 @@ open the iPhone keyboard alone. Project plus and option-note pencils use
 transparent editors; settings, own answers and the general launcher use visible fields.
 Closing or submitting returns focus to `main.app`; deleting the last
 character does not close a field. The pattern is proven on the user's iPhone
-with Rumen 0.5.2. Agent Radar's own phone check for these changes is pending.
+with Rumen 0.5.2. Simul's own phone check for these changes is pending.
 
 ## On its side
 
@@ -215,7 +215,7 @@ is about 874 × 402) the roster keeps the phone's touch sizes but uses the width
   portrait, and the open card's text box sized to the window's height.
 
 On iOS, `window.luau` registers only the command that opens the roster and the
-jump route (`lib/jump.luau`), then returns; it runs only when Agent Radar is in
+jump route (`lib/jump.luau`), then returns; it runs only when Simul is in
 the phone's Plugins folder (Files app). It does not poll agents, start timers,
 export files or run processes. A desktop Tern window serves the roster through
 the shared host; without a stored roster the phone shows `loading agents…`. A
@@ -245,7 +245,7 @@ ctl touch`), not on the iPhone; in 0.24.2 so were a tap on an open card's
 header (it closes), a double tap there (it jumps, and the card stays open) and
 a tap on its text (it jumps).
 
-0.31.0, the carousel (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop
+0.31.0, the carousel (Tern 0.9.10 sandbox, `SIMUL_FIXTURE=1`, desktop
 renderer at 390 × 844, taps as `tern ctl touch` events, positions read from
 `ctl tree`): in the needs-you lane (busy6, six cards) every step forward and
 back, one tap at a time, quick taps 0.12 to 0.25 s apart (three and five at a
@@ -330,9 +330,9 @@ while a search finds them; otherwise a needs-you note offers that search.
 Not proven in the earlier run: the user's Tern and the physical iPhone.
 
 0.37.0, pasted images, the taller reply card and one accented card (Tern
-0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04): `⌘V` with a PNG on
+0.9.11 sandbox, `SIMUL_FIXTURE=1`, 2026-11-04): `⌘V` with a PNG on
 the sandbox's clipboard (`ctl clipboard flavor public.png`) put
-`@/tmp/agent-radar/…png` in an idle card's reply field, the file held the
+`@/tmp/simul/…png` in an idle card's reply field, the file held the
 PNG, and a 64 px thumbnail with its × showed under the field; the same
 worked in the new-agent prompt (1280 × 860) and the former project input
 (replaced by the common composer in 0.61.0). A copied file (`ctl clipboard file`) became a mention of its own path,
@@ -383,7 +383,7 @@ more than two windows. Once, a plugin sync made window 2's window half fail
 its load budget (`load exceeded 500 ms`), which paused it for five seconds
 and left it unloaded until the next sync; the second sync loaded both.
 
-0.37.4, the other-window note (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`,
+0.37.4, the other-window note (Tern 0.9.10 sandbox, `SIMUL_FIXTURE=1`,
 2026-11-04): in `otherwindow` (window 2 with one agent that needs you and the
 bar, window 3 with one idle agent) the note at 1280 × 860 read `window 2: 1
 needs you · open the roster there` and `the bar follows window 2`, and had no
@@ -411,19 +411,19 @@ On the user's Mac, reading 22 repos plus rumen took about 5.5 s; git for two
 folders took 0.13 s. Not proven: touch and text entry on a real iPhone.
 
 0.41.0, the forge chip (sandbox, 2026-11-04): with the fixture's sources
-(`AGENT_RADAR_FIXTURE_HAVE`, default `rumen,forge`) the bar showed git,
+(`SIMUL_FIXTURE_HAVE`, default `rumen,forge`) the bar showed git,
 rumen, forge and repos, and each card's line read `P0 1 P1 4 23 open` then
 `2 PRs 3 issues`; kiln-tools, with no rumen project, showed `1 PR 2 issues`
-alone. With `AGENT_RADAR_FIXTURE_HAVE=forge` the rumen chip was gone and the
+alone. With `SIMUL_FIXTURE_HAVE=forge` the rumen chip was gone and the
 lines held PRs and issues only, at 1280 × 860 light and at 390 × 844.
-`AGENT_RADAR_LAYERS=real` took the chips from `layers.sh have` on the user's
+`SIMUL_LAYERS=real` took the chips from `layers.sh have` on the user's
 Mac. `tools/layers.sh 0 0 1 0` on real folders read GitHub through `gh`,
 forge-app and a private site through the Forgejo token, and orbit-maps (no origin)
 through rumen; with the token file moved away, forge-app fell back to rumen with
 the same counts. Not proven: the counts on a real card in the user's Tern.
 
-0.43.0, the git block (Tern 0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`,
-`AGENT_RADAR_LAYERS=real`, 2026-11-04): a tap on the raycast-tabmux line of
+0.43.0, the git block (Tern 0.9.11 sandbox, `SIMUL_FIXTURE=1`,
+`SIMUL_LAYERS=real`, 2026-11-04): a tap on the raycast-tabmux line of
 the repos card opened Tern's git block for it as a new tab, focused; with the
 roster's tab shown again, the same tap brought that block forward and opened
 no second tab. A tap on the first repo line's git facts opened rumen's. The
@@ -474,12 +474,12 @@ checked: the iPhone, and a subagent's done row (the test turn ended as its
 subagent did, and a finished turn shows no subagents).
 
 0.47.2, the line before a tapped card (Tern 0.9.11 sandbox,
-`AGENT_RADAR_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on atlas-docs'
+`SIMUL_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on atlas-docs'
 second line put the header at the view's top, its first line under it and
 the open card after that. Not checked: the iPhone.
 
 0.47.1, the sticky project header (Tern 0.9.11 sandbox,
-`AGENT_RADAR_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on the second line
+`SIMUL_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on the second line
 of a project scrolled its open card to 44 px under the view's top with the
 header stuck above it; a tap on a project's plus focused the field (the
 closed editor, not the header's plus, is under the finger) and put it right
@@ -504,14 +504,14 @@ animate in Tern's engine (they step or do not draw). Not proven: the
 iPhone.
 
 0.45.2, the git block hidden on the phone (Tern 0.9.11 sandbox,
-`AGENT_RADAR_FIXTURE=1`, `AGENT_RADAR_LAYERS=real`, 2026-11-04): at 390 × 844
+`SIMUL_FIXTURE=1`, `SIMUL_LAYERS=real`, 2026-11-04): at 390 × 844
 an open needs-you card's corner held only its check, and `ctl touch` taps on a
 repo line's name and on its git facts opened no tab, while a tap on its plus
 opened the former project input (replaced in 0.61.0). At 1280 × 860 the same touch on a repo line
 opened its git block as a tab, and an open working card showed the branch
 icon, stop and ×.
 
-0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
+0.27.0 (Tern 0.9.9 sandbox, `SIMUL_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries
 are `.pop button.mi` in the DOM. Proven by clicking an entry: copy the last
 message put the whole message on the clipboard and the dock said `message

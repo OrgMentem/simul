@@ -9,7 +9,7 @@ local areas_file = [[{"version":1,"owner":"tools","areas":[
  {"name":"set","paths":["~/@set"],"projects_folder":false},
  {"name":"home","paths":["~"]},
  {"name":"root","paths":["/"]}
-],"editors":{"agent-radar":{"seeded":1,"last":"pim"}}}]]
+],"editors":{"simul":{"seeded":1,"last":"pim"}}}]]
 local path = "/tmp/focus-default/agent-areas/areas.json"
 B.use({
  getenv = function(k) return ({HOME="/Users/fixture", XDG_CONFIG_HOME="/tmp/focus-default"})[k] end,

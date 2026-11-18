@@ -14,7 +14,7 @@
   `retry.fallbackChains` are not followed. The judge's request sends the
   message and the conversation to its provider. The recommendation is the
   judge's guess and can be wrong; with "When unsure" (the default since
-  0.154.0) or "Never", Radar acts on it without asking, snapcompact included.
+  0.154.0) or "Never", Simul acts on it without asking, snapcompact included.
   The grey band (0.35 to under 0.45, 0.155.0) is narrowed from a first guess
   after the warm-window benchmark (`dev/research/cold-warm-bench/`), whose
   wider flag asked on 62-70% of labelled returns; the real ask rate shows in
@@ -24,7 +24,7 @@
   the work ahead, not a forecast) and the full context is under 70% of the
   window. The plan lives in the
   window's memory: a reload drops it. The local append-only log records `offer` and `choice` events
-  without message or transcript text: `~/.local/share/agent-radar/cold-offers.jsonl`.
+  without message or transcript text: `~/.local/share/simul/cold-offers.jsonl`.
   Settings → General shows the counters. The drawer, the plan and the setting
   were tested in a fixture sandbox (Mac window, Tern's phone shell); the
   role switch's Ctrl+P was the fixture's, not a live omp's. The steps in the
@@ -38,14 +38,14 @@
   that omp holds (`idle_compaction`): its global and project files and
   runtime overrides, rewritten within about 0.6 s of a config change (omp
   reloads after 200 ms). An omp started before 0.149.0 runs the older feed
-  writer and shows no compaction point until it restarts. Radar cannot see a
+  writer and shows no compaction point until it restarts. Simul cannot see a
   draft held in omp's own editor, which makes omp wait; the note then says
   `compaction due` and the line runs on. The timing follows omp 18.22's
-  source; an omp that changes it moves the compaction, not Radar's point
+  source; an omp that changes it moves the compaction, not Simul's point
   (after the compaction, the mark stands where it fell, from the feed's
   `compaction.at`). Only omp's idle summary keeps the dashed line after it
   (0.150.2): after a `/compact` or a threshold compaction the card is cold,
-  because Radar does not restore that full context.
+  because Simul does not restore that full context.
   The moment's icon plays when the window sees the compaction within 6 s
   (its poll is 3 s); a window that sees it later shows the dashed line only.
   The undo window comes from one probe (Opus 5.5, one-hour cache, 2026-11-17)
@@ -93,11 +93,11 @@
   The index stores titles, folders and first prompts locally, so a reload
   reads only changed files. Its cache file is:
 
-  - macOS: `~/Library/Caches/agent-radar/closed-sessions.json`
-  - Other hosts: `$XDG_CACHE_HOME/agent-radar/closed-sessions.json`, or
-    `~/.cache/agent-radar/closed-sessions.json` when `XDG_CACHE_HOME` is unset.
+  - macOS: `~/Library/Caches/simul/closed-sessions.json`
+  - Other hosts: `$XDG_CACHE_HOME/simul/closed-sessions.json`, or
+    `~/.cache/simul/closed-sessions.json` when `XDG_CACHE_HOME` is unset.
   - With `TERN_CONFIG_DIR` (including a sandbox):
-    `$TERN_CONFIG_DIR/plugin-data/agent-radar/closed-sessions.json`.
+    `$TERN_CONFIG_DIR/plugin-data/simul/closed-sessions.json`.
 
   The fixture supplies its own archive instead of reading real sessions.
 
@@ -118,14 +118,14 @@
   The physical iPhone and a real closed window's turn ending remain unchecked.
   `tern inspect` gives only working and quiet time for closed-window panes
   (probed 2026-11-16). The five-minute check detects a turn ending after
-  Radar first sees the pane or after you mark it done; it cannot read its
+  Simul first sees the pane or after you mark it done; it cannot read its
   requests. Closed-window rows have no open card or keys, and stay out of
   the jump queue, hotkey and bar.
 
-- If no area has a projects folder, Radar uses the person's older root setting:
-  `project_root` or `AGENT_RADAR_ROOTS`, else `~`.
+- If no area has a projects folder, Simul uses the person's older root setting:
+  `project_root` or `SIMUL_ROOTS`, else `~`.
   That setting can name the same folder as a `projects_folder: false` area.
-  This is an accepted edge: Radar takes the path from the person's setting,
+  This is an accepted edge: Simul takes the path from the person's setting,
   not from the area's first path.
 
 - Finished turns through a Tern update (0.132.4): `tests/radar.test.luau`
@@ -228,13 +228,13 @@
 - Projects search does not match repo lines or branch names; a search filter
   hides the repos card. `j` and `k` do not reach its repo lines.
 - The rumen line has no tap action. Git facts reflect local state only;
-  Agent Radar never fetches and shows no behind count.
+  Simul never fetches and shows no behind count.
 - A roster action uses a link to wake its home window, with a 1 s timer
   fallback. The new link path still needs its release sandbox check.
 - Each window lists only the agents of its own sessions, and one window writes
   the bar's file: with agents in two windows, the bar shows only the queue of
   the window where more of them need you.
-- Agent Radar tells an agent from a script only by what Tern reports. An agent
+- Simul tells an agent from a script only by what Tern reports. An agent
   block with no model and no reply yet, whose program is not omp, `claude`,
   `codex` or `copilot`, does not count until it replies: for example, an agent
   Tern runs under another program's name that asks for permission before its
@@ -244,7 +244,7 @@
   `cx.agents:list()`, `agent_state` and `agent_finished` carry: not the
   `blocked` kind, the question or error text (`msg`), the progress or the
   program name, and no pane that Tern does not list as an agent block.
-  Agent Radar reads omp's transcript for those instead (checked 2026-10-31).
+  Simul reads omp's transcript for those instead (checked 2026-10-31).
 - The layout follows the window's width, not the pane's: in a split, four
   columns of a 1728 px window still share half its width. When the last
   agent leaves the lane that holds the cursor, the cursor stays in that lane,
@@ -264,7 +264,7 @@
   a touch and hold selects a terminal's word with handles and Copy, but on
   plugin text it selects nothing, even in a bare probe plugin with no actions
   (sandbox, 2026-11-16; asked of Stencil: item 34). 0.135.7 put the card's
-  words above Radar's keep-the-keyboard fields to allow it and the iPhone still
+  words above Simul's keep-the-keyboard fields to allow it and the iPhone still
   selected nothing, so 0.135.8 undid it. The Mac selects card text with a drag.
 - Native editing is Tern's, so a few keys changed meaning in a field that has
   text (0.72.0): Home, End, `⌘←` and `⌘→` always move the caret in the drawn
@@ -288,7 +288,7 @@
   no finished sound. It still counts as idle, shows in the roster and, until you
   look at it, shows the **finished** badge and takes part in the queue.
 - Tern's alert stands until you look at the pane or act on the agent from the
-  roster, and Tern raises no second alert while it stands. Agent Radar follows
+  roster, and Tern raises no second alert while it stands. Simul follows
   the same rule, so a pane that finished twice without you looking at it is
   announced once, and an agent that begins waiting while the alert stands gets
   no waiting sound either: Tern's banner and Needs-you entry already cover it.
@@ -318,7 +318,7 @@
   model and window. A neutral role suppresses renderer warning colours even
   at 100%, with no warning marks or counts. Update omp to enable its configured steps.
   Tern-managed omp 18.22.0 does not expose them; a source edit does not deploy
-  an omp update. Radar shows no context for any other agent.
+  an omp update. Simul shows no context for any other agent.
 - The cache state of an agent that is not omp is an estimate from its model's
   rule: a Claude Code agent on a subscription is cold after five minutes here,
   though Anthropic keeps its cache an hour; a wrong early grey costs a glance, as
@@ -355,12 +355,12 @@
   for each new trip within 10 minutes, up to 5 minutes) and resumes it by
   itself. Sandbox probes show repeated file and kv calls can also trip the
   budget; JSON encode/decode loops did not. A pause affects that hook kind in
-  every plugin. So the radar polls from three drivers of different hook kinds in
+  every plugin. So Simul polls from three drivers of different hook kinds in
   a relay: `tern.timer`, then `tern.sleep`, then a watch loop, a `sleep` child
   every 60 seconds whose end runs a process callback. Only one driver polls
   (milliseconds of work); the others only note that they ran (microseconds). A
   driver takes over once every driver before it has been silent for 2 minutes
-  while it kept running, and it logs `agent-radar polls from the sleep loop` (or
+  while it kept running, and it logs `simul polls from the sleep loop` (or
   `the watch loop`). In that wait the window's events poll, and the bar follows
   focus changes and commands. A sleeping window stops all its drivers at once,
   so it never hands the turn on. The export does not wait for a paused process
@@ -414,7 +414,7 @@
   there, or another host"). A sandbox gives the same answers for a pane that
   another window parked, and no plugin call (move, unpark, float, arrange,
   close) reaches it: only that window, or Tern itself, can bring it back.
-  Agent Radar then shows its notice and keeps the row in its activity lane;
+  Simul then shows its notice and keeps the row in its activity lane;
   its close still works, through `tern close` (proven 2026-11-02 in a 0.9.9 sandbox
   with a real omp parked by window "" and closed from a roster in window 2, and
   on the user's two panes by hand). A close of a parked agent does not check it
@@ -443,17 +443,17 @@
   Tern lists a closed window's key nowhere (`tern ls --window K` names only
   open windows), so the host probes keys 2 to 12, and four past the highest
   key it has seen open. It cannot find a higher-key window that closed
-  before Radar saw it open.
+  before Simul saw it open.
   Only omp agents with a session file show as closed-window rows.
   Tern names no other agent's session file, and the projects view does not
   list these rows. See [Agents in closed windows](../guide/agents.md#agents-in-closed-windows).
-- For an agent that is not omp, a time that Agent Radar first saw after a Tern
+- For an agent that is not omp, a time that Simul first saw after a Tern
   or plugin start is when it first saw it, not when the state began.
 - A restart keeps the flags, the directory and the shell's environment, but
   not variables set for that one command (`PI_CONFIG_FILES=… omp`): only the
   command line is visible from outside.
-- The shell, not Agent Radar, decides which omp a bare `omp` starts. When the
-  shell's `omp` is not the newest omp that Agent Radar found, the restarted
+- The shell, not Simul, decides which omp a bare `omp` starts. When the
+  shell's `omp` is not the newest omp that Simul found, the restarted
   agent runs the shell's, and its badge stays amber.
 - Tern announces the old omp's exit as a failed command (status 143) for a
   pane you are not looking at: one Tern notice per restarted agent.
@@ -501,7 +501,7 @@
   30 s after a turn that does not stop; that was checked with a fixture
   interrupt that leaves the agent working, not with a real tool that cannot
   stop. A send through omp's composer (steer, follow-up, a command, code)
-  waits while omp's field holds an attachment; Radar finds one by omp
+  waits while omp's field holds an attachment; Simul finds one by omp
   18.20.3's markers and chips (`[Image #1]`, `<icon> #1`, `img #1`), so a
   later omp that shows them another way is not found. A new agent's first
   message that omp refuses gives a toast only when omp shows an error and

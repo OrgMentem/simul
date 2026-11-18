@@ -1,9 +1,8 @@
 # Answering a dialog
 
-(0.24.0; the user: "I'd like to be able to answer the
-ask tool in agent radar"). An agent that waits on omp's `ask` dialog shows
-that dialog on its card, read from its pane each second, and the card
-answers it in place, on the Mac and on the phone:
+At the user's request (0.24.0), the roster lets you answer omp's `ask` tool.
+When an agent waits on a dialog, Simul reads it from the agent's pane
+each second. You can answer on the card, on the Mac or the phone:
 - *omp's own drawer* (0.153.0; user, 2026-11-17, of the card beside omp's
   dialog: "is there any way we can draw the real ask drawer? switching panes
   isn't a good option for mobile"): the open card draws omp's drawer itself,
@@ -58,9 +57,9 @@ answers it in place, on the Mac and on the phone:
   field opens, so the card takes its final height in one change (0.29.1;
   the user: "the input field appears, then the card contracts to a smaller
   height"); the note field does the same.
-- *A note on an option* (0.29.0; the user: "I don't think the radar ask
-  feature allows me to add notes to response options"): tap the pencil at
-  the end of the option. A transparent editor covers it, then grows into
+- *A note on an option* (0.29.0; the user asked to add notes to response
+  options from the roster): tap the pencil at the end of the option.
+  A transparent editor covers it, then grows into
   the note field without changing its path. ⌘⏎ or **Add note** sends the note,
   and the card shows it under its option, behind a pen (*with oat milk*).
   Then answer as usual: omp keeps one note per question and sends it only

@@ -17,7 +17,7 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/tmp"
 # Every case keeps the skip marker in the test's own folder; set_mode clears it.
 STATE="$T/state"
-export AGENT_RADAR_CLASSIFY_STATE="$STATE"
+export SIMUL_CLASSIFY_STATE="$STATE"
 SECRET_TEXT="SECRET-AGENT-TEXT"
 
 failures=0

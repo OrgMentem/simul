@@ -18,7 +18,7 @@
 # row at the roster's foot takes its place (lib/v_row.luau). The names are the
 # ones the docs site references under docs/assets/screenshots/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
-# is the palette command plugin.agent-radar.fixture-<name>.
+# is the palette command plugin.simul.fixture-<name>.
 #
 # `tools/shots.sh rail` takes the rail (lib/rail.luau) of the `palette`
 # scenario, which has every tone in one roster: the open card is the seventh
@@ -52,7 +52,7 @@
 # then a send with that plan, its steps in words over the field
 # (cold-running-phone), then a send with no plan and an unsure verdict, the
 # drawer holding the message on its Review (cold-held-phone), then a sure
-# verdict that Radar follows (cold-followed-phone); then the `idle-compact`
+# verdict that Simul follows (cold-followed-phone); then the `idle-compact`
 # card with its full context still cached, at the Context step
 # (cold-context-phone); then the settings sheet's "Ask about the summary
 # before you send" row with its explainer open (cold-settings).
@@ -72,7 +72,7 @@ if [ "${1:-}" = settings ]; then NAME="set-$(basename "$here")"; fi
 if [ "${1:-}" = new-agent ]; then NAME=shots-new-agent; fi
 if [ "${1:-}" = stream ]; then NAME=stream-ui; fi
 OUT=$here/docs/assets/screenshots
-export AGENT_RADAR_FIXTURE=1
+export SIMUL_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
 # lane switch the target is drawn a tick later, and a click with nothing to
 # land on fails (a failed click clicked nothing, so a retry is safe).
@@ -94,7 +94,7 @@ t() {
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 check_shot() { (OUT="${TMPDIR:-/tmp}/radar-checks"; mkdir -p "$OUT"; shot "$1"); }
-scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
+scenario() { t ctl plugins run "plugin.simul.fixture-$1"; sleep 1.5; }
 # The needs lane's pip number N (1 is the lane's first card) is a tap away
 # from its card: tap it and let the carousel settle (the step, the scroll, the
 # second placing of the open card). With no card open the needs lane has no
@@ -259,7 +259,7 @@ click_edge() {
 # takes frames for about 0.7 s (the tool's own `shot` is too slow for this).
 # The Tern CLI needs the instance's environment and control socket.
 travel() {
-	local base=/tmp/tern-sandbox/agent-radar/$NAME rect x y i
+	local base=/tmp/tern-sandbox/simul/$NAME rect x y i
 	local tc=(env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin
 		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" ctl --control "$base/control.sock")
 	t ctl tree >/dev/null # keep the window awake
@@ -890,7 +890,7 @@ if [ "${1:-}" = stream ]; then
 	exit
 fi
 if [ "${1:-}" = native ]; then
-	export AGENT_RADAR_FIXTURE_ROOT="$here/prototype/files"
+	export SIMUL_FIXTURE_ROOT="$here/prototype/files"
 	matrix() {
 		local state=$1
 		for spec in wide:1280:860:dark light:1280:860:light narrow:760:900:dark phone:390:844:dark landscape:874:402:dark; do
@@ -900,12 +900,12 @@ if [ "${1:-}" = native ]; then
 			shot "native-$state-$label"
 		done
 	}
-	export AGENT_RADAR_FIXTURE_LOADING=1
+	export SIMUL_FIXTURE_LOADING=1
 	t start
 	matrix loading
 	t log
 	t stop
-	unset AGENT_RADAR_FIXTURE_LOADING
+	unset SIMUL_FIXTURE_LOADING
 	t start
 	scenario empty
 	matrix empty
@@ -932,7 +932,7 @@ if [ "${1:-}" = native ]; then
 	exit
 fi
 if [ "${1:-}" = widget ]; then
-	"$SB" --plugin "$here" --widgets '[{"id":"status"},{"id":"agent-radar/queue"},{"id":"agent-radar/queue","style":"text"}]' "$NAME" start
+	"$SB" --plugin "$here" --widgets '[{"id":"status"},{"id":"simul/queue"},{"id":"simul/queue","style":"text"}]' "$NAME" start
 	t size 1280 860
 	t theme dark
 	scenario baseline
@@ -1307,12 +1307,12 @@ shot reply-guess
 t click '.ar-card.is-open .ar-reply-clear'
 t type 'yes, go ahead with the first path'
 shot reply-draft
-# An image in the draft: a pasted one is saved under /tmp/agent-radar and
+# An image in the draft: a pasted one is saved under /tmp/simul and
 # named with an `@` mention (a paste needs the Mac's clipboard, so the shot
 # types the mention of a copy of a fixture logo instead).
-mkdir -p /tmp/agent-radar
-cp "$here/prototype/logos/ledger-app.png" /tmp/agent-radar/shot-ledger.png
-t type ' @/tmp/agent-radar/shot-ledger.png'
+mkdir -p /tmp/simul
+cp "$here/prototype/logos/ledger-app.png" /tmp/simul/shot-ledger.png
+t type ' @/tmp/simul/shot-ledger.png'
 shot reply-image
 # A working agent's empty field holds stop in the send's slot.
 t key escape

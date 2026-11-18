@@ -684,7 +684,7 @@ end
 -- A start that did not happen: one error toast with the cause, and the ack.
 local function start_failed(cx: any, ctx: Ctx, why: string): C.Ack
 	if ctx.toast ~= nil then
-		ctx.toast(cx, "Agent Radar could not start an agent", why)
+		ctx.toast(cx, "Simul could not start an agent", why)
 	end
 	return make_ack(ctx, "failed", why)
 end
@@ -819,7 +819,7 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local pane, err = ctx.verbs.open(cx, cwd, file)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not resume a session", err or "could not start")
+			ctx.toast(cx, "Simul could not resume a session", err or "could not start")
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
@@ -844,7 +844,7 @@ local function act_omp_screen(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local pane, err = ctx.verbs.omp_screen(cx, cwd, screen)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not open omp's /" .. screen, err or "could not start")
+			ctx.toast(cx, "Simul could not open omp's /" .. screen, err or "could not start")
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
@@ -861,7 +861,7 @@ local function act_open_file(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local ok, err = ctx.verbs.open_file(cx, path)
 	if not ok then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not open the file", err or "could not open it")
+			ctx.toast(cx, "Simul could not open the file", err or "could not open it")
 		end
 		return make_ack(ctx, "failed", err or "could not open it")
 	end
@@ -879,7 +879,7 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local pane, err = ctx.verbs.shell(cx, cwd)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not open a terminal", err or "could not start")
+			ctx.toast(cx, "Simul could not open a terminal", err or "could not start")
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
@@ -901,7 +901,7 @@ local function act_areas_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local pane, err = ctx.verbs.areas_pane(cx, session, mode, omp)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not open your agent's session", err or "could not start")
+			ctx.toast(cx, "Simul could not open your agent's session", err or "could not start")
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
@@ -920,7 +920,7 @@ local function act_git(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local ok, err = ctx.verbs.git(cx, cwd, beside)
 	if not ok then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not open the git block", err or "could not open")
+			ctx.toast(cx, "Simul could not open the git block", err or "could not open")
 		end
 		return make_ack(ctx, "failed", err or "could not open")
 	end
@@ -939,7 +939,7 @@ local function act_files(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local ok, err = ctx.verbs.files(cx, pane)
 	if not ok then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Agent Radar could not show the Files pane", err or "could not show")
+			ctx.toast(cx, "Simul could not show the Files pane", err or "could not show")
 		end
 		return make_ack(ctx, "failed", err or "could not show")
 	end

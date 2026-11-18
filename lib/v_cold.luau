@@ -11,7 +11,7 @@
 -- context line names it; Send runs it in order (role switch, step, message)
 -- and asks nothing. Send with no plan, while the full context is still
 -- cached, asks with the cost and room recommendation (Cold.decide_warm);
--- otherwise the judge decides and the `ask` setting says whether Radar asks
+-- otherwise the judge decides and the `ask` setting says whether Simul asks
 -- (every time, when unsure, never) or follows the recommendation. A cold
 -- card with no summary keeps its choices in the overlay (VCold.popover), and
 -- a choice there runs at once.
@@ -54,6 +54,11 @@ local function agent_of(roster: any, pane: number): any
 	return nil
 end
 
+local function uncompact_command(text: string, agent: any): string -- rename transition (Agent Radar → Simul): remove in phase 3
+	if agent == nil or agent.legacy_feed ~= true then return text end -- rename transition (Agent Radar → Simul): remove in phase 3
+	return (string.gsub(text, "^simul%-uncompact ", "radar-uncompact ", 1)) -- rename transition (Agent Radar → Simul): remove in phase 3
+end -- rename transition (Agent Radar → Simul): remove in phase 3
+
 local function context(roster: any): any
 	return { ui = roster.ui, now = os.time() }
 end
@@ -65,19 +70,19 @@ end
 local function log(roster: any, offer: any, event: string, choice: string?)
 	local line = tern.json.encode(Cold.log(offer, event, choice, os.time(), tern.json.null)) .. "\n"
 	local sandbox = string.match(tern.getenv("TERN_CONFIG_DIR") or "", "^/tmp/tern%-sandbox/") ~= nil
-	local command = 'umask 077; mkdir -p "$HOME/.local/share/agent-radar" && cat >> "$HOME/.local/share/agent-radar/cold-offers.jsonl"'
+	local command = 'umask 077; mkdir -p "$HOME/.local/share/simul" && cat >> "$HOME/.local/share/simul/cold-offers.jsonl"'
 	if sandbox then
 		local path = tern.plugin.data .. "/cold-offers.jsonl"
 		command = "umask 077; cat >> '" .. string.gsub(path, "'", "'\\''") .. "'"
 	end
 	local ok = pcall(tern.process.run, { "/bin/sh", "-c", command }, { stdin = line, timeout_ms = 3000 }, function(result: any)
-		if result.status ~= 0 then tern.log.warn("agent-radar: cannot append cold-return event") end
+		if result.status ~= 0 then tern.log.warn("simul: cannot append cold-return event") end
 	end)
-	if not ok then tern.log.warn("agent-radar: cannot start cold-return log append") end
+	if not ok then tern.log.warn("simul: cannot start cold-return log append") end
 end
 
 -- The counters in Settings → General: sends with the idle summary and no
--- plan, the ones Radar asked about, and the recommendations taken.
+-- plan, the ones Simul asked about, and the recommendations taken.
 local function count(shown: number, accepted: number, sends: number)
 	local raw = get(Cold.COUNTS_KEY)
 	local before = if type(raw) == "table" then raw else {}
@@ -141,6 +146,7 @@ end
 local function command(roster: any, pane: number, text: string, run: (string) -> (), ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
 	local before = roster.ui.drafts[tostring(pane)]
 	if before ~= nil and Reply.in_flight(before) then failed(); return end
+	text = uncompact_command(text, agent_of(roster, pane)) -- rename transition (Agent Radar → Simul): remove in phase 3
 	run(text)
 	local draft = roster.ui.drafts[tostring(pane)]
 	local id = if draft ~= nil then draft.id else nil
@@ -161,9 +167,9 @@ local function command(roster: any, pane: number, text: string, run: (string) ->
 	tern.timer(150, look)
 end
 
--- What `/radar-uncompact snapcompact` did to summary `from`, once it finished:
+-- What `/simul-uncompact snapcompact` did to summary `from`, once it finished:
 -- a new snapcompact on the branch is `done` even from an older feed writer
--- without `restore`; `refused` leaves the full context, and Radar shakes it.
+-- without `restore`; `refused` leaves the full context, and Simul shakes it.
 local function restored(agent: any, session: string?, from: string): string?
 	if agent == nil or agent.omp_session ~= session then return nil end
 	local c = Cold.compaction(agent.compaction)
@@ -175,7 +181,7 @@ end
 
 -- Snapcompact first; when it refuses, `/shake` (no model call) before `done`.
 local function snap_or_shake(roster: any, pane: number, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
-	command(roster, pane, "radar-uncompact snapcompact", run, function(agent: any): boolean
+	command(roster, pane, "simul-uncompact snapcompact", run, function(agent: any): boolean
 		return live() and restored(agent, session, from) ~= nil
 	end, function()
 		if restored(agent_of(roster, pane), session, from) ~= "refused" then done(); return end
@@ -216,7 +222,7 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 			-- An unconfirmed restore of this summary sends the next try down
 			-- the ordinary path, as V.hold's own restore does: its resend would
 			-- wait on a confirmation.
-			command(roster, pane, "radar-uncompact full", pending.command, function(a: any): boolean
+			command(roster, pane, "simul-uncompact full", pending.command, function(a: any): boolean
 				return live() and restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, function()
 				s.full_failed[pane] = pending.compaction
@@ -331,7 +337,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			pending.stage, pending.chosen, pending.followed = "restoring", true, true
 			s.pop[pane] = nil
 			log(roster, pending.offer, "choice", "full")
-			command(roster, pane, "radar-uncompact full", run, function(current: any): boolean
+			command(roster, pane, "simul-uncompact full", run, function(current: any): boolean
 				return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
 			end, function()
 				deliver(roster, pane, pending)
@@ -376,7 +382,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		-- or follow it.
 		local mode = data(context(roster)).settings.ask
 		-- A model or role changed during the judge's wait: the verdict was
-		-- priced for the old one, so Radar asks rather than follows.
+		-- priced for the old one, so Simul asks rather than follows.
 		local now_agent = agent_of(roster, pane)
 		local moved = now_agent == nil or now_agent.current_model ~= pending.model or now_agent.model_role ~= pending.role
 		local ask = mode == "always" or moved or (mode == "unsure" and Cold.unsure(decision))
@@ -425,7 +431,7 @@ end
 
 -- The open card's context line (user, 2026-11-17, round 4 of the idle
 -- compaction prototype: the words go here, not in the header, which keeps
--- its room for the title). Its note on the right says what Radar knows about
+-- its room for the title). Its note on the right says what Simul knows about
 -- the context beyond its size:
 --   the model, as before;
 --   in the cache's last quarter, before omp compacts it while idle, when:
@@ -956,7 +962,7 @@ function V.decorate(ctx: any, agent: any, out: { any })
 			words = if pending.doing == "role" then "Switching to " .. pl.role .. ", then " .. then_send
 				elseif pl.way == "keep" then "Sending your message"
 				else name .. ", then your message"
-			-- Radar followed the recommendation without asking (the setting).
+			-- Simul followed the recommendation without asking (the setting).
 			if pending.followed then words = (words :: string) .. " · Recommended: " .. pending.offer.reason end
 			if pl.way == "full" then glyph = "revert" end
 		end
@@ -997,17 +1003,17 @@ function V.settings_rows(ctx: any): { any }
 	-- model names or thresholds that go stale (user, 2026-11-17).
 	local open = state(ctx.ui).info == true
 	local ask = { U.div("ar-cold-set-top", { U.text("ar-set-l", "Ask about the summary before you send"),
-		U.ibutton("info", "info", if open then "Hide how Radar recommends" else "How Radar recommends", "cold-info", "ar-cold-info" .. (if open then " is-on" else "")) }, "top"),
-		U.text("ar-set-h", "omp summarized the agent while it was idle. Before your message goes, Radar recommends: keep the summary, or bring back the detail. \"When unsure\" asks only when the recommendation is unsure, and otherwise follows it. \"Never\" always follows it.", "h") }
+		U.ibutton("info", "info", if open then "Hide how Simul recommends" else "How Simul recommends", "cold-info", "ar-cold-info" .. (if open then " is-on" else "")) }, "top"),
+		U.text("ar-set-h", "omp summarized the agent while it was idle. Before your message goes, Simul recommends: keep the summary, or bring back the detail. \"When unsure\" asks only when the recommendation is unsure, and otherwise follows it. \"Never\" always follows it.", "h") }
 	if open then
 		table.insert(ask, U.div("ar-cold-more", {
 			U.text("ar-cold-more-p", "The recommendation is a best guess, and it can be wrong. The judge (the judge role in your omp settings) reads the chat from before the summary, the summary, the agent's last reply and your message, and guesses whether your message needs something the summary left out that the agent cannot read back from its files.", "p1"),
-			U.text("ar-cold-more-p", "\"When unsure\" asks when the judge's answer is close to its threshold, or when the judge gives no answer. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept. While the full context is still cached, Radar always asks (except with \"Never\"); its recommendation there weighs cost and room, not your message.", "p2"),
+			U.text("ar-cold-more-p", "\"When unsure\" asks when the judge's answer is close to its threshold, or when the judge gives no answer. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept. While the full context is still cached, Simul always asks (except with \"Never\"); its recommendation there weighs cost and room, not your message.", "p2"),
 			U.text("ar-cold-more-p", "The judge runs on every send with the summary and no plan once the full context is no longer cached, in every mode, and the chat goes to its provider.", "p3"),
 		}, "more"))
 	end
 	-- The ask rate (user, 2026-11-18: "log the ask rate"): sends with the
-	-- summary and no plan, the ones Radar asked about, the recommendations taken.
+	-- summary and no plan, the ones Simul asked about, the recommendations taken.
 	return { U.text("ar-cold-learning", "Asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends · "
 		.. tostring(counts.accepted or 0) .. " recommendations taken", "cold-counts"),
 		U.div("ar-set ar-choice-setting ar-cold-setting", {
@@ -1057,7 +1063,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local pane = tonumber(pane_text)
 		if pane ~= nil then s.alt[pane] = alt == "1" end
 	elseif act == "cold-follow" then
-		-- "Always follow the recommendation": from now on Radar sends without
+		-- "Always follow the recommendation": from now on Simul sends without
 		-- asking (Settings → General undoes it), and takes it now, on the
 		-- agent's own role.
 		local settings = Cold.settings(get(Cold.SETTINGS_KEY))
@@ -1089,7 +1095,11 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local function apply()
 			local current = agent_of(roster, pane)
 			if current == nil or current.omp_session ~= session then return end
-			if chosen ~= nil then run("cmd", pane .. ":" .. chosen.cmd) end
+			if chosen ~= nil then
+				local cmd = chosen.cmd
+				cmd = uncompact_command(cmd, current) -- rename transition (Agent Radar → Simul): remove in phase 3
+				run("cmd", pane .. ":" .. cmd)
+			end
 		end
 		if p ~= f.here and f.role ~= nil then
 			-- The move goes as the menu's role switch does: omp's Ctrl+P, so

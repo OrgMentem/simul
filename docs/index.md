@@ -1,17 +1,17 @@
-# Agent Radar
+# Simul
 
-A Tern plugin that watches every agent in Tern (omp, Claude Code, Codex,
-Copilot and any agent Tern chats with, and shells where `omp` was typed at the
-prompt) in every session, and tells you which one needs you, and how much
-waiting costs. A pane that only reports progress is not an agent (see
-[The poll](contributing/how-it-works.md)).
+When several coding agents finish their turns, each waits for you. While
+an agent waits, its prompt cache can go cold. Simul shows which agents need
+you and takes you to the one whose cache expires first.
 
-Waiting costs something because of the agent's prompt cache. While it is warm,
-going back to an agent is cheap. Once it is cold, the next turn pays for the
-whole conversation again. So Agent Radar reads each agent's cache state, puts
-the agents that need you in one queue, and shows the head of that queue where you
-can always see it: in the roster, with a hotkey that works from any app, and in
-one SketchyBar item.
+Simul is a Tern plugin. It tracks agents in every Tern session, including
+omp, Claude Code, Codex, Copilot, other agents Tern chats with, and shells
+where you start omp. A pane that only reports progress is not an agent
+(see [The poll](contributing/how-it-works.md)).
+
+A warm prompt cache makes a return cheap. Once the cache goes cold, the next
+turn pays for the whole conversation again. Simul shows the head of the
+queue in the roster and in SketchyBar. A hotkey takes you there from any app.
 
 Both answers (which agent needs you, and what waiting costs) serve one purpose:
 to spend your attention well while many agents work for you. You are the human
@@ -19,6 +19,8 @@ on the loop: the agents work alone until one needs something that only you can
 give (user, 2026-11-08: "the human on the loop part of agent-human
 collaboration"). [What it is for](concepts/purpose.md) explains the purpose and
 what the study measured.
+
+See [Why the name](concepts/name.md) for the story behind Simul.
 
 ## Credits
 
@@ -35,7 +37,7 @@ Ideas borrowed from other projects.
   is "done" and one that needs a real answer is "blocked" is herdr's.
 - The claim that makes one window notify comes from
   [tern-chime](https://github.com/H4vC/tern-chime), which claims each chime in
-  `tern.kv` so that one window plays it. Agent Radar keys its claim on the
+  `tern.kv` so that one window plays it. Simul keys its claim on the
   transition instead of a time window.
 - The jump to the next agent that needs you, and the "All agents clear" toast
   when nothing does, follow the attention jump of

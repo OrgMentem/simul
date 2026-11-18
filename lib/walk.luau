@@ -1,5 +1,5 @@
 --!strict
--- Radar's own look at the home folder for settings › Areas: the folders a
+-- Simul's own look at the home folder for settings › Areas: the folders a
 -- pattern can match (pattern mode's check and preview) and the folder list
 -- the agent button's hidden prompt carries, so the agent needs no tool to
 -- look at the disk (areas prototype, round 5, NOTES.md "the walk"):

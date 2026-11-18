@@ -7,7 +7,7 @@ function H.eq(actual, expected, label)
 end
 function H.load(source, extra)
 	local env = setmetatable(extra or { hs = { logger = { new = function() return {} end } } }, { __index = getfenv() })
-	return setfenv(assert(loadstring(source, "agent_radar.lua")), env)()
+	return setfenv(assert(loadstring(source, "simul.lua")), env)()
 end
 function H.assertions(id, date)
 	return { data = { { storeAssertionRecords = id and { { assertionStartDateTimestamp = date,

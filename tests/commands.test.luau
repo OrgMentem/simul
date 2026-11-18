@@ -43,6 +43,8 @@ check("parse: a name runs into other text", Commands.parse("/btw?") == nil)
 -- What the roster does before a send.
 check("check: a handoff to a working agent waits for its turn to end", Commands.check("/handoff", true) == "hold")
 check("check: a compaction too", Commands.check("/compact soft", true) == "hold")
+check("check: restoring context waits for the turn to end", Commands.check("/simul-uncompact full", true) == "hold")
+check("check: the old restore command also waits", Commands.check("/radar-uncompact full", true) == "hold") -- rename transition (Agent Radar → Simul): remove in phase 3
 check("check: an idle agent takes them now", Commands.check("/handoff", false) == "send")
 check("check: a side question goes beside the turn", Commands.check("/btw what now?", true) == "send")
 local verdict, why = Commands.check("/model haiku", false)
@@ -67,7 +69,7 @@ check("failed: omp's error", failed.state == "failed" and failed.detail == "Hand
 local running = outcome("handoff", "/handoff", tree("running_main"), "2n", tree("running_dock"))
 check("running: pending, the loader's words without the key hint", running.state == "pending" and running.detail == "Generating handoff…", running.detail)
 local quiet = outcome("handoff", "/handoff", tree("running_main"), "2n", nil, nil, false)
-check("running: no loader yet, Radar's own words", quiet.state == "pending" and quiet.detail == Commands.running("handoff"))
+check("running: no loader yet, Simul's own words", quiet.state == "pending" and quiet.detail == Commands.running("handoff"))
 
 -- The handoff done: omp drew the transcript again, so the send's row is gone,
 -- and the compaction is among the newest rows.

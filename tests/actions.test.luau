@@ -1437,7 +1437,7 @@ do
 	world = new_world()
 	world.dialogs[5] = read("custom")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should the radar answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should Simul answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
 	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "edit nil | action submit", events(world))
 	check("answer: own text is never sent with ask", count(world, "ask") == 0)
 
@@ -1738,7 +1738,7 @@ do
 	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "move") == 2)
 	check(
 		"start: a refused first message gives failed and one error toast, both with the cause",
-		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before + 1 and toasts[#toasts].text == "Agent Radar could not start an agent" and toasts[#toasts].detail == "native omp does not support prompt send"
+		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before + 1 and toasts[#toasts].text == "Simul could not start an agent" and toasts[#toasts].detail == "native omp does not support prompt send"
 	)
 	world.ask_error = nil
 
@@ -2122,7 +2122,7 @@ do
 	acks = cycle(box({ rec("900.b1.3", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)
 	check(
 		"resume: a failing open gives failed and one error toast with the cause",
-		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Agent Radar could not resume a session" and toasts[1].detail == "no such directory"
+		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Simul could not resume a session" and toasts[1].detail == "no such directory"
 	)
 	check("resume: a failed open moves nothing", count(world, "move") == 1)
 	-- terminal: a shell tab in a folder, no first message, no move.
@@ -2151,7 +2151,7 @@ do
 	end
 	shells.git_error = "this window has no git block"
 	gacks = cycle(box({ rec("900.b1.40", "git", { payload = { cwd = CWD } }) }), gacks, shell_ctx)
-	check("git: a failing open gives failed and one error toast with the cause", ack_of(gacks, "900.b1.40").status == "failed" and #shell_toasts == 1 and shell_toasts[1].text == "Agent Radar could not open the git block" and shell_toasts[1].detail == "this window has no git block")
+	check("git: a failing open gives failed and one error toast with the cause", ack_of(gacks, "900.b1.40").status == "failed" and #shell_toasts == 1 and shell_toasts[1].text == "Simul could not open the git block" and shell_toasts[1].detail == "this window has no git block")
 	-- files: Tern's Files pane for the agent's pane, which comes forward and
 	-- takes the focus first.
 	local facks = cycle(box({ rec("900.b1.50", "files", { payload = { pane = 9 } }) }), nil, shell_ctx)
@@ -2163,7 +2163,7 @@ do
 	end
 	shells.files_error = "no pane 9 in this window"
 	facks = cycle(box({ rec("900.b1.60", "files", { payload = { pane = 9 } }) }), facks, shell_ctx)
-	check("files: a failing show gives failed and one error toast with the cause", ack_of(facks, "900.b1.60").status == "failed" and #shell_toasts == 2 and shell_toasts[2].text == "Agent Radar could not show the Files pane" and shell_toasts[2].detail == "no pane 9 in this window")
+	check("files: a failing show gives failed and one error toast with the cause", ack_of(facks, "900.b1.60").status == "failed" and #shell_toasts == 2 and shell_toasts[2].text == "Simul could not show the Files pane" and shell_toasts[2].detail == "no pane 9 in this window")
 end
 
 -- Full text: the last assistant message, cut at the limit.

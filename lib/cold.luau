@@ -12,7 +12,7 @@ export type Compaction = {
 	id: string, method: string?, reason: string?, at: number,
 	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
 }
--- The feed's `restore`: what the last `/radar-uncompact` did to the summary `from`.
+-- The feed's `restore`: what the last `/simul-uncompact` did to the summary `from`.
 -- `refused` means snapcompact did not run and the full context stays restored.
 export type Restore = { from: string, outcome: string, at: number }
 export type Rates = { input: number, output: number, cacheRead: number, cacheWrite: number }
@@ -28,8 +28,8 @@ export type Decision = { rule: string, reason: string, signals: Signals, jev_ms:
 -- without a summary warn; 0 is off. Unpriced models warn from UNPRICED tokens.
 -- `ask` (user, 2026-11-18, prototype cold-rec): when a send with the idle
 -- summary and no plan opens the choices: "always"; "unsure" (the default)
--- only when the recommendation is unsure (Cold.unsure), else Radar follows
--- it; "follow": never, Radar follows the recommendation. 0.150.0's "snap"
+-- only when the recommendation is unsure (Cold.unsure), else Simul follows
+-- it; "follow": never, Simul follows the recommendation. 0.150.0's "snap"
 -- (ask only when snapcompact is recommended) reads as "unsure".
 export type Settings = { cost: number, ask: string }
 
@@ -145,8 +145,8 @@ function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, be
 			later = if call then later else nil, estimate = id ~= "full", off = if n > model.window then true else nil })
 	end
 	if before ~= nil then
-		add("snap", "snapcompact instead", "shrink", "radar-uncompact snapcompact", before * 0.5, false)
-		add("full", "full context", "revert", "radar-uncompact full", before, false)
+		add("snap", "snapcompact instead", "shrink", "simul-uncompact snapcompact", before * 0.5, false)
+		add("full", "full context", "revert", "simul-uncompact full", before, false)
 		if cached == true then
 			local full = ways[#ways]
 			local read = rates(model, before).cacheRead
@@ -184,7 +184,7 @@ function Cold.cold(agent: any, now: number): boolean
 end
 
 -- The seconds a restore of the full context needs before its cache entry
--- expires (a `/radar-uncompact full` and its confirmation, then the send).
+-- expires (a `/simul-uncompact full` and its confirmation, then the send).
 Cold.UNDO_MARGIN = 30
 
 function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings, order: { string }?): Facts?
@@ -282,7 +282,7 @@ end
 -- flag asked on 62-70% of labelled returns; user, 2026-11-18).
 Cold.UNSURE = { 0.35, 0.45 }
 
--- A recommendation Radar should not follow without asking: the judge gave no
+-- A recommendation Simul should not follow without asking: the judge gave no
 -- verdict, or its verdict sits in the grey band.
 function Cold.unsure(decision: Decision): boolean
 	local p = decision.signals.jev_unrecoverable

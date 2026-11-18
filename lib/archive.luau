@@ -1,5 +1,5 @@
 --!strict
--- Every closed omp session, for find (0.134.0; user, 2026-11-16: "can radar
+-- Every closed omp session, for find (0.134.0; user, 2026-11-16: "can Simul
 -- find tool also search closed sessions? ... with a toggle ... no new rows of
 -- vertical space allowed on mobile"). The past-session look (lib/past.luau)
 -- reads the 10 newest sessions of each project a roster shows; this index
@@ -363,13 +363,13 @@ end
 function Archive.cache_path(getenv: (string) -> string?, home: string, os: string): string
 	local config = getenv("TERN_CONFIG_DIR")
 	if config ~= nil and config ~= "" then
-		return config .. "/plugin-data/agent-radar/closed-sessions.json"
+		return config .. "/plugin-data/simul/closed-sessions.json"
 	end
 	if os == "macos" then
-		return home .. "/Library/Caches/agent-radar/closed-sessions.json"
+		return home .. "/Library/Caches/simul/closed-sessions.json"
 	end
 	local xdg = getenv("XDG_CACHE_HOME")
-	return (if xdg ~= nil and xdg ~= "" then xdg else home .. "/.cache") .. "/agent-radar/closed-sessions.json"
+	return (if xdg ~= nil and xdg ~= "" then xdg else home .. "/.cache") .. "/simul/closed-sessions.json"
 end
 
 local busy = false

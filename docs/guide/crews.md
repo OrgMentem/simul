@@ -3,14 +3,14 @@
 **The crew rule** (0.120.0; words in `CONTEXT.md`). A crew is a lead that
 reports to you, together with every agent below it through *reports to*:
 the workers it spawned with the omp `spawn` tool and `reports_to: "me"`,
-their own workers, and so on. Radar reads each agent's spawn lineage from
+their own workers, and so on. Simul reads each agent's spawn lineage from
 its omp feed (`lineage`, keyed by omp session), so a lead that resumed in
 another pane keeps its crew. Messages and waits never make or end a crew;
 they only place agents in lanes: an awaited handoff still puts the sender
 under its receiver, a silent finish still becomes `finished without
 replying`, and an idle receiver still has 60 seconds to take the work.
 A worker whose lead closed is in no crew. An agent that nothing spawned,
-or one started before 0.119.0, reports to you and is in no crew: Radar
+or one started before 0.119.0, reports to you and is in no crew: Simul
 never guesses a parent.
 
 A worker's menu has **Leave crew (reports to you)**; a spawned

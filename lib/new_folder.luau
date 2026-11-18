@@ -8,7 +8,7 @@
 
 local NewFolder = {}
 
--- Where a new project goes unless AGENT_RADAR_ROOTS says otherwise (its first
+-- Where a new project goes unless SIMUL_ROOTS says otherwise (its first
 -- entry); the form shows it as typed, and the window half expands the `~`.
 NewFolder.DEFAULT_ROOT = "~"
 -- Where a temp agent runs: a folder per start, named by the time. The session
@@ -68,9 +68,9 @@ function NewFolder.read_setting(raw: any): string?
 end
 
 -- The folder in effect and where it comes from: the setting, else the first
--- entry of AGENT_RADAR_ROOTS (colon-separated, as tools/layers.sh reads it),
+-- entry of SIMUL_ROOTS (colon-separated, as tools/layers.sh reads it),
 -- else the home folder (`~`); without a trailing slash. `source` is
--- "setting", "AGENT_RADAR_ROOTS" or "default".
+-- "setting", "SIMUL_ROOTS" or "default".
 function NewFolder.effective(setting: string?, roots: string?): (string, string)
 	local set = NewFolder.read_setting(setting)
 	if set ~= nil then
@@ -80,7 +80,7 @@ function NewFolder.effective(setting: string?, roots: string?): (string, string)
 	if first ~= nil then
 		local trimmed = string.gsub(first, "/+$", "")
 		if trimmed ~= "" then
-			return trimmed, "AGENT_RADAR_ROOTS"
+			return trimmed, "SIMUL_ROOTS"
 		end
 	end
 	return NewFolder.DEFAULT_ROOT, "default"
@@ -99,7 +99,7 @@ end
 
 -- The folders the projects view's repos layer reads, as tools/layers.sh takes
 -- them (colon-separated, `~` expanded): the setting's one folder, else
--- AGENT_RADAR_ROOTS as it is, else the home folder.
+-- SIMUL_ROOTS as it is, else the home folder.
 function NewFolder.layer_roots(setting: string?, roots: string?, home: string): string
 	local set = NewFolder.read_setting(setting)
 	if set == nil then
@@ -162,7 +162,7 @@ end
 
 -- A sandbox's: the folder new projects go in, and the folders its starts may
 -- make (`guard`, below).
-NewFolder.FIXTURE_ROOT = "/tmp/agent-radar-fixture-projects"
+NewFolder.FIXTURE_ROOT = "/tmp/simul-fixture-projects"
 
 local function plain(err: any): string
 	local text = tostring(err)

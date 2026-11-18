@@ -92,7 +92,9 @@ function Cases.run(R)
 	check("lane navigation excludes hidden agents",#roster.order.needs==2 and roster.order.needs[1]==101)
 	check("lane counts",Top.counts(ctx.list).needs==2 and Top.counts(ctx.list).idle==0)
 	check("other window counts use local view",ctx.list.facts.others[1].needs==1)
-	check("block title counts view",H.block.title(roster)=="Agent Radar (2)")
+	local title=H.block.title(roster)
+	check("block title counts view",title=="Simul (2)")
+	check("block title omits the former name",not string.find(title,"Radar",1,true))
 	local lanes=Lanes.render(ctx)
 	check("lanes hide titles",not string.find(Fake.text(lanes),"Publish the release",1,true) and string.find(Fake.text(lanes),"Pick a migration path",1,true)~=nil)
 	local projects=Model.projects(ctx.list,ctx.now)
@@ -365,7 +367,7 @@ function Cases.form_states(R)
 		return {name=string.lower(name),label=name,question=name,section=name,kind=kind,select=false,
 			options=options,other=kind~="text",value="",multiline=false,password=false,required=false}
 	end
-	local spec={tabs={{label="Store",fields={1},texts={"Testing the radar card."}},
+	local spec={tabs={{label="Store",fields={1},texts={"Testing the Simul card."}},
 		{label="Targets",fields={2},texts={}},{label="Notes",fields={3,4},texts={}}},
 		fields={field("Store","one",{"SQLite","Redis"}),field("Targets","many",{"npm","GitHub"}),
 			field("Notes","text"),field("Days","text")}}
@@ -498,7 +500,9 @@ function Cases.override_surfaces(R)
 		local ctx=R.ctx(r)
 		local n=if kind=="follow" then 2 elseif kind=="all" then 10 else 8
 		local needs=if kind=="all" then 4 else 2
-		check(kind.." list and title",#ctx.list.agents==n and H.block.title(r)=="Agent Radar ("..needs..")")
+		local title=H.block.title(r)
+		check(kind.." list and title",#ctx.list.agents==n and title=="Simul ("..needs..")")
+		check(kind.." title omits the former name",not string.find(title,"Radar",1,true))
 		check(kind.." lane counts",Top.counts(ctx.list).needs==needs)
 		check(kind.." other-window note",string.find(Fake.text(Top.note(ctx)),if kind=="all" then "2 need" else "1 need",1,true)~=nil)
 		check(kind.." other-window hold row",string.find(Row.view_rows(ctx)[1].label,if kind=="all" then "2 need" else "1 need",1,true)~=nil)

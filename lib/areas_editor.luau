@@ -13,13 +13,13 @@
 --     list     one line per area: its name and its projects folder (its first
 --              path), the projects it holds, ↑ ↓ to order, a trash with undo,
 --              an add line
---     pattern  one pattern (lib/rx.luau) over Radar's own walk of the home
+--     pattern  one pattern (lib/rx.luau) over Simul's own walk of the home
 --              folder (lib/walk.luau), checked and previewed; ⏎ writes the
 --              folders it matches as areas marked `"from": "pattern"`
 --   and in both modes "ask your agent" (lib/areas_agent.luau).
 -- The pattern, its description, retained-area reasons, the mode and the
--- area used last are Radar's own keys in the areas file (`editors.agent-radar`).
--- An areas file that is not Radar's to write (`"owner": "hand"`, another version, not JSON)
+-- area used last are Simul's own keys in the areas file (`editors.simul`).
+-- An areas file that is not Simul's to write (`"owner": "hand"`, another version, not JSON)
 -- shows read only, with why. With no areas at all (no areas file and no
 -- older folder to seed), the step stays as it was (one folder).
 --
@@ -118,15 +118,15 @@ local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") :: string
 end
 
--- The home folder Radar resolves `~` against. A sandbox may give it a fake
--- one under /tmp (AGENT_RADAR_AREAS_HOME), so its shots show no real folder.
+-- The home folder Simul resolves `~` against. A sandbox may give it a fake
+-- one under /tmp (SIMUL_AREAS_HOME), so its shots show no real folder.
 function B.home(): string
 	local api = t()
 	if api == nil then
 		return io and io.getenv("HOME") or ""
 	end
-	local fake = api.getenv("AGENT_RADAR_AREAS_HOME")
-	if fake ~= nil and api.getenv("AGENT_RADAR_FIXTURE") ~= nil and string.match(fake, "^/tmp/.") ~= nil then
+	local fake = api.getenv("SIMUL_AREAS_HOME")
+	if fake ~= nil and api.getenv("SIMUL_FIXTURE") ~= nil and string.match(fake, "^/tmp/.") ~= nil then
 		return fake
 	end
 	return api.getenv("HOME") or ""
@@ -194,7 +194,7 @@ end
 
 -- Known projects ------------------------------------------------------------------------
 
--- The projects Radar knows (agents and Tern sessions), by folder.
+-- The projects Simul knows (agents and Tern sessions), by folder.
 function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	if ctx == nil then
 		return {}
@@ -272,7 +272,7 @@ local function walk_fs(): Walk.Fs
 	return get_io().fs or NO_FS
 end
 
--- Radar's walk of the home folder, kept a minute (↻ walks again).
+-- Simul's walk of the home folder, kept a minute (↻ walks again).
 function B.walk(force: boolean?): Walk.Result
 	local now = get_io().now()
 	local home = B.home()
@@ -1202,13 +1202,13 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 		button = U.el("button", {
 			key = "go",
 			class = "ar-btn ar-bx-agent" .. (if can then " is-primary" else " is-off"),
-			title = if blocked ~= nil then blocked elseif can then "Your omp, in the background, with Radar's prompt and your text; it has no tools: Radar's walk of your home folder is in its prompt" else "Describe your folders first",
+			title = if blocked ~= nil then blocked elseif can then "Your omp, in the background, with Simul's prompt and your text; it has no tools: Simul's walk of your home folder is in its prompt" else "Describe your folders first",
 			actions = if can and f == nil then { click = "bx-agent" } else nil,
 		}, { U.icon("sparkle"), U.text("ar-btn-l", if list then "Fill it" else "Write it", "l") })
 	end
 	local ask: { any } = {
 		U.text("ar-set-l", "Ask your agent", "l"),
-		U.text("ar-set-h", "Describe where your projects live; your agent " .. (if list then "fills the list" else "writes the pattern") .. " from Radar's walk of your home folder (no hidden folders) and your omp session counts; it has no tools, so it reads nothing itself; ⏎ in the field asks too", "h"),
+		U.text("ar-set-h", "Describe where your projects live; your agent " .. (if list then "fills the list" else "writes the pattern") .. " from Simul's walk of your home folder (no hidden folders) and your omp session counts; it has no tools, so it reads nothing itself; ⏎ in the field asks too", "h"),
 		U.div("ar-set-r", { edit_field("describe", "E.g. code in ~/code, client work in ~/work/<client>", describe), button }, "a"),
 	}
 	local function meta(r: any): string
@@ -1227,7 +1227,7 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 	if blocked ~= nil and not working then
 		table.insert(ask, U.text("ar-set-h ar-bx-bad", U.sentence(blocked), "st"))
 	elseif working then
-		table.insert(ask, U.text("ar-set-h", "Your agent is reading Radar's list of your folders… " .. meta(run) .. string.format(" · stops at %d s or $%.2f", Agent.MAX_TIME_S, Agent.MAX_COST), "st"))
+		table.insert(ask, U.text("ar-set-h", "Your agent is reading Simul's list of your folders… " .. meta(run) .. string.format(" · stops at %d s or $%.2f", Agent.MAX_TIME_S, Agent.MAX_COST), "st"))
 	elseif run ~= nil and run.state == "done" then
 		table.insert(ask, U.text("ar-set-h", "From your agent: " .. (if run.reply ~= nil and type(run.reply.why) == "string" then run.reply.why else "done"), "st"))
 		table.insert(ask, U.text("ar-set-h", meta(run), "meta"))
@@ -1241,7 +1241,7 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 	end
 	local links: { any } = {}
 	if st.session ~= nil and not working then
-		table.insert(links, U.el("button", { key = "pane", class = "ar-btn ar-bx-pane", title = "Open this session in a tab to go on with your agent (it can only write its reply, and asks you first); Radar follows the reply", actions = { click = "bx-pane" } }, {
+		table.insert(links, U.el("button", { key = "pane", class = "ar-btn ar-bx-pane", title = "Open this session in a tab to go on with your agent (it can only write its reply, and asks you first); Simul follows the reply", actions = { click = "bx-pane" } }, {
 			U.icon("arrow-up"),
 			U.text("ar-btn-l", if st.pane ~= nil then "Open the pane again" else "Continue in a pane", "l"),
 		}))
@@ -1308,7 +1308,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 		local notes: { string } = {}
 		if view.pending[d.name] then
-			table.insert(notes, "From your new-projects folder setting or AGENT_RADAR_ROOTS: saved with your first change")
+			table.insert(notes, "From your new-projects folder setting or SIMUL_ROOTS: saved with your first change")
 		elseif d.from == "pattern" then
 			table.insert(notes, "Made by the pattern")
 		elseif d.from == "seed" then
@@ -1446,7 +1446,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	end
 	table.insert(left, U.text("ar-set-h ar-bx-dialect", "The dialect: . [a-z] [^/] \\w \\d * + ? ( | ); the whole path must match; ~ is the home folder", "dia"))
 	table.insert(left, U.el("button", { key = "walk", class = "ar-qa-link", actions = { click = "bx-walk" } }, {
-		U.text("ar-qa-link-t", "Radar's walk: " .. #walk.folders .. " folders, " .. Walk.DEPTH .. " levels" .. (if walk.cut then ", cut at " .. Walk.MAX else "") .. " · walk again", "t"),
+		U.text("ar-qa-link-t", "Simul's walk: " .. #walk.folders .. " folders, " .. Walk.DEPTH .. " levels" .. (if walk.cut then ", cut at " .. Walk.MAX else "") .. " · walk again", "t"),
 	}))
 	table.insert(body, U.el("div", { key = "row-" .. ROW.pattern, class = "ar-set ar-bx-set ar-bx-rule" }, { U.div("ar-set-b ar-bx-col", left, "r") }))
 end
@@ -1465,7 +1465,7 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 			U.div("ar-set-b ar-bx-col", {
 				U.text("ar-set-l", "Read only", "l"),
 				U.text("ar-set-h", U.sentence(why), "why"),
-				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " yourself, or give it \"owner\": \"tools\" to let Radar change it", "how"),
+				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " yourself, or give it \"owner\": \"tools\" to let Simul change it", "how"),
 			}, "r"),
 		}))
 	end

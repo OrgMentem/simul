@@ -757,7 +757,7 @@ do
 end
 
 -- After a compaction the context from before it stays cached until its old
--- deadline, but Radar restores it only behind omp's idle summary: only that
+-- deadline, but Simul restores it only behind omp's idle summary: only that
 -- card keeps the window, with the summary's time for the line's mark. A
 -- manual one 37 min before cold (user, 2026-11-17) leaves the card cold.
 do

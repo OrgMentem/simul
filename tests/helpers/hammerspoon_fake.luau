@@ -12,8 +12,8 @@ return function(source, setting, attention, fail)
 	f.a = "/fixture/home/Library/DoNotDisturb/DB/Assertions.json"
 	f.c = "/fixture/home/Library/DoNotDisturb/DB/ModeConfigurations.json"
 	f.output = "/fixture/state/agent-areas/focus.json"
-	f.attention = "/fixture/state/agent-radar/attention.json"
-	f.export_dir = "/fixture/state/agent-radar"
+	f.attention = "/fixture/state/simul/attention.json"
+	f.export_dir = "/fixture/state/simul"
 	f.dirs[f.export_dir] = true
 	f.dirs["/fixture/home/Library/DoNotDisturb/DB"] = true
 	f.assertions, f.configurations = H.assertions("mode.a"), H.config()

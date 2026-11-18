@@ -1,28 +1,28 @@
 --!strict
 -- The agent-areas areas file on disk (CONTRACT.md §1, §5, §6): where it is,
 -- reading it (cached for a moment in the VM that asks: the file is the one
--- truth, and another program may change it at any time), and Radar's writes.
+-- truth, and another program may change it at any time), and Simul's writes.
 --
 -- A write: read the file, check that a program may write it (a version 1
 -- areas file with `"owner": "tools"`, or no file), seed it once (below), apply
--- the editor's change to the tree (lib/areas.luau keeps every key Radar
+-- the editor's change to the tree (lib/areas.luau keeps every key Simul
 -- does not own), write the new text to a temp file in the same folder, then
 -- tools/areas-write.sh takes the lock, checks under it that the file is
 -- still the text read, and renames the temp file over it. A file another
 -- program changed in between: read and change again (at most 5 times). A
 -- held lock: the script tries for 2 s, then the reason goes to the person.
 -- Writes are queued, one at a time per VM. Any window or block may write this
--- way; nothing goes through Radar's kv.
+-- way; nothing goes through Simul's kv.
 --
--- Seeding (§6): Radar's older store is the new-projects folder setting
--- (`project_root`) and AGENT_RADAR_ROOTS. Until `editors.agent-radar.seeded`
+-- Seeding (§6): Simul's older store is the new-projects folder setting
+-- (`project_root`) and SIMUL_ROOTS. Until `editors.simul.seeded`
 -- is set, each of their folders that is no area's projects folder shows as a pending
 -- area (named after the folder, `"from": "seed"`), and the first write
 -- (always a person's act in settings › Areas or the new-project step) adds
 -- them under the same lock and sets `seeded` to 1. A area deleted after that
 -- never comes back. A areas file no program may write is never seeded.
 --
--- The real file: a sandbox (AGENT_RADAR_FIXTURE) uses the areas file only when
+-- The real file: a sandbox (SIMUL_FIXTURE) uses the areas file only when
 -- XDG_CONFIG_HOME names a folder under /tmp or /private/tmp or /var/folders;
 -- otherwise the areas file is off there, so no fixture run can reach
 -- ~/.config/agent-areas/areas.json.
@@ -51,7 +51,7 @@ export type Paths = { areas_file: string, lock: string, dir: string }
 function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 	local home = getenv("HOME") or ""
 	local config = getenv("XDG_CONFIG_HOME")
-	if getenv("AGENT_RADAR_FIXTURE") ~= nil then
+	if getenv("SIMUL_FIXTURE") ~= nil then
 		local safe = config ~= nil and (string.match(config, "^/tmp/.") ~= nil or string.match(config, "^/private/tmp/.") ~= nil or string.match(config, "^/private/var/folders/.") ~= nil or string.match(config, "^/var/folders/.") ~= nil)
 		if not safe then
 			return nil, "a sandbox uses the areas file only when XDG_CONFIG_HOME is a temp folder"
@@ -80,7 +80,7 @@ end
 -- Seeding ---------------------------------------------------------------------------------
 
 -- The older store's folders, as seed entries (§6): the new-projects folder
--- setting, then each AGENT_RADAR_ROOTS entry; the home folder itself and
+-- setting, then each SIMUL_ROOTS entry; the home folder itself and
 -- repeats are left out (a area at ~ would hold every folder).
 function Store.seed_entries(project_root: string?, roots: string?, home: string): { any }
 	local out: { any } = {}
@@ -150,7 +150,7 @@ export type View = {
 	readonly: string?, -- why not, for the person
 	pending: { [string]: boolean }, -- areas the first write adds (the seed)
 	seeded: boolean,
-	mode: string, -- editors.agent-radar.mode: "list" | "pattern"
+	mode: string, -- editors.simul.mode: "list" | "pattern"
 	pattern: string,
 	describe: string,
 	last: string?,
@@ -181,7 +181,7 @@ function Store.view(io: Io, entries: { any }, home: string): View
 		local ok, text = pcall(Store.read_text, io.fs, paths.areas_file)
 		if not ok then
 			view.exists = true
-			view.readonly = "Radar cannot read the file (" .. tostring(text) .. ")"
+			view.readonly = "Simul cannot read the file (" .. tostring(text) .. ")"
 			view.reg = Areas.read(nil)
 			view.reg.why = view.readonly
 		else
@@ -244,7 +244,7 @@ local function attempt(io: Io, job: any, tries: number)
 	end
 	local ok_read, text = pcall(Store.read_text, io.fs, paths.areas_file)
 	if not ok_read then
-		finish(false, "Radar cannot read the file: " .. tostring(text))
+		finish(false, "Simul cannot read the file: " .. tostring(text))
 		return
 	end
 	local writable, why = Areas.writable(text)
@@ -268,14 +268,14 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	seq += 1
-	local tmp = paths.dir .. "/.areas.json.radar-" .. string.format("%d-%d", math.floor(io.now()), seq) .. ".tmp"
+	local tmp = paths.dir .. "/.areas.json.simul-" .. string.format("%d-%d", math.floor(io.now()), seq) .. ".tmp"
 	local wrote, err = pcall(function()
 		io.fs.mkdir(paths.dir)
 		io.fs.write(tmp, new)
 	end)
 	if not wrote then
 		pcall(io.fs.remove, tmp)
-		finish(false, "Radar cannot write in " .. paths.dir .. ": " .. tostring(err))
+		finish(false, "Simul cannot write in " .. paths.dir .. ": " .. tostring(err))
 		return
 	end
 	local argv = { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, paths.areas_file, paths.lock, tmp, if text == nil then "absent" else "present" }

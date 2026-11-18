@@ -86,7 +86,7 @@ end
 do
 	local spec = parse([[
 <form>
-	<p>Testing the radar card.</p>
+	<p>Testing the Simul card.</p>
 	<fieldset>
 		<legend>Store</legend>
 		<label><input type="radio" name="store" value="sqlite"> SQLite</label>
@@ -104,7 +104,7 @@ do
 </form>
 ]])
 	check("the dock's form makes four tabs", #spec.tabs == 4 and tab_labels(spec) == "Store|Targets|Notes|Days", tab_labels(spec))
-	check("the context text is the first tab's only line", tab_texts(spec) == "Testing the radar card.|||", tab_texts(spec))
+	check("the context text is the first tab's only line", tab_texts(spec) == "Testing the Simul card.|||", tab_texts(spec))
 	check("each tab names its own fields", tab_fields(spec) == "1|2|3|4", tab_fields(spec))
 	check("there are four fields", #spec.fields == 4, tostring(#spec.fields))
 

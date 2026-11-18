@@ -11,8 +11,8 @@
 -- module loads with `fixture.enabled` off and the test turns it on.
 local store: { [string]: any } = {}
 local env: { [string]: string } = {
-	AGENT_RADAR_FIXTURE = "1",
-	TERN_CONFIG_DIR = "/tmp/tern-sandbox/agent-radar/fixture-forms-test",
+	SIMUL_FIXTURE = "1",
+	TERN_CONFIG_DIR = "/tmp/tern-sandbox/simul/fixture-forms-test",
 }
 local globals = getfenv(0) :: any
 globals.tern = {

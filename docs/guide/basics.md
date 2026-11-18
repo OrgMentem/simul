@@ -18,7 +18,7 @@ counts, not only omp.
 an agent you are not looking at (its banner with the question or "Finished
 its turn", a mark on the tab and an entry in its Needs-you bell), and the
 roster's arrival banner shows each card that comes into the needs-you lane
-(see [Changes in 0.99.0](../changelog.md#changes-in-0990)). Agent Radar shows no other
+(see [Changes in 0.99.0](../changelog.md#changes-in-0990)). Simul shows no other
 notice: there is no reminder toast, and nothing in the macOS menu bar.
 
 ## Ages
@@ -36,14 +36,14 @@ count.
 
 ## Finished turns
 
-Agent Radar reads Tern's `agent_finished` event (result
+Simul reads Tern's `agent_finished` event (result
 `done` or `failed`) at once for the queue, the **finished** badge and the
 sound. A turn that ends out of sight gets Tern's own alert (the "Finished
 its turn" banner, a check on the tab and a ring round the pane).
 
 ## Sound
 
-Optional. With **Sound when an agent needs you** on, Agent Radar
+Optional. With **Sound when an agent needs you** on, Simul
 plays a system sound when an agent starts waiting or ends a turn, but not
 for the pane you have focused nor for a pane Tern has alerted: Glass on
 macOS; on Linux the freedesktop `message` sound through the first of
@@ -78,7 +78,7 @@ when its main request is to decide, to tell or to sign in, and as `offers`
 when it is to do something or to wait (see **Why an agent needs you**).
 Within one of these the longest wait comes first.
 
-An unknown lifetime is never red: Agent Radar does not warn about a clock it
+An unknown lifetime is never red: Simul does not warn about a clock it
 cannot read. Grey means there is nothing to hurry for any more. The roster's
 needs you lane follows the queue order; working and idle have their own
 order. Parked agents stay in their activity lane.
@@ -102,8 +102,8 @@ See [The prompt cache](../concepts/prompt-cache.md).
 | ⌃⌥⌘h | Jump to the agent you were on before | `previous-agent` | The agent focused before this one, however you got to it; press again to go back, like ⌘tab |
 | ⌃⌥⌘n | Dismiss this agent until it changes | `dismiss` | Takes the agent you are on out of the queue until its state changes (a new prompt, a new wait), then jumps to the next |
 | ⌃⌥⌘1 to ⌃⌥⌘5 | Jump to the agent at bar marker N | `marker-1` … `marker-5` | Marker 1 is the head, against the notch |
-| ⌃⌥⌘m | Show Agent Radar | `open` | The roster |
-| none | Agent Radar settings | `settings` | Opens the roster on its settings |
+| ⌃⌥⌘m | Show Simul | `open` | The roster |
+| none | Simul settings | `settings` | Opens the roster on its settings |
 | none | Restart idle agents that run an older omp | `restart-outdated` | Restarts every idle omp agent that runs an older omp than the newest installed (see **omp versions**) |
 | none | Restart this omp agent on the newest omp | `restart-agent` | Restarts the omp agent you are on, older or not: a restart also reads its configuration and extensions again |
 
@@ -114,4 +114,4 @@ as a jump for ⌥⌘J. An uppercase letter means Shift plus that letter; it has 
 **Changed in 0.5.0:** the order of ⌥⌘j is now the queue above (it was: waiting
 agents, longest wait first, then finished ones, newest first). **The reminder
 toast and its setting are gone.** If your `settings.json` binds a key to
-`plugin.agent-radar.next-waiting`, it still does what it did.
+`plugin.simul.next-waiting`, it still does what it did.

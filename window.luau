@@ -1,5 +1,5 @@
 --!strict
--- Agent Radar, window half. It lists the agents, publishes them and acts on
+-- Simul, window half. It lists the agents, publishes them and acts on
 -- them; the roster block draws them (see `roster.luau`). It has these sources:
 --   * Tern's `agent_finished` event: a turn that ends gets its sound at once,
 --     and a poll follows;
@@ -23,13 +23,13 @@
 -- link; the home window, and no other, handles them at once from that link
 -- (or from its action loop every second) and stores the acks
 -- (`lib/actions.luau`).
--- Commands: "Show Agent Radar" opens the roster, "Jump to next agent that needs
+-- Commands: "Show Simul" opens the roster, "Jump to next agent that needs
 -- you" (cmd+alt+j) goes to the next agent in the queue (see `radar.attention`)
 -- and cycles, "Jump to the agent that needs you most" (ctrl+cmd+alt+j, which
 -- the Hammerspoon hotkey sends) goes to the head of the queue, "Jump to next
 -- agent waiting for input" and "Jump to next idle agent" cycle through one
 -- state, "Jump back" (cmd+alt+shift+j) returns to the pane shown before the
--- last jump, and "Agent Radar settings" opens the settings.
+-- last jump, and "Simul settings" opens the settings.
 
 -- The phone reads the host's shared roster. It must never start desktop
 -- polling, inspect the phone's HOME, or launch a process (including sleep).
@@ -39,11 +39,11 @@ if tern.runtime.os == "ios" then
 	local Jump = require("./lib/jump")
 	tern.command({
 		id = "open",
-		title = "Show Agent Radar",
+		title = "Show Simul",
 		icon = "app-omp",
 		run = function(cx: WindowCx)
 			if cx:new_block(tern.plugin.id .. ".roster", nil, "tab") == nil then
-				cx:toast("error", "Agent Radar could not open")
+				cx:toast("error", "Simul could not open")
 			end
 		end,
 	})
@@ -59,7 +59,7 @@ local publish = require("./publish")
 local radar = require("./radar")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
-local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("AGENT_RADAR_FIXTURE") == "1"
+local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
 local Contracts = require("./lib/contracts")
@@ -341,7 +341,7 @@ local function load_shared()
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
-		if value.domain_focus == nil then value.domain_focus = tern.getenv("AGENT_RADAR_DOMAIN_FOCUS") == "1" end
+		if value.domain_focus == nil then value.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
 		ok = true
 	end
 	settings = radar.settings(if ok then value else nil)
@@ -493,7 +493,7 @@ local Cross: {
 	refresh_model_roles: (now: number) -> (),
 	read_omp_keys: (text: string?) -> (),
 	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
-	-- Tern 0.9.17's widget bar: Radar's queue widget (lib/widget.luau).
+	-- Tern 0.9.17's widget bar: Simul's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 	Cold: typeof(require("./lib/cold_window")),
 	-- A new agent's first message is still watched (lib/actions.luau
@@ -530,7 +530,7 @@ Cross.Cold = require("./lib/cold_window")
 function Cross.read_omp_keys(text: string?)
 	local stored, why = pcall(require("./lib/kv").shared, tern, "omp_keys", require("./lib/omp_keys").parse(text))
 	if not stored then
-		tern.log.warn("agent-radar: cannot cache omp keybindings", tostring(why))
+		tern.log.warn("simul: cannot cache omp keybindings", tostring(why))
 	end
 end
 
@@ -567,7 +567,7 @@ function Cross.refresh_model_roles(now: number)
 		if not encoded or text == last then return last end
 		local stored, why = pcall(Kv.shared, tern, key, value)
 		if not stored then
-			tern.log.warn("agent-radar: cannot cache omp " .. key, tostring(why))
+			tern.log.warn("simul: cannot cache omp " .. key, tostring(why))
 			return last
 		end
 		return text
@@ -608,13 +608,13 @@ function Cross.refresh_model_roles(now: number)
 	if roles == nil then
 		local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
 			if result.status ~= 0 then
-				tern.log.warn("agent-radar: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
+				tern.log.warn("simul: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
 				return
 			end
 			local decoded, raw = pcall(tern.json.decode, result.stdout)
 			-- `omp config get --json` wraps the setting in { key, value, ... }.
 			if not decoded or type(raw) ~= "table" or raw.key ~= "modelRoles" or type(raw.value) ~= "table" then
-				tern.log.warn("agent-radar: omp model roles returned no setting record")
+				tern.log.warn("simul: omp model roles returned no setting record")
 				return
 			end
 			-- A feed that arrived meanwhile is newer.
@@ -623,11 +623,11 @@ function Cross.refresh_model_roles(now: number)
 			end
 			local stored, why = pcall(Kv.shared, tern, "model_roles", Feed.roles(raw.value) or {})
 			if not stored then
-				tern.log.warn("agent-radar: cannot cache omp model roles", tostring(why))
+				tern.log.warn("simul: cannot cache omp model roles", tostring(why))
 			end
 		end)
 		if not started then
-			tern.log.warn("agent-radar: cannot read omp model roles", tostring(err))
+			tern.log.warn("simul: cannot read omp model roles", tostring(err))
 		end
 	end
 	if cycle ~= nil then
@@ -639,7 +639,7 @@ function Cross.refresh_model_roles(now: number)
 	local cycle_started, cycle_err = pcall(tern.process.run, { versions_bin, "config", "get", "cycleOrder", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
 		local decoded, raw = pcall(tern.json.decode, result.stdout)
 		if result.status ~= 0 or not decoded or type(raw) ~= "table" or raw.key ~= "cycleOrder" or type(raw.value) ~= "table" then
-			tern.log.warn("agent-radar: cannot read omp cycle order")
+			tern.log.warn("simul: cannot read omp cycle order")
 			return
 		end
 		-- A feed that arrived meanwhile is newer.
@@ -648,11 +648,11 @@ function Cross.refresh_model_roles(now: number)
 		end
 		local stored, why = pcall(Kv.shared, tern, "model_cycle", require("./lib/model_role").order(raw.value))
 		if not stored then
-			tern.log.warn("agent-radar: cannot cache omp cycle order", tostring(why))
+			tern.log.warn("simul: cannot cache omp cycle order", tostring(why))
 		end
 	end)
 	if not cycle_started then
-		tern.log.warn("agent-radar: cannot read omp cycle order", tostring(cycle_err))
+		tern.log.warn("simul: cannot read omp cycle order", tostring(cycle_err))
 	end
 end
 
@@ -873,7 +873,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock.
 	local widget_ok, widget_err = pcall(Cross.Widget.update, if settings.domain_focus then radar.attention(Cross.visible(), now) else queue, lanes, now)
 	if not widget_ok then
-		tern.log.warn("agent radar widget: " .. tostring(widget_err))
+		tern.log.warn("simul widget: " .. tostring(widget_err))
 	end
 	if superseded() then
 		return
@@ -995,14 +995,14 @@ local function play_sound()
 	if tern.runtime.os == "macos" then
 		argv = { "afplay", SOUND_MACOS }
 	elseif tern.runtime.os == "linux" then
-		argv = { "sh", "-c", LINUX_PLAYER, "agent-radar", SOUND_LINUX }
+		argv = { "sh", "-c", LINUX_PLAYER, "simul", SOUND_LINUX }
 	else
 		return
 	end
 	local function done(result: ProcessResult)
 		if result.status ~= 0 and not sound_warned then
 			sound_warned = true
-			tern.log.warn("agent-radar sound failed", argv[1], result.status, result.stderr)
+			tern.log.warn("simul sound failed", argv[1], result.status, result.stderr)
 		end
 	end
 	local ok, err = pcall(function()
@@ -1010,7 +1010,7 @@ local function play_sound()
 	end)
 	if not ok and not sound_warned then
 		sound_warned = true
-		tern.log.warn("agent-radar sound failed", tostring(err))
+		tern.log.warn("simul sound failed", tostring(err))
 	end
 end
 
@@ -1038,7 +1038,7 @@ end
 
 -- Announces `due` agents that share one kind of notice: claims each one's
 -- transition (it began at its `since`), then plays the sound once for the
--- ones this window won, when it is on. Agent Radar shows no toast for a wait
+-- ones this window won, when it is on. Simul shows no toast for a wait
 -- or a finished turn (0.124.0): Tern's alert covers an agent out of sight and
 -- the roster's arrival banner covers a card that comes into the needs-you
 -- lane. The claim does not depend on the settings, which every window shares.
@@ -1361,7 +1361,7 @@ end
 -- The cache facts of each agent, from what the host half stored for its pane
 -- and the sourced rules (`cache.facts`). Only this machine's panes are looked
 -- up: a remote pane can share its id with a local one. `ttl_override` in the
--- plugin's `tern.kv` replaces every lifetime, for trying the radar out. The
+-- plugin's `tern.kv` replaces every lifetime, for trying Simul. The
 -- transcript also corrects when an agent's state began (`radar.state_began`).
 local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 	local ok, raw = pcall(tern.kv.get, CACHE_KEY)
@@ -1798,7 +1798,7 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	if not ok then
 		if not places_warned then
 			places_warned = true
-			tern.log.warn("agent-radar: cannot list the sessions", plain_error(rows))
+			tern.log.warn("simul: cannot list the sessions", plain_error(rows))
 		end
 		return
 	end
@@ -1909,7 +1909,7 @@ local function export(now: number, focused: number?)
 	local exported, failure = pcall(export_step, now, focused)
 	if not exported and not export_warned then
 		export_warned = true
-		tern.log.warn("agent-radar export failed", tostring(failure))
+		tern.log.warn("simul export failed", tostring(failure))
 	end
 end
 
@@ -2275,7 +2275,7 @@ local function safe_poll(cx: WindowCx)
 	-- Perf.SLOW_MS or more also says at once where its time went.
 	local slow = Perf.slow(perf, took)
 	if slow ~= nil then
-		tern.log.warn("agent-radar poll slow", slow)
+		tern.log.warn("simul poll slow", slow)
 	end
 	if status == "waiting" then
 		Cross.poll_soon(0)
@@ -2291,13 +2291,13 @@ local function safe_poll(cx: WindowCx)
 		return
 	end
 	local raw = tostring(err)
-	tern.log.warn("agent-radar poll failed", raw)
+	tern.log.warn("simul poll failed", raw)
 	-- Drop the "path:line: " prefix Luau puts on runtime errors.
 	local message = plain_error(err)
 	last_error = message
 	-- Every window polls and fails alike: the one that wins the claim toasts.
 	if begins and claim(0, "refresh", os.time()) then
-		cx:toast("error", "Agent Radar refresh failed", message)
+		cx:toast("error", "Simul refresh failed", message)
 	end
 end
 
@@ -2353,7 +2353,7 @@ local function drive(rank: number, cx: WindowCx?)
 		return
 	end
 	if rank ~= poller then
-		tern.log.warn("agent-radar polls from " .. DRIVERS[rank], "after " .. DRIVERS[poller])
+		tern.log.warn("simul polls from " .. DRIVERS[rank], "after " .. DRIVERS[poller])
 		poller = rank
 	end
 	safe_poll(cx)
@@ -2405,7 +2405,7 @@ local function check_chains()
 	local now = tern.now()
 	for name, beat in chain_beats do
 		if now - beat > CHAIN_STALL_MS then
-			tern.log.warn("agent-radar: a timer chain stopped; starting it again", name)
+			tern.log.warn("simul: a timer chain stopped; starting it again", name)
 			start_chains()
 			return
 		end
@@ -2420,7 +2420,7 @@ local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
 	local started, err = pcall(tern.process.run, WATCH_ARGV, WATCH_OPTS, watch_loop)
 	if not started and not watch_warned then
 		watch_warned = true
-		tern.log.warn("agent-radar: cannot run the watch loop", tostring(err))
+		tern.log.warn("simul: cannot run the watch loop", tostring(err))
 	end
 	Perf.call(perf, "watch", drive, 3, cx)
 	check_chains()
@@ -2444,11 +2444,11 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	-- A kv write that the other process's write undid goes out again (lib/kv.luau).
 	local ok_kv, wrote = pcall(require("./lib/kv").check, tern)
 	if ok_kv and #wrote > 0 then
-		tern.log.warn("agent-radar: a kv write was lost; written again", table.concat(wrote, ", "))
+		tern.log.warn("simul: a kv write was lost; written again", table.concat(wrote, ", "))
 	end
 	local line = Perf.flush(perf)
 	if line ~= nil then
-		tern.log.warn("agent-radar perf (ms p50/p90/max, 10 min)", line)
+		tern.log.warn("simul perf (ms p50/p90/max, 10 min)", line)
 	end
 end
 
@@ -2539,7 +2539,7 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 			export(os.time(), cx.session:focused())
 		end
 	else
-		tern.log.warn("agent-radar: cannot switch to the agent's session", string.format("pane %d session %s", pane, tostring(session)))
+		tern.log.warn("simul: cannot switch to the agent's session", string.format("pane %d session %s", pane, tostring(session)))
 		cx.layout:focus(pane)
 	end
 	-- Record the move at once, so "Previous agent" right after a jump goes
@@ -2554,7 +2554,7 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 	end
 end
 
--- Closes the canvases earlier versions of Agent Radar opened for the roster:
+-- Closes the canvases earlier versions of Simul opened for the roster:
 -- the roster block replaces them. True when there was one.
 local function close_old_canvases(cx: WindowCx): boolean
 	local found = false
@@ -2581,7 +2581,7 @@ local function open_roster(cx: WindowCx)
 	local from_session = cx.sessions:current().id
 	local pane = cx:new_block(ROSTER_KIND, nil, "tab")
 	if pane == nil then
-		cx:toast("error", "Agent Radar could not open", "Run tern plugin list to see why.")
+		cx:toast("error", "Simul could not open", "Run tern plugin list to see why.")
 		return
 	end
 	pcall(publish_rosters, cx, pane)
@@ -2608,7 +2608,7 @@ local function bring_back(cx: WindowCx, pane: number): boolean
 		if ok and result ~= nil and result ~= false then
 			return true
 		end
-		tern.log.warn("agent-radar: bring back", how, tostring(pane), tostring(if ok then err else result))
+		tern.log.warn("simul: bring back", how, tostring(pane), tostring(if ok then err else result))
 		return false
 	end
 	local function to_tab(): boolean
@@ -2656,7 +2656,7 @@ local function show_roster(cx: WindowCx, open: { number }, i: number)
 	if info.parked == true then
 		local tab, err = cx.layout:move_to_new_tab(pane, cx.sessions:current().id)
 		if tab == nil then
-			tern.log.warn("agent-radar: cannot bring back the parked roster", tostring(err))
+			tern.log.warn("simul: cannot bring back the parked roster", tostring(err))
 			cx.layout:close(pane)
 			show_roster(cx, open, i + 1)
 			return
@@ -2999,7 +2999,7 @@ while kill -0 "$pid" 2>/dev/null; do
   if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
   sleep 0.1
 done
-lock=/tmp/agent-radar-restart.$(id -u).lock
+lock=/tmp/simul-restart.$(id -u).lock
 i=0
 until mkdir "$lock" 2>/dev/null; do
   [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
@@ -3054,7 +3054,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 		pcall(require("./lib/kv").shared, tern, VERSIONS_REQUEST_KEY, os.time())
 		local text, detail = radar.restart_notice(done, failed, latest)
 		if #failed > 0 then
-			tern.log.warn("agent-radar restart", text, detail or "")
+			tern.log.warn("simul restart", text, detail or "")
 		end
 		if now_cx then
 			now_cx:toast(if #failed == 0 then "success" else "error", text, detail)
@@ -3192,7 +3192,7 @@ end
 
 tern.command({
 	id = "open",
-	title = "Show Agent Radar",
+	title = "Show Simul",
 	icon = "app-omp",
 	keys = if tern.runtime.os == "macos" then { ROSTER_KEY } else {},
 	run = function(cx: WindowCx)
@@ -3202,7 +3202,7 @@ tern.command({
 
 tern.command({
 	id = "settings",
-	title = "Agent Radar settings",
+	title = "Simul settings",
 	icon = "sliders",
 	run = function(cx: WindowCx)
 		request_settings()
@@ -3470,7 +3470,7 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 	if command == nil then
 		return nil, failure
 	end
-	tern.log.warn("agent-radar: open omp command", command)
+	tern.log.warn("simul: open omp command", command)
 	local ok, pane = pcall(function()
 		return cx.layout:new_tab({ cwd = cwd, command = command }, { focus = false })
 	end)
@@ -3608,9 +3608,9 @@ local real_verbs = {
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
-			tern.log.warn("agent-radar: cannot close a parked pane", tostring(pane), reason)
+			tern.log.warn("simul: cannot close a parked pane", tostring(pane), reason)
 			if now_cx then
-				now_cx:toast("error", "Agent Radar could not close " .. name, reason)
+				now_cx:toast("error", "Simul could not close " .. name, reason)
 			end
 		end)
 		if not started then
@@ -3640,21 +3640,21 @@ local real_verbs = {
 				elseif reason == "" then
 					reason = string.format("exit %d", result.status)
 				end
-				tern.log.warn("agent-radar: cannot bring a background agent here", tostring(pane), reason)
+				tern.log.warn("simul: cannot bring a background agent here", tostring(pane), reason)
 				if now_cx then
-					now_cx:toast("error", "Agent Radar could not bring it here", reason)
+					now_cx:toast("error", "Simul could not bring it here", reason)
 				end
 				return
 			end
 			background_done(pane)
 			if now_cx == nil then
-				tern.log.warn("agent-radar: no window to resume a background agent in", tostring(pane))
+				tern.log.warn("simul: no window to resume a background agent in", tostring(pane))
 				return
 			end
 			local opened, why = open_omp(now_cx, cwd, file)
 			if opened == nil then
 				-- Its pane there is closed: its session is a past one of its project now.
-				now_cx:toast("error", "Agent Radar closed it in " .. window_label(window) .. " but could not resume it here", why)
+				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
 				return
 			end
 			local session = project_sessions[cwd]
@@ -3688,9 +3688,9 @@ local real_verbs = {
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
-			tern.log.warn("agent-radar: cannot close a background pane", tostring(pane), reason)
+			tern.log.warn("simul: cannot close a background pane", tostring(pane), reason)
 			if now_cx then
-				now_cx:toast("error", "Agent Radar could not close it in " .. window_label(window), reason)
+				now_cx:toast("error", "Simul could not close it in " .. window_label(window), reason)
 			end
 		end)
 		if not started then
@@ -3831,7 +3831,7 @@ local real_verbs = {
 			end
 			cx.git:open(cwd, { how = if near ~= nil then "beside" else "tab" }):next(function(_pane: any, failure: any, now_cx: any)
 				if failure ~= nil and now_cx ~= nil then
-					now_cx:toast("error", "Agent Radar could not open the git block", plain_error(failure))
+					now_cx:toast("error", "Simul could not open the git block", plain_error(failure))
 				end
 			end)
 		end)
@@ -4029,7 +4029,7 @@ local fixture_verbs = {
 		if command == nil then
 			return nil, failure
 		end
-		tern.log.warn("agent-radar: fixture open omp command", command)
+		tern.log.warn("simul: fixture open omp command", command)
 		local pane, err = fixture.verbs.open({ cwd = cwd, file = file, options = options, command = command })
 		if pane == nil then
 			return nil, err or "the fixture cannot start more agents"
@@ -4049,7 +4049,7 @@ local fixture_verbs = {
 	-- link in /tmp to a real folder passes a check of the typed path.
 	guard_folder = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		local Folder = require("./lib/new_folder")
-		local roots = { tern.getenv("AGENT_RADAR_FIXTURE_NEW_ROOT") or Folder.FIXTURE_ROOT, Folder.TEMP }
+		local roots = { tern.getenv("SIMUL_FIXTURE_NEW_ROOT") or Folder.FIXTURE_ROOT, Folder.TEMP }
 		local started, err = pcall(tern.process.run, Folder.canon_argv(cwd, roots), { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
 			local ok, why = Folder.guard_result(result.status, result.stdout, cwd)
 			done(ok, why, now_cx)
@@ -4075,7 +4075,7 @@ local fixture_verbs = {
 		return fixture.verbs.shell(cwd)
 	end,
 	-- The fixture's folders are not on disk; a real one (a repos line with
-	-- AGENT_RADAR_LAYERS=real) opens Tern's real git block.
+	-- SIMUL_LAYERS=real) opens Tern's real git block.
 	git = function(cx: any, cwd: string, beside: number?): (boolean, string?)
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if found and is_dir == true then
@@ -4133,7 +4133,7 @@ function Cross.jump(cx: WindowCx, pane: number, window: string)
 	local args = { cli, "focus", tostring(pane), "--window", Contracts.window_arg(window) }
 	local started, err = pcall(tern.process.run, args, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
 		if result.status ~= 0 and now_cx ~= nil then
-			now_cx:toast("error", "Agent Radar cannot jump", plain_error(result.stderr))
+			now_cx:toast("error", "Simul cannot jump", plain_error(result.stderr))
 		end
 	end)
 	if not started then
@@ -4644,7 +4644,7 @@ function act_step(cx: WindowCx?)
 	end)
 	if not ok and tostring(err) ~= action_warned then
 		action_warned = tostring(err)
-		tern.log.warn("agent-radar: roster action failed", action_warned)
+		tern.log.warn("simul: roster action failed", action_warned)
 	end
 end
 
@@ -4704,7 +4704,7 @@ tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
 	return segments
 end)
 
--- Radar's widget in the widget bar (lib/widget.luau), offered once; the user
+-- Simul's widget in the widget bar (lib/widget.luau), offered once; the user
 -- places it (palette › Edit widgets…). No local here: this chunk sits at
 -- Luau's 200-local limit.
 Cross.Widget.init(tern, { head = "plugin." .. ID .. ".attention-head", open = OPEN })

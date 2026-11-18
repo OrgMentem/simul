@@ -1,4 +1,4 @@
-/* Agent Radar 0.14: one agent's card (lib/v_card.luau); motion at the end. */
+/* Simul 0.14: one agent's card (lib/v_card.luau); motion at the end. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -40,7 +40,7 @@
    at y 192.08pt and the bar at 195pt, 0.92pt below it, a dark line (2026-11-18); the Mac rounds both alike. */
 .ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache .sf-mt-track { top: -1px; height: 5px; }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-main {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
@@ -49,7 +49,7 @@
 	padding: 10px var(--ar-inset);
 	box-sizing: border-box;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-main:hover {
 	background: var(--sf-shade);
 }
 .ar-card-head {
@@ -59,12 +59,12 @@
 	min-width: 0;
 }
 /* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-main > .ar-card-head {
 	margin: -10px calc(-1 * var(--ar-inset)) 0;
 	padding: 10px var(--ar-inset) 8px;
 	background: var(--ar-head);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row {
 	background: var(--ar-head);
 }
 .ar-card-title {
@@ -80,21 +80,21 @@
 	color: var(--t2);
 }
 /* Corner icon; header keeps its height. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-x {
 	width: 26px;
 	height: 26px;
 	margin: -5px -7px -5px 0;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-x:hover {
 	background: var(--l2);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-close:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-x.is-close:hover {
 	color: var(--sf-c-error);
 }
 /* Window tag (`all_windows`). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-win {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-win {
 	flex: none;
 	padding: 0 7px;
 	font-size: 11.5px;
@@ -172,11 +172,11 @@
 	height: 9px;
 	line-height: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-tile.has-badge > .ar-hd-badge :is(.sf-icon, svg) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-hd-tile.has-badge > .ar-hd-badge :is(.sf-icon, svg) {
 	width: 9px;
 	height: 9px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-tile.has-badge > .ar-hd-badge .ar-hd-ri.is-dot {
+.sf-region[data-surface='plugin.simul.roster'] .ar-hd-tile.has-badge > .ar-hd-badge .ar-hd-ri.is-dot {
 	margin: 0;
 }
 /* The reason's words lead the need line, in its tone: they float at its
@@ -233,7 +233,7 @@
 	flex: 1 1 auto;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin {
+.sf-region[data-surface='plugin.simul.roster'] .ar-origin {
 	display: inline-flex;
 	align-items: center;
 	gap: 2px;
@@ -243,10 +243,10 @@
 	font-size: 11.5px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] button.ar-origin:hover {
+.sf-region[data-surface='plugin.simul.roster'] button.ar-origin:hover {
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin.is-loose {
+.sf-region[data-surface='plugin.simul.roster'] .ar-origin.is-loose {
 	color: var(--sf-c-warning);
 }
 /* The context mark at a card's line end (0.133.0; lib/v_marks.luau
@@ -270,7 +270,7 @@
 	align-items: center;
 	gap: 6px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-origin .sf-icon {
+.sf-region[data-surface='plugin.simul.roster'] .ar-origin .sf-icon {
 	flex: none;
 	width: 11px;
 	height: 11px;
@@ -382,8 +382,8 @@
 .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:var(--ar-inset); padding-right:var(--ar-inset); }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--t3); }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
-[data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
-[data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
+[data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
+[data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
 [data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { position:relative; z-index:1; }
 /* Keep a field behind the viewport while a reply or search is active. */
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:0 0 auto; }
@@ -414,28 +414,28 @@
 /* Context and cache lines, as omp's composer line. Tern's `meter` look is undone.
    The context line's role is `ar.context`, or `ar.context.model…` when it names
    the model (U.context_line); the shared rules match the prefix. */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'],
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'],
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] {
 	display: block;
 	position: relative;
 	flex: none;
 	height: 14px;
 	gap: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] {
 	height: 17px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-card > .sf-meter[data-role^='ar.context'] {
+[data-surface^='plugin.simul.'] .ar-card > .sf-meter[data-role^='ar.context'] {
 	margin-bottom: 10px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-card > .sf-meter[data-role^='ar.context']:last-child {
+[data-surface^='plugin.simul.'] .ar-card > .sf-meter[data-role^='ar.context']:last-child {
 	margin-bottom: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role^='ar.context'] {
+[data-surface^='plugin.simul.'] .sf-meter.unknown[data-role^='ar.context'] {
 	height: 6px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-track,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-track,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	position: absolute;
 	left: 0;
 	right: 0;
@@ -443,31 +443,31 @@
 	min-width: 0;
 	border-radius: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	top: 0;
 	bottom: auto;
 	height: 4px;
 	background: color-mix(in srgb, var(--t1) 9%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-fill,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-fill,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
 	border-radius: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
 	background-color: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-fill {
+[data-surface^='plugin.simul.'] .ar-card-cache.is-expiring .sf-mt-fill {
 	background-color: var(--bad);
 }
 /* Rail as a 1px border on a 3px box: iOS drew none until a tap (2026-11-06). */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-track {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-track {
 	height: 3px;
 	box-sizing: border-box;
 	background: none;
 	border-bottom: 1px solid color-mix(in srgb, var(--t1) 9%, transparent);
 	overflow: visible;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-fill {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-fill {
 	top: 0;
 	bottom: -1px;
 	height: auto;
@@ -475,59 +475,59 @@
 	background: none;
 	border-bottom: 1px solid color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-fill {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-fill {
 	background: none;
 	border-bottom-color: var(--bad);
 }
 /* omp resolves both colour steps for the current model and settings. */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-fill {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-fill {
 	background: none;
 	border-bottom-color: var(--warn);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-lbl {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-lbl {
 	color: var(--warn);
 	opacity: 1;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	position: absolute;
 	top: 0;
 	font: 500 10px/11px var(--mono);
 	color: var(--t1);
 	opacity: 0.45;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	top: 6px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
 	left: calc(12px + var(--sf-meter) * (100% - 56px));
 	width: 32px;
 	text-align: center;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	right: 12px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-lbl {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-lbl,
+[data-surface^='plugin.simul.'] .ar-card-cache.is-expiring .sf-mt-lbl {
 	color: var(--bad);
 	opacity: 1;
 }
 /* An old omp supplies no colour policy. Ignore the renderer's 100% level. */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-fill {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-fill {
 	border-bottom-color: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-lbl {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-lbl {
 	color: var(--t1);
 	opacity: 0.45;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role^='ar.context'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-full .sf-mt-total {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter.unknown[data-role^='ar.context'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .ar-card-cache.is-full .sf-mt-total {
 	display: none;
 }
 /* Prefer the right until the rendered text cannot clear the percent.
@@ -535,7 +535,7 @@
    moves the total to the left without moving it down: the empty first line
    has zero height. Cap it to the larger side only when neither side fits.
    Inner width I = W - 24px; percent starts at v × (I - 32px). */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model'] {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context.model'] {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
@@ -544,12 +544,12 @@
 	box-sizing: border-box;
 	padding: 0 12px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model']::before {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context.model']::before {
 	content: '';
 	flex: 0 0 calc(40px + var(--sf-meter) * (100% - 32px));
 	height: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role^='ar.context.model'] .sf-mt-total {
+[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context.model'] .sf-mt-total {
 	position: relative;
 	left: auto;
 	right: auto;
@@ -567,23 +567,23 @@
 	opacity: 0.6;
 }
 /* Bar meets the band (user, 2026-11-06: "remove the gap"). */
-[data-surface^='plugin.agent-radar.'] .ar-card-cache {
+[data-surface^='plugin.simul.'] .ar-card-cache {
 	position: relative;
 	z-index: 1;
 	overflow: visible;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] {
 	height: 4px;
 	overflow: visible;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	top: 0;
 	right: 0;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
 	top: -12px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	display: none;
 }
 /* omp's idle compaction on the cache line (lib/ui.luau U.cache_line,
@@ -591,23 +591,23 @@
    alone, grey and red in the last quarter: it says how close cold is, which
    is what a reply costs. The stretch from omp's compaction point to cold is
    dashed in that colour: there a reply finds the full context cached behind
-   a summary, and Radar restores it first. The mark stands at the point. */
-[data-surface^='plugin.agent-radar.'] .ar-card-cache {
+   a summary, and Simul restores it first. The mark stands at the point. */
+[data-surface^='plugin.simul.'] .ar-card-cache {
 	--ar-cf: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring {
+[data-surface^='plugin.simul.'] .ar-card-cache.is-expiring {
 	--ar-cf: var(--bad);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-part {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-part {
 	border-radius: 0;
 	background-color: var(--ar-cf);
 }
 /* A meter with one part draws it as its fill (`.sf-mt-fill.hatch`): the line after the compaction. */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] :is(.sf-mt-part, .sf-mt-fill).hatch {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] :is(.sf-mt-part, .sf-mt-fill).hatch {
 	background-color: transparent;
 	background-image: repeating-linear-gradient(90deg, var(--ar-cf) 0 3px, transparent 3px 5px);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-mark {
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-mark {
 	top: 0;
 	bottom: -4px;
 	width: 2px;
@@ -682,7 +682,7 @@
 .ar-app.is-spot .ar-card:not(.is-cursor):hover > * {
 	opacity: 0.85;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {
 	flex-direction: row;
 	align-items: center;
 	gap: 8px;
@@ -798,8 +798,8 @@
 	min-width: 0;
 	max-width: 100%;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-fold,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-fold,
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-think {
 	display: block;
 	white-space: normal;
 	max-width: 100%;
@@ -814,9 +814,9 @@
 	text-align: left;
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-fold:hover,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think:hover,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-fold:hover,
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-think:hover,
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-call:hover {
 	background: var(--sf-shade);
 }
 .ar-s-fold-t {
@@ -849,14 +849,14 @@
 
 /* A thought: one italic line, its title cut before the chevron; open, it wraps
    whole. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-think {
 	display: flex;
 	align-items: center;
 	width: 100%;
 	min-width: 0;
 	box-sizing: content-box;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think.is-open {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-think.is-open {
 	align-items: flex-start;
 }
 .ar-s-think-t {
@@ -881,7 +881,7 @@
 }
 
 /* A call: icon, its line, failed, its time; open, input and output. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-call {
 	display: flex;
 	align-items: center;
 	gap: 7px;
@@ -926,7 +926,7 @@
 	color: var(--t1);
 }
 .ar-s-call.is-failed .ar-s-call-t,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call.is-failed .ar-s-ic {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-call.is-failed .ar-s-ic {
 	color: var(--sf-c-error);
 }
 .ar-s-bad {
@@ -1015,7 +1015,7 @@
 	bottom: 8px;
 	right: 16px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-seg {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-seg {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
@@ -1028,8 +1028,8 @@
 	font: inherit;
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-seg:hover,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-seg.is-on {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-seg:hover,
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-seg.is-on {
 	background: var(--l1);
 	color: var(--t1);
 }
@@ -1113,7 +1113,7 @@
 	text-overflow: ellipsis;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hc-x {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-hc-x {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1125,7 +1125,7 @@
 	color: var(--t3);
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hc-x:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-hc-x:hover {
 	background: var(--l1);
 	color: var(--t1);
 }
@@ -1160,7 +1160,7 @@
 	flex-direction: column;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hub-row {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-hub-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -1178,10 +1178,10 @@
 	text-align: left;
 	box-sizing: content-box;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hub-row.sf-act {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-hub-row.sf-act {
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hub-row:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-s-hub-row:hover {
 	background: var(--l1);
 }
 .ar-s-hub-t {
@@ -1304,7 +1304,7 @@
 	gap: 6px;
 	padding: 0 var(--ar-inset) 8px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -1316,7 +1316,7 @@
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick:hover {
 	background: var(--sf-shade);
 }
 .ar-quick .kbds {
@@ -1349,8 +1349,8 @@
 	order: 2;
 }
 /* The reply, settings and project fields share one field style, previews too. */
-[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor,
-[data-surface^='plugin.agent-radar.'] .ar-set-preview {
+[data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor,
+[data-surface^='plugin.simul.'] .ar-set-preview {
 	align-self: stretch;
 	width: 100%;
 	padding: 7px 10px;
@@ -1364,42 +1364,42 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor :is(.sf-text,span) {
+[data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor :is(.sf-text,span) {
 	font-family: var(--sans);
 	font-size: 13px;
 	line-height: 1.5;
 }
 /* Four 19.5px lines, then scroll with the caret (`maxLines = 4`). */
-[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll {
+[data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
 }
 /* Even line heights keep the inset buttons centred after paint rounding. */
-[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) > .sf-editor,
-[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) > .sf-editor :is(.sf-text,span) {
+[data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) > .sf-editor,
+[data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) > .sf-editor :is(.sf-text,span) {
 	line-height: 20px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) > .sf-editor.capped > .sf-ed-scroll {
+[data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) > .sf-editor.capped > .sf-ed-scroll {
 	max-height: 80px !important;
 }
-[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f,.ar-naf-field.is-message) .sf-editor.capped .sf-caret {
+[data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f,.ar-naf-field.is-message) .sf-editor.capped .sf-caret {
 	box-sizing: content-box;
 	border-bottom: 3px solid transparent;
 	background-clip: content-box;
 }
 /* Clear × (same in sheets.css). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear {
 	order: -1;
 	position: relative;
 	z-index: 1;
 	margin: 0 -32px 0 4px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
 /* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover the × alone. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
 	flex: none;
 	align-self: auto;
 	width: 100%;
@@ -1409,8 +1409,8 @@
 	border: none;
 }
 /* Send arrow; Stop when empty and working. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send,
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
 	order: 1;
 	position: relative;
 	z-index: 1;
@@ -1421,25 +1421,25 @@
 	background: var(--accent);
 	color: #fff;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send:hover {
 	background: rgb(from var(--accent) r g b / 85%);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
 	background: var(--t1);
 	color: var(--ar-surface);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop:hover {
 	background: rgb(from var(--t1) r g b / 80%);
 }
 /* Send shown on the arrow (user, 2026-11-04: "quick sending animation"). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
 	opacity: 1;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-sent {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-sent {
 	pointer-events: none;
 	animation: ar-send-off 420ms cubic-bezier(0.4, 0, 1, 1) both;
 }
@@ -1452,27 +1452,27 @@
 	to { transform: translateY(-18px) scale(0.7); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
 		animation: none;
 		opacity: 0.45;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-sent {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-sent {
 		animation: none;
 		opacity: 0;
 	}
 }
 /* The reply's field fills its row; the two buttons take no width. */
-[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) .sf-editor {
+[data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) .sf-editor {
 	align-self: auto;
 	flex: 1 1 calc(100% - 8px);
 	width: auto;
 	min-width: 0;
 }
 /* Clear of × and the arrow (classes: the phone missed `:has()` here). */
-[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
 	padding-left: 36px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
+[data-surface^='plugin.simul.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
 	padding-right: 36px;
 }
 /* `/btw` box (lib/btw.luau). */
@@ -1522,7 +1522,7 @@
 .ar-btw-state.is-bad {
 	color: var(--sf-c-error);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw-x {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btw-x {
 	flex: none;
 	width: 26px;
 	height: 26px;
@@ -1589,24 +1589,24 @@
 	color: var(--sf-c-error);
 	white-space: normal;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn {
+.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn {
 	flex: none;
 	width: 26px;
 	height: 26px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
 
 /* omp's guessed reply, unedited: italic, muted, dashed (user, 2026-11-04). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply.is-predicted .sf-editor {
 	border-style: dashed;
 	font-style: italic;
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor * {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply.is-predicted .sf-editor * {
 	font-style: italic;
 	color: var(--t2);
 }
@@ -1676,7 +1676,7 @@
 	font-family: var(--mono);
 	font-size: 11.5px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach > .ar-attach-x {
+.sf-region[data-surface='plugin.simul.roster'] .ar-attach > .ar-attach-x {
 	position: absolute;
 	top: -7px;
 	right: -7px;
@@ -1748,7 +1748,7 @@
 	padding: 4px var(--ar-inset) 6px;
 }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt {
 	display: flex;
 	align-items: center;
 	gap: 9px;
@@ -1760,14 +1760,14 @@
 	background: color-mix(in srgb, var(--t1) 8%, transparent);
 	line-height: 1.4;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt:hover {
 	background: color-mix(in srgb, var(--t1) 14%, transparent);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt.is-off {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt.is-off {
 	opacity: 0.45;
 }
 /* The dialog keys' cursor (lib/ask_keys.luau): an option, a field of your own, or the button. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask .is-keyed {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask .is-keyed {
 	outline: 1.5px solid var(--accent);
 	outline-offset: 1px;
 	border-radius: var(--ar-ri);
@@ -1832,7 +1832,7 @@
 	position: relative;
 	display: block;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-field.is-note.is-closed .ar-ask-opt {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask-field.is-note.is-closed .ar-ask-opt {
 	width: 100%;
 	padding-right: 48px;
 }
@@ -1853,7 +1853,7 @@
 	height: 28px;
 	color: var(--t3);
 }
-[data-surface^='plugin.agent-radar.'] .ar-ask-field.is-note.is-closed .sf-editor {
+[data-surface^='plugin.simul.'] .ar-ask-field.is-note.is-closed .sf-editor {
 	position: absolute;
 	inset: 0;
 	width: auto;
@@ -1911,12 +1911,12 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask > .ar-btn {
 	align-self: flex-start;
 	margin: 4px 0 0;
 }
 /* The back button beside Next or Submit (v_card.luau `nav_row`). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav {
 	display: flex;
 	gap: 8px;
 	align-self: flex-start;
@@ -1927,10 +1927,10 @@
 
 @media (max-width: 1100px) {
 	.ar-app { --ar-inset: 10px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card-main {
 		padding: 9px var(--ar-inset);
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card-main > .ar-card-head {
 		margin: -9px calc(-1 * var(--ar-inset)) 0;
 		padding: 9px var(--ar-inset) 8px;
 	}
@@ -1946,10 +1946,10 @@
 }
 /* pane copy (tools/pane_css.py) */
 .ar-app:where(.pw-1100) { --ar-inset: 10px; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card-main {
+.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card-main {
 	padding: 9px var(--ar-inset);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card-main > .ar-card-head {
+.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card-main > .ar-card-head {
 	margin: -9px calc(-1 * var(--ar-inset)) 0;
 	padding: 9px var(--ar-inset) 8px;
 }
@@ -1962,7 +1962,7 @@
 /* ----------------------------------------------- narrow (max-width 640px) */
 
 @media (max-width: 640px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {
 		min-height: 34px;
 	}
 }
@@ -1975,7 +1975,7 @@
 	.ar-card-main {
 		min-height: 34px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card-x {
 		width: 36px;
 		height: 34px;
 		margin: -9px -9px -9px 0;
@@ -1985,7 +1985,7 @@
 		display: none;
 	}
 	/* Compact quick replies share the upright touch size. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
 		justify-content: center;
 		min-height: 34px;
 		padding: 3px 12px;
@@ -1993,7 +1993,7 @@
 		border-radius: var(--ar-ri);
 		font-size: 13px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt {
 		min-height: 40px;
 		padding: 8px 12px;
 	}
@@ -2003,7 +2003,7 @@
 	.ar-card-main {
 		min-height: 34px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card-x {
 		width: 36px;
 		height: 34px;
 		margin: -9px -9px -9px 0;
@@ -2013,7 +2013,7 @@
 		display: none;
 	}
 	/* Compact quick replies share the upright touch size. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
 		justify-content: center;
 		min-height: 34px;
 		padding: 3px 12px;
@@ -2021,7 +2021,7 @@
 		border-radius: var(--ar-ri);
 		font-size: 13px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt {
 		min-height: 40px;
 		padding: 8px 12px;
 	}
@@ -2055,17 +2055,17 @@
 		gap: 8px;
 	}
 	/* Compact, wrapping quick replies (user, 2026-11-04: "smaller"). */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
 		flex: 0 1 auto;
 		min-width: 56px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-undrawn .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply .ar-btn,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-undrawn .ar-btn {
 		min-height: 40px;
 		padding: 0 16px;
 	}
 	/* One line, as tall as the 40 px buttons, and a touch target. */
-	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
+	[data-surface^='plugin.simul.'] .ar-reply .sf-editor {
 		padding-top: 9px;
 		padding-bottom: 9px;
 	}
@@ -2081,7 +2081,7 @@
 		flex: 1 1 0;
 		min-height: 96px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw-x {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-btw-x {
 		width: 34px;
 		height: 34px;
 	}
@@ -2089,7 +2089,7 @@
 		min-height: 36px;
 		font-size: 13px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn {
 		width: 34px;
 		height: 34px;
 	}
@@ -2099,22 +2099,22 @@
 	/* 34 px touch targets inside the one-line field (the new-agent prompt's
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
 		margin: 0 -37px 0 3px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
 		margin: 0 3px 0 -37px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+	[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
 		padding-left: 42px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
+	[data-surface^='plugin.simul.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
 		padding-right: 42px;
 	}
 }
@@ -2123,29 +2123,29 @@
 	/* 34 px touch targets inside the one-line field (the new-agent prompt's
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
 		margin: 0 -37px 0 3px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
 		margin: 0 3px 0 -37px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+	[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
 		padding-left: 42px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
+	[data-surface^='plugin.simul.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
 		padding-right: 42px;
 	}
 }
 /* end short copy */
 
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
 	}
@@ -2153,17 +2153,17 @@
 	.ar-ask {
 		gap: 8px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav > .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask > .ar-btn,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
 		min-height: 40px;
 		margin: 4px 0 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav {
 		align-self: stretch;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav > .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav > .ar-btn {
 		flex: 1;
 		margin: 0;
 	}
@@ -2175,12 +2175,12 @@
 @media (max-height: 500px) {
 	/* Two cards in a row share its height: the click area takes the extra, so
 	   both cards end level. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
 	}
 	/* On its side the card scrolls, while the reply stays at its bottom. */
 	.ar-app { --ar-tall-h: calc(100vh - 200px); }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main { flex: none; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main { flex: none; }
 	.ar-card-body,
 	.ar-card.is-open > .ar-card-scroll {
 		max-height: var(--ar-tall-h);
@@ -2190,21 +2190,21 @@
 	.ar-quicks {
 		gap: 6px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
 		flex: 1 1 20%;
 		min-width: 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-undrawn .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply .ar-btn,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-undrawn .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
+	[data-surface^='plugin.simul.'] .ar-reply .sf-editor {
 		padding-top: 8px;
 		padding-bottom: 8px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav > .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask > .ar-btn,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav > .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;
 	}
@@ -2215,7 +2215,7 @@
 @media (max-width: 520px) and (max-height: 500px) {
 	/* The portrait phone with its keyboard keeps its existing card layout. */
 	.ar-app { --ar-tall-h: calc(100vh - 300px); }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
 	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: 1 1 auto; }
 	.ar-card.is-open > .ar-reply { position: relative; bottom: auto; z-index: auto; padding-top: 0; background: none; }
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
@@ -2244,7 +2244,7 @@
 	.ar-app.is-replying .ar-lane-body {
 		overflow-y: hidden;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-card.is-open > .ar-card-main {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-replying .ar-card.is-open > .ar-card-main {
 		flex: none;
 	}
 	.ar-app.is-replying .ar-card.is-open > .ar-card-body,
@@ -2260,11 +2260,11 @@
 /* One-shot motion (user, 2026-11-04: "all of them"). Only fresh changes play (`arrived`, `leaving`, `fresh`), so a reload plays nothing. Reduced motion: none. */
 
 /* Quick reply pulse and flash. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-sent {
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-sent {
 	animation: ar-chip-sent 700ms ease-out;
 }
 @keyframes ar-chip-sent {
@@ -2273,7 +2273,7 @@
 }
 
 /* A card that came into the needs-you lane slides in, lit in the accent. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-arrived {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-arrived {
 	animation: ar-arrive 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* Tern steps colours and drops card box-shadow, so tint holds then ends. */
@@ -2285,7 +2285,7 @@
 }
 
 /* Dismiss slide (dismiss_soon waits for it). Tern steps height (2026-11-04), so the fold is a step. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-leaving {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-leaving {
 	pointer-events: none;
 	overflow: hidden;
 	animation: ar-leave 260ms cubic-bezier(0.4, 0, 1, 1) both;
@@ -2313,7 +2313,7 @@
 }
 
 /* A send omp took drops into its row above the field. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qitem.is-new {
+.sf-region[data-surface='plugin.simul.roster'] .ar-qitem.is-new {
 	animation: ar-drop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-drop-in {
@@ -2322,7 +2322,7 @@
 }
 
 /* btw answer grows in; spinner while writing. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw.is-new {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btw.is-new {
 	animation: ar-grow-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-grow-in {
@@ -2335,7 +2335,7 @@
 }
 
 /* A pasted image's tile scales in under the field. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach.is-new {
+.sf-region[data-surface='plugin.simul.roster'] .ar-attach.is-new {
 	animation: ar-pop-in 240ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 @keyframes ar-pop-in {
@@ -2344,16 +2344,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-flying,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-sent,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-arrived,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qitem.is-new,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw.is-new,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach.is-new,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-sent,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-arrived,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-qitem.is-new,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-btw.is-new,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-attach.is-new,
 	.ar-held-drain {
 		animation: none;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-leaving {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-leaving {
 		animation: none;
 		display: none;
 	}
@@ -2376,10 +2376,10 @@
 	width: 13px;
 	height: 13px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wait {
+.sf-region[data-surface='plugin.simul.roster'] .ar-wait {
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fail.is-shake {
+.sf-region[data-surface='plugin.simul.roster'] .ar-fail.is-shake {
 	animation: ar-shake 80ms ease-in-out 3;
 }
 @keyframes ar-shake {
@@ -2396,7 +2396,7 @@
 .ar-draft-state.is-bad > .ar-fail { align-self: flex-start; margin-top: 2px; }
 .ar-draft-text { min-width: 0; overflow-wrap: anywhere; }
 /* Dialog answer in flight: arrow breathes, no click. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-waiting {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-waiting {
 	pointer-events: none;
 }
 .ar-btn .ar-wait { color: inherit; }
@@ -2413,11 +2413,11 @@
 /* Held sends: pencil breathes while taken back. */
 .ar-qitem > .ar-wait,
 .ar-qitem > .ar-fail { margin-right: -2px; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
 	pointer-events: none;
 }
 /* A failed side question's word follows its x-circle. */
@@ -2427,14 +2427,14 @@
 	gap: 5px;
 }
 /* Started card drops in (lib/fx.luau). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-started,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-started {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-started,
+.sf-region[data-surface='plugin.simul.roster'] .ar-prow.is-started {
 	animation: ar-drop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 /* Copy check pops and fades. */
 .ar-card,
 .ar-prow { position: relative; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-copied {
+.sf-region[data-surface='plugin.simul.roster'] .ar-copied {
 	position: absolute;
 	top: 6px;
 	right: 8px;
@@ -2461,15 +2461,15 @@
 	100% { opacity: 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wait,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn.is-flying {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-wait,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn.is-flying {
 		animation: none;
 		opacity: 0.45;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fail.is-shake,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-started,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-started,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-copied {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-fail.is-shake,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-started,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-prow.is-started,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-copied {
 		animation: none;
 	}
 }
@@ -2563,11 +2563,11 @@
 .ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
 /* A loose worker's close and land, under the tabs. */
 .ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act {
+.sf-region[data-surface='plugin.simul.roster'] .ar-crew-act {
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
 	border-radius: var(--ar-rp); background: var(--l2); font-size: 12px; color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-act:hover { background: var(--sf-shade); }
+.sf-region[data-surface='plugin.simul.roster'] .ar-crew-act:hover { background: var(--sf-shade); }
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
@@ -2581,12 +2581,12 @@
 .ar-crew-ask { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-crew-more { flex: none; color: var(--t2); }
 @media (max-height: 500px) {
-	[data-surface^='plugin.agent-radar.'] .ar-lane .ar-card.ar-crew.is-open {
+	[data-surface^='plugin.simul.'] .ar-lane .ar-card.ar-crew.is-open {
 		height: auto; min-height: 0; max-height: none; flex: 0 0 100%;
 	}
 	.ar-crew-heading { width: 100%; }
 	.ar-crew [data-role='ar.crew-tabs'] { align-self: flex-start; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew .ar-card-main { padding: 4px 10px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-crew .ar-card-main { padding: 4px 10px; }
 	.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px; }
 }
 
@@ -2633,11 +2633,11 @@
 .ar-mk-sev.is-high .ar-mk-sev-dot{background:var(--bad)}
 .ar-mk-sev.is-medium .ar-mk-sev-dot{background:var(--warn)}
 .ar-mk-sev.is-low .ar-mk-sev-dot{background:var(--t3)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk{padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--warn) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--warn) r g b/70%)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-tell{background:rgb(from var(--accent) r g b/16%);box-shadow:inset 0 -1.5px 0 rgb(from var(--accent) r g b/70%)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-optional{background:none}
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk:hover,.ar-mk.is-open){background:rgb(from var(--warn) r g b/32%)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-done{background:rgb(from var(--sf-c-success) r g b/12%);box-shadow:inset 0 -1.5px 0 rgb(from var(--sf-c-success) r g b/55%)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk{padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--warn) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--warn) r g b/70%)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk.is-tell{background:rgb(from var(--accent) r g b/16%);box-shadow:inset 0 -1.5px 0 rgb(from var(--accent) r g b/70%)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk.is-optional{background:none}
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk:hover,.ar-mk.is-open){background:rgb(from var(--warn) r g b/32%)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk.is-done{background:rgb(from var(--sf-c-success) r g b/12%);box-shadow:inset 0 -1.5px 0 rgb(from var(--sf-c-success) r g b/55%)}
 .ar-mk-n{display:inline-block;margin-left:4px;padding:0 5px;border-radius:9px;font:600 10.5px/16px var(--mono);vertical-align:1px;color:#161616;background:var(--warn)}
 .ar-mk.is-tell .ar-mk-n{background:var(--sf-c-accent)}
 .ar-mk-n.is-done{display:inline-flex;align-items:center;gap:3px;font-family:var(--sans);font-weight:500;background:var(--sf-c-success)}
@@ -2661,8 +2661,8 @@
 .ar-mk-top,.ar-mk-steps{display:flex;align-items:center;gap:8px;min-width:0}
 .ar-mk-top{align-items:baseline;gap:6px}
 .ar-mk-steps{justify-content:center}
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-need,.ar-mk-link){padding:0;border:0;background:none;text-align:left;cursor:pointer}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-link{color:var(--sf-c-accent);font:12px var(--sans)}
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk-need,.ar-mk-link){padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-link{color:var(--sf-c-accent);font:12px var(--sans)}
 .ar-mk-foot{display:flex;justify-content:flex-end;gap:14px}
 .ar-mk-sub{font:11.5px var(--sans);color:var(--t3)}
 .ar-mk-items{display:flex;flex-direction:column;gap:14px;max-height:196px;overflow-y:auto}
@@ -2671,11 +2671,11 @@
 .ar-mk-g{flex:none;padding:0 5px;border:1px solid var(--l2);border-radius:5px;font:10.5px var(--mono);color:var(--t2)}
 .ar-mk-g.is-decide{color:var(--warn)}
 .ar-mk-g.is-tell{color:var(--sf-c-accent)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
 .ar-mk-quote{padding-left:8px;border-left:2px solid var(--warn);font:italic 12px/1.4 var(--sans);color:var(--t2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-on{border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick{gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick.is-on{border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 .ar-mk-pop{display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px}
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--t3)}
 .ar-mk-step.is-off{opacity:.3}
@@ -2700,24 +2700,24 @@
    the line on its top edge (head) and slides up by its own height while the
    bubble grows out of the button. Below the bubble's foot the quick row and
    the field draw over the rail. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
 .ar-mk-spacer{display:flex;flex-direction:column;visibility:hidden;pointer-events:none}
 .ar-mk-holder,.ar-mk-rail{display:flex;flex-direction:column;min-width:0}
 .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-holder{position:absolute;left:0;right:0;bottom:0}
 .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-rail{position:absolute;left:0;right:0;top:0;bottom:0;background:var(--ar-surface)}
 /* The head is the card's colour below the line, so a btw answer's margins
    hide the reply too; the line brings its own fade. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-head{position:absolute;left:0;right:0;bottom:100%}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-head{position:absolute;left:0;right:0;bottom:100%}
 .ar-mk-holder>.ar-mk-tray{z-index:1}
 .ar-card.is-open>.ar-reply{z-index:3}
 /* The line as the card draws it over the reply's foot (end of this file):
    18 px, its own fade, lift's -18 px. */
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role^='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--ar-surface) 0%,transparent),var(--ar-surface) 80%)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-head>.sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total){top:4px}
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role^='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--ar-surface) 0%,transparent),var(--ar-surface) 80%)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-head>.sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total){top:4px}
 /* A btw answer as the card draws it: a phone gives it 96 px (the phone
    block above); its hidden copy does not grow in. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-spacer>.ar-btw{animation:none}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-spacer>.ar-btw{animation:none}
 @media (max-width:520px){:is(.ar-mk-spacer,.ar-mk-head)>.ar-btw{max-height:none;min-height:96px}}
 /* Opening: the bubble grows out of the button (its centre 26 px under the
    foot, 17 px in from the right) with a soft spring, the tail pops in after
@@ -2738,15 +2738,15 @@
    its words with … (its title holds them all); the one the agent recommends
    carries a star in the decisions' orange. Beside options, "your call",
    "advise me" and "write" are no options: muted, with a dashed edge. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
 .ar-ao-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--warn) r g b/55%)}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--warn) r g b/55%)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
 .ar-ao-star{display:inline-flex;flex:none;color:var(--warn)}
 .ar-ao-star .sf-icon{width:11px;height:11px}
 
 /* Tern's icons in place of Unicode marks (0.98.0). */
-.sf-region[data-surface='plugin.agent-radar.roster'] {
+.sf-region[data-surface='plugin.simul.roster'] {
 	& .ar-reason-i .sf-icon, & .ar-hd-ri .sf-icon, & .ar-draft .sf-icon, & .ar-todo-m .sf-icon, & .ar-mk-pick .sf-icon { width: 12px; height: 12px; }
 	& .ar-ask-noted .sf-icon, & .ar-crew-loose .sf-icon, & .ar-crew-act .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
@@ -2767,31 +2767,31 @@
    line (Tern matches no `~`). 0.132.3: the working stream uses the same text
    box as every other card, so these rules cover it with no copies. */
 /* No strip under any open card's header (user, 2026-11-06: "no bottom border"). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main:not(.is-row) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main:not(.is-row) {
 	padding-bottom: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) {
 	padding-top: 0;
 	padding-bottom: 0;
 	mask-image: none;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view {
 	padding-top: 8px;
 	padding-bottom: 16px;
 }
 /* The HUD pill sits 4px over the band; the stream's foot clears both. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-body.has-pill > [data-role=ar-card-text] > .sf-scroll-view {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-s-body.has-pill > [data-role=ar-card-text] > .sf-scroll-view {
 	padding-bottom: 54px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-s-box .ar-s-pill {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-s-box .ar-s-pill {
 	bottom: 22px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main {
 	position: relative;
 	z-index: 3;
 	overflow: visible;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main::after {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main::after {
 	content: "";
 	position: absolute;
 	left: 0;
@@ -2801,7 +2801,7 @@
 	pointer-events: none;
 	background: linear-gradient(180deg, var(--ar-surface), color-mix(in srgb, var(--ar-surface) 0%, transparent));
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] {
 	height: 18px;
 	margin-top: -18px;
 	margin-bottom: 0;
@@ -2809,11 +2809,11 @@
 	pointer-events: none;
 	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
 	top: 4px;
 }
 /* 9px keeps the top edge of the `btw` corners on the quick replies (0.132.1:
    7px cut it off). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .sf-meter[data-role^='ar.context'] + .ar-quicks > .ar-qa-scroll {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .sf-meter[data-role^='ar.context'] + .ar-quicks > .ar-qa-scroll {
 	padding-top: 9px;
 }

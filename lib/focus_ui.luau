@@ -12,7 +12,7 @@
 --    area rows, no columns, one quiet state line and info. With no areas file,
 --    match Areas' pending-file state, not its pending seed areas as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
---    mode badge. Radar snooze remains a bare outline moon, never a filled badge.
+--    mode badge. Simul snooze remains a bare outline moon, never a filled badge.
 --    Compare both in one sandbox shot before accepting the distinction.
 -- 5. Every project card appears once, under the first matching areas file area
 --    in the resolved roster view (all areas when nil). A past-only card uses its folder.
@@ -144,7 +144,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		elseif #columns == 0 then "No Focus known" else ""
 	local info = "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything."
 	info ..= " A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted."
-	if not view.writable then info ..= ' Edit the areas file yourself, or give it "owner": "tools" to let Radar change it.'
+	if not view.writable then info ..= ' Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.'
 	elseif not view.exists then info ..= " Add an area in Settings › Areas to create the areas file."
 	elseif #columns == 0 then info ..= " Neither the focus file nor the areas file names a Focus yet." end
 	local body: { any } = {}

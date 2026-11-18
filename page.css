@@ -1,4 +1,4 @@
-/* Agent Radar 0.76: a project's page (lib/v_page.luau, design A3): two columns
+/* Simul 0.76: a project's page (lib/v_page.luau, design A3): two columns
    (3:2, capped), one at 900 px or less; its marks take projects.css's tile
    colours. */
 .ar-pg{display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;padding:0 2px}
@@ -43,8 +43,8 @@
 .ar-pg-cd{flex:none;font:12px var(--mono);color:var(--t1)}
 .ar-pg-chip{display:inline-flex;align-items:center;flex:none;height:19px;padding:0 6px;border-radius:6px;background:var(--chip-bg);font-size:11px;color:var(--sf-c-accent)}
 .ar-pg-sws{display:flex;gap:4px}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pg-sw{padding:3px;border-radius:8px;background:none}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pg-sw.is-on{box-shadow:inset 0 0 0 2px var(--accent)}
+.sf-region[data-surface='plugin.simul.roster'] .ar-pg-sw{padding:3px;border-radius:8px;background:none}
+.sf-region[data-surface='plugin.simul.roster'] .ar-pg-sw.is-on{box-shadow:inset 0 0 0 2px var(--accent)}
 .ar-pg-f{flex:0 1 220px;min-width:100px}
 .ar-pg-f .ar-set-preview{min-height:0}
 .ar-pg-f.ar-pref-field:not(.is-active) .sf-editor{inset:0}

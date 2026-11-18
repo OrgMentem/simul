@@ -1,7 +1,7 @@
 #!/bin/sh
-# Links Agent Radar's omp extension (tern-radar-feed.ts, contract in FEED.md)
+# Links Simul's omp extension (simul-feed.ts, contract in FEED.md)
 # into omp's user extension folder, so every interactive omp started after
-# this writes ~/.omp/run/tern-radar/<session-id>.json. Running omps keep
+# this writes ~/.omp/run/simul/<session-id>.json. Running omps keep
 # their old extension set until they restart.
 #
 #   omp/install.sh            link it (replaces an older link of the same name)
@@ -13,10 +13,11 @@
 # OMP_EXTENSIONS_DIR to link it there.
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd -P)
-source="$here/tern-radar-feed.ts"
+# Keep the release's `current` symlink so the link follows later releases.
+here=$(cd -L "$(dirname "$0")" && pwd -L)
+source="$here/simul-feed.ts"
 dir=${OMP_EXTENSIONS_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/extensions}
-link="$dir/tern-radar-feed.ts"
+link="$dir/simul-feed.ts"
 
 if [ "${1:-}" = "--remove" ]; then
 	if [ -L "$link" ]; then
@@ -36,4 +37,4 @@ fi
 mkdir -p "$dir"
 ln -sfn "$source" "$link"
 echo "linked $link -> $source"
-echo "restart omp sessions to load it; status files go to \${TERN_RADAR_FEED_DIR:-\$HOME/.omp/run/tern-radar}"
+echo "restart omp sessions to load it; status files go to \${SIMUL_FEED_DIR:-\$HOME/.omp/run/simul}"

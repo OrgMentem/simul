@@ -53,10 +53,10 @@ little generous by the length of the last answer); a model no rule covers is
 
 omp can compact an idle session before its cache goes cold, so the summary call
 reads the warm cache. The guide's [omp's idle compaction](../guide/idle-compaction.md)
-shows what Agent Radar draws for it and what a reply does; this section has the
+shows what Simul draws for it and what a reply does; this section has the
 rules behind it.
 
-Radar follows omp's own settings. Each omp's feed carries the settings it holds
+Simul follows omp's own settings. Each omp's feed carries the settings it holds
 (`idle_compaction`, omp/FEED.md): omp reloads its config files within 200 ms of
 a change, in every running omp, and the feed writer writes them again at once.
 
@@ -76,18 +76,18 @@ When it runs:
   compaction; OpenAI's 30-minute cache gets its point 5 minutes after the turn.
 - omp starts that delay again when `idleEnabled`, `idleThresholdTokens` or
   `idleTimeoutSeconds` changes while the agent is idle. The feed carries the
-  moment (`changed_at`), and Radar counts from it.
+  moment (`changed_at`), and Simul counts from it.
 
 Why the cache line keeps one colour scale through the compaction: the cold
 deadline is still what a reply costs. After the compaction the context from
 before it stays cached until its own deadline and no longer, because the
-compaction call does not refresh it, and a reply in Radar restores it first. A
+compaction call does not refresh it, and a reply in Simul restores it first. A
 probe on 2026-11-17 (omp 18.22.0, Opus 5.5, one-hour cache) showed both sides. A
 remote compaction at 54 min and a rewind at 62 min wrote the messages again
 (20,543 tokens); a rewind right after the compaction read 125,951 tokens from
 the cache and wrote 60. The summary itself has no cache until a send writes it.
 So the line's colour says how close cold is, and its dashes say which context a
-reply finds. Radar restores that context only behind omp's idle summary (a
+reply finds. Simul restores that context only behind omp's idle summary (a
 remote compaction with the reason `idle` and no user message since, the cold
 return's `Cold.summary`). After any other compaction the window drops the
 undo window (`lib/wmodel.luau`), so the card is cold and has no line. After
@@ -99,7 +99,7 @@ never pass it.
 
 - *Exact:* Tern itself says which session file an omp agent writes
   (`tern inspect --json`, `omp_session_file`). That is the link.
-- *By directory:* when Tern names none for an omp agent, Agent Radar takes the
+- *By directory:* when Tern names none for an omp agent, Simul takes the
   newest transcript of the agent's directory (the folder omp names after it under
   `~/.omp/agent/sessions`), but only for an agent that is alone in its directory.
   Two omp agents in one directory that Tern cannot tell apart are *ambiguous*, and

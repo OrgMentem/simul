@@ -15,7 +15,7 @@
 -- UTF-8 bytes. This module converts between them and applies an event.
 -- Pure: no `tern` global, testable with the plain `luau` CLI.
 --
--- Canonical copy: ~/@dev/tern-plugins/agent-radar/lib/native_edit.luau (with
+-- Canonical copy: ~/@dev/tern-plugins/simul/lib/native_edit.luau (with
 -- tests/native_edit.test.luau). Plugins cannot share code: copy both files.
 local NE = {}
 

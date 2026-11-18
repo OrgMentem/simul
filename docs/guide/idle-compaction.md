@@ -2,7 +2,7 @@
 
 omp can compact an idle agent shortly before its prompt cache goes cold.
 It replaces the long conversation with a summary while the cache is still warm, so the summary costs little.
-Agent Radar shows when that happens and what it means for your next reply.
+Simul shows when that happens and what it means for your next reply.
 
 This page applies when idle compaction is on in omp.
 It is off by default.
@@ -10,16 +10,16 @@ Without it, nothing on this page shows.
 
 ## Check whether it is on
 
-Open **Settings → General** in Radar (`,`).
+Open **Settings → General** in Simul (`,`).
 The **Idle compaction** row says **On** or **Off**.
 When it is on, one sentence gives omp's own values: the token threshold, the time before cold, and the method omp tries first.
 Under it, a key shows each piece of the cache line.
 
 ![Settings → General: the Idle compaction row](../assets/screenshots/idle-settings.png)
 
-Radar has no setting of its own for it: it follows omp.
+Simul has no setting of its own for it: it follows omp.
 To change it, use omp: `/settings` › **Context** › **Idle Compaction**, with **Idle Compaction Threshold** and **Idle Compaction Delay** beside it.
-Every running omp reloads the change within a second, and Radar follows.
+Every running omp reloads the change within a second, and Simul follows.
 
 omp compacts an idle agent only when all of these hold:
 
@@ -43,7 +43,7 @@ When omp will compact the agent before then, the stretch of the fill from omp's 
 The colour still says only how close cold is.
 The dashes say what a reply finds there: the full context, cached behind a summary.
 
-| The line | What it means | A reply from Radar |
+| The line | What it means | A reply from Simul |
 | --- | --- | --- |
 | Solid | The full context is the agent's context, and it is cached. | Reads the cache. Cheap. |
 | Dashed, past the mark | omp has compacted it, or will by then. The full context is still cached. | Restores the full context first, then sends. Cheap. |
@@ -55,7 +55,7 @@ After that, the dashed stretch runs on alone until cold, and the mark stays wher
 
 Only omp's idle compaction keeps the line.
 After any other compaction, such as your own `/compact` or omp's compaction at its context limit, the card has no line, as for a cold cache.
-The full context stays cached for a while, but Radar restores it only after omp's idle compaction.
+The full context stays cached for a while, but Simul restores it only after omp's idle compaction.
 A reply then goes on from the summary, which is not cached yet.
 
 ## Read the note
@@ -81,17 +81,17 @@ On a phone the note sits in the same place; the header keeps its room for the ti
 
 ## Reply after the compaction
 
-- **While the full context is still cached** (the note counts it down): reply in Radar as usual.
+- **While the full context is still cached** (the note counts it down): reply in Simul as usual.
   The choices open at once on their Context step: the full context or the summary, with a recommendation from cost and room (see [Cold returns](cold-returns.md#while-the-full-context-is-still-cached)).
   A restore reads the cache: a probe on 2026-11-17 read 125,951 tokens from the cache and wrote 60.
-  With less than 30 seconds left, Radar treats the cache as cold.
+  With less than 30 seconds left, Simul treats the cache as cold.
   A choice you picked in the choices first still wins.
 - **After the old deadline**: the cache is cold.
   The choices compare keeping the summary, snapcompact and the full context, each with its price.
-  Pick one before you send, or Radar asks when you send.
+  Pick one before you send, or Simul asks when you send.
   See [Cold returns](cold-returns.md).
 - **In omp's own pane**: omp goes on from the summary.
-  Radar restores the full context only for a reply sent from Radar.
+  Simul restores the full context only for a reply sent from Simul.
 
 ## Snooze
 
@@ -102,9 +102,9 @@ A card closer than that to its compaction offers no snooze.
 
 ## Limits
 
-- omps started before Radar 0.149.0 run an older feed writer. Radar shows no compaction point for them until they restart.
-- Radar cannot see a draft in omp's own editor. omp waits then, and the note says `compaction due`.
-- The icon plays only when Radar sees the compaction within 6 seconds of it.
+- omps started before Simul 0.149.0 run an older feed writer. Simul shows no compaction point for them until they restart.
+- Simul cannot see a draft in omp's own editor. omp waits then, and the note says `compaction due`.
+- The icon plays only when Simul sees the compaction within 6 seconds of it.
 - Before the compaction, the mark follows omp 18.22's timing. A later omp that changes it moves the compaction, not the mark. After the compaction, the mark stands where it fell.
 
 [The prompt cache](../concepts/prompt-cache.md#omps-idle-compaction) has the rules behind the timing, and [Limits](../reference/limits.md) has the other limits.

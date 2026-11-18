@@ -1,22 +1,22 @@
 --!strict
 -- The agent-areas areas file (`~/@dev/agent-areas/CONTRACT.md`, version 1,
 -- amendments 1–5): reading it, `which` for a path, the seed merge, and the
--- changes Agent Radar's editor makes. Pure: the file and the lock are
+-- changes Simul's editor makes. Pure: the file and the lock are
 -- lib/areas_file.luau's; the tests run every case of the contract's
 -- fixtures (tests/fixtures/agent-areas/) under the plain `luau` CLI.
 --
 -- An area is a name and its folders; the first folder is its projects folder, where
--- Radar puts a new project of that area. The
--- areas file is a file Radar, the omp side and a user's scripts share, so a
--- change keeps every key Radar does not own as it found it: Radar changes
--- only area names, `paths`, `from`, `modes` and `editors.agent-radar` (§5).
+-- Simul puts a new project of that area. The
+-- areas file is a file Simul, the omp side and a user's scripts share, so a
+-- change keeps every key Simul does not own as it found it: Simul changes
+-- only area names, `paths`, `from`, `modes` and `editors.simul` (§5).
 
 local J = require("./ojson")
 
 local Areas = {}
 
 Areas.VERSION = 1
-Areas.EDITOR = "agent-radar"
+Areas.EDITOR = "simul"
 
 export type Area = {
 	name: string,
@@ -389,10 +389,10 @@ function Areas.writable(text: string?): (boolean, string?)
 	end
 	local reg = Areas.read(text)
 	if not reg.present then
-		return false, "the file is " .. (reg.why or "not an areas file") .. ": Radar reads it as no areas file and does not write it"
+		return false, "the file is " .. (reg.why or "not an areas file") .. ": Simul reads it as no areas file and does not write it"
 	end
 	if reg.owner ~= "tools" then
-		return false, 'its owner is "' .. tostring(J.get(reg.tree, "owner") or "hand") .. '": a person edits it by hand, so Radar only reads it'
+		return false, 'its owner is "' .. tostring(J.get(reg.tree, "owner") or "hand") .. '": a person edits it by hand, so Simul only reads it'
 	end
 	return true, nil
 end
@@ -512,7 +512,7 @@ end
 
 -- The editor's changes -------------------------------------------------------------------
 
--- `editors.agent-radar`, made when absent.
+-- `editors.simul`, made when absent.
 function Areas.editor(tree: any): any
 	local editors = J.get(tree, "editors")
 	if not J.is_obj(editors) then
@@ -527,7 +527,7 @@ function Areas.editor(tree: any): any
 	return mine
 end
 
--- A value of `editors.agent-radar` as Lua (a string, a number or a boolean), or nil.
+-- A value of `editors.simul` as Lua (a string, a number or a boolean), or nil.
 function Areas.editor_value(tree: any, key: string): any
 	local mine = J.get(J.get(tree, "editors"), Areas.EDITOR)
 	local v = J.get(mine, key)
@@ -539,7 +539,7 @@ function Areas.editor_value(tree: any, key: string): any
 	return nil
 end
 
--- Sets a key of `editors.agent-radar` (nil removes it).
+-- Sets a key of `editors.simul` (nil removes it).
 function Areas.set_editor(tree: any, key: string, value: any)
 	local mine = Areas.editor(tree)
 	if value == nil then
@@ -662,7 +662,7 @@ end
 -- projects folder becomes an area marked `"from": "pattern"`; an area the pattern
 -- made earlier whose folder it no longer matches goes, unless it holds other
 -- keys or folders (then only its mark goes, and it stays). Record that reason
--- in editors.agent-radar, not in the area. Returns added, removed and kept.
+-- in editors.simul, not in the area. Returns added, removed and kept.
 function Areas.sync_pattern(tree: any, folders: { string }, home: string): ({ string }, { string }, { string })
 	local want: { [string]: boolean } = {}
 	for _, f in folders do

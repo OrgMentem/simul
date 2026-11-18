@@ -1,6 +1,6 @@
 # What it is for
 
-Agent Radar exists to spend your attention well. Many agents work for you at
+Simul exists to spend your attention well. Many agents work for you at
 once, and a turn ends when an agent stops and waits for you. Each minute of
 your attention should go to an agent that waits for something only you can
 give, and each switch to an agent should cost you as little as possible.
@@ -21,9 +21,9 @@ A study of the user's own sessions (2026-11-08) covered
   agent could have done itself.
 
 So most turns can wait, and the few that cannot are hard to find among the
-rest. Agent Radar works toward four goals:
+rest. Simul works toward four goals:
 
-| Goal | What Agent Radar does now | What the study measured |
+| Goal | What Simul does now | What the study measured |
 | --- | --- | --- |
 | Fewer interruptions | A turn that asks for nothing can leave the queue: you dismiss it with `d`, or the classifier moves a report out by itself (**dismiss reports by themselves**, experimental, 0.70.0, off by default; see **Why an agent needs you**). | 18 % of the turns asked for nothing. Asked "does the agent ask anything?" about each whole turn, the judge of 0.70.0 (omp's judge model, Jev 1.14) would have moved 16 % of the turns out (P below 0.1), none that blocked. |
 | The right order | The queue puts the agent whose cache runs out soonest first; where the cache does not decide, the reason on the card does, and a classified request to do something or to wait weighs as an offer (see **The queue**). | 75 % of the requests that blocked were decisions, information from the user, or sign-ins; these kinds were 43 % of all requests. A full ordering by the kind of request is not built: only decide, tell and sign in rank above do and wait. |
@@ -53,5 +53,5 @@ cannot tell the two apart reliably.
   two at a kappa of only 0.45 to 0.84. The kind of request is the better signal
   for the order.
 - The numbers show where the user's attention went before these features. They do
-  not show that Agent Radar shortens the waits. That needs the time from a
+  not show that Simul shortens the waits. That needs the time from a
   blocking turn to his first look at the agent, measured before and after.

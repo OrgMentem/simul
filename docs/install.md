@@ -39,16 +39,16 @@ now runs Tern 0.9.12 and draws the chip too.
    287 KB), without `docs/` and `tests/`:
 
    ```sh
-   git clone --depth 1 -b release https://github.com/OrgMentem/simul.git ~/.local/share/agent-radar-release
-   tern plugin install ~/.local/share/agent-radar-release
+   git clone --depth 1 -b release https://github.com/OrgMentem/simul.git ~/.local/share/simul-release
+   tern plugin install ~/.local/share/simul-release
    # later, to take a new version:
-   git -C ~/.local/share/agent-radar-release pull
-   tern plugin install ~/.local/share/agent-radar-release --force
+   git -C ~/.local/share/simul-release pull
+   tern plugin install ~/.local/share/simul-release --force
    ```
 
    Each release commit has a tag, `v<version>`; `git clone -b v0.123.2 …`
    pins one. Installing reloads Tern's plugins at once. `tern plugin list`
-   should show `agent-radar … Agent Radar … ready`.
+   should show `simul … Simul … ready`.
 
    `tern plugin link` and `tern plugin install` on a checkout of `main` fail
    with `is not a plugin: styles are larger than 256 KiB`. To work on the
@@ -63,15 +63,15 @@ now runs Tern 0.9.12 and draws the chip too.
    ```json
    {
      "keybinds": {
-       "cmd+shift+;": "plugin.agent-radar.next-attention",
-       "cmd+shift+'": "plugin.agent-radar.back",
-       "cmd+shift+i": "plugin.agent-radar.next-idle",
+       "cmd+shift+;": "plugin.simul.next-attention",
+       "cmd+shift+'": "plugin.simul.back",
+       "cmd+shift+i": "plugin.simul.next-idle",
        "cmd+alt+j": "unbind"
      }
    }
    ```
 
-   The action names are `plugin.agent-radar.open`, `.settings`,
+   The action names are `plugin.simul.open`, `.settings`,
    `.next-attention`, `.attention-head`, `.next-waiting`, `.next-idle`,
    `.back`, `.restart-outdated` and `.restart-agent`. If your keymap preset
    already uses ⌥⌘j, ⌃⌥⌘j or ⌥⌘J, Tern leaves the
@@ -80,13 +80,13 @@ now runs Tern 0.9.12 and draws the chip too.
 4. Optional: the bar item and the hotkey, as above.
 5. Optional: follow the Mac's Focus (macOS only). Each Focus then shows only
    the areas that you choose for it; agents in no area always show.
-   1. Install [Hammerspoon](https://www.hammerspoon.org) and load Radar's
+   1. Install [Hammerspoon](https://www.hammerspoon.org) and load Simul's
       module from `~/.hammerspoon/init.lua`, as in
       [Hammerspoon writes the focus file](guide/bar-and-hotkey.md#hammerspoon-writes-the-focus-file)
       (the path for each install form is there).
    2. In System Settings › Privacy & Security › Full Disk Access, turn on
       Hammerspoon. Without it the module cannot read which Focus is on.
-   3. In Radar's settings › General, turn on **Show areas (experimental)**.
+   3. In Simul's settings › General, turn on **Show areas (experimental)**.
       The module writes the focus file only while it is on.
    4. Reload Hammerspoon. Its console should print
       `Focus: gate open; macOS files readable`, and
@@ -100,11 +100,11 @@ now runs Tern 0.9.12 and draws the chip too.
    focus file instead, for example
    `{"version": 1, "mode": "Work"}` in
    `${XDG_STATE_HOME:-~/.local/state}/agent-areas/focus.json`
-   (see [Shown areas and Focus](guide/areas-and-focus.md)); Radar follows it
-   the same way. Radar draws Tern's nearest icon and colour for each Focus,
+   (see [Shown areas and Focus](guide/areas-and-focus.md)); Simul follows it
+   the same way. Simul draws Tern's nearest icon and colour for each Focus,
    not Apple's own icon.
 
-To remove it: `tern plugin unlink agent-radar` for a linked copy, or
-`tern plugin remove agent-radar` for an installed one. Its saved times, claims
-and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
+To remove it: `tern plugin unlink simul` for a linked copy, or
+`tern plugin remove simul` for an installed one. Its saved times, claims
+and settings stay in Tern's `plugin-data/simul` folder until you delete
 it.

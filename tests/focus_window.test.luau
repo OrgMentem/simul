@@ -6,7 +6,7 @@ local R = require("../radar")
 local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }
 local noop = function() end
 T.tern = {
- runtime={os="macos"}, plugin={id="agent-radar",dir="/tmp/focus-window"},
+ runtime={os="macos"}, plugin={id="simul",dir="/tmp/focus-window"},
  getenv=function() return nil end, now=function() return 10000 end,
  kv={get=function(k) return T.store[k] end,set=function(k,v) T.store[k]=v end},
  json={null=newproxy(),array=function(t) return t or {} end,encode=function() return "{}" end},

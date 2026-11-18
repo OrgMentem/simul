@@ -1,4 +1,4 @@
-"""Synthetic session file for the Agent Radar glimpse check."""
+"""Synthetic session file for the Simul glimpse check."""
 
 
 def import_job(statements):

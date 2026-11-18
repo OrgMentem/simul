@@ -8,11 +8,11 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 NAME=${AR_FOCUS_NAME:-focus-data}
 case "$NAME" in focus-data|focus-data-[a-zA-Z0-9_-]*) ;; *) echo 'Use focus-data or focus-data-SUFFIX' >&2; exit 2;; esac
 [[ "$NAME" =~ ^focus-data(-[a-zA-Z0-9_-]+)?$ ]] || exit 2
-XDG=/tmp/agent-radar-focus-data-$NAME
-export AGENT_RADAR_FIXTURE=1 AGENT_RADAR_FIXTURE_SCENARIO=focus
-export AGENT_RADAR_DOMAIN_FOCUS=${AGENT_RADAR_DOMAIN_FOCUS:-1}
-export AGENT_RADAR_FIXTURE_EXPORT=1
-export AGENT_RADAR_FOCUS_LATE_S=${AGENT_RADAR_FOCUS_LATE_S:-12}
+XDG=/tmp/simul-focus-data-$NAME
+export SIMUL_FIXTURE=1 SIMUL_FIXTURE_SCENARIO=focus
+export SIMUL_AREA_FOCUS=${SIMUL_AREA_FOCUS:-1}
+export SIMUL_FIXTURE_EXPORT=1
+export SIMUL_FOCUS_LATE_S=${SIMUL_FOCUS_LATE_S:-12}
 export XDG_CONFIG_HOME=$XDG/config XDG_STATE_HOME=$XDG/state
 export PATH=$XDG_STATE_HOME/bin:$PATH
 FOCUS=$XDG_STATE_HOME/agent-areas/focus.json
@@ -35,16 +35,16 @@ SH
     { "name": "pim", "paths": ["/Users/fixture/@pim"], "modes": ["Personal"] },
     { "name": "clients", "paths": ["/Users/fixture/@clients"], "modes": ["Study"] }
   ],
-  "editors": { "agent-radar": { "seeded": 1 } }
+  "editors": { "simul": { "seeded": 1 } }
 }
 JSON
 }
 case ${1:-start} in
   start)
-    case ${2:-on} in on) export AGENT_RADAR_DOMAIN_FOCUS=1;; off) export AGENT_RADAR_DOMAIN_FOCUS=0;; *) exit 2;; esac
+    case ${2:-on} in on) export SIMUL_AREA_FOCUS=1;; off) export SIMUL_AREA_FOCUS=0;; *) exit 2;; esac
     setup
     t start
-    printf 'Sandbox: %s\nExport: %s/agent-radar/attention.json\nFocus: %s\nLate agent: %s seconds after first poll\nStop: AR_FOCUS_NAME=%s prototype/focus/run stop\n' "$NAME" "$XDG_STATE_HOME" "$FOCUS" "$AGENT_RADAR_FOCUS_LATE_S" "$NAME"
+    printf 'Sandbox: %s\nExport: %s/simul/attention.json\nFocus: %s\nLate agent: %s seconds after first poll\nStop: AR_FOCUS_NAME=%s prototype/focus/run stop\n' "$NAME" "$XDG_STATE_HOME" "$FOCUS" "$SIMUL_FOCUS_LATE_S" "$NAME"
     ;;
   stop) t stop;;
   sync) t sync;;

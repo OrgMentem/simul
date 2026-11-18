@@ -26,9 +26,9 @@
 --    beyond the existing heartbeat. The readers remain unchanged.
 -- On-route: radar.settings({domain_focus=true}); the existing Sheets.SETTINGS row.
 -- Tests inject file IO into the poll boundary. The fixture-only sandbox
--- route uses AGENT_RADAR_DOMAIN_FOCUS=1 and AGENT_RADAR_FIXTURE_EXPORT=1,
+-- route uses SIMUL_AREA_FOCUS=1 and SIMUL_FIXTURE_EXPORT=1,
 -- temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a sketchybar stub first on PATH.
--- Radar never writes focus.json. prototype/focus/run owns manual fixture
+-- Simul never writes focus.json. prototype/focus/run owns manual fixture
 -- writes. The default path performs no focus IO or area computation.
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
@@ -63,7 +63,7 @@
 -- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
 -- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
 -- | 27 | WModel.summary/read_others, lib/wmodel.luau:840; window.luau:1561 | view | Summary needs count matches the file's view. |
--- | 28 | announce, window.luau:999,2155,3319 | view | Only visible transitions are announced (Agent Radar shows no wait or finish toast since 0.124.0). |
+-- | 28 | announce, window.luau:999,2155,3319 | view | Only visible transitions are announced (Simul shows no wait or finish toast since 0.124.0). |
 -- | 29 | announce sound, window.luau:986 | view | No sound for a hidden transition. |
 -- | 30 | state jump, window.luau:2583 | view | Waiting and idle jumps stay inside the view. |
 -- | 31 | next attention jump, window.luau:2597 | view | Queue cycling matches the bar. |
@@ -109,8 +109,8 @@
 -- | 71 | root_class/new readiness, roster.luau:5346; lib/v_new.luau:456 | view | Derived classes and readiness use the drawn list. |
 -- | 72 | ctx_of, roster.luau:507 | view | All views receive a cached focus-only list; raw work uses roster.list. |
 -- | 73 | publish.channel, window.luau:193; publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
--- | 74 | Hammerspoon read_state/go, hammerspoon/agent_radar.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
--- | 75 | SketchyBar jq, sketchybar/plugins/agent_radar.sh:121 | view | Existing reader consumes the filtered export unchanged. |
+-- | 74 | Hammerspoon read_state/go, hammerspoon/simul.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
+-- | 75 | SketchyBar jq, sketchybar/plugins/simul.sh:121 | view | Existing reader consumes the filtered export unchanged. |
 -- | 76 | Crew.sync/crew_active, roster.luau:508,808,1250 | view | Active input follows the projected crew, not a hidden raw member. |
 -- | 77 | card_path crew resolution, roster.luau:675,684 | view | Editor and reveal paths name the card that actually draws. |
 -- | 78 | on_focus reply/dialog/clear fields, roster.luau:4924,5072,5114,5129,5142 | view | A tap edits or clears only the member whose field draws. |
@@ -160,7 +160,7 @@ local folder_cache: { [string]: { string } } = {}
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
 function F.path(getenv: (string) -> string?): string?
 	local state = getenv("XDG_STATE_HOME")
-	if getenv("AGENT_RADAR_FIXTURE") ~= nil then
+	if getenv("SIMUL_FIXTURE") ~= nil then
 		if state == nil or not (string.match(state, "^/tmp/.") or string.match(state, "^/private/tmp/.")
 			or string.match(state, "^/var/folders/.") or string.match(state, "^/private/var/folders/.")) then return nil end
 	end

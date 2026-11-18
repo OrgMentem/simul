@@ -1,5 +1,5 @@
 -- Written by wrap.sh from the JSON files beside it; do not edit.
--- Contract commit: 0b2bed5
+-- Contract commit: 762e922
 return {
 	["which"] = [==[
 {
@@ -277,7 +277,7 @@ return {
 	["seed"] = [==[
 {
   "contract": 1,
-  "about": "Cases for seeding the areas file from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no areas file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `areas` array is not compared; names, paths and keys are.",
+  "about": "Cases for seeding the areas file from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no areas file). `source` is `seed` (a program that knows only folders, such as Simul) or `import` (the CLI import of domains.yml). The order of the `areas` array is not compared; names, paths and keys are.",
   "home": "/Users/u",
   "cases": [
     {

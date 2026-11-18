@@ -1,7 +1,7 @@
 #!/bin/sh
-# Agent Radar's write of the agent-areas areas file (CONTRACT.md §5), run by
+# Simul's write of the agent-areas areas file (CONTRACT.md §5), run by
 # lib/areas_file.luau through tern.process.run (tern.fs has no rename and
-# no exclusive create). Radar has read the areas file, changed only its own
+# no exclusive create). Simul has read the areas file, changed only its own
 # keys and written the new text to TMP (a file in the areas file's folder);
 # this script does the part that needs the lock:
 #
@@ -11,9 +11,9 @@
 #      for a pid of another user), never because of its age; the removal
 #      goes through LOCK.break, so a writer that acts on an old reading never
 #      removes a lock another writer took meanwhile (as the agent-areas CLI).
-#   2. Under the lock, the areas file must still be what Radar read: stdin holds
+#   2. Under the lock, the areas file must still be what Simul read: stdin holds
 #      that text (MODE "present"), or MODE "absent" says there was no file.
-#      Another program changed it: exit 4, and Radar reads and changes again.
+#      Another program changed it: exit 4, and Simul reads and changes again.
 #   3. mv -f TMP over REG (same folder: a rename), remove the lock, exit 0.
 #
 # Usage: areas-write.sh REG LOCK TMP present|absent   (stdin: the text read)

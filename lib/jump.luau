@@ -4,7 +4,7 @@
 -- of the roster's pane, where `Jump.route` shows the agent. A roster that runs
 -- on the Mac reaches the Mac's window, even when the tap came from the phone
 -- (Tern 0.9.5, tern-bug-notes.md item 6); the phone's window half, when
--- Agent Radar is in the phone's Plugins folder, registers the same route, so a
+-- Simul is in the phone's Plugins folder, registers the same route, so a
 -- phone that Tern hands the link to switches too. It uses only the `cx` it is
 -- given.
 
@@ -84,7 +84,7 @@ function Jump.route(show: (cx: any, pane: number, session: number?) -> (), act: 
 		end
 		local ok, err = pcall(show, cx, pane, session)
 		if not ok then
-			cx:toast("error", "Agent Radar cannot jump", tostring(err))
+			cx:toast("error", "Simul cannot jump", tostring(err))
 		end
 		return { handled = true }
 	end

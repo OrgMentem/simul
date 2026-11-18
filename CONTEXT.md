@@ -1,6 +1,6 @@
-# Agent Radar
+# Simul
 
-Agent Radar shows the omp agents in Tern and what each one needs from you. This
+Simul shows the omp agents in Tern and what each one needs from you. This
 glossary names the agents' relations to each other and to you.
 
 ## Agents and their origin
@@ -26,7 +26,7 @@ _Avoid_: spawn (as a noun), sub-agent, member
 
 **Subagent**:
 An omp agent that runs within another agent's pane rather than in a pane of
-its own. It has no separate Radar card.
+its own. It has no separate Simul card.
 _Avoid_: child, worker
 
 ## Who an agent answers to
@@ -94,14 +94,14 @@ _Avoid_: started by, from
 
 **Agent wait**:
 A pause in one agent's work until another agent supplies a reply or an action.
-_Avoid_: dependency, link, bind, wait (Radar's request group of that name asks
+_Avoid_: dependency, link, bind, wait (Simul's request group of that name asks
 you to wait)
 
 **Cancelled message**:
 A message that expected a reply from a worker that has since left the
 sender's crew. The sender is told the cause in words ("W2 left the crew"),
 not by a state name.
-_Avoid_: not taken (Radar's label for a message whose receiver never started
+_Avoid_: not taken (Simul's label for a message whose receiver never started
 on it), dropped, withdrawn
 
 ## Cleanup

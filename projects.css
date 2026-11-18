@@ -1,4 +1,4 @@
-/* Agent Radar 0.20: view 2, a card per project (lib/v_projects.luau). */
+/* Simul 0.20: view 2, a card per project (lib/v_projects.luau). */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -218,7 +218,7 @@
 }
 
 /* One line per agent. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow,
+.sf-region[data-surface='plugin.simul.roster'] .ar-prow,
 .ar-pres,
 .ar-player {
 	display: flex;
@@ -230,18 +230,18 @@
 	padding: 3px 10px;
 	border-top: 1px solid var(--l1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
+.sf-region[data-surface='plugin.simul.roster'] .ar-prow {
 	gap: 8px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-prow:hover {
 	background: var(--chip-bg);
 }
 /* Active line ring (cards.css). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-cursor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-prow.is-cursor {
 	background: none;
 	box-shadow: inset 0 0 0 1px var(--accent);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-spot .ar-prow.is-cursor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-spot .ar-prow.is-cursor {
 	background: var(--ar-head);
 	box-shadow: none;
 }
@@ -310,7 +310,7 @@
 .ar-ppast .ar-ptitle {
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ppast:hover .ar-ptitle {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ppast:hover .ar-ptitle {
 	color: var(--t1);
 }
 .ar-picon {
@@ -323,13 +323,13 @@
 	color: var(--t3);
 }
 /* `N older ›` chip (0.53.0) opens the session explorer. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
 	gap: 3px;
 	padding: 0 6px 0 9px;
 	background: var(--l2);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-pold:hover {
 	background: var(--ar-sel);
 }
 .ar-pold .sf-icon {
@@ -403,7 +403,7 @@
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
 		height: 30px;
 		padding: 0 12px;
 		border-radius: 15px;
@@ -422,7 +422,7 @@
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
 		height: 30px;
 		padding: 0 12px;
 		border-radius: 15px;
@@ -447,7 +447,7 @@
 		top: 4px;
 		right: 4px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-prow {
 		min-height: 36px;
 	}
 	.ar-pres {
@@ -562,7 +562,7 @@
 	width: 100%;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo {
+.sf-region[data-surface='plugin.simul.roster'] .ar-prepo {
 	padding-right: 8px;
 	font-size: 12.5px;
 }
@@ -575,14 +575,14 @@
 	height: 28px;
 	min-height: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-repos-more {
+.sf-region[data-surface='plugin.simul.roster'] .ar-repos-more {
 	justify-content: center;
 	color: var(--t2);
 }
 /* Tern's git API is Mac only, so no tap on iOS (user, 2026-11-04). */
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
 	.ar-pfacts-go,
 	.ar-prepo { pointer-events: none; cursor: default; }
@@ -591,7 +591,7 @@
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
 	.ar-pfacts-go,
 	.ar-prepo { pointer-events: none; cursor: default; }

@@ -115,11 +115,11 @@ do
 	local renumbered = Places.derive({ session(9, "chezmoi", {}) }, first, IO)
 	check("memory: a session with a new id finds its project by its name", show(renumbered) == "chezmoi@9:" .. HOME .. "/.local/share/chezmoi", show(renumbered))
 	local named = Places.derive(
-		{ session(9, "agent-radar", {}) },
-		{ ["1"] = { name = "agent-radar", project = "agent-radar", cwd = DEV .. "/agent-radar" } },
+		{ session(9, "simul", {}) },
+		{ ["1"] = { name = "simul", project = "simul", cwd = DEV .. "/simul" } },
 		IO
 	)
-	check("daemon restart: a renamed session with a new id finds its memo", show(named) == "agent-radar@9:" .. DEV .. "/agent-radar", show(named))
+	check("daemon restart: a renamed session with a new id finds its memo", show(named) == "simul@9:" .. DEV .. "/simul", show(named))
 	check("only Tern's exact repeated default name is excluded", Places.default_named("Default")
 		and not Places.default_named("default") and not Places.default_named("silver yarrow")
 		and not Places.default_named("falling kestrel"))

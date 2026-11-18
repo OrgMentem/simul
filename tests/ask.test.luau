@@ -160,7 +160,7 @@ end
 -- omp's own field for an answer of your own.
 do
 	local custom = must("custom")
-	check("an open field is the custom step with the question", custom.step == "custom" and custom.question == "How should the radar answer a dialog? Explain in one line." and custom.field == "1r.input" and custom.text == "")
+	check("an open field is the custom step with the question", custom.step == "custom" and custom.question == "How should Simul answer a dialog? Explain in one line." and custom.field == "1r.input" and custom.text == "")
 	local dialog = Ask.dialog(custom)
 	check("the card gets the field's text", (dialog.live :: C.Live).text == "")
 	local q0 = Ask.dialog(must("multi_q0"))
@@ -270,7 +270,7 @@ do
 	local live = dialog.live :: C.Live
 	local fields = live.fields or {}
 	check("a form's tab is a question step with its fields", choice.form == true and choice.step == "question" and live.form == true and #fields == 1)
-	check("its question is the context, then the tab's name", dialog.question == "Testing the radar card. Store", dialog.question)
+	check("its question is the context, then the tab's name", dialog.question == "Testing the Simul card. Store", dialog.question)
 	check("its place and button", live.at == 1 and live.of == 3 and live.tab == "Store" and live.submit == "Next", tostring(live.submit))
 	check("a radio group: its options, the checked one (Redis, picked before the capture), and Other",
 		fields[1].kind == "one" and table.concat(fields[1].options, "|") == "SQLite|Redis" and fields[1].picked[1] == false

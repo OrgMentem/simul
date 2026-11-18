@@ -5,9 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { mock } from "bun:test";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "radar-feed-settings-"));
-const previous = process.env.TERN_RADAR_FEED_DIR;
-process.env.TERN_RADAR_FEED_DIR = dir;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-settings-"));
+const previous = process.env.SIMUL_FEED_DIR;
+process.env.SIMUL_FEED_DIR = dir;
 const listeners = new Map<string, Array<() => void>>();
 const layers: Array<() => void> = [];
 const settingsReady = Promise.withResolvers<void>();
@@ -70,7 +70,7 @@ const tick = () => {
 };
 try {
 	// The extension captures its feed folder at import, after test env and mocks.
-	const { default: install } = await import("../omp/tern-radar-feed.ts");
+	const { default: install } = await import("../omp/simul-feed.ts");
 	install({
 		on(name, handler) { handlers.set(name, handler); },
 		pi: { settings: {
@@ -136,6 +136,6 @@ try {
 } finally {
 	emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });
-	if (previous === undefined) delete process.env.TERN_RADAR_FEED_DIR;
-	else process.env.TERN_RADAR_FEED_DIR = previous;
+	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;
+	else process.env.SIMUL_FEED_DIR = previous;
 }

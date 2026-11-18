@@ -1,5 +1,5 @@
-// tern-radar-feed: an omp extension that keeps one small status file per
-// interactive omp session for Agent Radar (the Tern plugin), so its host half
+// simul-feed: an omp extension that keeps one small status file per
+// interactive omp session for Simul (the Tern plugin), so its host half
 // reads a few KB with `tern.fs.read` instead of tailing the session transcript.
 //
 // Contract: omp/FEED.md (schema 1). Every field there is written here; change
@@ -22,13 +22,13 @@ const WRITER = "tern-radar-feed";
 const FLUSH_MS = 250;
 const HEARTBEAT_S = 60;
 const SWEEP_DELAY_MS = 5000;
-// How often an omp looks whether Agent Radar's kv file changed (crew notices).
+// How often an omp looks whether Simul's kv file changed (crew notices).
 const CREW_POLL_MS = 2000;
-const FEED_DIR = process.env.TERN_RADAR_FEED_DIR || path.join(os.homedir(), ".omp", "run", "tern-radar");
+const FEED_DIR = process.env.SIMUL_FEED_DIR || path.join(os.homedir(), ".omp", "run", "simul");
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
 // with max_bytes 65536.
 const MAX_BYTES = 61440;
-// Slash commands one file lists at most, and the name shape Agent Radar's
+// Slash commands one file lists at most, and the name shape Simul's
 // reader and window keep (FEED.md §4.8): a letter or digit, then letters,
 // digits, `-`, `_`, `:` or `.`, at most 64 bytes.
 const COMMANDS_MAX = 200;
@@ -39,7 +39,7 @@ const REPLAY_ENTRIES = 4000;
 // Session entries walked back from a later reply to the reply before it.
 const AFTER_WALK = 2000;
 
-// Characters (Unicode code points), as Agent Radar's lib/contracts.luau LIMIT.
+// Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
 	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
@@ -149,7 +149,7 @@ function num(value: unknown): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Text helpers: ports of Agent Radar's lib/progress.luau and lib/transcript.luau
+// Text helpers: ports of Simul's lib/progress.luau and lib/transcript.luau
 // so the file's derived values equal what the transcript reader derives.
 
 const WS = "[ \\t\\n\\v\\f\\r]";
@@ -170,7 +170,7 @@ const HAND_TOOLS = new Set(["handoff", "spawn"]);
 // with SPAWN_ENV set; that omp's main session stores it once as a custom
 // session entry, so a resume in another pane keeps it. A later entry of the
 // same type (leave crew, join crew) replaces it: the newest one counts.
-const SPAWN_ENV = "TERN_RADAR_SPAWN";
+const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
 function lineageOf(value: unknown): Lineage | null {
@@ -199,8 +199,10 @@ function lineageIn(sm: FeedCtx["sessionManager"]): Lineage | null {
 // Read once at load and removed from this process's environment, so nothing
 // the agent runs (a bash call, a nested omp) inherits it.
 let spawnedAs: Lineage | null = (() => {
-	const raw = process.env[SPAWN_ENV];
+	let raw = process.env[SPAWN_ENV];
+	raw ??= process.env.TERN_RADAR_SPAWN; // rename transition (Agent Radar → Simul): remove in phase 3
 	delete process.env[SPAWN_ENV];
+	delete process.env.TERN_RADAR_SPAWN; // rename transition (Agent Radar → Simul): remove in phase 3
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
@@ -259,11 +261,11 @@ function summaryCover(branch: Obj[], index: number, summary: string): number {
 	for (const token of tokens) if (kept.has(token)) matches += 1;
 	return matches / tokens.size;
 }
-// Agent Radar's kv rows (next to Tern's daemon socket), or undefined outside
+// Simul's kv rows (next to Tern's daemon socket), or undefined outside
 // Tern or when the file is missing or unreadable.
 function kvPath(): string | undefined {
 	const socket = process.env.TERN_PANE_SOCKET;
-	return socket ? path.join(path.dirname(socket), "plugin-data", "agent-radar", "kv.json") : undefined;
+	return socket ? path.join(path.dirname(socket), "plugin-data", "simul", "kv.json") : undefined;
 }
 function readKv(): Obj | undefined {
 	const file = kvPath();
@@ -271,9 +273,9 @@ function readKv(): Obj | undefined {
 	try { return obj(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { return undefined; }
 }
 // Whom a session reports to now, and the parent's requests a leave cancelled
-// (`Links.edge_key`, kept after a join): your leave or join choice in Agent
-// Radar's kv (`reports_v1.<session>`) when it is newer than the lineage, else
-// the lineage.
+// (`Links.edge_key`, kept after a join): your leave or join choice in Simul's
+// kv (`reports_v1.<session>`) when it is newer than the lineage, else the
+// lineage.
 function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
 	const row = obj(kv?.[`reports_v1.${session}`]);
 	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
@@ -1025,7 +1027,7 @@ type Usage = {
 let MAIN: Feed | undefined;
 let swept = false;
 
-// omp's settings and keys that Agent Radar used to poll (FEED.md §4.9),
+// omp's settings and keys that Simul used to poll (FEED.md §4.9),
 // as this omp holds them. omp watches its config folders and reloads within
 // 200 ms of a change (`config/settings.ts`), in every omp at once; the
 // registry handles' `listen` (docs/extensions.md, "Runtime setting
@@ -1166,7 +1168,7 @@ class Feed {
 	#effort: string | null = null;
 	#compactionDirty = true;
 	compacted: CompactionInfo | null = null;
-	// What the last /radar-uncompact did to the summary `from` (Radar's shake fallback reads `refused`).
+	// What the last /simul-uncompact did to the summary `from` (Simul's shake fallback reads `refused`).
 	restore: { from: string; outcome: "running" | "done" | "refused"; at: number } | null = null;
 	autoReason: CompactionReason | null = null;
 	autoCompactionId: string | null = null;
@@ -2565,8 +2567,8 @@ export default function ternRadarFeed(pi: FeedApi) {
 					: "";
 				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
 				// A test feed folder (a sandbox's) goes with the child, so its feed
-				// lands where the lead and that sandbox's Radar read.
-				const feedDir = process.env.TERN_RADAR_FEED_DIR ? [`TERN_RADAR_FEED_DIR=${process.env.TERN_RADAR_FEED_DIR}`] : [];
+				// lands where the lead and that sandbox's Simul read.
+				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
 				const out = await run([...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []), "--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`,
 					...feedDir, "omp", ...(params.model !== undefined ? ["--model", params.model] : []), `${envelope}${instruction}\n${prompt}`], signal);
 				const pane = num(obj(JSON.parse(out))?.block);
@@ -2584,7 +2586,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			const command = obj(call?.input)?.command;
 			if (call?.toolName !== "bash" || typeof command !== "string" || !process.env.TERN_PANE) return;
 			if (spawnsOmp(command)) return { block: true, reason: "This starts an omp agent in a Tern pane. Use the spawn tool instead "
-				+ "(spawn(prompt=..., reports_to=\"me\" or \"user\")), so Agent Radar knows who started it and whom it reports to." };
+				+ "(spawn(prompt=..., reports_to=\"me\" or \"user\")), so Simul knows who started it and whom it reports to." };
 			const targets = handsOf(command, true).filter(pane => pane !== Number(process.env.TERN_PANE));
 			if (targets.length === 0) return;
 			const panes = await inspect();
@@ -2613,7 +2615,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			if (role === "sub") subId = MAIN?.subStarted(ctx);
 			return role;
 		}
-		if ((ctx.mode !== "tui" && !(ctx.mode === "rpc" && process.env.TERN_RADAR_FEED_DIR))
+		if ((ctx.mode !== "tui" && !(ctx.mode === "rpc" && process.env.SIMUL_FEED_DIR))
 			|| typeof ctx.setTimeout !== "function" || typeof ctx.setInterval !== "function") {
 			role = "off";
 			return role;
@@ -2682,60 +2684,60 @@ export default function ternRadarFeed(pi: FeedApi) {
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	main("session_tree", (f, _event, ctx) => resession(f, ctx));
 
-	pi.registerCommand?.("radar-uncompact", {
+	pi.registerCommand?.("simul-uncompact", {
 		description: "Restore the context before the latest summary; optionally snapcompact it without a model call.",
 		async handler(args, ctx) {
 			const mode = args.trim() || "snapcompact";
 			const notify = (text: string, type: "info" | "warning" | "error" = "warning") => ctx.ui?.notify(text, type);
 			if (mode !== "snapcompact" && mode !== "full") {
-				notify("Radar: use /radar-uncompact [snapcompact|full].");
+				notify("Simul: use /simul-uncompact [snapcompact|full].");
 				return;
 			}
 			if (ctx.isIdle?.() === false || ctx.hasPendingMessages?.() === true || feed?.compacting) {
-				notify("Radar: wait until the agent and its compaction finish before restoring context.");
+				notify("Simul: wait until the agent and its compaction finish before restoring context.");
 				return;
 			}
 			const found = activeCompaction(ctx);
-			if (!found) { notify("Radar: this branch has no compaction to undo."); return; }
+			if (!found) { notify("Simul: this branch has no compaction to undo."); return; }
 			const { branch, index, entry } = found;
 			if (branch.slice(index + 1).some(e => e.type === "message" && obj(e.message)?.role === "user")) {
-				notify("Radar: cannot undo this compaction because a user message follows it. No context changed.");
+				notify("Simul: cannot undo this compaction because a user message follows it. No context changed.");
 				return;
 			}
 			const parent = str(entry.parentId);
 			if (parent === null || ctx.sessionManager?.getEntry?.(parent) == null) {
-				notify("Radar: the context before this compaction is unavailable. No context changed.");
+				notify("Simul: the context before this compaction is unavailable. No context changed.");
 				return;
 			}
 			if (!ctx.navigateTree || (mode === "snapcompact" && !ctx.compact)) {
-				notify("Radar: this omp version cannot restore context. No context changed.");
+				notify("Simul: this omp version cannot restore context. No context changed.");
 				return;
 			}
 			try {
 				const result = await ctx.navigateTree(parent, { summarize: false });
-				if (result.cancelled) { notify("Radar: context restoration was cancelled. No context changed."); return; }
+				if (result.cancelled) { notify("Simul: context restoration was cancelled. No context changed."); return; }
 				if (feed && bind(ctx) === "main") {
 					resession(feed, ctx);
 					feed.restore = { from: str(entry.id) ?? "", outcome: mode === "full" ? "done" : "running", at: nowS() };
 					feed.flush(false);
 				}
 			} catch (err) {
-				notify(`Radar: cannot restore context: ${err instanceof Error ? err.message : String(err)}`, "error");
+				notify(`Simul: cannot restore context: ${err instanceof Error ? err.message : String(err)}`, "error");
 				return;
 			}
-			if (mode === "full") { notify("Radar: full context restored. No model call.", "info"); return; }
+			if (mode === "full") { notify("Simul: full context restored. No model call.", "info"); return; }
 			const beforeSnap = activeCompaction(ctx)?.entry.id;
-			// `refused`: no new compaction, so the full context stays; Radar then sends /shake.
+			// `refused`: no new compaction, so the full context stays; Simul then sends /shake.
 			let outcome: "done" | "refused" = "refused";
 			try {
 				await ctx.compact!({ mode: "snapcompact" });
 				const after = activeCompaction(ctx)?.entry;
 				if (after && after.id !== beforeSnap) outcome = "done";
 				if (!after || after.id === beforeSnap || after.method !== "snapcompact")
-					notify("Radar: snapcompact did not finish. The full context stays restored.");
-				else notify("Radar: context restored and snapcompacted. No model call.", "info");
+					notify("Simul: snapcompact did not finish. The full context stays restored.");
+				else notify("Simul: context restored and snapcompacted. No model call.", "info");
 			} catch (err) {
-				notify(`Radar: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
+				notify(`Simul: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
 			} finally {
 				if (feed && bind(ctx) === "main") {
 					resession(feed, ctx);
@@ -2867,7 +2869,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 	// it runs) read it in their streams. `told` is what each side last heard:
 	// the first look in a session only takes note (a restart repeats
 	// nothing), and a child first seen later starts from its lineage. A look
-	// runs when Agent Radar's kv file changed, and every CREW_RESCAN ticks (a
+	// runs when Simul's kv file changed, and every CREW_RESCAN ticks (a
 	// child feed that was missing then); one look runs at a time. A look that
 	// cannot finish (the kv file unreadable, the omp working) runs again on the
 	// next tick, so a working omp hears the change when its turn ends, and a
@@ -2919,13 +2921,13 @@ export default function ternRadarFeed(pi: FeedApi) {
 						const name = pane === undefined ? "your lead" : paneName(pane);
 						const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
 						content = to === "user"
-							? `Radar: you left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
-							: `Radar: you joined ${crewOf} and report to ${name} now. Send it your results with handoff.`;
+							? `Simul: you left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
+							: `Simul: you joined ${crewOf} and report to ${name} now. Send it your results with handoff.`;
 					} else {
 						const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
 						content = to === "user"
-							? `Radar: ${name} left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.`
-							: `Radar: ${name} joined your crew and reports to you now.`;
+							? `Simul: ${name} left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.`
+							: `Simul: ${name} joined your crew and reports to you now.`;
 					}
 					pi.sendMessage({ customType: "tern-radar-crew", content, display: true }, { triggerTurn: false });
 				}
@@ -2976,7 +2978,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			const one = named.length === 1;
 			const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
 			return { message: { customType: "tern-radar-workers", display: true,
-				content: `Radar: ${list} from your earlier task ${one ? "is" : "are"} still open. `
+				content: `Simul: ${list} from your earlier task ${one ? "is" : "are"} still open. `
 					+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.` } };
 		} catch (err) { report(pi, "workers reminder", err); }
 		return undefined;

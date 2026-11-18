@@ -3,7 +3,7 @@
 -- The areas file's reads and writes (lib/areas_file.luau) on an in-memory
 -- disk and a fake tools/areas-write.sh: the sandbox guard on the path, the
 -- pending seed and its marker, `owner: "hand"`, a held lock, and a change
--- another program made between Radar's read and its write (its keys
+-- another program made between Simul's read and its write (its keys
 -- survive). tests/areas_write.test.sh runs the real script.
 local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
@@ -99,15 +99,15 @@ do
 	check("no XDG_CONFIG_HOME: ~/.config/agent-areas/areas.json", p ~= nil and p.areas_file == HOME .. "/.config/agent-areas/areas.json")
 	check("XDG_CONFIG_HOME moves it", (Store.paths(function(n: string): string? return ENV[n] end)).areas_file == REG)
 	local off, why = Store.paths(function(n: string): string?
-		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1" }) [n]
+		return ({ HOME = HOME, SIMUL_FIXTURE = "1" }) [n]
 	end)
 	check("a sandbox with no XDG_CONFIG_HOME has no areas file (never the real one)", off == nil and why ~= nil)
 	local off2 = Store.paths(function(n: string): string?
-		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1", XDG_CONFIG_HOME = HOME .. "/.config" }) [n]
+		return ({ HOME = HOME, SIMUL_FIXTURE = "1", XDG_CONFIG_HOME = HOME .. "/.config" }) [n]
 	end)
 	check("a sandbox whose XDG_CONFIG_HOME is the real folder has no areas file", off2 == nil)
 	local temp = Store.paths(function(n: string): string?
-		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1", XDG_CONFIG_HOME = "/tmp/ar-x/config" }) [n]
+		return ({ HOME = HOME, SIMUL_FIXTURE = "1", XDG_CONFIG_HOME = "/tmp/ar-x/config" }) [n]
 	end)
 	check("a sandbox with a temp XDG_CONFIG_HOME uses it", temp ~= nil and temp.areas_file == "/tmp/ar-x/config/agent-areas/areas.json")
 end
@@ -115,7 +115,7 @@ end
 -- Seed entries from the older store.
 do
 	local e = Store.seed_entries("~/@dev", "/Users/u/@dev:/Users/u/code:~", HOME)
-	check("seed entries: the setting, then AGENT_RADAR_ROOTS, each folder once, never ~", #e == 2 and J.get(e[1], "name") == "dev" and J.get(e[2], "name") == "code", J.encode(J.arr(e)))
+	check("seed entries: the setting, then SIMUL_ROOTS, each folder once, never ~", #e == 2 and J.get(e[1], "name") == "dev" and J.get(e[2], "name") == "code", J.encode(J.arr(e)))
 end
 
 -- No file: the view shows the pending seed; the first write makes the file
@@ -222,13 +222,13 @@ do
 	check("version 2: never written", ok == false and w.files[REG] == text)
 end
 
--- A change another program made between Radar's read and its write: the
--- script finds the file changed (exit 4); Radar reads again and changes the
+-- A change another program made between Simul's read and its write: the
+-- script finds the file changed (exit 4); Simul reads again and changes the
 -- new text, so the other program's keys survive.
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [],\n  "editors": { "agent-radar": { "seeded": 1 } }\n}\n'
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [],\n  "editors": { "simul": { "seeded": 1 } }\n}\n'
 	w.before_compare = function(files)
 		local t = J.decode(files[REG])
 		J.set(t, "restricted", J.obj())
@@ -269,7 +269,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [],\n  "editors": {\n    "agent-radar": {\n      "seeded": 1\n    }\n  }\n}\n'
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [],\n  "editors": {\n    "simul": {\n      "seeded": 1\n    }\n  }\n}\n'
 	local ok, why = write(w, {}, function(_t)
 		return "no"
 	end)
@@ -318,7 +318,7 @@ do
 		{ "name": "pim", "paths": ["~/@pim"], "modes": ["Personal", "Do Not Disturb"] },
 		{ "name": "a", "paths": ["~/p/a"], "from": "pattern", "modes": ["Reading"] },
 		{ "name": "b", "paths": ["~/p/b"], "from": "pattern", "modes": ["Work"] }
-	], "editors": { "agent-radar": { "seeded": 1 } } }]]))
+	], "editors": { "simul": { "seeded": 1 } } }]]))
 	local function modes_of(name)
 		for _, d in Areas.read(w.files[REG]).areas do
 			if d.name == name then return table.concat(d.modes, ",") end
@@ -374,7 +374,7 @@ do
 end
 
 -- A retained pattern area loses its `from` mark, but not the reason it
--- stayed. Radar owns that fact in its editor metadata, never on the area.
+-- stayed. Simul owns that fact in its editor metadata, never on the area.
 do
 	Store.reset()
 	local w = world(ENV)
@@ -387,7 +387,7 @@ do
 		{"name":"matched","paths":["~/matched"],"from":"pattern","allow":["g"]},
 		{"name":"invalid-path","paths":[],"from":"pattern","deny":["l"]},
 		{"name":"Bad Name","paths":["~/bad"],"from":"pattern","unknown":true}
-	],"editors":{"other":{"z":1},"agent-radar":{"seeded":1,"other":"keep"}}}]]))
+	],"editors":{"other":{"z":1},"simul":{"seeded":1,"other":"keep"}}}]]))
 	local mapped = J.copy(Areas.find(J.decode(w.files[REG]), "mapped"))
 	J.del(mapped, "from")
 	local ok = write(w, {}, function(t)
@@ -499,7 +499,7 @@ do
 	local tree = J.decode([[{"version":1,"owner":"tools","areas":[
 		{"name":"a","paths":["~/a"]},{"name":"b","paths":["~/b"]},
 		{"name":"c","paths":["~/c"]},{"name":"d","paths":["~/d"]}
-	],"editors":{"agent-radar":{"pattern-kept:a":false,"pattern-kept:b":false,
+	],"editors":{"simul":{"pattern-kept:a":false,"pattern-kept:b":false,
 		"pattern-kept:c":false,"pattern-kept:d":false}}}]])
 	Areas.remove(tree, "a")
 	check("retained: removal clears false metadata", Areas.editor_value(tree, "pattern-kept:a") == nil)

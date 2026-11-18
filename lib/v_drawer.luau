@@ -21,7 +21,7 @@
 -- read; the roster moves omp's tab to the card's (lib/drawer.luau `after`).
 --
 -- Keys: the root is `drawer`; every other node of omp's takes `m` + omp's id
--- with its punctuation as `_` (unique in the drawer). Radar's own fields (a
+-- with its punctuation as `_` (unique in the drawer). Simul's own fields (a
 -- text field, Other's answer, a note) sit in a group `g<field>` beside the
 -- field's options (`g0`, inside the options' wrapper `opts`, for a plain ask),
 -- so a field keeps its path from closed to open and through omp's own field
@@ -56,7 +56,7 @@ export type FieldMaker = (ctx: C.ViewCtx, agent: C.Agent, key: string, placehold
 type Cache = { sig: string, tabs: { [number]: any } }
 
 -- What the drawer keeps by pane: each drawn node's info by its full path, the
--- full path of each of Radar's fields by key ("f2", "note1@2" for a note on
+-- full path of each of Simul's fields by key ("f2", "note1@2" for a note on
 -- option 1 of field 2, "other", "note3"), the last copy of each tab, the ask
 -- Hide folded (its root's id: omp keeps its own drawer open, and the next ask
 -- shows open), the row a tap last touched in each field and the last of
@@ -305,7 +305,7 @@ local function highlight(m: Ctx, j: number): (number | string)?
 	return m.s.touched[j]
 end
 
--- Other…'s tap field, over the options' last row: its focus opens Radar's
+-- Other…'s tap field, over the options' last row: its focus opens Simul's
 -- field for the answer (`drawer-other`), so the phone's keyboard comes up with
 -- it, as the card's own Other is a field. `tall`: the row has omp's hint line.
 local function other_tap(value: string, tall: boolean): any
@@ -401,7 +401,7 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 end
 
 -- One field of a form's shown tab (omp's `omp.ask.field` col), with the card's
--- answer over omp's: the options' picks, and Radar's own field for a text
+-- answer over omp's: the options' picks, and Simul's own field for a text
 -- field, for Other's answer while it is open, and for a note while it is open.
 local function form_field(node: any, m: Ctx, path: string): any
 	m.j += 1
@@ -436,7 +436,7 @@ local function form_field(node: any, m: Ctx, path: string): any
 				table.insert(kids, U.node(kid.k, p))
 			end
 		elseif lf ~= nil and lf.kind == "text" and not text_drawn then
-			-- A text field's well or omp's live editor: Radar's own field in its
+			-- A text field's well or omp's live editor: Simul's own field in its
 			-- place, once; a one-line field (omp's well, its live input) keeps
 			-- one line's height.
 			text_drawn = true
@@ -483,7 +483,7 @@ local function form_field(node: any, m: Ctx, path: string): any
 end
 
 -- A plain ask's options (omp 18.15's shape; their parent at `path`): the
--- card's checks over omp's rows, Other…'s tap field, and Radar's field for
+-- card's checks over omp's rows, Other…'s tap field, and Simul's field for
 -- Other's answer or a note once it opens, before omp's own field step shows
 -- (`g0`, the path that step's field keeps).
 local function plain_options(node: any, m: Ctx, path: string): any

@@ -8,8 +8,8 @@
 -- card over those answers, and its rows, tabs, Cancel and tab moves.
 local store: { [string]: any } = {}
 local env: { [string]: string } = {
-	AGENT_RADAR_FIXTURE = "1",
-	TERN_CONFIG_DIR = "/tmp/tern-sandbox/agent-radar/drawer-test",
+	SIMUL_FIXTURE = "1",
+	TERN_CONFIG_DIR = "/tmp/tern-sandbox/simul/drawer-test",
 }
 local globals = getfenv(0) :: any
 globals.tern = {

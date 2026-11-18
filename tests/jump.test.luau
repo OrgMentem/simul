@@ -34,11 +34,13 @@ local AGENT = 7017976561722
 local SESSION = 688036580950017
 
 do
-	local pane, session = C.parse_jump(C.jump_url(AGENT, SESSION))
+	local url = C.jump_url(AGENT, SESSION)
+	local pane, session = C.parse_jump(url)
+	check("a jump link uses the Simul scheme", string.sub(url, 1, 11) == "simul:jump?", url)
 	check("a jump link names its pane and session exactly", pane == AGENT and session == SESSION, tostring(pane) .. " " .. tostring(session))
 	local bare, none = C.parse_jump(C.jump_url(AGENT, nil))
 	check("a jump link without a session names only the pane", bare == AGENT and none == nil)
-	check("other links are not jump links", C.parse_jump("https://example.com/?pane=3") == nil and C.parse_jump("agent-radar:jumpy?pane=3") == nil)
+	check("other links are not jump links", C.parse_jump("https://example.com/?pane=3") == nil and C.parse_jump("simul:jumpy?pane=3") == nil)
 end
 
 do
@@ -63,9 +65,11 @@ do
 end
 
 do
-	local roster = C.parse_act(C.act_url(ROSTER))
+	local url = C.act_url(ROSTER)
+	local roster = C.parse_act(url)
+	check("an action link uses the Simul scheme", string.sub(url, 1, 10) == "simul:act?", url)
 	check("an action link names its roster pane exactly", roster == ROSTER, tostring(roster))
-	check("jump links and others are not action links", C.parse_act(C.jump_url(AGENT, nil)) == nil and C.parse_act("agent-radar:act?roster=3x") == nil and C.parse_act("agent-radar:jump?pane=3") == nil)
+	check("jump links and others are not action links", C.parse_act(C.jump_url(AGENT, nil)) == nil and C.parse_act("simul:act?roster=3x") == nil and C.parse_act("simul:jump?pane=3") == nil)
 	check("an action link is not a jump link", C.parse_jump(C.act_url(ROSTER)) == nil)
 end
 

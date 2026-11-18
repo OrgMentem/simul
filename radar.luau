@@ -1,5 +1,5 @@
 --!strict
--- Agent Radar's pure logic: no `tern` calls, so `tests/radar.test.luau` runs
+-- Simul's pure logic: no `tern` calls, so `tests/radar.test.luau` runs
 -- it under the plain `luau` CLI. `window.luau` feeds it what `cx.agents:list()`
 -- reports and acts on the answers.
 
@@ -41,7 +41,7 @@ export type Agent = {
 	-- The snoozed card's own wake time (0.83.0): minutes of cache left when it
 	-- wakes, "2", "5", "10" or "15"; nil takes the `snooze_alert` setting.
 	snooze_alert: string?,
-	-- This idle spell began when Agent Radar restarted it: omp's start is not a
+	-- This idle spell began when Simul restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
 	-- The restart came during a finished turn that had no new prompt yet: the
@@ -206,7 +206,7 @@ local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex
 -- Touch ID or a build with a progress bar; Tern 0.9.10 keeps such a pane a
 -- `terminal` and out of the list, but lists other full-screen programs as
 -- agent panes (`rumen tui`, seen live 2026-11-04). Those have none of the
--- three, and Agent Radar leaves them out of everything: the queue, the bar, the
+-- three, and Simul leaves them out of everything: the queue, the bar, the
 -- keys, the roster, the counts and the sound. An omp whose surface Tern lost
 -- keeps its row but loses its model and command (and its message while its
 -- session has no turn; proven in a sandbox, 2026-11-04): the window then
@@ -651,7 +651,7 @@ function radar.newly_waiting(prev: { [number]: string }, agents: { Agent }): { A
 	return out
 end
 
--- Whether a finished turn gets Radar's sound: the agent reported `done` or
+-- Whether a finished turn gets Simul's sound: the agent reported `done` or
 -- `failed` (a closed or exited agent is not a finished turn), the user is not
 -- looking at its pane, and Tern raised no alert of its own for it. Returns the
 -- notice kind ("finished" or "failed"), or nil.
@@ -868,8 +868,8 @@ end
 -- An omp session title in three parts: the icon glyph it starts with (one
 -- symbol or private-use character, with an emoji selector if any, then a
 -- space), the tag (2 to `LIMIT.tag` capitals, digits, `-` or `_`, then `: `)
--- and the rest. "<icon> RELOAD: Improve Agent Radar" gives the icon, "RELOAD"
--- and "Improve Agent Radar". The tag keeps its case; lowercase words before a
+-- and the rest. "<icon> RELOAD: Improve Simul" gives the icon, "RELOAD"
+-- and "Improve Simul". The tag keeps its case; lowercase words before a
 -- colon ("note: text") are no tag.
 function radar.title_parts(title: string): (string?, string?, string)
 	local icon: string? = nil
@@ -1114,7 +1114,7 @@ export type Settings = {
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
 	active_card: string?,
 	-- 0.92.0: the folder a new project goes in and the repos layer reads
-	-- (lib/new_folder.luau `read_setting`); nil: AGENT_RADAR_ROOTS, else `~`.
+	-- (lib/new_folder.luau `read_setting`); nil: SIMUL_ROOTS, else `~`.
 	project_root: string?,
 }
 
@@ -1336,7 +1336,7 @@ end
 
 -- When an agent's state began, for the roster's time and the queue's order.
 -- `since` is when the windows first listed it in that state; with no `from`
--- that is only when Agent Radar first saw it (after a Tern or plugin start),
+-- that is only when Simul first saw it (after a Tern or plugin start),
 -- not when the state began. For an idle, waiting or parked agent the
 -- transcript knows better: `written` is when its newest turn was written, the
 -- moment it stopped. A later `written` is a turn after `since` and changes

@@ -1,5 +1,5 @@
 --!strict
--- What a new agent in a folder starts with (Agent Radar 0.76.0, the project
+-- What a new agent in a folder starts with (Simul 0.76.0, the project
 -- page). The host asks omp for it with one RPC call, `get_state`, which loads
 -- the folder's context files, skills and tools and answers with the system
 -- prompt, the tool definitions and the token count, and runs no model turn:

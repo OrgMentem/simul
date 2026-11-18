@@ -4,7 +4,7 @@
 -- process) each write the WHOLE file from their own copy, and read it again
 -- only when it changes on disk. Two writes from two processes a few ms apart
 -- lose one: the later file still holds the earlier writer's key as it was
--- before (Agent Radar 0.64.10, 2026-11-07, sandbox probes: the host's
+-- before (Simul 0.64.10, 2026-11-07, sandbox probes: the host's
 -- `roster_blocks = [11]` 1 ms after the window's pointer to roster 11's list
 -- dropped the pointer, and the roster showed "loading agents…" for good; the
 -- mirror case dropped `roster_blocks`). One writer per key does not help.

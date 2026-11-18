@@ -3,7 +3,7 @@
 -- null members, empty objects as `{}` and empty arrays as `[]`, and numbers
 -- as their own text. `tern.json` loses all four (its decode drops null members
 -- and the key order), and the agent-areas areas file is a file other programs
--- write: Agent Radar changes only its own keys and writes every other key back
+-- write: Simul changes only its own keys and writes every other key back
 -- as it found it (CONTRACT.md §2, §5).
 --
 -- Values: an object is `{ t = "o", keys = { … }, map = { [key] = value } }`,

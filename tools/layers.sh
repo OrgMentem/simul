@@ -14,7 +14,7 @@
 #
 # Forge counts come, per card folder, from the forge its origin names: GitHub
 # through one `gh api graphql` call; any other host through the Forgejo API
-# with the token in $XDG_CONFIG_HOME/agent-radar/forgejo/<host> (one line; the
+# with the token in $XDG_CONFIG_HOME/simul/forgejo/<host> (one line; the
 # token goes in a header file, never in argv); rumen's forge entities for the
 # folders neither answers.
 #
@@ -25,7 +25,7 @@
 PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
 export PATH
 umask 077
-tokens=${XDG_CONFIG_HOME:-$HOME/.config}/agent-radar/forgejo
+tokens=${XDG_CONFIG_HOME:-$HOME/.config}/simul/forgejo
 
 if [ "$1" = have ]; then
 	rumen=false; forge=false

@@ -1289,7 +1289,7 @@ do
 		panes = {
 			{ pane = 1, title = "in a tab", cwd = "/a", omp_session_file = "/s1" },
 			{ pane = 3, title = "INBOX", cwd = "/pim", omp_session_file = "/s3" },
-			{ pane = 4, title = "Agent Radar", cwd = "/", omp_session_file = nil },
+			{ pane = 4, title = "Simul", cwd = "/", omp_session_file = nil },
 			{ pane = 5, title = "", cwd = "/b", omp_session_file = "" },
 		},
 	}
@@ -1527,7 +1527,7 @@ do
 		local icon, tag, rest = radar.title_parts(title)
 		return string.format("[%s|%s|%s]", icon or "-", tag or "-", rest)
 	end
-	check("title_parts splits an icon, a tag and the rest", parts("\u{f0453} RELOAD: Improve Agent Radar") == "[\u{f0453}|RELOAD|Improve Agent Radar]", parts("\u{f0453} RELOAD: Improve Agent Radar"))
+	check("title_parts splits an icon, a tag and the rest", parts("\u{f0453} RELOAD: Improve Simul") == "[\u{f0453}|RELOAD|Improve Simul]", parts("\u{f0453} RELOAD: Improve Simul"))
 	check("title_parts finds a tag with no icon", parts("LEDGER: Review inbox") == "[-|LEDGER|Review inbox]", parts("LEDGER: Review inbox"))
 	check("title_parts finds an icon with no tag", parts("\u{2605} Fix the build") == "[\u{2605}|-|Fix the build]", parts("\u{2605} Fix the build"))
 	check("title_parts leaves a plain title", parts("Fix the build") == "[-|-|Fix the build]")

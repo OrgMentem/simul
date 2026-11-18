@@ -1,5 +1,5 @@
 --!nonstrict
--- Pure text-field editing for the Agent Radar reply editor (lib/reply.luau).
+-- Pure text-field editing for the Simul reply editor (lib/reply.luau).
 -- `cursor` and `anchor` count Unicode characters, not UTF-8 bytes. Mac keys:
 -- ⌘←/→ line start and end, ⌥←/→ words, ⌘↑/↓ text start and end, ⇧ selects.
 -- buf = { text, cursor, anchor?, undo?, redo?, _column?, _typing? }; `anchor` ~= `cursor` means a selection.

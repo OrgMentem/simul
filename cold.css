@@ -1,12 +1,12 @@
 /* Design S: choices belong to the existing context line, never a new band. */
-[data-surface^='plugin.agent-radar.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='cold ·'],
-[data-surface^='plugin.agent-radar.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='summary ·'] { cursor: pointer; pointer-events: auto; }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][title^='cold ·'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.neutral'][title^='cold ·'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][title^='summary ·'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context.neutral'][title^='summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
+[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='cold ·'],
+[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='summary ·'] { cursor: pointer; pointer-events: auto; }
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='cold ·'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='cold ·'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='summary ·'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
-.sf-region[data-surface='plugin.agent-radar.roster'] button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
+.sf-region[data-surface='plugin.simul.roster'] button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* The choices of a cold card with no summary, in the roster's layer
    (lib/v_cold.luau VCold.popover; user, 2026-11-17, prototype cold-sep C):
@@ -15,7 +15,7 @@
    drawer on a phone, anchored on the context line elsewhere (held inside the
    pane: the panel starts at the line's left edge). The choices are filled
    buttons, 8% text over the panel and 14% on hover, no ring. */
-.sf-layer[data-surface='plugin.agent-radar.roster'] {
+.sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-cold-layer { position: absolute; inset: 0; font-family: var(--sans); color: var(--t1); }
 	& .ar-cold-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--page) r g b / 62%); backdrop-filter: blur(3px); cursor: default; }
 	& .sf-overlay.at-node[data-role='ar.coldpop'] .sf-ov-card { max-width: calc(100% - 16px); }
@@ -91,12 +91,12 @@
 	flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin: 2px -6px 0; padding: 10px; box-shadow: inset 0 1px 0 var(--l1);
 }
 .ar-cold-ask > .sf-col > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) { padding: 2px 12px; }
-[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] {
+[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] {
 	display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px;
 	border-radius: 999px; font: 500 12.5px/1 var(--sans); white-space: nowrap;
 }
-[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn']:not([data-tone]) { color: var(--t2); box-shadow: inset 0 0 0 1px var(--l2); }
-[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'][disabled] { opacity: 0.45; }
+[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn']:not([data-tone]) { color: var(--t2); box-shadow: inset 0 0 0 1px var(--l2); }
+[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'][disabled] { opacity: 0.45; }
 /* The "Recommended" badge after a row's label: an accent span (Tern keeps
    only its own span tokens, as `sf-t-<token>`) drawn as a pill. */
 .ar-cold-ask .sf-item-label .sf-t-accent {
@@ -105,16 +105,16 @@
 	color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 16%);
 }
 /* "Always follow the recommendation" under the Review: a quiet link. */
-[data-surface='plugin.agent-radar.roster'] .ar-cold-ask button.ar-cold-follow.ar-cold-follow {
+[data-surface='plugin.simul.roster'] .ar-cold-ask button.ar-cold-follow.ar-cold-follow {
 	align-self: flex-start; height: auto; margin: -4px 12px 2px; padding: 4px 0; border: 0; background: none;
 	color: var(--sf-c-accent); font: 500 12.5px/16px var(--sans); cursor: pointer;
 }
-[data-surface='plugin.agent-radar.roster'] .ar-cold-ask button.ar-cold-follow.ar-cold-follow:hover { text-decoration: underline; }
+[data-surface='plugin.simul.roster'] .ar-cold-ask button.ar-cold-follow.ar-cold-follow:hover { text-decoration: underline; }
 @media (max-width: 520px) {
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
 	.ar-cold-ask { margin: 6px 6px 4px; }
-	[data-surface='plugin.agent-radar.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] { height: 40px; padding: 0 16px; }
+	[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] { height: 40px; padding: 0 16px; }
 }
 @media (max-height: 500px) {
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; }

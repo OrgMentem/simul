@@ -300,7 +300,7 @@ end
 -- parts: the stretch from its compaction point to cold is dashed (cards.css),
 -- the rest solid, and the meter's mark stands at the point. The colour stays
 -- the line's: it says how close cold is, which is still what a reply costs
--- (until cold, Radar restores the full context at the cache-read price); the
+-- (until cold, Simul restores the full context at the cache-read price); the
 -- dashes say which context a reply finds there, the full context cached
 -- behind a summary. After the compaction the dashed stretch goes on alone
 -- until cold (U.undo_line), and `moment` (Idle.moment) makes omp's
@@ -361,7 +361,7 @@ function U.undo_line(cache: C.Cache?, now: number, act: string?, moment: string?
 	local at = math.clamp((until_at - (cache.compacted_at :: number)) / ttl, 0, 1)
 	local props: { [string]: any } = { key = "line", role = "ar.cache", style = "bar", value = value, label = Model.age(left),
 		parts = { { value = value, hatch = true } }, marks = { { at = at } },
-		title = "Compacted while idle: its full context stays cached for " .. Model.age(left) .. "; a reply in Radar restores it first" }
+		title = "Compacted while idle: its full context stays cached for " .. Model.age(left) .. "; a reply in Simul restores it first" }
 	local kids = { U.node("meter", props) }
 	if moment ~= nil then
 		table.insert(kids, spark(at, moment))

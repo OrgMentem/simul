@@ -1,8 +1,8 @@
 --!strict
--- Agent Radar's widget in Tern's widget bar (Tern 0.9.17,
--- `tern.chrome.widget`): `agent-radar/queue`, what Tern's own Agents widget
+-- Simul's widget in Tern's widget bar (Tern 0.9.17,
+-- `tern.chrome.widget`): `simul/queue`, what Tern's own Agents widget
 -- cannot say. That one counts agents working and agents waiting on you (a
--- question or an approval open in the pane). Radar's queue also holds finished
+-- question or an approval open in the pane). Simul's queue also holds finished
 -- turns that ask, offer or report, orders them by the prompt cache that runs
 -- out first, and knows how long that cache stays warm.
 --
@@ -14,7 +14,7 @@
 --          warmed, 0 cold or unknown.
 --   tone   error while a turn in the queue failed, warn while anything else
 --          needs you, muted when clear. widget.css fills the ring by tone.
---   click  the head agent (`attention-head`), or Agent Radar when clear.
+--   click  the head agent (`attention-head`), or Simul when clear.
 --
 -- The window half keeps its state here (window.luau sits at Luau's 200-local
 -- limit): `Cross.Widget`, loaded once. `init` registers the widget at load;
@@ -103,7 +103,7 @@ function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: C
 		return {
 			text = "All clear",
 			tone = "muted",
-			title = "Queue: nothing needs you\n" .. also .. "\nClick: show Agent Radar",
+			title = "Queue: nothing needs you\n" .. also .. "\nClick: show Simul",
 			command = commands.open,
 			value = 0,
 		}
@@ -174,7 +174,7 @@ end
 function W.init(api: any, commands: Commands)
 	state.api, state.commands = api, commands
 	local ok, err = pcall(api.chrome.widget, W.ID, {
-		name = "Agent Radar: needs you",
+		name = "Simul: needs you",
 		description = "Who needs you first, why, and how long its prompt cache stays warm",
 		icon = "app-omp",
 		styles = { "ring", "text" },
@@ -183,7 +183,7 @@ function W.init(api: any, commands: Commands)
 		end,
 	})
 	if not ok then
-		pcall(api.log.warn, "agent radar widget: " .. tostring(err))
+		pcall(api.log.warn, "simul widget: " .. tostring(err))
 	end
 end
 

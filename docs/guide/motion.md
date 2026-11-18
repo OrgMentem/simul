@@ -52,7 +52,7 @@ Fixture stills: [before the reply](../assets/screenshots/glide-before.png) and
 
 ## The carousel
 
-(0.52.0; the user chose it from the radar-trio prototype:
+(0.52.0; the user chose it from the layout prototype:
 "i think F as default, and G as a toggle"). In the agents view, at every
 size, the open card fills its lane between the header of the card before
 it and the header of the card after it (at least 320 px, an idle card

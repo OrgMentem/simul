@@ -47,7 +47,7 @@ end
 local function samples_spec(): any
 	return {
 		tabs = {
-			{ label = "Store", fields = { 1 }, texts = { "Testing the radar card." } },
+			{ label = "Store", fields = { 1 }, texts = { "Testing the Simul card." } },
 			{ label = "Targets", fields = { 2 }, texts = {} },
 			{ label = "Notes", fields = { 3, 4 }, texts = {} },
 		},

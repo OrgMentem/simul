@@ -17,7 +17,7 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local NOW = 100000
-local COMMANDS = { head = "plugin.agent-radar.attention-head", open = "plugin.agent-radar.open" }
+local COMMANDS = { head = "plugin.simul.attention-head", open = "plugin.simul.open" }
 local COUNTS = { working = 3, idle = 10 }
 
 local function agent(pane: number, name: string, extra: { [string]: any }?): radar.Agent
@@ -40,13 +40,13 @@ local function has(text: string?, part: string): boolean
 	return text ~= nil and string.find(text, part, 1, true) ~= nil
 end
 
--- Empty queue: all clear, muted, an empty ring, a click opens Radar.
+-- Empty queue: all clear, muted, an empty ring, a click opens Simul.
 do
 	local v = W.view({}, COUNTS, NOW, COMMANDS)
 	check("empty: all clear", v.text == "All clear", v.text)
 	check("empty: muted", v.tone == "muted", v.tone)
 	check("empty: ring empty", v.value == 0, tostring(v.value))
-	check("empty: click opens Radar", v.command == COMMANDS.open, v.command)
+	check("empty: click opens Simul", v.command == COMMANDS.open, v.command)
 	check("empty: tooltip counts the rest", has(v.title, "Also: 3 working · 10 idle"), v.title)
 end
 

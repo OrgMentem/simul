@@ -88,7 +88,7 @@ local function info(view: any): string
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
 		elseif not follow_present(view) then "No Focus is set. \"All\" shows every agent."
 		else "The checks show the areas that this roster shows."
-	return reason .. " Agents in no area always show. With \"Choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Radar reloads. Add an area in Settings › Areas to get area rows."
+	return reason .. " Agents in no area always show. With \"Choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Simul reloads. Add an area in Settings › Areas to get area rows."
 end
 
 local function stack(projects: { any }, logos: any): any

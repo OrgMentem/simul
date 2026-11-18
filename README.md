@@ -1,17 +1,19 @@
-# Agent Radar
+# Simul
 
-A Tern plugin that watches every agent in Tern (omp, Claude Code, Codex,
-Copilot and any agent Tern chats with, and shells where `omp` was typed at the
-prompt) in every session, and tells you which one needs you, and how much
-waiting costs. A pane that only reports progress is not an agent (see
-[The poll](docs/contributing/how-it-works.md)).
+In a chess simul, one player walks from board to board, making a move at each.
+In a clock simul, the player's clock runs on every board at the same time.
+Each coding agent that ends its turn waits for your move, and its prompt
+cache can go cold while it waits. Simul shows which agents need you and
+takes you to the one whose cache expires first.
 
-Waiting costs something because of the agent's prompt cache. While it is warm,
-going back to an agent is cheap. Once it is cold, the next turn pays for the
-whole conversation again. So Agent Radar reads each agent's cache state, puts
-the agents that need you in one queue, and shows the head of that queue where you
-can always see it: in the roster, with a hotkey that works from any app, and in
-one SketchyBar item.
+Simul is a Tern plugin. It tracks agents in every Tern session, including
+omp, Claude Code, Codex, Copilot, other agents Tern chats with, and shells
+where you start omp. A pane that only reports progress is not an agent
+(see [The poll](docs/contributing/how-it-works.md)).
+
+A warm prompt cache makes a return cheap. Once the cache goes cold, the next
+turn pays for the whole conversation again. Simul shows the head of the
+queue in the roster and in SketchyBar. A hotkey takes you there from any app.
 
 Both answers (which agent needs you, and what waiting costs) serve one purpose:
 to spend your attention well while many agents work for you. You are the human
@@ -37,8 +39,8 @@ closed window whose agents need you:
 A tap searches for `window:2`; `window:first` finds the first window.
 Search shows matching closed-window agents with either setting.
 
-A closed window's agent needs you when it goes quiet after Radar first sees
-it or after you mark it done. Radar checks every five minutes because
+A closed window's agent needs you when it goes quiet after Simul first sees
+it or after you mark it done. Simul checks every five minutes because
 `tern inspect` gives only its working flag and quiet time.
 Its warning lamp and ✓ **Mark as done (until its next turn)** show that need.
 A tap on its row offers **Bring here**; its other icon closes it.
@@ -83,6 +85,8 @@ The user documentation is in [`docs/`](docs/index.md), built as a site with
 [Zensical](https://zensical.org):
 
 - [Install](docs/install.md)
+- Concepts: [what it is for](docs/concepts/purpose.md) and
+  [why the name](docs/concepts/name.md)
 - Guide: [status, queue and jumps](docs/guide/basics.md),
   [the agents view](docs/guide/agents-view.md),
   [the projects view](docs/guide/projects-view.md),

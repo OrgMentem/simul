@@ -7,7 +7,7 @@ local Store = require("../lib/areas_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 U.use(Fake.ui)
-local text = [[{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"modes":["Old","Work"]},{"name":"pim","paths":["~/pim"],"modes":["Personal","Old"]}],"editors":{"agent-radar":{"seeded":1}}}]]
+local text = [[{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"modes":["Old","Work"]},{"name":"pim","paths":["~/pim"],"modes":["Personal","Old"]}],"editors":{"simul":{"seeded":1}}}]]
 local focus = {mode="Current",known={"Work","Sleep","Work"},known_present=true,looks={Work={symbol="person.lanyardcard.fill",tint="systemTealColor"}}}
 local cols = F.columns(Areas.read(text),focus)
 local names = {}
@@ -26,7 +26,7 @@ print("ok absent versus empty modes list")
 local path = "/tmp/focus-matrix/agent-areas/areas.json"
 local files, runs, callback, argv_saved = {[path]=text}, 0, nil, nil
 local io = {
- getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME="/tmp/focus-matrix",AGENT_RADAR_FIXTURE="1"})[k] end,
+ getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME="/tmp/focus-matrix",SIMUL_FIXTURE="1"})[k] end,
  now=function() return 100 end, plugin_dir="/plugin",
  fs={exists=function(p) return files[p] ~= nil end,read=function(p) assert(p == path,"render reads only areas file, never focus");return files[p] end,
  write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},

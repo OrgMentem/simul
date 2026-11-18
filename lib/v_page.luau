@@ -2,11 +2,11 @@
 -- A project's page (0.76.0; user, 2026-11-09: "a new per project config UI,
 -- not in settings", "i want to avoid reconstructing omp's own surfaces"; CSS
 -- in page.css). It holds what omp cannot show on its own, because omp shows
--- its screens inside one running session while Radar sees every project,
+-- its screens inside one running session while Simul sees every project,
 -- with no agent running, and from the phone:
 --   checks       problems that need several sources together, with fixes
 --   the start    what a new agent starts with, its parts, what changed
---   in Radar     pin to the top, the logo path, the colour
+--   in Simul     pin to the top, the logo path, the colour
 --   folders      the primary one is where the plus on the card starts omp
 --   in omp       buttons that open omp's own screens in a new tab
 -- Two columns on a wide window (3:2, capped), one under 900 px.
@@ -332,7 +332,7 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 	return block("start", "The start of a new agent", rows, { button("probe", "Probe", "page-probe", if busy then "is-off" else nil, "refresh") })
 end
 
--- In Radar -------------------------------------------------------------------------------
+-- In Simul -------------------------------------------------------------------------------
 
 local function look_card(ctx: C.ViewCtx, page: C.PageUi, project: Model.Project?): any
 	local name = page.name
@@ -361,7 +361,7 @@ local function look_card(ctx: C.ViewCtx, page: C.PageUi, project: Model.Project?
 			actions = { click = "page-colour=" .. n },
 		}, { U.text("ar-ptile", string.match(name, "%w") or "?", "t") }))
 	end
-	return block("look", "In Radar", {
+	return block("look", "In Simul", {
 		setting("pin", "Pin to the top", "A pinned project's card comes first in the projects view", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin"),
 		setting("logo", "Logo", "A png; none shows the letter", logo_right),
 		setting("colour", "Colour", nil, { U.div("ar-pg-sws", swatches, "sws") }),
@@ -451,7 +451,7 @@ local function append(key: string, put: (current: any) -> any)
 	local next_value = put(if ok then current else nil)
 	local written, err = pcall(require("./kv").shared, api, key, next_value)
 	if not written then
-		api.log.warn("agent-radar page: cannot write " .. key, tostring(err))
+		api.log.warn("simul page: cannot write " .. key, tostring(err))
 	end
 end
 

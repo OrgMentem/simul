@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publishes one Agent Radar release as a commit on the `release` branch, so a
+# Publishes one Simul release as a commit on the `release` branch, so a
 # person without tern-plugin-kit can install it:
 #
 #   git clone --depth 1 -b release https://github.com/OrgMentem/simul.git DIR
@@ -15,7 +15,7 @@
 #
 # Usage: tools/publish-release [RELEASE_DIR] [--push]
 #   RELEASE_DIR  a folder from tools/tern-release
-#                (default: ~/.local/share/tern-plugins/agent-radar/current)
+#                (default: ~/.local/share/tern-plugins/simul/current)
 #   --push       also push `release` and the tag to origin
 # Exit: 0 done or nothing new; 1 a check failed; 2 usage.
 set -euo pipefail
@@ -31,18 +31,18 @@ for arg in "$@"; do
 		*) [ -z "$src" ] || { echo "one RELEASE_DIR only" >&2; exit 2; }; src=$arg ;;
 	esac
 done
-src=${src:-$HOME/.local/share/tern-plugins/agent-radar/current}
+src=${src:-$HOME/.local/share/tern-plugins/simul/current}
 src=$(cd "$src" && pwd -P)
 meta=$src/.tern-release.json
 [ -f "$meta" ] || { echo "$src has no .tern-release.json: not a tools/tern-release folder" >&2; exit 2; }
-[ "$(jq -r .id "$meta")" = agent-radar ] || { echo "$src is not an agent-radar release" >&2; exit 2; }
+[ "$(jq -r .id "$meta")" = simul ] || { echo "$src is not a Simul release" >&2; exit 2; }
 version=$(jq -r .version "$meta")
 commit=$(jq -r .commit "$meta")
 git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || { echo "source commit $commit is not in $repo" >&2; exit 1; }
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-pkg=$tmp/agent-radar
+pkg=$tmp/simul
 rsync -a --exclude /docs/ --exclude /dev/ --exclude /tests/ --exclude /.impeccable/ --exclude /.github/ \
 	--exclude /mkdocs.yml --exclude /site/ --exclude /.cache/ --exclude /.tern-release.json \
 	--exclude .DS_Store "$src/" "$pkg/"
@@ -62,7 +62,7 @@ cfg=$tmp/tern
 tclean() { env -i HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 	TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" "$tern" "$@"; }
 tclean plugin install "$pkg" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
-if ! tclean plugin list 2>&1 | grep -E "^agent-radar +$version .* ready" >/dev/null; then
+if ! tclean plugin list 2>&1 | grep -E "^simul +$version .* ready" >/dev/null; then
 	tclean plugin list >&2 || true
 	echo "the copy does not list as ready in a scratch Tern" >&2
 	exit 1
@@ -85,7 +85,7 @@ if existing=$(git --git-dir="$gitdir" rev-parse -q --verify "refs/tags/$tag^{tre
 else
 	files=$(g ls-files | wc -l | tr -d ' ')
 	new=$(g commit-tree "$tree" ${parent:+-p "$parent"} \
-		-m "Agent Radar $version" \
+		-m "Simul $version" \
 		-m "Stripped release of $commit ($files files, styles $bytes bytes). Built by tools/tern-release; published by tools/publish-release.")
 	git --git-dir="$gitdir" update-ref refs/heads/release "$new" ${parent:+"$parent"}
 	git --git-dir="$gitdir" tag "$tag" "$new"

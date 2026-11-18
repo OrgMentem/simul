@@ -457,6 +457,7 @@ function WModel.build(input: Input): C.List
 		if Feed.fresh(feed, now) then
 			row.compaction = feed.compaction
 			row.restore = feed.restore
+			row.legacy_feed = if feed.legacy == true then true else nil -- rename transition (Agent Radar → Simul): remove in phase 3
 			row.session_file = if type(feed.session_file) == "string" then feed.session_file else nil
 			local usage = feed.usage or feed.cache
 			if type(usage) == "table" and type(usage.provider) == "string" and type(usage.model) == "string" then
@@ -480,7 +481,7 @@ function WModel.build(input: Input): C.List
 			end
 		end
 		-- The context from before any compaction stays cached until its own
-		-- deadline (cache.State `undo_until`), but Radar restores it only behind
+		-- deadline (cache.State `undo_until`), but Simul restores it only behind
 		-- omp's idle summary (Cold.summary): only then does the line run on
 		-- dashed, its mark where the summary was written. After any other
 		-- compaction (a /compact, a threshold one) the card is cold (user,
@@ -620,6 +621,7 @@ function WModel.key(list: C.List): string
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
+		table.insert(parts, field(agent.legacy_feed)) -- rename transition (Agent Radar → Simul): remove in phase 3
 		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.effort), field(agent.session_file), field(agent.context_tokens) }, "\1"))
 		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason

@@ -147,15 +147,15 @@ do
 	local root = tree(ctx)
 	local look = Fake.path(root, "main.app.body.pg.scroll.cols.side.look") :: Fake.Node
 	local switch = Fake.find(look, function(n) return n.k == "switch" end)
-	check("in Radar: the pin switch shows the setting", switch ~= nil and switch.p.on == true and Fake.act(Fake.by_key(look, "pin") :: Fake.Node) == "page-pin")
-	check("in Radar: the logo shows its path with a change button", string.find(Fake.text(Fake.by_key(look, "logo") :: Fake.Node), "/logos/r.png", 1, true) ~= nil and Fake.act(Fake.path(look, "look.logo.c.edit") :: Fake.Node) == "page-logo")
+	check("in Simul: the pin switch shows the setting", switch ~= nil and switch.p.on == true and Fake.act(Fake.by_key(look, "pin") :: Fake.Node) == "page-pin")
+	check("in Simul: the logo shows its path with a change button", string.find(Fake.text(Fake.by_key(look, "logo") :: Fake.Node), "/logos/r.png", 1, true) ~= nil and Fake.act(Fake.path(look, "look.logo.c.edit") :: Fake.Node) == "page-logo")
 	local sws = Fake.by_class(look, "ar-pg-sw")
-	check("in Radar: eight swatches, the set colour lit", #sws == 8 and Fake.has_class(sws[5], "is-on") and Fake.act(sws[2]) == "page-colour=2")
-	check("in Radar: the mark takes the set colour", Fake.has_class(Fake.path(root, "main.app.body.pg.head.mark") :: Fake.Node, "is-c5"))
+	check("in Simul: eight swatches, the set colour lit", #sws == 8 and Fake.has_class(sws[5], "is-on") and Fake.act(sws[2]) == "page-colour=2")
+	check("in Simul: the mark takes the set colour", Fake.has_class(Fake.path(root, "main.app.body.pg.head.mark") :: Fake.Node, "is-c5"))
 	local editing = ctx_of("radar-kit")
 	editing.ui.page.edit = { text = "/x.png", cursor = 6 }
 	local field = Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.f") :: Fake.Node
-	check("in Radar: editing shows the buffer in an active field with save and cancel", Fake.has_class(field, "is-active") and Fake.by_key(field, "editor").p.text == "/x.png"
+	check("in Simul: editing shows the buffer in an active field with save and cancel", Fake.has_class(field, "is-active") and Fake.by_key(field, "editor").p.text == "/x.png"
 		and Fake.act(Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.save") :: Fake.Node) == "page-logo-save")
 
 	local folders = Fake.path(root, "main.app.body.pg.scroll.cols.side.folders") :: Fake.Node

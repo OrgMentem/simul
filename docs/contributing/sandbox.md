@@ -4,15 +4,15 @@ Run `prototype/run` for a synthetic roster in one disposable sandbox. Press
 Enter in its terminal to close it. `prototype/run sync` reloads edits, and
 `prototype/run stop` closes the sandbox from another terminal.
 
-Each sandbox's native window title is `agent-radar/<name>`. The sandbox tool
+Each sandbox's native window title is `simul/<name>`. The sandbox tool
 installs a title-only plugin in that instance's config, with no visible UI.
 It leaves the workspace name unchanged: renaming the workspace also changes
 the header inside `shot` images. A frozen before/after capture with the
 title-only formatter gives byte-identical PNGs (Tern 0.9.12, 2026-11-08).
 
 The scripts use `~/@dev/tern-plugins/tools/tern-sandbox`. Its configuration,
-daemon and plugin copy live under `/tmp/tern-sandbox/agent-radar/`. The fixture
-(`prototype/fixture.luau`) requires both `AGENT_RADAR_FIXTURE=1` and that
+daemon and plugin copy live under `/tmp/tern-sandbox/simul/`. The fixture
+(`prototype/fixture.luau`) requires both `SIMUL_FIXTURE=1` and that
 isolated configuration path. It supplies synthetic agents, past sessions
 (titles and ages behind paths nothing opens) and Tern sessions (two of them
 projects with no agent: orbit-maps with past sessions, kiln-tools without) to
@@ -24,12 +24,12 @@ does (the baseline's SHIP: one question; busy6's: two questions, the second
 multi-select; perf: one option over the limit). It never launches real omp,
 never reads a session folder and never writes the export.
 
-Layer chips use canned facts in the fixture. Set `AGENT_RADAR_LAYERS=real`
-with `AGENT_RADAR_FIXTURE=1` to read the real repos instead.
+Layer chips use canned facts in the fixture. Set `SIMUL_LAYERS=real`
+with `SIMUL_FIXTURE=1` to read the real repos instead.
 
 The one folder a fixture run makes is a new project's or a temp agent's
 (0.77.0): the form's root for a new project is
-`/tmp/agent-radar-fixture-projects` (`AGENT_RADAR_FIXTURE_NEW_ROOT` replaces
+`/tmp/simul-fixture-projects` (`SIMUL_FIXTURE_NEW_ROOT` replaces
 it) and the fixture refuses any folder whose real path (links followed) is outside it and `/tmp/omp-scratch`, so a typed
 `~/…` path shows the refusal on the form and writes nothing to the home
 folder. The folder, its `.git` and `/tmp/omp-scratch/<stamp>` are real; the
@@ -71,7 +71,7 @@ it.
 
 `prototype/run perf` starts the perf scenario. It copies the synthetic
 transcripts of `prototype/transcripts/` to a folder under /tmp
-(`AGENT_RADAR_FIXTURE_DIR`) and appends a to-do result or tool call to one of
+(`SIMUL_FIXTURE_DIR`) and appends a to-do result or tool call to one of
 them every 0.5 s, so the production transcript reader and progress extractor
 run on a growing file. It removes the files when it ends.
 

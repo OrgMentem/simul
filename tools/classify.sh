@@ -1,5 +1,5 @@
 #!/bin/bash
-# The classifier carrier for Agent Radar (lib/reasons.luau builds the request).
+# The classifier carrier for Simul (lib/reasons.luau builds the request).
 #
 # Reads one chat-completions body (JSON, `model` set) on stdin and prints
 # exactly one JSON line on stdout:
@@ -12,7 +12,7 @@
 #                                            JSON object)
 # The line never holds the request text. Exit status is 0 either way.
 #
-# Agent Radar holds no model key and names no provider: it sends
+# Simul holds no model key and names no provider: it sends
 # `/v1/chat/completions` to `omp auth-gateway stdio`, so the user's omp
 # resolves the model (a selector such as anthropic/claude-haiku-5-5, or a role
 # such as @smol, the default) and holds its credentials. A cold omp start took 0.54 s, 0.9 s
@@ -30,7 +30,7 @@ OMP_LIMIT_S=14
 # marker and the next calls skip omp until the marker is OMP_SKIP_S old; the
 # phrase rules answer meanwhile. An answer that is no JSON (kind `output`) is
 # the model's fault, not a reason to stop asking: it leaves no marker.
-STATE_DIR="${AGENT_RADAR_CLASSIFY_STATE:-${TMPDIR:-/tmp}/agent-radar-classify}"
+STATE_DIR="${SIMUL_CLASSIFY_STATE:-${TMPDIR:-/tmp}/simul-classify}"
 OMP_MARKER="$STATE_DIR/omp-failed"
 OMP_SKIP_S=600
 
@@ -49,7 +49,7 @@ if ! command -v jq >/dev/null 2>&1; then
 	fail transport "jq not found"
 fi
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/agent-radar-classify.XXXXXX") || fail transport "no temporary folder"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/simul-classify.XXXXXX") || fail transport "no temporary folder"
 trap 'rm -rf "$TMP"' EXIT
 
 if ! cat | jq -c 'if type == "object" and (.model | type) == "string" and .model != "" then . else error("not a request") end' >"$TMP/body.json" 2>/dev/null; then

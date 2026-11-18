@@ -60,7 +60,7 @@ function V.settings_row(ctx: any): any
 	else
 		state = "On"
 		local method = METHOD[idle.methods[1] or ""] or idle.methods[1]
-		say = string.format("When an idle agent has over %s tokens, omp compacts it %d min before its 1-hour cache goes cold%s. Until cold, a reply in Radar restores the full context first.",
+		say = string.format("When an idle agent has over %s tokens, omp compacts it %d min before its 1-hour cache goes cold%s. Until cold, a reply in Simul restores the full context first.",
 			tokens(idle.threshold), math.floor((Idle.lead(3600) :: number) / 60), if method ~= nil then ", by " .. method .. " first" else "")
 	end
 	local body: { any } = { U.text("ar-set-l", "Idle compaction", "l"), U.text("ar-set-h", say, "h") }

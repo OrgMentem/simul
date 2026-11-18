@@ -30,16 +30,16 @@ for _, case in {
 	check("slug of '" .. case[1] .. "' is '" .. case[2] .. "'", NewFolder.slug(case[1]) == case[2], NewFolder.slug(case[1]))
 end
 
--- The root: the setting, else the first of AGENT_RADAR_ROOTS, else the home folder; a sandbox's own folder wins.
+-- The root: the setting, else the first of SIMUL_ROOTS, else the home folder; a sandbox's own folder wins.
 check("no roots: the home folder", NewFolder.root(nil, nil, nil) == "~" and NewFolder.root(nil, "", nil) == "~")
 check("the first root of a colon list", NewFolder.root(nil, "/Users/e/code:/Users/e/work", nil) == "/Users/e/code")
 check("a trailing slash goes", NewFolder.root(nil, "/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root(nil, "~/@dev/", nil) == "~/@dev" and NewFolder.root(nil, "~/", nil) == "~")
 check("a root of only slashes is the default", NewFolder.root(nil, "/", nil) == "~")
 check("a plain name under the default root is under the home folder", NewFolder.resolve("Demo App", NewFolder.root(nil, nil, nil)) == "~/demo-app")
-check("the forced root (the fixture's) replaces the roots", NewFolder.root(nil, "/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
-check("the forced root replaces the setting too", NewFolder.root("~/@dev", "/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
+check("the forced root (the fixture's) replaces the roots", NewFolder.root(nil, "/Users/e/code", "/tmp/simul-fixture-projects") == "/tmp/simul-fixture-projects")
+check("the forced root replaces the setting too", NewFolder.root("~/@dev", "/Users/e/code", "/tmp/simul-fixture-projects") == "/tmp/simul-fixture-projects")
 check("an empty first entry is skipped", NewFolder.root(nil, ":/Users/e/code", nil) == "/Users/e/code")
-check("the setting comes before AGENT_RADAR_ROOTS", NewFolder.root("~/@dev", "/Users/e/code", nil) == "~/@dev")
+check("the setting comes before SIMUL_ROOTS", NewFolder.root("~/@dev", "/Users/e/code", nil) == "~/@dev")
 check("an invalid stored setting is ignored", NewFolder.root("projects", "/Users/e/code", nil) == "/Users/e/code" and NewFolder.root("", nil, nil) == "~")
 
 -- Where the root comes from (the settings row's hint).
@@ -48,7 +48,7 @@ local function eff(setting, roots): string
 	return root .. "|" .. source
 end
 check("effective: setting", eff("/srv/p/", "/x") == "/srv/p|setting")
-check("effective: AGENT_RADAR_ROOTS", eff(nil, "~/@dev:~/@pim") == "~/@dev|AGENT_RADAR_ROOTS")
+check("effective: SIMUL_ROOTS", eff(nil, "~/@dev:~/@pim") == "~/@dev|SIMUL_ROOTS")
 check("effective: default", eff(nil, nil) == "~|default" and eff("", ":") == "~|default")
 
 -- The setting's values.
@@ -70,7 +70,7 @@ check("read_setting: only valid strings", NewFolder.read_setting("~/@dev/") == "
 -- The repos layer's folders.
 check("layers: the setting alone, ~ expanded", NewFolder.layer_roots("~/@dev", "/a:/b", "/Users/e") == "/Users/e/@dev" and NewFolder.layer_roots("~", nil, "/Users/e") == "/Users/e")
 check("layers: a full path setting", NewFolder.layer_roots("/srv/p", nil, "/Users/e") == "/srv/p")
-check("layers: AGENT_RADAR_ROOTS as it is", NewFolder.layer_roots(nil, "/a:/b", "/Users/e") == "/a:/b")
+check("layers: SIMUL_ROOTS as it is", NewFolder.layer_roots(nil, "/a:/b", "/Users/e") == "/a:/b")
 check("layers: else the home folder", NewFolder.layer_roots(nil, nil, "/Users/e") == "/Users/e" and NewFolder.layer_roots("bad", nil, "/Users/e") == "/Users/e")
 
 -- What the name field makes of its text.
@@ -106,17 +106,17 @@ end
 -- A sandbox's guard: the real path of the folder must lie under a real root, and a real root
 -- under the real /tmp. The shell prints: the folder, /tmp, then the roots.
 do
-	local roots = { "/private/tmp/agent-radar-fixture-projects", "/private/tmp/omp-scratch" }
+	local roots = { "/private/tmp/simul-fixture-projects", "/private/tmp/omp-scratch" }
 	local function out(real: string, tmp: string?, list: { string }?): string
 		return real .. "\n" .. (tmp or "/private/tmp") .. "\n" .. table.concat(list or roots, "\n") .. "\n"
 	end
 	local function ok(real: string, tmp: string?, list: { string }?): boolean
 		return (NewFolder.guard_result(0, out(real, tmp, list), "/tmp/x"))
 	end
-	check("the guard passes a folder under the project root", ok("/private/tmp/agent-radar-fixture-projects/demo-app"))
+	check("the guard passes a folder under the project root", ok("/private/tmp/simul-fixture-projects/demo-app"))
 	check("the guard passes a temp folder", ok("/private/tmp/omp-scratch/1109-142507-p7-1"))
 	check("the guard refuses what a /tmp link leads to (the home folder)", not ok("/Users/e/new-project"))
-	check("the guard refuses a real path that only starts like a root", not ok("/private/tmp/agent-radar-fixture-projects-evil/x") and not ok("/private/tmp/omp-scratch2/x"))
+	check("the guard refuses a real path that only starts like a root", not ok("/private/tmp/simul-fixture-projects-evil/x") and not ok("/private/tmp/omp-scratch2/x"))
 	check("the guard refuses the root itself and a dotted path", not ok("/private/tmp/omp-scratch") and not ok("/private/tmp/omp-scratch/a/../../b"))
 	check("the guard refuses a path the shell could not resolve (a dangling link, a file)", not NewFolder.guard_result(0, "\n/private/tmp\n" .. table.concat(roots, "\n") .. "\n", "/tmp/x") and not NewFolder.guard_result(1, out("/private/tmp/omp-scratch/x"), "/tmp/x"))
 	check("no root, no pass", not NewFolder.guard_result(0, "/private/tmp/x\n/private/tmp\n\n", "/tmp/x"))

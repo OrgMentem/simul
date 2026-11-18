@@ -33,9 +33,9 @@
 
 local Commands = {}
 
--- What Radar knows of a command.
+-- What Simul knows of a command.
 --   side     answers beside the turn; lib/btw.luau shows its answer
---   context  rewrites the context; omp refuses it while a turn runs, so Radar
+--   context  rewrites the context; omp refuses it while a turn runs, so Simul
 --            holds it until the turn ends
 --   other    anything else; its outcome is read like the others
 export type Kind = "side" | "context" | "other"
@@ -45,7 +45,8 @@ local KINDS: { [string]: Kind } = {
 	handoff = "context",
 	compact = "context",
 	shake = "context",
-	["radar-uncompact"] = "context",
+	["simul-uncompact"] = "context",
+	["radar-uncompact"] = "context", -- rename transition (Agent Radar → Simul): remove in phase 3
 }
 
 -- What the card says while a context command runs and omp shows nothing.
@@ -53,7 +54,8 @@ local RUNNING: { [string]: string } = {
 	handoff = "omp is handing off the context",
 	compact = "omp is compacting the context",
 	shake = "omp is shaking the context",
-	["radar-uncompact"] = "omp is restoring the context",
+	["simul-uncompact"] = "omp is restoring the context",
+	["radar-uncompact"] = "omp is restoring the context", -- rename transition (Agent Radar → Simul): remove in phase 3
 }
 
 -- How long a command's outcome is looked for, from its send (seconds): a

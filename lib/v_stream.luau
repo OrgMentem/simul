@@ -30,7 +30,7 @@
 -- fold's id is its first item's number; once the stream's window drops that
 -- item, the fold keeps the id it had (`heads`), so an open fold stays open
 -- while the turn runs on (user, 2026-11-09: "when i expand a quiet line in a
--- working radar card, it collapses when a new activity occurs").
+-- working Simul card, it collapses when a new activity occurs").
 
 local C = require("./contracts")
 local U = require("./ui")

@@ -1,7 +1,7 @@
 --!nonstrict
 local fixture = require("../prototype/fixture")
 local values = {}
-local env = {AGENT_RADAR_FIXTURE="1", AGENT_RADAR_FIXTURE_SCENARIO="focus", AGENT_RADAR_FIXTURE_EXPORT="1"}
+local env = {SIMUL_FIXTURE="1", SIMUL_FIXTURE_SCENARIO="focus", SIMUL_FIXTURE_EXPORT="1"}
 local api = {
 	getenv=function(k) return env[k] end,
 	kv={get=function(k) return values[k] end,set=function(k,v) values[k]=v end},
@@ -14,7 +14,7 @@ assert(not fixture.export_ready(), "no temp state: no export")
 env.XDG_STATE_HOME = "/tmp/focus-fixture/state"
 assert(fixture.export_ready())
 assert(values.sketchybar == env.XDG_STATE_HOME .. "/bin/sketchybar")
-assert(values.export_dir == env.XDG_STATE_HOME .. "/agent-radar")
+assert(values.export_dir == env.XDG_STATE_HOME .. "/simul")
 local agents = fixture.agents(100)
 assert(#agents == 17)
 local linked = false

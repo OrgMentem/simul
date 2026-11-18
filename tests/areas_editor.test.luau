@@ -2,7 +2,7 @@
 -- Run with: luau tests/areas_editor.test.luau
 -- Settings › Areas and the new-project step's areas (lib/areas_editor.luau) on an
 -- in-memory areas file and home folder: the pending seed, "+ folder", the projects folder
--- used last, renames, the read-only state, pattern mode over Radar's walk
+-- used last, renames, the read-only state, pattern mode over Simul's walk
 -- (no hidden folder, no ~/Library, no repository's inside), the repos
 -- layer's folders, and the agent button's prompt and command (no tools, the
 -- walk in the prompt, ages by day).
@@ -139,7 +139,7 @@ local function page(ctx: any): any
 	return U.div("", B.settings_page(ctx), "body")
 end
 
--- No areas file, AGENT_RADAR_ROOTS=~/@dev: the step shows it as a pending projects folder.
+-- No areas file, SIMUL_ROOTS=~/@dev: the step shows it as a pending projects folder.
 local ctx = ctx_of("~/@dev")
 local sheet: any = { kind = "new", step = 1, naming = true, filter = { text = "", cursor = 0 }, form = { cwd = "", prompt = { text = "", cursor = 0 } } }
 B.begin(ctx.ui)
@@ -210,7 +210,7 @@ check("a removed seed area stays removed after later writes", (function()
 	return Areas.find(tree(), "dev") == nil and Areas.find(tree(), "pim") ~= nil
 end)())
 
--- Pattern mode over Radar's walk.
+-- Pattern mode over Simul's walk.
 local walk = B.walk(true)
 local names: { string } = {}
 for _, f in walk.folders do
@@ -229,7 +229,7 @@ check("a pattern that matches ~ itself skips it", (function()
 	return cc.ok and table.concat(cc.matches, ",") == "~/@dev"
 end)())
 B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
-check("the mode is written to editors.agent-radar", Areas.editor_value(tree(), "mode") == "pattern" and B.view(ctx).mode == "pattern")
+check("the mode is written to editors.simul", Areas.editor_value(tree(), "mode") == "pattern" and B.view(ctx).mode == "pattern")
 B.field_begin(ctx, "pattern")
 TextEdit.set(B.S.field.buf, "~/@[^/]+")
 check("⏎ on a pattern that passes writes it", B.field_commit(ctx))
@@ -252,7 +252,7 @@ check("the prompt says the agent has no tools", string.find(prompt, "You have no
 check("the prompt totals the folders that hold projects", string.find(prompt, "- ~/@dev: 2 projects, 2 omp sessions, newest started 2026-11-10", 1, true) ~= nil, prompt)
 local argv = table.concat(Agent.argv("/p/tools/areas-agent.sh", "/d/bases-agent", "/d/1.pid", "/d/p.md", "hi"), " ")
 check("the run has no tools, no extensions, skills, rules or context files", string.find(argv, "--no-tools --no-extensions --no-skills --no-rules --no-context-files", 1, true) ~= nil and string.find(argv, "--tools", 1, true) == nil)
-check("the run asks for every approval and starts in an empty folder of Radar's", string.find(argv, "--approval-mode always-ask", 1, true) ~= nil and string.find(argv, "--cwd /d/bases-agent/cwd", 1, true) ~= nil and string.find(argv, "--allow-home", 1, true) == nil)
+check("the run asks for every approval and starts in an empty folder of Simul's", string.find(argv, "--approval-mode always-ask", 1, true) ~= nil and string.find(argv, "--cwd /d/bases-agent/cwd", 1, true) ~= nil and string.find(argv, "--allow-home", 1, true) == nil)
 check("the overlay makes every folder restricted, memory and autolearn off", string.find(Agent.OVERLAY, "restrictedFolders:\n    - /", 1, true) ~= nil and string.find(Agent.OVERLAY, 'backend: "off"', 1, true) ~= nil)
 check("the run is capped", string.find(argv, "--max-time 120 --max-cost 0.25", 1, true) ~= nil)
 local pane = Agent.pane_command("/opt/homebrew/bin/omp", "/d/bases-agent", "01a1-x", "/d/p.md")

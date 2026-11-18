@@ -5,9 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "radar-feed-test-"));
-const previous = process.env.TERN_RADAR_FEED_DIR;
-process.env.TERN_RADAR_FEED_DIR = dir;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-test-"));
+const previous = process.env.SIMUL_FEED_DIR;
+process.env.SIMUL_FEED_DIR = dir;
 const previousPane = process.env.TERN_PANE;
 const handlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 const timers = new Map<number, { callback: () => void; ms: number }>();
@@ -116,9 +116,11 @@ try {
 	// Import after setting the test folder: the module captures its path at load time.
 	// The fixture session is a spawned child: the module reads its lineage once.
 	const spawnedLineage = { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: "spawn01", at: 1000 };
-	process.env.TERN_RADAR_SPAWN = JSON.stringify(spawnedLineage);
-	const { default: install } = await import("../omp/tern-radar-feed.ts");
-	assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the spawn variable leaves the environment at load");
+	process.env.SIMUL_SPAWN = JSON.stringify(spawnedLineage);
+	process.env.TERN_RADAR_SPAWN = JSON.stringify({ ...spawnedLineage, spawn_id: "old-spawn" }); // rename transition (Agent Radar → Simul): remove in phase 3
+	const { default: install } = await import("../omp/simul-feed.ts");
+	assert.equal(process.env.SIMUL_SPAWN, undefined, "the spawn variable leaves the environment at load");
+	assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the old variable also leaves the environment"); // rename transition (Agent Radar → Simul): remove in phase 3
 	const warnings: unknown[] = [];
 	let handoff: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
 	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string; keep_open?: boolean };
@@ -187,6 +189,22 @@ try {
 			return { code: enterFails && args[2] === "keys" ? 1 : 0, stdout: "", stderr: enterFails ? "enter failed" : "" };
 		},
 	};
+	{ // rename transition (Agent Radar → Simul): remove in phase 3
+		// Load a fresh module instance to test its import with only the old variable.
+		const legacyPath = path.join(dir, "legacy-spawn.ts");
+		fs.copyFileSync(path.join(import.meta.dir, "../omp/simul-feed.ts"), legacyPath);
+		process.env.TERN_RADAR_SPAWN = JSON.stringify(spawnedLineage);
+		const { default: installLegacy }: { default: typeof install } = await import(legacyPath);
+		assert.equal(process.env.TERN_RADAR_SPAWN, undefined, "the old variable leaves the environment at load");
+		const entries: typeof appended = [];
+		installLegacy({ on: api.on, appendEntry: (customType, data) => entries.push({ customType, data }) });
+		emit("session_start");
+		emit("session_shutdown");
+		handlers.clear();
+		assert.deepEqual(entries, [{ customType: "tern-radar-lineage", data: spawnedLineage }]);
+		console.log("ok   lineage: a child of an old lead still records its lineage");
+	}
+
 	install(api);
 	emit("session_start");
 	const opened = flush();
@@ -593,10 +611,10 @@ try {
 	const spawned = record(await spawn.execute("s1", { prompt: "Check the package", reports_to: "me" }, undefined, undefined, spawnCtx));
 	const argv = executed.slice(start).find(args => args[0] === "new")!;
 	assert.deepEqual(argv.slice(0, 7), ["new", "tab", "--json", "--cwd", dir, "--", "env"]);
-	const lineage = record(JSON.parse(argv[7].replace(/^TERN_RADAR_SPAWN=/, "")));
+	const lineage = record(JSON.parse(argv[7].replace(/^SIMUL_SPAWN=/, "")));
 	const spawnDetails = record(spawned.details);
 	assert.deepEqual(lineage, { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: spawnDetails.id, at: lineage.at });
-	assert.equal(argv[8], `TERN_RADAR_FEED_DIR=${dir}`, "a test feed folder goes with the child");
+	assert.equal(argv[8], `SIMUL_FEED_DIR=${dir}`, "a test feed folder goes with the child");
 	assert.equal(argv[9], "omp");
 	assert.match(argv[10], new RegExp(`^\\[handoff id: ${spawnDetails.id}; from: 7; title: Sender \\[世界; reply: yes; re: -\\]\\nYou report to pane 7\\.`));
 	assert.ok(argv[10].endsWith("\nCheck the package"));
@@ -651,9 +669,9 @@ try {
 	message("assistant", [{ type: "text", text: "Tidied." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await turns();
-	const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), "radar-kv-"));
-	fs.mkdirSync(path.join(socketDir, "plugin-data", "agent-radar"), { recursive: true });
-	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
+	const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kv-"));
+	fs.mkdirSync(path.join(socketDir, "plugin-data", "simul"), { recursive: true });
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"),
 		JSON.stringify({ "reports_v1.fixture": { reports_to: "user", at: spawnedLineage.at + 5 } }));
 	process.env.TERN_PANE_SOCKET = path.join(socketDir, "daemon.sock");
 	message("user", "[handoff id: ask3; from: 16; title: LEAD; reply: yes; re: -]\nOne more.");
@@ -661,7 +679,7 @@ try {
 	emit("agent_end", {});
 	await turns();
 	// After a join, a request the leave cancelled still gets no answer.
-	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"),
 		JSON.stringify({ "reports_v1.fixture": { reports_to: "parent", at: spawnedLineage.at + 9, cancelled: ["id:ask4"] } }));
 	message("user", "[handoff id: ask4; from: 16; title: LEAD; reply: yes; re: -]\nCancelled.");
 	message("assistant", [{ type: "text", text: "Late answer." }], { stopReason: "stop" });
@@ -682,7 +700,7 @@ try {
 	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
 	// The reminder: before a prompt from you, a lead with live workers gets a
 	// note naming them; another agent's message gets none.
-	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"), "{}");
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"), "{}");
 	fs.writeFileSync(path.join(dir, "w1-session.json"), JSON.stringify({ session_id: "w1-session", pid: process.pid, state: "idle",
 		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw1", at: 1 } }));
 	const remind = handlers.get("before_agent_start")!;
@@ -691,7 +709,7 @@ try {
 	typed({ type: "input", text: "Draft the changelog.", source: "interactive" }, ctx);
 	const note = record(record(await remind({ type: "before_agent_start", prompt: "Draft the changelog." }, ctx)).message);
 	assert.equal(note.customType, "tern-radar-workers");
-	assert.match(String(note.content), /^Radar: W1 \(pane 17, idle\) from your earlier task is still open\. If this prompt is new work, land or close it first\./);
+	assert.match(String(note.content), /^Simul: W1 \(pane 17, idle\) from your earlier task is still open\. If this prompt is new work, land or close it first\./);
 	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft the changelog." }, ctx), undefined, "one note per typed prompt");
 	// A batch of queued inputs delivered in one prompt uses up every one of
 	// them: a later continuation that repeats one brings no note.
@@ -702,7 +720,7 @@ try {
 	const handed = "[handoff id: x; from: 16; title: LEAD; reply: no; re: -]\nhi";
 	typed({ type: "input", text: handed, source: "interactive" }, ctx);
 	assert.equal(await remind({ type: "before_agent_start", prompt: handed }, ctx), undefined);
-	fs.writeFileSync(path.join(socketDir, "plugin-data", "agent-radar", "kv.json"),
+	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"),
 		JSON.stringify({ "reports_v1.w1-session": { reports_to: "user", at: 9 } }));
 	typed({ type: "input", text: "Draft it.", source: "interactive" }, ctx);
 	assert.equal(await remind({ type: "before_agent_start", prompt: "Draft it." }, ctx), undefined, "a worker you moved out is not the lead's");
@@ -711,7 +729,7 @@ try {
 	// of this worker (it reports to LEAD) or of its own worker W1 shows once
 	// in its stream when it is idle, and starts no turn.
 	let stamp = 1_800_000_000;
-	const kvFile = path.join(socketDir, "plugin-data", "agent-radar", "kv.json");
+	const kvFile = path.join(socketDir, "plugin-data", "simul", "kv.json");
 	const kvRaw = (raw: string) => {
 		fs.writeFileSync(kvFile, raw);
 		stamp += 1;
@@ -728,8 +746,8 @@ try {
 		assert.deepEqual(options, { triggerTurn: false });
 		return message.content;
 	});
-	const youLeft = "Radar: you left LEAD's crew (pane 16) and report to the user now. Send LEAD no result; its open requests to you are cancelled.";
-	const youJoined = "Radar: you joined LEAD's crew (pane 16) and report to LEAD now. Send it your results with handoff.";
+	const youLeft = "Simul: you left LEAD's crew (pane 16) and report to the user now. Send LEAD no result; its open requests to you are cancelled.";
+	const youJoined = "Simul: you joined LEAD's crew (pane 16) and report to LEAD now. Send it your results with handoff.";
 	// A first look that cannot read the kv file sets no baseline: the next
 	// one does, so W1's standing leave is not news.
 	kvRaw("{");
@@ -757,7 +775,7 @@ try {
 	assert.deepEqual(notes(), []);
 	ctx.isIdle = () => true;
 	await look();
-	assert.deepEqual(notes(), ["Radar: W1 (pane 17) joined your crew and reports to you now."]);
+	assert.deepEqual(notes(), ["Simul: W1 (pane 17) joined your crew and reports to you now."]);
 	// A kv file that does not parse proves nothing (no false join).
 	kvRaw("{");
 	await look();
@@ -767,7 +785,7 @@ try {
 	kvRows("parent", "parent");
 	await look();
 	inspectFails = false;
-	assert.deepEqual(notes(), ["Radar: you joined your lead's crew and report to your lead now. Send it your results with handoff."]);
+	assert.deepEqual(notes(), ["Simul: you joined your lead's crew and report to your lead now. Send it your results with handoff."]);
 	// One look at a time: a leave whose look waits for the pane list shows
 	// before a join that came while it waited.
 	let hold = Promise.withResolvers<void>();
@@ -804,7 +822,7 @@ try {
 	fs.writeFileSync(path.join(dir, "w2-session.json"), JSON.stringify({ session_id: "w2-session", pid: process.pid, state: "working",
 		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw2", at: 20 } }));
 	for (let tick = 0; tick < 15; tick += 1) await look();
-	assert.deepEqual(notes(), ["Radar: A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result."]);
+	assert.deepEqual(notes(), ["Simul: A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result."]);
 	fs.rmSync(path.join(dir, "w2-session.json"));
 	console.log("ok   crew notices: a leave or a join shows once to an idle worker and its lead; none on a first look, while working, from a bad kv file or for another session");
 	fs.rmSync(path.join(dir, "w1-session.json"));
@@ -940,7 +958,7 @@ try {
 		},
 	};
 	install({ ...api, on(name, handler) { coldHandlers.set(name, handler); },
-		registerCommand(name, options) { assert.equal(name, "radar-uncompact"); uncompact = options.handler; } });
+		registerCommand(name, options) { assert.equal(name, "simul-uncompact"); uncompact = options.handler; } });
 	const coldEmit = (name: string, event: Record<string, unknown> = {}) => coldHandlers.get(name)!(event, coldCtx);
 	const coldFeed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
 	const resetCold = (entries: Entry[]) => { branch = entries; coldEmit("session_tree"); flush(); };
@@ -999,7 +1017,7 @@ try {
 	assert.match(notices.pop()!, /full context stays restored: fixture render refused/);
 	assert.equal(branch.at(-1)!.id, "tool");
 	flush();
-	// Radar's shake fallback reads this: no snapcompact, the full context stays.
+	// Simul's shake fallback reads this: no snapcompact, the full context stays.
 	assert.deepEqual({ ...record(coldFeed().restore), at: 0 }, { from: "cold", outcome: "refused", at: 0 });
 	rejectSnap = false;
 	resetCold([...pre, remote]);
@@ -1091,8 +1109,8 @@ try {
 } finally {
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });
-	if (previous === undefined) delete process.env.TERN_RADAR_FEED_DIR;
-	else process.env.TERN_RADAR_FEED_DIR = previous;
+	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;
+	else process.env.SIMUL_FEED_DIR = previous;
 	if (previousPane === undefined) delete process.env.TERN_PANE;
 	else process.env.TERN_PANE = previousPane;
 }

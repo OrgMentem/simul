@@ -7,7 +7,7 @@
 # and are written by tools/shots.sh. Plans, research and design records live in
 # dev/, not on the site.
 
-site_name: Agent Radar
+site_name: Simul
 site_description: A Tern plugin that tells you which agent needs you, and how much waiting costs.
 site_author: enieuwy
 copyright: Copyright &copy; 2026 enieuwy
@@ -95,6 +95,7 @@ nav:
       - Phone: guide/phone.md
   - Concepts:
       - What it is for: concepts/purpose.md
+      - Why the name: concepts/name.md
       - Why an agent needs you: concepts/needs-you.md
       - The prompt cache: concepts/prompt-cache.md
   - Reference:

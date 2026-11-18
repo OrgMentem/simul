@@ -379,7 +379,7 @@ local function not_now(agent: C.Agent?): string
 	elseif agent.state == "exited" then
 		return "It has exited"
 	elseif agent.undrawn == true and agent.omp == nil then
-		return "Agent Radar has not found its omp process: quit it in its pane and start it again"
+		return "Simul has not found its omp process: quit it in its pane and start it again"
 	elseif agent.omp == nil or not agent.omp.outdated then
 		return "It runs the newest omp"
 	elseif agent.state == "working" then

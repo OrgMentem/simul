@@ -3,7 +3,7 @@
 # (CONTRACT.md §5), on a temp areas_file: a free lock, a lock held by a live
 # pid (refused after about 2 s, exit 3, the file unchanged), a lock whose pid
 # is dead (removed, the write goes through), a file another program changed
-# after Radar's read (exit 4, nothing written), no file yet, and the vendored
+# after Simul's read (exit 4, nothing written), no file yet, and the vendored
 # fixtures' wrapper. XDG_CONFIG_HOME and XDG_STATE_HOME point at the temp
 # folder, and the real ~/.config/agent-areas/areas.json must be exactly
 # as it was before (or still absent).
@@ -57,7 +57,7 @@ removals=$(sh -x "$SCRIPT" "$reg" "$lock" "$t" present <"$tmp/now" 2>&1 | grep -
 check "a write: the lock is removed exactly once ($removals)" $([ "$removals" = 1 ] && echo 0 || echo 1)
 cp "$tmp/seen-by-other" "$reg"
 
-# A file appeared where Radar saw none: exit 4.
+# A file appeared where Simul saw none: exit 4.
 t=$(newtmp '{"v":4}')
 sh "$SCRIPT" "$reg" "$lock" "$t" absent </dev/null
 check "a file appeared after a read of none: exit 4" $([ $? = 4 ] && echo 0 || echo 1)
@@ -91,7 +91,7 @@ sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg" >/dev/null
 check "a lock with no pid yet: refused, not removed" $([ $? = 3 ] && [ -d "$lock" ] && echo 0 || echo 1)
 rmdir "$lock"
 
-# Two writers that read the same text: one writes, the other gets exit 4 (Radar then reads again).
+# Two writers that read the same text: one writes, the other gets exit 4 (Simul then reads again).
 printf '%s\n' '{"v":8}' >"$reg"
 cp "$reg" "$tmp/v8"
 t1=$(newtmp '{"v":"a"}'); t2=$(newtmp '{"v":"b"}')
@@ -116,12 +116,12 @@ local initial = J.encode(J.decode([[{
     {"name":"pim","paths":["~/pim"],"modes":["Personal"],"from":"seed"}
   ],
   "restricted":{"g":{"unknown":true}},"deny":{"l":{}},"neutral":["/usr"],
-  "editors":{"other":{"untouched":true},"agent-radar":{"seeded":1}}
+  "editors":{"other":{"untouched":true},"simul":{"seeded":1}}
 }]]))
 local files = { [path] = initial }
 local requests, runs, writes, changed = {}, 0, 0, 0
 local io = {
-	getenv = function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/focus-writer", AGENT_RADAR_FIXTURE="1"})[k] end,
+	getenv = function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/focus-writer", SIMUL_FIXTURE="1"})[k] end,
 	fs = {
 		exists = function(p) return files[p] ~= nil end,
 		read = function(p) return assert(files[p]) end,

@@ -1,5 +1,5 @@
 --!strict
--- Agent Radar's roster block, host half (it shares the host VM, so it reads the
+-- Simul's roster block, host half (it shares the host VM, so it reads the
 -- transcript facts the host holds in memory). The window half lists the agents
 -- and acts; this block draws and owns the UI state: view, lane, cursor, the open
 -- card, drafts, the open sheet, pending receipts and the full-text request. The
@@ -50,7 +50,7 @@ local U = require("./lib/ui")
 local ViewState = require("./lib/view_state")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
-local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("AGENT_RADAR_FIXTURE") == "1"
+local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
 local radar = require("./radar")
@@ -68,7 +68,7 @@ local PANES_EVERY = 8
 local SETTINGS_KEY = "settings"
 local SETTINGS_OPEN_KEY = "settings_open"
 local SETTINGS_SEEN_KEY = "settings_open_seen"
-local TITLE = "Agent Radar"
+local TITLE = "Simul"
 
 local LANE_SET: { [string]: boolean } = { needs = true, working = true, idle = true }
 
@@ -172,7 +172,7 @@ local warned: { [string]: boolean } = {}
 local function warn_once(key: string, ...: any)
 	if not warned[key] then
 		warned[key] = true
-		tern.log.warn("agent-radar roster:", ...)
+		tern.log.warn("simul roster:", ...)
 	end
 end
 
@@ -317,7 +317,7 @@ end
 local function read_settings(raw: any): C.Settings
 	if fixture.enabled then
 		raw = if type(raw) == "table" then table.clone(raw) else {}
-		if raw.domain_focus == nil then raw.domain_focus = tern.getenv("AGENT_RADAR_DOMAIN_FOCUS") == "1" end
+		if raw.domain_focus == nil then raw.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
 	end
 	local base = radar.settings(raw)
 	return {
@@ -538,7 +538,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else (roster :: any).focus_past or Past.view(now),
 		summaries = Past.summaries(),
 		layers = (roster :: any).focus_layers or Layers.view(),
-		roots_env = tern.getenv("AGENT_RADAR_ROOTS"),
+		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- Closes waiting for their undo time (lib/close_undo.luau).
 		held = require("./lib/close_undo").view(roster),
 		-- The card's answers to forms (omp's drawer in the open card), and the
@@ -1057,7 +1057,7 @@ end
 -- A session being resumed gives way to its agent's own line once the list
 -- holds its pane, and that agent's card opens: the resumed agent becomes the
 -- active card in the view on screen (user, 2026-11-12: "resuming a session
--- in radar should make it the active card"). The claim then keeps the session
+-- in Simul should make it the active card"). The claim then keeps the session
 -- off the card's last line until the host's look sees it run. A session with
 -- no agent after TIME.resume_wait_s gives its line back and shows again. A
 -- search filter that hides the resumed agent is cleared.
@@ -1917,7 +1917,7 @@ local function look(roster: Roster): boolean
 			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
 	end
-	if not current and not (fixture.enabled and tern.getenv("AGENT_RADAR_FIXTURE_LOADING") == "1") then
+	if not current and not (fixture.enabled and tern.getenv("SIMUL_FIXTURE_LOADING") == "1") then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
 		if ok and type(raw) == "table" then
 			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
@@ -2063,7 +2063,7 @@ local function publish_blocks()
 		if Registry.keep(now_live, closed_at, roster.opened_at) then
 			table.insert(ordered, roster)
 		else
-			tern.log.warn("agent-radar roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
+			tern.log.warn("simul roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
 			Past.want(pane, nil)
 			Layers.want(pane, nil)
@@ -2092,7 +2092,7 @@ local function publish_blocks()
 	local signature = table.concat(panes, ",") .. "|" .. table.concat(extra, ",")
 	if signature ~= blocks_published then
 		blocks_published = signature
-		tern.log.warn("agent-radar roster:", "rosters served: " .. (if #panes == 0 then "none" else table.concat(panes, ",")) .. (if #extra > 0 then "; past the limit: " .. table.concat(extra, ",") else ""))
+		tern.log.warn("simul roster:", "rosters served: " .. (if #panes == 0 then "none" else table.concat(panes, ",")) .. (if #extra > 0 then "; past the limit: " .. table.concat(extra, ",") else ""))
 		local list = tern.json.array()
 		for _, pane in panes do
 			table.insert(list, pane)
@@ -2105,7 +2105,7 @@ local function publish_blocks()
 	end
 end
 
--- The palette's "Agent Radar settings" writes kv `settings_open` (the window is
+-- The palette's "Simul settings" writes kv `settings_open` (the window is
 -- its one writer) and shows the roster. The first roster there is consumes the
 -- request, whether it existed before the command or was opened by it; a request
 -- no roster has consumed stays. The host half remembers what it consumed in
@@ -2157,7 +2157,7 @@ end
 -- no retry (Tern 0.9.9; the user's Tern, 2026-11-02 10:22:10 to 10:24:44): its
 -- rosters keep their last list, every send says `not updating`, and the bar
 -- and the toasts stop. When this host run has watched a roster's list stay
--- stale (Model.revive_next), the block reloads Agent Radar with the Tern CLI
+-- stale (Model.revive_next), the block reloads Simul with the Tern CLI
 -- the host half publishes (kv `cli`), says so in a toast and writes kv
 -- `revive_v1`, so a stale spell gets only a few reloads, further and further
 -- apart, and a window half that cannot load is not reloaded in a loop. A
@@ -2178,13 +2178,13 @@ local function revive(roster: Roster, record: C.Revive)
 		warn_once("revive", "the window half stopped writing the list; no Tern CLI to reload the plugin with")
 		return
 	end
-	tern.log.warn("agent-radar roster: the window half stopped writing the list; reloading the plugin", string.format("list %d s old, reload %d", now - record.list_at, record.tries))
+	tern.log.warn("simul roster: the window half stopped writing the list; reloading the plugin", string.format("list %d s old, reload %d", now - record.list_at, record.tries))
 	pcall(function()
-		roster.cx:toast("info", "Agent Radar stopped updating", "Reloading it")
+		roster.cx:toast("info", "Simul stopped updating", "Reloading it")
 	end)
 	local started, err = pcall(tern.process.run, { cli, "plugin", "reload", tern.plugin.id }, { timeout_ms = 30000 }, function(result: ProcessResult, _cx: any)
 		if result.status ~= 0 then
-			tern.log.warn("agent-radar roster: the reload failed", result.status, result.stderr)
+			tern.log.warn("simul roster: the reload failed", result.status, result.stderr)
 		end
 	end)
 	if not started then
@@ -2435,7 +2435,7 @@ local function tick()
 	-- A kv write that the other process's write undid goes out again (lib/kv.luau).
 	local ok_kv, wrote = pcall(require("./lib/kv").check, tern)
 	if ok_kv and #wrote > 0 then
-		tern.log.warn("agent-radar roster: a kv write was lost; written again", table.concat(wrote, ", "))
+		tern.log.warn("simul roster: a kv write was lost; written again", table.concat(wrote, ", "))
 	end
 	if ticks % PANES_EVERY == 0 then
 		local ok, err = pcall(publish_blocks)
@@ -2790,12 +2790,12 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct, brief)
 		-- Where a new project goes: the new projects folder setting, else
-		-- AGENT_RADAR_ROOTS' first folder, else `~`; a sandbox's is its own
+		-- SIMUL_ROOTS' first folder, else `~`; a sandbox's is its own
 		-- folder under /tmp, so no fixture run makes a real folder.
 		Route.extra(sheet).root = require("./lib/new_folder").root(
 			roster.settings.project_root,
-			tern.getenv("AGENT_RADAR_ROOTS"),
-			if fixture.enabled then (tern.getenv("AGENT_RADAR_FIXTURE_NEW_ROOT") or require("./lib/new_folder").FIXTURE_ROOT) else nil
+			tern.getenv("SIMUL_ROOTS"),
+			if fixture.enabled then (tern.getenv("SIMUL_FIXTURE_NEW_ROOT") or require("./lib/new_folder").FIXTURE_ROOT) else nil
 		)
 		-- On a narrow screen step 1's search is the one row's field
 		-- (lib/v_row.luau `row`); resize moves it.
@@ -3281,7 +3281,7 @@ end
 -- folds out and the open card hands on, as a close does, while the record
 -- goes to omp. A final answer (a form's Submit, the Review's Submit, the only
 -- question's pick or checks: user, 2026-11-14, "eagerly accept the final
--- send ... i want radar to feel snappy"), and a plain reply or quick reply
+-- send ... i want Simul to feel snappy"), and a plain reply or quick reply
 -- (the same day: "are regular responses sent eagerly?" "yes do it"). It
 -- stays folded until the ack (`sent_out`); a refusal or a failed delivery
 -- brings it back with its reason (and a reply's text in its field).
@@ -4249,7 +4249,7 @@ local function paste_image(roster: Roster, key: any): boolean
 			notice(roster, "The clipboard holds no image")
 		else
 			notice(roster, "Could not save the clipboard's image")
-			tern.log.warn("agent-radar roster: clip-image.sh failed", result.status, result.stderr)
+			tern.log.warn("simul roster: clip-image.sh failed", result.status, result.stderr)
 		end
 		pcall(function()
 			roster.cx:render()
@@ -4991,7 +4991,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
 			or command == "compact snapcompact" or command == "compact remote"
-			or command == "radar-uncompact snapcompact" or command == "radar-uncompact full"
+			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
+			or command == "radar-uncompact snapcompact" or command == "radar-uncompact full" -- rename transition (Agent Radar → Simul): remove in phase 3
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
 			local draft = Reply.draft(roster.ui, agent, os.time())
@@ -6131,7 +6132,7 @@ tern.block.define("roster", {
 		elseif ev.ev == "select" and require("./lib/drawer").select(roster, ev) then
 			-- A row or a tab of omp's drawer in the open card (lib/drawer.luau).
 		elseif ev.ev == "focus" and type(ev.id) == "string" and require("./lib/v_drawer").focus_target(roster.ui, ev.id) ~= nil then
-			-- One of Radar's fields in omp's drawer (lib/drawer.luau). An open
+			-- One of Simul's fields in omp's drawer (lib/drawer.luau). An open
 			-- search closes first, as before any other field (`on_focus`).
 			if roster.ui.search_open then
 				close_search(roster, false)

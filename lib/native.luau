@@ -8,7 +8,7 @@
 -- caret. Typing and deleting with no selection, Enter, Tab and Esc stay keys,
 -- which lib/textedit.luau and lib/reply.luau edit at the buffer's cursor.
 --
--- Radar routes keys by its own state to one field (`Native.path`: the
+-- Simul routes keys by its own state to one field (`Native.path`: the
 -- sheet's field, the open search, the editing card's reply or dialog field),
 -- so that field is the one that must hold Tern's focus, and an `edit` event
 -- for any other field is ignored. The buffers count characters; the edit and

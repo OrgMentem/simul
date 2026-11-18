@@ -167,7 +167,7 @@ do
 	check("the reply is kept in view", table.find(log, "reveal") ~= nil)
 	-- Paste of a copied image file over a selection: the selection goes, the image comes in.
 	table.clear(log)
-	check("an image path over a selection is an image paste", Native.event(r, edit(path, 0, 5, "/tmp/agent-radar/a.png", 22, 12), h) and draft.buf.text == Images.ICON .. "#1 " .. " woZrld" and table.find(log, "paste:/tmp/agent-radar/a.png") ~= nil, table.concat(log, " | ") .. " " .. draft.buf.text)
+	check("an image path over a selection is an image paste", Native.event(r, edit(path, 0, 5, "/tmp/simul/a.png", 22, 12), h) and draft.buf.text == Images.ICON .. "#1 " .. " woZrld" and table.find(log, "paste:/tmp/simul/a.png") ~= nil, table.concat(log, " | ") .. " " .. draft.buf.text)
 	-- Images: a token cut by a native edit is plain text again; decor follows the text.
 	local Images = require("../lib/images")
 	draft.buf.text, draft.buf.cursor, draft.buf.images = "see " .. Images.ICON .. "#1 now", 0, { "/tmp/x.png" }
@@ -191,7 +191,7 @@ do
 	local draft = Reply.draft(r.ui, agent, sample.now)
 	check("the prediction fills the empty field", draft.buf.text == "run the tests" and draft.predicted == "run the tests", draft.buf.text)
 	local path = Native.path(r, h)
-	local pasted = "/tmp/agent-radar/a.png"
+	local pasted = "/tmp/simul/a.png"
 	check("the edit goes in", Native.event(r, edit(path, 0, 13, pasted, #pasted, 13), h))
 	check("only the image is left", draft.buf.text == Images.ICON .. "#1 ", draft.buf.text)
 	local again = Reply.draft(r.ui, agent, sample.now)

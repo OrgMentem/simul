@@ -2,7 +2,7 @@
 
 ![The widget bar: Plugin segments, then the queue widget as a ring and as text](../assets/screenshots/widget.png)
 
-Tern 0.9.17's widget bar can show `agent-radar/queue` ("Agent Radar: needs
+Tern 0.9.17's widget bar can show `simul/queue` ("Simul: needs
 you", `lib/widget.luau`). Place it with palette › **Edit widgets…**; a fresh
 Tern has no widget bar until you place a widget. The status segments above
 are unchanged, so each window can show the segments, the widget or both.
@@ -23,8 +23,8 @@ are unchanged, so each window can show the segments, the widget or both.
 - **Tooltip:** two columns: the head, its cache and where the lifetime comes
   from, the queue order, up to 6 queued agents with reason and cache, the
   working and idle counts, and what a click does.
-- **Click:** `plugin.agent-radar.attention-head` (the head agent); with the
-  queue empty, `plugin.agent-radar.open`.
+- **Click:** `plugin.simul.attention-head` (the head agent); with the
+  queue empty, `plugin.simul.open`.
 
 It counts this window's agents, as the segments do, and redraws with each
 poll (every 3 s). `bash tools/shots.sh widget` takes `docs/assets/screenshots/widget.png` from

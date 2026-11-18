@@ -1,23 +1,23 @@
 /* Base: tokens, root layout, shared parts. View files end with narrow (1100/640px) and phone (520px) blocks. */
 
 /* Key caps in lowercase; a shift+letter key keeps one capital cap (C9). */
-[data-surface^='plugin.agent-radar.'] .kbd,
-[data-surface^='plugin.agent-radar.'] .sf-t-key {
+[data-surface^='plugin.simul.'] .kbd,
+[data-surface^='plugin.simul.'] .sf-t-key {
 	text-transform: lowercase;
 }
-[data-surface^='plugin.agent-radar.'] [data-role='key-upper'] .kbd {
+[data-surface^='plugin.simul.'] [data-role='key-upper'] .kbd {
 	text-transform: none;
 }
 
 /* Agent text is untrusted: no one-click Run on its code blocks (Copy stays). */
-[data-surface^='plugin.agent-radar.'] .sf-md .code-run {
+[data-surface^='plugin.simul.'] .sf-md .code-run {
 	display: none;
 }
 
 /* ---------------------------------------------------------------- tokens */
 
 /* Every colour is a Tern theme token (user, 2026-10-31: "follow Tern themes"). */
-.sf-region[data-surface='plugin.agent-radar.roster'] {
+.sf-region[data-surface='plugin.simul.roster'] {
 	/* Card fill is Tern's --tv-bg, as an omp block's; header band is the text at 6% (user, 2026-11-01). */
 	--ar-surface: var(--tv-bg, var(--sf-card-bg));
 	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
@@ -61,21 +61,21 @@
    open find pill, the new-agent search, the new-agent message's box. A find
    filter kept after its field closes keeps its accent edge (top.css): it is a
    state, not the typing. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-active .sf-editor,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-active .sf-editor,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row .ar-row-find.is-open,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-field.is-filter.is-active .sf-input,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-field.is-message.is-active {
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply.is-active .sf-editor,
+.sf-region[data-surface='plugin.simul.roster'] .ar-field.is-active .sf-editor,
+.sf-region[data-surface='plugin.simul.roster'] .ar-row .ar-row-find.is-open,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-field.is-filter.is-active .sf-input,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-field.is-message.is-active {
 	border-color: var(--ar-field-on);
 }
 /* The editor always draws a caret: only the active field shows it. */
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
 	visibility: visible;
 	opacity: 1;
 	background: var(--t1);
 	animation: sf-blink 1.06s steps(2) infinite;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
 	visibility: hidden;
 }
 /* Tern rings every focused editor and input with an inset accent line (0,2,0:
@@ -83,7 +83,7 @@
    Inside the field's own edge it showed as a faint blue second edge (user,
    2026-11-18, 0.158.0). The find field's input drops it in top.css, with its
    other resets. */
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
 	outline: none;
 	box-shadow: none;
 }
@@ -98,7 +98,7 @@
 .is-c7 { --ar-tile: var(--ar-c7); }
 .is-c8 { --ar-tile: var(--ar-c8); }
 
-.sf-main[data-surface='plugin.agent-radar.roster'] {
+.sf-main[data-surface='plugin.simul.roster'] {
 	display: flex;
 	flex-direction: column;
 	gap: 0;
@@ -109,7 +109,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] button {
+.sf-region[data-surface='plugin.simul.roster'] button {
 	border: 0;
 	background: none;
 	margin: 0;
@@ -120,7 +120,7 @@
 	text-align: left;
 }
 /* Tern 0.9.9+ draws every button as a ringed chip; ours stay borderless (user, 2026-11-01: "additional borders are worse"). (0,0,2): above Tern's (0,0,1), below any class rule. */
-div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
+div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	display: block;
 	align-items: stretch;
 	justify-content: flex-start;
@@ -134,8 +134,8 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	transition: none;
 }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .sf-icon,
-.sf-region[data-surface='plugin.agent-radar.roster'] svg.ico {
+.sf-region[data-surface='plugin.simul.roster'] .sf-icon,
+.sf-region[data-surface='plugin.simul.roster'] svg.ico {
 	width: 14px;
 	height: 14px;
 	flex: none;
@@ -174,18 +174,18 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 
 /* Shared pill declarations keep each selector's original specificity. */
 .ar-chip,
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-pold,.ar-mk-pick) {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-lchip,.ar-pold,.ar-mk-pick) {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
 }
 .ar-chip,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
 	height: 20px;
 	font-size: 11.5px;
 }
 .ar-chip,
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-pold) {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-lchip,.ar-pold) {
 	border-radius: var(--ar-rp);
 }
 .ar-chip {
@@ -194,7 +194,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	white-space: nowrap;
 }
 .ar-chip, .ar-qa-pill-t, .ar-ses-file, .ar-ses-more,
-.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-naf-pill) {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-lchip,.ar-naf-pill) {
 	color: var(--t2);
 }
 
@@ -207,8 +207,8 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-app .ar-naf-scroll,
 .ar-app .ar-naf-work,
 .ar-app .ar-naf-field.is-message > .sf-editor,
-[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll,
-[data-surface^='plugin.agent-radar.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll,
+[data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll,
+[data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor.capped > .sf-ed-scroll,
 .ar-pg-scroll,
 .ar-qa-scroll {
 	scrollbar-width: thin;
@@ -230,7 +230,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 }
 
 /* Region prefix: the (0,2,1) reset above would strip padding, border, colour. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -242,19 +242,19 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-primary {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-primary {
 	background: var(--ar-primary);
 	border-color: transparent;
 	color: var(--sf-c-accent);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-danger {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-danger {
 	color: var(--sf-c-error);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-off {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-off {
 	opacity: 0.45;
 }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn {
+.sf-region[data-surface='plugin.simul.roster'] .ar-ibtn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -265,21 +265,21 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	color: var(--t2);
 }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-btn:hover {
 	background: var(--sf-shade);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] button:focus-visible {
+.sf-region[data-surface='plugin.simul.roster'] button:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .sf-list .sf-item.sel::after,
-.sf-region[data-surface='plugin.agent-radar.roster'] .pk-selbar::before {
+.sf-region[data-surface='plugin.simul.roster'] .sf-list .sf-item.sel::after,
+.sf-region[data-surface='plugin.simul.roster'] .pk-selbar::before {
 	display: none;
 }
 
 /* Include editor carets and all motion. */
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] * {
+	.sf-region[data-surface='plugin.simul.roster'] * {
 		animation: none !important;
 		transition: none !important;
 	}
@@ -359,21 +359,21 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ibtn {
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-btn {
 		min-height: 34px;
 	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-ibtn {
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-btn {
 		min-height: 34px;
 	}
 }
@@ -381,7 +381,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 
 @media (max-width: 520px) {
 	/* Drop Tern's 6px region padding (user, 2026-11-01: "use more of the space at the bottom"); one class stronger than its rule. */
-	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.agent-radar.roster'] {
+	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.simul.roster'] {
 		padding-bottom: 0;
 	}
 }
@@ -393,18 +393,18 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-app .ar-naf-tap,
 .ar-app .ar-tap { position: absolute; inset: 0; opacity: 0; }
 .ar-keep-tap { z-index: 2; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-keep-tap > .sf-editor,
-.sf-layer[data-surface='plugin.agent-radar.roster'] .ar-keep-tap > .sf-editor,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-keep-back > .sf-editor,
-.sf-layer[data-surface='plugin.agent-radar.roster'] .ar-keep-back > .sf-editor,
+.sf-region[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
+.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
+.sf-region[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
+.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
 .ar-app .ar-naf-tap .sf-editor,
 .ar-app .ar-tap .sf-editor {
 	width: 100%; height: 100%; min-height: 0; padding: 0; border: none;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-keep-tap > .sf-editor,
-.sf-layer[data-surface='plugin.agent-radar.roster'] .ar-keep-tap > .sf-editor,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-keep-back > .sf-editor,
-.sf-layer[data-surface='plugin.agent-radar.roster'] .ar-keep-back > .sf-editor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
+.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
+.sf-region[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
+.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor {
 	max-height: none; margin: 0; flex: none;
 }
 .ar-keep-inner { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; gap: inherit; }
@@ -421,7 +421,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	position: sticky; inset: auto; bottom: 0; height: 0; min-height: 0;
 	flex: 0 0 auto; margin: auto -12px 0; width: calc(100% + 24px);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane-body > .ar-keep-inner > .ar-keep-back > .sf-editor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-lane-body > .ar-keep-inner > .ar-keep-back > .sf-editor {
 	position: absolute; bottom: 0; height: 100vh;
 }
 .ar-keep-control .sf-act { position: relative; z-index: 3; }

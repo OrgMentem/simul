@@ -45,7 +45,7 @@ return function(source)
 	eq(missing.logs[1], missing.M.text.waiting, "missing export: waiting line")
 	eq(missing.logs[2], missing.M.text.closed, "missing export: closed line")
 	eq(#missing.hotkeys, 1, "missing export: hotkey bound once")
-	missing.hotkeys[1].callback(); missing.urls["agent-radar"](); missing.M.on_message("agent:prev")
+	missing.hotkeys[1].callback(); missing.urls["simul"](); missing.M.on_message("agent:prev")
 	eq(missing.strokes, 3, "missing export: hotkey URL and kanata callbacks work")
 	eq(missing.M.kanata_timer.active, true, "missing export: kanata timer stays active")
 	missing.dirs[missing.export_dir], missing.files[missing.attention] = true, live

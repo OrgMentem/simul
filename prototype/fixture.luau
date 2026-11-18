@@ -3,7 +3,7 @@
 -- and nothing here reaches a real pane: every verb is a stub that records what
 -- it was asked and changes the fixture's own state in kv.
 --
--- Active only with AGENT_RADAR_FIXTURE=1 and a sandbox TERN_CONFIG_DIR. The
+-- Active only with SIMUL_FIXTURE=1 and a sandbox TERN_CONFIG_DIR. The
 -- window half lists `fixture.agents(now)` instead of `cx.agents:list()`, takes
 -- `fixture.sessions()` for its Tern sessions, reads `fixture.turns(now)`
 -- instead of the host's `turns_v2` and an agent's ask dialog from
@@ -37,8 +37,8 @@ local function live(): boolean
 		return false
 	end
 	local config = api.getenv("TERN_CONFIG_DIR") or ""
-	return api.getenv("AGENT_RADAR_FIXTURE") == "1"
-		and string.sub(config, 1, #"/tmp/tern-sandbox/agent-radar/") == "/tmp/tern-sandbox/agent-radar/"
+	return api.getenv("SIMUL_FIXTURE") == "1"
+		and string.sub(config, 1, #"/tmp/tern-sandbox/simul/") == "/tmp/tern-sandbox/simul/"
 end
 fixture.enabled = live()
 
@@ -46,7 +46,7 @@ fixture.enabled = live()
 -- stub. Seed the existing publisher overrides before its first send.
 local export_ready = false
 function fixture.export_ready(): boolean
-	if not fixture.enabled or tern.getenv("AGENT_RADAR_FIXTURE_EXPORT") ~= "1" then return false end
+	if not fixture.enabled or tern.getenv("SIMUL_FIXTURE_EXPORT") ~= "1" then return false end
 	if export_ready then return true end
 	local state = tern.getenv("XDG_STATE_HOME") or ""
 	if not (string.match(state, "^/tmp/.") or string.match(state, "^/private/tmp/.")
@@ -54,7 +54,7 @@ function fixture.export_ready(): boolean
 	local stub = state .. "/bin/sketchybar"
 	if not tern.fs.exists(stub) then return false end
 	require("../lib/kv").set(tern, "sketchybar", stub)
-	require("../lib/kv").set(tern, "export_dir", state .. "/agent-radar")
+	require("../lib/kv").set(tern, "export_dir", state .. "/simul")
 	export_ready = true
 	return true
 end
@@ -122,7 +122,7 @@ local function project_dir(project: string): string
 		local dir = require("./focus/cases").dir(project)
 		if dir ~= nil then return dir end
 	end
-	local root = tern.getenv("AGENT_RADAR_FIXTURE_ROOT")
+	local root = tern.getenv("SIMUL_FIXTURE_ROOT")
 	return (root or "/work") .. "/" .. project
 end
 
@@ -177,7 +177,7 @@ fixture.SENDS = { "sent", "not_delivered", "unconfirmed", "changed", "unreadable
 
 local LATEST = "0.70.0"
 local OLD = "0.69.0"
-local DEFAULT_DIR = "/tmp/agent-radar-fixture"
+local DEFAULT_DIR = "/tmp/simul-fixture"
 local DELIVER_AFTER_S = 1.5
 -- A steer or follow-up to a working agent waits in its queue this long, as
 -- omp holds one until the running tool ends (`recall` can take it back).
@@ -224,7 +224,7 @@ function fixture.scenario(): string
 	if type(name) == "string" and listed(name, fixture.SCENARIOS) then
 		return name
 	end
-	local first = tern.getenv("AGENT_RADAR_FIXTURE_SCENARIO")
+	local first = tern.getenv("SIMUL_FIXTURE_SCENARIO")
 	if first ~= nil and listed(first, fixture.SCENARIOS) then
 		return first
 	end
@@ -686,10 +686,10 @@ local LAYER_FORGE: { [string]: C.LayerForge } = {
 	["kiln-tools"] = { pr = 1, is = 2 },
 }
 
--- AGENT_RADAR_FIXTURE_HAVE lists the sources the fixture machine has
+-- SIMUL_FIXTURE_HAVE lists the sources the fixture machine has
 -- (default "rumen,forge"; "forge" shows a machine without rumen).
 local function fixture_have(): C.LayersHave
-	local list = "," .. (tern.getenv("AGENT_RADAR_FIXTURE_HAVE") or "rumen,forge") .. ","
+	local list = "," .. (tern.getenv("SIMUL_FIXTURE_HAVE") or "rumen,forge") .. ","
 	return { rumen = string.find(list, ",rumen,", 1, true) ~= nil, forge = string.find(list, ",forge,", 1, true) ~= nil }
 end
 
@@ -1620,24 +1620,24 @@ local function askshape(): { Spec }
 	end
 	-- Requests the reply does not quote, so the tray lists them: one optional
 	-- decide under a long reply, two requests, one marked and one not.
-	add(9520, "CARD: Match under-header gradient", "agent-radar", 9000, "The screenshot run is still going. Meanwhile I checked both larger refactors.\n\n**Type check: not worth a gate now.** I tried `luau-lsp` 1.70.1, with `tern.d.luau` loaded as definitions; plain `luau-analyze` cannot load that file. It reports 351 distinct errors. I sampled them, and most are false alarms from the analyzer itself, not faults in Radar:\n\n- `local ok, err = pcall(...)` gives \"Function only returns 1 value\" 60 times.\n- Optional fields read after a nil check give \"Value of type X? could be nil\" 112 times.\n- Table literals passed to typed parameters give \"Type is not compatible\" 95 times.\n\n**Roster split: worth doing after this release.** `roster.luau` is 6,100 lines and sits at 198 of 200 top-level locals. Splitting the act table and the key handler into `lib/` modules frees 40 locals and makes each file reviewable on its own.\n\nThe split touches every act, so it should land between releases, not during one.", "Say when to start the roster split", {
+	add(9520, "CARD: Match under-header gradient", "simul", 9000, "The screenshot run is still going. Meanwhile I checked both larger refactors.\n\n**Type check: not worth a gate now.** I tried `luau-lsp` 1.70.1, with `tern.d.luau` loaded as definitions; plain `luau-analyze` cannot load that file. It reports 351 distinct errors. I sampled them, and most are false alarms from the analyzer itself, not faults in Simul:\n\n- `local ok, err = pcall(...)` gives \"Function only returns 1 value\" 60 times.\n- Optional fields read after a nil check give \"Value of type X? could be nil\" 112 times.\n- Table literals passed to typed parameters give \"Type is not compatible\" 95 times.\n\n**Roster split: worth doing after this release.** `roster.luau` is 6,100 lines and sits at 198 of 200 top-level locals. Splitting the act table and the key handler into `lib/` modules frees 40 locals and makes each file reviewable on its own.\n\nThe split touches every act, so it should land between releases, not during one.", "Say when to start the roster split", {
 		{ quote = "The roster split can start after this release.", kind = "decide", need = "Say when to start the roster split", required = false, only_user = true, answer = "open" },
 	})
-	add(9521, "SPLIT: Two open calls", "agent-radar", 8000, "Both refactors are scoped. I need two calls from you before I start.", "Choose the order", {
+	add(9521, "SPLIT: Two open calls", "simul", 8000, "Both refactors are scoped. I need two calls from you before I start.", "Choose the order", {
 		{ quote = "Pick which refactor goes first.", kind = "decide", need = "Choose which refactor goes first", required = true, only_user = true, answer = "choice", options = { "the roster split", "the type gate" }, recommended = "the roster split" },
 		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
 	})
-	add(9522, "MIXED: One marked, one not", "agent-radar", 7000, "The split is ready to start. Should I start the roster split now?", "Say if the split starts now", {
+	add(9522, "MIXED: One marked, one not", "simul", 7000, "The split is ready to start. Should I start the roster split now?", "Say if the split starts now", {
 		{ quote = "Should I start the roster split now?", kind = "decide", need = "Say if the split starts now", required = true, only_user = true, answer = "yes_no" },
 		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
 	})
 	local toasts = "## Options\n\n1. **Remove both settings and the toasts.** You lose the notice for a visible pane without focus, and that pane is already on the screen. This is the clean choice. It also removes two rows from the Settings sheet and the README.\n2. **Keep the toasts, but skip them while a roster shows the agents view.** This removes the one double notice. It adds a check on the roster's state.\n3. **Keep the current behavior.**\n\nI recommend option 1. I made no changes. Tell me which option to build."
-	add(9501, "TOASTS: Toast settings vs banners", "agent-radar", 240, toasts, "Tell me which option to build.", {
+	add(9501, "TOASTS: Toast settings vs banners", "simul", 240, toasts, "Tell me which option to build.", {
 		{ quote = "Tell me which option to build.", kind = "decide", need = "Choose which of the three options to build", required = true, only_user = true, answer = "choice",
 			options = { "1. Remove both settings and the toasts", "2. Keep the toasts, but skip them while a roster shows the agents view", "3. Keep the current behavior" }, recommended = "1. Remove both settings and the toasts" },
 	})
 	local badge = "Here are four questions. Each one should get its own mark, so the badge should show 4.\n\n1. Should the badge show a count only for questions that must be answered, or for optional ones too?\n2. Which icon do you want on the button: the checklist icon it uses now, or a question-mark icon?\n3. When you answer the last open question, should the button go away, or stay without a badge?\n4. Optional: do you also want this button on the Mac, or only on the phone?"
-	add(9502, "BADGE: Ask button questions", "agent-radar", 420, badge, "Should the badge show a count only for questions that must be answered, or for optional ones too?", {
+	add(9502, "BADGE: Ask button questions", "simul", 420, badge, "Should the badge show a count only for questions that must be answered, or for optional ones too?", {
 		{ quote = "Should the badge show a count only for questions that must be answered, or for optional ones too?", kind = "decide", need = "Choose what the badge counts", required = true, only_user = true, answer = "choice",
 			options = { "only questions that must be answered", "optional ones too" } },
 		{ quote = "Which icon do you want on the button: the checklist icon it uses now, or a question-mark icon?", kind = "decide", need = "Choose the button's icon", required = true, only_user = true, answer = "choice",
@@ -1653,7 +1653,7 @@ local function askshape(): { Spec }
 			options = { "orbit-maps/.build", "pixel-forge/target", "the Chrome clones", "the +forks build folders" } },
 	})
 	local release = "I removed the prototype worktree and branch.\n\n**Your decision:**\n1. Wait until the other session commits. Then I rebase, take the next free version (0.96.0 or 0.97.0), and release. This is the safe option.\n2. Release now from the branch with `tern-release`. The live Tern then runs code that is not on `main`. The other session's next release from the checkout would drop this feature."
-	add(9504, "UNDO: Close with undo", "agent-radar", 1300, release, "Your decision:", {
+	add(9504, "UNDO: Close with undo", "simul", 1300, release, "Your decision:", {
 		{ quote = "Your decision:", kind = "decide", need = "Choose between waiting and releasing now", required = true, only_user = true, answer = "choice",
 			options = { "1. Wait until the other session commits", "2. Release now from the branch" }, recommended = "1. Wait until the other session commits" },
 	})
@@ -1670,11 +1670,11 @@ local function askshape(): { Spec }
 		{ quote = "Should I create a dedicated Grok Bot for model research?", kind = "decide", need = "Decide whether to create a Grok Bot", required = true, only_user = true, answer = "yes_no" },
 	})
 	local fix = "Yes, I recommend the fix. The 10 px offset is small, but it causes a visible move. At the end of the undo time, the open card jumps 10 px up.\n\n**Fix.** Give `.ar-card.is-held` the same height as a header below the open card.\n\nDo you want me to make the fix? I would check it in the sandbox with the same last-card and first-card closes, and then release it as 0.106.3."
-	add(9506, "HELD: Undo line jump", "agent-radar", 2600, fix, "Do you want me to make the fix?", {
+	add(9506, "HELD: Undo line jump", "simul", 2600, fix, "Do you want me to make the fix?", {
 		{ quote = "Do you want me to make the fix?", kind = "decide", need = "Approve the fix", required = true, only_user = true, answer = "yes_no", recommended = "yes" },
 	})
-	local thumb = "The left rail now sits hard against the edge, the same as the right rail. The change is in `agent-radar/rail.css`, and the version is now 0.100.1.\n\nTest this on the iPhone. If you aim at the bar and miss, the alternative is to keep the bar visually at the edge and widen the rail more."
-	add(9507, "THUMB: Left rail gap", "agent-radar", 3100, thumb, "Test this on the iPhone.", {
+	local thumb = "The left rail now sits hard against the edge, the same as the right rail. The change is in `simul/rail.css`, and the version is now 0.100.1.\n\nTest this on the iPhone. If you aim at the bar and miss, the alternative is to keep the bar visually at the edge and widen the rail more."
+	add(9507, "THUMB: Left rail gap", "simul", 3100, thumb, "Test this on the iPhone.", {
 		{ quote = "Test this on the iPhone.", kind = "check", need = "Test the left rail on the iPhone", required = true, only_user = true, answer = "open" },
 	})
 	local push = "The Renovate fix is live and the alert resolved at 15:31 UTC.\n\nStill open for you:\n- Look at the new Renovate PRs in the `tern-*` repos.\n- Decide when to push `718ae60`. It is your gallery work, and I did not push it."
@@ -1716,7 +1716,7 @@ local function reminder(): { Spec }
 			pane = 9251, state = "idle", title = "\u{f0453} FAULTS: Carry out the faults brief", project = "orbit-maps", age = 120,
 			model = "Opus 5.5", from = "working", alert = true, session = 6, result = "done", context = 0.44, version = LATEST,
 			cache = { age = 120, ttl = 3600 },
-			text = "I think you meant this message for the Agent Radar agent, so I sent it, unchanged, to SANDBX. " .. back,
+			text = "I think you meant this message for the Simul agent, so I sent it, unchanged, to SANDBX. " .. back,
 			reason = { kind = "asks", source = "classifier", need = back, confidence = 0.9, requests = { { quote = back, kind = "decide" } },
 				earlier = { requests = {
 					{ quote = "Do you want the partition design written as an ADR with a slice plan under `dev/plans/`?", kind = "decide" },
@@ -1916,14 +1916,14 @@ local function perf(): { Spec }
 	return specs
 end
 
--- The ask the user saw drawn badly on Radar's card
+-- The ask the user saw drawn badly on Simul's card
 -- (2026-11-17, an omp 18.22 HTML form): a fieldset whose legend is the
 -- question, context with bold and code, an ordered list and a closing
 -- paragraph, then three long radio options and Other; a second question; and
 -- a Notes tab with a textarea. The option texts after the first are written
 -- for the fixture.
 local COMPCT_HTML = [=[
-<form><fieldset><legend>Which flow should I prototype?</legend><p><strong>How it works today</strong> (code: <code>lib/v_cold.luau</code>). There are two separate entry points, and they share no state.</p><ol><li><strong>The drawer</strong> (a tap on the context line). A tab only sets the role for the next tap and does nothing alone. Radar keeps the tab in memory, so it shows again when you reopen the drawer. A choice is an <strong>action that runs at once</strong>, not a selection: Keep the summary: nothing runs. The drawer closes, and Radar keeps no record of your choice. Snapcompact or Full context: <code>/radar-uncompact …</code> runs in the pane now, before any message. If the smol tab is on, omp's Ctrl+P runs first.</li><li><strong>Send</strong>. If the agent is idle and cold and still has the idle summary, Radar holds the message. It asks the classifier (up to 8 s) and then shows the held row: "Replace the summary with snapcompact? … replace, then send / keep the summary". It shows the row when the rule says snapcompact. It also shows it for 1 summary in 5 (the "flip" field test). This row does not know about the drawer or the role tab.</li></ol><p>So "Keep the summary" in the drawer followed by Send asks you again. That is what you saw: the sandbox's classifier always recommends snapcompact. A snapcompact or full context from the drawer does stop the prompt, because after the step the idle summary is gone.</p><label><input type="radio" name="flow" value="one" checked> One decision, made in the drawer, applied at send (recommended). A tap on a choice selects it and runs nothing. The drawer shows the selection with a check when it opens again. The context line shows the plan, for example "snapcompact · smol". Send runs the plan in order (role switch, then the step, then your message) and asks nothing. If you send with no plan, the same drawer opens by itself with your message held and the recommendation for that message; a choice there runs and sends. The held row goes. Esc cancels, and the message stays in the field. The plan ends when the summary changes.</label><label><input type="radio" name="flow" value="now"> Act now, as today, and remember it. A choice runs at once. Radar records "kept" for the summary, so Send does not ask again until the summary changes. The drawer shows the last choice with a check.</label><label><input type="radio" name="flow" value="send"> Decide only at send. The drawer from the line only shows the facts and prices, and every choice happens in the held row when you send.</label></fieldset><fieldset><legend>With no message typed, can a choice in the drawer run at once?</legend><label><input type="radio" name="empty" value="run" checked> Yes: with an empty field, a choice runs at once, as today.</label><label><input type="radio" name="empty" value="plan"> No: it only sets the plan for the next send.</label></fieldset><fieldset><legend>Notes</legend><label>Anything else <textarea name="notes" placeholder="Optional"></textarea></label></fieldset></form>
+<form><fieldset><legend>Which flow should I prototype?</legend><p><strong>How it works today</strong> (code: <code>lib/v_cold.luau</code>). There are two separate entry points, and they share no state.</p><ol><li><strong>The drawer</strong> (a tap on the context line). A tab only sets the role for the next tap and does nothing alone. Simul keeps the tab in memory, so it shows again when you reopen the drawer. A choice is an <strong>action that runs at once</strong>, not a selection: Keep the summary: nothing runs. The drawer closes, and Simul keeps no record of your choice. Snapcompact or Full context: <code>/simul-uncompact …</code> runs in the pane now, before any message. If the smol tab is on, omp's Ctrl+P runs first.</li><li><strong>Send</strong>. If the agent is idle and cold and still has the idle summary, Simul holds the message. It asks the classifier (up to 8 s) and then shows the held row: "Replace the summary with snapcompact? … replace, then send / keep the summary". It shows the row when the rule says snapcompact. It also shows it for 1 summary in 5 (the "flip" field test). This row does not know about the drawer or the role tab.</li></ol><p>So "Keep the summary" in the drawer followed by Send asks you again. That is what you saw: the sandbox's classifier always recommends snapcompact. A snapcompact or full context from the drawer does stop the prompt, because after the step the idle summary is gone.</p><label><input type="radio" name="flow" value="one" checked> One decision, made in the drawer, applied at send (recommended). A tap on a choice selects it and runs nothing. The drawer shows the selection with a check when it opens again. The context line shows the plan, for example "snapcompact · smol". Send runs the plan in order (role switch, then the step, then your message) and asks nothing. If you send with no plan, the same drawer opens by itself with your message held and the recommendation for that message; a choice there runs and sends. The held row goes. Esc cancels, and the message stays in the field. The plan ends when the summary changes.</label><label><input type="radio" name="flow" value="now"> Act now, as today, and remember it. A choice runs at once. Simul records "kept" for the summary, so Send does not ask again until the summary changes. The drawer shows the last choice with a check.</label><label><input type="radio" name="flow" value="send"> Decide only at send. The drawer from the line only shows the facts and prices, and every choice happens in the held row when you send.</label></fieldset><fieldset><legend>With no message typed, can a choice in the drawer run at once?</legend><label><input type="radio" name="empty" value="run" checked> Yes: with an empty field, a choice runs at once, as today.</label><label><input type="radio" name="empty" value="plan"> No: it only sets the plan for the next send.</label></fieldset><fieldset><legend>Notes</legend><label>Anything else <textarea name="notes" placeholder="Optional"></textarea></label></fieldset></form>
 ]=]
 
 -- A form whose last question has options (the user's MENU ask of 2026-11-18):
@@ -1960,7 +1960,7 @@ local function askdrawer(): { Spec }
 		form_html = COMPCT_HTML,
 	})
 	table.insert(specs, {
-		pane = 9235, state = "waiting_input", title = "\u{f0453} MENU: Trim Radar card menu on mobile", project = "tern-plugins", age = 260,
+		pane = 9235, state = "waiting_input", title = "\u{f0453} MENU: Trim Simul card menu on mobile", project = "tern-plugins", age = 260,
 		model = "Opus 5.5", alert = true, session = 2, version = LATEST, context = 0.15,
 		text = "", turn_text = "",
 		cache = { age = 300, ttl = 3600 },
@@ -2153,7 +2153,7 @@ end
 -- The path of an agent's session file: the perf scenario's feeder files, else
 -- a path nothing opens.
 local function file_of(pane: number): string
-	local dir = tern.getenv("AGENT_RADAR_FIXTURE_DIR") or DEFAULT_DIR
+	local dir = tern.getenv("SIMUL_FIXTURE_DIR") or DEFAULT_DIR
 	return dir .. "/agent-" .. tostring(pane) .. ".jsonl"
 end
 
@@ -2326,7 +2326,7 @@ function fixture.agents(now: number): { radar.Agent }
 	for _, view in views(now) do
 		local agent = agent_of(view, t0)
 		if fixture.scenario() == "focus" then
-			local delay = tonumber(tern.getenv("AGENT_RADAR_FOCUS_LATE_S") or "")
+			local delay = tonumber(tern.getenv("SIMUL_FOCUS_LATE_S") or "")
 			require("./focus/cases").adjust(view.spec, agent, t0, now, if delay ~= nil then math.max(0, delay) else nil)
 		end
 		table.insert(out, agent)
@@ -2502,7 +2502,7 @@ function fixture.turns(now: number): C.Turns
 				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000, thresholds = spec.context_thresholds }, idle_compaction = OMP_IDLE,
 				-- omp's roles, role cycle and keys (FEED.md §4.9), as the window takes them.
 				roles = fixture.model_roles, cycle = fixture.model_cycle, keys = require("../lib/omp_keys").parse(fixture.omp_keybindings), bound_at = now - 86400,
-				-- `/radar-uncompact` reports its outcome (omp/FEED.md `restore`).
+				-- `/simul-uncompact` reports its outcome (omp/FEED.md `restore`).
 				restore = if changed.mode ~= nil and changed.at ~= nil and (spec.idle_summary or lapse ~= nil)
 					then { from = if lapse ~= nil then changed.from or ("idle-summary-" .. tostring(spec.pane)) else "idle-summary-" .. tostring(spec.pane), outcome = "done", at = changed.at } else nil }
 		end
@@ -3880,7 +3880,7 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		change(pane, "working", view.state, nil, now)
 		return false, "the agent changed"
 	end
-	local undo = string.match(text, "^/radar%-uncompact (%a+)$")
+	local undo = string.match(text, "^/simul%-uncompact (%a+)$")
 	local switch = string.match(text, "^/switch (%S+)$")
 	if undo ~= nil or switch ~= nil then
 		local m = mutations()
@@ -4075,7 +4075,7 @@ end
 function verbs.open(opts: { cwd: string, file: string?, options: StartOptions.Options?, command: string? }): (number?, string?)
 	local file = opts.file
 	if file == nil then
-		tern.log.warn("agent-radar: fixture start options", tern.json.encode(opts.options or {}))
+		tern.log.warn("simul: fixture start options", tern.json.encode(opts.options or {}))
 		return add_started(opts.cwd, "open", nil, nil, opts.options, opts.command)
 	end
 	local title = past_title(file)

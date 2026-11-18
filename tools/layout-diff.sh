@@ -1,5 +1,5 @@
 #!/bin/bash
-# Record and compare Agent Radar's fixture layouts without changing the plugin.
+# Record and compare Simul's fixture layouts without changing the plugin.
 # Usage: tools/layout-diff.sh record DIR [--ref GITREF]
 #        tools/layout-diff.sh compare A B
 # record uses the current checkout, or a temporary detached worktree of GITREF.
@@ -94,7 +94,7 @@ if [ "$#" -eq 4 ]; then
 	worktree=$scratch/plugin
 	plugin=$worktree
 fi
-export AGENT_RADAR_FIXTURE=1 AGENT_RADAR_FIXTURE_SCENARIO=actions
+export SIMUL_FIXTURE=1 SIMUL_FIXTURE_SCENARIO=actions
 
 # Clicks can race a redraw. A failed selector click delivers no input.
 t() {
@@ -190,7 +190,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	t ctl phone off >/dev/null
 	t key escape >/dev/null
 	t key escape >/dev/null
-	t ctl plugins run plugin.agent-radar.fixture-actions >/dev/null
+	t ctl plugins run plugin.simul.fixture-actions >/dev/null
 	t ctl phone "$phone" >/dev/null
 	t size "$width" "$height" >/dev/null
 	# Cross the fixture poll; dump waits for the complete arrival queue.
@@ -270,7 +270,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	if [ "$phone" = on ]; then t click '.ar-row.is-open > .ar-row-btn'; else t key escape >/dev/null; fi
 	wait_for '.ar-naf-panel.is-open' '.count == 0'
 
-	t ctl plugins run plugin.agent-radar.fixture-baseline >/dev/null
+	t ctl plugins run plugin.simul.fixture-baseline >/dev/null
 	sleep 2
 	needs_lane
 	wait_for '.ar-crew' 'any(.nodes[]; .text | contains("release · Ship the release"))'

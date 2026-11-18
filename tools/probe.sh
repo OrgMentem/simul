@@ -1,5 +1,5 @@
 #!/bin/bash
-# The probe carrier for Agent Radar's project page (host.luau runs it with the
+# The probe carrier for Simul's project page (host.luau runs it with the
 # project's folder as the working directory; lib/probe.luau reads what it
 # prints). One mode per call:
 #

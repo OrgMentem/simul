@@ -1,6 +1,6 @@
 #!/bin/bash
 # The cache vectors of tests/samples/tones.json through the real bar script
-# (sketchybar/plugins/agent_radar.sh): each becomes the only entry of an
+# (sketchybar/plugins/simul.sh): each becomes the only entry of an
 # attention.json, and the first marker's colour and height must match the tone
 # the vector expects. One more check ties the Luau model to the same vectors:
 # tests/tones.test.luau lists them too, and the lists must be equal.
@@ -11,7 +11,7 @@
 set -u
 cd "$(dirname "$0")/.."
 
-SCRIPT=sketchybar/plugins/agent_radar.sh
+SCRIPT=sketchybar/plugins/simul.sh
 VECTORS=tests/samples/tones.json
 command -v jq >/dev/null || { echo "FAIL jq is missing"; exit 1; }
 
@@ -31,7 +31,7 @@ if ! grep -qx 'SB=/opt/homebrew/bin/sketchybar' "$SCRIPT"; then
 	echo "FAIL the SB line of $SCRIPT changed; update this test"
 	exit 1
 fi
-sed "s|^SB=/opt/homebrew/bin/sketchybar\$|SB=$tmp/bin/sketchybar|" "$SCRIPT" >"$tmp/agent_radar.sh"
+sed "s|^SB=/opt/homebrew/bin/sketchybar\$|SB=$tmp/bin/sketchybar|" "$SCRIPT" >"$tmp/simul.sh"
 
 # The script's own constants.
 const() { sed -n "s/^$1=\([^ ]*\).*/\1/p" "$SCRIPT"; }
@@ -86,9 +86,9 @@ while [ "$i" -lt "$count" ]; do
 			}]
 		}' >"$tmp/state/attention.json"
 		: >"$tmp/log"
-		AGENT_RADAR_STATE="$tmp/state" XDG_STATE_HOME="$tmp/state" STUB_LOG="$tmp/log" \
+		SIMUL_STATE="$tmp/state" XDG_STATE_HOME="$tmp/state" STUB_LOG="$tmp/log" \
 			PATH="$tmp/bin:$PATH" SENDER=front_app_switched INFO=Finder \
-			bash "$tmp/agent_radar.sh" >/dev/null 2>&1
+			bash "$tmp/simul.sh" >/dev/null 2>&1
 		[ "$(date +%s)" = "$t0" ] || continue
 		got_color=$(grep -m1 '^label.background.color=' "$tmp/log")
 		got_height=$(grep -m1 '^label.background.height=' "$tmp/log")

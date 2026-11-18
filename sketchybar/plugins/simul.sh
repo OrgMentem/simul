@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Agent Radar bar item: a name, then one marker per agent in the queue, the
+# Simul bar item: a name, then one marker per agent in the queue, the
 # head hard against the notch. A marker is a line that drains with its agent's
 # prompt cache, or a grey dot when the cache is cold. The name is the agent you
 # are on while Tern is the front app, else the agent that needs you next.
 #
-# Reads attention.json, written by the Agent Radar Tern plugin:
-#   ${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/attention.json
-# The writer runs `sketchybar --trigger agent_radar_changed` when the queue
+# Reads attention.json, written by the Simul Tern plugin:
+#   ${SIMUL_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul}/attention.json
+# The writer runs `sketchybar --trigger simul_changed` when the queue
 # changes. It does not rewrite the file as time passes, so this script derives
 # colours, drains and minutes from each `deadline`/`ttl` and its own clock.
 #
-# Runs on: agent_radar_changed, system_woke, front_app_switched, update_freq.
+# Runs on: simul_changed, system_woke, front_app_switched, update_freq.
 # The item is declared with updates=on: a hidden item must still get events.
 # Timer:   each run sets update_freq to the seconds until the next change you
 #          can see: a line losing a whole point, a cache turning red or cold,
@@ -52,7 +52,7 @@
 #
 # Kept to bash 3.2 (macOS /bin/bash). Absolute binary paths: launchd's PATH is short.
 
-ITEM=agent_radar
+ITEM=simul
 AMBER=0xfff5a524
 RED=0xfff3727f
 GREY=0xff7b8496
@@ -76,10 +76,10 @@ JQ=/opt/homebrew/bin/jq
 [[ -x "$JQ" ]] || JQ=/usr/bin/jq
 [[ -x "$JQ" ]] || exit 0
 
-FILE="${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/attention.json"
+FILE="${SIMUL_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul}/attention.json"
 # Holds the pill's shape while it is drawn; the item script clears it when it
 # declares the items.
-SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/agent-radar-shown"
+SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-shown"
 # The app whose name means "Tern is in front": what front_app_switched puts in
 # $INFO and what lsappinfo prints first.
 TERN_APP=Tern
@@ -162,12 +162,12 @@ def until_drop($left; $ttl):
            | if . < 1 then 1 elif . > 3600 then 3600 else . end) as $wake
         | "on",
           "\($name)|\($shown | length)|\($more)|\($named.red)",
-          "--set", "agent_radar", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)",
+          "--set", "simul", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)",
           (if $named.red
            then "label=\(($named.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
            else "label.drawing=off" end),
           (range(0; $lines_max + $cold_max) as $i
-            | "--set", "agent_radar.m\($i)",
+            | "--set", "simul.m\($i)",
               ($shown[$i] as $m
                | if $m == null then "drawing=off"
                  else "drawing=on",
@@ -177,7 +177,7 @@ def until_drop($left; $ttl):
                       "label.background.height=\(($line_min + ($line_max - $line_min) * $m.frac) | round)"
                     end)
                  end)),
-          "--set", "agent_radar.more",
+          "--set", "simul.more",
           (if $more > 0 then "drawing=on", "label=+\($more)" else "drawing=off" end)
       end
   end

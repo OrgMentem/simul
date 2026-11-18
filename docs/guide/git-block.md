@@ -1,8 +1,7 @@
 # The git block
 
-Radar opens Tern's own git block (`cx.git:open`), the repo's graph, diffs,
-staging and commits, from three places (0.43.0; user, 2026-11-04: "tern
-has a built-in git block. any way to integrate it with radar?"):
+At the user's request (2026-11-04), Simul uses Tern's own git block (`cx.git:open`).
+It opens the repo's graph, diffs, staging and commits from three places (0.43.0):
 
 - an agent's card: the branch icon first in an open card's corner, or `g`
   on the selected card, opens the agent's folder beside the agent's pane
@@ -27,7 +26,7 @@ itself and a key carries no device, so a touch and hold there still opens
 the block in the Mac's window. Outside a git repository (most plugin agents
 run in `~/@dev/tern-plugins`, which is none) the window refuses before the
 view moves, and the roster says `no git block: no git repository in …`
-(0.79.0); another failure is an error toast. Radar reads its
+(0.79.0); another failure is an error toast. Simul reads its
 git facts with `tools/layers.sh`, not the git block: the block's API runs
 only in a desktop window half, one call per repo, and the host half reads
 all the cards in one process.

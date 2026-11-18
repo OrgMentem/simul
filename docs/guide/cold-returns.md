@@ -41,7 +41,7 @@ The snapcompact size estimate uses half the context size before compaction.
 Neither estimate guarantees the final size or the model's context limit.
 
 There is no handoff after a summary: a handoff would summarize the summary.
-When snapcompact refuses, Radar sends `/shake` to the restored context before anything else.
+When snapcompact refuses, Simul sends `/shake` to the restored context before anything else.
 Shake makes no model call; it drops tool results and large blocks.
 An omp started before 0.141.0 has the older feed writer; there a refused snapcompact leaves the full context.
 
@@ -67,7 +67,7 @@ The agent stays on that role after the send, until you switch it back.
 
 ### Recommended
 
-The method Radar recommends has a **Recommended** badge after its name, and its reason first in the line under it.
+The method Simul recommends has a **Recommended** badge after its name, and its reason first in the line under it.
 The Review names the recommendation beside your answers, with ✓ when your answer is the same.
 With an empty reply field, no method is recommended: there is no message to judge.
 The one exception is a still-cached full context (below), which is cheaper whatever you write.
@@ -82,7 +82,7 @@ With the summary, the choices run nothing. They are the plan for your next send.
 2. Answer the steps, then tap **Done** on the Review. The drawer closes.
    The context line names the plan, for example `on send: snapcompact · smol`.
    When the drawer opens again, it starts from that plan.
-3. Write your message and send it. Radar asks nothing.
+3. Write your message and send it. Simul asks nothing.
    A row over the field names the steps while they run, for example "Switching to smol, then snapcompact, then your message".
    The role switch, the step and your message go in that order.
 
@@ -91,51 +91,51 @@ With the summary, the choices run nothing. They are the plan for your next send.
 ![A planned send running its steps](../assets/screenshots/cold-running-phone.png)
 
 If a step fails (the role does not arrive within 30 seconds, or omp refuses a command), nothing more is sent and your message stays in the field.
-The plan belongs to that summary. A new summary, or a reload of Radar, drops it.
+The plan belongs to that summary. A new summary, or a reload of Simul, drops it.
 
 ## Send with no plan
 
-When you send without a plan, Radar holds your message.
+When you send without a plan, Simul holds your message.
 
 - **The full context is still cached:** the drawer opens at once on the Context step, with a recommendation from cost and room (below). No judge runs, so nothing waits.
-  With **Never**, Radar follows that recommendation without asking.
-- **Otherwise:** omp's judge model reads the conversation and your message (see [How Radar recommends](#how-radar-recommends)).
-  Then the setting below decides. When Radar asks, the drawer opens by itself in the card, on the Review, with the recommendation already chosen: **Send** takes it.
+  With **Never**, Simul follows that recommendation without asking.
+- **Otherwise:** omp's judge model reads the conversation and your message (see [How Simul recommends](#how-simul-recommends)).
+  Then the setting below decides. When Simul asks, the drawer opens by itself in the card, on the Review, with the recommendation already chosen: **Send** takes it.
   The tabs still change it ("Your message waits." on each step).
   **Cancel**, a second tap on the context line or `esc` cancels the send. Your message stays in the field. Editing the draft cancels it too.
   Return in the reply field takes the recommended method.
-  When Radar follows the recommendation without asking, the row over the field names it, for example `Snapcompact, then your message · Recommended: Needs a decision or plan the summary leaves out`.
+  When Simul follows the recommendation without asking, the row over the field names it, for example `Snapcompact, then your message · Recommended: Needs a decision or plan the summary leaves out`.
 
 The send waits up to 8 seconds for the judge. Without an answer by then, the simpler check decides alone.
 
 ![The drawer holding a message on its Review](../assets/screenshots/cold-held-phone.png)
 
-![Radar following a sure recommendation](../assets/screenshots/cold-followed-phone.png)
+![Simul following a sure recommendation](../assets/screenshots/cold-followed-phone.png)
 
-### When Radar asks
+### When Simul asks
 
 **Settings → General → Ask about the summary before you send** chooses when the drawer opens on a send with no plan:
 
 | Setting | When the drawer opens |
 | --- | --- |
 | Every time | On every such send. |
-| When unsure (default) | When the judge's answer is close to its threshold (`unrecoverable` from 0.35 to under 0.45), or when the judge gives no answer. Otherwise Radar follows the recommendation: it keeps the summary, or runs snapcompact first. While the full context is still cached, the drawer always opens. |
-| Never | Never. Radar follows the recommendation. |
+| When unsure (default) | When the judge's answer is close to its threshold (`unrecoverable` from 0.35 to under 0.45), or when the judge gives no answer. Otherwise Simul follows the recommendation: it keeps the summary, or runs snapcompact first. While the full context is still cached, the drawer always opens. |
+| Never | Never. Simul follows the recommendation. |
 
-The recommendation is a best guess, and it can be wrong. A snapcompact Radar runs without asking costs what the drawer shows for it.
+The recommendation is a best guess, and it can be wrong. A snapcompact Simul runs without asking costs what the drawer shows for it.
 0.150.0's **When needed** reads as **When unsure**.
-The ⓘ button next to the setting explains how Radar recommends.
+The ⓘ button next to the setting explains how Simul recommends.
 
 ![The setting with its explanation open](../assets/screenshots/cold-settings.png)
 
-### How Radar recommends
+### How Simul recommends
 
 The judge is the model of the `judge` role in your omp settings.
 It reads the conversation from before the summary, the summary, the agent's last reply and your message.
 It guesses whether your message needs a decision, plan or result that the summary left out and that the agent cannot read back from its files or git history.
 
 - A judge role on a TypeSafe decisions model (for example `openrouter/typesafe/jev-1.14`) is used as set.
-- With no judge role, Radar uses `typesafe/jev-1.14`.
+- With no judge role, Simul uses `typesafe/jev-1.14`.
 - A judge role on any other model gives no answer: the simpler check decides alone.
 
 The simpler check looks at how many of the recent names and paths the summary kept.
@@ -175,12 +175,12 @@ In that window, with at least 30 seconds left:
   When the full context fills 70% of the window or more, its row says `Near the window: little room for the next task`.
 - The recommendation weighs cost and room, not the message (Cold.decide_warm):
   - **The summary** when the full context fills 70% of the window or more: it leaves room for the work.
-  - **The summary** when the work ahead passes the break-even. Radar takes the agent's last task as the least work ahead: if it took at least as many turns (model calls) as the break-even, the summary costs less. With no count, Radar assumes the work is long.
+  - **The summary** when the work ahead passes the break-even. Simul takes the agent's last task as the least work ahead: if it took at least as many turns (model calls) as the break-even, the summary costs less. With no count, Simul assumes the work is long.
   - **Full context** after a short last task (fewer turns than the break-even), or when the summary never costs less.
-  The warm-window benchmark (`dev/research/cold-warm-bench/`, 2026-11-18) found the summary's cheaper turns pay back its first send after a mean 4.9 turns, and the work before 709 of 731 real returns passed that. The summary also had fewer mid-task compactions (5% against 19%). The full context kept more facts (recall 0.81 against 0.72 on 40 labelled cases), which is why Radar asks rather than decides.
+  The warm-window benchmark (`dev/research/cold-warm-bench/`, 2026-11-18) found the summary's cheaper turns pay back its first send after a mean 4.9 turns, and the work before 709 of 731 real returns passed that. The summary also had fewer mid-task compactions (5% against 19%). The full context kept more facts (recall 0.81 against 0.72 on 40 labelled cases), which is why Simul asks rather than decides.
 - A send with no plan opens the drawer at once, on the Context step, with the keys on the recommended row. It waits for no judge.
-  With **Never**, Radar restores the full context or keeps the summary as recommended, then sends. A restore shows `Restoring the full context, then sending` over the field.
-- A plan you picked still wins: Radar runs it instead.
+  With **Never**, Simul restores the full context or keeps the summary as recommended, then sends. A restore shows `Restoring the full context, then sending` over the field.
+- A plan you picked still wins: Simul runs it instead.
 - On the cheaper role, the Method step prices the full context as cold: the cache belongs to the current model.
 
 ![The Context step while the full context is cached](../assets/screenshots/cold-context-phone.png)
@@ -206,9 +206,9 @@ A card with an undoable summary always shows its choices, whatever the setting.
 
 Each omp's feed carries the prices of its model and of every role's model, from omp's own catalog (`models`).
 The host runs no catalog command; a feed writes its prices again when its model or the roles change.
-With no omp running, Radar keeps the last prices it had.
-Radar reads the current model from omp's feed, not the model of the previous request.
-An older feed has no current model; Radar checks Tern's model id before a second command.
+With no omp running, Simul keeps the last prices it had.
+Simul reads the current model from omp's feed, not the model of the previous request.
+An older feed has no current model; Simul checks Tern's model id before a second command.
 
 | Price | Rate for a cold return |
 | --- | --- |
@@ -227,13 +227,13 @@ This request leaves your machine. It costs about $0.004 with Jev 1.14.
 The log appends `offer` and `choice` events to:
 
 ```text
-~/.local/share/agent-radar/cold-offers.jsonl
+~/.local/share/simul/cold-offers.jsonl
 ```
 
 No message or transcript text enters this log.
 Every sandbox writes this log to its own plugin data folder, even with fixtures off.
 
-Settings → General shows the counters: sends with the summary and no plan, how many Radar asked about, and how many recommendations you took (`Asked on 3 of 10 sends · 2 recommendations taken`).
+Settings → General shows the counters: sends with the summary and no plan, how many Simul asked about, and how many recommendations you took (`Asked on 3 of 10 sends · 2 recommendations taken`).
 The log records `offer_shown` on each offer, so the ask rate can be read from it too.
 
 Cold-return testing uses a fixture sandbox.

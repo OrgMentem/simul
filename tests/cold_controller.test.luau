@@ -4,6 +4,9 @@ local V = require("../lib/v_cold")
 local Reply = require("../lib/reply")
 local Bridge = require("../lib/cold_window")
 local Cold = require("../lib/cold")
+local Feed = require("../lib/feed")
+local Model = require("../lib/model")
+local WModel = require("../lib/wmodel")
 local Fake = require("./helpers/fake_ui")
 require("../lib/ui").use(Fake.ui)
 local failures = 0
@@ -19,7 +22,7 @@ local function make()
 	} } }
 	local api = { now = function() return now end,
 		kv = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end },
-		getenv = function(k) return if k == "TERN_CONFIG_DIR" then "/tmp/tern-sandbox/agent-radar/controller/config" else nil end,
+		getenv = function(k) return if k == "TERN_CONFIG_DIR" then "/tmp/tern-sandbox/simul/controller/config" else nil end,
 		plugin = { data = "/tmp/controller-data" }, log = { warn = function() end },
 		json = { null = {}, encode = function(value) table.insert(encoded, value); return "{}" end },
 		timer = function(ms, fn) table.insert(timers, { at = now + ms, fn = fn }) end,
@@ -91,7 +94,7 @@ do
 	check("the line names the plan", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: snapcompact")
 	V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
 	check("the planned send asks no judge", store[Bridge.request_key(roster.pane)] == nil)
-	check("the plan's step goes first", #calls == 1 and calls[1] == "radar-uncompact snapcompact" and #sent == 0)
+	check("the plan's step goes first", #calls == 1 and calls[1] == "simul-uncompact snapcompact" and #sent == 0)
 	agent.compaction = { id = "snap", method = "snapcompact", reason = "manual", at = 3, goals = {}, user_since = 0, undo = "ok" }
 	advance(1000)
 	check("then the message", #sent == 1 and sent[1] == "Go on with the fetch.")
@@ -102,6 +105,45 @@ do
 	check("a kept summary is a plan too", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total == "on send: keep summary")
 	V.act(roster2, "cold-pick", "7:keep", function() end)
 	check("Done again keeps the plan", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total == "on send: keep summary")
+end
+
+do
+	local now = os.time()
+	local modern, legacy = "/feeds/simul", "/feeds/tern-radar" -- rename transition (Agent Radar → Simul): remove in phase 3
+	local names = { [modern] = "simul-uncompact", [legacy] = "radar-uncompact" } -- rename transition (Agent Radar → Simul): remove in phase 3
+	for dir, expected in names do
+		local roster, fixture, calls = make()
+		local path = "/fixture/date_session.jsonl"
+		local reader = Feed.new({
+			dir = modern, legacy_dir = legacy,
+			read = function(file) return file end,
+			decode = function(file)
+				if file ~= dir .. "/session.json" then return nil end
+				return {
+					schema = 1, writer = "tern-radar-feed", session_id = "session", session_file = path,
+					pid = 42, bound_at = now - 1, updated_at = now, seq = 1, rev = 1, heartbeat_s = 60,
+					state = "idle", state_since = now - 1, compacting = false, retrying = false,
+					run = { will_continue = false }, step = {}, turn = { working = false }, tools = {}, subagents = {},
+					model = OPUS, context = { tokens = 37000 }, compaction = fixture.compaction,
+				}
+			end,
+			run = function(_, _, cb) cb({ status = 0, stdout = "42\n", stderr = "" }) end,
+		})
+		reader:poll({ path }, now)
+		local feed = assert(reader:read(path, now))
+		roster.list = assert(Model.read(WModel.build({
+			now = now, window = "main", gen = "fixture", queue = {}, others = {},
+			agents = { { name = "Fixture", pane = 7, project = "Fixture", cwd = "/fixture",
+				state = "idle", since = now - 1, focused = false, alert = false, omp_session = feed.session_id,
+				cache = { source = "measured", last = now - 3601, ttl = 3600 } } },
+			turns = { schema = 2, at = now, panes = { ["7"] = Feed.facts(feed, now) } },
+		})))
+		local agent = roster.list.agents[1]
+		V.act(roster, "cold-pick", "7:snap", function() end)
+		V.hold(roster, agent, "Go on.", function() end, receipts(roster, agent, calls))
+		check("cold-return uses the feed folder's slash command: " .. dir,
+			#calls == 1 and Reply.draft(roster.ui, agent, 1).last_sent == "/" .. expected .. " snapcompact")
+	end
 end
 
 -- A send with no plan: the judge's verdict, then the drawer or the send.
@@ -146,7 +188,7 @@ do
 	check("by default (When unsure) a sure keep sends with the summary", #sent2 == 1 and not drawer(roster2, agent2))
 	local roster3, agent3, calls3, _, sent3 = judged(0.65, nil)
 	check("by default a sure snapcompact runs without asking, then the message waits for it",
-		#sent3 == 0 and not drawer(roster3, agent3) and calls3[1] == "radar-uncompact snapcompact")
+		#sent3 == 0 and not drawer(roster3, agent3) and calls3[1] == "simul-uncompact snapcompact")
 	local node3 = Fake.find({ k = "col", p = {}, c = (function() local out = {}; agent3.lane = "needs"; V.decorate({ ui = roster3.ui, now = 1 }, agent3, out); return out end)() },
 		function(node) return Fake.has_class(node, "ar-cold-held-t") end)
 	check("its row says the recommendation was followed", node3 ~= nil and string.find(node3.p.text, "Recommended:", 1, true) ~= nil)
@@ -156,11 +198,11 @@ do
 	check("the held drawer opens on the Review with the recommendation answered", node4 ~= nil and Fake.by_key(node4, "answers") ~= nil
 		and string.find(words(node4), "Recommended", 1, true) ~= nil and Fake.by_key(node4, "done").p.actions.click == "cold-pick=7:snap")
 	local roster5, agent5, calls5 = judged(0.35, "follow")
-	check("\"Never\" follows even an unsure recommendation", calls5[1] == "radar-uncompact snapcompact" and not drawer(roster5, agent5))
+	check("\"Never\" follows even an unsure recommendation", calls5[1] == "simul-uncompact snapcompact" and not drawer(roster5, agent5))
 end
 
 do
-	-- A role switch during the judge's wait: Radar asks rather than follows.
+	-- A role switch during the judge's wait: Simul asks rather than follows.
 	local roster, agent, calls, advance, _, _, store = make()
 	local message = "Use the earlier decision and preserve the field names in the agreed plan."
 	V.hold(roster, agent, message, function() end, receipts(roster, agent, calls))
@@ -179,7 +221,7 @@ do
 	check("the Review offers to always follow the recommendation", #sent == 0 and link ~= nil and Fake.act(link) == "cold-follow=7:snap")
 	local store = getfenv(V.act).tern.kv
 	V.act(roster, "cold-follow", "7:snap", function() end)
-	check("following takes the recommendation now and sets \"Never\"", calls[1] == "radar-uncompact snapcompact" and store.get(Cold.SETTINGS_KEY).ask == "follow")
+	check("following takes the recommendation now and sets \"Never\"", calls[1] == "simul-uncompact snapcompact" and store.get(Cold.SETTINGS_KEY).ask == "follow")
 end
 
 do
@@ -206,7 +248,7 @@ do
 end
 
 -- Snapcompact refused (the feed's restore outcome): the full context stays,
--- so Radar sends /shake before the held message; a finished snapcompact does not.
+-- so Simul sends /shake before the held message; a finished snapcompact does not.
 local function held_snap(outcome: string?)
 	local roster, agent, calls, advance, sent = judged(0.65, nil)
 	V.act(roster, "cold-pick", "7:snap", function() end)
@@ -224,7 +266,7 @@ local function held_snap(outcome: string?)
 end
 do
 	local calls, sent, before = held_snap("refused")
-	check("nothing follows snapcompact while it runs", before == 1 and calls[1] == "radar-uncompact snapcompact")
+	check("nothing follows snapcompact while it runs", before == 1 and calls[1] == "simul-uncompact snapcompact")
 	check("a refused snapcompact shakes, then sends the held message", #calls == 2 and calls[2] == "shake" and #sent == 1)
 	calls, sent = held_snap(nil)
 	check("a finished snapcompact sends without a shake", #calls == 1 and #sent == 1)
@@ -292,7 +334,7 @@ do
 	agent2.cache.undo_until = os.time() + 3000
 	V.calls = function() return 2 end
 	V.hold(roster2, agent2, "Go on with the fetch.", function() end, receipts(roster2, agent2, calls2))
-	check("\"Never\" after a short last turn restores the full context", calls2[1] == "radar-uncompact full" and not drawer(roster2, agent2))
+	check("\"Never\" after a short last turn restores the full context", calls2[1] == "simul-uncompact full" and not drawer(roster2, agent2))
 	V.calls = function() return nil end
 	local roster3, agent3, calls3 = make()
 	agent3.cache.undo_until = os.time() + 3000

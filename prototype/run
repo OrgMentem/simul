@@ -1,8 +1,8 @@
 #!/bin/bash
-# Isolated Agent Radar with synthetic agents; no omp, transcript, network or
+# Isolated Simul with synthetic agents; no omp, transcript, network or
 # keychain call. The fixture (prototype/fixture.luau) lists the agents.
 #
-#   start             open the sandbox `radar-play` in the baseline scenario; Enter closes it
+#   start             open the sandbox `simul-play` in the baseline scenario; Enter closes it
 #   scenario NAME     switch the open sandbox to a scenario
 #   perf              start in the perf scenario with transcripts that grow (below)
 #   sync              load the current files into the open sandbox
@@ -20,18 +20,18 @@
 # setting), huge (a final message over 64 KiB) and perf.
 #
 # The stubbed `ask` outcome (sent, not_delivered, unconfirmed, changed, unreadable) is the
-# palette command `plugin.agent-radar.fixture-send-<outcome>`; `fixture-stall` stalls the
-# next poll. Run them with: tern-sandbox radar-play ctl plugins run <command>.
+# palette command `plugin.simul.fixture-send-<outcome>`; `fixture-stall` stalls the
+# next poll. Run them with: tern-sandbox simul-play ctl plugins run <command>.
 #
 # perf copies the synthetic transcripts of prototype/transcripts/ to a temporary
-# folder (AGENT_RADAR_FIXTURE_DIR, default a new folder under /tmp), appends a
+# folder (SIMUL_FIXTURE_DIR, default a new folder under /tmp), appends a
 # to-do result or tool call to one of them every 0.5 s (prototype/feed), and stops
 # the feeder when it ends.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
-NAME=radar-play
-export AGENT_RADAR_FIXTURE=1
+NAME=simul-play
+export SIMUL_FIXTURE=1
 # The scenario names of fixture.SCENARIOS; each is the palette command `fixture-<name>`.
 SCENARIOS="baseline empty calm busy3 lean pair quiet busy6 stale undrawn background error noquestion otherwindow windows huge perf"
 # The panes of the fixture's perf scenario (fixture.files()), and the working agent whose
@@ -46,7 +46,7 @@ usage() {
   exit 2
 }
 scenario() {
-  t ctl plugins run "plugin.agent-radar.fixture-$1"
+  t ctl plugins run "plugin.simul.fixture-$1"
 }
 
 case ${1:-start} in
@@ -81,15 +81,15 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 if [ "${1:-start}" = perf ]; then
-  dir=${AGENT_RADAR_FIXTURE_DIR:-}
+  dir=${SIMUL_FIXTURE_DIR:-}
   if [ -z "$dir" ]; then
-    dir=$(mktemp -d /tmp/agent-radar-perf.XXXXXX)
+    dir=$(mktemp -d /tmp/simul-perf.XXXXXX)
     made=1
   else
     case $dir in
-      /tmp/*..* | /tmp/..*) echo "AGENT_RADAR_FIXTURE_DIR must be a plain folder under /tmp" >&2; dir=""; exit 2 ;;
+      /tmp/*..* | /tmp/..*) echo "SIMUL_FIXTURE_DIR must be a plain folder under /tmp" >&2; dir=""; exit 2 ;;
       /tmp/?*) mkdir -p "$dir" ;;
-      *) echo "AGENT_RADAR_FIXTURE_DIR must be a folder under /tmp" >&2; dir=""; exit 2 ;;
+      *) echo "SIMUL_FIXTURE_DIR must be a folder under /tmp" >&2; dir=""; exit 2 ;;
     esac
   fi
   templates=("$here"/prototype/transcripts/*.jsonl)
@@ -100,8 +100,8 @@ if [ "${1:-start}" = perf ]; then
   done
   "$here/prototype/feed" "$dir" "$FEED_PANE" &
   feeder=$!
-  export AGENT_RADAR_FIXTURE_DIR=$dir
-  export AGENT_RADAR_FIXTURE_SCENARIO=perf
+  export SIMUL_FIXTURE_DIR=$dir
+  export SIMUL_FIXTURE_SCENARIO=perf
   t start
   # A window that was already open keeps the scenario in its kv.
   scenario perf || true

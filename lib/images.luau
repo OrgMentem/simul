@@ -17,7 +17,7 @@ local U = require("./ui")
 local Images = {}
 
 -- Where pasted images go; macOS clears old files in /tmp by itself.
-Images.DIR = "/tmp/agent-radar"
+Images.DIR = "/tmp/simul"
 
 -- Thumbnails read at most this much of a file.
 Images.MAX_BYTES = 8 * 1024 * 1024

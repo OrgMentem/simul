@@ -10,7 +10,7 @@ import os
 import subprocess
 import tempfile
 
-source = Path('hammerspoon/agent_radar.lua').read_text()
+source = Path('hammerspoon/simul.lua').read_text()
 guards = [
     ('schema', 'state.schema == 2', 'true', 'gate another schema'),
     ('live', 'state.live == true', 'true', 'gate live false'),

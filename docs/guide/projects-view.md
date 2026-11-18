@@ -39,7 +39,7 @@ surfaces"). The sliders icon on a project card, or a tap on its tile or
 name, replaces the view with that project's page; `esc` or the back arrow
 returns, and the plus in its header starts an agent in the primary folder.
 It holds only what omp cannot show, since omp shows its screens inside one
-running session while Radar sees every project with no agent running:
+running session while Simul sees every project with no agent running:
 - **checks**, each failing one with its fixes beside it (under it on the
   phone); the passing ones fold behind `show N passing`. A context file that
   exists but does not load (`CLAUDE.md does not load: .omp/AGENTS.md wins`:
@@ -58,7 +58,7 @@ running session while Radar sees every project with no agent running:
   `tools/probe.sh`) when the page opens and the last probe is a day old,
   and on **probe**. The host keeps 12 snapshots per folder
   (`probe_history_v1`) and publishes `probes_v1`.
-- **In Radar**: pin to the top, the logo path (the settings sheet's old
+- **In Simul**: pin to the top, the logo path (the settings sheet's old
   Logos page), the tile's colour.
 - **folders**: the folders the project knows (its agents', its card's, its
   Tern sessions'), one spelling each (`/private/tmp` is `/tmp`); the
@@ -144,18 +144,18 @@ The agents view offers the same matches in **History N**.
 See [Find closed sessions](agents-view.md#find-closed-sessions) for the
 toggle's automatic and manual rules.
 
-A tap on the last line, or ⏎ or **resume** in the explorer, **resumes** that session: Agent
-Radar runs `omp --resume <file>` in a new tab of the session you are in, without
+A tap on the last line, or ⏎ or **resume** in the explorer, **resumes** that session.
+Simul runs `omp --resume <file>` in a new tab of the session you are in, without
 moving your focus, then moves into the project's session, as the plus's agent
 does. At the same moment the session leaves the lines and the card gets a
 line at the top with a spinner, its title and `resuming`, until Tern lists
 the agent; then the agent has its own line, and its card opens in place
-there, the active card (0.95.0; user, 2026-11-12: "resuming a session in
-radar should make it the active card"; sandbox: a tap on radar-kit's last
-line opened `Tidy the lane tabs` once the fixture listed it; a search filter
+there, the active card (0.95.0; the user requested this on 2026-11-12). In the
+sandbox, a tap on a fixture project's last line opened `Tidy the lane tabs`
+once the fixture listed it. A search filter
 that hides the agent by then is cleared, as a hold row's agent clears it,
-proven in the sandbox with the filter changed to `qqq` mid-resume), and the last
-line shows the session before it. If omp cannot be opened, one error toast (`Agent Radar
+proven in the sandbox with the filter changed to `qqq` mid-resume. The last
+line shows the session before it. If omp cannot be opened, one error toast (`Simul
 could not resume a session`, with the cause) and the session is back on its
 line; if no agent shows up within 30 s, the dock says `the session did not
 resume` and the session is back too. When you close a resumed agent again,
@@ -176,7 +176,7 @@ the cards with agents, by name, and the projects count in the view tabs
 counts them. A session's project comes from the directories of its shells
 and agents (not its plugin blocks, the home folder or `/`): the project named
 like the session, else the one most of its panes are in, at the directory
-most of those panes are in. Agent Radar remembers each session's project, so
+most of those panes are in. Simul remembers each session's project, so
 a session whose last pane closed keeps its card, also after a reload.
 A new session id can recover a uniquely named session after a daemon restart.
 The automatic name `Default` never matches an old session by name, so reused window numbers cannot inherit its project.
@@ -227,8 +227,8 @@ they are rows of the one row's view switch hold (see [Phone](phone.md)).
   2026-11-04: users without rumen still use git). GitHub counts come from
   one `gh api graphql` call for all cards. Any other host is read as a
   Forgejo (or Gitea) API with the token in
-  `$XDG_CONFIG_HOME/agent-radar/forgejo/<host>` (default
-  `~/.config/agent-radar/forgejo/<host>`, one line); the token goes in a
+  `$XDG_CONFIG_HOME/simul/forgejo/<host>` (default
+  `~/.config/simul/forgejo/<host>`, one line); the token goes in a
   header file under a private temporary folder, never on a command line.
   A folder neither answers falls back to rumen's forge entities. On a
   narrow card the rumen counts are cut first; PRs and issues stay whole.
@@ -236,7 +236,7 @@ they are rows of the one row's view switch hold (see [Phone](phone.md)).
   open. Folding a card hides it but keeps its git facts.
 - **repos** adds a card to the masonry for git repos with no project card,
   one level under every area’s projects folder (settings › Areas), else the old **New
-  projects folder** setting, else each folder of `AGENT_RADAR_ROOTS`, else
+  projects folder** setting, else each folder of `SIMUL_ROOTS`, else
   the home folder. Newest commit
   first, each line has the name, git facts, last commit age and a plus.
   Repos with a commit in the last 30 days show; `N more` reveals the rest,

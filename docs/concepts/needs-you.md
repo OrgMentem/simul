@@ -18,7 +18,7 @@ order above). The first of these that applies sets the label:
 
 The classifier (0.71.0) is one chat-model call per finished turn, made by
 `tools/classify.sh`, which sends it to `omp auth-gateway stdio`: your omp
-picks the credentials for the model, and Agent Radar holds no key. The model
+picks the credentials for the model, and Simul holds no key. The model
 is the **Classifier model** setting (0.126.0): any of omp's roles (`@smol`,
 the default, `@task`, …), any model omp can reach (`provider/id`), or `off`
 (phrase rules only). The settings row is a field over omp's roles and

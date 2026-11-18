@@ -1,5 +1,5 @@
 --!strict
--- The checks of a project's page (Agent Radar 0.76.0): problems that need
+-- The checks of a project's page (Simul 0.76.0): problems that need
 -- several sources at once, each with fixes. Pure: `Checks.of(probe, cwd)` reads
 -- the `Probe` the host published (lib/probe.luau) and returns the checks, the
 -- failing ones with their fixes and the passing ones for "show N passing".

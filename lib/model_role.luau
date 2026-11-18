@@ -1,6 +1,6 @@
 --!strict
 -- Which of omp's model roles a session runs on, by omp's own rule, and how
--- Radar names a role. omp records the role: each model change appends a
+-- Simul names a role. omp records the role: each model change appends a
 -- `model_change` entry that names it after Ctrl+P or a start on a role
 -- (`omp --model slow`), names none for `default`, and says "temporary" after
 -- /switch. The feed writer passes on what omp's own reader returns
@@ -50,7 +50,7 @@ function ModelRole.split(selector: string): (string, string?)
 	return selector, nil
 end
 
--- A model as Radar shows it: no provider, no thinking level
+-- A model as Simul shows it: no provider, no thinking level
 -- (`anthropic/claude-opus-5-5:max` is `claude-opus-5-5`).
 function ModelRole.name(selector: string): string
 	local model = ModelRole.split(selector)
@@ -96,7 +96,7 @@ end
 
 -- The role omp counts this session on: the recorded `role` (the feed's
 -- `model_role`) while it names the session's model, else the first role in
--- omp's cycle order that names it. Nil when Radar has not read the roles,
+-- omp's cycle order that names it. Nil when Simul has not read the roles,
 -- the model is unknown, or no role names the model (a /switch to another
 -- model).
 function ModelRole.current(roles: { [string]: string }?, model: string?, role: string?, order: { string }?): string?

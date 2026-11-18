@@ -1,5 +1,5 @@
 --!strict
--- Agent Radar 0.14 contracts, frozen in wave 0 (2026-10-29). Every module takes
+-- Simul 0.14 contracts, frozen in wave 0 (2026-10-29). Every module takes
 -- its shapes, kv keys, limits, thresholds and node paths from here; a change
 -- goes through the orchestrator.
 --
@@ -215,7 +215,7 @@ function Contracts.closed_key(window_key: string?): string
 	return "roster_closed_v1:" .. Contracts.window_name(window_key)
 end
 
--- The roster's last reload of Agent Radar for a window half that stopped
+-- The roster's last reload of Simul for a window half that stopped
 -- (`Model.revive_next`): `{ schema, at, list_at, tries }`, the time of the
 -- reload, of the list that had stopped, and the reloads in that stale spell.
 -- Writer: the block (host VM).
@@ -241,7 +241,7 @@ export type Pause = { gen: string, hook: string, paused_until: number, at: numbe
 -- on the Mac reaches the Mac's window, also for a tap on the phone. `session`
 -- is the agent's Tern session when the list knows it.
 function Contracts.jump_url(pane: number, session: number?): string
-	local url = "agent-radar:jump?pane=" .. tostring(pane)
+	local url = "simul:jump?pane=" .. tostring(pane)
 	if session ~= nil then
 		url ..= "&session=" .. tostring(session)
 	end
@@ -250,7 +250,7 @@ end
 
 -- The pane and the session a jump link names; nil for any other URL.
 function Contracts.parse_jump(url: string): (number?, number?)
-	local pane = string.match(url, "^agent%-radar:jump%?pane=(%d+)")
+	local pane = string.match(url, "^simul:jump%?pane=(%d+)")
 	if pane == nil then
 		return nil, nil
 	end
@@ -263,12 +263,12 @@ end
 -- handles the outbox at once (lib/jump.luau). The window's action loop still
 -- looks every second, for a link a paused hook dropped.
 function Contracts.act_url(roster_pane: number): string
-	return "agent-radar:act?roster=" .. tostring(roster_pane)
+	return "simul:act?roster=" .. tostring(roster_pane)
 end
 
 -- The roster pane an action link names; nil for any other URL.
 function Contracts.parse_act(url: string): number?
-	local pane = string.match(url, "^agent%-radar:act%?roster=(%d+)$")
+	local pane = string.match(url, "^simul:act%?roster=(%d+)$")
 	return if pane ~= nil then tonumber(pane) else nil
 end
 
@@ -400,7 +400,7 @@ Contracts.TIME = {
 	pause_grace_s = 30, -- after a paused hook of the home window resumes, no reload for this long (Model.revive_hold)
 }
 
--- Resolved by omp for its current model and settings, never by Radar.
+-- Resolved by omp for its current model and settings, never by Simul.
 export type ContextThresholds = { warn: number, bad: number }
 
 function Contracts.read_context_thresholds(raw: any): ContextThresholds?
@@ -758,7 +758,7 @@ export type FormField = {
 -- (lib/idle.luau). `undo_until`: after omp's idle summary (Cold.summary), when
 -- the context from before it stops being cached (cache.State), and
 -- `compacted_at` when that summary was written; both nil after any other
--- compaction, whose full context Radar never restores (lib/wmodel.luau).
+-- compaction, whose full context Simul never restores (lib/wmodel.luau).
 export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean, compacts_at: number?, undo_until: number?, compacted_at: number? }
 
 -- Normalized to-do progress (never raw `details`).
@@ -895,7 +895,8 @@ export type Agent = {
 	session_file: string?,
 	context_tokens: number?,
 	compaction: Cold.Compaction?,
-	restore: Cold.Restore?, -- what the last /radar-uncompact did (lib/v_cold.luau's shake fallback)
+	restore: Cold.Restore?, -- what the last /simul-uncompact did (lib/v_cold.luau's shake fallback)
+	legacy_feed: boolean?, -- rename transition (Agent Radar → Simul): remove in phase 3
 	-- The length of the last finished turn's final message in code points
 	-- (the feed's `turn.last.final_chars`); nil without a feed. Quick actions'
 	-- `long` state reads it (lib/quick.luau).
@@ -1404,7 +1405,7 @@ export type Settings = {
 	-- path per project in settings"); Contracts.read_logos. Absent: none.
 	logos: { [string]: string }?,
 	-- The new projects folder (0.92.0; lib/new_folder.luau `read_setting`):
-	-- `~`, `~/…` or `/…`; nil: AGENT_RADAR_ROOTS, else the home folder.
+	-- `~`, `~/…` or `/…`; nil: SIMUL_ROOTS, else the home folder.
 	project_root: string?,
 	-- What a project's page sets (lib/v_page.luau; each is project name -> value,
 	-- Contracts.read_colors, read_pins, read_primary; absent: none): a colour
@@ -1899,7 +1900,7 @@ export type ViewCtx = {
 	now: number,
 	detail: Detail?,
 	logos: { [string]: string }?,
-	-- AGENT_RADAR_ROOTS as the roster reads it (the settings row's hint).
+	-- SIMUL_ROOTS as the roster reads it (the settings row's hint).
 	roots_env: string?,
 	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), read by the
 	-- roster while a project's page is open (lib/v_page.luau).

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Saves the image on the Mac's clipboard for Agent Radar (lib/images.luau).
+# Saves the image on the Mac's clipboard for Simul (lib/images.luau).
 #
 #   clip-image.sh BASE
 #

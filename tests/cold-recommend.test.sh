@@ -19,7 +19,7 @@ entries = [
     {"type": "compaction", "id": "target", "parentId": "chosen-reply", "summary": "Selected summary"},
     {"type": "message", "id": "later", "parentId": "target", "message": {"role": "assistant", "content": "Later reply"}},
 ]
-with tempfile.TemporaryDirectory(prefix="radar-cold-ancestry-") as directory:
+with tempfile.TemporaryDirectory(prefix="simul-cold-ancestry-") as directory:
     session = pathlib.Path(directory) / "branched.jsonl"
     session.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
     state = helper["decision_state"]({"session_file": str(session), "compaction_id": "target", "message": "Continue"})

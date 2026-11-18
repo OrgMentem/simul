@@ -110,7 +110,7 @@ function Pick.prefetch(api: Api, now: number)
 		local list = if result.status == 0 then Pick.parse(result.stdout, tern.json.decode) else nil
 		if list == nil then
 			cat.failed = if result.timed_out then "omp models timed out" elseif result.status ~= 0 then "omp models failed" else "omp models gave no list"
-			tern.log.warn("agent-radar: cannot read omp's model catalogue", cat.failed, string.sub(result.stderr or "", 1, 160))
+			tern.log.warn("simul: cannot read omp's model catalogue", cat.failed, string.sub(result.stderr or "", 1, 160))
 		else
 			cat.list, cat.failed = list, nil
 		end
@@ -119,7 +119,7 @@ function Pick.prefetch(api: Api, now: number)
 	if not started then
 		cat.loading = false
 		cat.failed = "Cannot start omp models"
-		tern.log.warn("agent-radar: cannot read omp's model catalogue", tostring(err))
+		tern.log.warn("simul: cannot read omp's model catalogue", tostring(err))
 	end
 end
 

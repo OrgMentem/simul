@@ -89,7 +89,7 @@ function Alert.clear(cx: any, pane: number)
 		cx.layout:focus(user)
 	end)
 	if not ok then
-		tern.log.warn("agent-radar: could not clear Tern's alert", string.format("pane %d: %s", pane, tostring(err)))
+		tern.log.warn("simul: could not clear Tern's alert", string.format("pane %d: %s", pane, tostring(err)))
 	end
 end
 

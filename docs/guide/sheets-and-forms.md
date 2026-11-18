@@ -137,7 +137,7 @@ Its message keeps its share-based height, not the 78 px cap.
   for the glass, a round next arrow in the pill, `←` back to the list, `esc`
   too). Above it are the folder the name makes and what the start does. A
   plain name goes under the **New projects folder** setting, else the first
-  folder of `AGENT_RADAR_ROOTS`, else the home folder, `~` (a sandbox: its
+  folder of `SIMUL_ROOTS`, else the home folder, `~` (a sandbox: its
   own folder under /tmp, always) as its slug (lower case, a dash for each run of other
   characters, none at either end); text starting with `/` or `~/` is that
   folder (`~` alone, `/`, `~name` and a last part of `.` or `..` name
@@ -254,8 +254,8 @@ Its message keeps its share-based height, not the 78 px cap.
   from if you switched sessions while git ran. The phone's window half runs
   nothing; its start reaches the Mac's through the outbox as every start
   does, and the verb also refuses on iOS.
-  In a sandbox (`AGENT_RADAR_FIXTURE=1`) a new project's root is
-  `/tmp/agent-radar-fixture-projects` (`AGENT_RADAR_FIXTURE_NEW_ROOT`
+  In a sandbox (`SIMUL_FIXTURE=1`) a new project's root is
+  `/tmp/simul-fixture-projects` (`SIMUL_FIXTURE_NEW_ROOT`
   overrides). Before anything is made a shell resolves the real place of the
   folder (`pwd -P` of its deepest existing part, links followed, a dangling
   link refused) and the start proceeds only when it lies under the

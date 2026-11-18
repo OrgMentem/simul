@@ -20,7 +20,7 @@
 -- cards, the soonest to go cold first), then cold (Model.lane). A parked
 -- agent that is idle sits here too (0.133.0). There are no caption rows and
 -- no tier tags (0.106.0;
--- user, 2026-11-13: "remove the warm/cold badges from radar card headers"):
+-- user, 2026-11-13: "remove the warm/cold badges from Simul card headers"):
 -- the cache line and the rail say the tier, and the rail leaves a gap before
 -- each tier's first pip. `J` / `K` step to the next tier's first card or back
 -- to a tier's first card.

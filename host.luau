@@ -1,5 +1,5 @@
 --!strict
--- Agent Radar, host half. Usually in the daemon; Tern can also keep an app
+-- Simul, host half. Usually in the daemon; Tern can also keep an app
 -- copy alive after reattachment. A lease elects one publisher. Jobs:
 --
 -- 1. Cache state. It finds the omp transcript of each agent pane, reads the tail
@@ -60,7 +60,7 @@ require("./roster")
 -- classifier unless asked. Its performance scenario (`fixture.files()`) runs only
 -- the turn extractor, over synthetic transcripts (end of this file). Outside it
 -- the fixture's module (87 KB) is not loaded.
-local fixture: any = if tern.getenv("AGENT_RADAR_FIXTURE") == "1" then require("./prototype/fixture") else { enabled = false }
+local fixture: any = if tern.getenv("SIMUL_FIXTURE") == "1" then require("./prototype/fixture") else { enabled = false }
 
 if tern.runtime.os == "windows" and not fixture.enabled then
 	return
@@ -264,7 +264,7 @@ local kick_extract: () -> ()
 local function warn_once(key: string, ...: any)
 	if not warned[key] then
 		warned[key] = true
-		tern.log.warn("agent-radar host:", ...)
+		tern.log.warn("simul host:", ...)
 	end
 end
 
@@ -806,7 +806,7 @@ end
 
 local FIXTURE = fixture.enabled
 -- The prototype runs the classifier only when asked; a real session always does.
-local CLASSIFY = not FIXTURE or tern.getenv("AGENT_RADAR_CLASSIFY") == "1"
+local CLASSIFY = not FIXTURE or tern.getenv("SIMUL_CLASSIFY") == "1"
 
 -- The prototype's synthetic transcripts, by pane.
 local fx_links: { [number]: Link } = {}
@@ -1278,7 +1278,7 @@ kick_classify = function()
 			if model ~= nil and input ~= nil then
 				if link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
 					logged_turn[best_pane] = best.turn
-					tern.log.warn("agent-radar host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
+					tern.log.warn("simul host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
 				end
 				if run_classify(best_pane, best.turn, facts, replies, input, model) then
 					return
@@ -1489,7 +1489,7 @@ kick_extract = function()
 					if job ~= nil then
 						job.wait = nil
 					end
-					tern.log.warn("agent-radar host: classifier read the transcript:", #result.stdout, "bytes of lines,", tern.now() - began, "ms, header", string.match(result.stdout, "^[^\n]*") or "none")
+					tern.log.warn("simul host: classifier read the transcript:", #result.stdout, "bytes of lines,", tern.now() - began, "ms, header", string.match(result.stdout, "^[^\n]*") or "none")
 				end
 				pcall(publish_turns)
 				kick_extract()
@@ -2311,13 +2311,13 @@ end
 -- quota). Which chips this machine can fill (`layers.sh have`) is asked once
 -- per run (the bar offers the rumen and forge chips only where they can be
 -- filled), then every ten minutes while a chip is on. The fixture uses canned
--- facts unless AGENT_RADAR_LAYERS=real.
+-- facts unless SIMUL_LAYERS=real.
 local LAYERS_S = 30
 local RUMEN_S = 180
 local FORGE_S = 300
 local HAVE_S = 600
 local LAYERS_TIMEOUT_MS = 30000
-local LAYERS_REAL = not fixture.enabled or tern.getenv("AGENT_RADAR_LAYERS") == "real"
+local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
 local layers_busy = false
 local layers_at = -math.huge
 local rumen_at = -math.huge
@@ -2327,11 +2327,11 @@ local layers_seen = ""
 
 -- The repos layer's folders: every projects folder (the areas of the agent-areas
 -- areas file, lib/areas_editor.luau), else the new projects folder setting (0.92.0),
--- else AGENT_RADAR_ROOTS, else the home folder (lib/new_folder.luau `layer_roots`).
+-- else SIMUL_ROOTS, else the home folder (lib/new_folder.luau `layer_roots`).
 local function layer_roots(): string
 	local ok, raw = pcall(tern.kv.get, "settings")
 	local setting = radar.settings(if ok then raw else nil).project_root
-	local roots = tern.getenv("AGENT_RADAR_ROOTS")
+	local roots = tern.getenv("SIMUL_ROOTS")
 	-- The areas (the agent-areas areas file's areas, lib/areas_editor.luau) when there are any.
 	local ok_areas, areas = pcall(function()
 		return require("./lib/areas_editor").layer_roots(setting, roots)
@@ -2495,7 +2495,8 @@ local function poll_feeds(now: number)
 	if feed_reader == nil then
 		feed_reader = Feed.new({
 			read = tern.fs.read, decode = tern.json.decode, run = tern.process.run,
-			dir = tern.getenv("TERN_RADAR_FEED_DIR") or (HOME .. "/.omp/run/tern-radar"),
+			dir = tern.getenv("SIMUL_FEED_DIR") or (HOME .. "/.omp/run/simul"),
+			legacy_dir = HOME .. "/.omp/run/tern-radar", -- rename transition (Agent Radar → Simul): remove in phase 3
 			load_liveness = function()
 				return tern.kv.get(Contracts.FEED_PIDS_KEY)
 			end,
@@ -2520,6 +2521,7 @@ local function poll_feeds(now: number)
 		if value ~= nil and key ~= nil then
 			local changed = link.feed_key ~= key
 			local refresh = changed or link.feed_seq ~= value.seq or not link.feed_fresh
+			refresh = refresh or (link.feed_value ~= nil and link.feed_value.legacy ~= value.legacy) -- rename transition (Agent Radar → Simul): remove in phase 3
 			link.feed_fresh = true
 			link.feed_detail = Transcript.feed_needs_detail(value)
 			if not link.feed_detail then
@@ -3146,7 +3148,7 @@ end
 local function check_kv()
 	local ok, wrote = pcall(require("./lib/kv").check, host_api)
 	if ok and #wrote > 0 then
-		tern.log.warn("agent-radar host: a kv write was lost; written again", table.concat(wrote, ", "))
+		tern.log.warn("simul host: a kv write was lost; written again", table.concat(wrote, ", "))
 	end
 end
 

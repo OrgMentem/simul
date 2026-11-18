@@ -1,9 +1,11 @@
--- agent_radar.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you,
--- and the kanata agent layer (hold `a`) reaches the other Agent Radar commands.
+-- simul.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you,
+-- and the kanata agent layer (hold `a`) reaches the other Simul commands.
 --
 -- Loaded from ~/.hammerspoon/init.lua, by require with this folder on
--- package.path, or by loadfile on the release's full path. Call `.start()` to
--- bind the hotkey, the URL and the kanata listener, then start the focus hook.
+-- package.path, or by loadfile on the release's full path:
+-- ~/.local/share/tern-plugins/simul/current/hammerspoon/simul.lua
+-- Call `.start()` to bind the hotkey, the URL and the kanata listener, then
+-- start the focus hook.
 --
 -- Hyper+A outside Tern: read attention.json -> (queue empty or stale: do
 -- nothing) -> activate Tern -> wait until it is frontmost -> post the head
@@ -53,7 +55,7 @@
 --    state changes: gate closed, files readable, files unreadable (check Full
 --    Disk Access). A separate case line names parse/shape,
 --    missing name or unknown identifier. Clear only our own named file, once;
---    preserve its known modes/looks when the list is unreadable. Radar then
+--    preserve its known modes/looks when the list is unreadable. Simul then
 --    shows All; another writer's file stays unchanged.
 -- 5. Pure functions and the whole source run under Luau with injected
 --    decoder/hs/io/os. tests/run.sh includes a real Lua 5.4 parse using
@@ -91,7 +93,7 @@ M.config = {
   kanata_port = 5829, -- com.jtroo.kanata runs with -p 5829
   reconnect_every = 5, -- seconds between "is the kanata link up" checks
   tern_path = "/Applications/Tern.app",
-  url_event = "agent-radar",
+  url_event = "simul",
   schema = 2,
   stale_after = 180, -- seconds; the plugin rewrites the file every 60 s
   focus = "auto", -- true: always read macOS; false: another tool owns focus
@@ -104,13 +106,13 @@ M.config = {
 }
 
 local function state_file()
-  local dir = os.getenv("AGENT_RADAR_STATE")
+  local dir = os.getenv("SIMUL_STATE")
   if not dir or dir == "" then
     local xdg = os.getenv("XDG_STATE_HOME")
     if xdg and xdg ~= "" then
-      dir = xdg .. "/agent-radar"
+      dir = xdg .. "/simul"
     else
-      dir = (os.getenv("HOME") or "") .. "/.local/state/agent-radar"
+      dir = (os.getenv("HOME") or "") .. "/.local/state/simul"
     end
   end
   return dir .. "/attention.json"
@@ -239,7 +241,7 @@ function M.focus_parse_text(assertions, configurations, decoder)
   return result
 end
 
-local FOCUS_BY = "agent-radar-hammerspoon"
+local FOCUS_BY = "simul-hammerspoon"
 
 local function quote(value)
   local escaped = value:gsub('[%z\1-\31"\\]', function(char)
@@ -398,7 +400,7 @@ M.poll = nil -- active "wait for Tern" timer
 M.kanata = nil -- hs.socket to kanata's TCP server
 M.kanata_timer = nil -- reconnects it
 M.debug = false
-M.log = hs.logger.new("agent-radar", "info")
+M.log = hs.logger.new("simul", "info")
 
 local function dbg(fmt, ...)
   if M.debug then

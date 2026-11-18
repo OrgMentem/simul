@@ -29,7 +29,7 @@ restart does not keep.
 Omp agents of this machine in no tab, still running (⌃⇧↓ parks a pane;
 closing a tab or session can also leave its agents so). Each stays in its
 activity lane as a row with the **Bring back** icon.
-Radar uses Tern's state for a listed pane and the host's `tern inspect`
+Simul uses Tern's state for a listed pane and the host's `tern inspect`
 working flag for an unlisted pane. A parked agent that finishes a turn or
 waits counts in needs you.
 
@@ -51,7 +51,7 @@ differentiate between agents that stopped drawing (prob a tern bug or
 upgrade flake) from user closed sessions?"): Tern can lose an omp's agent
 block while omp runs on. Its pane then looks blank, and Tern still lists the
 agent, but with no model (and no message while its session has no turn), so
-before 0.35.0 Agent Radar left it out (the user's TOUCH, 2026-11-03). Now a
+before 0.35.0 Simul left it out (the user's TOUCH, 2026-11-03). Now a
 row with no command takes the program its agent pane runs, so an omp stays
 in the list (another program Tern lists as an agent pane, such as `rumen
 tui`, stays out), and an omp that Tern lists with no model while its pane
@@ -85,8 +85,8 @@ A search shows matching closed-window agents in their lanes with either
 setting; title, project and folder still match too.
 
 `tern inspect` gives only the working flag and quiet time for these panes
-(probed 2026-11-16). Radar marks an agent needs you when it goes quiet after
-Radar first sees it, or after you mark it done. This detects a turn ending,
+(probed 2026-11-16). Simul marks an agent needs you when it goes quiet after
+Simul first sees it, or after you mark it done. This detects a turn ending,
 not what the agent asks. The next five-minute check can delay the mark.
 The row then has the warning lamp and ✓ **Mark as done (until its next turn)**.
 The check moves it to idle until another turn ends.
@@ -104,7 +104,7 @@ again with their agents. **Close** ends it through its confirmation sheet.
 
 (0.40.0; user, 2026-11-04: "its probably worth building
 the feature and having a user toggle"): each Tern window has its own
-sessions, and Agent Radar's window half in a window reads only that
+sessions, and Simul's window half in a window reads only that
 window's agents, so a roster lists its own window's agents. The setting
 *List the agents of every Tern window* (off by default in
 the settings sheet, shared by every window) changes that. With it on, each
@@ -145,7 +145,7 @@ always on.
 ## Errors
 
 If reading the agents fails, one error toast says
-`Agent Radar refresh failed` with the cause under it, when the failure
+`Simul refresh failed` with the cause under it, when the failure
 starts. The retries every three seconds stay silent until a read works again, and a
 later failure toasts again. Only one window toasts when several run it (a
 claim in `tern.kv`, as for the sound). The roster shows nothing
@@ -157,11 +157,11 @@ says `Not updating, try again later` in the notice.
 
 Tern drops a plugin's window half whose load runs
 past its 500 ms limit (a busy Mac), and loads it again only at the next
-reload of the plugin. On 2026-11-02 that stopped Agent Radar's list for 2.5
+reload of the plugin. On 2026-11-02 that stopped Simul's list for 2.5
 minutes (10:22:10 to 10:24:44): every send said `not updating`, and the bar
-and the toasts stopped. The roster now reloads Agent Radar after 150 s
+and the toasts stopped. The roster now reloads Simul after 150 s
 without a fresh list or summary beat, with 10 s of continuous observation.
 A sleep restarts that watch. A hook pause, including a load pause, holds
 recovery until its published end plus 30 s. The toast says
-`Agent Radar stopped updating` / `Reloading it`. Recovery permits three
+`Simul stopped updating` / `Reloading it`. Recovery permits three
 attempts per stale spell, with 10-minute gaps (`revive_v1`, `Model.revive_next`).

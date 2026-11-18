@@ -534,7 +534,7 @@ local function dialog_of(args: any): C.Dialog?
 end
 
 -- The names of an `ask` form's password fields (its call's `html`), whose
--- answers the card masks as omp's own result does. tern-radar-feed.ts
+-- answers the card masks as omp's own result does. simul-feed.ts
 -- passwordNames is the same.
 local function password_names(args: any): { [string]: boolean }
 	local names: { [string]: boolean } = {}
@@ -557,7 +557,7 @@ end
 -- `answers` of `{ name, question, answer }`), or from an omp before HTML
 -- forms (`{ question, selectedOptions, customInput }`, or `results` of
 -- those). Password answers are masked; nil when nothing is shaped like an
--- answer. tern-radar-feed.ts answersOf is the same.
+-- answer. simul-feed.ts answersOf is the same.
 local function answers_of(details: any, passwords: { [string]: boolean }): { C.Answer }?
 	if type(details) ~= "table" then
 		return nil
@@ -664,7 +664,7 @@ local folds: { [number]: Fold } = {}
 -- What the transcript read of the current turn's `ask` forms, kept apart
 -- from the memo for the same reason as the fold: the password field names
 -- of each call this turn showed (by call id), and the newest answers. An
--- omp started before Agent Radar 0.81.0 runs a feed writer that sends no
+-- omp started before Simul 0.81.0 runs a feed writer that sends no
 -- `turn.answers`; its feed's stream then takes them from here.
 -- `html`, `form`: the newest ask call's form while it waits for its answer
 -- (its call id `call`), and its parse once asked for (`Transcript.ask_form`;

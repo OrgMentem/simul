@@ -122,7 +122,7 @@ do
 	check("areas-file.json has 12 cases", n == 12, tostring(n))
 end
 
--- seed.json: every case (Radar seeds; the import is the CLI's rule, run here
+-- seed.json: every case (Simul seeds; the import is the CLI's rule, run here
 -- so both orders are proved on the same merge).
 local function same_areas_file(a: any, b: any): boolean
 	-- names, paths and keys; the order of the `areas` array is not compared
@@ -199,7 +199,7 @@ do
 	check("other tools' keys survive: top level, area and editors", J.equal(J.get(back, "x-top"), J.get(J.decode(text), "x-top"))
 		and J.get(Areas.find(back, "dev"), "x-note") == J.null and J.get(J.get(J.get(back, "editors"), "other"), "k").raw == "1"
 		and same_list({ "g" }, J.get(Areas.find(back, "dev"), "allow")), out)
-	check("editors.agent-radar holds the editor's keys", Areas.editor_value(back, "mode") == "pattern" and Areas.editor_value(back, "seeded") == 1)
+	check("editors.simul holds the editor's keys", Areas.editor_value(back, "mode") == "pattern" and Areas.editor_value(back, "seeded") == 1)
 	check("the top-level key order is kept", table.concat(back.keys, ",") == "version,owner,x-top,areas,editors")
 end
 

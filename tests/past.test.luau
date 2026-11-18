@@ -35,7 +35,7 @@ local MODEL = '{"type":"model_change","id":"m","model":"anthropic/claude"}'
 
 -- Titles ---------------------------------------------------------------------
 do
-	check("title: the title slot", Past.title({ slot("RADAR: Fix it"), header("an older name") }, decode) == "RADAR: Fix it")
+	check("title: the title slot", Past.title({ slot("Simul: Fix it"), header("an older name") }, decode) == "Simul: Fix it")
 	check(
 		"title: an empty slot means no title, so the header's does not count and the first user message does",
 		Past.title({ slot(""), header("an older name"), MODEL, user(q("review my inbox\nand more")) }, decode) == "review my inbox"

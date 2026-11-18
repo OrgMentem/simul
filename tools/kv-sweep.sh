@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes kv keys of Agent Radar from a kv.json that Tern may be writing at the
+# Removes kv keys of Simul from a kv.json that Tern may be writing at the
 # same moment, without its UI. Dry run by default: it prints the keys it would
 # remove and their sizes. With --apply it backs the file up once, builds the
 # new file with jq from the current one (only the named keys go), and moves it
@@ -16,11 +16,11 @@
 #   KEY...         any other key, by name
 #
 # Usage: tools/kv-sweep.sh [--apply] [--file KV_JSON] [--old] [--stale-lists] [KEY...]
-# The file defaults to $AGENT_RADAR_KV, else the live Tern's agent-radar kv.json.
+# The file defaults to $SIMUL_KV, else the live Tern's simul kv.json.
 set -euo pipefail
 
 apply=0
-file=${AGENT_RADAR_KV:-"$HOME/Library/Application Support/Tern/plugin-data/agent-radar/kv.json"}
+file=${SIMUL_KV:-"$HOME/Library/Application Support/Tern/plugin-data/simul/kv.json"}
 old=0
 stale=0
 keys=()

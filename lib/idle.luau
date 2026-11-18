@@ -14,11 +14,11 @@
 -- once when the run settles after that; any other entry (5 min, OpenAI's
 -- 30 min, unknown) `idleTimeoutSeconds` (60..3600, default 300) after the run
 -- settles. Each omp's feed writer reads the settings in omp
--- (`omp/tern-radar-feed.ts`, FEED.md `idle_compaction`) and writes the feed
+-- (`omp/simul-feed.ts`, FEED.md `idle_compaction`) and writes the feed
 -- again when omp reloads them: omp watches its config files and reloads
 -- every running omp within 200 ms of a change. These are the values that omp
 -- holds, its project file included. omp also holds the compaction while a
--- draft sits in its editor; Radar cannot see that.
+-- draft sits in its editor; Simul cannot see that.
 --
 -- After it, the context before the compaction stays cached only until its own
 -- deadline (probe 2026-11-17): `cache.state` carries that as `undo_until`,

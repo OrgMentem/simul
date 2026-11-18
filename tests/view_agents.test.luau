@@ -1707,8 +1707,8 @@ do
 	check("the bar has no brand, count pills, sync status or keys button",
 		Fake.by_key(top, "brand") == nil and Fake.by_key(top, "counts") == nil and Fake.by_key(top, "sync") == nil and Fake.by_key(top, "keys") == nil
 			and Fake.by_key(top, "retry") == nil and #Fake.by_class(top, "ar-count") == 0)
-	local texts = text_of(top)
-	check("the bar says no plugin name and no sync words", string.find(texts, "agent radar", 1, true) == nil and string.find(texts, "synced", 1, true) == nil
+	local texts = string.lower(text_of(top))
+	check("the bar says no plugin name and no sync words", string.find(texts, "simul", 1, true) == nil and string.find(texts, "radar", 1, true) == nil and string.find(texts, "synced", 1, true) == nil
 		and string.find(texts, "refresh", 1, true) == nil)
 	local tabs = Fake.by_key(top, "tabs")
 	local agents, projects = Fake.by_key(tabs, "agents"), Fake.by_key(tabs, "projects")

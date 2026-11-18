@@ -1,6 +1,6 @@
 --!strict
 -- The agent button of settings › Areas: the user's own omp, run in the
--- background with Radar's hidden prompt and the user's description, answers
+-- background with Simul's hidden prompt and the user's description, answers
 -- with one JSON object that fills the list or writes the pattern; "continue
 -- in a pane" opens the same session in a Tern tab, and the page follows the
 -- reply file it writes (areas prototype, rounds 4 and 5).
@@ -8,12 +8,12 @@
 -- Round 5's run sent a listing of the home folder, hidden file names
 -- included, to the model provider: the agent's own `read .` of $HOME. The run
 -- here has no way to look at the disk at all:
---   * the hidden prompt carries Radar's own folder walk (lib/walk.luau: no
+--   * the hidden prompt carries Simul's own folder walk (lib/walk.luau: no
 --     hidden folders, no ~/Library, 3 levels, at most 2000 folders), with the
 --     omp session counts, so the agent needs no tool;
 --   * `--no-tools` (no read, glob, bash or any built-in), `--no-extensions`,
 --     no skills, rules or context files, a working folder that is an empty
---     folder in Radar's data folder, and an overlay that makes every folder a
+--     folder in Simul's data folder, and an overlay that makes every folder a
 --     restricted folder (`tools.restrictedFolders: [/]`), so any tool that is
 --     left (the user's MCP tools) needs an approval that nobody can give in
 --     print mode, under `--approval-mode always-ask` too;
@@ -42,7 +42,7 @@ function A.root(data: string): string
 	return data .. "/bases-agent"
 end
 
-A.OVERLAY = [[# Agent Radar's agent button (settings › Areas): no memory recall, no
+A.OVERLAY = [[# Simul's agent button (settings › Areas): no memory recall, no
 # autolearn, and every folder is a restricted folder, so a tool call
 # anywhere needs an approval that print mode cannot give.
 memory:
@@ -147,7 +147,7 @@ function A.parent_lines(walk: Walk.Result): { string }
 end
 
 -- The hidden prompt, appended to omp's system prompt (never in the session
--- file). `mode` "list" or "pattern"; `known`: projects Radar knows that the
+-- file). `mode` "list" or "pattern"; `known`: projects Simul knows that the
 -- walk does not reach; `reply`: the file a pane writes (nil: the background
 -- run, which cannot).
 function A.prompt(mode: string, walk: Walk.Result, known: { Known }, reply: string?): string
@@ -159,16 +159,16 @@ function A.prompt(mode: string, walk: Walk.Result, known: { Known }, reply: stri
 		else '{"mode": "pattern", "pattern": "<the pattern>", "why": "<one short sentence>"}'
 	local walk_lines, cut = A.walk_lines(walk)
 	local lines = {
-		"You are helping Agent Radar, a Tern plugin, set up the user's areas and their projects folders: the folders that hold their project folders, where Radar puts a new project. A project folder (a git repository, or one the user names as a project) is never an area's projects folder; its parent is. The home folder itself is never an area's projects folder.",
+		"You are helping Simul, a Tern plugin, set up the user's areas and their projects folders: the folders that hold their project folders, where Simul puts a new project. A project folder (a git repository, or one the user names as a project) is never an area's projects folder; its parent is. The home folder itself is never an area's projects folder.",
 		"",
-		"You have no tools and need none: Radar has looked at the disk for you, below. Do not ask to read files. Write every path from the home folder as ~/... .",
+		"You have no tools and need none: Simul has looked at the disk for you, below. Do not ask to read files. Write every path from the home folder as ~/... .",
 		"",
 		want,
 		"",
 		"Your final message must be this one JSON object and nothing else (no code fence):",
 		shape,
 		"",
-		"The folders in the user's home folder, from Radar's own walk (breadth first, " .. Walk.DEPTH .. " levels deep, at most " .. Walk.MAX .. " folders; hidden folders, ~/Library, node_modules and the inside of git repositories are left out" .. (if walk.cut then "; the walk stopped at " .. Walk.MAX .. " folders" else "") .. (if cut then "; the deepest lines are left out for length" else "") .. "). Each line is a folder and the folders in it; a name with * is a git repository (a project); [N, YYYY-MM-DD] is the number of omp sessions started in that folder and the day (UTC) the newest one started.",
+		"The folders in the user's home folder, from Simul's own walk (breadth first, " .. Walk.DEPTH .. " levels deep, at most " .. Walk.MAX .. " folders; hidden folders, ~/Library, node_modules and the inside of git repositories are left out" .. (if walk.cut then "; the walk stopped at " .. Walk.MAX .. " folders" else "") .. (if cut then "; the deepest lines are left out for length" else "") .. "). Each line is a folder and the folders in it; a name with * is a git repository (a project); [N, YYYY-MM-DD] is the number of omp sessions started in that folder and the day (UTC) the newest one started.",
 		table.concat(walk_lines, "\n"),
 		"",
 		"The folders that hold projects, with the omp sessions started in them or below them:",
@@ -176,7 +176,7 @@ function A.prompt(mode: string, walk: Walk.Result, known: { Known }, reply: stri
 	}
 	if #known > 0 then
 		table.insert(lines, "")
-		table.insert(lines, "Project folders Radar knows that the walk does not reach:")
+		table.insert(lines, "Project folders Simul knows that the walk does not reach:")
 		for _, k in known do
 			table.insert(lines, "- " .. short(k.path, walk.home) .. ": " .. sessions_text(k.sessions, k.newest))
 		end
@@ -187,7 +187,7 @@ function A.prompt(mode: string, walk: Walk.Result, known: { Known }, reply: stri
 	if reply == nil then
 		table.insert(lines, "The user's message says where their projects live.")
 	else
-		table.insert(lines, "This is now an interactive session with the user, who may ask for changes. Each time you and the user settle on an answer, write the same JSON object to " .. reply .. " with your write tool, replacing the file; Agent Radar watches it. Write no other file. Your write asks the user first.")
+		table.insert(lines, "This is now an interactive session with the user, who may ask for changes. Each time you and the user settle on an answer, write the same JSON object to " .. reply .. " with your write tool, replacing the file; Simul watches it. Write no other file. Your write asks the user first.")
 	end
 	return table.concat(lines, "\n")
 end

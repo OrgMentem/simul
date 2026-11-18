@@ -112,7 +112,7 @@ nodes omp added after it, omp's dock and what opened over its composer:
 | a status toast | its first sentence (`/switch`: `Session-only model: openai-codex/gpt-6.1-terra.`) |
 | a picker or a screen over its composer | `omp opened Models in its pane` (bare `/model`) |
 | the text as your message (omp has no such command) | `omp has no /name command: it sent the text to the model` |
-| its loader | the loader's words (`Generating handoff…`) beside the breathing arrow; Radar's own (`omp is handing off the context`) until it shows |
+| its loader | the loader's words (`Generating handoff…`) beside the breathing arrow; Simul's own (`omp is handing off the context`) until it shows |
 | nothing, 3 s after the send, with the agent at its prompt | `ran in omp` |
 
 A handoff or a compaction is read for up to 5 minutes (omp asks the model
@@ -152,7 +152,7 @@ a compaction it draws the transcript again with new ids, so the noted node
 is gone: the newest eight nodes are read then. Tern now gives the `layer`
 region too: bare `/model` opens omp's role picker (a `picker` node) there,
 in the pane only; the card names it and does not answer it (omp 18.16 and
-Tern 0.9.11, 2026-11-04, gave no dialog). Radar reads no command list:
+Tern 0.9.11, 2026-11-04, gave no dialog). Simul reads no command list:
 omp's extension API (`getCommands`) leaves out omp's built-in commands,
 and its RPC list (`get_available_commands`) leaves out the TUI's own
 (`/btw`, `/new`), so neither tells whether omp knows a command; the card

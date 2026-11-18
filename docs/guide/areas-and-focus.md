@@ -1,13 +1,14 @@
 # Shown areas and Focus
 
-Settings › General has **Show areas (experimental)** (`domain_focus`), off by default.
-With it on, Radar shows areas: follow Focus, all, or choose.
+Settings › General has **Show areas (experimental)**, off by default.
+Simul keeps the key `domain_focus` because saved settings use it.
+With it on, Simul shows areas: follow Focus, all, or choose.
 The projects-folder rule stands alone: `"projects_folder": false` removes an area from new-project
 places, `+ Folder` targets and repos roots, with either switch value.
 When no area gives a projects folder, both the new-project step and the repos layer
 use the older roots, as they do with an empty areas file.
 
-Radar and `agent-areas` share the areas file at
+Simul and `agent-areas` share the areas file at
 `${XDG_CONFIG_HOME:-~/.config}/agent-areas/areas.json`; its lock is that path plus `.lock`.
 The focus file is `${XDG_STATE_HOME:-~/.local/state}/agent-areas/focus.json`.
 Both use `areas`. The areas file calls restricted definitions `restricted`;
@@ -15,7 +16,7 @@ each area uses `allow` and `deny`, and top-level deny definitions use `deny`.
 An area's first path is its projects folder unless `projects_folder` is false.
 The old paths and keys have no aliases. The obsolete `neutral` key has no meaning.
 Use `agent-areas which --json` to inspect an area's membership and rules.
-Radar never writes the focus file or changes Apple's Focus.
+Simul never writes the focus file or changes Apple's Focus.
 
 The decisions for brief 2b1a also live in `lib/focus.luau`:
 
@@ -46,10 +47,10 @@ The decisions for brief 2b1a also live in `lib/focus.luau`:
    The existing minute heartbeat stays; neither external reader changes.
 
 Tests enable `radar.settings({domain_focus = true})` and inject file IO at the
-poll boundary. The sandbox uses fixture-only `AGENT_RADAR_DOMAIN_FOCUS=1`
-and `AGENT_RADAR_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
+poll boundary. The sandbox uses fixture-only `SIMUL_AREA_FOCUS=1`
+and `SIMUL_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
 and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the
-manual focus-file command. Radar itself never writes that file.
+manual focus-file command. Simul itself never writes that file.
 
 ## First use without an areas file or focus file
 
@@ -64,7 +65,7 @@ manual focus-file command. Radar itself never writes that file.
    Areas writes the areas file with your areas. Returning to the panel now
    shows those area rows. With "choose" you pick this roster's areas by hand.
    No named Focus appears until a focus file supplies one; brief 2b3
-   adds its writer. Radar never changes the Mac's Focus.
+   adds its writer. Simul never changes the Mac's Focus.
 4. Open the projects view (`2`). Area names label the groups that have
    cards, beside them on wide panes and above them on narrow panes.
    Unmatched cards appear under **No area**.

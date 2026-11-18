@@ -12,7 +12,7 @@ local reads, calls, clock = 0, 0, 0
 local focus_reads = 0
 local focus_text = '{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill"}},"by":"test","at":42}'
 local io = {
-	getenv = function(k) return ({HOME=home, XDG_CONFIG_HOME="/tmp/focus-test/config", XDG_STATE_HOME="/tmp/focus-test/state", AGENT_RADAR_FIXTURE="1"})[k] end,
+	getenv = function(k) return ({HOME=home, XDG_CONFIG_HOME="/tmp/focus-test/config", XDG_STATE_HOME="/tmp/focus-test/state", SIMUL_FIXTURE="1"})[k] end,
 	fs = { exists = function() return true end, read = function(path)
 		if path == "/tmp/focus-test/state/agent-areas/focus.json" then
 			focus_reads += 1
@@ -143,7 +143,7 @@ focus_text = '{"version":1,"mode":"Personal"}'
 F.poll(false, agents, io, locals)
 assert(reads == last_reads and calls == last_calls and focus_reads == 6)
 assert(radar.queue_key(radar.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
-assert(F.path(function(k) return ({HOME="/Users/real", AGENT_RADAR_FIXTURE="1"})[k] end) == nil)
+assert(F.path(function(k) return ({HOME="/Users/real", SIMUL_FIXTURE="1"})[k] end) == nil)
 areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 clock += 3000
 F.poll(true, agents, io, locals)

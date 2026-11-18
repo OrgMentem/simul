@@ -11,10 +11,10 @@
 
 /* A card, a pill, an option or a detail row is itself a field for the phone
    keyboard. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line {
 	position: relative;
 }
 .ar-app .ar-naf-tap,
@@ -70,8 +70,8 @@
 /* Step 1 is wider: the cards sit three across. */
 .ar-app .ar-naf-panel.is-step1 > .ar-naf-body { max-width: 1100px; }
 /* Step 1 can move its field into the roster row in a narrow pane. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.has-new-form .ar-row-find,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.has-new-form .ar-row-field .sf-input {
+.sf-region[data-surface='plugin.simul.roster'] .ar-app.has-new-form .ar-row-find,
+.sf-region[data-surface='plugin.simul.roster'] .ar-app.has-new-form .ar-row-field .sf-input {
 	border-radius: var(--ar-rf);
 	background: var(--l1);
 	font: 13px/1.5 var(--sans);
@@ -152,7 +152,7 @@
 .ar-naf-quiet {
 	pointer-events: none;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line {
 	pointer-events: auto;
 }
 
@@ -168,7 +168,7 @@
 	min-width: 0;
 	margin-top: auto;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card {
 	display: flex;
 	flex: 0 0 calc(33.333% - 4px);
 	align-items: center;
@@ -183,11 +183,11 @@
 	text-align: left;
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card:hover {
 	border-color: var(--l2);
 	background: color-mix(in srgb, var(--t1) 5%, var(--ar-surface));
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card.is-cursor {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card.is-cursor {
 	border-color: var(--accent);
 	background: color-mix(in srgb, var(--accent) 12%, var(--ar-surface));
 }
@@ -289,7 +289,7 @@
 	gap: 8px;
 	padding-left: 54px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -303,7 +303,7 @@
 	font: 500 13px/1 var(--sans);
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
@@ -342,9 +342,9 @@
 	min-height: 44px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-back,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-lead,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-next {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -353,15 +353,15 @@
 	padding: 0;
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-back {
 	width: 44px;
 	height: 44px;
 	border: 1px solid var(--l2);
 	border-radius: 22px;
 	background: var(--ar-surface);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back:hover,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-back:hover,
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-lead:hover {
 	background: color-mix(in srgb, var(--t1) 7%, var(--ar-surface));
 }
 .ar-app .ar-naf-back > .sf-icon { width: 17px; height: 17px; }
@@ -399,7 +399,7 @@
 	font: 11px/1.2 var(--sans);
 }
 /* The next arrow carries a field: its tap keeps the phone's keyboard up. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-next {
 	position: absolute;
 	top: 5px;
 	right: 5px;
@@ -410,7 +410,7 @@
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next.is-on {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-next.is-on {
 	background: var(--accent);
 	color: var(--ar-surface);
 }
@@ -445,7 +445,7 @@
 }
 .ar-app .ar-naf-made-mark > .sf-icon { width: 15px; height: 15px; }
 /* Back and the tile lead the composer's bar, where step 1's back is. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-lead {
 	gap: 6px;
 	height: 34px;
 	padding: 0 8px 0 10px;
@@ -503,7 +503,7 @@
 	gap: 2px;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -516,7 +516,7 @@
 	text-align: left;
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line:hover {
 	background: var(--sf-shade);
 }
 .ar-app .ar-naf-line > .sf-icon {
@@ -545,7 +545,7 @@
 }
 .ar-naf-line.is-needs .ar-naf-line-state { color: var(--sf-c-warning); }
 .ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 
 /* The composer: the message, then its own bar of start options and send. */
 .ar-app .ar-naf-field.is-message {
@@ -573,11 +573,11 @@
 	font: 13px/1.5 var(--sans);
 }
 /* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). Tern scrolls a 16.5px box, so a transparent border makes up the line. */
-[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped {
+[data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped {
 	align-items: stretch;
 	overflow: hidden;
 }
-[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll {
+[data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll {
 	max-height: none !important;
 }
 .ar-app .ar-naf-images {
@@ -603,7 +603,7 @@
 	overflow-x: auto;
 	scrollbar-width: none;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -616,12 +616,12 @@
 	background: transparent;
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt:hover {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt:hover {
 	border-color: var(--l2);
 	background: var(--sf-shade);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-on {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt.is-on {
 	border-color: transparent;
 	background: var(--ar-primary);
 	color: var(--sf-c-accent);
@@ -703,7 +703,7 @@
 	flex: 0 1 auto;
 	font: 12px/1 var(--sans);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -714,24 +714,24 @@
 	border-radius: 17px;
 	background: var(--accent);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send .sf-icon {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send .sf-icon {
 	width: 16px;
 	height: 16px;
 	color: var(--ar-surface);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-off {
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off .sf-icon {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-off .sf-icon {
 	color: var(--t3);
 }
 /* Start: arrow breathes; failure shakes once. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-flying {
 		animation: none;
 		opacity: 0.45;
 	}
@@ -769,10 +769,10 @@
 
 /* Narrow (a Mac window, a phone on its side): a closer column. */
 @media (max-width: 900px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card { flex-basis: calc(50% - 3px); }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card { flex-basis: calc(50% - 3px); }
 }
 /* pane copy (tools/pane_css.py) */
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-900) .ar-naf-card { flex-basis: calc(50% - 3px); }
+.sf-region[data-surface='plugin.simul.roster'] :where(.pw-900) .ar-naf-card { flex-basis: calc(50% - 3px); }
 /* end pane copy */
 
 @media (max-width: 640px) {
@@ -792,7 +792,7 @@
 		flex-wrap: nowrap;
 		gap: 4px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card {
 		flex: none;
 		width: 100%;
 	}
@@ -804,19 +804,19 @@
 	}
 	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
 	.ar-app .ar-naf-section { flex-basis: 100%; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line { min-height: 40px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line { min-height: 40px; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt { height: 34px; border-radius: 17px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt { height: 34px; border-radius: 17px; }
 	.ar-app .ar-naf-opt.is-worktree > .ar-naf-opt-l,
 	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-worktree,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-git { padding: 0 8px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt.is-worktree,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt.is-git { padding: 0 8px; }
 	/* Back, the pills and the arrow fit 390 px: a long model ellipsizes. */
 	.ar-app .ar-naf-opts > .ar-naf-mc { height: 34px; }
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-glyph { border-radius: 17px 0 0 17px; }
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-chev { border-radius: 0 17px 17px 0; }
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-text { max-width: 128px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send {
 		width: 38px;
 		height: 38px;
 		border-radius: 19px;

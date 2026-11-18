@@ -11,7 +11,7 @@ cp cache.luau "$work/"
 cp tests/helpers/fake_ui.luau "$work/tests/helpers/"
 reg=$work/config/agent-areas/areas.json
 cat > "$reg" <<'JSON'
-{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","paths":["~/pim"],"modes":["Personal"]}],"restricted":{"g":{}},"deny":{"l":{}},"editors":{"agent-radar":{"seeded":1}},"unknown_top":[2,1]}
+{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","paths":["~/pim"],"modes":["Personal"]}],"restricted":{"g":{}},"deny":{"l":{}},"editors":{"simul":{"seeded":1}},"unknown_top":[2,1]}
 JSON
 cp "$reg" "$work/original.json"
 cat > "$work/tap.luau" <<'LUA'
@@ -23,7 +23,7 @@ local data = require("./data")
 U.use(Fake.ui)
 local files = {[data.path]=data.text}
 local ran = false
-B.use({getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME=data.config,AGENT_RADAR_FIXTURE="1"})[k] end,
+B.use({getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME=data.config,SIMUL_FIXTURE="1"})[k] end,
  now=function() return 1 end,plugin_dir=data.root,
  fs={exists=function(p) return files[p]~=nil end,read=function(p) return files[p] end,write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},
  run=function(argv,opts,_cb)

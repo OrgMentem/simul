@@ -425,6 +425,7 @@ local function read_agent(v: any): C.Agent?
 		context_tokens = num(t.context_tokens),
 		compaction = Cold.compaction(t.compaction),
 		restore = Cold.restore(t.restore),
+		legacy_feed = if t.legacy_feed == true then true else nil, -- rename transition (Agent Radar → Simul): remove in phase 3
 		turn_chars = num(t.turn_chars),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),
@@ -719,7 +720,7 @@ function Model.revive_hold(pause: C.Pause?): number
 	return pause.paused_until + C.TIME.pause_grace_s
 end
 
--- The reload of Agent Radar the roster makes now because the window half that
+-- The reload of Simul the roster makes now because the window half that
 -- writes `list` stopped, or nil: Tern drops a window half whose load runs past
 -- its budget (500 ms of wall time on a busy Mac) and loads it again only at
 -- the next reload (2026-11-02, 10:22 to 10:24 in the user's Tern: no list, no
@@ -992,7 +993,7 @@ end
 -- The cache clock ----------------------------------------------------------------
 
 -- The cache clock at `now`: its fill (0..1, rounded to 5 %) and its tone, by
--- the bar's rule (sketchybar/plugins/agent_radar.sh; tests/samples/tones.json
+-- the bar's rule (sketchybar/plugins/simul.sh; tests/samples/tones.json
 -- runs through both). The list's `left_s` is a snapshot, so the time left comes
 -- from `deadline`. No deadline: cold when the cache said so, else unknown with
 -- a full line. A deadline: cold at 0 s or less; red in the last quarter of the

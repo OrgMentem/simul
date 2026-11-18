@@ -1,6 +1,6 @@
 --!strict
 -- Hands `attention.json` to the SketchyBar item: writes the file atomically,
--- then runs `sketchybar --trigger agent_radar_changed`. Both halves use it: the
+-- then runs `sketchybar --trigger simul_changed`. Both halves use it: the
 -- window that holds the export lease writes the queue, and the host half
 -- marks the file stale when no window does.
 --
@@ -11,7 +11,7 @@
 
 local publish = {}
 
-publish.EVENT = "agent_radar_changed"
+publish.EVENT = "simul_changed"
 publish.FILE = "attention.json"
 
 -- Neither the daemon nor a window is guaranteed a PATH that reaches Homebrew:
@@ -24,9 +24,9 @@ local SKETCHYBAR_PATHS = { "/opt/homebrew/bin/sketchybar", "/usr/local/bin/sketc
 -- (usually: it is not running).
 local SCRIPT = 'mv -f "$1" "$2" || exit 1; [ -n "$3" ] || exit 0; "$3" --trigger "$4" >/dev/null 2>&1 || exit 2'
 
--- Where `attention.json` goes: kv `export_dir`, else `$XDG_STATE_HOME/agent-radar`,
--- else `~/.local/state/agent-radar`. The item and the hotkey read the same path
--- (`AGENT_RADAR_STATE` there, and the same two defaults).
+-- Where `attention.json` goes: kv `export_dir`, else `$XDG_STATE_HOME/simul`,
+-- else `~/.local/state/simul`. The item and the hotkey read the same path
+-- (`SIMUL_STATE` there, and the same two defaults).
 function publish.dir(): string
 	local configured = tern.kv.get("export_dir")
 	if type(configured) == "string" and configured ~= "" then
@@ -34,9 +34,9 @@ function publish.dir(): string
 	end
 	local xdg = tern.getenv("XDG_STATE_HOME")
 	if xdg ~= nil and xdg ~= "" then
-		return xdg .. "/agent-radar"
+		return xdg .. "/simul"
 	end
-	return (tern.getenv("HOME") or "") .. "/.local/state/agent-radar"
+	return (tern.getenv("HOME") or "") .. "/.local/state/simul"
 end
 
 -- The SketchyBar binary: kv `sketchybar`, else the first Homebrew path that
@@ -94,7 +94,7 @@ function publish.channel(): Channel
 			tern.fs.write(tmp, job.body)
 		end)
 		if not ok then
-			tern.log.warn("agent-radar: cannot write", final, err)
+			tern.log.warn("simul: cannot write", final, err)
 			pcall(tern.fs.remove, tmp)
 			return
 		end
@@ -111,12 +111,12 @@ function publish.channel(): Channel
 						busy_at = nil
 					end
 					if result.status == 1 then
-						tern.log.warn("agent-radar: cannot move", tmp, "to", final, result.stderr)
+						tern.log.warn("simul: cannot move", tmp, "to", final, result.stderr)
 						pcall(tern.fs.remove, tmp)
 					elseif result.status ~= 0 and not warned then
 						-- Expected while SketchyBar is not running; said once per VM.
 						warned = true
-						tern.log.info("agent-radar: sketchybar did not take", publish.EVENT, result.status)
+						tern.log.info("simul: sketchybar did not take", publish.EVENT, result.status)
 					end
 					flush()
 				end
@@ -124,7 +124,7 @@ function publish.channel(): Channel
 		end)
 		if not started then
 			busy_at = nil
-			tern.log.warn("agent-radar: cannot run /bin/sh", spawn_err)
+			tern.log.warn("simul: cannot run /bin/sh", spawn_err)
 			pcall(tern.fs.remove, tmp)
 		end
 	end

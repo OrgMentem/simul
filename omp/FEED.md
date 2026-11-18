@@ -1,7 +1,7 @@
-# tern-radar-feed: the omp status file (schema 1)
+# simul-feed: the omp status file (schema 1)
 
-`omp/tern-radar-feed.ts` is an omp extension. Inside every interactive omp
-(the TUI main session) it keeps one JSON file that holds what Agent Radar's
+`omp/simul-feed.ts` is an omp extension. Inside every interactive omp
+(the TUI main session) it keeps one JSON file that holds what Simul's
 host half otherwise derives from the session transcript. A fresh, validated
 file replaces transcript reads unless the writer omitted detail that the card
 needs. The host still batches pid checks. This document is the whole contract:
@@ -11,7 +11,7 @@ a reader needs nothing from the TypeScript.
 
 | Item | Value |
 | --- | --- |
-| Folder | `~/.omp/run/tern-radar/` (mode 0700). The omp side honours `TERN_RADAR_FEED_DIR` (tests and canaries only). |
+| Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
 | Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
@@ -24,7 +24,7 @@ a reader needs nothing from the TypeScript.
 
 Not written: omp in `print` or `json` mode, ordinary `rpc` mode (including
 ACP), omp with `--no-extensions`, and omp builds that do not load the extension.
-An explicit `TERN_RADAR_FEED_DIR` also enables an RPC main session's feed for
+An explicit `SIMUL_FEED_DIR` also enables an RPC main session's feed for
 isolated checks. Never point that variable at the live folder during a check.
 Subagent sessions write no file of their own: they appear as rows in their main
 session's `subagents`.
@@ -42,6 +42,10 @@ session's `subagents`.
 - Arrays are JSON arrays; an empty one is `[]`.
 - No key is a Luau keyword.
 - Readers ignore unknown object keys. Schema 1 additions do not change existing field meanings.
+
+The writer tag `tern-radar-feed` keeps its old name so readers accept existing feeds.
+The custom types `tern-radar-crew`, `tern-radar-workers` and
+`tern-radar-lineage` keep their old names because omp session files hold them.
 
 ## 3. Reader: which file, and when to trust it
 
@@ -89,8 +93,8 @@ session's `subagents`.
 ## 4. Fields
 
 `T` is a number (epoch seconds), `N` a number, `S` a string, `B` a boolean.
-"Hook" says which omp extension event sets it. "Replaces" names the Agent
-Radar value it stands in for.
+"Hook" says which omp extension event sets it. "Replaces" names the Simul
+value it stands in for.
 
 ### 4.1 Identity and liveness
 
@@ -101,7 +105,7 @@ Radar value it stands in for.
 | `session_id` | S | omp session id (`sessionManager.getSessionId()`), `[A-Za-z0-9._-]+`. | `session_start`, `session_switch` | — |
 | `session_file` | S? | Absolute path of the session `.jsonl` (`getSessionFile()`). The file may not exist yet: omp writes it at the first assistant message. | same | `Link.path` |
 | `cwd` | S? | omp's working directory. | every write | the `cwd` fallback input (`cache.fallback`) |
-| `lineage` | object? | Who spawned this session, from the newest `tern-radar-lineage` custom entry of the session (the spawn tool's, later a leave crew or join crew): `{ parent_session: S, parent_pane: N, reports_to: "parent" \| "user", spawn_id: S, at: T }`. `null` when no parent is recorded (the agent reports to the user). Writers before Agent Radar 0.119.0 omit it. | `session_start`, replay | — |
+| `lineage` | object? | Who spawned this session, from the newest `tern-radar-lineage` custom entry of the session (the spawn tool's, later a leave crew or join crew): `{ parent_session: S, parent_pane: N, reports_to: "parent" \| "user", spawn_id: S, at: T }`. `null` when no parent is recorded (the agent reports to the user). Writers before 0.119.0 omit it. | `session_start`, replay | — |
 | `pid` | N | omp process id. | — | — |
 | `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
 | `bound_at` | T | When this extension instance bound the session (process start, or extension reload). | `session_start` | — |
@@ -161,7 +165,7 @@ part of the work, not a kind.
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
 | `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points. | `Transcript.stream(pane).prompt` |
-| `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). Sent only when this turn showed the `ask` call (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. `[]` until one is answered. Writers before Agent Radar 0.81.1 omit the field: the reader then requests transcript detail and takes the answers the transcript read after `turn.started_at`. | `Stream.answers` |
+| `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). Sent only when this turn showed the `ask` call (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. `[]` until one is answered. Writers before 0.81.1 omit the field: the reader then requests transcript detail and takes the answers the transcript read after `turn.started_at`. | `Stream.answers` |
 | `turn.answers_at` | T? | When `turn.answers` arrived. | `Stream.answers_at` |
 | `turn.answers_timed_out` | B? | True when omp's timeout submitted the form's preselected values, not the user. | `Stream.answers_timed_out` |
 | `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
@@ -178,7 +182,7 @@ part of the work, not a kind.
 | `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
 | `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.reply_tail)`. | the last reply of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) |
 | `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |
-| `turn.last.after` | S[]? | Present when it is a **later** reply of its turn: the kinds seen since the reply before it (above); `[]` when omp went on with no entry. Absent for a turn's first reply, an error or an abort, and from writers before Agent Radar 0.69.0. | `Transcript.earlier(pane)` (its second value) |
+| `turn.last.after` | S[]? | Present when it is a **later** reply of its turn: the kinds seen since the reply before it (above); `[]` when omp went on with no entry. Absent for a turn's first reply, an error or an abort, and from writers before 0.69.0. | `Transcript.earlier(pane)` (its second value) |
 | `turn.replies` | object[]? | The turn's complete replies before `turn.last`, oldest first: the first and the newest three after it. Each is `{ after: S[] \| null, tail: S \| null, chars: N }`: `after` as `turn.last.after` (`null` for the first), `tail` the last 6 000 code points of the first reply or the last 1 500 of a later one (`null` when it wrote none or the size guard dropped it), `chars` its whole length. Absent when there are none, and from older writers. | the earlier replies of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) and `Transcript.earlier(pane)` (the open card, once the transcript read them whole) |
 | `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
@@ -206,13 +210,14 @@ A reply with `expects_reply = true` closes its request but stays open as a new q
 Closed edges no longer create crews; their delivery facts still place completed responders in idle.
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
 A second guard refuses a bash call that starts omp in a Tern pane (`tern new|split … -- omp`, also through `env`, `exec` or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`): the spawn tool does that and records the lineage.
-The spawn tool runs `tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env TERN_RADAR_SPAWN=<lineage JSON> [TERN_RADAR_FEED_DIR=<dir>] omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry. A `TERN_RADAR_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
+The spawn tool runs `tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry. A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
+During the rename, the extension falls back to `TERN_RADAR_SPAWN` and removes both spawn variables at load.
 
-Three messages follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Agent Radar's leave or join choice (`reports_v1.<session>` in the plugin's `kv.json`, beside Tern's daemon socket; a choice counts while it is newer than the lineage).
+Three messages follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Simul's leave or join choice (`reports_v1.<session>` in `plugin-data/simul/kv.json`, beside Tern's daemon socket; a choice counts while it is newer than the lineage).
 
 - **The report.** When a worker's turn ends (`agent_end`, not `willContinue`, stop reason `stop`, nothing queued: `hasPendingMessages()` false before and after the `tern inspect`), that turn began with a handoff from its parent (the envelope's sender pane still runs the parent's session, by its session file in `tern inspect`), and the turn sent that pane nothing, the extension hands the turn's last message to the parent, at most 6 000 code points (a cut names the worker's pane). The handoff answers the parent's request when it asked for a reply (`re: <id>`), expects none, and joins `turn.hands` while that turn is still the current one. One report per turn. A turn you prompted reports to you; a worker you moved out of the crew sends none, and a request your leave cancelled (`cancelled` holds `id:<id>`, kept after a join) gets no answer.
-- **The reminder.** Before a prompt you typed (omp's `input` event, matched to the turn's prompt; not an envelope or a `[NAME session]` prompt, and never omp's own prompts such as a compaction's continuation), a lead whose live workers still report to it (live feeds whose `lineage.parent_session` is its session, pid alive, in a pane of this window) gets one `tern-radar-workers` custom message, shown in its stream: "Radar: W1 (pane N, idle) from your earlier task is still open. If this prompt is new work, land or close it first. If it continues that task, keep it."
-- **The crew notices.** Every 2 s each omp looks at the `kv.json` modification time; it also looks every 30 s (a child feed that was missing before). On a change, a worker compares whom it reports to now with what it was last told, and a lead does the same for each live child (feeds whose `lineage.parent_session` is its session, pid alive). The first look in a session only takes note, so a restart repeats nothing; a child first seen later starts from its lineage. One look runs at a time. A look that cannot finish (`kv.json` does not parse, or the omp is working) runs again on the next tick, so a working omp hears the change when its turn ends, and a leave and a join before then cancel out. Each change sends one `tern-radar-crew` custom message to an idle omp (`triggerTurn: false`: it shows at once and starts no turn), unless the session changed while the pane list was read: to the worker "Radar: you left LEAD's crew (pane N) and report to the user now. Send LEAD no result; its open requests to you are cancelled." or "Radar: you joined LEAD's crew (pane N) and report to LEAD now. Send it your results with handoff."; to the lead "Radar: W1 (pane N) left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result." or "Radar: W1 (pane N) joined your crew and reports to you now." Without a pane list the notes say "your lead" and "A worker". omp checks for a running turn after a short await of its own, so a turn that starts in that moment takes the note as a steer, before it has run a tool.
+- **The reminder.** Before a prompt you typed (omp's `input` event, matched to the turn's prompt; not an envelope or a `[NAME session]` prompt, and never omp's own prompts such as a compaction's continuation), a lead whose live workers still report to it (live feeds whose `lineage.parent_session` is its session, pid alive, in a pane of this window) gets one `tern-radar-workers` custom message, shown in its stream: "Simul: W1 (pane N, idle) from your earlier task is still open. If this prompt is new work, land or close it first. If it continues that task, keep it."
+- **The crew notices.** Every 2 s each omp looks at the `kv.json` modification time; it also looks every 30 s (a child feed that was missing before). On a change, a worker compares whom it reports to now with what it was last told, and a lead does the same for each live child (feeds whose `lineage.parent_session` is its session, pid alive). The first look in a session only takes note, so a restart repeats nothing; a child first seen later starts from its lineage. One look runs at a time. A look that cannot finish (`kv.json` does not parse, or the omp is working) runs again on the next tick, so a working omp hears the change when its turn ends, and a leave and a join before then cancel out. Each change sends one `tern-radar-crew` custom message to an idle omp (`triggerTurn: false`: it shows at once and starts no turn), unless the session changed while the pane list was read: to the worker "Simul: you left LEAD's crew (pane N) and report to the user now. Send LEAD no result; its open requests to you are cancelled." or "Simul: you joined LEAD's crew (pane N) and report to LEAD now. Send it your results with handoff."; to the lead "Simul: W1 (pane N) left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result." or "Simul: W1 (pane N) joined your crew and reports to you now." Without a pane list the notes say "your lead" and "A worker". omp checks for a running turn after a short await of its own, so a turn that starts in that moment takes the note as a steer, before it has run a tool.
 
 
 `turn.work` counts every assistant `toolCall` in the current turn, including
@@ -279,7 +284,7 @@ turn's plan, not this turn's progress.
 | `cache.provider` | S? | | `Obs.provider` |
 | `cache.model` | S? | | `Obs.model` |
 | `model` | S? | The **current** model from `ctx.model`, as `provider/id`; `null` when either part is unknown. Written at bind and refreshed by the existing watcher (every 2 s, then the 250 ms write debounce), or by any earlier write. Unlike `usage.provider/model` and `cache.provider/model`, this field does not describe a previous request. | — (new) |
-| `model_role` | S? | What omp's own reader returns, `sessionManager.getLastModelChangeRole({ skipEphemeral: true })`: the `role` of the branch's newest `model_change` entry, `"default"` when that entry names none (a start on the default role), a role name after Ctrl+P or a start on a role (`omp --model smol`), `"temporary"` after `/switch`; `"fallback"` (retry) and `"prewalk"` entries are passed over. A thinking change (Shift+Tab) writes no `model_change` and leaves it as it is. Read when the leaf moved, at each write and each 2 s watch (omp has no event for a switch). `null` on an omp without that reader. Read from omp 18.22.0's code and probed with `omp --model smol`. Agent Radar keeps the role while its selector names `model`, else takes the first role in omp's cycle order that names it, as omp's Ctrl+P cycle does (`lib/model_role.luau`). | — (new) |
+| `model_role` | S? | What omp's own reader returns, `sessionManager.getLastModelChangeRole({ skipEphemeral: true })`: the `role` of the branch's newest `model_change` entry, `"default"` when that entry names none (a start on the default role), a role name after Ctrl+P or a start on a role (`omp --model smol`), `"temporary"` after `/switch`; `"fallback"` (retry) and `"prewalk"` entries are passed over. A thinking change (Shift+Tab) writes no `model_change` and leaves it as it is. Read when the leaf moved, at each write and each 2 s watch (omp has no event for a switch). `null` on an omp without that reader. Read from omp 18.22.0's code and probed with `omp --model smol`. Simul keeps the role while its selector names `model`, else takes the first role in omp's cycle order that names it, as omp's Ctrl+P cycle does (`lib/model_role.luau`). | — (new) |
 | `effort` | S? | The thinking level the session runs at now, `pi.getThinkingLevel()`: under `auto`, the level auto resolved to. Read at each write and 2 s watch. For display only (the cold popup's tab shows `model:effort`); the role never comes from it. `null` on an omp without the call. | — (new) |
 | `cache.ttl_measured` | N? | The newest lifetime that provider's answers measured (`usage.cttl`): 300 or 3600 s; `null` when none did. Same rule as `cache.observe`. | `Obs.ttl` |
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
@@ -289,7 +294,7 @@ turn's plan, not this turn's progress.
 
 The settings live in omp under `contextIndicators`: `warningPercent`,
 `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
-`errorTokens`. Radar copies only omp's resolved `warn` and `bad` shares; it
+`errorTokens`. Simul copies only omp's resolved `warn` and `bad` shares; it
 does not duplicate the settings, their defaults or their token/window rule.
 The metadata watcher uses the active session's public API, including custom
 settings instances and runtime overrides. It never watches a global indicator
@@ -340,17 +345,17 @@ reason into the session. Legacy entries use these fallbacks, in order:
 These last two known reasons are estimates, not recorded omp facts. An
 unsupported automatic reason, such as `incomplete`, remains `null`.
 
-`restore` is `null` until `/radar-uncompact` rewinds a summary in this session
-binding (a tree, branch or session move clears it). Agent Radar reads it only
+`restore` is `null` until `/simul-uncompact` rewinds a summary in this session
+binding (a tree, branch or session move clears it). Simul reads it only
 for the summary it asked to replace.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `restore.from` | S | The id of the compaction that the command undid. |
-| `restore.outcome` | S | `running` while snapcompact runs after the rewind; `done` after `full`, a finished snapcompact or any other new compaction; `refused` when snapcompact left no new compaction, so the full context stays. Agent Radar then sends `/shake` (no model call), which drops tool results and large blocks; extensions cannot run `/shake`, and `ctx.compact` has no shake mode. |
+| `restore.outcome` | S | `running` while snapcompact runs after the rewind; `done` after `full`, a finished snapcompact or any other new compaction; `refused` when snapcompact left no new compaction, so the full context stays. Simul then sends `/shake` (no model call), which drops tool results and large blocks; extensions cannot run `/shake`, and `ctx.compact` has no shake mode. |
 | `restore.at` | T | When the outcome was written. |
 
-`/radar-uncompact [snapcompact|full]` defaults to `snapcompact`. It refuses
+`/simul-uncompact [snapcompact|full]` defaults to `snapcompact`. It refuses
 while work or compaction runs, after any user message following the compaction,
 or when the parent entry is missing. Each refusal shows a notification and
 changes no context. It navigates to the compaction's parent with
@@ -423,7 +428,7 @@ the session's slash-command catalog, read from omp's extension API
 (`pi.getCommands()`) when the extension binds the session. It lists the
 commands omp knows from **extensions** (`source: "extension"`), **skills**
 (`"skill"`) and **prompt templates** (`"prompt"`). omp's own commands (its
-builtins) are not in that catalog and are not added here; Agent Radar keeps
+builtins) are not in that catalog and are not added here; Simul keeps
 those as a fixed list. The names differ per Mac and per project, which is why
 the feed carries them.
 
@@ -446,7 +451,7 @@ de-duplicated union of the field over its live agents' feeds
 
 ### 4.9 omp's settings, keys and prices (lib/idle.luau, window.luau, lib/cold_catalog.luau)
 
-What Agent Radar used to poll omp for, as this omp holds it. Each field is
+What Simul used to poll omp for, as this omp holds it. Each field is
 `null` until the writer read it, and for an omp without the API it comes from
 (older omps; omp in rpc mode has no TUI keybindings). Readers accept absence;
 a malformed value reads as absent and never rejects the feed.
@@ -473,7 +478,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve("@role")`): `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`), at most 8 rows. Resolved again when the model or the roles change. |
 
 `idle_compaction` is the main session's view: the global file, the project
-file of omp's folder and runtime overrides. Agent Radar marks omp's idle
+file of omp's folder and runtime overrides. Simul marks omp's idle
 compaction on the cache line and keeps a snooze ahead of it (lib/idle.luau);
 its window takes `roles`, `cycle` and `keys` from the freshest feed (kv
 `model_roles`, `model_cycle`, `omp_keys`; the newest writer by `bound_at`, so
@@ -484,9 +489,9 @@ reads `roles` and `cycle` again on every rebuild of omp's settings' layers
 a handle's `listen`.
 
 
-## 5. Mapping to Agent Radar, by consumer
+## 5. Mapping to Simul, by consumer
 
-| Agent Radar today | From this file |
+| Simul today | From this file |
 | --- | --- |
 | host `Link.obs = cache.observe(entries)` | `{ at = cache.at, ttl = cache.ttl_measured, provider = cache.provider, model = cache.model, reset = cache.reset }`, or `nil` when `cache` is `null` |
 | host `Link.checked = now` | the read time, while the file is valid (§3.5) |
@@ -551,7 +556,7 @@ for their fields.
 ## 8. What the file does not provide (the transcript path stays for these)
 
 1. **omp sessions without the extension**: non-TUI modes (print, json, rpc,
-   ACP; except an RPC check with an explicit `TERN_RADAR_FEED_DIR`), `--no-extensions`,
+   ACP; except an RPC check with an explicit `SIMUL_FEED_DIR`), `--no-extensions`,
    omp builds started before the extension was installed, and non-omp agents.
 2. **A final message longer than 6 000 code points in full**: the open card's
    full text (`LIMIT.full_text`, 65 536) needs the transcript then

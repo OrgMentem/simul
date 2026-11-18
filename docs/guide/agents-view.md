@@ -153,7 +153,7 @@ start-an-agent control.
 Its colours come from Tern's theme, in light and dark:
 the theme's warning colour means needs you, and only that; its accent marks
 working and the selected card.
-- *The header* (0.53.0; user, 2026-11-05, after the radar-trio prototype:
+- *The header* (0.53.0; user, 2026-11-05, after the layout prototype:
   "A - mark. but no "working" pill - that's already expressed by the
   column"): the project's mark (its logo or letter tile, as on the projects
   view; the project's name in its tooltip) leads the title, after a working
@@ -332,7 +332,7 @@ working and the selected card.
   the window at the right (`41%`, `1M`). Since 0.151.0 both colour steps come
   from that session's omp settings (`contextIndicators.warningPercent`,
   `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
-  `errorTokens`), resolved by omp for its current model window. Radar holds
+  `errorTokens`), resolved by omp for its current model window. Simul holds
   no separate defaults. An older omp without resolved steps keeps a neutral
   line; update omp to enable the configured colours. The line exists for omp
   only; any other agent's open card has a plain rule there.
@@ -409,7 +409,7 @@ the keyboard leaves too little height for several rows.
 images into the response and new agent fields, including iOS"). `⌘V` with an
 image on the clipboard, in the reply field (or a dialog's own answer) or the
 new-agent message, saves the image to
-`/tmp/agent-radar/<month><day>-<time>-<n>.png` (`.jpg` for a JPEG) and puts
+`/tmp/simul/<month><day>-<time>-<n>.png` (`.jpg` for a JPEG) and puts
 a token at the cursor, as Tern's own composer does (0.37.3): an image glyph
 and `#1` in the accent colour, and under the field a tile with the
 thumbnail, `#1` and the image's size, and a round × that takes the token

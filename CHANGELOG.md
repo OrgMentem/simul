@@ -1,5 +1,22 @@
 # Agent Radar changelog
 
+## Changes in 0.159.0
+
+- **The reason leaves the header row; the title gets the whole row**
+  (user, 2026-11-18, design F of the kind-edge prototype: "F looks good,
+  ship it"). A needs-you card's reason (asks, dialog, blocked, done, …) is
+  now a badge on the project tile's top right corner: its icon in its tone,
+  the whole label, the age and `by rules` in the tooltip, on open, closed and
+  compact stacked cards alike. When the card has a need sentence (asks,
+  offers, blocked, an awaits that quotes the agent), the icon and label, with
+  open to-dos (`asks · 4/6`), lead that sentence in the reason's tone, inside
+  its rule. A card with no need sentence (a dialog, done, finished, unsure,
+  failed) shows the badge alone and gains no line. A card with no project
+  keeps the badge in the header row. In the light theme the badge is the
+  solid tone with the icon cut out. With omp's titles (median 39 characters,
+  up to 59), the header used to wrap them to two or three lines beside the
+  pill.
+
 ## Changes in 0.158.1
 
 - **Hide is an icon on the phone** (user, 2026-11-18: "make Hide an icon

@@ -14,8 +14,8 @@ action a click sends; its value names that card, project or session, never the
 cursor's selection.
 
 Tern adds its own **Copy** to every menu that does not name one. It copies
-all the text of the node you held: omp's title glyph, the title, a kind pill
-such as `asks`, counts such as `· 4/6`, the step line. Each menu names that
+all the text of the node you held: omp's title glyph, the title, the
+reason's words such as `asks`, counts such as `· 4/6`, the step line. Each menu names that
 row itself (0.156.0), at the end of its copy group (0.157.0; user,
 2026-11-18: "can all the copy options be grouped?"), with the part it copies
 (Tern 0.9.26 sandbox, 2026-11-18):
@@ -23,7 +23,7 @@ row itself (0.156.0), at the end of its copy group (0.157.0; user,
 | You hold | The row | It copies |
 | --- | --- | --- |
 | A closed card | **Copy card text** | the whole card: the header and its preview or step lines |
-| An open card's header (a crew's header, a member's header) | **Copy header text** | that header: glyph, title, age or kind pill |
+| An open card's header (a crew's header, a member's header) | **Copy header text** | that header: glyph, title and age |
 | An open card's cache line, context line or quick replies | **Copy cache line text**, **Copy context line text**, **Copy quick replies text** | that part only |
 | An open parked card's body | **Copy body text** | that part only |
 | A project card's header | **Copy header text** | its header: tile letter, name, cache state |

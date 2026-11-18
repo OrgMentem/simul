@@ -62,7 +62,7 @@ Its message keeps its share-based height, not the 78 px cap.
   | mark what a reply asks (needs the classifier; see **What a reply asks, marked on it**) | on |
   | Classifier model: one of omp's roles, a model, or off (see **Why an agent needs you**) | `@smol` (omp's smol role) |
   | Return key | Auto |
-  | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
+  | Palette (the rail, the reason's badge and words, and the projects glyph): Signal, Multicolour or Mono | Signal |
   | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
   | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
 

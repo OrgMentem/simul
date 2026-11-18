@@ -157,13 +157,18 @@ working and the selected card.
   "A - mark. but no "working" pill - that's already expressed by the
   column"): the project's mark (its logo or letter tile, as on the projects
   view; the project's name in its tooltip) leads the title, after a working
-  card's spinner. Before the corner icons a needs you card shows its reason
-  as a pill, an icon and a label in the reason's tone, set by the first
-  signal that applies (see [Why an agent needs you](../concepts/needs-you.md)),
-  with open to-dos as `4/6` (asks · 4/6); the whole label, the age and
-  `By rules` are in its tooltip. Then the age as small text (`3m`). A
-  working card has no pill (its lane says working): mark, title and age.
-  The title takes at most two lines (the open card wraps in full).
+  card's spinner. A needs you card's reason, set by the first signal that
+  applies (see [Why an agent needs you](../concepts/needs-you.md)), is a
+  badge on the mark's top right corner: the reason's icon in its tone, with
+  the whole label, the age and `by rules` in its tooltip (0.159.0; user,
+  2026-11-18, design F of the kind-edge prototype: the title gets the whole
+  row). A card with no project keeps the badge in the row. When the card
+  has a need sentence, the icon and label (with open to-dos as `4/6`, so
+  `asks · 4/6`) lead it in the reason's tone; a card with none (a dialog,
+  done, finished, unsure, failed) has the badge alone. Then the age as small
+  text (`3m`). A working card has no reason (its lane says working): mark,
+  title and age. The title takes at most two lines (the open card wraps in
+  full).
   The meta line under the title
   (`asks · ledger-app · 3m`) is gone from the agents view; the card the
   projects view opens in place keeps it.

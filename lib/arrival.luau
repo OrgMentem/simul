@@ -611,8 +611,8 @@ function Arrival.lane_node(ctx: C.ViewCtx, lane: C.Lane): any?
 	return if #kids > 0 then U.div("ar-ld-foot", kids, "ar-ld-foot") else nil
 end
 
--- v_card.luau Card.head_parts: `new` before the reason pill of the next card
--- while it is itself new.
+-- v_card.luau Card.head_parts: `new` at the end of the header row of the next
+-- card while it is itself new.
 function Arrival.head_chip(ctx: C.ViewCtx, agent: C.Agent): any?
 	local L = ctx.arrival
 	local item = if L ~= nil then L.items[agent.pane] else nil

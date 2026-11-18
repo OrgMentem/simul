@@ -29,31 +29,10 @@
 	--pt-t: var(--t2);
 }
 
-/* The reason pill and the projects view's reason glyph take their tone. */
-.ar-hd-reason.is-t-stuck,
-.ar-hd-reason.is-t-you,
-.ar-hd-reason.is-t-now,
-.ar-hd-reason.is-t-ask,
-.ar-hd-reason.is-t-do,
-.ar-hd-reason.is-t-done {
-	background: color-mix(in srgb, var(--pt) 16%, transparent);
-	color: var(--pt-t);
-}
-/* A muted pill takes the quiet chip. */
+/* The reason's words and badge, and the projects view's reason glyph, take
+   their tone (--pt, --pt-t above); the muted tone's text is the quiet one. */
 .ar-hd-reason.is-t-mute {
-	background: color-mix(in srgb, var(--t1) 9%, transparent);
 	color: var(--t2);
-}
-/* Only the title gives way. */
-.ar-hd-reason.is-long {
-	flex: 0 1 auto;
-	min-width: 0;
-	max-width: 60%;
-}
-.ar-hd-reason.is-long .ar-hd-rl {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .ar-hd-rm {
 	flex: none;

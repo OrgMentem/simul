@@ -136,22 +136,22 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 /* ---------------------------------------------------------- shared parts */
 
 /* Shared pill declarations keep each selector's original specificity. */
-.ar-chip, .ar-hd-reason,
+.ar-chip,
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-pold,.ar-mk-pick) {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
 }
-.ar-chip, .ar-hd-reason,
+.ar-chip,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
 	height: 20px;
 	font-size: 11.5px;
 }
-.ar-chip, .ar-hd-reason,
+.ar-chip,
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-lchip,.ar-pold) {
 	border-radius: var(--ar-rp);
 }
-.ar-chip, .ar-hd-reason {
+.ar-chip {
 	gap: 4px;
 	padding: 0 7px;
 	white-space: nowrap;

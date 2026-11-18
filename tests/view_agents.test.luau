@@ -652,11 +652,17 @@ do
 	check("no action whose states hold, no row", none == nil)
 end
 
--- Every reason kind draws its glyph and label as the header's reason pill
--- (0.53.0: the meta line is gone in the agents view), in the reason's tone.
+-- Every reason kind draws its glyph as a badge on the project tile, in the
+-- reason's tone, the whole label in its tooltip (0.159.0); its glyph and
+-- label lead the need line when the card has one, and only then.
 local function pill_of(card: Fake.Node): Fake.Node?
 	return Fake.find(card, function(n)
 		return Fake.has_class(n, "ar-hd-reason")
+	end)
+end
+local function badge_of(card: Fake.Node): Fake.Node?
+	return Fake.find(card, function(n)
+		return Fake.has_class(n, "ar-hd-badge")
 	end)
 end
 do
@@ -666,30 +672,48 @@ do
 	for _, kind in kinds do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
-		agent.reason = { kind = kind, source = "classifier", open_todos = if kind == "blocked" then 2 else nil }
+		agent.reason = { kind = kind, source = "classifier", need = "Say go.", open_todos = if kind == "blocked" then 2 else nil }
 		local card = card_of(app_of(ctx), agent)
+		local badge = badge_of(card)
+		local tile = Fake.by_key(card, "mark")
 		local pill = pill_of(card)
-		local glyph = pill and Fake.by_key(pill, "i")
+		local glyph = badge and Fake.by_key(badge, "i")
 		local label = pill and Fake.by_key(pill, "l")
 		local full = Model.reason_label(agent) or ""
 		local want = Palette.ICON[kind]
 		local icon = glyph and Fake.find(glyph, function(n) return n.k == "icon" end)
 		local drawn = if want == nil then glyph ~= nil and Fake.has_class(glyph, "is-dot") and icon == nil else icon ~= nil and icon.p.name == want
-		if pill == nil or glyph == nil or label == nil or not drawn or label.p.text ~= (string.match(full, "^(.-) · ") or full) then
+		if badge == nil or tile == nil or Fake.find(tile, function(n) return n == badge end) == nil then
+			all_ok, detail = false, detail .. " badge " .. kind
+		elseif kind == "dialog" then
+			-- A dialog card has no need line (its question and rows stand
+			-- under the header): the badge alone.
+			if pill ~= nil or not drawn then all_ok, detail = false, detail .. " " .. kind end
+		elseif pill == nil or label == nil or not drawn or label.p.text ~= (string.match(full, "^(.-) · ") or full) then
 			all_ok, detail = false, detail .. " " .. kind
-		elseif not Fake.has_class(pill, TONE[kind] or "is-t-mute") then
+		elseif not Fake.has_class(badge, TONE[kind] or "is-t-mute") or (pill ~= nil and not Fake.has_class(pill, TONE[kind] or "is-t-mute")) then
 			all_ok, detail = false, detail .. " tone " .. kind
-		elseif string.sub(pill.p.title, 1, #full) ~= full then
+		elseif string.sub(badge.p.title, 1, #full) ~= full then
 			all_ok, detail = false, detail .. " title " .. kind
 		end
 	end
-	check("every reason kind shows its icon (finished a dot) and label in the header's pill, in its tone, the whole label in its tooltip", all_ok, detail)
-	local expected = { dialog = { "diamond", "dialog" }, waiting = { "hand", "waiting" }, failed = { "x-circle", "failed" }, blocked = { "slash-circle", "blocked" }, asks = { "help", "asks" }, offers = { "arrow-right", "offers" }, done = { "check", "done" } }
+	check("every reason kind shows its icon (finished a dot) as a badge on the tile in its tone, the whole label in its tooltip, and leads the need line with its label", all_ok, detail)
+	local quiet = ctx_of()
+	local qagent = by_pane(quiet.list, 101)
+	qagent.reason = { kind = "done", source = "classifier" }
+	local qcard = card_of(app_of(quiet), qagent)
+	check("a card with no need line has the badge alone, no words", badge_of(qcard) ~= nil and pill_of(qcard) == nil)
+	local free = ctx_of()
+	local fagent = by_pane(free.list, 101)
+	fagent.project = ""
+	local fbadge = badge_of(card_of(app_of(free), fagent))
+	check("an agent with no project keeps the badge in the header row", fbadge ~= nil and Fake.has_class(fbadge, "is-free"))
+	local expected = { waiting = { "hand", "waiting" }, failed = { "x-circle", "failed" }, blocked = { "slash-circle", "blocked" }, asks = { "help", "asks" }, offers = { "arrow-right", "offers" }, done = { "check", "done" } }
 	local plan_ok = true
 	for kind, want in expected do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
-		agent.reason = { kind = kind, source = "classifier" }
+		agent.reason = { kind = kind, source = "classifier", need = "Say go." }
 		local pill = pill_of(card_of(app_of(ctx), agent)) :: Fake.Node
 		local icon = Fake.find(pill, function(n) return n.k == "icon" end)
 		if icon == nil or icon.p.name ~= want[1] or string.find(text_of(pill), want[2], 1, true) == nil then
@@ -699,13 +723,13 @@ do
 	check("the plan's reasons show their icon and label on the card", plan_ok)
 	local ctx = ctx_of()
 	local blocked = pill_of(card_of(app_of(ctx), by_pane(ctx.list, 104))) :: Fake.Node
-	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
+	check("open to-dos show short in the words, whole in their tooltip", string.find(text_of(blocked), "blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
 	local counted = ctx_of()
 	local agent = by_pane(counted.list, 104)
 	agent.progress = { done = 2, total = 6, current = "x" }
-	agent.reason = { kind = "asks", source = "classifier", open_todos = 4 }
+	agent.reason = { kind = "asks", source = "classifier", need = "Which one?", open_todos = 4 }
 	local four = pill_of(card_of(app_of(counted), agent)) :: Fake.Node
-	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
+	check("against the to-do list the words count `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
 end
 
 -- A classified turn (0.71.0): the pill says the main request's group with a
@@ -749,12 +773,6 @@ do
 	local mono, nagent = classified(101, three, "Replace the old rules or keep both?", "mono")
 	local mono_pill = pill_of(card_of(app_of(mono), nagent)) :: Fake.Node
 	check("mono: only stuck has a colour", Fake.has_class(mono_pill, "is-t-mute"))
-	-- Only `waiting on <title>` may shrink; a muted short label keeps its width.
-	local waiter = ctx_of()
-	local wagent = by_pane(waiter.list, 101)
-	wagent.reason = { kind = "awaits", source = "classifier" }
-	check("only an awaits pill gives way (is-long), not a mono decide pill",
-		not Fake.has_class(mono_pill, "is-long") and Fake.has_class(pill_of(card_of(app_of(waiter), wagent)) :: Fake.Node, "is-long"))
 	-- One request: no +N and no list.
 	local one_ctx, one = classified(101, { { quote = "Run make deploy.", kind = "run" } }, "Run make deploy.")
 	local one_card = card_of(app_of(one_ctx), one)
@@ -811,7 +829,7 @@ do
 		table.insert(keys, kid.p.key or "?")
 	end
 	local order = table.concat(keys, ",")
-	check("a needs card's header: mark, title, pill, then snooze and the close x (no age: the cache bar has it)", string.find(order, "^mark,title,.*reason,snooze,close$") ~= nil, order)
+	check("a needs card's header: mark (with the reason's badge), title, then snooze and the close x (no age: the cache bar has it)", order == "mark,title,snooze,close" and Fake.by_key(Fake.by_key(head, "mark") :: Fake.Node, "reason") ~= nil, order)
 	check("the header is an `ar-hd` row and the card has no meta line", Fake.has_class(head, "ar-hd") and Fake.by_key(needs, "meta") == nil)
 	local mark = Fake.by_key(head, "mark")
 	local agent = by_pane(ctx.list, 101)
@@ -1357,8 +1375,8 @@ do
 	end
 	local closed = lost()
 	local closed_card = card_of(app_of(closed), by_pane(closed.list, 101))
-	local chip = pill_of(closed_card)
-	check("an undrawn card's reason reads `not drawn` behind an eye-off", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
+	local chip = badge_of(closed_card)
+	check("an undrawn card's reason is an eye-off badge, `not drawn` in its tooltip", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(chip.p.title, "not drawn", 1, true) ~= nil, chip and chip.p.title)
 	check("a closed undrawn card has no restart yet", Fake.by_key(closed_card, "undrawn") == nil)
 	local open = lost({ open = 101 })
 	local root = app_of(open)

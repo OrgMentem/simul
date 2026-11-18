@@ -703,12 +703,6 @@
 	padding-bottom: 6px;
 	background: none;
 }
-/* The compact reason pill fits the centered title row. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
-	height: 16px;
-}
 /* Each header around the open card stays a positioned box. It held the
    cache bar on its bottom edge until the cache line moved to the card's
    top edge for good (0.124.0); kept so nothing drawn on it moves. */
@@ -810,11 +804,6 @@
 		padding-bottom: 8px;
 		background: var(--ar-head);
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
-		height: 20px;
-	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
@@ -903,9 +892,6 @@
 	padding-top: 9px;
 	padding-bottom: 8px;
 	background: var(--ar-head);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-above .ar-hd-reason, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-below .ar-hd-reason, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-quiet .ar-hd-reason {
-	height: 20px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-above, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-below, .sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.cs-quiet {
 	position: static;
@@ -1001,11 +987,6 @@
 		padding-top: 13px;
 		padding-bottom: 13px;
 		background: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
-		height: 16px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,

@@ -146,8 +146,6 @@ RULES = [
      "flex: none;\nheight: {band}px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: {pad}px;\npadding-bottom: {pad}px;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
-    ("The compact reason pill fits the centered title row.",
-     sides(R + " .ar-card.{s} .ar-hd-reason"), "height: 16px;", "height: 20px;", None),
     ("Each header around the open card stays a positioned box. It held the\n"
      "cache bar on its bottom edge until the cache line moved to the card's\n"
      "top edge for good (0.124.0); kept so nothing drawn on it moves.",

@@ -247,17 +247,22 @@ end
 --   lead   the project's mark (U.tile, in the project's colour as on the
 --          projects view), after a working card's lamp; the project's name in
 --          its tooltip. The unknown project has none.
---   trail  a needs-you card's reason pill: its glyph and label in the
---          reason's tone (warning; error for failed; muted for unsure,
---          finished and awaits), open to-dos as `4/6`, and in its
---          tooltip the whole label, the age and `by rules` when the rules
---          gave the reason. A working card has none, its lane says working.
---          Then the age as small text (a working-lane card that is not
---          working says its state: `idle 2m`), its state and age in its
---          tooltip.
+--   trail  the age as small text (a working-lane card that is not working
+--          says its state: `idle 2m`), its state and age in its tooltip. A
+--          needs-you card has no age (its cache bar says how long).
+--   kind   a needs-you card's reason (0.159.0; user, 2026-11-18, prototype
+--          kind-edge design F: the title gets the whole row). `badge` is its
+--          glyph on the project tile's top right corner, in the reason's tone
+--          (warning; error for failed; muted for unsure, finished and
+--          awaits), in the row when the agent has no project; its tooltip
+--          has the whole label, the age and `by rules` when the rules gave
+--          the reason. `words` are the glyph and label with open to-dos as
+--          `4/6`, which lead the card's need line (needs_card); a card with
+--          no need line shows the badge alone. A working card has neither:
+--          its lane says working.
 -- nil in the projects view: its card keeps the meta line (the project card
 -- around it already names the project).
-export type HeadParts = { lead: { any }, trail: { any } }
+export type HeadParts = { lead: { any }, trail: { any }, words: any? }
 
 -- The open to-dos, short: `4/6` against the to-do list, else `2 open`.
 local function todos_short(agent: C.Agent): string?
@@ -273,10 +278,11 @@ local function todos_short(agent: C.Agent): string?
 	return string.format("%d open", open)
 end
 
-local function reason_pill(ctx: C.ViewCtx, agent: C.Agent, age: string): any?
+-- The reason's badge and words (HeadParts); nil when the agent has none.
+local function reason_marks(ctx: C.ViewCtx, agent: C.Agent, age: string): (any?, any?)
 	local label = Model.reason_label(agent)
 	if label == nil then
-		return nil
+		return nil, nil
 	end
 	local reason = agent.reason
 	local mark = Palette.mark(ctx.settings.palette, reason)
@@ -298,9 +304,11 @@ local function reason_pill(ctx: C.ViewCtx, agent: C.Agent, age: string): any?
 	if todo ~= nil then
 		table.insert(kids, U.text("ar-hd-rx", "· " .. todo, "x"))
 	end
-	-- `waiting on <title>` may be long: that pill alone gives way (rail.css).
-	local long = if reason ~= nil and reason.kind == "awaits" then " is-long" else ""
-	return U.el("span", { class = "ar-hd-reason is-t-" .. mark.tone .. long, key = "reason", title = tip }, kids)
+	local tone = " is-t-" .. mark.tone
+	local badge = U.el("span", { class = "ar-hd-badge" .. tone, key = "reason", title = tip }, {
+		U.mark_icon(mark.icon, "ar-hd-ri", "i"),
+	})
+	return badge, U.el("span", { class = "ar-hd-reason" .. tone, key = "kind", title = tip }, kids)
 end
 
 function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
@@ -310,23 +318,34 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local lead: { any } = {}
 	local trail: { any } = {}
 	local tile = U.tile(agent.project, ctx.logos)
+	local holder: any? = nil
 	if tile ~= nil then
-		table.insert(lead, U.el("span", {
+		holder = U.el("span", {
 			class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)),
 			key = "mark",
 			title = "Project: " .. agent.project,
-		}, { tile }))
+		}, { tile })
+		table.insert(lead, holder)
 	end
 	local age = Model.age(math.max(0, ctx.now - agent.since))
 	-- A snoozed card keeps its needs-you header (0.79.0).
 	local needs = agent.lane == "needs" or agent.snoozed == true
 	local said = if needs then age else in_state(ctx, agent)
-	local pill = if needs then reason_pill(ctx, agent, said) else nil
-	if pill ~= nil then
-		table.insert(trail, pill)
+	local badge, words = nil, nil
+	if needs then
+		badge, words = reason_marks(ctx, agent, said)
 	end
-	-- `new` before the pill of the next card while it is itself new
-	-- (lib/arrival.luau): its header is the thing to tap.
+	if badge ~= nil then
+		if holder ~= nil then
+			holder.p.class ..= " has-badge"
+			table.insert(holder.c, badge)
+		else
+			badge.p.class ..= " is-free"
+			table.insert(trail, badge)
+		end
+	end
+	-- `new` at the row's end while the card is itself new (lib/arrival.luau):
+	-- its header is the thing to tap.
 	local new_chip = if needs then Arrival.head_chip(ctx, agent) else nil
 	if new_chip ~= nil then
 		table.insert(trail, 1, new_chip)
@@ -334,7 +353,7 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	-- A needs-you card's header has no wait time: its cache bar says how long
 	-- (user, 2026-11-06: "remove the wait time from the header").
 	if needs then
-		return { lead = lead, trail = trail }
+		return { lead = lead, trail = trail, words = words }
 	end
 	-- Who started the turn is not in the header: the closed card's last body
 	-- line names it (lib/v_marks.luau).
@@ -1469,6 +1488,14 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		elseif need == nil and said ~= nil then
 			table.insert(main_kids, U.text("ar-card-text", said, "text"))
 		end
+	end
+	-- The reason's words lead the need line (Card.head_parts `words`); a card
+	-- with no need line under its header has the tile's badge alone.
+	local words = if parts ~= nil then parts.words else nil
+	local after = main_kids[2]
+	if words ~= nil and after ~= nil and type(after.p) == "table" and after.p.class == "ar-card-need" then
+		local tone = string.match(words.p.class, "is%-t%-%a+") or ""
+		main_kids[2] = U.div("ar-card-lead " .. tone, { words, after }, "lead")
 	end
 	-- Top to bottom: the cache line (its top edge; an unknown or cold cache
 	-- has none), the header and need sentence, the whole message (a dialog's

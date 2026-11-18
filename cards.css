@@ -135,12 +135,73 @@
 .ar-hd-tile:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8) .ar-ptile:not(.is-logo) {
 	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
 }
-/* The reason pill: a chip tinted in its palette tone (rail.css). */
+/* The reason (0.159.0; user, 2026-11-18, prototype kind-edge design F): its
+   glyph is a badge on the project tile's top right corner, so the title has
+   the whole header row; a card with no project keeps it in the row
+   (`is-free`). Dark: a tint of its palette tone (rail.css); light: the solid
+   tone with the glyph cut out (a tint read too pale). The ring is the
+   header band's colour. */
+.ar-hd-tile.has-badge {
+	position: relative;
+}
+.ar-hd-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	color: var(--pt-t, var(--t2));
+}
+.ar-hd-tile.has-badge > .ar-hd-badge {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	width: 13px;
+	height: 13px;
+	border-radius: 7px;
+	background: light-dark(var(--pt, var(--t3)), color-mix(in srgb, var(--pt, var(--t3)) 34%, var(--ar-surface)));
+	color: light-dark(var(--ar-surface), var(--pt-t, var(--t2)));
+	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--t1) 6%, var(--ar-surface));
+}
+.ar-hd-tile.has-badge > .ar-hd-badge > .ar-hd-ri:not(.is-dot) {
+	display: flex;
+	justify-content: center;
+	width: 9px;
+	height: 9px;
+	line-height: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-tile.has-badge > .ar-hd-badge :is(.sf-icon, svg) {
+	width: 9px;
+	height: 9px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-tile.has-badge > .ar-hd-badge .ar-hd-ri.is-dot {
+	margin: 0;
+}
+/* The reason's words lead the need line, in its tone: they float at its
+   start, and the need's rule moves to the wrapper so it spans both. The
+   float is under one need line (1.45 x 13px) tall, so the second line runs
+   the full width. */
+.ar-card-lead {
+	display: block;
+	min-width: 0;
+	padding-left: 8px;
+	border-left: 2px solid var(--pt, var(--warn));
+}
+.ar-card-lead > .ar-card-need {
+	display: block;
+	padding-left: 0;
+	border-left: 0;
+}
 .ar-hd-reason {
-	box-sizing: border-box;
-	font-weight: 500;
-	background: color-mix(in srgb, var(--warn) 16%, transparent);
-	color: var(--sf-c-warning);
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	float: left;
+	height: 18px;
+	margin-right: 7px;
+	font-size: 12.5px;
+	font-weight: 650;
+	white-space: nowrap;
+	color: var(--pt-t, var(--sf-c-warning));
 }
 .ar-hd-ri {
 	display: inline-flex;

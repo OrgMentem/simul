@@ -17,7 +17,12 @@
 # Own-answer setup opens the field at 1280x860, then restores the recorded size:
 # Tern can miss an editor whose centre lies below its lane's clip.
 # The actions fixture supplies the forms and project page; baseline supplies
-# the dialogs, open idle card, and open release crew.
+# the dialogs (omp's ask drawer: its Other… tap field opens the own answer),
+# the open idle card, and the open release crew.
+# Card taps land on the title's left end, never a header's centre: there
+# Tern's pane grip (`.tn-grip`, top centre of the pane) takes the click at
+# 874x402 (Tern 0.9.27), and a card low in a short lane sits under the row.
+# The dialog card opens from its pip on the needs-you lane's rail.
 # compare ignores spinner strips/glyph spans, sf-spin, sf-mt-fill, sf-caret,
 # and ar-ld-* decorations (including their icons): animation or clocks move them.
 # Class-token order is irrelevant to CSS and is canonicalized during comparison.
@@ -115,10 +120,31 @@ wait_for() {
 	done
 	fail "state did not appear: $selector ($condition)"
 }
+# A tap on the title of the first card that matches CARD, 8 px in from its
+# left end (see the header: a selector click hits the element's centre).
+tap_title() {
+	local point
+	wait_for "$1 .ar-card-title" '.count > 0'
+	point=$(t ctl tree "$1 .ar-card-title" | jq -er '.nodes[0].rect | "\(.[0] + 8 | floor) \(.[1] + .[3] / 2 | floor)"')
+	# shellcheck disable=SC2086 # two coordinates
+	t ctl click $point >/dev/null
+}
+# A tap on the needs-you lane's pip whose title contains TEXT. The rail shows
+# only while a card of that lane is open: the first card opens before.
+tap_needs_pip() {
+	local point
+	if ! t ctl tree '.ar-card.is-needs.is-open' | jq -e '.count > 0' >/dev/null; then
+		tap_title '.ar-card.is-needs'
+	fi
+	wait_for '.ar-lane.is-needs .ar-rail-pip' "any(.nodes[]; (.title // \"\") | contains(\"$1\"))"
+	point=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -er --arg text "$1" '[.nodes[] | select((.title // "") | contains($text))][0].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"')
+	# shellcheck disable=SC2086 # two coordinates
+	t ctl click $point >/dev/null
+}
 leave_reply() {
 	# The header tap leaves the field and restores the phone's control row.
 	if t ctl tree '.ar-card.is-open .ar-reply.is-active' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-card.is-open .ar-card-head'
+		tap_title '.ar-card.is-open'
 		wait_for '.ar-card.is-open .ar-reply.is-active' '.count == 0'
 	fi
 }
@@ -198,7 +224,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	wait_for '.ar-app' '.count == 1'
 	needs_lane
 	if ! t ctl tree '.ar-card.is-needs.is-open .ar-reply' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-card.is-needs:not(.ar-crew):not(.is-dialog) .ar-card-head'
+		tap_title '.ar-card.is-needs:not(.ar-crew):not(.is-dialog)'
 	fi
 	wait_for '.ar-card.is-needs.is-open .ar-reply' '.count > 0'
 	dump needs-open
@@ -235,7 +261,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	# The phone's lane toggle opens its remembered card itself.
 	wait_for '.ar-card.is-working' '.count > 0'
 	if ! t ctl tree '.ar-card.is-working.is-open' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-card.is-working:not(.ar-crew) .ar-card-head'
+		tap_title '.ar-card.is-working:not(.ar-crew)'
 	fi
 	wait_for '.ar-card.is-working.is-open' '.count > 0'
 	dump working-open
@@ -253,7 +279,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-agents")'
 	# Keep the sheet's backdrop clear of the working prompt's now/1m boundary.
 	if t ctl tree '.ar-card.is-working.is-open' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-card.is-working.is-open .ar-card-head'
+		tap_title '.ar-card.is-working.is-open'
 		wait_for '.ar-card.is-working.is-open' '.count == 0'
 	fi
 	settings
@@ -285,20 +311,20 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 		wait_for '.ar-app' '.nodes[0].class | contains("is-lane-idle")'
 	fi
 	if ! t ctl tree '.ar-card.is-idle.is-open' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-card.is-idle .ar-card-main'
+		tap_title '.ar-card.is-idle'
 	fi
 	wait_for '.ar-card.is-idle.is-open' '.count == 1'
 	dump idle-open
 	needs_lane
 	if ! t ctl tree '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew)' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-card.is-needs.is-dialog:not(.ar-crew) .ar-card-main'
+		tap_needs_pip 'SHIP: Publish the release'
 	fi
-	wait_for '.ar-card.is-open.is-dialog .ar-ask-field.is-other' '.count > 0'
+	wait_for '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew) .ar-dw-other' '.count > 0'
 	dump dialog-options
 	# Open outside the narrow lane's clip, then capture at the requested size.
 	t size 1280 860 >/dev/null
 	sleep 1
-	t click '.ar-card.is-open.is-dialog .ar-ask-field.is-other .sf-editor'
+	t click '.ar-card.is-open.is-dialog .ar-dw-other'
 	wait_for '.ar-card.is-open.is-dialog .ar-ask-field.is-other.is-open' '.count == 1'
 	t size "$width" "$height" >/dev/null
 	dump dialog-own-answer

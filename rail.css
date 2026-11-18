@@ -125,8 +125,10 @@
 	margin: 0;
 	background: none;
 }
-/* The idle lane's first pip of a tier (lib/snooze.luau Snooze.idle_rail). */
-.ar-rail-pip.is-tier-start {
+/* The idle lane's first pip of a tier (lib/snooze.luau Snooze.idle_rail): a
+   gap marks where the cold tier starts. As specific as the pip's own rule
+   above (`margin: 0`) plus the class, so it wins in every layout. */
+.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip.is-tier-start {
 	margin-top: 6px;
 }
 .ar-rail-bar {

@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.166.1
+
+- **Fix: the idle rail has its gap between tiers again** (user,
+  2026-11-18: "yes fix the tier gap"). 0.83.0 meant a 6 px gap before the
+  first cold pip, so the rail shows where the warm cards end, but the pip's
+  own `margin: 0` (`.sf-region[…] .ar-rail-pip`, more specific) always won
+  and the pips touched. The gap rule now carries the same region prefix
+  (`rail.css`), so it wins in every layout. The new fixture scenario
+  `tiers` (`baseline` with two warm idle agents) shows it. Sandbox
+  measurements: the gap was 0 px before and is 6 px now (±0.1) at
+  1280 × 860, 760 × 900, 390 × 844, 874 × 402 and 390 × 460; the pips
+  give up the 6 px between them.
+- **`tools/layout-diff.sh` records all 70 screens again.** It stopped at
+  874 × 402. A selector click hits an element's centre, and at the top of
+  a lane Tern 0.9.27's pane grip (`.tn-grip`) took that click, so the open
+  working card did not close. Card taps now land 8 px into the card's
+  title (`tap_title`). The dialog screens use omp's ask drawer (0.153.0):
+  the SHIP card opens from its pip on the needs-you rail (`tap_needs_pip`;
+  a low card's title can sit under the row), and the own answer opens from
+  the drawer's Other… tap field (`.ar-dw-other`). Run on 0.165.0 and on
+  this change, it recorded all 70 screens both times, and 0 of 70 differ:
+  the screens' fixtures have one idle tier, so they show no tier gap.
+
 ## Changes in 0.166.0
 
 - **The rename to Simul is complete.** Every omp in the user's Tern now runs

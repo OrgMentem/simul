@@ -164,6 +164,9 @@ fixture.SCENARIOS = {
 	-- idle-compact's cards, "Split the importer" playing its cache to cold in
 	-- 45 s through omp's idle compaction (prototype/lapse.luau).
 	"idle-lapse",
+	-- baseline with two warm idle agents, so the idle lane has two tiers (warm,
+	-- then cold) and its rail a gap before the first cold pip.
+	"tiers",
 	"askdrawer", -- omp 18.22's drawer: COMPCT (an HTML form with rich text), FORM and SHIP
 } :: { string }
 
@@ -2002,6 +2005,12 @@ local function specs_of(name: string): { Spec }
 		built = baseline()
 		for _, spec in built do
 			if spec.pane == 9006 then spec.state, spec.age, spec.from, spec.alert, spec.result = "working", 599, nil, false, nil end
+		end
+	elseif name == "tiers" then
+		built = baseline()
+		for _, spec in built do
+			if spec.pane == 9011 then spec.cache = { age = 600, ttl = 3600 } end
+			if spec.pane == 9012 then spec.cache = { age = 2400, ttl = 3600 } end
 		end
 	elseif name == "calm" then
 		built = calm()

@@ -27,7 +27,16 @@
   the sizes. `tools/layout-diff.sh` against 0.170.0: on the 69 screens
   both records reached, the phone sizes' roots lost `pw-1100 pw-900` (51
   nodes) and one scroll view took Tern's `up` class; no node moved or
-  changed size, and the Mac sizes did not change.
+  changed size, and the Mac sizes did not change. Today the tool stops
+  before its end at 760 × 900 with 0.169.0 too (a crew, a typed reply or
+  the own answer did not appear in time), so the compare covers the 69
+  screens both records reached.
+- **A resize draws without the lanes' transition.** A new pane size (a
+  window resize, or the iPhone taking the pane) is a new shape of the
+  lanes, as a lane that comes or goes is (0.170.0): the lanes take their
+  new widths at once, and in 0.170.0 every card then glided for 220 ms
+  from its old place across them. `tests/carousel.test.luau` checks the
+  render after a resize and the one after it.
 
 ## Changes in 0.170.0
 

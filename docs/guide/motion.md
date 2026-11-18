@@ -53,10 +53,11 @@ moves two ways at once and never apart from its lane:
   you and left it again (`cards.css`). The transition belongs to the
   whole lanes container, so in those moments every lane move jumps
   ([Limits](../reference/limits.md)).
-- *A new shape:* a lane comes or goes, or the all-clear panel comes or
-  goes. The lanes take their new columns at once, and so do the cards, as
-  before 0.170.0; gliding from their old places, they would cross the new
-  lanes.
+- *A new shape:* a lane comes or goes, the all-clear panel comes or goes,
+  or the pane takes a new size (a resize, or the iPhone taking the pane;
+  0.170.1). The lanes take their new columns and widths at once, and so
+  do the cards, as before 0.170.0; gliding from their old places, they
+  would cross the new lanes.
 
 Fixture stills: [before the reply](../assets/screenshots/lane-move-before.png)
 and [after the move](../assets/screenshots/lane-move-after.png).

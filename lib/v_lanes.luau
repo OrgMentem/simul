@@ -404,11 +404,14 @@ function Lanes.render(ctx: C.ViewCtx): any
 	--   and snapped in at the end: the next card "moves into place then
 	--   shrinks abruptly" (user, 2026-11-18).
 	-- - A card's own entrance or exit (hand_motion).
-	-- - A new shape (a lane comes or goes, or the all-clear panel): the lanes
-	--   take their new columns at once, and cards gliding from their old
-	--   places would cross them (review of 0.170.0).
+	-- - A new shape (a lane comes or goes, the all-clear panel, or a new
+	--   pane size): the lanes take their new columns and widths at once, and
+	--   cards gliding from their old places would cross them (review of
+	--   0.170.0; the size since 0.170.1, so a resize, or the iPhone taking
+	--   the pane, moves no card for 220 ms).
 	local lanes = U.div("ar-lanes n-" .. tostring(in_a + in_b), { a, b }, "lanes")
 	local shape = a.p.class .. "|" .. b.p.class .. (if all_clear(ctx) then "|clear" else "")
+		.. "|" .. tostring(ctx.ui.settings_cols) .. "x" .. tostring(ctx.ui.settings_rows)
 	local was = shapes[ctx.ui]
 	shapes[ctx.ui] = shape
 	if was == shape and (ctx.carousel == nil or ctx.carousel.roll == nil) and not hand_motion(ctx, list) then

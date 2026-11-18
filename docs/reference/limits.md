@@ -20,7 +20,9 @@
   2.5 s after a card that came into needs you left it again. It also jumps
   when it makes a lane come or go, or brings or ends the all-clear panel:
   0.169.0 still played the open card's 320 ms exit in the old layout
-  first. An arrival's 420 ms dim fade (`ar-ld-dim`, opacity alone) can run
+  first. A render at a new pane size (a resize, or the iPhone taking the
+  pane; 0.170.1) moves the cards at once too. An arrival's 420 ms dim
+  fade (`ar-ld-dim`, opacity alone) can run
   while its card glides. A Tern before 0.9.27 has no layout transitions:
   there every lane move jumps. Checked in fixture sandboxes, with
   `tools/layout-diff.sh` and in `tests/carousel.test.luau`; not on an

@@ -314,6 +314,11 @@ do
 	fx.list = no_working
 	check("a render where a lane goes: no transition", transition(fx) == nil)
 	check("the next render carries it again", transition(fx) == "layout")
+	-- A new pane size (a resize, or the iPhone taking the pane): the lanes
+	-- take their new widths at once, and so do the cards.
+	fx.ui.settings_cols, fx.ui.settings_rows = 97, 55
+	check("a render after a resize: no transition", transition(fx) == nil)
+	check("the next render at that size carries it again", transition(fx) == "layout")
 end
 
 if failures > 0 then

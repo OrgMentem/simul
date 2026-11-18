@@ -420,8 +420,8 @@ function V.form(ctx: C.ViewCtx): any
 			table.insert(body, carry(ctx, extra))
 		end
 		table.insert(body, also(inert, Route.state(ctx), root))
-		-- The pill looks idle until a tap (or a key on the Mac) searches:
-		-- the keyboard is down until then.
+		-- On a touch screen the pill looks idle until a tap searches: the
+		-- keyboard is down until then. On the Mac it searches from the start.
 		if not in_row then
 			table.insert(body, search_row(extra, active and extra.searching == true, inert, false, root))
 		end

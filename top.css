@@ -77,9 +77,8 @@
 	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-primary); color: var(--sf-c-accent); }
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 22px; background: var(--ar-surface); }
-	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) is the shared field edge (base.css --ar-field-on). */
+	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--accent) 60%, var(--l2)); }
-	& .ar-row-find.is-open { border-color: var(--ar-field-on); }
 	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; color: var(--t3); font: 14.5px/1 var(--sans); }
 	& .ar-row-find.is-active .ar-row-look .sf-icon { color: var(--t2); }
 	& .ar-row-still { width: 1.2em; color: var(--t3); font: 15px/1 var(--sans); text-align: center; }

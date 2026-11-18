@@ -115,8 +115,9 @@ Its message keeps its share-based height, not the 78 px cap.
   scroll it) and again when the window resizes. Right above the search are
   two dashed pills, **New project** and **Temp, no project**; each carries
   an invisible field, so a tap keeps or raises the phone's keyboard. The
-  foot row is `←` (close) and the search pill ("Find a project"), which
-  looks idle until a tap, or a key on the Mac, searches. Type to filter
+  foot row is `←` (close) and the search pill ("Find a project"). On the
+  Mac it has the typing from the start (caret and active edge); on a touch
+  screen it looks idle until a tap searches. Type to filter
   project names or paths; `↑↓←→` choose adjacent cards and `⏎` continues.
   CSS chooses columns per client, so all arrows move one card in list
   order (on the phone's turned-round list `↑` goes to a newer project,

@@ -2808,16 +2808,19 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 			-- before hiding the roster that held the plus.
 			queue_frame(roster, nil, Sheets.field_path(sheet))
 		else
-			-- The launcher is a button: the keyboard stays down until a tap on
-			-- the search. In the row, ＋ is the search's own field, so its tap
-			-- raised the keyboard there (and `n` reaches it too): the search
-			-- has the typing. The newest project (the foot of the phone's
-			-- list) is brought into view once the panel's rise (260 ms) is
-			-- over: a reveal during it did not scroll the turned-round list.
-			if extra.row then
+			-- The launcher is a button: on a touch screen the keyboard stays
+			-- down until a tap on the search. In the row, ＋ is the search's
+			-- own field, so its tap raised the keyboard there (and `n` reaches
+			-- it too). On the Mac a letter goes to the search anyway, so it
+			-- has the typing from the start and shows it (0.159.2: the empty
+			-- search had no active edge or caret). The newest project (the
+			-- foot of the phone's list) is brought into view once the panel's
+			-- rise (260 ms) is over: a reveal during it did not scroll the
+			-- turned-round list.
+			if extra.row or not ui.return_touch then
 				extra.searching = true
 			end
-			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, if extra.row then Sheets.field_path(sheet) else "main.app")
+			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, if extra.searching then Sheets.field_path(sheet) else "main.app")
 			tern.timer(320, function()
 				local open = roster.ui.sheet
 				if open == sheet and Route.extra(sheet).step == 1 and Route.extra(sheet).naming ~= true then
@@ -3117,10 +3120,11 @@ local function new_step(roster: Roster, cwd: string?)
 		focus_field(roster, sheet, "prompt")
 	else
 		-- A tap on a button drops the phone's keyboard, and the next tap on the
-		-- search raises it again; the project it came from is in sight.
-		extra.searching = false
+		-- search raises it again; on the Mac the search keeps the typing (see
+		-- `open_sheet` "new"). The project it came from is in sight.
+		extra.searching = not roster.ui.return_touch
 		extra.field = "prompt"
-		queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
+		queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, if extra.searching then Sheets.field_path(sheet) else "main.app")
 	end
 end
 

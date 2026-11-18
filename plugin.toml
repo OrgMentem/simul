@@ -1,7 +1,7 @@
 schema = 1
 id = "agent-radar"
 name = "Agent Radar"
-version = "0.160.0"
+version = "0.160.1"
 description = "Tells you which agent needs you. The roster sorts agents into three lanes (needs you, working, idle) and shows why each one needs you, from signals, the classifier (one chat-model call through omp) or phrase rules, with the prompt-cache clock, progress and last tools; an omp Tern no longer draws is in the queue as not drawn, with a restart; a parked agent sits in the lane of its activity, and the omps in the sessions of closed windows follow the all-windows setting, to bring here or close. A projects view groups agents by project, also the projects of Tern sessions with no agent, with each project's past omp sessions to resume; find also searches every closed omp session by title, folder and first prompt, with a toggle in the field; a tap on a project card's header folds it; optional git, rumen, forge (PRs and issues from gh, a Forgejo token or rumen) and repos chips add project facts and repos with no card; an agent's card (g), a project's git facts and a repos line open Tern's git block for the folder (not on the phone, which has none). You can reply from the roster (omp's guess at your reply fills the field; a working agent takes a steer, a follow-up after its turn, or an interrupt and send), answer an agent's omp question dialog on its card, interrupt, close, restart and start agents, from buttons, keys or a right-click menu; a full-block new-agent form chooses a project, then its first message with worktree, model-role and thinking options, and a project's plus goes straight to the message. Orders the queue by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey."
 icon = "app-omp"
 host = "host.luau"

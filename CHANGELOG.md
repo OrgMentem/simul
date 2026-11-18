@@ -1,5 +1,21 @@
 # Agent Radar changelog
 
+## Changes in 0.160.1
+
+- **The active text field is one rule** (user, 2026-11-18: "are they
+  sharing styles correctly?"). They were not: the active edge was five
+  rules in four files, the caret three copies, and Tern's inset accent line
+  (the faint blue edge 0.159.1 removed from the reply) was turned off by
+  the new-agent fields and find on their own, by nothing on the reply and
+  sheet fields. One block in `base.css` now gives every field its edge
+  (`--ar-field-on`), its blinking caret and no Tern line; the per-file
+  copies are gone. No colour changes.
+- **The new-agent search has the typing from the start on the Mac.** A
+  letter always went to it, but the empty pill looked idle, with no edge,
+  caret or Tern focus, until the first key. It now opens focused, and does
+  again after ← from the message. A touch screen keeps the idle pill until a
+  tap, so the phone's keyboard does not rise on its own.
+
 ## Changes in 0.160.0
 
 - **The new-agent form's thinking is Tern's effort glyph, in front of the

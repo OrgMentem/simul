@@ -69,21 +69,6 @@
 }
 /* Step 1 is wider: the cards sit three across. */
 .ar-app .ar-naf-panel.is-step1 > .ar-naf-body { max-width: 1100px; }
-
-.ar-app .ar-naf-field:not(.is-active) .sf-caret {
-	visibility: hidden;
-}
-.ar-app .ar-naf-field.is-active .sf-caret {
-	visibility: visible;
-	opacity: 1;
-	background: var(--t1);
-	animation: sf-blink 1.06s steps(2) infinite;
-}
-.ar-app .ar-naf-field .sf-editor.focused,
-.ar-app .ar-naf-field .sf-input.focused {
-	outline: none;
-	box-shadow: none;
-}
 /* Step 1 can move its field into the roster row in a narrow pane. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.has-new-form .ar-row-find,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.has-new-form .ar-row-field .sf-input {
@@ -392,9 +377,6 @@
 	color: var(--t1);
 	font: 13px/1.5 var(--sans);
 }
-.ar-app .ar-naf-field.is-filter.is-active .sf-input {
-	border-color: var(--ar-field-on);
-}
 .ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
 .ar-naf-glass {
 	position: absolute;
@@ -578,9 +560,6 @@
 	border: 1px solid var(--l2);
 	border-radius: var(--ar-rf);
 	background: var(--l1);
-}
-.ar-app .ar-naf-field.is-message.is-active {
-	border-color: var(--ar-field-on);
 }
 .ar-app .ar-naf-field.is-message > .sf-editor {
 	flex: 1 1 auto;

@@ -473,17 +473,6 @@
 .ar-field .sf-editor {
 	min-height: 34px;
 }
-.ar-field.is-active .sf-editor {
-	border-color: var(--ar-field-on);
-}
-.ar-field.is-active .sf-caret {
-	opacity: 1;
-	background: var(--t1);
-	animation: sf-blink 1.06s steps(2) infinite;
-}
-.ar-field:not(.is-active) .sf-caret {
-	visibility: hidden;
-}
 .ar-field {
 	display: flex;
 	flex-direction: column;

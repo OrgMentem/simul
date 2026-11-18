@@ -51,11 +51,40 @@
 	--ar-c8: var(--ansi10);
 }
 
+/* ------------------------------------------------ the active text field */
+
+/* One look for every text field that has the typing (0.158.0; 0.159.2 put it
+   in one place; user, 2026-11-18, design A2 of the composer prototype): the
+   edge turns --ar-field-on and the caret blinks. Each line names the element
+   that draws that field's edge: the reply's (and a dialog note's) editor, a
+   sheet field's editor (settings, project page, replies, areas, model), the
+   open find pill, the new-agent search, the new-agent message's box. A find
+   filter kept after its field closes keeps its accent edge (top.css): it is a
+   state, not the typing. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-active .sf-editor,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-active .sf-editor,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row .ar-row-find.is-open,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-field.is-filter.is-active .sf-input,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-field.is-message.is-active {
+	border-color: var(--ar-field-on);
+}
+/* The editor always draws a caret: only the active field shows it. */
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
+	visibility: visible;
+	opacity: 1;
+	background: var(--t1);
+	animation: sf-blink 1.06s steps(2) infinite;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
+	visibility: hidden;
+}
 /* Tern rings every focused editor and input with an inset accent line (0,2,0:
    `.sf-editor.focused`, 30% light / 42% dark; `.sf-input.focused`, 45% / 55%).
-   Inside our fields' --ar-field-on edge it drew a faint blue second edge
-   (user, 2026-11-18, 0.158.0): the field's own border is the only edge. */
+   Inside the field's own edge it showed as a faint blue second edge (user,
+   2026-11-18, 0.158.0). The find field's input drops it in top.css, with its
+   other resets. */
 .sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
+	outline: none;
 	box-shadow: none;
 }
 

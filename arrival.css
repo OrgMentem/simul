@@ -55,10 +55,21 @@
 .ar-ld-box { position: relative; display: flex; align-items: center; gap: 7px; height: 100%; box-sizing: border-box; padding: 0 10px; background: var(--ar-ld-face); overflow: hidden; }
 .ar-ld-ban.is-l > .ar-ld-box { border-right: 2px solid var(--ar-ld-hot); }
 .ar-ld-ban.is-r > .ar-ld-box { border-left: 2px solid var(--ar-ld-hot); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-l .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-left: calc(50% + 8px); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-right: calc(50% + 8px); }
+/* The split's header room follows the banner: none in a roster that hides
+   its banners (`tern_banners` at fallback in a pane that is not focused,
+   below). `:where()` keeps the rules' weight as before 0.173.0. */
+.sf-region[data-surface='plugin.simul.roster'] :where(.ar-app:not(.is-tern-fallback)) .ar-card.ar-ld-split-l .ar-card-main > :is(.ar-card-head, .ar-crew-heading),
+:where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-l .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-left: calc(50% + 8px); }
+.sf-region[data-surface='plugin.simul.roster'] :where(.ar-app:not(.is-tern-fallback)) .ar-card.ar-ld-split-r .ar-card-main > :is(.ar-card-head, .ar-crew-heading),
+:where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-right: calc(50% + 8px); }
 /* The right split would move the snooze and × under the thumb. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-head .ar-card-x { display: none; }
+.sf-region[data-surface='plugin.simul.roster'] :where(.ar-app:not(.is-tern-fallback)) .ar-card.ar-ld-split-r .ar-card-head .ar-card-x,
+:where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-head .ar-card-x { display: none; }
+/* `tern_banners` at fallback (0.173.0; lib/arrival.luau Arrival.root_class):
+   a roster that is not the focused pane draws no banner of its own, since
+   Tern's banner shows there (base.css). Its hold runs on unseen, so a focus
+   within it shows the rest. */
+.tn-pane:not(.on) .ar-app.is-tern-fallback :is(.ar-ld-ban, .ar-ld-hit, .ar-ld-foot) { display: none; }
 /* A wide window's closed header is one line: title and reason share it. */
 .ar-ld-txt { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .ar-ld-t { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t1); font: 600 13px/16px var(--sans); }

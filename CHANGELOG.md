@@ -1,5 +1,40 @@
 # Simul changelog
 
+## Changes in 0.173.0
+
+- **Two banner settings: Simul's own and Tern's** (user, 2026-11-19:
+  "separate to two toggles, one for simul and one for tern, because i can
+  also imagine a no banner at all case (zen-like mode, using simul card nav
+  and rail pulses to act)"). Settings › General has **Simul's arrival
+  banner** (`arrival_banner`, on) and **Tern's agent banners on Simul**
+  (`tern_banners`: Hide, the default; When Simul's can't; Show). They
+  replace 0.172.0's `banner_hide`: a saved `false` reads as Show, so nobody's
+  banners change. Off, Simul's arrival banner is not drawn
+  (`lib/arrival.luau` queues none), and the card's sheen, badge and rail
+  pulse stay. **When Simul's can't** gives one banner per arrival: the root
+  class `is-tern-quiet` (which base.css needs to hide Tern's banners) is set
+  only while Simul's banner can show (`looking_of` in `lib/arrival.luau`: agents view,
+  needs-you lane, no reply, sheet, search or page; its banner on); a card
+  that lands while it cannot is marked spent, so Simul does not add its own
+  banner after Tern's; and a roster that is not the focused pane draws no
+  banner of its own (`is-tern-fallback`; arrival.css hides `.ar-ld-ban`,
+  `.ar-ld-hit` and `.ar-ld-foot` there, and its header split rules now apply
+  only outside fallback or in the focused pane, through `:where()` so their
+  weight is as before). Both banners' timers run while hidden, so a focus
+  change inside one can still show the rest of it. No focus state leaves the
+  block: the CSS reads Tern's `.tn-pane.on`, per client. Proven in a fixture
+  sandbox on Tern 0.9.27 with OSC 7501 stubs and the `landing` scenario: Hide
+  hid a done banner on the roster; with When Simul's can't, a done banner
+  hid with the needs-you lane in view and showed on the idle lane, with
+  Simul's banner off and from the split's other pane; with Simul's banner
+  off the landing drew no banner but 12 lit cards; in a split with the
+  roster not focused, When Simul's can't drew no Simul banner and its split
+  header kept its full width (title at x 77 against 193 when focused), while
+  Show drew it there; Hide kept the split header (title at x 193). The phone
+  shell keeps the roster in a `.tn-pane.on`. Tests: `tests/arrival.test.luau`
+  (no banner when off, root classes, no late Simul banner after typing in
+  fallback), `tests/simul.test.luau` (defaults and the `banner_hide` read).
+
 ## Changes in 0.172.0
 
 - **Simul hides all of Tern's agent banners while you are on it, with a

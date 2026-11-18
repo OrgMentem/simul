@@ -398,6 +398,61 @@ do
 	check("a lane of leaving cards opens nothing", Arrival.first(roster, { needs = {} }) == nil)
 end
 
+-- The banner settings (0.173.0): Simul's banner off keeps the landing's own
+-- marks; the root classes tell base.css when to hide Tern's banners.
+do
+	local roster = roster_of(101)
+	clock = 0
+	local off = { palette = "multicolour", actions = C.default_actions(), arrival_banner = false }
+	local ctx: any = { list = roster.list, ui = roster.ui, settings = off, now = sample.now }
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 103, 100)
+	clock = 1100
+	ctx = { list = roster.list, ui = roster.ui, settings = off, now = sample.now }
+	ctx.arrival = Arrival.view(roster, ctx)
+	local next_card = by_pane(roster.list, 104)
+	check("with Simul's banner off no banner shows and the next card's header keeps its width",
+		#classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0 and not string.find(Arrival.card_class(ctx, next_card, 1), "split", 1, true))
+	check("but the new card still lights up", string.find(Arrival.card_class(ctx, by_pane(roster.list, 103), 2), "ar-ld-lit", 1, true) ~= nil)
+	local function cls(settings: any, ui: any): string
+		return Arrival.root_class({ settings = settings, ui = ui } :: any)
+	end
+	local look = { view = "agents", lane = "needs" }
+	local typing = { view = "agents", lane = "needs", editing = { pane = 1 } }
+	check("Tern's banners: hide by default, show on request",
+		cls({}, look) == " is-tern-quiet" and cls({ tern_banners = "show" }, look) == "")
+	check("fallback hides Tern's only while Simul's banner can show: lane in view, nothing typed, banner on",
+		cls({ tern_banners = "fallback" }, look) == " is-tern-fallback is-tern-quiet"
+			and cls({ tern_banners = "fallback" }, typing) == " is-tern-fallback"
+			and cls({ tern_banners = "fallback" }, { view = "agents", lane = "idle" }) == " is-tern-fallback"
+			and cls({ tern_banners = "fallback", arrival_banner = false }, look) == "")
+	-- With fallback, a card that lands while you type got Tern's banner: when
+	-- the typing ends, Simul shows none of its own (no second banner). With
+	-- hide, it still shows once the lane is in view again.
+	local function after_typing(mode: string): number
+		local r = roster_of(101)
+		local st = { palette = "multicolour", actions = C.default_actions(), tern_banners = mode }
+		clock = 0
+		r.ui.editing = { pane = 101 }
+		local c: any = { list = r.list, ui = r.ui, settings = st, now = sample.now }
+		c.arrival = Arrival.view(r, c)
+		Arrival.note(r, 103, 100)
+		clock = 2000
+		c = { list = r.list, ui = r.ui, settings = st, now = sample.now }
+		c.arrival = Arrival.view(r, c)
+		r.ui.editing = nil
+		clock = 5000
+		c = { list = r.list, ui = r.ui, settings = st, now = sample.now }
+		c.arrival = Arrival.view(r, c)
+		clock = 6500
+		c = { list = r.list, ui = r.ui, settings = st, now = sample.now }
+		c.arrival = Arrival.view(r, c)
+		return #classes(card_fx(c, by_pane(r.list, 104), 1), "ar-ld-ban")
+	end
+	check("fallback: a card that landed while you typed gets no Simul banner afterwards; hide still shows it",
+		after_typing("fallback") == 0 and after_typing("hide") == 1, tostring(after_typing("fallback")) .. "/" .. tostring(after_typing("hide")))
+end
+
 print(if failures == 0 then "all checks passed" else failures .. " check(s) failed")
 if failures > 0 then
 	error("arrival tests failed")

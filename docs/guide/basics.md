@@ -52,12 +52,34 @@ Simul reads Tern's `agent_finished` event (result
 sound. A turn that ends out of sight gets Tern's own alert (the "Finished
 its turn" banner, a check on the tab and a ring round the pane).
 
-While the roster is the focused pane of the tab shown, Tern's agent banners
-(finished, failed and waiting on you) do not show: the roster already shows
-each one. The inbox entry, the mark on the tab and the ring stay. A bell and
-a shell command that fails out of sight still get their banners.
-Turn off **Hide Tern's agent banners in Simul** in **Settings → General**
-to show these banners on the roster too. See [Display and alerts](../reference/limits.md#display-and-alerts).
+## Banners on Simul
+
+Two settings in **Settings → General** choose which banners announce an
+agent while the roster is the focused pane of the tab shown:
+
+- **Simul's arrival banner** (on by default): the banner on the needs-you
+  lane that names each card that comes into it. Off, the card's sheen, its
+  badge and the pulse on its rail pip still show.
+- **Tern's agent banners on Simul**: Tern's banners for a finished, failed
+  or waiting agent. **Hide** (default) hides them. **When Simul's can't**
+  shows them only when Simul's banner cannot show: another lane or the
+  projects view in view, a reply, search, sheet or project page open, or
+  Simul's banner off. In this mode a roster that is not the focused pane
+  (the other pane of its split) shows no banner of its own, because Tern's
+  shows there. **Show** shows them.
+
+| Simul's arrival banner | Tern's agent banners | Result |
+| --- | --- | --- |
+| on | Hide | Simul announces; while its banner cannot show, no banner at all |
+| on | When Simul's can't | one banner each time |
+| on | Show | both |
+| off | Show (or When Simul's can't) | Tern announces |
+| off | Hide | no banners: the lanes, the rail and the navbar only |
+
+The inbox entry, the mark on the tab and the ring stay in every mode. A bell
+and a shell command that fails out of sight always get Tern's banner. Away
+from the roster, Tern's banners are never touched. See
+[Display and alerts](../reference/limits.md#display-and-alerts).
 
 ## Sound
 

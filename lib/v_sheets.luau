@@ -45,7 +45,8 @@ Sheets.SETTINGS = {
 	{ name = "snooze_return", label = "Done cards at the alert", hint = "A card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 	{ name = "thumb", label = "Thumb", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
 	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true },
-	{ name = "banner_hide", label = "Hide Tern's agent banners in Simul", hint = "While Simul is the pane you are on, Tern's banners for a finished, failed or waiting agent do not show; its inbox, tab marks and other panes keep them", default = true },
+	{ name = "arrival_banner", label = "Simul's arrival banner", hint = "A banner on the needs-you lane names each agent that comes into it; off, the card's sheen, badge and rail pulse still show", default = true },
+	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While Simul is the pane you are on: hide Tern's banners for a finished, failed or waiting agent, show them only when Simul's banner can't (the needs-you lane not in view, a reply or sheet open, its banner off), or show them; a bell and a failed shell command always show", default = "hide" },
 	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
 	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
 } :: { Setting }

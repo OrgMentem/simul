@@ -24,12 +24,15 @@
 html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #tn-ph-top { display: none; }
 html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
 
-/* No agent banner from Tern while you are on Simul (the `banner_hide`
-   setting, on by default; 0.171.0 hid "Finished", 0.172.0 also "Failed" and
-   the waiting ones and added the switch; user, 2026-11-18/19: "suppress or
-   disable tern's agent completion notifications while the user is on
-   Simul", then "extend it to also hide the other agent notification types,
-   and add a switch in settings"): Tern has no setting for its in-app banners
+/* No agent banner from Tern while you are on Simul (the `tern_banners`
+   setting: `hide` by default, `fallback` while the roster's own banner can
+   show, or `show`; root class `is-tern-quiet`, lib/arrival.luau
+   Arrival.root_class. 0.171.0 hid "Finished", 0.172.0 also "Failed" and the
+   waiting ones behind a switch, 0.173.0 split it from Simul's own banner;
+   user, 2026-11-18/19: "suppress or disable tern's agent completion
+   notifications while the user is on Simul", "extend it to also hide the
+   other agent notification types", then "separate to two toggles, one for
+   simul and one for tern"): Tern has no setting for its in-app banners
    (Settings › Agents › Notifications covers only the system notifications
    while Tern is in the background) and no plugin call, so the roster's CSS
    hides them. The roster is "where you are" while its pane is the focused
@@ -44,8 +47,8 @@ html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
    Probed on Tern 0.9.27 in a sandbox (2026-11-18/19): hidden on the roster
    in both tab orientations and in a split with the roster focused; shown
    from a shell tab, from the split's other pane and from another session,
-   and with the switch off. */
-html:has(.tn-pane.on:not(.off) .ar-app.is-bannerless) #banners .tn-bn:has(.tn-bn-k:is(.done, .failed, .waiting)):not(:has(.tn-bn-b.mono)) { display: none; }
+   and with the setting at show. */
+html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn-k:is(.done, .failed, .waiting)):not(:has(.tn-bn-b.mono)) { display: none; }
 
 /* ---------------------------------------------------------------- tokens */
 

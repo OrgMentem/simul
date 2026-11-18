@@ -226,18 +226,23 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   the same rule, so a pane that finished twice without you looking at it is
   announced once, and an agent that begins waiting while the alert stands gets
   no waiting sound either: Tern's banner and Needs-you entry already cover it.
-- With **Hide Tern's agent banners in Simul** on (the default), the roster
-  hides Tern's finished, failed and waiting banners with CSS while it is the
-  focused pane of the tab shown (0.171.0 finished only; 0.172.0 all three and
-  the switch); Tern has no setting or plugin call for its in-app banners. The
-  rule reads Tern's own markup (`#banners`, `.tn-bn-k`, `.tn-bn-b.mono`,
-  `.tn-pane.on`, `.tn-pane.off`, Tern 0.9.27), so a Tern that renames those
-  shows the banners again. A shell command's banner is told apart by its
-  `exit N · folder` line (`.tn-bn-b.mono`); an agent banner that ever drew
-  that line would show. The banner's timer (about 8 s) runs while it is
-  hidden: leave the roster before it ends and you see the rest of it. The
-  roster open but not focused (the other pane of its split, or another tab or
-  session) hides nothing.
+- Tern has no setting or plugin call for its in-app banners, so the roster
+  hides them with CSS while it is the focused pane of the tab shown, as
+  **Tern's agent banners on Simul** says (0.171.0 finished only; 0.172.0 all
+  three behind a switch; 0.173.0 the three-way choice and **Simul's arrival
+  banner**). The rules read Tern's own markup (`#banners`, `.tn-bn-k`,
+  `.tn-bn-b.mono`, `.tn-pane.on`, `.tn-pane.off`, Tern 0.9.27), so a Tern that
+  renames those shows the banners again. A shell command's banner is told
+  apart by its `exit N · folder` line (`.tn-bn-b.mono`); an agent banner that
+  ever drew that line would show. A hidden banner's timer runs on, Tern's
+  (about 8 s) and Simul's (6 s): leave or enter the roster before it ends and
+  you see the rest of it, so **When Simul's can't** can show both for a few
+  seconds around a focus change. In **When Simul's can't**, a card that lands
+  while Simul's banner cannot show (you type, another lane is in view) gets
+  Tern's banner and never Simul's later; one that lands while the thumb moves
+  over the lane in view gets Simul's, once the lane is still (up to 20 s).
+  Crew workers report to their lead and never enter the needs-you lane, so
+  with **Hide** their turns show no banner.
 - A clear of Tern's alert puts back the tab that the agent's session showed
   only when this window half saw you in that session since it loaded (it keeps
   the pane a session showed from the focus events). Otherwise, that session

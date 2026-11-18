@@ -126,6 +126,24 @@ local function looking_of(ui: C.Ui): boolean
 		and ui.search_open ~= true and ui.page == nil
 end
 
+-- The root classes of the banner settings (contracts.luau `tern_banners`,
+-- `arrival_banner`; base.css and arrival.css read them, each only while the
+-- roster is the focused pane of the tab shown, which the block cannot see):
+-- `is-tern-quiet` hides Tern's agent banners, always with `hide` and with
+-- `fallback` while this roster's banner can show (its lane in view, nothing
+-- open over it, the banner on); `is-tern-fallback` hides this roster's
+-- banner in a pane that is not focused, where Tern's shows instead.
+function Arrival.root_class(ctx: C.ViewCtx): string
+	local mode = C.read_choice("tern_banners", ctx.settings.tern_banners)
+	local own = ctx.settings.arrival_banner ~= false
+	if mode == "hide" then
+		return " is-tern-quiet"
+	elseif mode == "fallback" and own then
+		return if looking_of(ctx.ui) then " is-tern-fallback is-tern-quiet" else " is-tern-fallback"
+	end
+	return ""
+end
+
 -- The title without the icon omp puts before it (a private-use glyph).
 local function short_title(title: string): string
 	local ok, code = pcall(function(): number
@@ -175,6 +193,9 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 	local now = tern.now() :: number
 	local ui = ctx.ui
 	local looking = looking_of(ui)
+	-- `tern_banners` at fallback: a landing while this banner cannot show got
+	-- Tern's banner (base.css), so it never waits for one here.
+	local tern_had = not looking and C.read_choice("tern_banners", ctx.settings.tern_banners) == "fallback"
 	-- A roll moves every header under the finger, and so does the lane coming
 	-- into view: both count as input.
 	local by_input = false
@@ -272,6 +293,8 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 			any = true
 			if ban ~= nil then
 				side[sd] = item
+			elseif own_at == nil and tern_had then
+				s.spent[pane] = true
 			elseif own_at == nil and not s.spent[pane] then
 				table.insert(waiting[sd], item)
 			end
@@ -296,7 +319,7 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 		table.sort(queue, function(a: any, b: any): boolean
 			return a.at < b.at or (a.at == b.at and a.pane < b.pane)
 		end)
-		if side[sd] == nil and #queue > 0 and looking then
+		if side[sd] == nil and #queue > 0 and looking and ctx.settings.arrival_banner ~= false then
 			if quiet then
 				local first = table.remove(queue, 1)
 				first.ban = { at = now, host = host, side = sd }

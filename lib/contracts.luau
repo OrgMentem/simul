@@ -1404,12 +1404,20 @@ export type Settings = {
 	-- then "works! make it default"); base.css, root class `is-barless`. On
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
-	-- Tern's agent banners (finished, failed, waiting) do not show while the
-	-- roster is the focused pane of the tab shown (0.171.0 for finished;
-	-- 0.172.0 all three and this switch; user, 2026-11-19: "add a switch in
-	-- settings. on (hides in Simul) by default"); base.css, root class
-	-- `is-bannerless`.
-	banner_hide: boolean?,
+	-- Which banners announce an agent while the roster is the focused pane of
+	-- the tab shown (0.173.0; user, 2026-11-19: "separate to two toggles, one
+	-- for simul and one for tern ... a no banner at all case (zen-like
+	-- mode)"). `arrival_banner` (default on): Simul's own banner for a card
+	-- that comes into the needs-you lane (lib/arrival.luau); off, the card's
+	-- sheen, badge and rail pulse stay. `tern_banners` (Contracts.CHOICES):
+	-- `hide` (default) Tern's finished, failed and waiting banners, `fallback`
+	-- hides them only while Simul's banner can show (root class
+	-- `is-tern-quiet` follows lib/arrival.luau `looking_of`) and hides Simul's banner in a
+	-- roster that is not focused, or `show` them. base.css and arrival.css
+	-- read the root classes. Replaces 0.172.0's `banner_hide` (true: hide,
+	-- false: show).
+	arrival_banner: boolean?,
+	tern_banners: string?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,
@@ -1442,6 +1450,7 @@ Contracts.CHOICES = {
 	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
+	tern_banners = { { "hide", "Hide" }, { "fallback", "When Simul's can't" }, { "show", "Show" } },
 } :: { [string]: { { string } } }
 
 -- `value` when it is one of the choice's values, else its default; nil for a

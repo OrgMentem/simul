@@ -1,110 +1,90 @@
 # Install
 
-Needs Tern 0.9.7 or later on macOS or Linux (the classifier passes its request on
-the `stdin` option of `tern.process.run`, added in 0.9.7);
-the window half also runs on Windows (without the cache state). The omp
-versions and the restart use `tern process`, `tern wait --until idle=MS` and
-`tern send`, tried with Tern 0.9.6 on macOS. The plugin has a window half and,
-since 0.5.0, a host half that runs in the session daemon. Its only network
-use is the classifier (0.71.0): the agent's visible text of a finished turn
-(at most 20,000 characters) and the prompt that began it go to the provider of
-the model in the **Classifier model** setting (see [Limits](reference/limits.md)). omp
-needs a credential for that model: the default is omp's `@smol` role, so
-`omp` must be logged in to the provider of the model your omp gives that role;
-the same holds for any other role or model you choose.
-Without a credential, with no `omp` on the PATH of Tern's daemon, or with the
-setting `off`, phrase rules run locally.
+Use Tern 0.9.27 or later for the steps below. The install and first-use
+checks use Tern 0.9.27 on macOS. See [Compatibility](reference/compatibility.md)
+for other clients and older Tern versions.
 
-Version 0.49 targets the generated Tern 0.9.12 API, including bounded file
-reads. The runtime probes below used 0.9.12. Older releases have not been
-retested with the file store and feed reader.
+Read [Privacy and data](reference/privacy.md) before using the classifier
+or cold-return recommendations. Each can send agent text to a model provider.
 
-The stylesheets since 0.83.8 use `:has()` (Tern 0.9.14) for a project name
-beside its git facts, the lane rail's place and gutter, the wake tick and the
-reply field's send, stop and clear padding. An older Tern drops a rule it
-cannot parse, so there the rail loses its anchor and a reply's text can run
-under its send or clear button. The 0.9.14 sandbox proved `:has()` in a plugin
-sheet; these selectors and a physical iPhone were not checked.
+## Install a packaged release
 
-On Tern 0.9.9 or later, use 0.18.6 or later. Tern 0.9.9 draws every plugin
-button as one of its own chips (centred, 28px high, no wrap, with a ring and
-rounded corners), and an older version's card headers and lane headers then
-collapse into one centred line. `base.css` takes that look back off, so the
-roster's buttons stay borderless on both the Mac and the iPhone. The iPhone
-now runs Tern 0.9.12 and draws the chip too.
+Use a Simul release package. The `main` checkout has unstripped styles
+and exceeds Tern's 256 KiB style limit.
 
-1. Add the plugin from the `release` branch. It holds each release with its
-   styles stripped of comments and indents (Tern refuses a plugin whose styles
-   total more than 256 KiB, and the commented styles on `main` are about
-   287 KB), without `docs/` and `tests/`:
+```sh
+release_dir="$HOME/.local/share/simul-release"
+git clone --depth 1 --branch release https://github.com/OrgMentem/simul.git "$release_dir" &&
+  grep -qx 'id = "simul"' "$release_dir/plugin.toml" &&
+  tern plugin install "$release_dir"
+```
 
-   ```sh
-   git clone --depth 1 -b release https://github.com/OrgMentem/simul.git ~/.local/share/simul-release
-   tern plugin install ~/.local/share/simul-release
-   # later, to take a new version:
-   git -C ~/.local/share/simul-release pull
-   tern plugin install ~/.local/share/simul-release --force
-   ```
+The manifest check stops the install if the branch still contains the old
+Agent Radar package. If you have a prepared Simul release directory instead,
+set `release_dir` to that directory and run the manifest check and install.
+If neither source has a Simul package, there is no package to install yet.
 
-   Each release commit has a tag, `v<version>`; `git clone -b v0.123.2 …`
-   pins one. Installing reloads Tern's plugins at once. `tern plugin list`
-   should show `simul … Simul … ready`.
+Installing reloads Tern's plugins. Run `tern plugin list` and check that it
+shows `simul`, **Simul**, and `ready`. Then choose **Show Simul** from
+the palette and [try your first jump](guide/basics.md#jump-to-an-agent).
 
-   `tern plugin link` and `tern plugin install` on a checkout of `main` fail
-   with `is not a plugin: styles are larger than 256 KiB`. To work on the
-   plugin, build a stripped copy: `tools/tern-release` (in tern-plugin-kit)
-   does, and `tools/publish-release [RELEASE_DIR] [--push]` then commits that
-   copy to `release` after it installs and lists as ready in a scratch Tern.
-2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
-   `status_bar` command). The counts show once an agent is open.
-3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
-   the plugin's:
+## Update or remove Simul
 
-   ```json
-   {
-     "keybinds": {
-       "cmd+shift+;": "plugin.simul.next-attention",
-       "cmd+shift+'": "plugin.simul.back",
-       "cmd+shift+i": "plugin.simul.next-idle",
-       "cmd+alt+j": "unbind"
-     }
-   }
-   ```
+To update a release you cloned, pull the branch and install the new copy:
 
-   The action names are `plugin.simul.open`, `.settings`,
-   `.next-attention`, `.attention-head`, `.next-waiting`, `.next-idle`,
-   `.back`, `.restart-outdated` and `.restart-agent`. If your keymap preset
-   already uses ⌥⌘j, ⌃⌥⌘j or ⌥⌘J, Tern leaves the
-   plugin's key out (a `plugin bind left out` line in the log); the palette
-   commands still work, so bind them as above.
-4. Optional: the bar item and the hotkey, as above.
-5. Optional: follow the Mac's Focus (macOS only). Each Focus then shows only
-   the areas that you choose for it; agents in no area always show.
-   1. Install [Hammerspoon](https://www.hammerspoon.org) and load Simul's
-      module from `~/.hammerspoon/init.lua`, as in
-      [Hammerspoon writes the focus file](guide/bar-and-hotkey.md#hammerspoon-writes-the-focus-file)
-      (the path for each install form is there).
-   2. In System Settings › Privacy & Security › Full Disk Access, turn on
-      Hammerspoon. Without it the module cannot read which Focus is on.
-   3. In Simul's settings › General, turn on **Show areas (experimental)**.
-      The module writes the focus file only while it is on.
-   4. Reload Hammerspoon. Its console should print
-      `Focus: gate open; macOS files readable`, and
-      `~/.local/state/agent-areas/focus.json` should list your Focus names.
-   5. In settings › Areas, make your areas: a name and its folders.
-   6. In settings › Focus, tick the areas that each Focus shows. A Focus with
-      no ticks shows everything.
-   7. Turn on a Focus and open find: the scope shows the Focus badge and name.
+```sh
+release_dir="$HOME/.local/share/simul-release"
+git -C "$release_dir" pull --ff-only &&
+  grep -qx 'id = "simul"' "$release_dir/plugin.toml" &&
+  tern plugin install "$release_dir" --force
+```
 
-   On Linux or Windows, or without Hammerspoon, any program can write the
-   focus file instead, for example
-   `{"version": 1, "mode": "Work"}` in
-   `${XDG_STATE_HOME:-~/.local/state}/agent-areas/focus.json`
-   (see [Shown areas and Focus](guide/areas-and-focus.md)); Simul follows it
-   the same way. Simul draws Tern's nearest icon and colour for each Focus,
-   not Apple's own icon.
+To pin a version, clone its Simul tag with `--branch v<version>` instead of
+`--branch release`. The manifest check also applies to tagged releases.
 
-To remove it: `tern plugin unlink simul` for a linked copy, or
-`tern plugin remove simul` for an installed one. Its saved times, claims
-and settings stay in Tern's `plugin-data/simul` folder until you delete
-it.
+To remove Simul, run `tern plugin remove simul` for an installed copy or
+`tern plugin unlink simul` for a linked copy. The saved times, claims, and
+settings remain in Tern's `plugin-data/simul` folder.
+
+## Optional setup
+
+### Add the omp feed
+
+Simul can list omp agents without the feed. Add the feed for omp-specific
+details such as context usage and idle compaction. Run
+`sh "$release_dir/omp/install.sh"` from the shell where you set `release_dir`.
+For a named omp profile, set `OMP_EXTENSIONS_DIR` to that profile's
+`agent/extensions` folder before running the script.
+
+Start a new omp session or restart an existing one to load the extension.
+Check for its status file in `~/.omp/run/simul/`, or in `SIMUL_FEED_DIR` if
+you set it. To remove the extension link, run the script with `--remove`,
+then restart omp again.
+
+### Show the queue in the bar
+
+In Tern's palette, choose **Edit widgets…** and add **Plugin segments**.
+The counts appear when an agent is open. You can also add
+[Simul: needs you](guide/widget.md) as a separate widget. On macOS, you can
+set up the [SketchyBar item and hotkey](guide/bar-and-hotkey.md) or
+[follow the Mac's Focus](guide/areas-and-focus.md#follow-the-macs-focus).
+
+### Change the keys
+
+Set `keybinds` in Tern's `settings.json` to override the defaults:
+
+```json
+{
+  "keybinds": {
+    "cmd+shift+;": "plugin.simul.next-attention",
+    "cmd+shift+'": "plugin.simul.back",
+    "cmd+shift+i": "plugin.simul.next-idle",
+    "cmd+alt+j": "unbind"
+  }
+}
+```
+
+If a chord already belongs to your keymap preset, Tern leaves out the
+plugin's binding. The palette commands still work. See
+[Roster keys](reference/keys.md) for the default chords and
+[Keyboard flow](guide/basics.md#keyboard-flow) for the action IDs.

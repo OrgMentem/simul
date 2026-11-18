@@ -72,11 +72,10 @@ is left the host half writes `"live":false` so the bar hides.
 - **Hotkey** (`hammerspoon/simul.lua`): Hyper+a (⌃⌥⌘a) in every app.
   Outside Tern, if the file says the queue is empty or stale, it does nothing.
   Otherwise it brings Tern forward and sends ⌃⌥⌘j, which Simul binds to
-  `attention-head`: the head of the queue. Inside Tern it sends ⌥⌘j, Agent
-  Simul's own `next-attention` key, so pressing it again cycles. `hammerspoon://simul` does what the hotkey does (the
-  bar item's click uses it). Put the folder on `package.path` and call
-  `require("simul").start()` from `~/.hammerspoon/init.lua`. The chords sit
-  in one `M.config` table at the top. The hotkey and kanata layer ignore Tern
+  `attention-head`: the first agent in the queue. Inside Tern it sends ⌥⌘j,
+  Simul's `next-attention` key, so pressing it again cycles. The bar item
+  opens `hammerspoon://simul` to do the same thing.
+  The chords are in `M.config`. The hotkey and kanata layer ignore Tern
   sandbox processes, even when a sandbox is frontmost. They check each pid's
   command line once with `ps`; `--control /tmp/tern-sandbox/` marks a sandbox.
   An unreadable command line also excludes that process from hotkey targets.
@@ -94,57 +93,7 @@ is left the host half writes `"live":false` so the bar hides.
   | `n` | `agent:dismiss` | Dismiss this agent, go to the next |
   | `m` | `agent:roster` | The roster |
 
-## Hammerspoon writes the focus file
-
-The same module can report the Mac's Focus name, known Focus names and their looks.
-It never changes the Mac's Focus or writes the areas file.
-Simul still reads only the agent-areas files.
-
-Set `simul.config.focus` before `simul.start()`:
-
-| Value | Behaviour |
-| --- | --- |
-| `"auto"` (default) | Follow the fresh, live export's `focus` key. The export is always on; **Show areas (experimental)** must be on. |
-| `true` | Read macOS without waiting for the export's `focus` key. |
-| `false` | Do not read macOS, start focus watchers or timers, or write the focus file. Use this with another writer. |
-
-The original kanata reconnect timer still runs with `false`.
-With `"auto"` and the row off, only the export watcher and gate timer remain.
-The watcher waits if the export folder does not exist.
-The timer checks every five seconds and starts the watcher when the folder appears.
-It can open the gate from `attention.json` without a watcher event.
-Neither reads a macOS file while the gate is closed.
-Once per start, a missing export folder prints:
-
-```text
-Focus: waiting for the export folder; checking every 5 seconds
-```
-
-The closed line follows it. The timer keeps running while the folder is absent.
-
-**Missing-folder decision (brief 3b).** Hammerspoon's
-[`new`, lines 122–153](https://github.com/Hammerspoon/hammerspoon/blob/b03d628f792eb88188962643c32a490f1174c10d/extensions/pathwatcher/libpathwatcher.m#L122-L153)
-returns a watcher object without an existence check or a check of `FSEventStreamCreate`.
-Its [`start`, lines 165–175](https://github.com/Hammerspoon/hammerspoon/blob/b03d628f792eb88188962643c32a490f1174c10d/extensions/pathwatcher/libpathwatcher.m#L165-L175)
-returns that object and ignores `FSEventStreamStart`'s result.
-Neither wrapper turns a missing path into a Lua error or `nil`.
-This does not prove that the native stream watches a missing folder.
-Apple's [`FSEventStreamCreate` documentation](https://developer.apple.com/documentation/coreservices/1443980-fseventstreamcreate)
-and SDK `FSEvents.h:747–775` describe directory roots and allow a `NULL` result.
-[`FSEventStreamStart`](https://developer.apple.com/documentation/coreservices/1448000-fseventstreamstart),
-SDK lines 1263–1282, can return false and recommends a scan fallback.
-Neither specifies event delivery for a root that does not yet exist.
-Apple's [guide, “Handling Events”](https://developer.apple.com/library/archive/documentation/Darwin/Conceptual/FSEvents_ProgGuide/UsingtheFSEventsFramework/UsingtheFSEventsFramework.html)
-requires a rescan when a watched root disappears; `WatchRoot` is not a promise about a missing initial root.
-A native FSEvents probe on this Mac, using only a temporary folder and Hammerspoon's flags,
-returned a non-NULL stream and true from Start with the folder absent and present.
-It did not test event delivery or run Hammerspoon.
-The hook therefore waits before constructing the watcher and keeps the gate timer independent of events.
-The lifecycle fake returns a watcher from both calls, as Hammerspoon does.
-Its missing-folder case creates the folder and export without delivering any event.
-
-If Simul uses a custom export folder, set `SIMUL_STATE` for Hammerspoon
-to that folder too.
+## Load the Hammerspoon module
 
 The module stays self-contained: load it with `require("simul")` with its
 folder on `package.path`, or with `loadfile` on its full path. The path depends
@@ -168,175 +117,8 @@ simul.start()
 
 Hammerspoon reads the file when it loads its config: after a new install of
 the plugin, reload Hammerspoon (`open -g hammerspoon://reload`, or its menu).
-The installed path was checked on 2026-11-15 with `tern plugin install` into a
-scratch Tern config folder.
 
-Hammerspoon needs **Full Disk Access** to read
-`~/Library/DoNotDisturb/DB/Assertions.json` and `ModeConfigurations.json`.
-The module checks permission only with an open gate.
-Its three console lines, each printed once per state change, are:
+## Hammerspoon writes the focus file
 
-```text
-Focus: gate closed
-Focus: gate open; macOS files readable
-Focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access
-```
+For Focus setup and troubleshooting, see [Follow the Mac's Focus](areas-and-focus.md#follow-the-macs-focus).
 
-Readable files can still contain unusable data.
-A separate `Focus: cannot name the Focus; ...` line identifies the failing file,
-invalid JSON, missing store, unknown identifier, missing identifier or missing name.
-Each reason prints once until the reason changes or a good read resets it.
-The hook retries once after 0.5 seconds before it accepts a source failure.
-It then clears a named file only when `by` is `simul-hammerspoon`.
-Simul follows that clear as **all**.
-If another tool owns the file, that file and Simul's view stay unchanged.
-When the source list is unavailable, the clear keeps the file's known Focus names and looks.
-
-The file is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-areas/focus.json`.
-The hook creates missing parent folders, writes a temporary file beside it,
-and renames the temporary file over it.
-It writes only when the source Focus, list or look changes.
-A reload first compares the existing file, ignoring `at` and `by`.
-After that, another writer's value stays until macOS changes.
-A source failure keeps the last good observation.
-Recovery restores only a file this hook cleared and still owns.
-This includes a failed first look after a reload.
-A closed gate leaves the file untouched.
-
-### Use another tool
-
-Set the Hammerspoon hook to `false` before using another writer.
-These commands use the agent-areas primitive:
-
-```sh
-agent-areas focus mode Work --by my-hook
-agent-areas focus mode --clear
-```
-
-A tool can also write this format:
-
-```json
-{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill","tint":"systemBlueColor"}},"at":1794450000,"by":"my-hook"}
-```
-
-`mode` is the exact Focus name, or `null` or absent for no Focus.
-`modes` lists known names; `looks` maps names to optional `symbol` and `tint` strings.
-`at` is Unix seconds; `by` identifies the writer.
-A writer of `mode` must omit `areas`.
-If it cannot supply `modes` or `looks`, it keeps those values from the existing file.
-Every writer uses a temporary file in the same folder and a rename.
-There is no lock: the last writer wins.
-
-### For the user: check the released hook
-
-These are manual checks, not steps the test suite performs.
-With no setup, **Show areas (experimental)** is off and every agent stays visible.
-Simul creates neither an areas file nor a focus file just by loading.
-Before turning on the two switches below, open settings › Areas.
-Add your projects folder in **add an area: ~/… or /…**, then press Return.
-Simul creates `~/.config/agent-areas/areas.json`; the first folder is the area's projects folder.
-After the hook supplies Focus names, settings › Focus maps each Focus to the areas you want to show.
-
-1. After the release, reload Hammerspoon with **Show areas (experimental)** off.
-   The console should show `Focus: gate closed`.
-   If the export folder does not exist, the waiting line above appears first.
-   Hyper+A, the URL and the kanata layer should work as before.
-   Turn on **Show areas (experimental)** in General.
-   Expect the readable or unreadable line above.
-   Normally the export takes one three-second poll and the watcher reacts in about one second.
-   Without watcher delivery, allow five seconds after the export changes, plus 0.5 seconds for a failed-read retry.
-3. If the line says unreadable, give Hammerspoon Full Disk Access in System Settings.
-   Reload Hammerspoon.
-   Confirm the readable line before continuing.
-4. Turn a Focus on with the Mac's own controls.
-   Check `focus.json` for its exact name, the sorted names, their looks,
-   a current Unix `at`, and `"by":"simul-hammerspoon"`.
-   The file must have no `areas`.
-   Expect about one second after the Mac changes its files, or 60 seconds through the safety timer.
-   A failed read adds 0.5 seconds.
-5. Open Simul's find field.
-   Within its next normal three-second poll, find should show the Focus and its badge.
-   With mappings, Simul should show the areas that list the Focus.
-   Without a mapping, the Focus shows everything.
-   Turn the Focus off and confirm **all** with no Focus name.
-6. Repeat the on/off check from the iPhone with Apple's Focus sharing on.
-   Count the delay only after the change reaches the Mac; this hook cannot bound Apple's sync.
-7. Let a schedule turn a Focus on.
-   Repeat with a place or automation if you use one.
-   Confirm that the Mac writes an assertion and that the hook reports the same name.
-   The hook deliberately does not guess activation from configured triggers.
-8. Turn **Show areas (experimental)** off.
-   Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
-   No further macOS read or focus write should occur.
-   If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.
-   To stop even the gate timer and export watcher, set `simul.config.focus = false` before `simul.start()` and reload Hammerspoon.
-   The jump bindings still work. The areas file and focus file stay on disk.
-
-These delays assume an awake Mac and a running event loop.
-Allow about four seconds from a delivered Mac file change to Simul's next poll,
-or about 64 seconds with the safety timer and a failed-read retry.
-Sleep, app suspension, disk faults and device sync have no finite bound.
-
-**Not proved on the user's devices:** manual and synced assertions, scheduled,
-place-based or automated activation, and precedence with two assertions.
-The actual `hs.json.decode` representation of both files, a permission prompt,
-Full Disk Access for Hammerspoon, and delivery of native watcher events also
-need the manual checks above.
-Tests use hand-written documents and fake native APIs; they never read the real DB.
-
-### Focus hook decisions (brief 2b3)
-
-The matching note is in `hammerspoon/simul.lua`.
-
-1. **Source.** Read `Assertions.json` at
-   `data[1].storeAssertionRecords[*].assertionDetails.assertionDetailsModeIdentifier`.
-   Map identifiers through `ModeConfigurations.json` at
-   `data[1].modeConfigurations[id].mode.name`.
-   The greatest numeric `assertionStartDateTimestamp` wins.
-   Missing dates sort last; ties keep array order.
-   This is our deterministic policy, not a proved Apple precedence rule.
-   [Automators post 8](https://talk.automators.fm/t/get-current-focus-mode-via-script/12423/8)
-   and [its author's script](https://gist.github.com/drewkerr/0f2b61ce34e2b9e3ce0ec6a92ab05c18)
-   infer scheduled focus from clock ranges.
-   They do not check weekdays, manual overrides, location, or actual activation.
-   Therefore the hook does not infer a mode from `triggers`.
-   [macos-focus's source](https://github.com/eugenehp/macos-focus/blob/main/src/macos/database.rs)
-   documents numeric Apple-epoch start dates and scheduled assertions.
-   It does not establish precedence for two records.
-   Manual changes, iPhone sync, schedules, places, automations and overlapping
-   assertions still need checks on the user's devices.
-2. **Changes.** Watch `~/Library/DoNotDisturb/DB/` and read/compare every 60 seconds
-   while the gate is open.
-   [Hammerspoon's watcher](https://www.hammerspoon.org/docs/hs.pathwatcher.html)
-   [currently requests 0.4-second latency](https://github.com/Hammerspoon/hammerspoon/blob/master/extensions/pathwatcher/libpathwatcher.m).
-   Expect about one second after a delivered event, or a 60-second fallback.
-   One failed read adds a 0.5-second retry.
-   While nothing changes, the safety timer reads two files per minute and writes nothing.
-   Device sync, sleep and a busy event loop have no finite bound.
-3. **Gate.** `"auto"` requires schema 2, `live == true`, a table `focus`, and a
-   numeric `at` no older than `stale_after` (180 seconds).
-   Watch the export's folder and read `attention.json` every five seconds.
-   Check it again before every source read and retry.
-   After the export changes, opening or closing takes event delivery or at most
-   five seconds through the safety check.
-   Staleness closes within five seconds after the 180-second limit.
-   Simul first needs to publish its switch change (normally one three-second poll).
-   A closed gate keeps no macOS watcher, source timer or retry, reads no macOS file,
-   and writes nothing. The export watcher and gate timer read only `attention.json`.
-   `false` starts neither; `true` ignores the export.
-4. **Permission.** Print each of the three console states above only when it changes.
-   A separate line names a parse/shape error, an unknown identifier or a missing name.
-   When the hook cannot name the mode, it clears only its own named focus file, once.
-   If it cannot read the list, it keeps the file's modes and looks.
-   Simul then shows All. Another writer's file stays unchanged.
-5. **Tests.** Pure functions and the whole module run under Luau with fake
-   `hs`, `io`, `os` and an injected JSON decoder.
-   `tests/run.sh` also parses the final source in real Lua 5.4 through
-   `uv run --no-project --with lupa python` (`lupa.lua54`).
-   Missing `uv` or lupa fails loudly.
-   The module stays one file and uses syntax common to Lua 5.4 and Luau.
-6. **Other versions and partial writes.** Every wrong type counts as absent,
-   including nested values. A failed source read gets one retry after 0.5 seconds.
-   Nothing clears before that retry; intervening events cannot shorten the delay.
-   Mode names sort lexically. Duplicate names use the lowest configuration
-   identifier's look. The module escapes JSON itself and passes UTF-8 through.

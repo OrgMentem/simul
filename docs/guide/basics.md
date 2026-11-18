@@ -1,16 +1,27 @@
 # Status, queue and jumps
 
+## Jump to an agent
+
+1. [Install Simul](../install.md) and open two coding agents in Tern.
+2. Give one agent a short task. While it works, choose **Show Simul** from
+   Tern's palette.
+3. Wait for the agent to finish. Its card moves from **Working** to **Needs
+   you**.
+4. Choose **Jump to next agent that needs you** from the palette. Tern
+   focuses the agent's pane. Choose **Jump back to where the last agent jump
+   started** to return to the roster.
+
+If more than one agent needs you, the jump cycles through [the queue](#the-queue).
+Use **Jump to the agent that needs you most** to go directly to the first card.
+
 ## Status line
 
-`2 needs you · 1 working`, as two segments (no idle count
-since 0.125.0). The
-needs you count turns amber while any agent needs you; a click on it jumps to
-the agent that needs you most, a click on the working count opens the roster.
-The segments hide when no agent is open.
-Since Tern 0.9.17 they show in the widget bar's **Plugin segments** widget;
-the queue widget (see [The widget](widget.md)) is a separate choice.
-The counts come from each agent's state alone, so every kind of agent
-counts, not only omp.
+The **Plugin segments** widget shows `2 needs you · 1 working`. Select the
+first count to jump to the first agent in the queue. Select **working** to
+open the roster. The counts hide when no agent is open. The
+[queue widget](widget.md) is a separate option.
+
+See [widget setup](../install.md#show-the-queue-in-the-bar).
 
 ## No toast for a wait or a finished turn
 
@@ -44,11 +55,9 @@ its turn" banner, a check on the tab and a ring round the pane).
 While the roster is the focused pane of the tab shown, Tern's agent banners
 (finished, failed and waiting on you) do not show: the roster already shows
 each one. The inbox entry, the mark on the tab and the ring stay. A bell and
-a shell command that fails out of sight still get their banners. The
-**Hide Tern's agent banners in Simul** setting (`banner_hide`, on by default;
-0.171.0 hid the finished one, 0.172.0 all three and added the switch) turns
-this off. Tern has no setting for its in-app banners, so the roster's CSS
-hides them (`base.css`); see [Limits](../reference/limits.md).
+a shell command that fails out of sight still get their banners.
+Turn off **Hide Tern's agent banners in Simul** in **Settings → General**
+to show these banners on the roster too. See [Display and alerts](../reference/limits.md#display-and-alerts).
 
 ## Sound
 

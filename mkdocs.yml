@@ -79,6 +79,7 @@ nav:
       - Status, queue and jumps: guide/basics.md
       - The agents view: guide/agents-view.md
       - The projects view: guide/projects-view.md
+      - Find and resume sessions: guide/find-sessions.md
       - Crews: guide/crews.md
       - The git block: guide/git-block.md
       - Replying: guide/replying.md
@@ -101,7 +102,9 @@ nav:
   - Reference:
       - Roster keys: reference/keys.md
       - Right-click menus: reference/menus.md
-      - Limits: reference/limits.md
+      - Compatibility: reference/compatibility.md
+      - Privacy and data: reference/privacy.md
+      - Feature limits: reference/limits.md
   - Contributing:
       - How it works: contributing/how-it-works.md
       - Tests: contributing/tests.md

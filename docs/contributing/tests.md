@@ -33,3 +33,27 @@ once, no ghost classes); the view tests check the classes, the `3 of 4` and
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
+
+## Build the documentation
+
+From the repository root, install the pinned version of Zensical:
+
+```sh
+python -m pip install -r docs/requirements.txt
+zensical build
+```
+
+Run `zensical serve` for a local preview. The build writes `site/`. Open
+the home page and follow the paths to Install, the guide, and Reference.
+Check relative links in the GitHub README too.
+
+`tools/shots.sh` captures the fixture images in `docs/assets/screenshots/`.
+To update the README crop after a new `agents-lean.png` capture, use ImageMagick:
+
+```sh
+magick docs/assets/screenshots/agents-lean.png -crop 3456x1050+0+83 +repage \
+  -resize 1440x -strip -quality 88 docs/assets/screenshots/roster-overview.webp
+```
+
+Keep the three lane headings visible. Adjust the crop if the capture size changes.
+The repository's `dev/` folder holds past checks and design decisions.

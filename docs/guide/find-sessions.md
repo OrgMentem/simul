@@ -1,0 +1,65 @@
+# Find and resume sessions
+
+## Find an agent
+
+1. Open **Find** in either view or press `/`.
+2. Type words from the agent's title, project, or folder. Every word must
+   match. Search ignores case and does not read live message text.
+3. Press `⏎` to open the first match and keep the filter. Press `esc` or
+   click × to clear it. On a phone, ‹ closes the keyboard and keeps the filter.
+
+Both views share the query and respect the areas in view. The lane counts
+show matches; the **Agents** tab shows the total. A project stays whole
+if its name or folder matches. Otherwise only its matching lines and the
+**New agent** control stay. A project with no match disappears.
+
+Use `window:2` to find agents in a closed window, or `window:first` to find
+agents in the first window. The matches appear even if **List the agents of
+every Tern window** is off.
+
+Opening an agent or another tool leaves the field and keeps the filter.
+Lane headers, view tabs, project controls, and scrolling the results keep
+the phone keyboard open. The active funnel marks a filter even when the
+field is closed. A history icon beside it marks closed results.
+
+## Find closed sessions
+
+The history control next to × searches all indexed closed omp sessions.
+It matches each word against the title, folder, or the first 400 bytes of
+the first prompt. It includes sessions too old for the project explorer
+and folders without a project card. Active and resuming sessions stay out.
+
+The control shows **+N closed** when off and **N closed** when on. On a
+narrow or short display it shows the history icon and count. Tapping it
+keeps the phone keyboard open.
+
+- Simul turns on closed results when they match and no agent or project
+  history line already matches.
+- If you turn closed results off, they stay off until you clear the query.
+- If you turn closed results on, they stay on for later searches.
+
+In **Agents**, **History N** lists up to 50 matches, newest first, with
+title, folder, and age. It sits under **Idle** on a wide display or under
+the visible lane on a narrow display. If there are more matches, narrow
+your search. In **Projects**, matches in the project's folder appear on
+its card. **Other folders** holds the rest, grouped by area if grouping
+is on.
+
+Select a result to resume its session in a new Tern tab in that folder.
+See [Feature limits](../reference/limits.md#search-and-project-history) for
+index and refresh details.
+
+## Browse a project's recent sessions
+
+In **Projects**, a card shows the project's most recent closed omp session.
+Select that line to resume it. Select **N older ›** to open the session
+explorer. The explorer shows at most ten recent sessions even if a search
+finds more. **N older** counts the search matches when closed results are on.
+
+The explorer shows the title, age, and turn count. Select a session to see
+its duration, model, first request, last reply, and the paths of files it
+changed. On a phone, the summary replaces the list. Use the back control
+to return to the list.
+
+Use `j` and `k` or `↑` and `↓` to move. Press `⏎` or choose **resume** to
+resume the selected session, or press `esc` to close the explorer.

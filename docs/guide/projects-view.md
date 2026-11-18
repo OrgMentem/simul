@@ -106,43 +106,10 @@ The project card has no separate input or pending-start line.
 
 ## Past sessions
 
-(0.22.0; the user: "the last line of each card show the last
-closed session (via omp session history?) and a button (same line) to open
-older sessions"). Outside a search with closed results on, a card's last
-line is the project's last closed session: the newest omp session of the
-project's directory that no pane writes now, from the same folder omp's
-own picker (`omp --resume`) lists.
-It shows the history icon where a lamp would be, the session's title in the second text
-colour, and how long ago the session was last written (`3h`). The title is
-the one omp's picker shows: the session's title, else the first line of its
-first message; a session with neither never had a turn and is left out. At
-the end of the line, the **`N older ›`** button (0.53.0; the user: "B explorer
-for older") opens the **session explorer** for the project: a sheet with
-the ten newest past sessions the host lists (`LIMIT.past`), newest first,
-each with its title, age and turn count. This explorer keeps its ten-session
-limit even when find adds older matches to the card's history count.
-The selected session's summary shows on the right: how long ago and
-how long it ran (its first entry to its last message, idle time included),
-its turns and model, what it was asked first, its last reply as Markdown
-and the files its edit and write calls named. On a phone (520 px and
-narrower) the sheet shows the list, and a tap shows the summary in its place
-with a back control. `j`/`k` or `↑`/`↓` move, `⏎` or the **resume** button
-resumes the selected session as a tap on a line does and closes the sheet,
-`esc` closes it. A session whose file gives no first message and no reply
-shows its title, age and `No summary`. A card whose directory has one past
-session has no button; one with none has no last line, and the
-`Unknown project` card never has one.
-
-With a query and the **closed** chip on, find searches every indexed closed
-omp session by title, folder and first prompt, in the areas in view.
-Matches in the card's folder join its past lines, newest first. The card
-shows the newest matching session and counts the others in **N older**;
-the explorer still lists only the host's ten newest sessions. Matches from
-folders with no card appear on **Other folders**, within their area's
-group when grouping is on. A tap resumes a match in its own folder.
-The agents view offers the same matches in **History N**.
-See [Find closed sessions](agents-view.md#find-closed-sessions) for the
-toggle's automatic and manual rules.
+Use the last line of a project card to resume its latest closed omp session.
+Use **N older ›** to open its explorer. See
+[Find and resume sessions](find-sessions.md#browse-a-projects-recent-sessions)
+for the explorer, search results, and controls.
 
 A tap on the last line, or ⏎ or **resume** in the explorer, **resumes** that session.
 Simul runs `omp --resume <file>` in a new tab of the session you are in, without

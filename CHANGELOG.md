@@ -793,7 +793,7 @@ The prototype `cold-sep` decided it in eight rounds.
   model-cycle chords on the cold-return agents, so a role switch completes in
   a sandbox.
 - A cold card with no summary keeps the old way: a choice runs at once.
-- Docs: [Cold returns](docs/guide/cold-returns.md) rewritten for the plan and
+- Docs: [Cold returns](https://github.com/OrgMentem/simul/blob/main/docs/guide/cold-returns.md) rewritten for the plan and
   the setting; new screenshots (`tools/shots.sh cold`).
 
 ## Changes in 0.149.0
@@ -1655,7 +1655,7 @@ vertical space allowed on mobile"; design C of `prototype/closed-find`).
   the last check is at least a minute old. It reads new and changed files
   in batches of 300 and stores a local cache, so a reload reads only changes.
   On macOS the cache is `~/Library/Caches/agent-radar/closed-sessions.json`;
-  [Limits](docs/reference/limits.md) lists the other paths and measurements.
+  [Limits](https://github.com/OrgMentem/simul/blob/main/docs/reference/limits.md) lists the other paths and measurements.
 
 Checked in a sandbox on 2026-11-16 with the baseline fixture:
 Mac 1280 × 860 (`cron`: automatic on, History 6, off to `+6`, then on;
@@ -5892,7 +5892,7 @@ global agent poll or global action executor.
 `~/.omp/run/tern-radar/<session-id>.json`. It includes the state, turn, tools,
 to-dos, usage, cache clock, context and subagents. The writer uses 0600 files,
 a 250 ms debounce, and a 60 s heartbeat. Normal shutdown removes the file.
-The full schema and limits are in [omp/FEED.md](omp/FEED.md).
+The full schema and limits are in [omp/FEED.md](https://github.com/OrgMentem/simul/blob/main/omp/FEED.md).
 
 Install from the checked-out plugin folder with `omp/install.sh` only when
 you want every new interactive omp to load it. Remove that link with

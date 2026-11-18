@@ -1,17 +1,10 @@
 # The roster and its agents view
 
-one tab with two views. Press `1` or `2`, or click the two tabs
-at the top, to switch; the tabs show the agent count and the project count.
-The header is the one row (0.93.0), the same nodes as the phone's foot row:
-on a wide window it sits on top and holds the view tabs (a segmented
-control with their keys and counts), the find field (`/`), the project
-layers in the projects view, **＋ new agent** (`n`) and the settings icon
-(`,`) at the far right. There is no start-an-agent bar at the foot any
-more (user, 2026-11-12: "a waste of space"; design B of the header
-prototype). It has no
-plugin icon or name (Tern's tab title names the plugin), no count chips (each
-lane header shows its count), no sync status and no keys icon. Under it
-comes a note for each other Tern window that has an agent that needs you.
+The roster has two views. Press `1` for **Agents** or `2` for **Projects**.
+The tabs also show the agent and project counts. On a wide window, the
+top bar holds the view tabs, **Find** (`/`), **New agent** (`n`), and
+**Settings** (`,`). Projects also shows its layer controls there.
+Below the top bar, Simul shows a note for each other Tern window with an agent that needs you.
 An open window's line says `Window 2: 1 needs you · open the roster there`.
 A closed window's line says
 `Window 2 is closed: 1 needs you · find its agents`; a tap searches `window:2`.
@@ -24,63 +17,17 @@ name the selected agent (its card does). Every chip does what its key does.
 A touch screen has no dock (see
 [Phone](phone.md)).
 On a screen 640 px wide or less, or 500 px high or less (the phone), the
-note goes and the row moves to the roster's foot with the phone's set of
-controls, in one thumb's reach (0.84.0; see [Phone](phone.md)).
+note goes and the controls move to the [phone's bottom bar](phone.md).
 
 ## Search
 
-Click the find field (on a narrow screen, the one row's find
-pill) or press `/` in either view. Each typed key
-filters the roster. Search ignores case and splits the query into words;
-every word must occur in the card title, project name or folder.
-`window:2` matches a closed window's agents; `window:first` matches the first
-window. A search shows matching closed-window agents in their lanes even
-with **List the agents of every Tern window** off.
-Live message text does not match. Closed sessions can match their first
-prompt, as described below. The lane counts show matching agents; the agents
-tab keeps the total. A lane without matches says the filter hides its cards.
-`⏎` leaves the field, keeps the filter and opens the first match (on the
-Mac too since 0.93.0: the search has one field at every size).
-Opening an agent or another tool leaves the field and keeps the filter.
-Lane headers, view tabs, project layer chips and project folds keep the search
-field active. Scrolling the results, including empty lanes, keeps the phone
-keyboard up.
-`esc` or × clears the query and closes the field. The icon closes an open
-empty field; otherwise it opens or keeps the field. Backspace never closes
-it. An active funnel marks a query even when its field is closed.
-It gains a history icon while closed results are on.
-Projects whose name or folder matches stay whole. Otherwise their matching
-agent and past-session lines stay, with the project's plus.
-A project with no match disappears. Both views share the query.
+Use **Find** (`/`) to filter either view. See
+[Find and resume sessions](find-sessions.md) for matching rules and results.
 
 ### Find closed sessions
 
-The chip before × searches every closed omp session, including folders
-with no project card and sessions older than the project's ten-session
-explorer. It shows **+N closed** while off and lit **N closed** while on,
-where N counts matching closed sessions. On a narrow or short screen only
-the history icon and count show, without another row. A tap keeps the
-field active and the phone keyboard up.
-
-Closed results turn on automatically when they match but no agent,
-closed-window agent or existing project history line does. Turn them off
-to keep them off until you clear the query. Turn them on yourself to keep
-them on for later searches. Both views share the toggle and query.
-
-Each word must occur in the closed session's title, folder or first prompt;
-search ignores case and reads up to 400 bytes of that prompt. The results
-respect the areas in view. Files that Tern panes write now, and sessions
-being resumed, stay out. The index grows in batches on its first build;
-[Limits](../reference/limits.md) gives the refresh times and cache paths.
-
-In the agents view, **History N** sits under the lane shown on a narrow
-screen, or under idle on a wide screen. Rows show the title, folder and
-age, newest first. At most 50 rows show, then `N more · narrow the search`.
-A tap resumes the session in a new tab in its folder.
-
-In the projects view, matches join their folder's card history. Matches
-with no project card appear on **Other folders**, in their area's group
-when grouping is on. See [Past sessions](projects-view.md#past-sessions).
+Use the history control next to × to add closed omp sessions to your results.
+See [Find closed sessions](find-sessions.md#find-closed-sessions).
 
 ## View 1, agents
 

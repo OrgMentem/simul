@@ -222,16 +222,9 @@ The prices and size projections are estimates, not bill quotes.
 
 ## Data and counters
 
-The judge's request sends your message and the conversation to the judge's provider (OpenRouter for a TypeSafe model).
-This request leaves your machine. It costs about $0.004 with Jev 1.14.
-The log appends `offer` and `choice` events to:
-
-```text
-~/.local/share/simul/cold-offers.jsonl
-```
-
-No message or transcript text enters this log.
-Every sandbox writes this log to its own plugin data folder, even with fixtures off.
+See [Privacy and data](../reference/privacy.md) for the data the judge
+sends and the log Simul keeps. A judge request costs about $0.004 with
+Jev 1.14. Every sandbox writes its log to its own plugin data folder.
 
 Settings → General shows the counters: sends with the summary and no plan, how many Simul asked about, and how many recommendations you took (`Asked on 3 of 10 sends · 2 recommendations taken`).
 The log records `offer_shown` on each offer, so the ask rate can be read from it too.

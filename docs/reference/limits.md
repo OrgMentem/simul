@@ -1,4 +1,10 @@
-# Limits
+# Feature limits
+
+See [Compatibility](compatibility.md) for platforms and Tern versions,
+[Privacy and data](privacy.md) for model requests and local files, and
+[Roster keys](keys.md) for controls.
+
+## Phone layout and motion
 
 - **The Mac's layout while the iPhone holds the pane (0.170.1):** the
   roster cannot tell its clients apart (Tern hands a block one size, that
@@ -28,6 +34,8 @@
   `tools/layout-diff.sh` and in `tests/carousel.test.luau`; not on an
   iPhone or with a real agent. See [Motion](../guide/motion.md).
 
+## Cache, compaction, and cold returns
+
 - **Cold returns (0.137.0, the plan and drawer 0.150.0, the steps in the card 0.152.0):** the summary line
   requires an idle omp with a cold cache, an active remote compaction, and an
   available undo. It does not appear for a warm cache, a working agent, or a
@@ -39,9 +47,8 @@
   take up to 20 s. The judge is omp's `judge` role when it names a TypeSafe
   decisions model, Jev 1.14 when no judge role is set; any other model gives
   no answer, and only the names-and-paths check decides. omp's
-  `retry.fallbackChains` are not followed. The judge's request sends the
-  message and the conversation to its provider. The recommendation is the
-  judge's guess and can be wrong; with "When unsure" (the default since
+  `retry.fallbackChains` do not apply. See [Privacy and data](privacy.md).
+  The recommendation can be wrong. With "When unsure" (the default since
   0.154.0) or "Never", Simul acts on it without asking, snapcompact included.
   The grey band (0.35 to under 0.45, 0.155.0) is narrowed from a first guess
   after the warm-window benchmark (`dev/research/cold-warm-bench/`), whose
@@ -51,9 +58,8 @@
   agent's last turn made fewer calls than the break-even (a lower bound of
   the work ahead, not a forecast) and the full context is under 70% of the
   window. The plan lives in the
-  window's memory: a reload drops it. The local append-only log records `offer` and `choice` events
-  without message or transcript text: `~/.local/share/simul/cold-offers.jsonl`.
-  Settings → General shows the counters. The drawer, the plan and the setting
+  window's memory: a reload drops it. [Privacy and data](privacy.md) lists
+  the local log. Settings → General shows the counters. The drawer, the plan and the setting
   were tested in a fixture sandbox (Mac window, Tern's phone shell); the
   role switch's Ctrl+P was the fixture's, not a live omp's. The steps in the
   card and their keys (0.152.0) were tested in a fixture sandbox (Tern's phone
@@ -99,6 +105,8 @@
   after an omp restart, as in omp. With no omp running, the window reads all
   three once at its start; a change made then shows when an omp starts.
 
+## Search and project history
+
 - **Find closed sessions (0.134.0)** indexes every `*.jsonl` one level under
   `~/.omp/agent/sessions` (or the `sessions_dir` setting), not just the ten
   newest sessions per project. It matches the title, folder from the
@@ -129,26 +137,10 @@
 
   The fixture supplies its own archive instead of reading real sessions.
 
-- **Closed-session checks (0.134.0):** the baseline fixture sandbox on
-  2026-11-16 covered Mac 1280 × 860 (`cron`: automatic on, History 6,
-  off to `+6`, on; `ledger`: live matches, `+8`, on to History 8), the
-  projects view's card history and **Other folders** with 3 matches, and
-  a History row resuming through `omp --resume`. Phone 402 × 874 kept the
-  chip's icon and count on the query's row and kept the keyboard up through
-  a chip tap. The real sessions folder built its index; `sketchybar` found
-  89 closed sessions. Not checked: the physical iPhone, the areas/Focus
-  scenario in the sandbox (a unit test covers the filter), or Linux.
-
-- The three-lane change (0.133.0) has fixture sandbox checks on 2026-11-16:
-  Mac 1280 × 860, narrow 760 × 900, phone 402 × 874 and landscape 874 × 402.
-  They cover parked rows, the `88%` context mark, the closed-window note and
-  search, **Mark as done**, `all_windows`, and the phone's two holds.
-  The physical iPhone and a real closed window's turn ending remain unchecked.
-  `tern inspect` gives only working and quiet time for closed-window panes
-  (probed 2026-11-16). The five-minute check detects a turn ending after
-  Simul first sees the pane or after you mark it done; it cannot read its
-  requests. Closed-window rows have no open card or keys, and stay out of
-  the jump queue, hotkey and bar.
+- `tern inspect` gives only working state and quiet time for closed-window
+  panes. The five-minute check detects a turn ending after Simul first sees
+  the pane or after you mark it done. Simul cannot read its requests. These
+  rows have no open card or keys and stay out of the jump queue and bar.
 
 - If no area has a projects folder, Simul uses the person's older root setting:
   `project_root` or `SIMUL_ROOTS`, else `~`.
@@ -156,107 +148,13 @@
   This is an accepted edge: Simul takes the path from the person's setting,
   not from the area's first path.
 
-- Finished turns through a Tern update (0.132.4): `tests/simul.test.luau`
-  replays what the user's window listed on 2026-11-16 at 12:49 (idle panes listed
-  as exited for 2 to 3 s, then idle), and fails without the fix. Tern
-  0.9.22 sandbox probes with real haiku omps (2026-11-16) gave the rest. A
-  daemon stopped with SIGTERM made the app list no agent for 0.6 s; it then
-  started a new daemon, which ran each omp again with `--restore` in the same
-  pane, and the alerts stayed. An app relaunch cleared every alert. An omp that
-  quit at a shell prompt left the list and was never listed as exited. Not
-  proven: the fix on the user's Tern through a real update (the app restarts the
-  daemon itself only when its build changes). A turn that the restart cuts
-  short (working or waiting) is not kept: omp's `--restore` runs it again or
-  leaves it aborted, and the card then shows what omp does.
-
-- The rail and the palettes (0.73.0) were checked in a Tern 0.9.12 sandbox on
-  the `palette` fixture (16 cards in the needs lane): shots at wide 1280 × 860
-  dark and light, narrow 760 × 900, phone 390 × 844 and on its side 874 × 402
-  for each palette, and the open card's top after a tap on each of the 16
-  pips (all 194 or 195 px, the lane's top 151 px plus 43, after the second
-  placing; before it, cards near the end of the lane ended up to 220 px off,
-  and the old 59 px layout had the same fault for its last three cards).
-  `tools/shots.sh rail` makes the docs set: every palette at wide dark and
-  light, narrow, phone and side (`docs/assets/screenshots/rail-<palette>-<size>-<theme>.png`) and
-  the Palette row (`docs/assets/screenshots/settings-palette.png`); the other docs/assets/screenshots/*.png come from
-  the normal run.
-  Not proven: touch on a real iPhone, the travel frames mid-step (no frame
-  capture of a step was taken), reduced motion, the tones in the user's own theme
-  (his `--warn` is teal, the sandbox's orange), and a list update while a step
-  plays. A bar pip is 6 px high at least and, on the phone and on its side,
-  takes taps 22 px wide (0.73.11), 12 px of it over the cards' right edge.
-  0.73.12 was checked at 402 × 874 (the open card 10 to 382 px beside the
-  rail and 10 to 392 in a lane without one, the rail's tap area 370 to 392,
-  the bars at 389 to 392; taps at x 372, 383 and 390 opened that pip's card,
-  no sheet), at 402 × 480, as with the keyboard up (the card 10 to 382, the
-  rail 370 to 392), and at 874 × 402 (the card 28 to 846, the rail 836 to
-  858; the side layout did not change). 0.73.2
-  (bars in every palette, the open bar in the accent colour) was checked in a
-  sandbox at 402 × 874 with the last of the 16 cards open (16 slots of 37 px),
-  on a lane of three cards (56 px slots, centred) and on a phone on its side
-  (874 × 402: 16 slots of 8 px, the open one among them). A lane whose bars
-  need more than the rail's height (6 px and a 3 px gap each) starts at the
-  rail's top and the last ones are cut off; `j` and `k` still reach those
-  cards. The rail tells cards apart by colour and brightness only; a user who
-  needs more than colour has the glyph on each card's pill. The styles total
-  236,976 bytes of Tern's 262,144.
-
-- Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
-  A package probe file triggered `settings loaded`; `sync` triggered plugin
-  reloads. Before the fix, search, sheets and form drafts disappeared; lane
-  selection and reply text survived. A native context menu stayed open in
-  the probe-file check without plugin help.
-  After the fix, tree rects matched across both triggers: a phone carousel
-  card at y=197, the reply field at y=639.59, the new-agent field at y=616.5,
-  and a settings draft at y=228.45. The filter, drafts and field focus stayed.
-  The checks also cover a closed card, form options, narrow search and the
-  landscape projects view. Wide dark/light, narrow, phone and landscape
-  screenshots were inspected. Native context menus also stayed open across
-  both reloads. After the review fixes, the session explorer kept row 3
-  (`Port the cache rules`) at y=253.20, and an active phone reply kept its card
-  at y=68 and its field at y=745.5. The logo draft stayed on `atlas-docs`;
-  its row moved 4 px (y=166.45 to 170.45). Unit tests cover the remaining
-  stored choices, changed lanes, unloaded historical lists, reordered rows
-  and stale restore callbacks.
-  Arbitrary scrolling still fails: an old layout's lane offset changed from 98 to 0 px.
-  The fixed native-scroll probe loses 176 px even with identical view frames.
-  No physical iPhone, real-agent change during restoration, daemon restart,
-  or independent window-only restart was tested. Transient animation progress
-  and native text selection outside fields are not part of the saved state.
-
-- The carousel (0.52.0) was checked in a Tern 0.9.12 sandbox on the fixture
-  (`ctl tree` rects, frame captures 120 ms apart): the roll plays (a frame
-  mid-step showed the new open card at scale 0.979 and opacity 0.87, the
-  next at 0.998), the open card stays 218 px down its lane through a step,
-  the place says `4 of 6` after `j`, the quiet setting fades the other lanes,
-  and an open loop tail shows its holder; at
-  1000 × 800 and 760 × 900 the cards keep their contents; at 390 × 844 the
-  phone's tab says `4/6` and the reply and keyboard layouts hold. Not proven:
-  the iPhone itself (its scroll snap, a fling), a wheel's snap on the Mac
-  after this build (the prototype showed it), the reduced-motion rules, the
-  roll when a card moves lane, and a list update that adds a card above the open
-  one in this build (the prototype measured it; `tests/carousel.test.luau`
-  covers the comparison). Tern facts it rests on: a block gets no scroll
-  event, so a wheel cannot step the open card; `@media` takes `max-width`
-  only (no `min-width`, lists or `not`), so `carousel.css` writes its layout
-  four times; a plugin whose styles total more than 256 KiB does not load,
-  so each roll keyframe holds only `from` (the styles total 166 KB).
-
-- The roster registry (0.52.1) was checked only in a Tern 0.9.12 sandbox,
-  with a test copy that hides the roster panes from `tern.pane.list()`; not
-  on the user's daemon, whose host list misses the roster's pane. Not covered:
-  a roster that closes while no window half runs (a window half that failed
-  to load, or a third roster past the limit, which no window serves) stays in
-  the registry until the host half reloads (a plugin reload or a daemon
-  `settings loaded`: `init` runs only for the open blocks), and until then it
-  holds one of the two served places. A roster moved to another Tern window,
-  if Tern fires `pane_closed` for that, would leave the registry (a
-  `pane_closed` is taken as a close; the window checks only that the pane is
-  no longer in its own sessions).
 - Projects search does not match repo lines or branch names; a search filter
   hides the repos card. `j` and `k` do not reach its repo lines.
 - The rumen line has no tap action. Git facts reflect local state only;
   Simul never fetches and shows no behind count.
+
+## Other windows and agent detection
+
 - A roster action uses a link to wake its home window, with a 1 s timer
   fallback. The new link path still needs its release sandbox check.
 - Each window lists only the agents of its own sessions, and one window writes
@@ -273,6 +171,14 @@
   `blocked` kind, the question or error text (`msg`), the progress or the
   program name, and no pane that Tern does not list as an agent block.
   Simul reads omp's transcript for those instead (checked 2026-10-31).
+
+## Display and alerts
+
+- If the rail runs out of height, it cuts off markers at the bottom.
+  Use `j` and `k` to reach those cards. Each card has a state glyph.
+- A reload can lose the scroll offset. It does not save animation progress
+  or native text selection outside fields.
+
 - The layout follows the window's width, not the pane's: in a split, four
   columns of a 1728 px window still share half its width. When the last
   agent leaves the lane that holds the cursor, the cursor stays in that lane,
@@ -343,6 +249,9 @@
   turn therefore rests on `since` alone: its `from`, or since 0.132.4 the
   `alerted` mark that a window put on its spell while the alert stood. One Tern
   lists more than two minutes after the window opened has lost it.
+
+## Remote hosts and context
+
 - For agents on a remote host (a pane that `cx.hosts:list()` does not place
   on the local machine), the project is the directory name: the `.git` check
   reads only this machine; the cache state is not read (the host half sees the
@@ -367,6 +276,9 @@
   [Which transcript](../concepts/prompt-cache.md) for the failure cases: an agent without
   Tern's session link that shares its directory is `unknown`; an omp outside Tern
   can fool the directory match; the host half reads only the local machine.
+
+## Session folders and project cards
+
 - **Past sessions** on a project card normally come from omp's own folder
   for the project's directory, as `omp --resume` lists them. Sessions
   started in a subfolder or worktree have other folders. Find with closed
@@ -386,11 +298,12 @@
   that never showed a pane finds its folder only beside a known project's
   folder, and only when that folder holds `.git`. A remote pane's directory is
   left out. At most 32 sessions per window are remembered (`LIMIT.places`).
-- The host half has not been run on Linux (its `stat` and `tern` lookup have a
-  Linux branch). It does not run on Windows.
 - `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
   are not in the SDK types yet. Without them the name falls back to the pane
   title, then the command, and every pane can toast.
+
+## Tern runtime and background updates
+
 - Tern pauses a hook that runs over its time budget (5 s at first, doubling
   for each new trip within 10 minutes, up to 5 minutes) and resumes it by
   itself. Sandbox probes show repeated file and kv calls can also trip the
@@ -439,6 +352,9 @@
   watch loops starts a chain that has been silent for 3 s (it logs `a timer
   chain stopped; starting it again`), and while the timer hook is paused the
   sleep loop does the actions once a second.
+
+## Restarts and panes Tern stops drawing
+
 - A restart needs omp to run in a pane of this machine and a session file that
   exists (omp writes it after the first reply). An omp that is its pane's own
   program restarts in a new pane in the same place: Tern starts it without your
@@ -499,19 +415,9 @@
   pane you are not looking at: one Tern notice per restarted agent.
 - A restart does not keep what lives only in the old process: background jobs,
   an unsent draft in the composer, and Tern's scrollback of the old omp.
-- **Not proven in 0.14:**
-  - Real iPhone touch and text entry. The phone layout was checked only as the
-    desktop renderer at phone width, with fixture clicks.
-  - The two-window merge is not built. Each roster shows the agents of its home
-    window; another window appears as a note that expires after 60 s without
-    its heartbeat. The bar and the hotkey keep one queue per window. No action
-    crosses windows.
-  - The classifier through omp. 0.71.0 sends `/v1/chat/completions` to
-    `omp auth-gateway stdio`, as the judge's request did with System One
-    (`/v1/systemone`, until 0.70.2). On omp 18.18.1 that gateway answered no
-    System One request; chat completions work (see the classifier's bullet
-    below). The model's credentials are your omp's: `omp` must have one for the
-    chosen model, or the phrase rules label every turn.
+
+## Replies and dialogs
+
 - **Sends.** The roster never sends a reply to an agent in `waiting_input`:
   probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
   open and the text arrives as a new prompt after the dialog closes. Tern gives no
@@ -619,14 +525,15 @@
   keyboard (0.154.1). omp draws only the tab it shows: a tab the card moves
   to shows its last copy, or omp's tab dimmed, until omp draws it (under
   0.3 s in the sandbox).
+
+## Classifier and progress
+
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, and the order changes only where the
   cache does not decide (see **The queue**).
-- **The classifier sends data out** (0.71.0). The agent's visible text of each
-  finished turn it reads (at most 20,000 characters, the end kept) and the
-  prompt that began the turn (at most 2,000) go to the provider of the model in
-  the **classifier model** setting, through your omp. Measured on 2026-11-08 on
-  400 of the user's 1,397 turns (see *What it is for*), against the ratings of two
+- See [Privacy and data](privacy.md) for what the classifier sends.
+  The 2026-11-08 study used 400 of 1,397 turns (see
+  [What it is for](../concepts/purpose.md)). Measured against the ratings of two
   other models: one call of GLM 5.3 or GLM 5.3 Flash reached a mean Cohen's
   kappa of 0.72 to 0.79 over the kinds of request, against 0.44 for the judge
   alone on the whole turn. GLM 5.3 (the default until 0.126.0) took a median
@@ -669,6 +576,9 @@
   transcript on first sight and caps its output; past a cap the card says
   `progress unavailable`. It lags the agent by one host cycle plus one poll
   (about 3 s).
+
+## Roster registration and phone chrome
+
 - **Only one roster per window is served.** A third roster block shows
   `one roster per window`.
 - **Tern's top bar on the phone (0.168.0)** is Tern's own: the setting hides

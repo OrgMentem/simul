@@ -51,6 +51,14 @@
 	--ar-c8: var(--ansi10);
 }
 
+/* Tern rings every focused editor and input with an inset accent line (0,2,0:
+   `.sf-editor.focused`, 30% light / 42% dark; `.sf-input.focused`, 45% / 55%).
+   Inside our fields' --ar-field-on edge it drew a faint blue second edge
+   (user, 2026-11-18, 0.158.0): the field's own border is the only edge. */
+.sf-region[data-surface='plugin.agent-radar.roster'] :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
+	box-shadow: none;
+}
+
 /* Project colour slots; each view owns the tile's wash. */
 .is-c1 { --ar-tile: var(--ar-c1); }
 .is-c2 { --ar-tile: var(--ar-c2); }

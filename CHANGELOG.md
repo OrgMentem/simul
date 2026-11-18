@@ -1,5 +1,14 @@
 # Agent Radar changelog
 
+## Changes in 0.159.1
+
+- **No faint blue line inside an active field** (user, 2026-11-18: "the
+  composer seems to still have a faint blue edge inside the neutral
+  border"). Tern draws an inset accent line on every focused editor (30% in
+  light, 42% in dark) and input (45% / 55%); 0.158.0's grey edge sat around
+  it. Radar's reply, dialog, sheet and new-agent fields now drop Tern's line,
+  so their own edge is the only one.
+
 ## Changes in 0.159.0
 
 - **The reason leaves the header row; the title gets the whole row**

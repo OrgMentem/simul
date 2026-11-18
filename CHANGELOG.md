@@ -1,5 +1,28 @@
 # Agent Radar changelog
 
+## Changes in 0.161.0
+
+- **The new-agent form's thinking and model are one chip, with a model
+  picker** (user, 2026-11-18, the role-pill prototype: "cycling roles needs
+  nicer ui … and should probably show the model too"; then A5, "like B, but
+  … fill only on mouseover, like Tern's own", "it should still have a border
+  like the adjacent buttons", "ship it with the picker"). The effort glyph,
+  the role and the model it runs as, and a chevron sit in one pill with the
+  Worktree pill's outline; hover shades the whole pill. A role other than
+  default shows as accent text, not a fill, so no seam splits the glyph from
+  the role. Role first: a long model name grows the chip to the right
+  (ellipsized at 128px on the phone) and the role never moves. The phone now
+  shows the model too. With thinking on auto, the glyph shows the role's own
+  level faded (`slow = …:max` shows a faded flame).
+- **Model picker.** The chevron opens Tern's `picker` sheet (the one omp's
+  own model selector uses) over the block: omp's roles, then omp's model
+  catalogue grouped by provider with each provider's logo. Type to search,
+  ↑ ↓, ⏎ or a tap on the selected row picks, esc or Cancel closes. A picked
+  model starts `omp --model <provider/id>` and the chip reads
+  `model <name>`. Proven in a fixture sandbox (search, arrows, ⏎, two taps,
+  esc; the phone shell draws it as a bottom sheet). Not proven: the iPhone
+  keyboard for the search (the sheet has no real field; rows are tappable).
+
 ## Changes in 0.160.3
 
 - **No gap between the active card's ring and its cache line** (user,

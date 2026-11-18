@@ -639,33 +639,69 @@
 	white-space: nowrap;
 	font: 500 12px/1 var(--sans);
 }
-.ar-naf-opt-d {
-	flex: 0 1 auto;
+/* The model chip (0.161.0, lib/v_new.luau `chip`): the effort glyph, role +
+   model, and a chevron for the model picker. Three sibling buttons drawn as
+   one pill with the Worktree pill's outline and hover: every button carries
+   the chip's state, and the hover lights all three (`:has`; the phone has
+   no hover). The model takes the room its name needs; the role never
+   moves. Hover changes the whole chip, never one segment, so no seam shows.
+   Nested under one selector: the styles sit near Tern's 256 KiB limit. */
+.ar-app .ar-naf-opts > .ar-naf-mc {
+	position: relative;
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	box-sizing: border-box;
+	padding: 0;
+	border: 1px solid var(--l1);
+	border-radius: 0;
+	color: var(--t2);
+	&.is-glyph {
+		margin-right: -6px; /* closes the bar's 6px gap: one chip */
+		padding: 0 4px 0 10px;
+		border-right: none;
+		border-radius: 15px 0 0 15px;
+	}
+	&.is-text {
+		max-width: 320px;
+		margin-right: -6px;
+		padding: 0 4px;
+		border-right: none;
+		border-left: none;
+	}
+	&.is-chev {
+		padding: 0 10px 0 4px;
+		border-left: none;
+		border-radius: 0 15px 15px 0;
+	}
+	&.is-chev > .sf-icon { width: 12px; height: 12px; }
+	&.is-chev:hover, &.is-text:hover .ar-naf-mc-model { color: var(--t1); }
+	&.is-glyph:hover .sf-effort { border-radius: 50%; box-shadow: 0 0 0 3px var(--l3); }
+	/* Auto with a role that sets its own level: that level, faded. */
+	&.is-inherit .sf-effort { opacity: 0.45; }
+	&.is-role .ar-naf-mc-role { color: var(--sf-c-accent); }
+}
+.ar-app .ar-naf-opts:has(> .ar-naf-mc:hover) > .ar-naf-mc {
+	border-color: var(--l2);
+	background: var(--sf-shade);
+}
+.ar-naf-mc-role,
+.ar-naf-mc-model {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	opacity: 0.75;
+}
+.ar-naf-mc-role {
+	flex: none;
+	font: 600 12px/1 var(--sans);
+	color: var(--t1);
+}
+.ar-naf-mc-model {
+	flex: 0 1 auto;
 	font: 12px/1 var(--sans);
-}
-/* Fixed-width pills (0.64.3). Thinking is Tern's effort glyph joined to the
-   front of the model pill, as omp's composer leads the model with it. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model {
-	width: 172px;
-	padding-left: 6px;
-	border-left: none;
-	border-radius: 0 15px 15px 0;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking {
-	margin-right: -6px;
-	padding: 0 4px 0 10px;
-	border-right: none;
-	border-radius: 15px 0 0 15px;
-}
-/* The glyph's colour is the level: no "on" fill on half the joined pill. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking.is-on {
-	border-color: var(--l1);
-	background: transparent;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
 	display: flex;
@@ -767,7 +803,6 @@
 		font-size: 12px;
 	}
 	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
-	.ar-app .ar-naf-opt-d { display: none; }
 	.ar-app .ar-naf-section { flex-basis: 100%; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line { min-height: 40px; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
@@ -776,9 +811,11 @@
 	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-worktree,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-git { padding: 0 8px; }
-	/* Back, the pills and the arrow fit 390 px. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 70px; border-radius: 0 17px 17px 0; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { border-radius: 17px 0 0 17px; }
+	/* Back, the pills and the arrow fit 390 px: a long model ellipsizes. */
+	.ar-app .ar-naf-opts > .ar-naf-mc { height: 34px; }
+	.ar-app .ar-naf-opts > .ar-naf-mc.is-glyph { border-radius: 17px 0 0 17px; }
+	.ar-app .ar-naf-opts > .ar-naf-mc.is-chev { border-radius: 0 17px 17px 0; }
+	.ar-app .ar-naf-opts > .ar-naf-mc.is-text { max-width: 128px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
 		width: 38px;
 		height: 38px;

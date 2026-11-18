@@ -146,7 +146,10 @@ function NewAgent.options(sheet: C.Sheet): { [string]: any }
 	local fresh = extra.form ~= nil and extra.form.fresh ~= nil
 	return {
 		worktree = options.worktree == true and not fresh,
-		model = if options.model ~= nil and options.model ~= "default" and (extra.model_roles or {})[options.model] ~= nil then options.model else nil,
+		-- A role omp sets, or a model selector from the model picker (lib/new_model_pick.luau).
+		model = if options.model ~= nil and options.model ~= "default"
+				and ((extra.model_roles or {})[options.model] ~= nil or (string.find(options.model, "/", 1, true) ~= nil and C.model_selector(options.model)))
+			then options.model else nil,
 		thinking = options.thinking or "auto",
 	}
 end

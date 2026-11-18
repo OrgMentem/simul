@@ -123,6 +123,8 @@ end
 function Sheets.field_path(sheet: C.Sheet): string?
 	local extra = Route.extra(sheet)
 	if sheet.kind == "new" then
+		-- The model picker (lib/new_model_pick.luau) has the keys: no field.
+		if extra.mpick ~= nil then return nil end
 		-- One path for the search, the name and the message keeps the
 		-- keyboard up between the steps; on a narrow screen step 1's field is
 		-- the one row's instead (`row`).

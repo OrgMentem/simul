@@ -128,6 +128,12 @@ function Pick.use(list: { Model }?, at: number?)
 	cat.list, cat.at, cat.loading, cat.failed = list, at, false, nil
 end
 
+-- The catalogue as read so far: the list (nil until read), whether a read
+-- runs, and why the last one failed.
+function Pick.catalogue(): ({ Model }?, boolean, string?)
+	return cat.list, cat.loading, cat.failed
+end
+
 -- Roles and matches -------------------------------------------------------------------------
 
 local FIRST = { "smol", "default", "slow", "plan" }

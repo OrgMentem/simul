@@ -5416,7 +5416,10 @@ local function on_focus(roster: Roster, id: string)
 				end
 				-- The composer's own bar (lib/v_new.luau `options`).
 				local option = string.match(id, "%.prompt%.bar%.opts%.(%w+)%.tap%.editor$")
-				if option ~= nil then
+				-- The model chip's chevron opens the model picker (lib/new_model_pick.luau).
+				if option == "pick" then
+					require("./lib/new_model_pick").open(roster, (roster :: any).mp_api, function(p: string) queue_frame(roster, nil, p) end)
+				elseif option ~= nil then
 					New.option(sheet, option)
 					focus_field(roster, sheet, "prompt")
 				end
@@ -5913,7 +5916,7 @@ tern.block.define("roster", {
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		local layer = Sheets.render(ctx)
+		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then
@@ -6012,6 +6015,11 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- The new-agent model picker has every key while it is open.
+		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end) then
+			cx:render()
+			return true
+		end
 		if paste_image(roster, key) then
 			return true
 		end
@@ -6096,6 +6104,10 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
+			cx:render()
+			return
+		end
 		-- What lib/native.luau needs of this file's locals (it is at Luau's
 		-- local limit, so the module takes them as arguments).
 		local function native_hooks(): any

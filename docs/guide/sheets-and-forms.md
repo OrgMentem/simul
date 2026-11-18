@@ -181,7 +181,11 @@ Its message keeps its share-based height, not the 78 px cap.
   **Model** cycles `default`, then configured `slow`, `plan`, and `smol` roles
   of omp's global config, which each omp's feed carries (`roles`); with no omp
   running, the window reads `omp config get modelRoles --json` once at its
-  start. **Thinking** cycles `auto`, `off`,
+  start. The chevron after the model opens a model picker: omp's roles,
+  then every model omp can reach (`omp models --json`), grouped by
+  provider. Type to search, ↑ ↓ to move, ⏎ or a tap on the selected row to
+  pick, esc to close. A picked model starts `omp --model <provider/id>`.
+  **Thinking** (the effort glyph at the chip's start) cycles `auto`, `off`,
   `low`, `medium`, `high`, `xhigh`, and `max`. Every form opens with worktree
   off, default model and auto thinking; it remembers nothing per project.
   Default sends no model flag. A chosen role sends its model ID without the

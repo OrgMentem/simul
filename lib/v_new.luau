@@ -212,19 +212,8 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 end
 
 -- A start option in the composer's bar: a pill whose label is its state.
--- `detail` follows the label where there is room (not on the phone).
--- `icon` is an icon name or a node (the thinking pill's effort glyph); nil draws none.
-local function option(key: string, icon: (string | any)?, label: string?, detail: string?, title: string, on: boolean, inert: boolean): any
-	local kids: { any } = {}
-	if icon ~= nil then
-		table.insert(kids, if type(icon) == "string" then U.icon(icon) else icon)
-	end
-	if label ~= nil then
-		table.insert(kids, U.text("ar-naf-opt-l", label, "label"))
-	end
-	if detail ~= nil then
-		table.insert(kids, U.text("ar-naf-opt-d", detail, "detail"))
-	end
+local function option(key: string, icon: string, label: string, title: string, on: boolean, inert: boolean): any
+	local kids: { any } = { U.icon(icon), U.text("ar-naf-opt-l", label, "label") }
 	if not inert then
 		table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
 	end
@@ -235,6 +224,47 @@ local function option(key: string, icon: (string | any)?, label: string?, detail
 		-- The overlay's focus owns the tap. A button click also follows it,
 		-- so an action here would cycle twice before focus returns to the message.
 	}, kids)
+end
+
+-- The model chip (0.161.0): Tern's effort glyph, then the role and the
+-- model it runs as, then a chevron that opens the model picker
+-- (lib/new_model_pick.luau). Three sibling buttons drawn as one outlined
+-- pill, so each keeps its own tap field (roster.luau finds the tapped option
+-- by the path `opts.<key>.tap`). Role first: a long model name grows the
+-- chip to the right and the role never moves.
+local function chip(o: { role: string, model: string?, selector: string?, thinking: string, thinking_title: string, model_title: string, inert: boolean }): { any }
+	local state = (if o.role ~= "default" then " is-role" else "")
+	-- A model from the picker, not a role: `model` and its short name.
+	local picked = string.find(o.role, "/", 1, true) ~= nil
+	local role = if picked then "model" else o.role
+	local model = if picked then StartOptions.short_name(o.role) else o.model or "?"
+	-- Auto runs at the role's own level (`slow = …:max`): the glyph shows
+	-- that level faded, so auto says what it will run at.
+	local level: string? = if o.thinking == "auto" then nil else o.thinking
+	local inherit = false
+	if level == nil and o.selector ~= nil then
+		local _, own = require("./model_role").split(o.selector)
+		if own ~= nil and own ~= "auto" then
+			level, inherit = own, true
+		end
+	end
+	local glyph: { any } = { U.node("effort", { level = level }) }
+	local text: { any } = {
+		U.text("ar-naf-mc-role", role, "role-" .. role),
+		U.text("ar-naf-mc-model", model, "model-" .. model),
+	}
+	local chev: { any } = { U.icon("chev") }
+	if not o.inert then
+		table.insert(glyph, U.tap_field("ar-naf-tap", "tap"))
+		table.insert(text, U.tap_field("ar-naf-tap", "tap"))
+		table.insert(chev, U.tap_field("ar-naf-tap", "tap"))
+	end
+	return {
+		U.el("button", { key = "thinking", class = "ar-naf-mc is-glyph" .. state .. (if inherit then " is-inherit" else ""),
+			title = if inherit then "Thinking auto: " .. role .. " runs at " .. tostring(level) .. " · " .. o.thinking_title else o.thinking_title }, glyph),
+		U.el("button", { key = "model", class = "ar-naf-mc is-text" .. state, title = o.model_title }, text),
+		U.el("button", { key = "pick", class = "ar-naf-mc is-chev" .. state, title = "Choose a role or any model" }, chev),
+	}
 end
 
 local function chord_text(state: Route.State, act: string): string
@@ -258,22 +288,22 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	local pills: { any } = {}
 	if fresh ~= nil and fresh.kind == "project" then
 		-- A new project's `git init`, on unless turned off; a temp folder has none.
-		table.insert(pills, option("git", "commit", "git init", nil,
+		table.insert(pills, option("git", "commit", "git init",
 			"Run git init in the new folder · " .. chord_text(state, "new-option=git"), fresh.git == true, inert))
 	end
 	-- A new folder has no commit (and a temp one no git), so omp's worktree
 	-- cannot be made there: no pill.
 	if fresh == nil then
-		table.insert(pills, option("worktree", "branch", "Worktree", nil,
+		table.insert(pills, option("worktree", "branch", "Worktree",
 			"Start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
 	end
-	-- Thinking, then model, as omp's composer draws them: Tern's effort glyph
-	-- (its `effort` node, the one omp's model chip leads with) joined to the
-	-- role pill. Auto has no level: the glyph's empty track.
-	table.insert(pills, option("thinking", U.node("effort", { level = if thinking == "auto" then nil else thinking }), nil, nil,
-		"Thinking " .. thinking .. ": auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert))
-	table.insert(pills, option("model", nil, role, if model ~= nil then "· " .. model else nil,
-		"Model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous", role ~= "default", inert))
+	for _, button in chip({
+		role = role, model = model, selector = if type(record[role]) == "string" then record[role] else nil, thinking = thinking, inert = inert,
+		thinking_title = "Thinking " .. thinking .. ": auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"),
+		model_title = "Model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous",
+	}) do
+		table.insert(pills, button)
+	end
 	return U.div("ar-naf-opts", pills, "opts")
 end
 

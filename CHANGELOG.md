@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.169.0
+
+- **Fix: a tap on a settings switch changes the setting again** (user,
+  2026-11-18: "fix the glitchy switch in settings"). Since 0.129.0 each
+  switch sat in an unkeyed wrapper, and Tern names an unkeyed node by its
+  place in an event's id, so the switch's change came as
+  `….row-<i>.r.0.sw`. `Sheets.parse_switch` did not read that id: a tap or
+  click on the switch only flipped Tern's own drawing of it, and the
+  setting stayed as it was (the row's text and ⏎ still worked). The wrapper
+  is keyed now (`….row-<i>.r.t.sw`), and the view tests build an event's id
+  as Tern does (`Fake.event_id`: each node's key, or else its place among
+  its parent's children), so they fail on that wrapper. Checked in a Tern
+  0.9.27 sandbox: three clicks on the Sound switch at 1280 × 860 and four
+  touch taps on the top-bar switch in the phone client each changed the
+  stored setting once, and the drawn switch followed; two taps on the row's
+  text did the same.
+- **Tern's top bar on the phone is hidden by default** (user, 2026-11-18:
+  "works! make it default"). The user's iPhone applied 0.168.0's rule, so the
+  phone's 2026-11-11 `:has()` miss was the older iPhone app. A value already
+  stored stays as it is. `tools/shots.sh bar` shoots the default.
+
 ## Changes in 0.168.0
 
 - **Hide Tern's top bar on the phone** (user, 2026-11-18: "can it be

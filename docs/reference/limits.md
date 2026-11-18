@@ -637,5 +637,6 @@
   (`.tn-pane.off`). Tern documents none of them for plugins, so a Tern
   update that renames them brings the bar back, or leaves a gap or the
   roster under the bar. The rule needs `:has()`, new in Tern 0.9.14: on
-  2026-11-11 the iPhone app (Tern 0.9.12) applied no `:has()` rule (0.85.0).
-  It was checked in the sandbox's phone client, not on the physical iPhone.
+  2026-11-11 the iPhone app (Tern 0.9.12) applied no `:has()` rule (0.85.0),
+  and on 2026-11-18 the user's iPhone applied this one. The phone on its side is
+  not checked.

@@ -44,7 +44,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
 	{ name = "snooze_return", label = "Done cards at the alert", hint = "A card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 	{ name = "thumb", label = "Thumb", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
-	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = false },
+	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true },
 	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
 	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
 } :: { Setting }
@@ -155,9 +155,11 @@ function Sheets.parse_focus(id: string): (string?, number?, string?)
 end
 
 -- A change event's node id: the settings row (an index into Sheets.SETTINGS)
--- whose switch it names, or nil for any other node.
+-- whose switch it names, or nil for any other node. The switch's id is
+-- `….row-<i>.r.t.sw`: Tern names an unkeyed node by its place among its
+-- parent's children, so every level down to the switch is keyed.
 function Sheets.parse_switch(id: string): number?
-	local row = tonumber(string.match(id, "%.body%.inner%.row%-(%d+)%.r%.sw$"))
+	local row = tonumber(string.match(id, "%.body%.inner%.row%-(%d+)%.r%.t%.sw$"))
 	if row ~= nil and Sheets.SETTINGS[row] ~= nil and type(Sheets.SETTINGS[row].default) == "boolean" then
 		return row
 	end
@@ -254,12 +256,15 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 		else
 			-- The switch sits at the right edge; at its default a quiet marker
-			-- names it so, as on the choices (the unkeyed wrapper keeps the
-			-- switch's event path). Backspace restores a row's default.
+			-- names it so, as on the choices. The wrapper is keyed (`t`): an
+			-- unkeyed one put its place (`.r.0.sw`) into the switch's change
+			-- id, which Sheets.parse_switch did not read, so a tap on the
+			-- switch only flipped Tern's own drawing (0.129.0 to 0.168.0).
+			-- Backspace restores a row's default.
 			local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
 			table.insert(right, U.div("ar-set-sw", if on == field.default
 				then { toggle, U.text("ar-set-d", "(default)", "d") }
-				else { toggle }))
+				else { toggle }, "t"))
 		end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,

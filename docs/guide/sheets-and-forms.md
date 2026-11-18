@@ -40,8 +40,10 @@ Its message keeps its share-based height, not the 78 px cap.
   under the chosen button of a choice, or under the model field; a changed
   row shows nothing. Backspace restores
   the selected row's default when no field is open.
-  Switch clicks and keyboard changes save through the same shared settings
-  path. **save** or Enter saves a field; Escape first cancels its edit,
+  A tap or click on a switch, a tap on its row's text, and Enter or Space
+  each flip the setting once, through the same shared settings path (from
+  0.129.0 to 0.168.0 a tap on the switch moved only Tern's drawing of it).
+  **save** or Enter saves a field; Escape first cancels its edit,
   then closes the sheet. **Close** and a scrim click close it directly.
   Changing tabs saves an open field. A field left empty takes the other's
   text; two empty fields remove the reply button.
@@ -64,7 +66,7 @@ Its message keeps its share-based height, not the 78 px cap.
   | Return key | Auto |
   | Palette (the rail, the reason's badge and words, and the projects glyph): Signal, Multicolour or Mono | Signal |
   | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
-  | Hide Tern's top bar on the phone (`bar_hide`): Simul's tab in Tern's phone app has no bar; see [Phone](phone.md) | off |
+  | Hide Tern's top bar on the phone (`bar_hide`): Simul's tab in Tern's phone app has no bar; see [Phone](phone.md) | on |
   | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
 
 - *keys* (`?` or `? keys` in the dock): the table below.

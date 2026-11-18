@@ -473,6 +473,18 @@ do
 		end
 	end
 	check("a switch's on is its setting's value", follows)
+	-- Tern names an unkeyed node by its place in the id, so a wrapper without
+	-- a key put `.r.0.sw` into the change id and a tap on the switch did
+	-- nothing (0.129.0 to 0.168.0).
+	local resolves = true
+	for i, field in Sheets.SETTINGS do
+		if type(field.default) == "boolean" then
+			local switch = Fake.by_key(Fake.by_key(layer, "row-" .. tostring(i)), "sw")
+			local id = if switch ~= nil then Fake.event_id(layer, switch, "layer") else nil
+			resolves = resolves and id ~= nil and Sheets.parse_switch(id) == i
+		end
+	end
+	check("a tap on a switch reaches its setting: the change id Tern builds names the row", resolves)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-1") :: Fake.Node) == "set=" .. Sheets.SETTINGS[1].name)
 	check(
 		"a toggle row offers no Reset; a row at its default says (default) under the switch",
@@ -481,14 +493,14 @@ do
 			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(default)", 1, true) ~= nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
-	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.sw") == 2)
+	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.t.sw") == 2)
 	local rows_by_name: { [string]: number } = {}
 	for i, field in Sheets.SETTINGS do
 		rows_by_name[field.name] = i
 	end
 	check(
 		"a change on another node names no row",
-		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.sw") == nil
+		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.t.sw") == nil
 			and Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-7.r.logo.editor") == nil
 	)
 	-- The palette: one segmented row (signal, multicolour, mono), signal chosen by default.

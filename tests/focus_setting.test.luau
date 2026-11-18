@@ -52,19 +52,9 @@ for _, on in { false, true, false } do
 	assert(switch.k == "switch" and switch.p.on == on and switch.p.aria == "Show areas (experimental)")
 	assert(Fake.by_key(row, "reset") == nil, "a toggle row offers no Reset button")
 	assert((string.find(Fake.text(row), "(default)", 1, true) ~= nil) == (on == false), "(default) sits under the switch only at the default")
-	local event_id
-	Fake.walk(tree, function(node, parents)
-		if node == switch then
-			local path = { "layer" }
-			for _, parent in parents do
-				if parent.p.key ~= nil then table.insert(path, parent.p.key) end
-			end
-			table.insert(path, node.p.key)
-			event_id = table.concat(path, ".")
-		end
-	end)
+	local event_id = Fake.event_id(tree, switch, "layer")
 	local event = { ev = "change", id = event_id, value = on }
-	assert(event.id == "layer.scrim.sheet.content.body.inner.row-" .. index .. ".r.sw")
+	assert(event.id == "layer.scrim.sheet.content.body.inner.row-" .. index .. ".r.t.sw", tostring(event.id))
 	assert(Sheets.parse_switch(event.id) == index, "native switch change resolves through existing parser")
 	assert(Sheets.SETTINGS[Sheets.parse_switch(event.id)].name == "domain_focus")
 	assert(#Sheets.pages(ctx) == (if on then 4 else 3))

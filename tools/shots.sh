@@ -63,9 +63,9 @@
 # custom steps, legacy 100% neutrality and omp's resolved 10%/45% proof.
 #
 # `tools/shots.sh bar` takes the "Hide Tern's top bar on the phone" setting
-# (0.168.0) in the baseline scenario: its row in the settings sheet, switched
-# on, at 1280 x 860 dark (settings-bar-hide), then the roster in Tern's phone
-# shell at 390 x 844 dark without the bar (bar-hidden-phone-dark).
+# (0.168.0; on by default since 0.169.0) in the baseline scenario: its row in
+# the settings sheet at 1280 x 860 dark (settings-bar-hide), then the roster
+# in Tern's phone shell at 390 x 844 dark without the bar (bar-hidden-phone-dark).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -581,16 +581,10 @@ if [ "${1:-}" = bar ]; then
 	t ctl move 1100 500 >/dev/null
 	t ctl wheel 0 2000 >/dev/null
 	sleep 0.8
-	# A click on the row's text flips its switch (the row's `set=bar_hide`).
-	rect=$(t ctl tree '.ar-set' | jq -c '[.nodes[] | select(.text | startswith("Hide Tern"))][0].rect')
-	x=$(jq -n "$rect | .[0] + 40")
-	y=$(jq -n "$rect | .[1] + 20")
-	t ctl click "$x" "$y" >/dev/null
-	sleep 2
-	# A missed click or a Tern without `:has()` would shoot the bar as hidden
-	# when it is not: stop before either shot is written.
+	# The setting is on by default. Stop before a shot is written when it is
+	# off, or when Tern still draws the bar (a Tern without `:has()`).
 	if ! t ctl tree '.ar-app' | jq -e '.nodes[0].class | test("is-barless")' >/dev/null; then
-		echo "shots.sh bar: the setting did not turn on" >&2
+		echo "shots.sh bar: the setting is off" >&2
 		exit 1
 	fi
 	shot settings-bar-hide

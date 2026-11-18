@@ -42,6 +42,36 @@ function Fake.walk(root: any, fn: (Node, { Node }) -> ())
 	go(root, {})
 end
 
+-- The id Tern gives `target`'s events: the region (`root` is the region's
+-- node, as `Sheets.render` returns the layer), then each node below it by its
+-- key, or by its 0-based place among its parent's children when it has none
+-- (Tern 0.9.27: an unkeyed wrapper put `0` into a settings switch's change
+-- id, `layer.scrim.….row-1.r.0.sw`, 2026-11-18). Nil when `target` is not in
+-- the tree.
+function Fake.event_id(root: Node, target: Node, region: string): string?
+	local found: string? = nil
+	local function go(node: Node, path: { string })
+		if found ~= nil then
+			return
+		end
+		if node == target then
+			found = table.concat(path, ".")
+			return
+		end
+		local place = 0
+		for _, child in node.c or {} do
+			if type(child) == "table" and type(child.k) == "string" then
+				local below = table.clone(path)
+				table.insert(below, if child.p.key ~= nil then tostring(child.p.key) else tostring(place))
+				go(child, below)
+			end
+			place += 1
+		end
+	end
+	go(root, { region })
+	return found
+end
+
 function Fake.all(root: any, pred: (Node) -> boolean): { Node }
 	local out = {}
 	Fake.walk(root, function(node)

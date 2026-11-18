@@ -1396,8 +1396,9 @@ export type Settings = {
 	-- holds the phone (lib/v_row.luau).
 	thumb: string?,
 	-- On the phone, Tern's own top bar goes while the roster is on screen
-	-- (0.168.0; user, 2026-11-18: "deploy the top-bar hide (configurable)");
-	-- base.css, root class `is-barless`. Off by default.
+	-- (0.168.0; user, 2026-11-18: "deploy the top-bar hide (configurable)",
+	-- then "works! make it default"); base.css, root class `is-barless`. On
+	-- by default since 0.169.0.
 	bar_hide: boolean?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).

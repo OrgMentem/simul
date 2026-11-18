@@ -142,7 +142,7 @@ function M.layer(ctx: any): any?
 	local list, loading, failed = Pick.catalogue()
 	return U.node("col", nil, { U.node("picker", {
 		key = "mpick",
-		role = "agent-radar.mpick",
+		role = "simul.mpick",
 		size = "md",
 		preview = "none",
 		icon = "layers",

@@ -1,6 +1,6 @@
 # Simul changelog
 
-## Changes in 0.161.0
+## Changes in 0.162.0
 
 - **Agent Radar is now Simul.** The plugin id is `simul`. Commands use
   `plugin.simul.*`, environment variables use `SIMUL_*`, and plugin folders

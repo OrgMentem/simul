@@ -112,12 +112,18 @@ It moves to idle, including when parked, where a check before its age marks
 it. The dock (the bar on a phone) says `moved to idle until it changes`.
 The × at the top right of an open card closes the agent (as `x` does). A
 working agent's close goes through the close sheet (its turn stops with
-it). Any other card folds at once to one line where it was, its title and
-**Undo** over a line that drains for 6 s, and the next card in that lane
-opens (the one above when it was the last); the close goes when the 6 s
-end. Undo (the button, `u`, or ⌘Z) sends nothing and opens the card again.
-Closes in a row share one clock, which each close and undo start again, so
-you can close five and take back five, newest first (0.97.0). The branch icon first in an open card's top right corner
+it). Any other card leaves its lane at once, and the next card in that lane
+opens (the one above when it was the last); the cards around it close up, so
+a tap above or below still reaches them. **Undo** waits in the one row, before
+＋, for 6 s; the close goes when the 6 s end. On the Mac it is a pill with the
+closed card's title over a line that drains. On the phone it takes the room
+the row has: a `↶ Undo` pill in the gap between find and ＋ when the gap is
+72 px or wider, else a round button whose ring runs out; with no gap (find
+holds a search, or a screen under 371 px wide) that round button stands in
+＋'s place until the 6 s end (0.163.0). Undo (the button, `u`, or ⌘Z) sends
+nothing and opens the card again. Closes in a row share one clock, which each
+close and undo start again, so you can close five and take back five, newest
+first (0.97.0); the Undo shows how many wait from two. The branch icon first in an open card's top right corner
 (as `g` does, also on a selected card that is not open; 0.43.0) shows the
 agent's folder in Tern's git block, to review what it changed: see
 [The git block](git-block.md). The arrow at the end of a parked agent's row brings it back

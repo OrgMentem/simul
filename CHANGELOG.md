@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.163.0
+
+- **A closed card no longer blocks the card above or below** (user,
+  2026-11-18: the undo banner "blocks the user from tapping in that
+  direction (prev/next) until done"). A close in its 6 s undo time used to
+  fold to an undo line in the card's own place, the header slot of the
+  neighbour on that side, so a tap there took Undo. Now the card leaves its
+  lane at once (`lib/v_lanes.luau`), the neighbours close up, and Undo waits
+  in the one row before ＋ (`lib/v_row.luau`, `top.css`), from the undo-nav
+  prototype (branch `prototype/undo-nav`, design A, then A1 with A2 and A3
+  as the row runs out of room). The Mac: a pill with Undo and the closed
+  card's title over a draining line. The phone: a `↶ Undo` pill in the gap
+  between find and ＋ when the gap is 72 px or wider; a round button whose
+  ring runs out over the 6 s when it is narrower; that button in ＋'s place
+  when there is no gap (find holds a search, or a screen under 371 px). The
+  gap picks pill or ring by its own width (a flex-basis switch), so another
+  control in the row later moves the step by itself. From two closes, a
+  badge shows how many wait. `u`, ⌘Z and the shared clock are unchanged.
+  Checked in a fixture sandbox at 402, 393, 375 and 360 × 874, 874 × 402
+  and 1280 × 860, dark and light, the left thumb and a kept search: the
+  step each width gives, a tap on the card above during the undo time, the
+  Undo tap bringing the card back open, `u` taking back the newest of two,
+  and a tap under the row not reaching the pill hidden there. Not checked
+  on the iPhone itself.
+
 ## Changes in 0.162.0
 
 - **Agent Radar is now Simul.** The plugin id is `simul`. Commands use

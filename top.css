@@ -252,10 +252,15 @@
 .ar-un-drain { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: ar-drain 6s linear both; }
 .ar-app .ar-row .ar-un-ring { position: relative; display: none; justify-content: center; min-width: 0; height: 44px; padding: 0; overflow: hidden; border: 0; background: none; }
 .ar-un-dial, .ar-un-face { position: absolute; left: 50%; width: 44px; height: 44px; margin-left: -22px; overflow: hidden; border-radius: 22px; background: var(--accent); }
-.ar-un-dial > * { position: absolute; width: 22px; height: 44px; background: color-mix(in srgb, var(--accent) 16%, var(--ar-surface)); animation: ar-un-half 6s linear both; }
-.ar-un-rs { z-index: 2; border-radius: 22px 0 0 22px; transform-origin: 100% 50%; animation-name: ar-un-turn; }
-.ar-un-rf { left: 22px; border-radius: 0 22px 22px 0; }
-.ar-un-rm { z-index: 3; background: var(--accent); animation-direction: reverse; }
+/* Each part is a whole disc, half of it filled by a gradient: Tern rounds a
+   corner by at most half the box's shorter side, so a 22 × 44 half disc came
+   out a rounded rectangle, and on the iPhone (0.163.0) the dial did not clip
+   its corners to its round edge. */
+.ar-un-dial > * { position: absolute; top: 0; left: 0; width: 44px; height: 44px; border-radius: 22px; background: linear-gradient(90deg, var(--ar-un-c) 50%, transparent 50%); animation: ar-un-half 6s linear both; }
+.ar-un-dial { --ar-un-c: color-mix(in srgb, var(--accent) 16%, var(--ar-surface)); }
+.ar-un-rs { z-index: 2; animation-name: ar-un-turn; }
+.ar-un-rf { background: linear-gradient(90deg, transparent 50%, var(--ar-un-c) 50%); }
+.ar-un-rm { z-index: 3; --ar-un-c: var(--accent); animation-direction: reverse; }
 .ar-un-face { top: 3px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin-left: -19px; background: var(--ar-surface); color: var(--sf-c-accent); }
 .ar-un-ring > .ar-un-n { right: auto; left: calc(50% + 8px); }
 @keyframes ar-un-pop { 0% { opacity: 0; transform: scale(0.6); } }

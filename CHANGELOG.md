@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.164.1
+
+- **Fix: the Undo ring drew square blocks on the iPhone** (user,
+  2026-11-18, a screenshot of 0.163.0: blue squares at the ring's left and
+  a dark notch at its edge). The ring's parts were 22 × 44 half discs that
+  the dial's round edge clipped. Tern rounds a corner by at most half the
+  box's shorter side, so each part was a rounded rectangle, and the
+  iPhone's Tern did not clip it to the dial. Each part is now a whole
+  44 px disc with one half filled by a gradient (`top.css`), so it needs no
+  clip. Checked in a fixture sandbox at 393 × 874, with the dial's clip on
+  and with it turned off (as the iPhone drew it): no corner shows outside
+  the ring at 1 s or 3.5 s. Not checked on the iPhone itself.
+
 ## Changes in 0.164.0
 
 - **Widget hover card on Tern 0.9.27.** The queue widget shows a card

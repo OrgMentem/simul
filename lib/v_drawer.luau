@@ -649,6 +649,11 @@ local function button_node(node: any, m: Ctx): any?
 			U.tap_field("ar-keep-tap", "keep-" .. mapped .. "=" .. m.pane),
 		}, key)
 	end
+	-- Hide carries an icon: the phone draws it icon-only so omp's five
+	-- buttons fit in one row (drawer.css), the Mac keeps the word.
+	if click == "hide" then
+		p.icon = "eye-off"
+	end
 	p.actions = act(m, mapped .. "=" .. m.pane)
 	return U.node("button", p)
 end

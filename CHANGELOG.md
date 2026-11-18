@@ -1,5 +1,14 @@
 # Agent Radar changelog
 
+## Changes in 0.158.1
+
+- **Hide is an icon on the phone** (user, 2026-11-18: "make Hide an icon
+  so the buttons fit in one row"). In omp's drawer on a card, Hide draws
+  as `eye-off` alone in a 40 px square; the Mac keeps the word. Seen in a
+  sandbox at 390 px: Hide, Cancel, Next, Note and Submit in one row, and a
+  tap on the icon folds the drawer. The wrap to a second row stays for
+  narrower windows.
+
 ## Changes in 0.158.0
 
 - **An active text field has a grey edge, not a blue one** (user,

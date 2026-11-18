@@ -21,9 +21,10 @@ answers it in place, on the Mac and on the phone:
   answers, then picks the option (0.154.1). **Hide**
   folds the drawer on the card only, and **Show** opens it again. **Cancel**
   is omp's own: the agent hears that the question was cancelled. On the
-  phone the buttons are 40 px high; when they do not fit in one row,
-  **Submit** goes to a second row at the right (0.156.1). A closed card
-  draws the drawer folded, as omp's Hide draws it: `Question`, the shown
+  phone the buttons are 40 px high and **Hide** is its icon alone (an eye
+  with a stroke, 0.158.1), so the five buttons fit in one row; when they
+  still do not fit, **Submit** goes to a second row at the right (0.156.1).
+  A closed card draws the drawer folded, as omp's Hide draws it: `Question`, the shown
   tab's title, **Cancel** and **Show**, which opens the card (0.156.1;
   before, a closed card and a card folded by a tap on its header showed the
   card's own rows). A dialog whose nodes the list does not hold (an older

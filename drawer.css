@@ -128,10 +128,17 @@
 	right: -12px;
 }
 
+/* Hide's icon shows on the phone only (below); the Mac keeps its word. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
+	display: none;
+}
+
 /* 40px touch targets, as the card's own dialog buttons. Five of them (Hide,
    Cancel, Next, Note, Submit) at the card's width on a phone: tighter
-   padding, and a row that wraps from the right rather than lay one button
-   over the next (user, 2026-11-18: "the note and submit buttons overlap"). */
+   padding, Hide as its icon alone (user, 2026-11-18: "make Hide an icon so
+   the buttons fit in one row"), and a row that wraps from the right rather
+   than lay one button over the next (user, 2026-11-18: "the note and
+   submit buttons overlap"). */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'] {
 		height: 40px;
@@ -140,7 +147,16 @@
 	}
 
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] {
-		padding: 0 8px;
+		width: 40px;
+		padding: 0;
+	}
+
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-label {
+		display: none;
+	}
+
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
+		display: block;
 	}
 
 	.ar-dw > .sf-col:is([data-role='omp.editor.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {

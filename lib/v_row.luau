@@ -27,10 +27,11 @@
 --           Undo, before ＋ (0.161.0; user, 2026-11-18, of the undo-nav
 --           prototype: "A1 ... we'll need to contract to A2 then A3 as space
 --           decreases"). The Mac: a pill with Undo and the title. The phone,
---           by the room the row leaves it (top.css): in the gap between find
---           and ＋ a pill, `↶ Undo`; a narrower gap, a round button whose
---           ring runs out over the undo time; no gap (find holds a search,
---           or a screen too narrow), that button in ＋'s place
+--           by the room the row leaves it (top.css, `plus_box`): in the gap
+--           between find and ＋ a pill, `↶ Undo`; a narrower gap, a round
+--           button whose ring runs out over the undo time; no room for that
+--           (find holds a search, a wide lane toggle, a narrow screen), that
+--           button in ＋'s place
 --   lane    the lane toggle: the lane shown (lit, its word and place) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
 --           idle back to needs; a hold lists the agents you left, then idle
@@ -396,13 +397,17 @@ local function ring_button(key: string, act: string, label: string, u: any): any
 	return U.el("button", { key = key, class = "ar-un-ring", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, kids)
 end
 
--- The newest held close's Undo (ctx.undo), nil with none: `undo` holds the
--- ring and the pill, of which the gap shows one (top.css); `undo3` the ring
--- that stands in ＋'s place when there is no gap.
-local function undo(ctx: C.ViewCtx): (any?, any?)
+-- ＋ and, while a close waits (ctx.undo), its Undo, in one box (`plus`;
+-- top.css): the ring in ＋'s place (`undo3`), then the gap (`undo`: the ring
+-- or the pill), then ＋. The box shows the first or the other two by its
+-- own width, and the gap the ring or the pill by its own, so the step
+-- follows the room the row leaves, however wide the lane toggle is. The
+-- form's field at step 1 takes ＋'s place in the same box (`new_row`), so
+-- the field keeps its path (NewAgent.ROW) and the keyboard stays up.
+local function plus_box(ctx: C.ViewCtx): any
 	local u = ctx.undo
 	if u == nil then
-		return nil, nil
+		return U.div("ar-row-plus", { plus() }, "plus")
 	end
 	local act = "close-undo=" .. u.pane
 	local label = "Undo the close of " .. u.title .. (if u.count > 1 then string.format(" (%d wait; each takes the newest back)", u.count) else "") .. " (u)"
@@ -411,10 +416,14 @@ local function undo(ctx: C.ViewCtx): (any?, any?)
 		table.insert(pill, U.text("ar-un-n", tostring(u.count), "n"))
 	end
 	table.insert(pill, U.el("span", { key = "drain" .. u.gen, class = "ar-un-drain" }))
-	return U.div("ar-row-undo", {
-		ring_button("ring", act, label, u),
-		U.el("button", { key = "pill", class = "ar-un-pill", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, pill),
-	}, "undo"), U.div("ar-row-undo3", { ring_button("ring", act, label, u) }, "undo3")
+	return U.div("ar-row-plus has-undo", {
+		U.div("ar-row-undo3", { ring_button("ring", act, label, u) }, "undo3"),
+		U.div("ar-row-undo", {
+			ring_button("ring", act, label, u),
+			U.el("button", { key = "pill", class = "ar-un-pill", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, pill),
+		}, "undo"),
+		plus(),
+	}, "plus")
 end
 
 -- The form at step 1 on a narrow screen (`row`): ‹, then the same field, the
@@ -437,7 +446,7 @@ local function new_row(sheet: C.Sheet): { any }
 	if not naming and buf.text ~= "" then
 		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "Clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
 	end
-	table.insert(kids, U.div("ar-row-find is-open" .. (if buf.text ~= "" then " is-active" else ""), inner, "new"))
+	table.insert(kids, U.div("ar-row-plus", { U.div("ar-row-find is-open" .. (if buf.text ~= "" then " is-active" else ""), inner, "new") }, "plus"))
 	if naming then
 		local named = NewFolder.resolve(buf.text, extra.root or NewFolder.DEFAULT_ROOT) ~= nil
 		table.insert(kids, U.keep_tap(U.el("button", {
@@ -509,12 +518,7 @@ function Row.render(ctx: C.ViewCtx): any
 		table.insert(kids, Top.layers(ctx))
 	end
 	table.insert(kids, U.div("ar-fill ar-row-fill", {}, "fill"))
-	local gap, plus_place = undo(ctx)
-	if gap ~= nil and plus_place ~= nil then
-		table.insert(kids, gap)
-		table.insert(kids, plus_place)
-	end
-	table.insert(kids, plus())
+	table.insert(kids, plus_box(ctx))
 	table.insert(kids, lane_toggle(ctx))
 	table.insert(kids, U.ibutton("cfg", "sliders", "Settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))
 	local idle = not open and not Search.active(ui)

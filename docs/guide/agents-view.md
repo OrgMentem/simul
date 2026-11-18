@@ -118,9 +118,10 @@ a tap above or below still reaches them. **Undo** waits in the one row, before
 ＋, for 6 s; the close goes when the 6 s end. On the Mac it is a pill with the
 closed card's title over a line that drains. On the phone it takes the room
 the row has: a `↶ Undo` pill in the gap between find and ＋ when the gap is
-72 px or wider, else a round button whose ring runs out; with no gap (find
-holds a search, or a screen under 371 px wide) that round button stands in
-＋'s place until the 6 s end (0.163.0). Undo (the button, `u`, or ⌘Z) sends
+72 px or wider, else a round button whose ring runs out; with a gap under
+44 px (find holds a search, a wide lane toggle such as `Needs 2/2`, a narrow
+screen) that round button stands in ＋'s place until the 6 s end (0.164.2).
+Undo (the button, `u`, or ⌘Z) sends
 nothing and opens the card again. Closes in a row share one clock, which each
 close and undo start again, so you can close five and take back five, newest
 first (0.97.0); the Undo shows how many wait from two. The branch icon first in an open card's top right corner

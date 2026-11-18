@@ -174,7 +174,7 @@ do
 	local new = Fake.by_key(row, "new")
 	-- Its tap must land on the field to raise the phone's keyboard; a click of
 	-- its own would fire as well, and a hold would focus the field too.
-	check("＋ is the form's search field over the button: no click, no hold", new.p.actions == nil and Fake.path(U.div("", { row }, "main"), "main.row.new.field.editor") ~= nil and New.ROW == "main.app.row.new.field.editor")
+	check("＋ is the form's search field over the button: no click, no hold", new.p.actions == nil and Fake.path(U.div("", { row }, "main"), "main.row.plus.new.field.editor") ~= nil and New.ROW == "main.app.row.plus.new.field.editor")
 	local hold = Fake.by_key(row, "lane").p.actions.hold
 	check("the lane toggle's hold: the agents you left oldest first, then idle", hold ~= nil and ids(hold) == "row-open=108,row-open=105,lane=idle", if hold ~= nil then ids(hold) else "no hold")
 	local warm = ctx_of({ recent = { 109, 105 } })
@@ -219,7 +219,7 @@ do
 	end
 	local ctx, sheet = form({ row = true, text = "led" })
 	local row = Row.render(ctx)
-	check("the form in the row: back and the same field, nothing else", Fake.act(Fake.by_key(row, "back")) == "sheet-cancel" and Fake.by_key(row, "views") == nil and Fake.by_key(row, "lane") == nil and Fake.path(U.div("", { row }, "main"), "main.row.new.field.editor") ~= nil and Sheets.field_path(sheet) == New.ROW)
+	check("the form in the row: back and the same field, nothing else", Fake.act(Fake.by_key(row, "back")) == "sheet-cancel" and Fake.by_key(row, "views") == nil and Fake.by_key(row, "lane") == nil and Fake.path(U.div("", { row }, "main"), "main.row.plus.new.field.editor") ~= nil and Sheets.field_path(sheet) == New.ROW)
 	check("its × clears the text and keeps the keyboard up", Fake.find(row, function(n)
 		return n.p ~= nil and n.p.key == "keep-new-filter-clear"
 	end) ~= nil)

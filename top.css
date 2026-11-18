@@ -143,7 +143,7 @@
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-new, .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
@@ -160,7 +160,7 @@
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-new, .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
@@ -229,16 +229,20 @@
 }
 /* end short copy */
 
-/* Undo (lib/v_row.luau `undo`, 0.161.0): a close in its undo time. The Mac: a
-   pill before ＋, Undo and the title, over a draining line. The phone, by the
-   room the row leaves: the gap between find and ＋ shows the pill (`↶ Undo`)
-   when it is 72 px or wider, else the ring (the flex-basis switch below: a
-   basis of (72px − 100%) × 999 is huge in a narrower gap, so that item takes
-   the visible first line alone and the other wraps under it, out of sight;
-   in a wider gap it is 0); no gap (find holds a search, or a screen under
-   371 px) puts the ring in ＋'s place. The ring runs out clockwise from the
-   top: two half discs in the spent colour, the left one turning, and a mask
-   until it passes the bottom (no animatable conic angle). */
+/* ＋ and the Undo (lib/v_row.luau `plus_box`, 0.163.0): a close in its undo
+   time. The Mac: a pill before ＋, Undo and the title, over a draining line.
+   The phone, by the room the row leaves, with flex-basis switches: a basis
+   of (N − 100%) × 999 is huge in a box narrower than N, so that item takes
+   the visible first line alone and the next wraps under it, out of sight;
+   in a wider box it is 0. The plus box (96 px = a 44 px gap, 8 and ＋)
+   shows the ring in ＋'s place below that, else the gap and ＋; the
+   gap shows the pill (`↶ Undo`) from 72 px, else the ring. Find holding a
+   search leaves the box 44 px: the ring in ＋'s place. The ring runs out
+   clockwise from the top: two half discs in the spent colour, the left one
+   turning, and a mask until it passes the bottom (no animatable conic
+   angle). */
+.ar-row-plus { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; }
+.ar-row-plus:has(> .ar-row-find) { flex: 1 1 0; }
 .ar-row-undo { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
 .ar-row-undo3 { display: none; }
 .ar-app .ar-row .ar-un-pill {
@@ -272,32 +276,34 @@
 }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app .ar-row .ar-row-undo { flex: 1 1 0; flex-wrap: wrap; height: 44px; overflow: hidden; }
-	.ar-app .ar-row.is-find-idle:has(> .ar-row-undo) > .ar-row-fill, .ar-app .ar-row:not(.is-find-idle) > .ar-row-undo, .ar-app .ar-row:not(.is-find-idle):not(.is-open):has(> .ar-row-undo3) > .ar-row-new { display: none; }
-	.ar-app .ar-row:not(.is-find-idle):not(.is-open) > .ar-row-undo3 { display: flex; }
+	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; height: 44px; overflow: hidden; }
+	.ar-app .ar-row.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
+	.ar-app .ar-row:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
+	.ar-app .ar-row .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
+	.ar-app .ar-row .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
+	.ar-app.is-thumb-left .ar-row:not(.is-open) :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
+	.ar-app.is-thumb-left .ar-row:not(.is-open) .ar-row-undo { margin: 0 0 0 8px; }
 	.ar-app .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
 	.ar-app .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
 	.ar-app .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app .ar-row .ar-row-undo { flex: 1 1 0; flex-wrap: wrap; height: 44px; overflow: hidden; }
-	.ar-app .ar-row.is-find-idle:has(> .ar-row-undo) > .ar-row-fill, .ar-app .ar-row:not(.is-find-idle) > .ar-row-undo, .ar-app .ar-row:not(.is-find-idle):not(.is-open):has(> .ar-row-undo3) > .ar-row-new { display: none; }
-	.ar-app .ar-row:not(.is-find-idle):not(.is-open) > .ar-row-undo3 { display: flex; }
+	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; height: 44px; overflow: hidden; }
+	.ar-app .ar-row.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
+	.ar-app .ar-row:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
+	.ar-app .ar-row .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
+	.ar-app .ar-row .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
+	.ar-app.is-thumb-left .ar-row:not(.is-open) :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
+	.ar-app.is-thumb-left .ar-row:not(.is-open) .ar-row-undo { margin: 0 0 0 8px; }
 	.ar-app .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
 	.ar-app .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
 	.ar-app .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
 }
 /* end short copy */
 
-/* Upright, the pill has room for `↶ Undo` alone; on its side, the title too.
-   A screen under 371 px leaves the gap under 44 px: the ring in ＋'s place. */
+/* Upright, the pill has room for `↶ Undo` alone; on its side, the title too. */
 @media (max-width: 640px) {
 	.ar-app .ar-row .ar-un-t { display: none; }
-}
-@media (max-width: 370px) {
-	.ar-app .ar-row > .ar-row-undo, .ar-app .ar-row:not(.is-open):has(> .ar-row-undo3) > .ar-row-new { display: none; }
-	.ar-app .ar-row.is-find-idle:has(> .ar-row-undo3) > .ar-row-fill { display: flex; }
-	.ar-app .ar-row:not(.is-open) > .ar-row-undo3 { display: flex; }
 }
 

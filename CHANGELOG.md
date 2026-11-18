@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.164.2
+
+- **Fix: the Undo ring no longer runs out of room** (user, 2026-11-18, a
+  screenshot: the ring cut at both sides between ＋ and the lane toggle).
+  The lane toggle shows the open card's place (`Needs 2/2`), which left the
+  gap about 38 px, under the ring's 44 px; 0.163.0 moved the ring to ＋'s
+  place only for a search in find or a screen under 371 px. ＋ and the Undo
+  now share one box in the row (`plus_box` in `lib/v_row.luau`), which
+  shows the ring in ＋'s place whenever the gap would be under 44 px, by
+  its own width (`top.css`), so any lane toggle, screen or later control
+  gets the right step. The new-agent form's field at step 1 sits in the
+  same box, so its path is now `main.app.row.plus.new.field.editor`
+  (`NewAgent.ROW`). Checked in a fixture sandbox: at 402, 393, 375, 360 and
+  345 × 874 the pill, the ring and the ring in ＋'s place each fit with no
+  cut, also with the left thumb and with a kept search; ＋ still opens the
+  form with the field focused and taking typed text; the open search row
+  and the Mac row keep their widths. Not checked on the iPhone itself,
+  including that ＋ still raises its keyboard.
+
 ## Changes in 0.164.1
 
 - **Fix: the Undo ring drew square blocks on the iPhone** (user,

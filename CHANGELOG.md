@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.165.0
+
+- **The rename to Simul reaches the inside names.** The core module is
+  `simul.luau` (was `radar.luau`) and its tests `tests/simul.test.luau`;
+  every `require` and reference follows, and the window's wake event to its
+  roster is `simul-wake`. Nothing a person sees changes: the suite passes
+  with no changed expectation. The checkout folder is
+  `~/@dev/tern-plugins/simul`.
+- **The fixture's `radar-kit` project is `raven-kit`**, so no screenshot
+  shows the old name; the docs screenshots are new.
+
 ## Changes in 0.164.3
 
 - **The rail's styles are in one place** (user, 2026-11-18: "can i

@@ -23,6 +23,10 @@
 	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
 	--ar-scroll-fade: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	--ar-sel: rgb(from var(--accent) r g b / 14%);
+	/* An active text field's edge, every field (0.158.0; user, 2026-11-18, design A2): the
+	   text colour, not the accent, so blue keeps meaning "selected" (the card ring). 75% in
+	   light, where 55% sat near the inactive --l2 edge. */
+	--ar-field-on: light-dark(color-mix(in srgb, var(--t1) 75%, transparent), color-mix(in srgb, var(--t1) 55%, transparent));
 	/* One radius scale (0.86.0; user, 2026-11-11). */
 	--ar-rl: 20px;
 	--ar-rc: 14px;

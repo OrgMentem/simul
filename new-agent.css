@@ -393,7 +393,7 @@
 	font: 13px/1.5 var(--sans);
 }
 .ar-app .ar-naf-field.is-filter.is-active .sf-input {
-	border-color: color-mix(in srgb, var(--accent) 70%, var(--l2));
+	border-color: var(--ar-field-on);
 }
 .ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
 .ar-naf-glass {
@@ -580,7 +580,7 @@
 	background: var(--l1);
 }
 .ar-app .ar-naf-field.is-message.is-active {
-	border-color: color-mix(in srgb, var(--accent) 70%, var(--l2));
+	border-color: var(--ar-field-on);
 }
 .ar-app .ar-naf-field.is-message > .sf-editor {
 	flex: 1 1 auto;

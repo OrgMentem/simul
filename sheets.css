@@ -474,7 +474,7 @@
 	min-height: 34px;
 }
 .ar-field.is-active .sf-editor {
-	border-color: var(--accent);
+	border-color: var(--ar-field-on);
 }
 .ar-field.is-active .sf-caret {
 	opacity: 1;

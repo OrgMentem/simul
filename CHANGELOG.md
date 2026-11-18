@@ -1,5 +1,18 @@
 # Agent Radar changelog
 
+## Changes in 0.158.0
+
+- **An active text field has a grey edge, not a blue one** (user,
+  2026-11-18: "when the composer is active in a radar card it gets a blue
+  border. but this is the same as the card border"; he chose design A2 of
+  the prototype on branch `prototype/composer-active`). Every field with the
+  caret now draws one edge, `--ar-field-on` in `base.css`: the text colour at
+  75% in light and 55% in dark. Before, there were three looks: the full
+  accent (reply, dialog note, settings, project, quick-reply, areas and
+  model fields), the accent at 60% (find) and at 70% (new-agent search and
+  message). Blue now marks only what is selected, such as the active card's
+  ring. A find filter kept after its field closes keeps its accent edge.
+
 ## Changes in 0.157.1
 
 - **A project card's lines name their copy row too** (user, 2026-11-18:

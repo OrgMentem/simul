@@ -1324,7 +1324,7 @@
 }
 /* The editor always draws a caret: only the active field shows it. */
 .ar-reply.is-active .sf-editor {
-	border-color: var(--accent);
+	border-color: var(--ar-field-on);
 }
 [data-surface^='plugin.agent-radar.'] .ar-reply.is-active .sf-caret {
 	opacity: 1;

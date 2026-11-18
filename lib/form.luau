@@ -74,7 +74,9 @@ export type Field = {
 -- them (prototype/fixture.luau `form_section`).
 export type PartSpan = { text: string, style: string? }
 export type PartBlock = { kind: string, spans: { PartSpan }, items: { { PartSpan } }, ordered: boolean?, heading: boolean?, field: number? }
-export type Part = { index: number, title: { PartSpan }, blocks: { PartBlock } }
+-- `start`: the part's first block in its section, from 0 (omp keys a part
+-- `s<index>`, or `s<index>.<start>` when it starts past the first block).
+export type Part = { index: number, start: number, title: { PartSpan }, blocks: { PartBlock } }
 
 export type Tab = {
 	label: string,
@@ -772,9 +774,14 @@ type Block = {
 	field: Field?,
 	ordered: boolean?, -- an `<ol>` list
 	heading: boolean?, -- a heading's text
+	-- A radio or checkbox group whose later options come after other blocks
+	-- of its section (text between options): the index just past the last.
+	options_end: number?,
 }
 
-type Section = { title: { Span }, blocks: { Block } }
+-- `fieldset`: a top-level `<fieldset>`, legend or not; false for the loose
+-- content between fieldsets.
+type Section = { title: { Span }, blocks: { Block }, fieldset: boolean }
 
 type Ctx = {
 	sections: { Section },
@@ -782,6 +789,8 @@ type Ctx = {
 	index_of: { [Field]: number },
 	label_for: { [string]: Node },
 	groups: { [string]: Field },
+	-- Each group's section and field block, for `options_end`.
+	group_at: { [string]: { section: Section, block: Block } },
 	inline: { Span },
 	section: Section,
 	depth: number,
@@ -809,12 +818,13 @@ local function flush(ctx: Ctx, heading: boolean?)
 	end
 end
 
-local function start_section(ctx: Ctx, title: { Span })
+local function start_section(ctx: Ctx, title: { Span }, is_fieldset: boolean)
 	if #ctx.section.blocks == 0 and #ctx.section.title == 0 then
 		ctx.section.title = title
+		ctx.section.fieldset = is_fieldset
 		return
 	end
-	local section: Section = { title = title, blocks = {} }
+	local section: Section = { title = title, blocks = {}, fieldset = is_fieldset }
 	ctx.section = section
 	table.insert(ctx.sections, section)
 end
@@ -861,10 +871,12 @@ local function spans_of(node: Node): { Span }
 	return collapse_spans(spans)
 end
 
-local function add_field(ctx: Ctx, field: Field)
+local function add_field(ctx: Ctx, field: Field): Block
 	table.insert(ctx.fields, field)
 	ctx.index_of[field] = #ctx.fields
-	table.insert(ctx.section.blocks, { kind = "field", spans = {}, items = {}, field = field })
+	local block: Block = { kind = "field", spans = {}, items = {}, field = field }
+	table.insert(ctx.section.blocks, block)
+	return block
 end
 
 local function new_field(kind: "one" | "many" | "text"): Field
@@ -1010,6 +1022,13 @@ local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
 		if group ~= nil then
 			table.insert(group.options, option)
 			group.required = group.required or required
+			-- Text between a group's options stays on the group's tab (omp
+			-- 18.18.9's `optionsEnd`).
+			local at = ctx.group_at[key]
+			local blocks = ctx.section.blocks
+			if at ~= nil and at.section == ctx.section and blocks[#blocks] ~= at.block then
+				at.block.options_end = #blocks
+			end
 			return
 		end
 		local created = new_field(if input_type == "checkbox" then "many" else "one")
@@ -1017,7 +1036,7 @@ local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
 		created.options = { option }
 		created.required = required
 		ctx.groups[key] = created
-		add_field(ctx, created)
+		ctx.group_at[key] = { section = ctx.section, block = add_field(ctx, created) }
 		return
 	end
 	local field = new_field("text")
@@ -1072,7 +1091,7 @@ local function fieldset(ctx: Ctx, node: Node)
 			walk(ctx, legend, nil)
 		end
 	else
-		start_section(ctx, if legend ~= nil then spans_of(legend) else {})
+		start_section(ctx, if legend ~= nil then spans_of(legend) else {}, true)
 	end
 	ctx.depth += 1
 	for _, kid in node.kids do
@@ -1083,7 +1102,7 @@ local function fieldset(ctx: Ctx, node: Node)
 	flush(ctx)
 	ctx.depth -= 1
 	if ctx.depth == 0 then
-		start_section(ctx, {})
+		start_section(ctx, {}, false)
 	end
 end
 
@@ -1349,13 +1368,14 @@ local function build(root: Node): Built
 			label_for[target] = node
 		end
 	end)
-	local section: Section = { title = {}, blocks = {} }
+	local section: Section = { title = {}, blocks = {}, fieldset = false }
 	local ctx: Ctx = {
 		sections = { section },
 		fields = {},
 		index_of = {},
 		label_for = label_for,
 		groups = {},
+		group_at = {},
 		inline = {},
 		section = section,
 		depth = 0,
@@ -1418,46 +1438,87 @@ local function fill_questions(sections: { Section })
 	end
 end
 
--- omp's `at`: sections split into tabs at each section that holds a field.
-type PendingTab = { label: string, sections: { number }, fields: { number } }
+-- omp's `at` (its `buildTabs`): sections split into tabs at each section
+-- that holds a field; sections of text alone join the next tab, or the last.
+-- In a form with two or more sections that hold fields, the loose content
+-- between fieldsets gets one tab per field, each with the text before it
+-- (omp 18.18.9, "give ask questions outside a fieldset their own Tern tab";
+-- a probe on omp 18.22.2, 2026-11-18, drew two loose text fields after three
+-- fieldsets as two tabs). A part is blocks `first` to `last` of a section.
+type TabPart = { section: number, first: number, last: number }
+type PendingTab = { label: string, parts: { TabPart }, fields: { number } }
 
 local function build_tabs(sections: { Section }, fields: { Field }, index_of: { [Field]: number }, with_parts: boolean): { Tab }
-	local tabs: { PendingTab } = {}
-	local pending: { number } = {}
-	for index, section in sections do
-		local field_indexes: { number } = {}
+	local holding = 0
+	for _, section in sections do
 		for _, block in section.blocks do
-			local field = block.field
-			if block.kind == "field" and field ~= nil then
-				table.insert(field_indexes, index_of[field])
+			if block.kind == "field" then
+				holding += 1
+				break
 			end
 		end
-		if #field_indexes == 0 then
-			table.insert(pending, index)
-		else
-			local label = collapse_text(spans_text(section.title))
-			if label == "" then
+	end
+	local tabbed = holding > 1
+	local tabs: { PendingTab } = {}
+	local pending: { TabPart } = {}
+	for index, section in sections do
+		local count = #section.blocks
+		-- The field blocks, each with the last block its tab takes.
+		local field_at: { { at: number, through: number } } = {}
+		for at, block in section.blocks do
+			if block.kind == "field" and block.field ~= nil then
+				table.insert(field_at, { at = at, through = math.max(at, block.options_end or 0) })
+			end
+		end
+		if #field_at == 0 then
+			table.insert(pending, { section = index, first = 1, last = count })
+			continue
+		end
+		-- Where each tab of this section ends: after each loose field (and the
+		-- text between a group's options), never past the next field; the
+		-- last one at the section's end.
+		local cuts: { number } = {}
+		if tabbed and not section.fieldset then
+			for nth, item in field_at do
+				local next_field = field_at[nth + 1]
+				table.insert(cuts, if next_field ~= nil then math.min(item.through, next_field.at - 1) else item.through)
+			end
+		end
+		if #cuts == 0 then
+			table.insert(cuts, count)
+		end
+		cuts[#cuts] = count
+		local title = collapse_text(spans_text(section.title))
+		local first = 1
+		for _, cut in cuts do
+			local field_indexes: { number } = {}
+			for at = first, cut do
+				local field = section.blocks[at].field
+				if section.blocks[at].kind == "field" and field ~= nil then
+					table.insert(field_indexes, index_of[field])
+				end
+			end
+			local label = title
+			if label == "" and #field_indexes > 0 then
 				label = fields[field_indexes[1]].question
 			end
 			if label == "" then
 				label = "Question " .. tostring(#tabs + 1)
 			end
-			local section_list: { number } = {}
-			for _, item in pending do
-				table.insert(section_list, item)
-			end
-			table.insert(section_list, index)
-			table.insert(tabs, { label = truncate(label, TAB_COLUMNS), sections = section_list, fields = field_indexes })
+			local parts: { TabPart } = pending
+			table.insert(parts, { section = index, first = first, last = cut })
+			table.insert(tabs, { label = truncate(label, TAB_COLUMNS), parts = parts, fields = field_indexes })
 			pending = {}
+			first = cut + 1
 		end
 	end
 	if #pending > 0 then
 		if #tabs > 0 then
 			for _, item in pending do
-				table.insert(tabs[#tabs].sections, item)
+				table.insert(tabs[#tabs].parts, item)
 			end
 		else
-			local only: PendingTab = { label = "", sections = pending, fields = {} }
+			local only: PendingTab = { label = "", parts = pending, fields = {} }
 			table.insert(tabs, only)
 		end
 	end
@@ -1465,13 +1526,15 @@ local function build_tabs(sections: { Section }, fields: { Field }, index_of: { 
 	for _, tab in tabs do
 		local texts: { string } = {}
 		local parts: { Part }? = if with_parts then {} else nil
-		for _, index in tab.sections do
+		for _, slice in tab.parts do
+			local index = slice.section
 			local part: Part? = nil
 			if parts ~= nil then
-				part = { index = index, title = sections[index].title, blocks = {} }
+				part = { index = index, start = slice.first - 1, title = sections[index].title, blocks = {} }
 				table.insert(parts, part :: Part)
 			end
-			for _, block in sections[index].blocks do
+			for at = slice.first, slice.last do
+				local block = sections[index].blocks[at]
 				if part ~= nil then
 					local field = block.field
 					table.insert(part.blocks, {

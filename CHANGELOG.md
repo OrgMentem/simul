@@ -1,5 +1,20 @@
 # Agent Radar changelog
 
+## Changes in 0.160.2
+
+- **Fix: a tap on an option of an omp form now picks it** (user,
+  2026-11-18: "now i cant seem to tap the options?", on a form with two
+  text fields after three fieldsets). Since omp 18.18.9, each field outside
+  a `<fieldset>` has its own tab when the form has two or more questions;
+  Radar's copy of the form (`lib/form.luau`) still put the loose fields on
+  one tab. Its tab count then differed from the pane's (4 against 5), the
+  card kept no answers for the form, and a tap only highlighted the row.
+  The parse now splits tabs as omp's `buildTabs` does, text between a
+  loose group's options included. Checked against the dock a real omp
+  18.22.2 drew for that form in a sandbox: the tabs match, and the card's
+  answers start. The fixture's release form now shows Notes and Days on
+  tabs of their own, as omp does.
+
 ## Changes in 0.160.1
 
 - **The active text field is one rule** (user, 2026-11-18: "are they

@@ -102,7 +102,7 @@ do
 	local shown = must()
 	local dialog = Ask.dialog(shown)
 	check("the dock reads as an omp 18.18 form question", shown.form == true and shown.step == "question")
-	check("it has the form's three tabs", table.concat(shown.tabs, "|") == "Channel|Checks|Notes", table.concat(shown.tabs, "|"))
+	check("it has the form's four tabs (Notes and Days each their own, as omp 18.18.9 on)", table.concat(shown.tabs, "|") == "Channel|Checks|Notes|Days", table.concat(shown.tabs, "|"))
 	check("it opens on tab 1, Channel", shown.active == 1 and dialog.live ~= nil and (dialog.live :: any).tab == "Channel")
 	check("Channel's radios list Beta, Stable and Both at once, Beta picked", labels(shown.fields[1].items) == "*Beta| Stable| Both at once| Other…", labels(shown.fields[1].items))
 	check("its context leads the question", string.find(dialog.question, "Plan the 2.5 release with me.", 1, true) ~= nil and string.find(dialog.question, "Channel", 1, true) ~= nil, dialog.question)
@@ -124,7 +124,8 @@ do
 	check("Docs build toggles on; Lint stays", FormAnswers.apply(state, { field = 1, pick = 2 }) == "changed")
 	check("Next shows tab 3", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 3)
 	check("Notes takes its text", FormAnswers.apply(state, { field = 1, text = "Ship the beta first" }) == "changed")
-	check("Next shows the card's Review", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 4)
+	check("Next shows tab 4, Days", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 4)
+	check("Next shows the card's Review", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 5)
 	local review = (FormAnswers.dialog(state).live :: any).answers or {}
 	local got: { [string]: string } = {}
 	for _, row in review do
@@ -179,7 +180,7 @@ do
 	check("the reset form shows its defaults again", labels(again.fields[1].items) == "*Beta| Stable| Both at once| Other…", labels(again.fields[1].items))
 	fixture.verbs.event(PANE, { ev = "action", id = "a9230.actions/hide", act = "hide" })
 	local hidden = read()
-	check("Hide leaves a hidden dialog with its summary", hidden ~= nil and hidden.step == "hidden" and hidden.question == "Channel (+3 more)", if hidden then hidden.question else "nil")
+	check("Hide leaves a hidden dialog with its summary", hidden ~= nil and hidden.step == "hidden" and hidden.question == "Channel (+4 more)", if hidden then hidden.question else "nil")
 	fixture.verbs.event(PANE, { ev = "action", id = "a9230.actions/show", act = "show" })
 	again = must()
 	check("Show brings the form back on its tab", again.active == 1 and again.step == "question")

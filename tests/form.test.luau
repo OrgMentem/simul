@@ -80,7 +80,9 @@ local function tab_texts(spec: Form.Spec): string
 end
 
 -- The form behind tests/samples/forms.luau: context text, fieldsets Store and
--- Targets, then Notes and Days outside them, on one tab.
+-- Targets, then Notes and Days outside them. omp 18.18.6 (the samples) drew
+-- Notes and Days on one tab; from 18.18.9 each loose field has its own tab
+-- (omp 18.22.2 in a sandbox, 2026-11-18).
 do
 	local spec = parse([[
 <form>
@@ -101,9 +103,9 @@ do
 	<input id="days" name="days" type="number" value="30" min="1" max="90">
 </form>
 ]])
-	check("the dock's form makes three tabs", #spec.tabs == 3 and tab_labels(spec) == "Store|Targets|Notes", tab_labels(spec))
-	check("the context text is the first tab's only line", tab_texts(spec) == "Testing the radar card.||", tab_texts(spec))
-	check("each tab names its own fields", tab_fields(spec) == "1|2|3,4", tab_fields(spec))
+	check("the dock's form makes four tabs", #spec.tabs == 4 and tab_labels(spec) == "Store|Targets|Notes|Days", tab_labels(spec))
+	check("the context text is the first tab's only line", tab_texts(spec) == "Testing the radar card.|||", tab_texts(spec))
+	check("each tab names its own fields", tab_fields(spec) == "1|2|3|4", tab_fields(spec))
 	check("there are four fields", #spec.fields == 4, tostring(#spec.fields))
 
 	local store = spec.fields[1]
@@ -156,13 +158,41 @@ do
 			and days.label == "Days"
 			and days.question == "Days"
 	)
-	check("Days sits on the last tab with Notes", spec.tabs[3].fields[1] == 3 and spec.tabs[3].fields[2] == 4)
+	check("Notes and Days each have their own tab", spec.tabs[3].fields[1] == 3 and #spec.tabs[3].fields == 1 and spec.tabs[4].fields[1] == 4)
 	local questions: { string } = {}
 	for _, field in spec.fields do
 		table.insert(questions, field.question)
 	end
 	check("its questions are the Review tab's keys", table.concat(questions, ",") == "Store,Targets,Notes,Days", table.concat(questions, ","))
 	check("no field is required", not store.required and not targets.required and not notes.required and not days.required)
+end
+
+-- Loose content after a fieldset: each loose field its own tab, with the
+-- text before it; text between a loose group's options stays on the group's
+-- tab, never past the next field (omp 18.18.9's buildTabs and optionsEnd).
+do
+	local spec = parse([[
+<form>
+	<fieldset><legend>Device</legend>
+		<label><input type="radio" name="device" value="mac"> Mac</label>
+		<label><input type="radio" name="device" value="phone"> iPhone</label>
+	</fieldset>
+	<p>About the card.</p>
+	<label><input type="radio" name="card" value="open"> Open</label>
+	<p>Or one of the others.</p>
+	<label><input type="radio" name="card" value="closed"> Closed</label>
+	<p>Anything to add?</p>
+	<label>When <input type="text" name="when"></label>
+</form>
+]])
+	check("a loose group and a loose field each get a tab", tab_fields(spec) == "1|2|3", tab_fields(spec))
+	check("the text between the group's options stays on its tab, the next field's text on the next", tab_texts(spec) == "|About the card. / Or one of the others.|Anything to add?", tab_texts(spec))
+end
+
+-- Loose fields alone (no fieldset with a field): one page, as omp keeps it.
+do
+	local spec = parse([[<form><label>Name <input name="name"></label><label>Days <input name="days" type="number"></label></form>]])
+	check("loose fields alone stay on one tab", tab_fields(spec) == "1,2", tab_fields(spec))
 end
 
 -- The ask tool's documented example: a fieldset of radios and a lone number

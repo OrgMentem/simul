@@ -3312,6 +3312,13 @@ local function open_form(pane: number, now: number): (any?, FormState?, Mut?)
 	return spec, state, m
 end
 
+-- A part's key, as omp's: `s<section>`, or `s<section>.<start>` for a part
+-- that starts past its section's first block (a loose field's own tab).
+local function part_key(part: any): string
+	local key = "s" .. tostring(part.index - 1)
+	return if (part.start or 0) > 0 then key .. "." .. tostring(part.start) else key
+end
+
 -- The tabs' sections and every field's node ids, as omp's builder numbers
 -- them: a tab's body is one form col, its sections are s0.. (numbered across
 -- the form), each section's blocks are numbered from 0 (its texts, lists and
@@ -3327,7 +3334,7 @@ local function form_layout(spec: any, root: string): any
 			for b, block in part.blocks do
 				local index = block.field
 				if block.kind == "field" and index ~= nil then
-					local node = root .. ".body" .. tostring(t - 1) .. "/0/s" .. tostring(part.index - 1) .. "/" .. tostring(b - 1)
+					local node = root .. ".body" .. tostring(t - 1) .. "/0/" .. part_key(part) .. "/" .. tostring(b - 1)
 					local list = node .. "/f" .. tostring(index - 1)
 					layout.fields[index] = {
 						node = node,
@@ -3491,7 +3498,7 @@ end
 -- order: text (with its inline styles), a list (each item a text led by its
 -- muted number or bullet), a field, and a block the parse keeps no content of.
 local function form_section(root: string, layout: any, spec: any, state: FormState, tab: number, part: any): any
-	local id = root .. ".body" .. tostring(tab - 1) .. "/0/s" .. tostring(part.index - 1)
+	local id = root .. ".body" .. tostring(tab - 1) .. "/0/" .. part_key(part)
 	local function spans_of(list: { any }): { any }
 		local out: { any } = {}
 		for _, s in list do

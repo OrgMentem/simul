@@ -22,13 +22,15 @@ answers it in place, on the Mac and on the phone:
   folds the drawer on the card only, and **Show** opens it again. **Cancel**
   is omp's own: the agent hears that the question was cancelled. On the
   phone the buttons are 40 px high and **Hide** is its icon alone (an eye
-  with a stroke, 0.158.1), so the five buttons fit in one row; when they
-  still do not fit, **Submit** goes to a second row at the right (0.156.1).
-  A closed card draws the drawer folded, as omp's Hide draws it: `Question`, the shown
-  tab's title, **Cancel** and **Show**, which opens the card (0.156.1;
-  before, a closed card and a card folded by a tap on its header showed the
-  card's own rows). A dialog whose nodes the list does not hold (an older
-  omp, or a drawer over 500 nodes) keeps the card's own rows.
+  with a stroke, 0.158.1), so the five buttons fit in one row with room to
+  spare (0.159.3); in a window too narrow for them, **Submit** goes to a
+  second row at the right (0.156.1). A closed card draws the drawer folded,
+  as omp's Hide draws it: `Question`, the shown tab's title and **Show**,
+  which opens the card; it has no **Cancel** (0.159.3), so a stray tap on a
+  closed card cannot cancel the question (0.156.1; before, a closed card
+  and a card folded by a tap on its header showed the card's own rows). A
+  dialog whose nodes the list does not hold (an older omp, or a drawer over
+  500 nodes) keeps the card's own rows.
 - *What it asked with* (0.30.0; the user: "the card should also show the
   pre-question response"): the open card shows the message the agent wrote
   with its question, the text before its `ask` call, and the question and

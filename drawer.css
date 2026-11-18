@@ -122,6 +122,21 @@
 	height: 55px;
 }
 
+/* Other…'s field keeps to its row: its editor took 72 px in omp's drawer
+   (Tern's editor height won over base.css), which ran the transparent field
+   35 px past the row, over the top of Cancel, Next and Note, so a tap on
+   Next could land on it and raise the keyboard (user, 2026-11-18: "the
+   ios keyboard pops up on next, even when not text input"). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .ar-dw-opts > .ar-keep-tap.ar-dw-other {
+	overflow: hidden;
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-col[data-role] .ar-dw-opts > .ar-keep-tap.ar-dw-other > .sf-editor {
+	height: 100%;
+	min-height: 0;
+	max-height: 100%;
+}
+
 /* A form field's options reach 12 px past the field on each side (Tern). */
 [data-role='omp.ask.field'] > .ar-dw-opts > .ar-keep-tap.ar-dw-other {
 	left: -12px;
@@ -136,18 +151,22 @@
 /* 40px touch targets, as the card's own dialog buttons. Five of them (Hide,
    Cancel, Next, Note, Submit) at the card's width on a phone: tighter
    padding, Hide as its icon alone (user, 2026-11-18: "make Hide an icon so
-   the buttons fit in one row"), and a row that wraps from the right rather
-   than lay one button over the next (user, 2026-11-18: "the note and
-   submit buttons overlap"). */
+   the buttons fit in one row"), Hide's margin in the place of omp's spacer
+   (one gap fewer), and a row that wraps from the right rather than lay one
+   button over the next (user, 2026-11-18: "the note and submit buttons
+   overlap"). The iPhone draws the labels a few px wider than a sandbox:
+   at 402 px the row of 0.158.1 still wrapped Submit there, with about
+   10 px to spare in a sandbox at 390 px; this one leaves about 40. */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'] {
 		height: 40px;
-		padding: 0 12px;
+		padding: 0 10px;
 		font-size: 13px;
 	}
 
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] {
 		width: 40px;
+		margin-right: auto;
 		padding: 0;
 	}
 
@@ -163,9 +182,10 @@
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 8px 6px;
+		padding: 10px 8px;
 	}
 
 	.ar-dw .sf-row[data-role='omp.actions'] > .sf-spacer {
-		min-width: 0;
+		display: none;
 	}
 }

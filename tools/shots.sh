@@ -345,6 +345,26 @@ dialog_phone() {
 	t ctl move 380 830
 	shot phone-dialog-options
 }
+# The open card's omp buttons on the phone (user, 2026-11-18: "the note and
+# submit buttons overlap", then "still on a new row", then "the ios keyboard
+# pops up on next"): all on one row with no overlap, at least 16 px to spare
+# (the iPhone draws the labels a few px wider than a sandbox), and Other…'s
+# transparent field ending above the row. Exits 1 with the rects otherwise.
+check_buttons() {
+	local row other
+	row=$(t ctl tree ".ar-card.is-open [data-role='omp.actions'] > :not(.sf-spacer)" | jq -c '[.nodes[].rect]')
+	other=$(t ctl tree ".ar-card.is-open .ar-dw-other .sf-editor" | jq -c '[.nodes[].rect]')
+	if ! jq -en --argjson r "$row" --argjson o "$other" '
+		($r | length) == 5
+		and ([$r[] | .[1]] | unique | length) == 1
+		and ([range(1; $r | length) as $i | $r[$i][0] >= $r[$i - 1][0] + $r[$i - 1][2]] | all)
+		and ([range(1; $r | length) as $i | $r[$i][0] - ($r[$i - 1][0] + $r[$i - 1][2]) - 6] | add) >= 16
+		and ([$o[] | .[1] + .[3] <= $r[0][1]] | all)' >/dev/null; then
+		echo "check_buttons: failed; buttons $row; Other's field $other" >&2
+		exit 1
+	fi
+	echo "check_buttons: ok"
+}
 mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
@@ -372,7 +392,9 @@ fi
 # `tools/shots.sh dialog`: the dialog shots alone, then omp 18.22's HTML form
 # (the askdrawer scenario's COMPCT, first in its queue) in the open card:
 # context with bold, code and a numbered list, its long options in full, Other…
-# and omp's buttons (dialog-drawer, phone-dialog-drawer).
+# and omp's buttons (dialog-drawer, phone-dialog-drawer); then the MENU form's
+# last tab on the phone, omp's five buttons at once (phone-dialog-buttons),
+# with `check_buttons`.
 if [ "${1:-}" = dialog ]; then
 	t start
 	sleep 2
@@ -392,6 +414,12 @@ if [ "${1:-}" = dialog ]; then
 	t key escape
 	open_title COMPCT
 	shot phone-dialog-drawer
+	t ctl phone on
+	open_title MENU
+	t click ".ar-card.is-open [data-role='omp.ask.questions'] .sf-tab:nth-child(2)"
+	shot phone-dialog-buttons
+	check_buttons
+	t ctl phone off
 	t log
 	exit
 fi

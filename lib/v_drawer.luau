@@ -721,20 +721,24 @@ convert = function(node: any, m: Ctx, path: string, key: string?): any?
 end
 
 -- The drawer folded: omp's own hidden look, its summary the tab the card
--- shows. `show`: the act of its Show.
-local function hidden(dialog: C.Dialog, live: C.Live, tree: any, pane: number, busy: boolean, show: string): any
+-- shows. `show`: the act of its Show; `cancel`: whether omp's Cancel shows
+-- (not on a closed card, where a stray tap would cancel the question).
+local function hidden(dialog: C.Dialog, live: C.Live, tree: any, pane: number, busy: boolean, show: string, cancel: boolean): any
 	local title = dialog.question
 	local _, items = tree_tab(tree)
 	local at = card_tab(live, #items)
 	if at ~= nil and items[at] ~= nil then
 		title = spans_text(items[at].label)
 	end
+	local kids: { any } = {
+		U.node("text", { key = "sum", role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(title) }, truncate = "end" }),
+	}
+	if cancel then
+		table.insert(kids, U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane } }))
+	end
+	table.insert(kids, U.node("button", { key = "show", role = "omp.btn", text = "Show", tone = "accent", actions = if busy then nil else { click = show .. "=" .. pane } }))
 	return U.node("col", { key = "drawer", role = "omp.editor.ask.hidden", gap = "md" }, {
-		U.node("row", { key = "acts", role = "omp.actions", align = "center", gap = "sm" }, {
-			U.node("text", { key = "sum", role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(title) }, truncate = "end" }),
-			U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane } }),
-			U.node("button", { key = "show", role = "omp.btn", text = "Show", tone = "accent", actions = if busy then nil else { click = show .. "=" .. pane } }),
-		}),
+		U.node("row", { key = "acts", role = "omp.actions", align = "center", gap = "sm" }, kids),
 	})
 end
 
@@ -784,7 +788,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	}
 	local node: any?
 	if s.hidden ~= nil and s.hidden == tostring(tree.id) and (live.step == "question" or live.step == "review") then
-		node = hidden(m.dialog, m.live, drawn, pane, m.busy, "drawer-show")
+		node = hidden(m.dialog, m.live, drawn, pane, m.busy, "drawer-show", true)
 	else
 		node = convert(drawn, m, card .. ".scroll.inner.ask", "drawer")
 		if node ~= nil and stale then
@@ -800,7 +804,8 @@ end
 -- A closed card's ask when omp's drawer has its nodes: the drawer folded, as
 -- omp hides it (user, 2026-11-18: a tap on the open card's header showed
 -- the card's old form; "A: omp's folded drawer"). Show opens the card (the
--- header's tap, `head`); nil without a drawer (the card's own rows).
+-- header's tap, `head`); no Cancel (the user: "Show only. Cancel is available
+-- when the card is open"); nil without a drawer (the card's own rows).
 function V.folded(ctx: C.ViewCtx, agent: C.Agent): any?
 	local dialog, live = Model.live(agent)
 	local tree = if dialog ~= nil then dialog.tree else nil
@@ -808,7 +813,7 @@ function V.folded(ctx: C.ViewCtx, agent: C.Agent): any?
 		return nil
 	end
 	local busy = Model.answering(ctx.ui, agent) ~= nil
-	return U.div("ar-dw", { hidden(dialog, live, tree, agent.pane, busy, "head") }, "ask")
+	return U.div("ar-dw", { hidden(dialog, live, tree, agent.pane, busy, "head", false) }, "ask")
 end
 
 -- Hide folds the agent's drawer (the ask whose root id it names); Show opens it.

@@ -1,5 +1,27 @@
 # Agent Radar changelog
 
+## Changes in 0.159.3
+
+- **Fix: a tap on Next no longer raises the keyboard** (user,
+  2026-11-18: "the ios keyboard pops up on next, even when not text
+  input"). The transparent field over Other… (the tap that opens your own
+  answer) took Tern's 72 px editor height in omp's drawer, so it ran 35 px
+  past Other's row, over the top of Cancel, Next and Note. A tap there
+  opened Other's field. Now the field keeps to Other's row.
+- **Fix: omp's five buttons fit in one row on the iPhone** (user,
+  2026-11-18: "still on a new row on the last page"). The iPhone draws the
+  labels a few px wider than a sandbox, which left 0.158.1 short. The
+  buttons take 10 px padding, and Hide's margin replaces omp's spacer, one
+  gap fewer: at 390 px the row has about 40 px to spare in a sandbox (was
+  about 10).
+- **A closed card shows Show only**, no Cancel (the user: "Cancel is
+  available when the card is open").
+- **The askdrawer fixture has a MENU form** whose last tab shows all five
+  buttons, and `tools/shots.sh dialog` takes it on the phone
+  (`phone-dialog-buttons`) and fails when the buttons wrap or overlap,
+  leave under 16 px, or Other's field reaches the row (`check_buttons`).
+  With the 0.159.1 styles it fails on Other's field; with these it passes.
+
 ## Changes in 0.159.2
 
 - **The open card's rail bar keeps its kind colour** (user, 2026-11-18:

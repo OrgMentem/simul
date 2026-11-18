@@ -185,6 +185,7 @@ window's turn ending.
 | Phone, a dialog card: the message it asked with, then omp's drawer, in one scroller | ![Phone, dialog](../assets/screenshots/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](../assets/screenshots/phone-dialog-options.png) |
 | Phone, omp 18.22's HTML form in the drawer | ![Phone, omp's drawer](../assets/screenshots/phone-dialog-drawer.png) |
+| Phone, the last tab of a form whose last question has options: Hide, Cancel, Next, Note and Submit in one row (`tools/shots.sh dialog` fails when they wrap or overlap, or when Other…'s field reaches the row) | ![Phone, omp's five buttons](../assets/screenshots/phone-dialog-buttons.png) |
 | Phone, a tapped card (the lane's first after the crew card, whose header shows alone above it); the cards run edge to edge and end at the rail | ![Phone, open card](../assets/screenshots/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](../assets/screenshots/phone-carousel.png) |
 | Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](../assets/screenshots/phone-undrawn.png) |

@@ -1926,11 +1926,20 @@ local COMPCT_HTML = [=[
 <form><fieldset><legend>Which flow should I prototype?</legend><p><strong>How it works today</strong> (code: <code>lib/v_cold.luau</code>). There are two separate entry points, and they share no state.</p><ol><li><strong>The drawer</strong> (a tap on the context line). A tab only sets the role for the next tap and does nothing alone. Radar keeps the tab in memory, so it shows again when you reopen the drawer. A choice is an <strong>action that runs at once</strong>, not a selection: Keep the summary: nothing runs. The drawer closes, and Radar keeps no record of your choice. Snapcompact or Full context: <code>/radar-uncompact …</code> runs in the pane now, before any message. If the smol tab is on, omp's Ctrl+P runs first.</li><li><strong>Send</strong>. If the agent is idle and cold and still has the idle summary, Radar holds the message. It asks the classifier (up to 8 s) and then shows the held row: "Replace the summary with snapcompact? … replace, then send / keep the summary". It shows the row when the rule says snapcompact. It also shows it for 1 summary in 5 (the "flip" field test). This row does not know about the drawer or the role tab.</li></ol><p>So "Keep the summary" in the drawer followed by Send asks you again. That is what you saw: the sandbox's classifier always recommends snapcompact. A snapcompact or full context from the drawer does stop the prompt, because after the step the idle summary is gone.</p><label><input type="radio" name="flow" value="one" checked> One decision, made in the drawer, applied at send (recommended). A tap on a choice selects it and runs nothing. The drawer shows the selection with a check when it opens again. The context line shows the plan, for example "snapcompact · smol". Send runs the plan in order (role switch, then the step, then your message) and asks nothing. If you send with no plan, the same drawer opens by itself with your message held and the recommendation for that message; a choice there runs and sends. The held row goes. Esc cancels, and the message stays in the field. The plan ends when the summary changes.</label><label><input type="radio" name="flow" value="now"> Act now, as today, and remember it. A choice runs at once. Radar records "kept" for the summary, so Send does not ask again until the summary changes. The drawer shows the last choice with a check.</label><label><input type="radio" name="flow" value="send"> Decide only at send. The drawer from the line only shows the facts and prices, and every choice happens in the held row when you send.</label></fieldset><fieldset><legend>With no message typed, can a choice in the drawer run at once?</legend><label><input type="radio" name="empty" value="run" checked> Yes: with an empty field, a choice runs at once, as today.</label><label><input type="radio" name="empty" value="plan"> No: it only sets the plan for the next send.</label></fieldset><fieldset><legend>Notes</legend><label>Anything else <textarea name="notes" placeholder="Optional"></textarea></label></fieldset></form>
 ]=]
 
+-- A form whose last question has options (the user's MENU ask of 2026-11-18):
+-- its last tab shows omp's five buttons at once (Hide, Cancel, Next, Note,
+-- Submit), the row that overlapped on the phone (drawer.css;
+-- `tools/shots.sh dialog` checks it fits in one row).
+local MENU_HTML = [=[
+<form><fieldset><legend>Phone menu entries</legend><label><input type="radio" name="phone" value="hide" checked> Hide the Mac-only entries on a small pane.</label><label><input type="radio" name="phone" value="keep"> Keep every entry.</label></fieldset><fieldset><legend>Tern's Copy row</legend><label><input type="radio" name="copy" value="rename" checked> Rename it Copy card text and put it last. Also add a Stencil request to drop the row or set its text.</label><label><input type="radio" name="copy" value="leave"> Leave it as it is. Only add the Stencil request.</label><label><input type="radio" name="copy" value="only"> Rename it only. Do not add a Stencil request.</label></fieldset></form>
+]=]
+
 -- The COMPCT ask above first in the queue (its cache runs out first), the
--- `form` scenario's release form (checks, a text and a number field) and
--- busy6's plain ask of two questions (omp's 18.15 shape), so each kind of ask
--- can be opened in the card's drawer (lib/v_drawer.luau); the filler's
--- working and idle agents around them.
+-- `form` scenario's release form (checks, a text and a number field),
+-- busy6's plain ask of two questions (omp's 18.15 shape) and the MENU form
+-- (its last tab has all five buttons), so each kind of ask can be opened in
+-- the card's drawer (lib/v_drawer.luau); the filler's working and idle
+-- agents around them.
 local function askdrawer(): { Spec }
 	local specs: { Spec } = {}
 	for _, spec in filler() do
@@ -1949,6 +1958,13 @@ local function askdrawer(): { Spec }
 		text = "", turn_text = "",
 		cache = { age = 1200, ttl = 3600 },
 		form_html = COMPCT_HTML,
+	})
+	table.insert(specs, {
+		pane = 9235, state = "waiting_input", title = "\u{f0453} MENU: Trim Radar card menu on mobile", project = "tern-plugins", age = 260,
+		model = "Opus 5.5", alert = true, session = 2, version = LATEST, context = 0.15,
+		text = "", turn_text = "",
+		cache = { age = 300, ttl = 3600 },
+		form_html = MENU_HTML,
 	})
 	return specs
 end

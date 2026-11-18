@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.164.0
+
+- **Widget hover card on Tern 0.9.27.** The queue widget shows a card
+  instead of the tooltip: one row per queued agent (`#n`, capped at 6) with
+  reason and cache, each with a `Go to` button that focuses that agent's
+  pane. Agent rows use warn, failed turns use error, the rest is muted. The
+  old tooltip stays for older clients.
+
 ## Changes in 0.163.0
 
 - **A closed card no longer blocks the card above or below** (user,
@@ -38,14 +46,6 @@
   reads `TERN_RADAR_SPAWN`, Simul sends `/radar-uncompact` (which the old and
   the new extension both know), and a Simul window renames a queue widget
   placed as `agent-radar/queue` to `simul/queue`.
-
-## Changes in NEXT
-
-- **Widget hover card on Tern 0.9.27.** The queue widget shows a card
-  instead of the tooltip: one row per queued agent (`#n`, capped at 6) with
-  reason and cache, each with a `Go to` button that focuses that agent's
-  pane. Agent rows use warn, failed turns use error, the rest is muted. The
-  old tooltip stays for older clients.
 
 ## Changes in 0.161.0
 

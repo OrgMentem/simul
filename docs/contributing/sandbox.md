@@ -144,6 +144,7 @@ window's turn ending.
 | Active card: the ring at 760×900, 390×844 and 874×402 | [Narrow](../assets/screenshots/active-ring-narrow-dark.png) · [Phone](../assets/screenshots/active-ring-phone-dark.png) · [Side](../assets/screenshots/active-ring-side-dark.png) |
 | Active card: Spotlight, 1280×860 dark and light, 390×844 | ![Spotlight](../assets/screenshots/active-spot-wide-dark.png) ![Spotlight, light](../assets/screenshots/active-spot-wide-light.png) [Phone](../assets/screenshots/active-spot-phone-dark.png) |
 | The Active card setting | ![Active card setting](../assets/screenshots/settings-active-card.png) |
+| Hide Tern's top bar on the phone: the setting, and the roster at 390×844 without the bar (`tools/shots.sh bar`) | ![Hide Tern's top bar setting](../assets/screenshots/settings-bar-hide.png) [Phone](../assets/screenshots/bar-hidden-phone-dark.png) |
 | Project page, 1280×860 | ![Project page](../assets/screenshots/page-wide-dark.png) |
 | Project page, 390×844 | ![Project page, phone](../assets/screenshots/page-phone.png) |
 | Project page, 390×844, in omp | ![Project page, phone, in omp](../assets/screenshots/page-phone-omp.png) |

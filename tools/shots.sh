@@ -61,6 +61,11 @@
 # `tools/shots.sh context` takes custom omp steps and legacy neutral handling
 # at wide dark/light, narrow, phone and landscape sizes. Each size shows the
 # custom steps, legacy 100% neutrality and omp's resolved 10%/45% proof.
+#
+# `tools/shots.sh bar` takes the "Hide Tern's top bar on the phone" setting
+# (0.168.0) in the baseline scenario: its row in the settings sheet, switched
+# on, at 1280 x 860 dark (settings-bar-hide), then the roster in Tern's phone
+# shell at 390 x 844 dark without the bar (bar-hidden-phone-dark).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -560,6 +565,46 @@ if [ "${1:-}" = active ]; then
 	set_choice Ring
 	t click '.ar-card.is-parked .ar-card-main'
 	shot active-ring-parked-dark
+	t log
+	exit
+fi
+if [ "${1:-}" = bar ]; then
+	start
+	t size 1280 860
+	t theme dark
+	scenario baseline
+	# Esc first: it closes the open card, so `,` reaches the roster.
+	t key escape
+	sleep 0.5
+	t key ,
+	sleep 1
+	t ctl move 1100 500 >/dev/null
+	t ctl wheel 0 2000 >/dev/null
+	sleep 0.8
+	# A click on the row's text flips its switch (the row's `set=bar_hide`).
+	rect=$(t ctl tree '.ar-set' | jq -c '[.nodes[] | select(.text | startswith("Hide Tern"))][0].rect')
+	x=$(jq -n "$rect | .[0] + 40")
+	y=$(jq -n "$rect | .[1] + 20")
+	t ctl click "$x" "$y" >/dev/null
+	sleep 2
+	# A missed click or a Tern without `:has()` would shoot the bar as hidden
+	# when it is not: stop before either shot is written.
+	if ! t ctl tree '.ar-app' | jq -e '.nodes[0].class | test("is-barless")' >/dev/null; then
+		echo "shots.sh bar: the setting did not turn on" >&2
+		exit 1
+	fi
+	shot settings-bar-hide
+	t key escape
+	sleep 1
+	t ctl phone on
+	t ctl home-indicator 34
+	t size 390 844
+	sleep 2
+	if [ "$(t ctl tree '#tn-ph-top' | jq '.count')" != 0 ]; then
+		echo "shots.sh bar: Tern's top bar still shows" >&2
+		exit 1
+	fi
+	shot bar-hidden-phone-dark
 	t log
 	exit
 fi

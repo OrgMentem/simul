@@ -631,3 +631,11 @@
   (about 3 s).
 - **Only one roster per window is served.** A third roster block shows
   `one roster per window`.
+- **Tern's top bar on the phone (0.168.0)** is Tern's own: the setting hides
+  it from Simul's stylesheet by Tern's element ids (`#tn-ph-top`, `#panel`,
+  Tern 0.9.27) and the class Tern gives a tab that is not shown
+  (`.tn-pane.off`). Tern documents none of them for plugins, so a Tern
+  update that renames them brings the bar back, or leaves a gap or the
+  roster under the bar. The rule needs `:has()`, new in Tern 0.9.14: on
+  2026-11-11 the iPhone app (Tern 0.9.12) applied no `:has()` rule (0.85.0).
+  It was checked in the sandbox's phone client, not on the physical iPhone.

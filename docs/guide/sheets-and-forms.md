@@ -64,6 +64,7 @@ Its message keeps its share-based height, not the 78 px cap.
   | Return key | Auto |
   | Palette (the rail, the reason's badge and words, and the projects glyph): Signal, Multicolour or Mono | Signal |
   | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
+  | Hide Tern's top bar on the phone (`bar_hide`): Simul's tab in Tern's phone app has no bar; see [Phone](phone.md) | off |
   | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
 
 - *keys* (`?` or `? keys` in the dock): the table below.

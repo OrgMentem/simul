@@ -327,6 +327,7 @@ local function read_settings(raw: any): C.Settings
 		quiet = base.quiet,
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
+		bar_hide = base.bar_hide,
 		return_key = base.return_key,
 		classify_model = base.classify_model,
 		palette = base.palette,
@@ -364,7 +365,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
-		tostring(s.domain_focus),
+		tostring(s.domain_focus), tostring(s.bar_hide),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
@@ -5743,8 +5744,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `active_card` at `spot` fades every card but the active one
-	-- (cards.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. C.pane_class(ui.settings_cols)
+	-- (cards.css); `bar_hide` hides Tern's phone top bar (base.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. C.pane_class(ui.settings_cols)
 	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then

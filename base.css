@@ -14,6 +14,16 @@
 	display: none;
 }
 
+/* Hide Tern's top bar on the phone (the `bar_hide` setting, 0.168.0; user,
+   2026-11-18): while the roster's tab is the one shown, the phone shell drops
+   its 52 px bar (`#tn-ph-top`: ☰, the tab's title, Inbox, ⋯, +) and the pane
+   takes its room, as Tern's own phone.css does for its hello screen. A tab not
+   shown keeps its panes as `.tn-pane.off` (display: none), so every other tab
+   keeps the bar. Only the phone shell sets `html.tn-phone`, so the Mac never
+   matches; `:has()` needs Tern 0.9.14. */
+html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #tn-ph-top { display: none; }
+html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
+
 /* ---------------------------------------------------------------- tokens */
 
 /* Every colour is a Tern theme token (user, 2026-10-31: "follow Tern themes"). */

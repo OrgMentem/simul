@@ -1395,6 +1395,10 @@ export type Settings = {
 	-- lane rail (0.84.0): `right` (default) or `left`, for the thumb that
 	-- holds the phone (lib/v_row.luau).
 	thumb: string?,
+	-- On the phone, Tern's own top bar goes while the roster is on screen
+	-- (0.168.0; user, 2026-11-18: "deploy the top-bar hide (configurable)");
+	-- base.css, root class `is-barless`. Off by default.
+	bar_hide: boolean?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,

@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.168.0
+
+- **Hide Tern's top bar on the phone** (user, 2026-11-18: "can it be
+  configurable in settings, so i can switch on/off", then "deploy the
+  top-bar hide (configurable)"). A new switch in settings › General, after
+  Thumb and off by default: with it on, Tern's phone app shows Simul's tab
+  without its 52 px top bar (☰, the tab's title, Inbox, ⋯, ＋), and the
+  roster takes that room. Every other tab keeps the bar, a swipe from the
+  left edge still opens Tern's menu, and the Mac is unchanged. The value is
+  `bar_hide` in `tern.kv` `settings`; the roster's root carries
+  `is-barless`, and `base.css` hides Tern's `#tn-ph-top` and moves its
+  `#panel` up while a shown tab holds that roster (`:has()`, Tern 0.9.14).
+  Checked in a Tern 0.9.27 sandbox (phone client at 390 × 874 and
+  390 × 844, fixture roster): the switch took the bar away and brought it
+  back, the roster's top went from y 62 to 10, a new tab kept the bar, and
+  the Mac shell kept its tab bar. Not checked on the physical iPhone yet:
+  force-quit Tern on the phone after the release so it loads the new CSS.
+  `tools/shots.sh bar` takes the new shots (`settings-bar-hide`,
+  `bar-hidden-phone-dark`).
+
 ## Changes in 0.167.0
 
 - **The classifier's calls carry a prompt-cache key** (user, 2026-11-18:

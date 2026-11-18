@@ -40,6 +40,30 @@ never reach the block), so the left rail is 10 px wider (32 px; 26 px on a
 phone on its side) and takes taps from x 20 to 42, the same 22 px as before.
 A tap on the bar itself goes to the back swipe.
 
+**Hide Tern's top bar on the phone** (settings › General, off by default;
+0.168.0; user, 2026-11-18: "deploy the top-bar hide (configurable)"):
+Tern's phone app keeps a 52 px bar over every tab, with ☰, the tab's title
+(a tap switches tabs), Inbox, ⋯ and ＋. With the setting on, Simul's tab has
+no bar and the roster takes its room; every other tab keeps it. A swipe
+from the screen's left edge still opens Tern's menu (its tabs, New session,
+Files and Settings). The Mac never draws this bar, so the setting changes
+nothing there.
+
+![The roster on the phone without Tern's bar](../assets/screenshots/bar-hidden-phone-dark.png)
+
+The bar is Tern's, not Simul's: `base.css` hides Tern's `#tn-ph-top` and
+moves its `#panel` up (Tern's phone shell does the same for its own hello
+screen) while a tab that is shown (a `.tn-pane` without `off`) holds the
+roster with `is-barless`; see [Limits](../reference/limits.md). Checked in a
+Tern 0.9.27 sandbox, phone client at 390 × 874 and 390 × 844 with the
+fixture roster: the switch took the bar out of the tree and put it back,
+`#panel` went from y 52 to 0 and the roster from y 62 to 10; a new tab
+showed the bar and the roster's tab hid it again; a swipe from the left
+edge opened the menu; the Mac shell kept its tab bar. Not checked: the
+physical iPhone (force-quit Tern there after the release, so that it loads
+the new CSS) and the phone on its side (the sandbox draws the phone shell
+only at 600 px wide or less).
+
 The closed find pill has its field transparent over it, so a tap lands on the
 field itself and raises the keyboard (Rumen's iPhone keyboard pattern); ‹
 closes the keyboard and keeps the filter. ＋ works the same way: its field is

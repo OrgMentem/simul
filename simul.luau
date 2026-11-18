@@ -1114,6 +1114,10 @@ export type Settings = {
 	-- 0.168.0: on the phone, Tern's own top bar goes while the roster is on
 	-- screen (base.css, root class `is-barless`); on by default since 0.169.0.
 	bar_hide: boolean,
+	-- 0.172.0: Tern's agent banners (finished, failed, waiting) do not show
+	-- while the roster is the focused pane of the tab shown (base.css, root
+	-- class `is-bannerless`); on by default.
+	banner_hide: boolean,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
 	active_card: string?,
 	-- 0.92.0: the folder a new project goes in and the repos layer reads
@@ -1124,7 +1128,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, banner_hide = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1156,6 +1160,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
+	if type(raw.banner_hide) == "boolean" then
+		out.banner_hide = raw.banner_hide
+	end
 	out.classify_model = Contracts.read_model(raw.classify_model)
 	return out
 end
@@ -1177,6 +1184,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.ask_marks = not settings.ask_marks
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
+	elseif name == "banner_hide" then
+		out.banner_hide = not settings.banner_hide
 	end
 	return out
 end

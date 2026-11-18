@@ -41,12 +41,14 @@ Simul reads Tern's `agent_finished` event (result
 sound. A turn that ends out of sight gets Tern's own alert (the "Finished
 its turn" banner, a check on the tab and a ring round the pane).
 
-While the roster is the focused pane of the tab shown, Tern's "Finished"
-banner does not show (0.171.0): the roster already shows the turn. The
-inbox entry, the check on the tab and the ring stay. A failed turn, an agent
-that waits on you and a bell still get their banners. Tern has no setting for
-its in-app banners, so the roster's CSS hides them (`base.css`); see
-[Limits](../reference/limits.md).
+While the roster is the focused pane of the tab shown, Tern's agent banners
+(finished, failed and waiting on you) do not show: the roster already shows
+each one. The inbox entry, the mark on the tab and the ring stay. A bell and
+a shell command that fails out of sight still get their banners. The
+**Hide Tern's agent banners in Simul** setting (`banner_hide`, on by default;
+0.171.0 hid the finished one, 0.172.0 all three and added the switch) turns
+this off. Tern has no setting for its in-app banners, so the roster's CSS
+hides them (`base.css`); see [Limits](../reference/limits.md).
 
 ## Sound
 

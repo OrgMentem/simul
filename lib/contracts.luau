@@ -1404,6 +1404,12 @@ export type Settings = {
 	-- then "works! make it default"); base.css, root class `is-barless`. On
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
+	-- Tern's agent banners (finished, failed, waiting) do not show while the
+	-- roster is the focused pane of the tab shown (0.171.0 for finished;
+	-- 0.172.0 all three and this switch; user, 2026-11-19: "add a switch in
+	-- settings. on (hides in Simul) by default"); base.css, root class
+	-- `is-bannerless`.
+	banner_hide: boolean?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,

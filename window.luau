@@ -4369,6 +4369,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		snooze_return = settings.snooze_return,
 		thumb = settings.thumb,
 		bar_hide = settings.bar_hide,
+		banner_hide = settings.banner_hide,
 		project_root = settings.project_root,
 		active_card = settings.active_card,
 		actions = actions,

@@ -304,7 +304,7 @@ end
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
-local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = false, actions = C.default_actions() }
+local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = false, banner_hide = false, actions = C.default_actions() }
 settings.domain_focus = false
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }

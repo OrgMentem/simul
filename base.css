@@ -24,22 +24,28 @@
 html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #tn-ph-top { display: none; }
 html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
 
-/* No "Finished" banner while you are on Simul (0.171.0; user, 2026-11-18:
-   "suppress or disable tern's agent completion notifications while the user
-   is on Simul"): Tern has no setting for its in-app banners (Settings ›
-   Agents › Notifications covers only the system notifications while Tern is
-   in the background) and no plugin call, so the roster's CSS hides them. The
-   roster is "where you are" while its pane is the focused one (`.on`) of the
-   tab shown (not `.off`); a tab not shown keeps its panes in the page, so
-   `:has(.ar-app)` alone matches from every tab. Only `done` banners go: a
-   failed turn, an agent waiting on you and a bell still show. The banner
-   still lands in Tern's inbox and on the pane's icon, and its timer (about
-   8 s) runs while it is hidden: leave the roster before it ends and you see
-   the rest of it. Probed on Tern 0.9.27 in a sandbox (2026-11-18): hidden on
-   the roster in both tab orientations and in a split with the roster
-   focused; shown from a shell tab, from the split's other pane and from
-   another session. */
-html:has(.tn-pane.on:not(.off) .ar-app) #banners .tn-bn:has(.tn-bn-k.done) { display: none; }
+/* No agent banner from Tern while you are on Simul (the `banner_hide`
+   setting, on by default; 0.171.0 hid "Finished", 0.172.0 also "Failed" and
+   the waiting ones and added the switch; user, 2026-11-18/19: "suppress or
+   disable tern's agent completion notifications while the user is on
+   Simul", then "extend it to also hide the other agent notification types,
+   and add a switch in settings"): Tern has no setting for its in-app banners
+   (Settings › Agents › Notifications covers only the system notifications
+   while Tern is in the background) and no plugin call, so the roster's CSS
+   hides them. The roster is "where you are" while its pane is the focused
+   one (`.on`) of the tab shown (not `.off`); a tab not shown keeps its panes
+   in the page, so `:has(.ar-app)` alone matches from every tab. The kinds
+   (`.tn-bn-k`) are done, failed, waiting and bell; a bell (a program's BEL)
+   still shows. A long shell command that fails out of sight gets a `failed`
+   banner too, but its line is `exit N · folder` in `.tn-bn-b.mono` (an
+   agent's is plain `.tn-bn-b`), so it still shows. The banner still lands in
+   Tern's inbox and on the pane's icon, and its timer (about 8 s) runs while
+   it is hidden: leave the roster before it ends and you see the rest of it.
+   Probed on Tern 0.9.27 in a sandbox (2026-11-18/19): hidden on the roster
+   in both tab orientations and in a split with the roster focused; shown
+   from a shell tab, from the split's other pane and from another session,
+   and with the switch off. */
+html:has(.tn-pane.on:not(.off) .ar-app.is-bannerless) #banners .tn-bn:has(.tn-bn-k:is(.done, .failed, .waiting)):not(:has(.tn-bn-b.mono)) { display: none; }
 
 /* ---------------------------------------------------------------- tokens */
 

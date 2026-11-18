@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.172.0
+
+- **Simul hides all of Tern's agent banners while you are on it, with a
+  switch** (user, 2026-11-19: "extend it to also hide the other agent
+  notification types, and add a switch in settings. on (hides in Simul) by
+  default"). Besides "Finished" (0.171.0), the "Failed" banner and the
+  banner of an agent that waits on you (its question) no longer show while
+  the roster is the focused pane of the tab shown. A bell, and a shell
+  command that fails out of sight (its banner reads `exit N · folder` in
+  `.tn-bn-b.mono`; an agent's line is plain `.tn-bn-b`), still show. The new
+  setting **Hide Tern's agent banners in Simul** (`banner_hide`, settings ›
+  General, on by default) gives the root the class `is-bannerless`, which
+  the rule in `base.css` now requires. Proven in a fixture sandbox on Tern
+  0.9.27 with stubs that send omp's OSC 7501: on the roster with the switch
+  on, done, error and blocked banners hidden and a `bash -c 'sleep 3; exit
+  3'` banner shown; from a shell tab, done and failed shown; the switch
+  flipped off from the settings sheet (⏎ on its row) dropped
+  `is-bannerless` and done and blocked banners showed on the roster; flipped
+  back on, a failed one hid again. `tests/menus.test.luau` covers the new
+  switch through the existing settings checks.
+
 ## Changes in 0.171.0
 
 - **No "Finished" banner from Tern while you are on Simul** (user,

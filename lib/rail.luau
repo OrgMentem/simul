@@ -17,7 +17,8 @@
 --
 -- The rail is the prototype's design C: each card has an equal slot
 -- (rail.css) with a slim bar, so the slots make a segmented line, centred in
--- the gutter; the open card's bar is wider and in the accent colour. A pip
+-- the gutter; the open card's bar is wider and at full strength in its own
+-- kind colour (0.159.2; it was the accent colour until then). A pip
 -- does not line up with its card: the carousel shows only the headers next to
 -- the open card, so most cards have no place on screen to line up with.
 -- (0.73.0 lined them up and stretched the open pip over the open card's

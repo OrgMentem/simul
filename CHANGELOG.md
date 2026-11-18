@@ -1,5 +1,14 @@
 # Agent Radar changelog
 
+## Changes in 0.159.2
+
+- **The open card's rail bar keeps its kind colour** (user, 2026-11-18:
+  "the rail in radar should probably keep the kind colour when its the
+  active card"). The open card's bar is still wider and at full strength,
+  but now in its reason's tone (warm, due, …) instead of the accent blue. A
+  muted open card takes the text colour, so it stands out from the dim grey
+  bars.
+
 ## Changes in 0.159.1
 
 - **No faint blue line inside an active field** (user, 2026-11-18: "the

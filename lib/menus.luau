@@ -146,15 +146,18 @@ local PART: { [string]: string } = {
 	parked = "body",
 }
 
--- Names each open part's copy row after that part: the parts share `menu`, so
--- each named part gets a copy of it with its own label.
-function Menus.label_parts(children: { any }, menu: { Entry }?)
+-- Names each part's copy row after that part: the parts share `menu`, so each
+-- named part gets a copy of it with its own label. `parts` maps a part's key
+-- to its noun (an open card's by default); `other` names every other part
+-- that carries `menu` (a project card's lines).
+function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string]: string }?, other: string?)
 	if menu == nil then
 		return
 	end
+	local map = parts or PART
 	for _, child in children do
 		local p = if type(child) == "table" then child.p else nil
-		local noun = if p ~= nil then PART[p.key] else nil
+		local noun = if p ~= nil then (map[p.key] or other) else nil
 		if noun ~= nil and p.actions ~= nil and p.actions.menu == menu then
 			local own = table.clone(menu)
 			for i, entry in own do

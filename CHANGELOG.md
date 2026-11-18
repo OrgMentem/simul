@@ -1,5 +1,15 @@
 # Agent Radar changelog
 
+## Changes in 0.157.1
+
+- **A project card's lines name their copy row too** (user, 2026-11-18:
+  "fix the project card lines too so the label matches what gets copied").
+  The card's menu also sits on its work line (rumen and forge facts) and on
+  a session being resumed, where Tern copies only that line; the row said
+  **Copy header text** there and now says **Copy line text**. The header
+  keeps **Copy header text**. Agent lines and past session lines have
+  their own menus and already said **Copy line text**.
+
 ## Changes in 0.157.0
 
 The card menus again (user, 2026-11-18: "isnt 'copy header text' more

@@ -26,7 +26,9 @@ row itself (0.156.0), at the end of its copy group (0.157.0; user,
 | An open card's header (a crew's header, a member's header) | **Copy header text** | that header: glyph, title, age or kind pill |
 | An open card's cache line, context line or quick replies | **Copy cache line text**, **Copy context line text**, **Copy quick replies text** | that part only |
 | An open parked card's body | **Copy body text** | that part only |
-| A project card | **Copy header text** | its header: tile letter, name, cache state |
+| A project card's header | **Copy header text** | its header: tile letter, name, cache state |
+| A project card's other parts: the work line (rumen and forge facts), a session being resumed | **Copy line text** | that line (0.157.1) |
+| An agent's card opened in place in a project card, where it holds no field | **Copy card text** | the whole card |
 | An agent's line or a past session's line | **Copy line text** | that line |
 | A background row | **Copy row text** | that row |
 

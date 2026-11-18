@@ -355,7 +355,11 @@ pctx.past = {
 		{ file = "/s/two.jsonl", title = "older chat", at = NOW - 7200 },
 	},
 }
+-- A session being resumed draws a line under the header that carries the
+-- card's menu (no menu of its own).
+ui.resumes = { { cwd = "/work/ledger-app", title = "resumed chat", file = "/s/three.jsonl", at = NOW } :: any }
 local root = U.div("ar-app", { Projects.render(pctx) }, "app")
+ui.resumes = nil
 local function with_menu(nodes: { Fake.Node }): boolean
 	for _, node in nodes do
 		local actions = node.p.actions
@@ -375,6 +379,18 @@ check("every project card with a folder carries a menu", (function(): boolean
 		end
 	end
 	return #boxes > 0
+end)())
+check("a project card's copy row names the part held: its header, or a line of its own", (function(): boolean
+	local head, pending = nil, nil
+	for _, box in boxes do
+		if Fake.by_key(box, "r1") ~= nil then
+			head, pending = Fake.by_key(box, "head"), Fake.by_key(box, "r1")
+		end
+	end
+	return head ~= nil and pending ~= nil
+		and entry(menu_of(head), "copy").label == "Copy header text"
+		and entry(menu_of(pending), "copy").label == "Copy line text"
+		and has(menu_of(pending), "terminal=/work/ledger-app")
 end)())
 local lines = Fake.all(root, function(n: Fake.Node): boolean
 	return Fake.has_class(n, "ar-prow") and not Fake.has_class(n, "ar-ppast")

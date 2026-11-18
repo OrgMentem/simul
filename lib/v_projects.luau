@@ -681,6 +681,23 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 	return if ctx.ui.search_open then U.keep_tap(node, "resume=" .. session.file) else node
 end
 
+-- The card's menu on each part outside its fields and lines, its copy row
+-- named after that part: Tern copies only the held part, the header, one
+-- line (the work line of rumen and forge facts, a session being resumed) or
+-- an agent's card opened in place when it holds no field.
+local function project_parts(children: { any }, menu: { any }?): { any }
+	U.menu_around_fields(children, menu)
+	local parts: { [string]: string } = { head = "header" }
+	for _, child in children do
+		local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
+		if type(key) == "string" and string.match(key, "^a%d+$") ~= nil then
+			parts[key] = "card"
+		end
+	end
+	Menus.label_parts(children, menu, parts, "line")
+	return children
+end
+
 -- A project card: the plain band of a card header and the plain line. Its
 -- class names its colour (`is-c<n>`, for the mark's tile) and its order
 -- (`ar-ord-<i>`, for the narrow layout where the columns dissolve); a folded
@@ -712,7 +729,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 		table.insert(children, plus_overlay())
 	end
 	if folded(project, ctx) then
-		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
+		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index) }, project_parts(children, menu))
 	end
 	-- The carousel: the lines of the project card that holds the open card
 	-- shrink and fade by their distance from it (agent lines, then the last
@@ -742,7 +759,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	end
 	-- A right-click on the card outside a line (a line has its own menu) and
 	-- outside its text fields, which keep their own (U.menu_around_fields).
-	return U.el("div", { class = class, key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
+	return U.el("div", { class = class, key = "p" .. tostring(box.index) }, project_parts(children, menu))
 end
 
 local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any

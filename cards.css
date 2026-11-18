@@ -36,6 +36,9 @@
 /* The ring covers the bar's top 2px; offset so nothing shifts. */
 .ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache { margin-top: 2px; background: var(--ar-surface); }
 .ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache + * { margin-top: -2px; }
+/* The bar reaches 1px up under the ring, so no card shows between them. The user's iPhone drew the ring
+   at y 192.08pt and the bar at 195pt, 0.92pt below it, a dark line (2026-11-18); the Mac rounds both alike. */
+.ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache .sf-mt-track { top: -1px; height: 5px; }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
 	display: flex;

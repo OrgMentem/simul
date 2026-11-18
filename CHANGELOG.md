@@ -1,5 +1,21 @@
 # Agent Radar changelog
 
+## Changes in 0.160.3
+
+- **No gap between the active card's ring and its cache line** (user,
+  2026-11-18: "a tiny gap between the card border and the cache line").
+  On his iPhone the ring sat at y 192.08 pt and the bar 0.92 pt under its
+  bottom edge, so a dark line of card showed between them; in screenshots
+  with the open card first in its lane they touched. The bar now reaches
+  1 px up under the ring (`cards.css`), so a shift under 1 pt shows no
+  gap. On its side (`max-height: 500px`) the ring is the card's 2 px
+  border, which covers none of the bar, yet the bar kept its 2 px offset:
+  a 2 pt gap on every open needs-you card there. That offset is now 0
+  (`tools/carousel-css.py`). Checked in a fixture sandbox at 1280 × 860,
+  402 × 874, 402 × 480 and 874 × 402: ring and bar meet in all four, the
+  layout below the bar does not move. Not checked on the iPhone itself;
+  the square corner the user saw earlier was not reproduced.
+
 ## Changes in 0.160.2
 
 - **Fix: a tap on an option of an omp form now picks it** (user,

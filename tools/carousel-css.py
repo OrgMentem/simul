@@ -381,6 +381,10 @@ TICK = """/* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the sid
 }"""
 
 
+# The open active card's cache line (cards.css offsets it 2px under the ::after ring).
+CURSOR_CACHE = ".ar-app:not(.is-spot) .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache"
+
+
 def build():
     parts = [
         HEAD,
@@ -413,12 +417,16 @@ def build():
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)",
                             "width: 100%;\nmax-width: 100%;\nbox-sizing: border-box;\nflex: 0 0 100%;\noverflow-y: auto;\nscrollbar-width: thin;\nscrollbar-color: var(--t3) transparent;", "\t")
               + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 2px solid var(--accent);", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: none;", "\t")),
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: none;", "\t")
+              + "\n" + comment("The border is the ring and covers none of the bar: no offset, or 2px of card show between them.", "\t")
+              + "\n" + rule(f"{CURSOR_CACHE},\n{CURSOR_CACHE} + *", "margin-top: 0;", "\t")),
         media("max-width: 520px) and (max-height: 500px", "The portrait phone with its keyboard keeps its existing layout.",
               layout(2, "\t")
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)", "overflow-y: hidden;\nflex: none;", "\t")
               + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 1px solid transparent;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: '';", "\t")),
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: '';", "\t")
+              + "\n" + rule(CURSOR_CACHE, "margin-top: 2px;", "\t")
+              + "\n" + rule(f"{CURSOR_CACHE} + *", "margin-top: -2px;", "\t")),
     ]
     # The 1100 px block (the stacks) also applies to a pane that narrow in a
     # wider window (tools/pane_css.py).

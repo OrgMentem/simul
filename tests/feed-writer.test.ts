@@ -5,7 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-test-"));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-test-"));
+const targetDir = path.join(root, "feed");
+const dir = path.join(root, "simul");
 const previous = process.env.SIMUL_FEED_DIR;
 process.env.SIMUL_FEED_DIR = dir;
 const previousPane = process.env.TERN_PANE;
@@ -113,6 +115,8 @@ const flush = () => {
 const call = (id: string, name: string) => ({ type: "toolCall", id, name, arguments: { path: "a.ts" } });
 
 try {
+	fs.mkdirSync(targetDir);
+	fs.symlinkSync(targetDir, dir, "dir");
 	// Import after setting the test folder: the module captures its path at load time.
 	// The fixture session is a spawned child: the module reads its lineage once.
 	const spawnedLineage = { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: "spawn01", at: 1000 };
@@ -208,7 +212,7 @@ try {
 	install(api);
 	emit("session_start");
 	const opened = flush();
-	assert.equal(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).model, "anthropic/old-model");
+	assert.equal(record(JSON.parse(fs.readFileSync(path.join(targetDir, "fixture.json"), "utf8"))).model, "anthropic/old-model");
 	assert.equal(opened.turn.work, undefined);
 	assert.equal(opened.commands?.length, 200);
 	assert.deepEqual(opened.commands?.slice(0, 3), [
@@ -933,7 +937,7 @@ try {
 
 	// Cold-return metadata and commands use synthetic branches only.
 	const coldHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
-	let uncompact: ((args: string, context: typeof ctx) => Promise<void>) | undefined;
+	const coldCommands = new Map<string, (args: string, context: typeof ctx) => Promise<void>>();
 	const notices: string[] = [];
 	const navigation: unknown[] = [];
 	let compactMode: unknown;
@@ -958,7 +962,17 @@ try {
 		},
 	};
 	install({ ...api, on(name, handler) { coldHandlers.set(name, handler); },
-		registerCommand(name, options) { assert.equal(name, "simul-uncompact"); uncompact = options.handler; } });
+		registerCommand(name, options) { coldCommands.set(name, options.handler); } });
+	const uncompact = coldCommands.get("simul-uncompact");
+	assert.ok(uncompact);
+	{ // rename transition (Agent Radar → Simul): remove in phase 3
+		const legacyUncompact = coldCommands.get("radar-uncompact");
+		assert.ok(legacyUncompact);
+		assert.equal(legacyUncompact, uncompact, "both command names register the same handler");
+		await legacyUncompact("invalid", coldCtx);
+		await uncompact("invalid", coldCtx);
+		assert.deepEqual(notices.splice(0), Array(2).fill("Simul: use /simul-uncompact [snapcompact|full]."));
+	}
 	const coldEmit = (name: string, event: Record<string, unknown> = {}) => coldHandlers.get(name)!(event, coldCtx);
 	const coldFeed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
 	const resetCold = (entries: Entry[]) => { branch = entries; coldEmit("session_tree"); flush(); };
@@ -992,7 +1006,6 @@ try {
 	flush();
 	assert.equal(record(coldFeed().compaction).user_since, 1);
 	assert.equal(record(coldFeed().compaction).undo, "none");
-	assert.ok(uncompact);
 	await uncompact("full", coldCtx);
 	assert.deepEqual(navigation, []);
 	assert.match(notices.pop()!, /user message follows it/);
@@ -1108,7 +1121,7 @@ try {
 	console.log("ok   cold recommender: exact role/text/call/result rendering, Unicode and newest-tail caps; no network");
 } finally {
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
-	fs.rmSync(dir, { recursive: true, force: true });
+	fs.rmSync(root, { recursive: true, force: true });
 	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;
 	else process.env.SIMUL_FEED_DIR = previous;
 	if (previousPane === undefined) delete process.env.TERN_PANE;

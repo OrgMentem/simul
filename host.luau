@@ -2496,7 +2496,6 @@ local function poll_feeds(now: number)
 		feed_reader = Feed.new({
 			read = tern.fs.read, decode = tern.json.decode, run = tern.process.run,
 			dir = tern.getenv("SIMUL_FEED_DIR") or (HOME .. "/.omp/run/simul"),
-			legacy_dir = HOME .. "/.omp/run/tern-radar", -- rename transition (Agent Radar → Simul): remove in phase 3
 			load_liveness = function()
 				return tern.kv.get(Contracts.FEED_PIDS_KEY)
 			end,
@@ -2521,7 +2520,6 @@ local function poll_feeds(now: number)
 		if value ~= nil and key ~= nil then
 			local changed = link.feed_key ~= key
 			local refresh = changed or link.feed_seq ~= value.seq or not link.feed_fresh
-			refresh = refresh or (link.feed_value ~= nil and link.feed_value.legacy ~= value.legacy) -- rename transition (Agent Radar → Simul): remove in phase 3
 			link.feed_fresh = true
 			link.feed_detail = Transcript.feed_needs_detail(value)
 			if not link.feed_detail then

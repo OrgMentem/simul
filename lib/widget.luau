@@ -187,6 +187,26 @@ function W.init(api: any, commands: Commands)
 	end
 end
 
+-- rename transition (Agent Radar → Simul): remove in phase 3
+function W.migrate_settings(cx: any, warn: (string) -> ())
+	local ok, err = pcall(function()
+		local settings = cx.settings
+		local widgets = settings:get("widgets")
+		if type(widgets) ~= "table" then return end
+		local updated = nil
+		for i, widget in ipairs(widgets) do
+			if type(widget) == "table" and widget.id == "agent-radar/queue" then
+				updated = updated or table.clone(widgets)
+				local replacement = table.clone(widget :: { [string]: any })
+				replacement.id = "simul/" .. W.ID
+				updated[i] = replacement
+			end
+		end
+		if updated ~= nil then settings:set("widgets", updated) end
+	end)
+	if not ok then pcall(warn, "simul widget: cannot migrate preferences: " .. tostring(err)) end
+end
+
 -- With each list the poll builds: rebuilds the view from the queue and redraws
 -- the widget when it changed.
 function W.update(queue: { radar.Agent }, counts: Counts, now: number)

@@ -425,7 +425,6 @@ local function read_agent(v: any): C.Agent?
 		context_tokens = num(t.context_tokens),
 		compaction = Cold.compaction(t.compaction),
 		restore = Cold.restore(t.restore),
-		legacy_feed = if t.legacy_feed == true then true else nil, -- rename transition (Agent Radar → Simul): remove in phase 3
 		turn_chars = num(t.turn_chars),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),

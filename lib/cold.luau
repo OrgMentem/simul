@@ -8,11 +8,15 @@ Cold.CATALOG_KEY = "cold_catalog_v1"
 Cold.COUNTS_KEY = "cold_counts_v1"
 Cold.SETTINGS_KEY = "cold_settings_v1"
 
+local UNCOMPACT = "radar-uncompact" -- rename transition (Agent Radar → Simul): remove in phase 3
+Cold.UNCOMPACT_SNAP = UNCOMPACT .. " snapcompact"
+Cold.UNCOMPACT_FULL = UNCOMPACT .. " full"
+
 export type Compaction = {
 	id: string, method: string?, reason: string?, at: number,
 	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
 }
--- The feed's `restore`: what the last `/simul-uncompact` did to the summary `from`.
+-- The feed's `restore`: what the last context restore did to the summary `from`.
 -- `refused` means snapcompact did not run and the full context stays restored.
 export type Restore = { from: string, outcome: string, at: number }
 export type Rates = { input: number, output: number, cacheRead: number, cacheWrite: number }
@@ -145,8 +149,8 @@ function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, be
 			later = if call then later else nil, estimate = id ~= "full", off = if n > model.window then true else nil })
 	end
 	if before ~= nil then
-		add("snap", "snapcompact instead", "shrink", "simul-uncompact snapcompact", before * 0.5, false)
-		add("full", "full context", "revert", "simul-uncompact full", before, false)
+		add("snap", "snapcompact instead", "shrink", Cold.UNCOMPACT_SNAP, before * 0.5, false)
+		add("full", "full context", "revert", Cold.UNCOMPACT_FULL, before, false)
 		if cached == true then
 			local full = ways[#ways]
 			local read = rates(model, before).cacheRead
@@ -184,7 +188,7 @@ function Cold.cold(agent: any, now: number): boolean
 end
 
 -- The seconds a restore of the full context needs before its cache entry
--- expires (a `/simul-uncompact full` and its confirmation, then the send).
+-- expires (the command, its confirmation, then the send).
 Cold.UNDO_MARGIN = 30
 
 function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings, order: { string }?): Facts?

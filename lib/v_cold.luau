@@ -54,11 +54,6 @@ local function agent_of(roster: any, pane: number): any
 	return nil
 end
 
-local function uncompact_command(text: string, agent: any): string -- rename transition (Agent Radar → Simul): remove in phase 3
-	if agent == nil or agent.legacy_feed ~= true then return text end -- rename transition (Agent Radar → Simul): remove in phase 3
-	return (string.gsub(text, "^simul%-uncompact ", "radar-uncompact ", 1)) -- rename transition (Agent Radar → Simul): remove in phase 3
-end -- rename transition (Agent Radar → Simul): remove in phase 3
-
 local function context(roster: any): any
 	return { ui = roster.ui, now = os.time() }
 end
@@ -146,7 +141,6 @@ end
 local function command(roster: any, pane: number, text: string, run: (string) -> (), ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
 	local before = roster.ui.drafts[tostring(pane)]
 	if before ~= nil and Reply.in_flight(before) then failed(); return end
-	text = uncompact_command(text, agent_of(roster, pane)) -- rename transition (Agent Radar → Simul): remove in phase 3
 	run(text)
 	local draft = roster.ui.drafts[tostring(pane)]
 	local id = if draft ~= nil then draft.id else nil
@@ -167,7 +161,7 @@ local function command(roster: any, pane: number, text: string, run: (string) ->
 	tern.timer(150, look)
 end
 
--- What `/simul-uncompact snapcompact` did to summary `from`, once it finished:
+-- The outcome of restoring summary `from` and running snapcompact:
 -- a new snapcompact on the branch is `done` even from an older feed writer
 -- without `restore`; `refused` leaves the full context, and Simul shakes it.
 local function restored(agent: any, session: string?, from: string): string?
@@ -181,7 +175,7 @@ end
 
 -- Snapcompact first; when it refuses, `/shake` (no model call) before `done`.
 local function snap_or_shake(roster: any, pane: number, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
-	command(roster, pane, "simul-uncompact snapcompact", run, function(agent: any): boolean
+	command(roster, pane, Cold.UNCOMPACT_SNAP, run, function(agent: any): boolean
 		return live() and restored(agent, session, from) ~= nil
 	end, function()
 		if restored(agent_of(roster, pane), session, from) ~= "refused" then done(); return end
@@ -222,7 +216,7 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 			-- An unconfirmed restore of this summary sends the next try down
 			-- the ordinary path, as V.hold's own restore does: its resend would
 			-- wait on a confirmation.
-			command(roster, pane, "simul-uncompact full", pending.command, function(a: any): boolean
+			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, function(a: any): boolean
 				return live() and restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, function()
 				s.full_failed[pane] = pending.compaction
@@ -337,7 +331,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			pending.stage, pending.chosen, pending.followed = "restoring", true, true
 			s.pop[pane] = nil
 			log(roster, pending.offer, "choice", "full")
-			command(roster, pane, "simul-uncompact full", run, function(current: any): boolean
+			command(roster, pane, Cold.UNCOMPACT_FULL, run, function(current: any): boolean
 				return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
 			end, function()
 				deliver(roster, pane, pending)
@@ -1095,11 +1089,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local function apply()
 			local current = agent_of(roster, pane)
 			if current == nil or current.omp_session ~= session then return end
-			if chosen ~= nil then
-				local cmd = chosen.cmd
-				cmd = uncompact_command(cmd, current) -- rename transition (Agent Radar → Simul): remove in phase 3
-				run("cmd", pane .. ":" .. cmd)
-			end
+			if chosen ~= nil then run("cmd", pane .. ":" .. chosen.cmd) end
 		end
 		if p ~= f.here and f.role ~= nil then
 			-- The move goes as the menu's role switch does: omp's Ctrl+P, so

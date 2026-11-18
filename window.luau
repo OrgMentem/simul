@@ -4755,5 +4755,6 @@ end)
 start_chains()
 tern.sleep(SLEEP_MS // 2):next(sleep_loop)
 tern.timer(500, function(cx: WindowCx?)
+	if cx ~= nil then Cross.Widget.migrate_settings(cx, tern.log.warn) end -- rename transition (Agent Radar → Simul): remove in phase 3
 	pcall(migrate, cx)
 end)

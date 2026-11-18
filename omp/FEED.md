@@ -365,6 +365,8 @@ snapcompact refuses, the full context remains and a notification gives the
 reason. Tree navigation changes the active branch; it does not delete the old
 summary or its branch.
 
+During the rename, `/radar-uncompact` runs the same command with the same arguments.
+
 `tools/cold-recommend` accepts one JSON object on stdin:
 `{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON
 line with `ok`, the `missing`, `worse` and `unrecoverable` probabilities, and

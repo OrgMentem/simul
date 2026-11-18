@@ -306,11 +306,10 @@ later.turn.last.after = { "ttsr-injection" }
 later.turn.replies = { { tail = "Tell me if you want it.", chars = 23 }, { after = {}, tail = "Fine.", chars = 5 } }
 check("a later reply's kinds and the turn's earlier replies validate", Feed.validate(later, PATH) ~= nil)
 
-local function rig(persistence: any?, legacy_dir: string?)
+local function rig(persistence: any?)
 	local state = { values = {}, reads = 0, decodes = 0, calls = {}, callbacks = {}, mode = "ok" }
 	local reader = Feed.new({
 		dir = "/feeds",
-		legacy_dir = legacy_dir,
 		load_liveness = if persistence then function()
 			persistence.loads += 1
 			if persistence.load_error then error("kv unavailable") end
@@ -343,26 +342,6 @@ local function rig(persistence: any?, legacy_dir: string?)
 	state.values["/feeds/alpha.json"] = sample()
 	state.values["/feeds/beta.json"] = sample(OTHER, 43)
 	return reader, state
-end
-
-do
-	local dual, data = rig(nil, "/legacy-feeds")
-	local legacy = sample()
-	legacy.updated_at, legacy.seq = NOW + 1, 6
-	data.values["/legacy-feeds/alpha.json"] = legacy
-	data.values["/feeds/beta.json"] = nil
-	data.values["/legacy-feeds/beta.json"] = sample(OTHER, 43)
-	dual:poll({ PATH, OTHER }, NOW)
-	data.callbacks[1]({ status = 0, stdout = "42\n43\n", stderr = "" })
-	local a, b = dual:read(PATH, NOW), dual:read(OTHER, NOW)
-	check("the newer of two records wins and carries the old-folder marker", a ~= nil and a.legacy == true and a.seq == 6)
-	check("a record only in the old folder also works", b ~= nil and b.legacy == true)
-	local modern: any = sample()
-	modern.updated_at, modern.seq, modern.legacy = NOW + 1, 6, true
-	data.values["/feeds/alpha.json"] = modern
-	dual:poll({ PATH, OTHER }, NOW + 1)
-	a = dual:read(PATH, NOW + 1)
-	check("a tie prefers the new folder; its payload cannot set the old-folder marker", a ~= nil and a.legacy == nil)
 end
 
 local reader, io = rig()

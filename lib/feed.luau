@@ -11,7 +11,6 @@ export type IO = {
 	decode: (string) -> any,
 	run: ({ string }, { timeout_ms: number }, (any) -> ()) -> (),
 	dir: string,
-	legacy_dir: string?, -- rename transition (Agent Radar → Simul): remove in phase 3
 	load_liveness: (() -> any)?,
 	save_liveness: ((any) -> ())?,
 }
@@ -494,16 +493,6 @@ function Feed.new(io: IO)
 		return ok
 	end
 
-	local function read_file(file: string, path: string, now: number): Value?
-		local ok, raw = pcall(io.read, file, 65536)
-		if not ok or type(raw) ~= "string" or #raw > 65536 then return nil end
-		local decoded, value = pcall(io.decode, raw)
-		if not decoded then return nil end
-		value = Feed.validate(value, path)
-		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return nil end
-		return value
-	end
-
 	local function load(path: string, now: number): Entry
 		local entry = entries[path]
 		if not entry then
@@ -514,12 +503,12 @@ function Feed.new(io: IO)
 		entry.attempt, entry.candidate = now, nil
 		local id = Feed.session_id(path)
 		if not id then return entry end
-		local value = read_file(io.dir .. "/" .. id .. ".json", path, now)
-		local legacy = if io.legacy_dir ~= nil then read_file(io.legacy_dir .. "/" .. id .. ".json", path, now) else nil -- rename transition (Agent Radar → Simul): remove in phase 3
-		local from_legacy = legacy ~= nil and (value == nil or legacy.updated_at > value.updated_at) -- rename transition (Agent Radar → Simul): remove in phase 3
-		if from_legacy then value = legacy end -- rename transition (Agent Radar → Simul): remove in phase 3
-		if value == nil then return entry end
-		value.legacy = if from_legacy then true else nil -- rename transition (Agent Radar → Simul): remove in phase 3
+		local ok, raw = pcall(io.read, io.dir .. "/" .. id .. ".json", 65536)
+		if not ok or type(raw) ~= "string" or #raw > 65536 then return entry end
+		local decoded, value = pcall(io.decode, raw)
+		if not decoded then return entry end
+		value = Feed.validate(value, path)
+		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return entry end
 		local old = entry.good
 		if old then
 			if value.bound_at < old.bound_at then return entry end

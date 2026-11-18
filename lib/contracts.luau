@@ -895,8 +895,7 @@ export type Agent = {
 	session_file: string?,
 	context_tokens: number?,
 	compaction: Cold.Compaction?,
-	restore: Cold.Restore?, -- what the last /simul-uncompact did (lib/v_cold.luau's shake fallback)
-	legacy_feed: boolean?, -- rename transition (Agent Radar → Simul): remove in phase 3
+	restore: Cold.Restore?, -- outcome of the last context restore (lib/v_cold.luau's shake fallback)
 	-- The length of the last finished turn's final message in code points
 	-- (the feed's `turn.last.final_chars`); nil without a feed. Quick actions'
 	-- `long` state reads it (lib/quick.luau).

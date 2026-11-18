@@ -2684,7 +2684,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	main("session_tree", (f, _event, ctx) => resession(f, ctx));
 
-	pi.registerCommand?.("simul-uncompact", {
+	const uncompact: Parameters<NonNullable<FeedApi["registerCommand"]>>[1] = {
 		description: "Restore the context before the latest summary; optionally snapcompact it without a model call.",
 		async handler(args, ctx) {
 			const mode = args.trim() || "snapcompact";
@@ -2746,7 +2746,9 @@ export default function ternRadarFeed(pi: FeedApi) {
 				}
 			}
 		},
-	});
+	};
+	pi.registerCommand?.("simul-uncompact", uncompact);
+	pi.registerCommand?.("radar-uncompact", uncompact); // rename transition (Agent Radar → Simul): remove in phase 3
 
 	main("session_compact", (f, event) => {
 		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");

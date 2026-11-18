@@ -2444,7 +2444,7 @@ function report(pi: FeedApi, where: string, err: unknown): void {
 
 // ---------------------------------------------------------------------------
 
-export default function ternRadarFeed(pi: FeedApi) {
+export default function simulFeed(pi: FeedApi) {
 	// Each binding owns a short cache; no state crosses child sessions.
 	let inspected: { until: number; panes: Obj[] } | undefined;
 	const run = async (args: string[], signal?: AbortSignal) => {

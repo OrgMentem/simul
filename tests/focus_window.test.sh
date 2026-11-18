@@ -19,7 +19,7 @@ cat >> "$file" <<'LUA'
 return {
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus
-  settings=radar.settings({domain_focus=true,sound=true})
+  settings=simul.settings({domain_focus=true,sound=true})
   poll_if_due=function() end
   reveal=function(_,pane) table.insert(T.jumps,pane) end
   recent={1,2,3}; back={pane=1}

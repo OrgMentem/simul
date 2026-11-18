@@ -10,7 +10,7 @@ bash tests/run.sh
 the progress and transcript readers, the classifier's prompt and parser and `tools/classify.sh`
 (with a stubbed `omp`; stub `security` and `curl` must never run), the editor and the reply states,
 the window half's actions (with a fake agents API), both views (with a fake
-`tern.ui` that records nodes), the queue logic in `radar.luau`, the past
+`tern.ui` that records nodes), the queue logic in `simul.luau`, the past
 sessions' reader and its `sh` script (on session folders in a temporary
 directory), the projects of Tern sessions and their memory, omp's ask dialog
 as the window reads it and the events that answer it (on docks captured from

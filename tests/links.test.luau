@@ -4,7 +4,7 @@ local C = require("../lib/contracts")
 local Model = require("../lib/model")
 local WModel = require("../lib/wmodel")
 local Reasons = require("../lib/reasons")
-local radar = require("../radar")
+local simul = require("../simul")
 local Primary = require("../lib/primary")
 local checks = 0
 local function check(name, ok)
@@ -53,14 +53,14 @@ local function step(agents, ledger, now)
 	for _, a in list.agents do
 		if a.lane == "needs" then
 			table.insert(queued, { agent = a, key = {
-				rank = radar.queue_rank(if a.cache then a.cache.tone else "unknown"),
+				rank = simul.queue_rank(if a.cache then a.cache.tone else "unknown"),
 				deadline = if a.cache then a.cache.deadline or math.huge else math.huge,
-				weight = radar.reason_weight(if a.reason then a.reason.kind else nil, a.state),
+				weight = simul.reason_weight(if a.reason then a.reason.kind else nil, a.state),
 				since = a.since, pane = a.pane,
 			} })
 		end
 	end
-	table.sort(queued, function(a, b) return radar.queue_before(a.key, b.key) end)
+	table.sort(queued, function(a, b) return simul.queue_before(a.key, b.key) end)
 	for i, row in queued do row.agent.queue = i end
 	L.project(list, edges)
 	return saved, placed, list

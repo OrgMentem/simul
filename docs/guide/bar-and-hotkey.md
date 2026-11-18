@@ -100,7 +100,7 @@ The same module can report the Mac's Focus name, known Focus names and their loo
 It never changes the Mac's Focus or writes the areas file.
 Simul still reads only the agent-areas files.
 
-Set `radar.config.focus` before `radar.start()`:
+Set `simul.config.focus` before `simul.start()`:
 
 | Value | Behaviour |
 | --- | --- |
@@ -161,9 +161,9 @@ For example, in `~/.hammerspoon/init.lua` after `tern plugin install`:
 ```lua
 local home = assert(os.getenv("HOME"))
 local file = home .. "/Library/Application Support/Tern/plugins/simul/hammerspoon/simul.lua"
-local radar = assert(loadfile(file))()
-radar.config.focus = "auto"
-radar.start()
+local simul = assert(loadfile(file))()
+simul.config.focus = "auto"
+simul.start()
 ```
 
 Hammerspoon reads the file when it loads its config: after a new install of
@@ -269,7 +269,7 @@ After the hook supplies Focus names, settings › Focus maps each Focus to the a
    Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
    No further macOS read or focus write should occur.
    If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.
-   To stop even the gate timer and export watcher, set `radar.config.focus = false` before `radar.start()` and reload Hammerspoon.
+   To stop even the gate timer and export watcher, set `simul.config.focus = false` before `simul.start()` and reload Hammerspoon.
    The jump bindings still work. The areas file and focus file stay on disk.
 
 These delays assume an awake Mac and a running event loop.

@@ -93,7 +93,7 @@ t() {
 }
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
-check_shot() { (OUT="${TMPDIR:-/tmp}/radar-checks"; mkdir -p "$OUT"; shot "$1"); }
+check_shot() { (OUT="${TMPDIR:-/tmp}/simul-checks"; mkdir -p "$OUT"; shot "$1"); }
 scenario() { t ctl plugins run "plugin.simul.fixture-$1"; sleep 1.5; }
 # The needs lane's pip number N (1 is the lane's first card) is a tap away
 # from its card: tap it and let the carousel settle (the step, the scroll, the

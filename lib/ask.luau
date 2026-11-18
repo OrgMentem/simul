@@ -80,7 +80,7 @@
 -- form and each tap changes it in the pane.
 
 local C = require("./contracts")
-local radar = require("../radar")
+local simul = require("../simul")
 local Progress = require("./progress")
 
 local Ask = {}
@@ -659,16 +659,16 @@ function Ask.dialog(read: Read): C.Dialog
 		if item.kind == "other" then
 			other = true
 			if item.picked and item.detail ~= nil then
-				own = radar.clip(item.detail, LIMIT.question)
+				own = simul.clip(item.detail, LIMIT.question)
 			end
 		elseif #options < LIMIT.options then
-			table.insert(options, radar.clip(item.label, LIMIT.option))
+			table.insert(options, simul.clip(item.label, LIMIT.option))
 			table.insert(picked, item.picked)
 			if item.recommended then
 				recommended = #options
 			end
 			if item.note ~= nil then
-				note = { n = #options, text = radar.clip(item.note, LIMIT.question) }
+				note = { n = #options, text = simul.clip(item.note, LIMIT.question) }
 			end
 		else
 			more += 1
@@ -687,7 +687,7 @@ function Ask.dialog(read: Read): C.Dialog
 	if read.step == "question" then
 		if #read.tabs > 1 and read.active ~= nil then
 			live.at, live.of = read.active, #read.tabs
-			live.tab = radar.clip(read.tabs[read.active] or "", LIMIT.answer)
+			live.tab = simul.clip(read.tabs[read.active] or "", LIMIT.answer)
 		end
 		if read.multi then
 			live.submit = read.labels.submit
@@ -702,13 +702,13 @@ function Ask.dialog(read: Read): C.Dialog
 					continue
 				end
 				local shown: C.FormField = {
-					label = radar.clip(field.label, LIMIT.question),
+					label = simul.clip(field.label, LIMIT.question),
 					kind = if field.kind == "text" then "text" elseif field.multi then "many" else "one",
 					options = {},
 					picked = {},
 					other = false,
 					open = field.editor ~= nil,
-					error = if field.error ~= nil then radar.clip(field.error, LIMIT.option) else nil,
+					error = if field.error ~= nil then simul.clip(field.error, LIMIT.option) else nil,
 				}
 				if field.kind == "text" then
 					-- A textarea's lines stay: the card's field shows them.
@@ -721,11 +721,11 @@ function Ask.dialog(read: Read): C.Dialog
 						local typed = if field.editor ~= nil then field.text else item.detail
 						shown.own = if typed ~= nil and typed ~= "" then Progress.clip(typed, LIMIT.question) else nil
 					elseif #shown.options < LIMIT.options then
-						table.insert(shown.options, radar.clip(item.label, LIMIT.option))
+						table.insert(shown.options, simul.clip(item.label, LIMIT.option))
 						table.insert(shown.picked, item.picked)
 						if item.note ~= nil then
 							shown.notes = shown.notes or {};
-							(shown.notes :: { [string]: string })[tostring(#shown.options)] = radar.clip(item.note, LIMIT.question)
+							(shown.notes :: { [string]: string })[tostring(#shown.options)] = simul.clip(item.note, LIMIT.question)
 						end
 					end
 				end
@@ -737,22 +737,22 @@ function Ask.dialog(read: Read): C.Dialog
 		live.submit = read.labels.submit
 		-- A form's Review (the card's own answers draw one: lib/form_answers.luau).
 		live.form = if read.form then true else nil
-		live.notice = if read.notice ~= nil then radar.clip(read.notice, LIMIT.answer) else nil
+		live.notice = if read.notice ~= nil then simul.clip(read.notice, LIMIT.answer) else nil
 		local answers: { { k: string, v: string } } = {}
 		for i, row in read.answers do
 			if i > LIMIT.answers then
 				break
 			end
-			table.insert(answers, { k = radar.clip(row.k, LIMIT.answer), v = radar.clip(row.v, LIMIT.answer) })
+			table.insert(answers, { k = simul.clip(row.k, LIMIT.answer), v = simul.clip(row.v, LIMIT.answer) })
 		end
 		live.answers = answers
 	elseif read.step == "custom" or read.step == "note" then
-		live.text = radar.clip(read.text or "", LIMIT.question)
+		live.text = simul.clip(read.text or "", LIMIT.question)
 		if read.note_for ~= nil then
-			live.note_for = radar.clip(read.note_for, LIMIT.option)
+			live.note_for = simul.clip(read.note_for, LIMIT.option)
 		end
 	end
-	return { question = radar.clip(read.question, LIMIT.question), options = options, live = live, tree = if read.root ~= nil then Ask.tree(read.root) else nil }
+	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = if read.root ~= nil then Ask.tree(read.root) else nil }
 end
 
 -- The steps that show the same question: an answer made on one may find the
@@ -766,7 +766,7 @@ function Ask.same(read: Read, question: any, step: any): boolean
 		and type(step) == "string"
 		and FAMILY[step] ~= nil
 		and FAMILY[step] == FAMILY[read.step]
-		and radar.clip(read.question, LIMIT.question) == question
+		and simul.clip(read.question, LIMIT.question) == question
 end
 
 -- `text`'s length in UTF-16 code units, as TSP counts the offsets of an edit.
@@ -1165,7 +1165,7 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	end
 	if type(payload.note) == "number" then
 		local item = option(read, payload.note)
-		if item == nil or radar.clip(item.label, LIMIT.option) ~= payload.label then
+		if item == nil or simul.clip(item.label, LIMIT.option) ~= payload.label then
 			return nil, "the options changed"
 		end
 		-- The Note button shows only while the dialog takes keys for its
@@ -1217,7 +1217,7 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 			return nil, "check the answers, then send them"
 		end
 		local item = option(read, pick)
-		if item == nil or radar.clip(item.label, LIMIT.option) ~= payload.label then
+		if item == nil or simul.clip(item.label, LIMIT.option) ~= payload.label then
 			return nil, "the options changed"
 		end
 		return { select(read, item) }, nil

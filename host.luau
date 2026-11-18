@@ -77,7 +77,7 @@ local Past = require("./lib/past")
 local Layers = require("./lib/layers")
 local Probe = require("./lib/probe")
 local publish = require("./publish")
-local radar = require("./radar")
+local simul = require("./simul")
 -- Separate repair guards from the roster's writes in this VM. In particular,
 -- fencing a host request acknowledgement must not fence the block's request.
 local host_api = { kv = tern.kv, fs = tern.fs, json = tern.json, plugin = tern.plugin }
@@ -488,7 +488,7 @@ local function publish_parked(info: any)
 	local now = os.time()
 	local panes: { [string]: any } = {}
 	local found: { [number]: boolean } = {}
-	for pane, row in radar.parked_panes(info) do
+	for pane, row in simul.parked_panes(info) do
 		local key = tostring(pane)
 		local quiet = now - math.floor(row.quiet_ms / 1000)
 		local was = held[key]
@@ -512,7 +512,7 @@ end
 -- asks for a background look at once, and the probe reaches past the highest
 -- key seen open.
 local function note_windows(info: any)
-	local open = radar.open_windows(info)
+	local open = simul.open_windows(info)
 	if open == nil then
 		return
 	end
@@ -1115,7 +1115,7 @@ end
 -- `off`: the phrase rules answer alone.
 local function classify_model(): string?
 	local ok, raw = pcall(tern.kv.get, "settings")
-	local model = radar.settings(if ok then raw else nil).classify_model
+	local model = simul.settings(if ok then raw else nil).classify_model
 	return if model == "off" then nil else model
 end
 
@@ -1779,13 +1779,13 @@ end
 
 -- A pane's launch from its last process look, with its current session file
 -- and the newest build stamp in that file.
-local function launch_of(pane: number): radar.Launch?
+local function launch_of(pane: number): simul.Launch?
 	local info = Proc.info[pane]
 	if info == nil then
 		return nil
 	end
 	local link = links[pane]
-	return radar.launch(info, exact[pane], if link ~= nil then link.version else nil)
+	return simul.launch(info, exact[pane], if link ~= nil then link.version else nil)
 end
 
 -- Stores the versions (`versions`) when they changed, and after a window
@@ -1859,7 +1859,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 				for line in string.gmatch(result.stdout, "[^\n]+") do
 					local key, rest = string.match(line, "^@@ (%S+) ?(.*)$")
 					if key == "latest" then
-						local latest = radar.version_line(rest)
+						local latest = simul.version_line(rest)
 						if latest ~= nil then
 							Proc.latest = latest
 						end
@@ -1943,7 +1943,7 @@ local function check_versions()
 		local looked = Proc.looked[pane]
 		local due = Proc.due[pane]
 		local launch = if latest ~= nil and looked ~= nil then launch_of(pane) else nil
-		local outdated = launch ~= nil and launch.version ~= nil and radar.version_compare(launch.version :: string, latest :: string) < 0
+		local outdated = launch ~= nil and launch.version ~= nil and simul.version_compare(launch.version :: string, latest :: string) < 0
 		if
 			requested
 			or heartbeat
@@ -2020,7 +2020,7 @@ local function run_background(asked: boolean)
 	end
 	local open = background_windows
 	local args: { string } = { "/bin/sh", "-c", BACKGROUND_SCRIPT, "sh", cli }
-	for _, key in radar.background_keys(open, math.max(BACKGROUND_KEYS, background_high)) do
+	for _, key in simul.background_keys(open, math.max(BACKGROUND_KEYS, background_high)) do
 		table.insert(args, key)
 	end
 	background_busy = true
@@ -2055,7 +2055,7 @@ local function run_background(asked: boolean)
 					if n ~= nil and n + BACKGROUND_PAST > background_high then
 						background_high = n + BACKGROUND_PAST
 					end
-					for _, row in radar.background_panes(info) do
+					for _, row in simul.background_panes(info) do
 						-- Since when it works or is quiet stays put while that holds, so
 						-- the value (and the lists built on it) do not change each look;
 						-- a quiet time that moved means a turn ran between two looks.
@@ -2330,7 +2330,7 @@ local layers_seen = ""
 -- else SIMUL_ROOTS, else the home folder (lib/new_folder.luau `layer_roots`).
 local function layer_roots(): string
 	local ok, raw = pcall(tern.kv.get, "settings")
-	local setting = radar.settings(if ok then raw else nil).project_root
+	local setting = simul.settings(if ok then raw else nil).project_root
 	local roots = tern.getenv("SIMUL_ROOTS")
 	-- The areas (the agent-areas areas file's areas, lib/areas_editor.luau) when there are any.
 	local ok_areas, areas = pcall(function()
@@ -2448,8 +2448,8 @@ local function watch_export(now: number)
 	if watching then
 		return
 	end
-	local lease = radar.lease(tern.kv.get("export_lease"))
-	if lease == nil or not radar.lease_stale(lease, now) then
+	local lease = simul.lease(tern.kv.get("export_lease"))
+	if lease == nil or not simul.lease_stale(lease, now) then
 		return
 	end
 	local current = publish.read(lease.dir)
@@ -2466,11 +2466,11 @@ local function watch_export(now: number)
 			return
 		end
 		local stamp = os.time()
-		local held = radar.lease(tern.kv.get("export_lease"))
-		if held ~= nil and not radar.lease_stale(held, stamp) then
+		local held = simul.lease(tern.kv.get("export_lease"))
+		if held ~= nil and not simul.lease_stale(held, stamp) then
 			return
 		end
-		channel.send(lease.dir, radar.attention_file({}, false, stamp))
+		channel.send(lease.dir, simul.attention_file({}, false, stamp))
 		require("./lib/kv").shared(host_api, "export_lease", nil)
 	end)
 end

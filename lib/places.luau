@@ -8,7 +8,7 @@
 --
 -- A session's project comes from the directories of its shells and agents (not
 -- its plugin blocks, the home folder or `/`), named as an agent's project is
--- (`radar.project`): first the project named like the session, then the one
+-- (`simul.project`): first the project named like the session, then the one
 -- the window remembers for the session when that one is named like it, then
 -- the one most of its panes are in, then the remembered one. The window
 -- remembers each session's project (`places_v1:<window>` in kv), so a session
@@ -38,7 +38,7 @@ export type Memory = { [string]: Memo }
 
 export type Io = {
 	home: string?, -- the home folder, which is never a project's
-	project: (cwd: string) -> string, -- the project a directory is in (radar.project)
+	project: (cwd: string) -> string, -- the project a directory is in (simul.project)
 	folder: (dir: string) -> boolean, -- whether the directory is there
 	repo: (dir: string) -> boolean, -- whether the directory holds `.git`
 }

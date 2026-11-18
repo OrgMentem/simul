@@ -23,7 +23,7 @@
 -- `tern.chrome.refresh` redraws it on a change).
 
 local cache = require("../cache")
-local radar = require("../radar")
+local simul = require("../simul")
 local Model = require("./model")
 
 local W = {}
@@ -64,11 +64,11 @@ export type Commands = { head: string, open: string }
 local SHORT_LABELS: { [string]: string } = { waiting = "waits" }
 
 -- The agent's short name: its title's tag ("W3"), else its title, clipped.
-function W.short(agent: radar.Agent): string
-	return radar.short_title(agent.name)
+function W.short(agent: simul.Agent): string
+	return simul.short_title(agent.name)
 end
 
-function W.reason(agent: radar.Agent): string
+function W.reason(agent: simul.Agent): string
 	local kind = agent.reason_kind
 	local label = if kind ~= nil then SHORT_LABELS[kind] or Model.LABELS[kind] else nil
 	if label ~= nil then
@@ -80,7 +80,7 @@ function W.reason(agent: radar.Agent): string
 	return if agent.state == "waiting_input" then "waits" else "finished"
 end
 
-local function failed(agent: radar.Agent): boolean
+local function failed(agent: simul.Agent): boolean
 	return agent.result == "failed" or agent.reason_kind == "failed"
 end
 
@@ -148,7 +148,7 @@ end
 -- within 38, so Tern never squeezes a label. Labels stay short ("#n");
 -- the agent's name leads the text, the tone carries the severity, and
 -- every clip lands on a UTF-8 boundary.
-function W.card(queue: { radar.Agent }, counts: Counts, now: number): { CardRow }
+function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow }
 	local rows: { CardRow } = {}
 	for i, agent in queue do
 		if i > W.TOOLTIP_ROWS then
@@ -202,10 +202,10 @@ function W.card(queue: { radar.Agent }, counts: Counts, now: number): { CardRow 
 	return rows
 end
 
--- The widget's view. `queue` is radar.attention's order. The tooltip's
+-- The widget's view. `queue` is simul.attention's order. The tooltip's
 -- `label: value` rows stay for older clients; `card` carries the same
 -- information as structured rows on 0.9.27 (the client's card wins).
-function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: Commands): View
+function W.view(queue: { simul.Agent }, counts: Counts, now: number, commands: Commands): View
 	local n = #queue
 	local also = string.format("Also: %d working · %d idle", counts.working, counts.idle)
 	if n == 0 then
@@ -349,7 +349,7 @@ end
 
 -- With each list the poll builds: rebuilds the view from the queue and redraws
 -- the widget when it changed.
-function W.update(queue: { radar.Agent }, counts: Counts, now: number)
+function W.update(queue: { simul.Agent }, counts: Counts, now: number)
 	local commands = state.commands
 	if commands == nil then
 		return

@@ -1,6 +1,6 @@
 --!strict
 -- Simul's prompt-cache logic: pure, no `tern` calls, so
--- `tests/radar.test.luau` runs it under the plain `luau` CLI. The host half
+-- `tests/simul.test.luau` runs it under the plain `luau` CLI. The host half
 -- (`host.luau`) reads an omp transcript's tail and hands the decoded entries to
 -- `observe`; the window half turns what it finds into a `State` per agent.
 --

@@ -3,7 +3,7 @@
 -- role's name (`omp --model slow`): omp resolves it, applies its thinking
 -- suffix and records the role in the session, which a resolved model id
 -- (`--model anthropic/claude-opus-5-5`) does not (omp 18.22.0, 2026-11-17).
-local radar = require("../radar")
+local simul = require("../simul")
 
 local StartOptions = {}
 
@@ -59,14 +59,14 @@ function StartOptions.command(options: Options?, overlay_path: string?): string
 	local thinking = options.thinking
 	local role = options.model
 	if role ~= nil and role ~= "" and role ~= "default" then
-		command ..= " --model " .. radar.shell_quote(role)
+		command ..= " --model " .. simul.shell_quote(role)
 	end
 	if thinking ~= nil and thinking ~= "auto" and thinking ~= "" then
-		command ..= " --thinking " .. radar.shell_quote(thinking)
+		command ..= " --thinking " .. simul.shell_quote(thinking)
 	end
 	if options.worktree == true then
 		assert(overlay_path ~= nil and overlay_path ~= "", "worktree start needs a config overlay")
-		command ..= " --config " .. radar.shell_quote(overlay_path :: string)
+		command ..= " --config " .. simul.shell_quote(overlay_path :: string)
 	end
 	return command
 end

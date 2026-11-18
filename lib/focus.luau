@@ -16,7 +16,7 @@
 -- 3. The host needs no focus. Its stale export has no focus key. Its repos
 --    roots respect projects_folder:false regardless of the switch.
 -- 4. Only an enabled poll calls Areas.which, cached by cwd + the main-checkout
---    anchor from project_of/radar.repo. Areas file content changes clear the
+--    anchor from project_of/simul.repo. Areas file content changes clear the
 --    cache. A quiet poll and a render make zero calls. Remote agents have
 --    no areas: areas file paths describe this Mac, not another host's disk.
 -- 5. Live schema 2 adds focus:{mode:string|null,view:[names]|null}; nil view
@@ -24,7 +24,7 @@
 --    including [] for no match. Off or live:false adds no keys. Semantic
 --    keys include focus/areas only when enabled; there is no timer write
 --    beyond the existing heartbeat. The readers remain unchanged.
--- On-route: radar.settings({domain_focus=true}); the existing Sheets.SETTINGS row.
+-- On-route: simul.settings({domain_focus=true}); the existing Sheets.SETTINGS row.
 -- Tests inject file IO into the poll boundary. The fixture-only sandbox
 -- route uses SIMUL_AREA_FOCUS=1 and SIMUL_FIXTURE_EXPORT=1,
 -- temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a sketchybar stub first on PATH.
@@ -72,9 +72,9 @@
 -- | 34 | marker jump, window.luau:2651 | view | Marker positions refer to the visible queue. |
 -- | 35 | recent/back jumps, window.luau:2668; history commands | view | History stays raw; target selection respects focus. |
 -- | 36 | jump after dismiss, window.luau:2737 | view | Dismiss never jumps to a hidden successor. |
--- | 37 | export queue/active, radar.luau:1697,1789; window.luau:1785 | view | The bar lists the lease holder's visible queue only. |
--- | 38 | lease n, window.luau:1786,1793; radar.luau:1891 | view | Hidden queues cannot win over visible work. |
--- | 39 | export elsewhere, window.luau:1785; radar.queue_key | raw | Count own hidden needs once by subtracting visible needs. |
+-- | 37 | export queue/active, simul.luau:1697,1789; window.luau:1785 | view | The bar lists the lease holder's visible queue only. |
+-- | 38 | lease n, window.luau:1786,1793; simul.luau:1891 | view | Hidden queues cannot win over visible work. |
+-- | 39 | export elsewhere, window.luau:1785; simul.queue_key | raw | Count own hidden needs once by subtracting visible needs. |
 -- | 40 | list/queue transport and keys, lib/wmodel.luau:364,556; lib/model.luau:554 | raw | Rosters must retain hidden agents and their metadata. |
 -- | 41 | merged lists/owner routes, window.luau:640,683; lib/wmodel.luau:708 | raw | A later roster view can reveal every original agent. |
 -- | 42 | snooze wake timer, roster.luau:5429; lib/snooze.luau:362 | raw | Hidden snoozes still expire. |

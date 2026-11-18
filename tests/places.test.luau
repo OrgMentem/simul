@@ -5,7 +5,7 @@
 -- showed a pane. The file checks are a fake machine.
 local C = require("../lib/contracts")
 local Places = require("../lib/places")
-local radar = require("../radar")
+local simul = require("../simul")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -32,7 +32,7 @@ local repo_calls: { string } = {}
 local IO: Places.Io = {
 	home = HOME,
 	project = function(cwd: string): string
-		return radar.project(cwd, function(dir: string): boolean
+		return simul.project(cwd, function(dir: string): boolean
 			return repos[dir] == true
 		end)
 	end,

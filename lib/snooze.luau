@@ -13,7 +13,7 @@
 -- it (its menu, `S`), its state changes, or its cache reaches its wake time:
 -- a snooze always wakes. Each snoozed card sets its own wake time, in minutes
 -- before its cache goes cold, in a row under its header (Snooze.row; stored
--- with the spell, radar.snooze_alert); the `snooze_alert` setting is the
+-- with the spell, simul.snooze_alert); the `snooze_alert` setting is the
 -- default. A card whose cache is cold or unknown cannot be snoozed.
 --
 -- The idle lane is in tiers: warm cache first (snoozed cards and warm idle

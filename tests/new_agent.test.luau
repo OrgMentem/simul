@@ -107,7 +107,7 @@ local reopened = NewAgent.create(options_ctx, "/work/alpha", true)
 check("reopened form does not remember options", reopened.options.model == "default" and reopened.options.thinking == "auto")
 local linked = table.clone(sample.list.agents[1])
 linked.cwd = "/home/me/.omp/wt/ledger-app/quiet-pine"
-linked.project = require("../radar").project(linked.cwd, function(dir) return dir == linked.cwd end)
+linked.project = require("../simul").project(linked.cwd, function(dir) return dir == linked.cwd end)
 local linked_projects = NewAgent.projects({ now = sample.now, list = { agents = { linked } } })
 check("linked worktree groups by its folder name, not unknown", linked.project == "quiet-pine" and linked_projects[1].name == "quiet-pine")
 -- A message typed into the search (carry-over): text that names no project and

@@ -1,5 +1,5 @@
--- Run with: luau tests/radar.test.luau
-local radar = require("../radar")
+-- Run with: luau tests/simul.test.luau
+local simul = require("../simul")
 local cache = require("../cache")
 
 local failures = 0
@@ -12,8 +12,8 @@ local function check(name: string, ok: boolean, detail: string?)
 	end
 end
 
-local function agent(pane: number, state: string, since: number, extra: { [string]: any }?): radar.Agent
-	local a: radar.Agent = {
+local function agent(pane: number, state: string, since: number, extra: { [string]: any }?): simul.Agent
+	local a: simul.Agent = {
 		pane = pane, state = state, name = "a" .. pane, project = "", cwd = "", since = since,
 		focused = false, alert = false,
 	}
@@ -39,7 +39,7 @@ do
 		agent(9, "waiting_input", 0, { alert = true }), -- idle to waiting: Tern announced it, so no toast
 	}
 	local got = {}
-	for _, a in radar.newly_waiting(prev, now) do
+	for _, a in simul.newly_waiting(prev, now) do
 		table.insert(got, a.pane)
 	end
 	local text = table.concat(got, ",")
@@ -52,18 +52,18 @@ do
 		agent(12, "waiting_input", 0, { alert = true }),
 		agent(13, "waiting_input", 0, { alert = true }),
 	}
-	local kept = radar.newly_waiting(prev3, now3)
+	local kept = simul.newly_waiting(prev3, now3)
 	check("a poll leaves Tern's alerted waits out", #kept == 1 and kept[1].pane == 11)
 end
 
 -- finish_kind: done and failed notify unless the pane is focused or Tern alerted.
 do
-	check("done notifies finished", radar.finish_kind("done", agent(1, "idle", 0)) == "finished")
-	check("failed notifies failed", radar.finish_kind("failed", agent(1, "idle", 0)) == "failed")
-	check("exited is not a finished turn", radar.finish_kind("exited", agent(1, "idle", 0)) == nil)
-	check("closed is not a finished turn", radar.finish_kind("closed", agent(1, "idle", 0)) == nil)
-	check("the focused pane does not notify", radar.finish_kind("done", agent(1, "idle", 0, { focused = true })) == nil)
-	check("a finish Tern announced does not notify", radar.finish_kind("failed", agent(1, "idle", 0, { alert = true })) == nil)
+	check("done notifies finished", simul.finish_kind("done", agent(1, "idle", 0)) == "finished")
+	check("failed notifies failed", simul.finish_kind("failed", agent(1, "idle", 0)) == "failed")
+	check("exited is not a finished turn", simul.finish_kind("exited", agent(1, "idle", 0)) == nil)
+	check("closed is not a finished turn", simul.finish_kind("closed", agent(1, "idle", 0)) == nil)
+	check("the focused pane does not notify", simul.finish_kind("done", agent(1, "idle", 0, { focused = true })) == nil)
+	check("a finish Tern announced does not notify", simul.finish_kind("failed", agent(1, "idle", 0, { alert = true })) == nil)
 end
 
 -- track: keeps times of unchanged states, stamps changed and new ones, keeps
@@ -75,16 +75,16 @@ do
 		["8"] = { state = "idle", at = 50, seen = 100 },
 		["9"] = { state = "idle", at = 50, seen = 50 },
 	}
-	local out, changed = radar.track(since, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 200)
+	local out, changed = simul.track(since, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 200)
 	check("track keeps unchanged time", out["1"].at == 100)
 	check("track stamps changed state", out["2"].at == 200 and out["2"].state == "idle")
 	check("track stamps new pane", out["3"].at == 200)
 	check("track keeps a recently seen unlisted pane", out["8"] ~= nil and out["8"].at == 50)
 	check("track drops a pane no window listed for long", out["9"] == nil)
 	check("track reports change", changed)
-	local _, again = radar.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 210)
+	local _, again = simul.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 210)
 	check("track reports no change when nothing moved", not again)
-	local later, renewed = radar.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 250)
+	local later, renewed = simul.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 250)
 	check("track renews seen of a listed pane", renewed and later["1"].seen == 250 and later["1"].at == 100)
 	check("track drops the unlisted pane once stale", later["8"] == nil)
 end
@@ -93,61 +93,61 @@ end
 -- dismissal with `auto`: it holds with the spell, across a renewal of `seen`,
 -- and goes with it when the state changes, as the dismissal does.
 do
-	local since: radar.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working" } }
-	local auto = radar.dismiss(since, 1, true)
-	local manual = radar.dismiss(since, 1)
+	local since: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working" } }
+	local auto = simul.dismiss(since, 1, true)
+	local manual = simul.dismiss(since, 1)
 	check("an automatic dismissal is a dismissal marked auto", auto["1"].dismissed == true and auto["1"].auto == true and since["1"].dismissed == nil)
 	check("a dismissal by hand is not marked auto", manual["1"].dismissed == true and manual["1"].auto == nil)
-	local renewed = radar.track(auto, { { pane = 1, state = "idle" } }, 100 + 61)
+	local renewed = simul.track(auto, { { pane = 1, state = "idle" } }, 100 + 61)
 	check("the auto mark holds while the spell does, also when seen renews", renewed["1"].auto == true and renewed["1"].dismissed == true and renewed["1"].seen == 161)
-	local working = radar.track(renewed, { { pane = 1, state = "working" } }, 170)
+	local working = simul.track(renewed, { { pane = 1, state = "working" } }, 170)
 	check("a new state ends the dismissal and its auto mark", working["1"].dismissed == nil and working["1"].auto == nil)
-	local read = radar.since({ ["1"] = { state = "idle", at = 1, auto = true }, ["2"] = { state = "idle", at = 1, dismissed = true, auto = true } })
+	local read = simul.since({ ["1"] = { state = "idle", at = 1, auto = true }, ["2"] = { state = "idle", at = 1, dismissed = true, auto = true } })
 	check("a stored auto mark counts only with its dismissal", read["1"].auto == nil and read["2"].auto == true)
 	-- A poll that waited may hold an agent of an older spell: its dismissal
 	-- names that spell, and a newer one another window stored stays as it is.
-	local newer: radar.Since = { ["1"] = { state = "waiting_input", at = 130, seen = 130, from = "idle" } }
-	check("a dismissal for a spell that has moved on changes nothing", radar.dismiss(newer, 1, true, { state = "idle", at = 100 }) == newer)
-	check("a dismissal for the stored spell goes through", radar.dismiss(since, 1, true, { state = "idle", at = 100 })["1"].dismissed == true)
+	local newer: simul.Since = { ["1"] = { state = "waiting_input", at = 130, seen = 130, from = "idle" } }
+	check("a dismissal for a spell that has moved on changes nothing", simul.dismiss(newer, 1, true, { state = "idle", at = 100 }) == newer)
+	check("a dismissal for the stored spell goes through", simul.dismiss(since, 1, true, { state = "idle", at = 100 })["1"].dismissed == true)
 	-- Another idle spell in the same second (work and idle again within it):
 	-- the state before began at another time, so it is another spell.
-	local same_second: radar.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working", from_at = 100 } }
-	check("a new spell in the same second is still another spell", radar.dismiss(same_second, 1, true, { state = "idle", at = 100, from_at = 40 }) == same_second)
+	local same_second: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working", from_at = 100 } }
+	check("a new spell in the same second is still another spell", simul.dismiss(same_second, 1, true, { state = "idle", at = 100, from_at = 40 }) == same_second)
 end
 
 -- Snooze (0.79.0): a dismissal marked snoozed; it holds with the spell, goes
 -- with it when the state changes, and wake takes it back.
 do
-	local since: radar.Since = { ["1"] = { state = "waiting_input", at = 100, seen = 100, from = "working" } }
-	local snoozed = radar.dismiss(since, 1, nil, nil, true)
+	local since: simul.Since = { ["1"] = { state = "waiting_input", at = 100, seen = 100, from = "working" } }
+	local snoozed = simul.dismiss(since, 1, nil, nil, true)
 	check("a snooze is a dismissal marked snoozed", snoozed["1"].dismissed == true and snoozed["1"].snoozed == true and since["1"].snoozed == nil)
-	local renewed = radar.track(snoozed, { { pane = 1, state = "waiting_input" } }, 100 + 61)
+	local renewed = simul.track(snoozed, { { pane = 1, state = "waiting_input" } }, 100 + 61)
 	check("the snooze holds while the spell does", renewed["1"].snoozed == true and renewed["1"].dismissed == true)
-	check("a new state ends the snooze", radar.track(renewed, { { pane = 1, state = "working" } }, 170)["1"].snoozed == nil)
-	local woken = radar.wake(renewed, 1)
+	check("a new state ends the snooze", simul.track(renewed, { { pane = 1, state = "working" } }, 170)["1"].snoozed == nil)
+	local woken = simul.wake(renewed, 1)
 	check("wake takes the snooze and the dismissal back, the spell stays", woken["1"].dismissed == nil and woken["1"].snoozed == nil and woken["1"].at == 100)
-	check("wake leaves an agent that is not dismissed as it is", radar.wake(since, 1) == since)
-	local read = radar.since({ ["1"] = { state = "idle", at = 1, snoozed = true }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true } })
+	check("wake leaves an agent that is not dismissed as it is", simul.wake(since, 1) == since)
+	local read = simul.since({ ["1"] = { state = "idle", at = 1, snoozed = true }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true } })
 	check("a stored snooze counts only with its dismissal", read["1"].snoozed == nil and read["2"].snoozed == true)
 	-- A snoozed card's own wake time (0.82.0): only on a snooze, kept with the
 	-- spell, gone with a wake or a new snooze.
-	local own = radar.snooze_alert(renewed, 1, "10")
+	local own = simul.snooze_alert(renewed, 1, "10")
 	check("a snoozed pane takes its own wake time", own["1"].snooze_alert == "10" and renewed["1"].snooze_alert == nil)
-	check("a pane that is not snoozed takes none", radar.snooze_alert(since, 1, "10") == since)
-	check("the wake time holds with the spell", radar.track(own, { { pane = 1, state = "waiting_input" } }, 200)["1"].snooze_alert == "10")
-	check("wake and a new snooze drop it", radar.wake(own, 1)["1"].snooze_alert == nil and radar.dismiss(own, 1, nil, nil, true)["1"].snooze_alert == nil)
-	check("a stored wake time counts only with its snooze", radar.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true, snooze_alert = "2" } })["2"].snooze_alert == "2" and radar.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" } })["1"].snooze_alert == nil)
+	check("a pane that is not snoozed takes none", simul.snooze_alert(since, 1, "10") == since)
+	check("the wake time holds with the spell", simul.track(own, { { pane = 1, state = "waiting_input" } }, 200)["1"].snooze_alert == "10")
+	check("wake and a new snooze drop it", simul.wake(own, 1)["1"].snooze_alert == nil and simul.dismiss(own, 1, nil, nil, true)["1"].snooze_alert == nil)
+	check("a stored wake time counts only with its snooze", simul.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true, snooze_alert = "2" } })["2"].snooze_alert == "2" and simul.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" } })["1"].snooze_alert == nil)
 end
 
 -- track records when the state before this one began (`from_at`), keeps it
 -- while the state holds, and reads it back only as a number.
 do
-	local working = radar.track({}, { { pane = 1, state = "working" } }, 100)
-	local idle = radar.track(working, { { pane = 1, state = "idle" } }, 160)
+	local working = simul.track({}, { { pane = 1, state = "working" } }, 100)
+	local idle = simul.track(working, { { pane = 1, state = "idle" } }, 160)
 	check("a new spell records when the one before it began", idle["1"].from == "working" and idle["1"].from_at == 100 and idle["1"].at == 160)
-	local renewed = radar.track(idle, { { pane = 1, state = "idle" } }, 160 + 61)
+	local renewed = simul.track(idle, { { pane = 1, state = "idle" } }, 160 + 61)
 	check("the working start holds while the spell does", renewed["1"].from_at == 100)
-	check("a stored working start reads back only as a number", radar.since({ ["1"] = { state = "idle", at = 1, from_at = "x" } })["1"].from_at == nil)
+	check("a stored working start reads back only as a number", simul.since({ ["1"] = { state = "idle", at = 1, from_at = "x" } })["1"].from_at == nil)
 end
 
 -- track: a window that opens after none ran finds every `seen` old, and Tern
@@ -155,22 +155,22 @@ end
 -- window has watched as long as an unlisted pane is kept, so a finished turn
 -- (from, a restart's turn, a dismissal) survives the relaunch.
 do
-	local since: radar.Since = {
+	local since: simul.Since = {
 		["1"] = { state = "idle", at = 900, seen = 1000, from = "working" },
 		["2"] = { state = "idle", at = 800, seen = 1000, from = "working", restarted = true, turn = true },
 		["3"] = { state = "idle", at = 700, seen = 1000, from = "working", dismissed = true },
 	}
-	local first = radar.track(since, { { pane = 1, state = "idle" } }, 3600, 3600)
+	local first = simul.track(since, { { pane = 1, state = "idle" } }, 3600, 3600)
 	check("a window's first poll keeps the spells of agents it does not list yet", first["2"] == since["2"] and first["3"] == since["3"])
-	local second = radar.track(first, { { pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 3601, 3600)
+	local second = simul.track(first, { { pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 3601, 3600)
 	local late = second["2"]
 	check(
 		"an agent listed late keeps its finished turn",
-		late.at == 800 and radar.needs_you(agent(2, "idle", late.at, { from = late.from, restarted = late.restarted, turn = late.turn }))
+		late.at == 800 and simul.needs_you(agent(2, "idle", late.at, { from = late.from, restarted = late.restarted, turn = late.turn }))
 	)
 	check("an agent listed late keeps its dismissal", second["3"].dismissed == true and second["3"].at == 700)
-	check("a spell the window never lists stays two minutes past its start", radar.track(first, { { pane = 1, state = "idle" } }, 3719, 3600)["2"] ~= nil)
-	local gone = radar.track(first, { { pane = 1, state = "idle" } }, 3720, 3600)
+	check("a spell the window never lists stays two minutes past its start", simul.track(first, { { pane = 1, state = "idle" } }, 3719, 3600)["2"] ~= nil)
+	local gone = simul.track(first, { { pane = 1, state = "idle" } }, 3720, 3600)
 	check("then it goes", gone["2"] == nil and gone["3"] == nil)
 end
 
@@ -179,131 +179,131 @@ end
 -- runs each omp again in its pane. The window listed idle panes as exited
 -- for 2 to 3 s, then idle, and their finished turns left the queue.
 do
-	local function card(pane: number, s: radar.Spell, extra: { [string]: any }?): radar.Agent
+	local function card(pane: number, s: simul.Spell, extra: { [string]: any }?): simul.Agent
 		local a = agent(pane, s.state, s.at, { from = s.from, looked = s.looked, dismissed = s.dismissed, restarted = s.restarted, turn = s.turn, alerted = s.alerted })
 		for key, value in extra or {} do
 			(a :: any)[key] = value
 		end
 		return a
 	end
-	local since: radar.Since = {
+	local since: simul.Since = {
 		["1"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800, looked = true, result = "done" },
 		["2"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800, dismissed = true },
 		["3"] = { state = "idle", at = 900, seen = 990 }, -- never in the queue
 		["4"] = { state = "working", at = 950, seen = 990, from = "idle" },
 	}
-	local exited = radar.track(since, {
+	local exited = simul.track(since, {
 		{ pane = 1, state = "exited" }, { pane = 2, state = "exited" }, { pane = 3, state = "exited" }, { pane = 4, state = "exited" },
 	}, 1001)
 	check("an exit holds the idle spell it cuts short", exited["1"].held ~= nil and exited["1"].held.at == 900 and exited["1"].held.held == nil and exited["4"].held == nil)
-	local gone = radar.track(radar.since(exited), {}, 1002)
-	local back = radar.track(gone, {
+	local gone = simul.track(simul.since(exited), {}, 1002)
+	local back = simul.track(gone, {
 		{ pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" }, { pane = 4, state = "idle" },
 	}, 1004)
 	local one = back["1"]
 	check(
 		"a finished turn comes back whole when its omp runs again in place",
 		one.at == 900 and one.from == "working" and one.from_at == 800 and one.looked == true and one.result == "done" and one.held == nil
-			and radar.needs_you(card(1, one)) and not radar.unseen(card(1, one))
+			and simul.needs_you(card(1, one)) and not simul.unseen(card(1, one))
 	)
-	check("a dismissed turn stays dismissed", back["2"].dismissed == true and back["2"].at == 900 and not radar.needs_you(card(2, back["2"])))
-	check("an idle agent that did not need you still does not", back["3"].at == 900 and not radar.needs_you(card(3, back["3"])))
-	check("a turn cut short by the exit is a new spell", back["4"].from == "exited" and back["4"].at == 1004 and not radar.needs_you(card(4, back["4"])))
-	local late = radar.track(exited, { { pane = 1, state = "idle" } }, 1001 + 120)
-	check("an exit longer than an unlisted pane is kept ends the spell", late["1"].from == "exited" and late["1"].at == 1121 and not radar.finished(card(1, late["1"])))
+	check("a dismissed turn stays dismissed", back["2"].dismissed == true and back["2"].at == 900 and not simul.needs_you(card(2, back["2"])))
+	check("an idle agent that did not need you still does not", back["3"].at == 900 and not simul.needs_you(card(3, back["3"])))
+	check("a turn cut short by the exit is a new spell", back["4"].from == "exited" and back["4"].at == 1004 and not simul.needs_you(card(4, back["4"])))
+	local late = simul.track(exited, { { pane = 1, state = "idle" } }, 1001 + 120)
+	check("an exit longer than an unlisted pane is kept ends the spell", late["1"].from == "exited" and late["1"].at == 1121 and not simul.finished(card(1, late["1"])))
 
 	-- Tern's alert outlasts the app: a turn that only the alert marked (its
 	-- spell began while no window watched) stays in the queue.
-	local alerted = radar.track({ ["5"] = { state = "idle", at = 900, seen = 990 } }, { { pane = 5, state = "idle", alert = true } }, 1000)
+	local alerted = simul.track({ ["5"] = { state = "idle", at = 900, seen = 990 } }, { { pane = 5, state = "idle", alert = true } }, 1000)
 	check("an alert on an idle spell is kept on it", alerted["5"].alerted == true and alerted["5"].at == 900)
-	local relaunched = radar.track(radar.since(alerted), { { pane = 5, state = "idle", alert = false } }, 1100)
+	local relaunched = simul.track(simul.since(alerted), { { pane = 5, state = "idle", alert = false } }, 1100)
 	local five = relaunched["5"]
-	check("the turn stays in the queue and unseen after Tern clears its alerts", five.alerted == true and radar.needs_you(card(5, five)) and radar.unseen(card(5, five)))
-	local looked = radar.track(relaunched, { { pane = 5, state = "idle", focused = true } }, 1110)
-	check("once looked at it stays, as a finished turn does", radar.needs_you(card(5, looked["5"])) and not radar.unseen(card(5, looked["5"])))
-	check("a new state ends it", radar.track(looked, { { pane = 5, state = "working" } }, 1120)["5"].alerted == nil)
-	local exit_alert = radar.track({ ["6"] = { state = "exited", at = 900, seen = 990 } }, { { pane = 6, state = "idle", alert = true } }, 1200)
-	local kept_exit = radar.track(exit_alert, { { pane = 6, state = "idle", alert = true } }, 1210)
+	check("the turn stays in the queue and unseen after Tern clears its alerts", five.alerted == true and simul.needs_you(card(5, five)) and simul.unseen(card(5, five)))
+	local looked = simul.track(relaunched, { { pane = 5, state = "idle", focused = true } }, 1110)
+	check("once looked at it stays, as a finished turn does", simul.needs_you(card(5, looked["5"])) and not simul.unseen(card(5, looked["5"])))
+	check("a new state ends it", simul.track(looked, { { pane = 5, state = "working" } }, 1120)["5"].alerted == nil)
+	local exit_alert = simul.track({ ["6"] = { state = "exited", at = 900, seen = 990 } }, { { pane = 6, state = "idle", alert = true } }, 1200)
+	local kept_exit = simul.track(exit_alert, { { pane = 6, state = "idle", alert = true } }, 1210)
 	check("Tern's alert for an omp's exit is kept on no spell", exit_alert["6"].alerted == nil and kept_exit["6"].alerted == nil)
 	local restarted = card(7, { state = "idle", at = 900, seen = 990, restarted = true, alerted = true })
-	check("a restart's spell counts only the turn it carries", not radar.finished(restarted) and not radar.unseen(restarted))
+	check("a restart's spell counts only the turn it carries", not simul.finished(restarted) and not simul.unseen(restarted))
 
 	-- An alert during a spell that came back after an exit is the exit's: it
 	-- marks nothing, before or after the focus clears it, and a window that
 	-- read the alert before another saw it clear marks nothing either.
-	local plain: radar.Since = { ["8"] = { state = "idle", at = 900, seen = 990 } }
-	local out8 = radar.track(plain, { { pane = 8, state = "exited", alert = true } }, 1000)
-	local back8 = radar.track(out8, { { pane = 8, state = "idle", alert = true } }, 1002)
-	local still8 = radar.track(back8, { { pane = 8, state = "idle", alert = true } }, 1005)
-	local seen8 = radar.track(still8, { { pane = 8, state = "idle", focused = true } }, 1010)
-	local stale8 = radar.track(radar.since(seen8), { { pane = 8, state = "idle", alert = true } }, 1011)
+	local plain: simul.Since = { ["8"] = { state = "idle", at = 900, seen = 990 } }
+	local out8 = simul.track(plain, { { pane = 8, state = "exited", alert = true } }, 1000)
+	local back8 = simul.track(out8, { { pane = 8, state = "idle", alert = true } }, 1002)
+	local still8 = simul.track(back8, { { pane = 8, state = "idle", alert = true } }, 1005)
+	local seen8 = simul.track(still8, { { pane = 8, state = "idle", focused = true } }, 1010)
+	local stale8 = simul.track(simul.since(seen8), { { pane = 8, state = "idle", alert = true } }, 1011)
 	check(
 		"the exit's alert on a spell that comes back is kept on nothing",
 		back8["8"].at == 900 and back8["8"].returned == true and still8["8"].alerted == nil and seen8["8"].alerted == nil
-			and stale8["8"].alerted == nil and not radar.needs_you(card(8, stale8["8"]))
+			and stale8["8"].alerted == nil and not simul.needs_you(card(8, stale8["8"]))
 	)
-	check("a new turn's spell is no longer returned", radar.track(stale8, { { pane = 8, state = "working" } }, 1020)["8"].returned == nil)
-	local quick = radar.finish(stale8, 8, "done", 1030)
+	check("a new turn's spell is no longer returned", simul.track(stale8, { { pane = 8, state = "working" } }, 1020)["8"].returned == nil)
+	local quick = simul.finish(stale8, 8, "done", 1030)
 	check(
 		"a turn no poll saw work ends the spell that came back, and its alert is kept",
-		quick["8"].returned == nil and quick["8"].at == 1030 and quick["8"].from == "working" and radar.needs_you(card(8, quick["8"]))
-			and radar.track(quick, { { pane = 8, state = "idle", alert = true } }, 1031)["8"].alerted == true
-			and radar.finish(stale8, 8, "exited", 1030)["8"].returned == true
+		quick["8"].returned == nil and quick["8"].at == 1030 and quick["8"].from == "working" and simul.needs_you(card(8, quick["8"]))
+			and simul.track(quick, { { pane = 8, state = "idle", alert = true } }, 1031)["8"].alerted == true
+			and simul.finish(stale8, 8, "exited", 1030)["8"].returned == true
 	)
-	local dismissed8 = radar.dismiss(stale8, 8, nil, nil)
-	local renewed8 = radar.finish(dismissed8, 8, "failed", 1040)["8"]
-	check("it ends the dismissal that came back too", renewed8.dismissed == nil and radar.needs_you(card(8, renewed8)))
-	local quick_exit = radar.finish(out8, 8, "done", 1001)
-	local after_exit = radar.track(quick_exit, { { pane = 8, state = "idle", alert = true } }, 1002)
+	local dismissed8 = simul.dismiss(stale8, 8, nil, nil)
+	local renewed8 = simul.finish(dismissed8, 8, "failed", 1040)["8"]
+	check("it ends the dismissal that came back too", renewed8.dismissed == nil and simul.needs_you(card(8, renewed8)))
+	local quick_exit = simul.finish(out8, 8, "done", 1001)
+	local after_exit = simul.track(quick_exit, { { pane = 8, state = "idle", alert = true } }, 1002)
 	check(
 		"a turn that ends before a poll sees the pane idle again ends the held spell",
 		quick_exit["8"].state == "working" and quick_exit["8"].held == nil and after_exit["8"].from == "working" and after_exit["8"].returned == nil
-			and after_exit["8"].alerted == true and radar.needs_you(card(8, after_exit["8"])) and after_exit["8"].result == "done"
+			and after_exit["8"].alerted == true and simul.needs_you(card(8, after_exit["8"])) and after_exit["8"].result == "done"
 	)
-	check("an exit result keeps the hold", radar.finish(out8, 8, "exited", 1001)["8"].held ~= nil)
-	local alerted9 = radar.track({ ["9"] = { state = "idle", at = 900, seen = 990, alerted = true } }, { { pane = 9, state = "exited" } }, 1000)
-	check("an alert from before the exit comes back with the spell", radar.track(alerted9, { { pane = 9, state = "idle", alert = true } }, 1002)["9"].alerted == true)
+	check("an exit result keeps the hold", simul.finish(out8, 8, "exited", 1001)["8"].held ~= nil)
+	local alerted9 = simul.track({ ["9"] = { state = "idle", at = 900, seen = 990, alerted = true } }, { { pane = 9, state = "exited" } }, 1000)
+	check("an alert from before the exit comes back with the spell", simul.track(alerted9, { { pane = 9, state = "idle", alert = true } }, 1002)["9"].alerted == true)
 
 	-- A card acted on while the exit lasts acts on the spell the exit holds.
-	local held: radar.Since = radar.track({ ["10"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800 } }, { { pane = 10, state = "exited" } }, 1000)
-	local dismissed = radar.dismiss(held, 10, nil, nil)
-	local back10 = radar.track(dismissed, { { pane = 10, state = "idle" } }, 1002)
-	check("a dismissal made during the exit comes back with the spell", back10["10"].dismissed == true and not radar.needs_you(card(10, back10["10"])))
-	local auto = radar.dismiss(held, 10, true, { state = "idle", at = 900, from_at = 800 })
+	local held: simul.Since = simul.track({ ["10"] = { state = "idle", at = 900, seen = 990, from = "working", from_at = 800 } }, { { pane = 10, state = "exited" } }, 1000)
+	local dismissed = simul.dismiss(held, 10, nil, nil)
+	local back10 = simul.track(dismissed, { { pane = 10, state = "idle" } }, 1002)
+	check("a dismissal made during the exit comes back with the spell", back10["10"].dismissed == true and not simul.needs_you(card(10, back10["10"])))
+	local auto = simul.dismiss(held, 10, true, { state = "idle", at = 900, from_at = 800 })
 	check("an automatic dismissal of the held spell's card is kept", auto["10"].held.dismissed == true and auto["10"].held.auto == true)
-	check("a dismissal of another spell changes nothing", radar.dismiss(held, 10, true, { state = "idle", at = 950, from_at = 800 }) == held)
-	local woke = radar.track(radar.wake(radar.dismiss(held, 10, nil, nil, true), 10), { { pane = 10, state = "idle" } }, 1002)
-	check("a wake during the exit comes back too", woke["10"].dismissed == nil and woke["10"].snoozed == nil and radar.needs_you(card(10, woke["10"])))
-	local snoozed = radar.since(radar.dismiss(held, 10, nil, nil, true))["10"]
-	check("a poll that reads the stored state again sees the held spell's snooze", radar.acted(snoozed).snoozed == true and radar.acted(snoozed).at == 900 and radar.acted(back10["10"]) == back10["10"])
-	check("since reads alerted and held back", radar.since({ ["1"] = { state = "exited", at = 1, alerted = true, held = { state = "idle", at = 0, held = { state = "idle", at = 0 } } } })["1"].held.held == nil)
+	check("a dismissal of another spell changes nothing", simul.dismiss(held, 10, true, { state = "idle", at = 950, from_at = 800 }) == held)
+	local woke = simul.track(simul.wake(simul.dismiss(held, 10, nil, nil, true), 10), { { pane = 10, state = "idle" } }, 1002)
+	check("a wake during the exit comes back too", woke["10"].dismissed == nil and woke["10"].snoozed == nil and simul.needs_you(card(10, woke["10"])))
+	local snoozed = simul.since(simul.dismiss(held, 10, nil, nil, true))["10"]
+	check("a poll that reads the stored state again sees the held spell's snooze", simul.acted(snoozed).snoozed == true and simul.acted(snoozed).at == 900 and simul.acted(back10["10"]) == back10["10"])
+	check("since reads alerted and held back", simul.since({ ["1"] = { state = "exited", at = 1, alerted = true, held = { state = "idle", at = 0, held = { state = "idle", at = 0 } } } })["1"].held.held == nil)
 end
 
 -- track: remembers the state a pane left, and that a window had it focused.
 do
-	local first = radar.track({}, { { pane = 1, state = "working" } }, 100)
+	local first = simul.track({}, { { pane = 1, state = "working" } }, 100)
 	check("track gives a new pane no previous state", first["1"].from == nil and first["1"].looked == nil)
-	local idle = radar.track(first, { { pane = 1, state = "idle" } }, 110)
+	local idle = simul.track(first, { { pane = 1, state = "idle" } }, 110)
 	check("track records the state a pane left", idle["1"].from == "working" and idle["1"].at == 110 and idle["1"].looked == nil)
-	local still = radar.track(idle, { { pane = 1, state = "idle" } }, 115)
+	local still = simul.track(idle, { { pane = 1, state = "idle" } }, 115)
 	check("track keeps from while the state holds", still["1"].from == "working" and still["1"].at == 110)
-	local looked, changed = radar.track(idle, { { pane = 1, state = "idle", focused = true } }, 120)
+	local looked, changed = simul.track(idle, { { pane = 1, state = "idle", focused = true } }, 120)
 	check("track marks a pane looked once it is focused", looked["1"].looked == true and looked["1"].from == "working" and looked["1"].at == 110 and changed)
-	local again, changed_again = radar.track(looked, { { pane = 1, state = "idle", focused = true } }, 121)
+	local again, changed_again = simul.track(looked, { { pane = 1, state = "idle", focused = true } }, 121)
 	check("track writes the focus mark once", again["1"].looked == true and not changed_again)
-	local after = radar.track(looked, { { pane = 1, state = "idle" } }, 130)
+	local after = simul.track(looked, { { pane = 1, state = "idle" } }, 130)
 	check("track keeps looked when the pane loses focus", after["1"].looked == true)
-	local next_turn = radar.track(looked, { { pane = 1, state = "working" } }, 140)
+	local next_turn = simul.track(looked, { { pane = 1, state = "working" } }, 140)
 	check("track clears looked on a new state", next_turn["1"].looked == nil and next_turn["1"].from == "idle")
-	local seen_focused = radar.track({}, { { pane = 2, state = "idle", focused = true } }, 150)
+	local seen_focused = simul.track({}, { { pane = 2, state = "idle", focused = true } }, 150)
 	check("track marks a new pane looked when it is focused", seen_focused["2"].looked == true)
-	local renewed = radar.track(looked, { { pane = 1, state = "idle" } }, 200)
+	local renewed = simul.track(looked, { { pane = 1, state = "idle" } }, 200)
 	check("track keeps from and looked when renewing seen", renewed["1"].seen == 200 and renewed["1"].from == "working" and renewed["1"].looked == true)
 end
 
 -- since: keeps known keys of the right type from the stored map.
 do
-	local s = radar.since({
+	local s = simul.since({
 		["1"] = { state = "idle", at = 5, seen = 9, from = "working", looked = true },
 		["2"] = { state = "idle", at = 5 },
 		["3"] = { state = 4, at = 5 },
@@ -314,57 +314,57 @@ do
 	check("since takes seen from at when absent", s["2"].seen == 5 and s["2"].from == nil and s["2"].looked == nil)
 	check("since drops entries of the wrong type", s["3"] == nil and s["5"] == nil)
 	check("since drops fields of the wrong type", s["4"].from == nil and s["4"].looked == nil)
-	check("since of nothing is empty", next(radar.since(nil)) == nil and next(radar.since("x")) == nil)
+	check("since of nothing is empty", next(simul.since(nil)) == nil and next(simul.since("x")) == nil)
 end
 
 -- began: when the transition into a state began, for a claim.
 do
 	local since = { ["7"] = { state = "idle", at = 300, seen = 301 } }
-	check("began is the time the pane entered the state", radar.began(since, 7, "idle", 400) == 300)
-	check("began is now while the shared map still has the old state", radar.began(since, 7, "working", 400) == 400)
-	check("began is now for an unknown pane", radar.began(since, 8, "idle", 400) == 400)
+	check("began is the time the pane entered the state", simul.began(since, 7, "idle", 400) == 300)
+	check("began is now while the shared map still has the old state", simul.began(since, 7, "working", 400) == 400)
+	check("began is now for an unknown pane", simul.began(since, 8, "idle", 400) == 400)
 end
 
 -- claim: two windows share one claim per transition.
 do
 	-- Windows A and B both see pane 3 start waiting at t = 100.
-	local won_a, after_a = radar.claim({}, 3, "waiting", 100, 101, "A")
+	local won_a, after_a = simul.claim({}, 3, "waiting", 100, 101, "A")
 	check("the first window to claim a transition wins", won_a and after_a["3:waiting"].owner == "A")
 	-- B reads what A stored, then tries the same transition.
-	local won_b, after_b = radar.claim(after_a, 3, "waiting", 100, 101, "B")
+	local won_b, after_b = simul.claim(after_a, 3, "waiting", 100, 101, "B")
 	check("a second window claiming the same transition loses", not won_b and after_b == after_a)
-	local close_b = radar.claim(after_a, 3, "waiting", 101, 102, "B")
+	local close_b = simul.claim(after_a, 3, "waiting", 101, 102, "B")
 	check("a began a second apart is the same transition", not close_b)
-	local far_b = radar.claim(after_a, 3, "waiting", 103, 103, "B")
+	local far_b = simul.claim(after_a, 3, "waiting", 103, 103, "B")
 	check("a began more than the slack apart is a new transition", far_b)
-	local again_a = radar.claim(after_a, 3, "waiting", 100, 102, "A")
+	local again_a = simul.claim(after_a, 3, "waiting", 100, 102, "A")
 	check("a window does not claim its own transition twice", not again_a)
 	-- The same pane waits again later: a new transition, claimed by whoever is first.
-	local won_next, after_next = radar.claim(after_a, 3, "waiting", 500, 501, "B")
+	local won_next, after_next = simul.claim(after_a, 3, "waiting", 500, 501, "B")
 	check("a new wait of the same pane is a new claim", won_next and after_next["3:waiting"].owner == "B" and after_next["3:waiting"].began == 500)
-	local lost_late = radar.claim(after_next, 3, "waiting", 500, 502, "A")
+	local lost_late = simul.claim(after_next, 3, "waiting", 500, 502, "A")
 	check("the other window loses the new wait too", not lost_late)
 	-- Other panes and other kinds are separate transitions.
-	local won_other_pane = radar.claim(after_a, 4, "waiting", 100, 101, "B")
-	local won_finished_other, after_other = radar.claim(after_a, 3, "failed", 100, 101, "B")
-	local won_finished = radar.claim(after_other, 3, "finished", 100, 101, "A")
+	local won_other_pane = simul.claim(after_a, 4, "waiting", 100, 101, "B")
+	local won_finished_other, after_other = simul.claim(after_a, 3, "failed", 100, 101, "B")
+	local won_finished = simul.claim(after_other, 3, "finished", 100, 101, "A")
 	check("another pane claims separately", won_other_pane)
 	check("a failure claims separately from the wait", won_finished_other and after_other["3:waiting"].owner == "A" and after_other["3:failed"].owner == "B")
 	check("a finish claims separately from a wait", won_finished)
 	-- Claims older than the keep time are dropped when a new one is stored.
 	local old = { ["9:waiting"] = { began = 1, at = 1, owner = "A" }, ["3:waiting"] = { began = 90, at = 100, owner = "A" } }
-	local _, pruned = radar.claim(old, 5, "finished", 1000, 1000, "B")
+	local _, pruned = simul.claim(old, 5, "finished", 1000, 1000, "B")
 	check("claim drops stale claims", pruned["9:waiting"] == nil and pruned["3:waiting"] == nil and pruned["5:finished"] ~= nil)
 	-- A claim read back decides a race: whoever wrote last holds it.
-	local _, a_wrote = radar.claim({}, 6, "finished", 50, 50, "A")
-	local _, b_wrote = radar.claim({}, 6, "finished", 50, 50, "B") -- B read before A stored, then overwrote it
-	check("holds is true for the window whose claim is stored", radar.holds(b_wrote, 6, "finished", 50, "B"))
-	check("holds is false for the window that was overwritten", not radar.holds(b_wrote, 6, "finished", 50, "A"))
-	check("holds is false for another transition", not radar.holds(a_wrote, 6, "finished", 80, "A"))
-	check("holds is false with no claim", not radar.holds({}, 6, "finished", 50, "A"))
+	local _, a_wrote = simul.claim({}, 6, "finished", 50, 50, "A")
+	local _, b_wrote = simul.claim({}, 6, "finished", 50, 50, "B") -- B read before A stored, then overwrote it
+	check("holds is true for the window whose claim is stored", simul.holds(b_wrote, 6, "finished", 50, "B"))
+	check("holds is false for the window that was overwritten", not simul.holds(b_wrote, 6, "finished", 50, "A"))
+	check("holds is false for another transition", not simul.holds(a_wrote, 6, "finished", 80, "A"))
+	check("holds is false with no claim", not simul.holds({}, 6, "finished", 50, "A"))
 	-- Stored claims come back through tern.kv as JSON.
-	local read = radar.claims({ ["3:waiting"] = { began = 1, at = 2, owner = "A" }, bad = { began = "x" }, [4] = {} })
-	check("claims keeps well formed entries", read["3:waiting"].owner == "A" and read.bad == nil and next(radar.claims(nil)) == nil)
+	local read = simul.claims({ ["3:waiting"] = { began = 1, at = 2, owner = "A" }, bad = { began = "x" }, [4] = {} })
+	check("claims keeps well formed entries", read["3:waiting"].owner == "A" and read.bad == nil and next(simul.claims(nil)) == nil)
 end
 
 -- unseen and attention: the agents that need the user, in queue order; cycles;
@@ -385,35 +385,35 @@ do
 		agent(11, "exited", 99, { from = "working" }),
 	}
 	local order = {}
-	for _, a in radar.attention(list, 200) do
+	for _, a in simul.attention(list, 200) do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
 	check("with no cache facts, waiting comes first, then finished, longest wait first", text == "4,2,10,3,6,5,9", text)
-	check("a finished turn stays queued while the user looks at it, and after", radar.needs_you(list[9]) and radar.needs_you(list[6]))
-	check("a finished turn leaves the queue once the agent is prompted again", not radar.needs_you(agent(9, "working", 96, { from = "idle" })))
-	check("a finished turn leaves the queue once the agent exits", not radar.needs_you(list[11]))
-	check("an answered agent that went idle without working is not queued", not radar.needs_you(list[8]) and not radar.needs_you(list[7]))
-	check("an idle agent that was never working is not unseen", not radar.unseen(agent(7, "idle", 60)))
-	check("a focused agent is not unseen", not radar.unseen(agent(9, "idle", 95, { from = "working", focused = true })))
-	check("a looked-at finish is not unseen", not radar.unseen(agent(6, "idle", 80, { from = "working", looked = true })))
-	check("an alert on an idle agent is unseen", radar.unseen(agent(10, "idle", 40, { alert = true })))
-	check("a working agent is not unseen", not radar.unseen(agent(1, "working", 0, { from = "idle" })))
-	check("an agent the user is on is seen", radar.seen(agent(9, "idle", 95, { from = "working", focused = true })))
-	check("a finish looked at during its spell is seen", radar.seen(agent(6, "idle", 80, { from = "working", looked = true })))
-	check("a finish nobody has looked at is not seen", not radar.seen(agent(5, "idle", 90, { from = "working" })))
+	check("a finished turn stays queued while the user looks at it, and after", simul.needs_you(list[9]) and simul.needs_you(list[6]))
+	check("a finished turn leaves the queue once the agent is prompted again", not simul.needs_you(agent(9, "working", 96, { from = "idle" })))
+	check("a finished turn leaves the queue once the agent exits", not simul.needs_you(list[11]))
+	check("an answered agent that went idle without working is not queued", not simul.needs_you(list[8]) and not simul.needs_you(list[7]))
+	check("an idle agent that was never working is not unseen", not simul.unseen(agent(7, "idle", 60)))
+	check("a focused agent is not unseen", not simul.unseen(agent(9, "idle", 95, { from = "working", focused = true })))
+	check("a looked-at finish is not unseen", not simul.unseen(agent(6, "idle", 80, { from = "working", looked = true })))
+	check("an alert on an idle agent is unseen", simul.unseen(agent(10, "idle", 40, { alert = true })))
+	check("a working agent is not unseen", not simul.unseen(agent(1, "working", 0, { from = "idle" })))
+	check("an agent the user is on is seen", simul.seen(agent(9, "idle", 95, { from = "working", focused = true })))
+	check("a finish looked at during its spell is seen", simul.seen(agent(6, "idle", 80, { from = "working", looked = true })))
+	check("a finish nobody has looked at is not seen", not simul.seen(agent(5, "idle", 90, { from = "working" })))
 	check("a turn that ended in the focused pane of a window behind another app is not seen while Tern's alert stands",
-		not radar.seen(agent(9, "idle", 95, { from = "working", focused = true, looked = true, alert = true })))
+		not simul.seen(agent(9, "idle", 95, { from = "working", focused = true, looked = true, alert = true })))
 	check("a waiting agent looked at during its wait is seen; one not looked at is not",
-		radar.seen(agent(2, "waiting_input", 50, { looked = true })) and not radar.seen(agent(2, "waiting_input", 50)))
+		simul.seen(agent(2, "waiting_input", 50, { looked = true })) and not simul.seen(agent(2, "waiting_input", 50)))
 	check("after a restart, a seen turn stays seen despite Tern's alert for the old omp's exit; an unseen one stays unseen",
-		radar.seen(agent(1, "idle", 90, { restarted = true, turn = true, looked = true, alert = true }))
-			and not radar.seen(agent(1, "idle", 90, { restarted = true, turn = true, alert = true })))
+		simul.seen(agent(1, "idle", 90, { restarted = true, turn = true, looked = true, alert = true }))
+			and not simul.seen(agent(1, "idle", 90, { restarted = true, turn = true, alert = true })))
 
 	local function walk(focused: number?, steps: number): string
 		local visited = {}
 		for _ = 1, steps do
-			local target = radar.next_attention(list, focused, 200)
+			local target = simul.next_attention(list, focused, 200)
 			if target == nil then
 				table.insert(visited, "none")
 				break
@@ -429,43 +429,43 @@ do
 	check("next attention wraps from the last to the first", from_last == "4,2", from_last)
 	local from_unlisted = walk(nil, 1)
 	check("next attention with no focus is the head", from_unlisted == "4", from_unlisted)
-	check("next attention from a waiting agent is the next one", radar.next_attention(list, 4, 200).pane == 2)
-	check("head is the first of the queue", radar.head(list, 200).pane == 4)
+	check("next attention from a waiting agent is the next one", simul.next_attention(list, 4, 200).pane == 2)
+	check("head is the first of the queue", simul.head(list, 200).pane == 4)
 
 	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "waiting_input" }), agent(4, "exited", 7, { from = "working" }) }
-	check("nothing needs the user: attention is empty", #radar.attention(clear, 200) == 0)
-	check("nothing needs the user: next attention is nil", radar.next_attention(clear, 1, 200) == nil)
-	check("nothing needs the user: no head", radar.head(clear, 200) == nil)
-	check("no agents: next attention is nil", radar.next_attention({}, nil, 200) == nil)
+	check("nothing needs the user: attention is empty", #simul.attention(clear, 200) == 0)
+	check("nothing needs the user: next attention is nil", simul.next_attention(clear, 1, 200) == nil)
+	check("nothing needs the user: no head", simul.head(clear, 200) == nil)
+	check("no agents: next attention is nil", simul.next_attention({}, nil, 200) == nil)
 
 	local only = { agent(8, "waiting_input", 5), agent(9, "working", 1) }
-	local self_target = radar.next_attention(only, 8, 200)
+	local self_target = simul.next_attention(only, 8, 200)
 	check("the only agent that needs the user is itself", self_target ~= nil and self_target.pane == 8)
-	check("previous attention goes back one place and wraps", radar.next_attention(list, 2, 200, -1).pane == 4 and radar.next_attention(list, 4, 200, -1).pane == 9)
-	check("previous attention from outside the queue is its last", radar.next_attention(list, 1, 200, -1).pane == 9)
+	check("previous attention goes back one place and wraps", simul.next_attention(list, 2, 200, -1).pane == 4 and simul.next_attention(list, 4, 200, -1).pane == 9)
+	check("previous attention from outside the queue is its last", simul.next_attention(list, 1, 200, -1).pane == 9)
 
 	-- dismiss: out of the queue until the state changes.
 	local since = { ["4"] = { state = "waiting_input", at = 20, seen = 20 } }
-	local dismissed = radar.dismiss(since, 4)
+	local dismissed = simul.dismiss(since, 4)
 	check("dismiss marks the spell and leaves the input alone", dismissed["4"].dismissed == true and since["4"].dismissed == nil)
-	local kept = radar.track(dismissed, { { pane = 4, state = "waiting_input" } }, 100)
+	local kept = simul.track(dismissed, { { pane = 4, state = "waiting_input" } }, 100)
 	check("a dismissal holds while the state holds", kept["4"].dismissed == true)
-	local changed = radar.track(dismissed, { { pane = 4, state = "working" } }, 100)
+	local changed = simul.track(dismissed, { { pane = 4, state = "working" } }, 100)
 	check("a dismissal ends when the state changes", changed["4"].dismissed == nil)
-	check("a dismissed agent is not queued", not radar.needs_you(agent(4, "waiting_input", 20, { dismissed = true })))
-	check("dismissing an unknown pane changes nothing", radar.dismiss(since, 99) == since)
+	check("a dismissed agent is not queued", not simul.needs_you(agent(4, "waiting_input", 20, { dismissed = true })))
+	check("dismissing an unknown pane changes nothing", simul.dismiss(since, 99) == since)
 
 	-- remember / previous_agent: the most recent agent other than this one.
 	local alive = { [1] = true, [2] = true, [3] = true }
-	local r = radar.remember({}, 1, alive, 8)
-	r = radar.remember(r, 2, alive, 8)
-	r = radar.remember(r, 2, alive, 8)
+	local r = simul.remember({}, 1, alive, 8)
+	r = simul.remember(r, 2, alive, 8)
+	r = simul.remember(r, 2, alive, 8)
 	check("remember moves the focused agent to the front once", table.concat(r, ",") == "2,1")
-	check("previous agent is the one before", radar.previous_agent(r, 2) == 1)
-	r = radar.remember(r, 1, alive, 8)
-	check("pressed again it goes back", radar.previous_agent(r, 1) == 2)
-	check("from a pane that is not an agent, the last agent", radar.previous_agent(r, 77) == 1)
-	check("closed agents drop out and the list is capped", table.concat(radar.remember({ 3, 2, 1 }, nil, { [3] = true, [1] = true }, 1), ",") == "3")
+	check("previous agent is the one before", simul.previous_agent(r, 2) == 1)
+	r = simul.remember(r, 1, alive, 8)
+	check("pressed again it goes back", simul.previous_agent(r, 1) == 2)
+	check("from a pane that is not an agent, the last agent", simul.previous_agent(r, 77) == 1)
+	check("closed agents drop out and the list is capped", table.concat(simul.remember({ 3, 2, 1 }, nil, { [3] = true, [1] = true }, 1), ",") == "3")
 end
 
 -- Where the cache does not decide (cold or unknown), the reason does: a
@@ -475,7 +475,7 @@ end
 do
 	local now = 10000
 	local cold = { last = 1000, ttl = 300, source = "measured" }
-	local function ended(pane: number, since: number, kind: string?): radar.Agent
+	local function ended(pane: number, since: number, kind: string?): simul.Agent
 		return agent(pane, "idle", since, { from = "working", cache = cold, reason_kind = kind })
 	end
 	local list = {
@@ -495,27 +495,27 @@ do
 	-- and sign in as asks (2), do and wait as offers (3); the queue's order
 	-- agrees with the weights.
 	local function classified(kind: string): string?
-		return radar.queue_kind({ kind = "asks", source = "classifier", requests = { { quote = "x", kind = kind :: any } } })
+		return simul.queue_kind({ kind = "asks", source = "classifier", requests = { { quote = "x", kind = kind :: any } } })
 	end
 	local weights = {}
 	for _, kind in { "decide", "inform", "sign_in", "check", "run", "change", "use", "contact", "wait" } do
-		table.insert(weights, radar.reason_weight(classified(kind), "idle"))
+		table.insert(weights, simul.reason_weight(classified(kind), "idle"))
 	end
 	check("the queue weighs a classified asks 2 for decide, tell and sign in and 3 for do and wait", table.concat(weights, ",") == "2,2,2,3,3,3,3,3,3", table.concat(weights, ","))
 	check("a classified asks of a step sits with offers, after a decision, before blocked",
-		radar.reason_weight("asks", "idle") == 2 and radar.reason_weight("offers", "idle") == 3 and radar.reason_weight("blocked", "idle") == 4)
+		simul.reason_weight("asks", "idle") == 2 and simul.reason_weight("offers", "idle") == 3 and simul.reason_weight("blocked", "idle") == 4)
 	local steps = {
 		agent(1, "idle", 100, { from = "working", cache = cold, reason_kind = "asks", queue_kind = "offers" }),
 		agent(2, "idle", 200, { from = "working", cache = cold, reason_kind = "asks", queue_kind = "asks" }),
 		agent(3, "idle", 50, { from = "working", cache = cold, reason_kind = "blocked" }),
 	}
 	local step_order = {}
-	for _, a in radar.attention(steps, now) do
+	for _, a in simul.attention(steps, now) do
 		table.insert(step_order, a.pane)
 	end
 	check("attention reads queue_kind before reason_kind: a step waits behind a decision whatever its wait", table.concat(step_order, ",") == "2,1,3", table.concat(step_order, ","))
 	local order = {}
-	for _, a in radar.attention(list, now) do
+	for _, a in simul.attention(list, now) do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
@@ -526,7 +526,7 @@ do
 		agent(3, "waiting_input", 400),
 	}
 	local plain = {}
-	for _, a in radar.attention(unknown, now) do
+	for _, a in simul.attention(unknown, now) do
 		table.insert(plain, a.pane)
 	end
 	check("an unknown lifetime goes by importance too; an unmarked wait counts as a dialog", table.concat(plain, ",") == "3,2,1", table.concat(plain, ","))
@@ -554,14 +554,14 @@ do
 		agent(10, "working", 1, { cache = facts(9999, 300) }), -- working: not in the queue
 	}
 	local order = {}
-	for _, a in radar.attention(list, now) do
+	for _, a in simul.attention(list, now) do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
 	check("queue order: expiring, warm, unknown, cold", text == "2,1,4,3,6,5,8,7,9", text)
 	check("the roster keeps its own order", (function()
 		local roster = table.clone(list)
-		radar.sort(roster)
+		simul.sort(roster)
 		local panes = {}
 		for _, a in roster do
 			table.insert(panes, a.pane)
@@ -570,12 +570,12 @@ do
 	end)())
 	-- The same agents later: time moves agents from warm to expiring to cold.
 	local later = {}
-	for _, a in radar.attention(list, 10090) do
+	for _, a in simul.attention(list, 10090) do
 		table.insert(later, a.pane)
 	end
 	-- 1 and 2 are cold (deadlines 10060 and 10030); 4 has 10 s left: expiring; 3 has 110 s: warm.
 	check("queue order moves with time", table.concat(later, ",") == "4,3,6,5,1,2,8,7,9", table.concat(later, ","))
-	local queue = radar.queue_entries(list, now)
+	local queue = simul.queue_entries(list, now)
 	local panes = {}
 	for _, entry in queue do
 		table.insert(panes, entry.pane)
@@ -584,9 +584,9 @@ do
 	local head = queue[1]
 	check("an entry carries the state, deadline, lifetime and wait", head.pane == 2 and head.state == "expiring" and head.deadline == 10030 and head.ttl == 300 and head.since == 5100 and head.project == "a2")
 	check("a cold entry says so", queue[9].pane == 9 and queue[9].state == "cold")
-	local unknown = radar.queue_entries({ agent(6, "waiting_input", 9000, { project = "web" }) }, now)[1]
+	local unknown = simul.queue_entries({ agent(6, "waiting_input", 9000, { project = "web" }) }, now)[1]
 	check("an agent with no cache facts exports no deadline and is unknown", unknown.state == "unknown" and unknown.deadline == nil and unknown.ttl == nil and unknown.project == "web")
-	local titled = radar.queue_entries({
+	local titled = simul.queue_entries({
 		agent(1, "waiting_input", 9000, { project = "web", name = "Fix the cache drain" }),
 		agent(2, "waiting_input", 9100, { project = "web", name = "web" }),
 		agent(3, "waiting_input", 9200, { project = "web", name = "omp", program = "omp" }),
@@ -598,39 +598,39 @@ do
 	local renamed = table.clone(titled)
 	renamed[1] = table.clone(titled[1])
 	renamed[1].title = "Ship it"
-	check("the queue key changes with a title", radar.queue_key(titled) ~= radar.queue_key(renamed))
-	check("nothing needs the user: the queue is empty", #radar.queue_entries({ agent(1, "working", 0), agent(2, "idle", 5) }, now) == 0 and radar.queue_key({}) == "-")
-	check("the queue key holds as time passes, until a deadline turns a state", radar.queue_key(queue) == radar.queue_key(radar.queue_entries(list, now + 1)) and radar.queue_key(queue) ~= radar.queue_key(radar.queue_entries(list, now + 40)))
+	check("the queue key changes with a title", simul.queue_key(titled) ~= simul.queue_key(renamed))
+	check("nothing needs the user: the queue is empty", #simul.queue_entries({ agent(1, "working", 0), agent(2, "idle", 5) }, now) == 0 and simul.queue_key({}) == "-")
+	check("the queue key holds as time passes, until a deadline turns a state", simul.queue_key(queue) == simul.queue_key(simul.queue_entries(list, now + 1)) and simul.queue_key(queue) ~= simul.queue_key(simul.queue_entries(list, now + 40)))
 	local fewer = table.clone(list)
 	table.remove(fewer, 7)
-	check("the queue key changes when an agent at the tail leaves", radar.queue_key(queue) ~= radar.queue_key(radar.queue_entries(fewer, now)))
+	check("the queue key changes when an agent at the tail leaves", simul.queue_key(queue) ~= simul.queue_key(simul.queue_entries(fewer, now)))
 	local finished = agent(1, "idle", 70, { from = "working" })
-	local unseen_queue = radar.queue_entries({ finished }, now)
+	local unseen_queue = simul.queue_entries({ finished }, now)
 	finished.looked = true
-	local seen_queue = radar.queue_entries({ finished }, now)
+	local seen_queue = simul.queue_entries({ finished }, now)
 	check("an entry says whether the user has seen its agent", unseen_queue[1].seen == false and seen_queue[1].seen == true)
-	check("the queue key changes when the user sees an agent, so the bar dims it at once", radar.queue_key(unseen_queue) ~= radar.queue_key(seen_queue))
-	local file = radar.attention_file(queue, true, now)
+	check("the queue key changes when the user sees an agent, so the bar dims it at once", simul.queue_key(unseen_queue) ~= simul.queue_key(seen_queue))
+	local file = simul.attention_file(queue, true, now)
 	check("the file carries schema, live, time and queue", file.schema == 2 and file.live and file.at == now and file.queue == queue)
-	local stale = radar.attention_file(queue, false, now)
+	local stale = simul.attention_file(queue, false, now)
 	check("a stale file has no queue", not stale.live and stale.queue == nil)
 end
 
 -- name: pane title, else the program the command runs, else the project.
 do
-	check("a pane title names the agent", radar.name("Fix the build", "claude", "web", 4) == "Fix the build")
-	check("no title falls back to the program", radar.name(nil, "claude --resume", "web", 4) == "claude")
-	check("an empty title falls back to the program", radar.name("", "codex", "web", 4) == "codex")
-	check("the program's own path is not a title", radar.name("/usr/local/bin/codex", "/usr/local/bin/codex --full-auto", "web", 4) == "codex")
-	check("a title that is the program's name stays", radar.name("claude", "claude", "web", 4) == "claude")
-	check("a quoted program with spaces", radar.name(nil, '"/Applications/My Tools/bin/claude" --x', "web", 4) == "claude")
-	check("environment settings are skipped", radar.name(nil, "FOO=1 BAR=two aider --model x", "web", 4) == "aider")
-	check("a Windows program loses its path and extension", radar.name(nil, "C:\\Tools\\codex.exe --x", "web", 4) == "codex")
-	check("no command falls back to the project", radar.name(nil, nil, "web", 4) == "web")
-	check("a blank command falls back to the project", radar.name(nil, "   ", "web", 4) == "web")
-	check("nothing at all falls back to the pane", radar.name(nil, nil, "", 4) == "Agent 4")
-	check("program of a plain command", radar.program("omp") == "omp" and radar.program(nil) == nil and radar.program("") == nil)
-	check("any other title is kept as it is", radar.name("✳ Claude Code", "claude", "web", 4) == "✳ Claude Code")
+	check("a pane title names the agent", simul.name("Fix the build", "claude", "web", 4) == "Fix the build")
+	check("no title falls back to the program", simul.name(nil, "claude --resume", "web", 4) == "claude")
+	check("an empty title falls back to the program", simul.name("", "codex", "web", 4) == "codex")
+	check("the program's own path is not a title", simul.name("/usr/local/bin/codex", "/usr/local/bin/codex --full-auto", "web", 4) == "codex")
+	check("a title that is the program's name stays", simul.name("claude", "claude", "web", 4) == "claude")
+	check("a quoted program with spaces", simul.name(nil, '"/Applications/My Tools/bin/claude" --x', "web", 4) == "claude")
+	check("environment settings are skipped", simul.name(nil, "FOO=1 BAR=two aider --model x", "web", 4) == "aider")
+	check("a Windows program loses its path and extension", simul.name(nil, "C:\\Tools\\codex.exe --x", "web", 4) == "codex")
+	check("no command falls back to the project", simul.name(nil, nil, "web", 4) == "web")
+	check("a blank command falls back to the project", simul.name(nil, "   ", "web", 4) == "web")
+	check("nothing at all falls back to the pane", simul.name(nil, nil, "", 4) == "Agent 4")
+	check("program of a plain command", simul.program("omp") == "omp" and simul.program(nil) == nil and simul.program("") == nil)
+	check("any other title is kept as it is", simul.name("✳ Claude Code", "claude", "web", 4) == "✳ Claude Code")
 end
 
 -- context: omp's meter from its composer, wherever the surface tree holds it.
@@ -663,18 +663,18 @@ do
 			},
 		},
 	}
-	local ctx = radar.context(tree)
+	local ctx = simul.context(tree)
 	check("context reads the meter by its role", ctx ~= nil and math.abs(ctx.value - 0.6312) < 1e-9 and ctx.label == "63%")
 	check("context keeps omp's tooltip", ctx ~= nil and ctx.title == "Context 63% used\n630K of 1M tokens")
 	check("context keeps the window as omp writes it", ctx ~= nil and ctx.total == "1M")
-	local in_dock = radar.context({ dock = { id = "dock", k = "col", c = { { id = "x", k = "meter", p = { role = "omp.composer.context", value = 0.2 } } } } })
+	local in_dock = simul.context({ dock = { id = "dock", k = "col", c = { { id = "x", k = "meter", p = { role = "omp.composer.context", value = 0.2 } } } } })
 	check("context finds it in the dock region too", in_dock ~= nil and in_dock.value == 0.2 and in_dock.label == nil and in_dock.total == nil and in_dock.title == nil)
-	check("a tree without the meter shows nothing", radar.context({ main = { id = "main", k = "col", c = { { id = "1", k = "text", p = { role = "other" } } } } }) == nil)
-	check("a meter without a number shows nothing", radar.context({ main = { id = "a", k = "meter", p = { role = "omp.composer.context", label = "?" } } }) == nil)
-	check("a text answer shows nothing", radar.context("no surface") == nil and radar.context(nil) == nil)
-	local clamped = radar.context({ main = { id = "a", k = "meter", p = { role = "omp.composer.context", value = 1.4 } } })
+	check("a tree without the meter shows nothing", simul.context({ main = { id = "main", k = "col", c = { { id = "1", k = "text", p = { role = "other" } } } } }) == nil)
+	check("a meter without a number shows nothing", simul.context({ main = { id = "a", k = "meter", p = { role = "omp.composer.context", label = "?" } } }) == nil)
+	check("a text answer shows nothing", simul.context("no surface") == nil and simul.context(nil) == nil)
+	local clamped = simul.context({ main = { id = "a", k = "meter", p = { role = "omp.composer.context", value = 1.4 } } })
 	check("context is clamped to 0..1", clamped ~= nil and clamped.value == 1)
-	check("context percent rounds", radar.percent(0.6312) == 63 and radar.percent(0.005) == 1 and radar.percent(0.004) == 0 and radar.percent(1) == 100)
+	check("context percent rounds", simul.percent(0.6312) == 63 and simul.percent(0.005) == 1 and simul.percent(0.004) == 0 and simul.percent(1) == 100)
 end
 
 -- composer and prediction: omp's field in the dock, as omp 18.16 draws it
@@ -688,27 +688,27 @@ do
 		end
 		return { main = { id = "dock", k = "col", c = { { id = "e", k = "col", c = kids } } } }
 	end
-	local empty = radar.composer(dock({ text = "", ghost = "Go with the first one.", sendable = true }))
+	local empty = simul.composer(dock({ text = "", ghost = "Go with the first one.", sendable = true }))
 	check("composer finds omp's field by its row's role", empty ~= nil and empty.id == "j.line/input" and empty.text == "" and empty.ghost == "Go with the first one.")
-	check("an idle agent's empty field offers its ghost as the guess", radar.prediction(empty, "idle") == "Go with the first one.")
-	check("a working agent's leftover ghost is no guess", radar.prediction(empty, "working") == nil and radar.prediction(empty, "waiting_input") == nil)
-	local typed = radar.composer(dock({ text = "Go with", ghost = " the first one." }))
-	check("a field with typed text offers no guess (the ghost is only its rest)", typed ~= nil and typed.text == "Go with" and radar.prediction(typed, "idle") == nil)
-	local placeholder = radar.composer(dock({ text = "", placeholder = { { s = "em", t = "title" } } }))
-	check("a placeholder is no guess", placeholder ~= nil and placeholder.ghost == nil and radar.prediction(placeholder, "idle") == nil)
+	check("an idle agent's empty field offers its ghost as the guess", simul.prediction(empty, "idle") == "Go with the first one.")
+	check("a working agent's leftover ghost is no guess", simul.prediction(empty, "working") == nil and simul.prediction(empty, "waiting_input") == nil)
+	local typed = simul.composer(dock({ text = "Go with", ghost = " the first one." }))
+	check("a field with typed text offers no guess (the ghost is only its rest)", typed ~= nil and typed.text == "Go with" and simul.prediction(typed, "idle") == nil)
+	local placeholder = simul.composer(dock({ text = "", placeholder = { { s = "em", t = "title" } } }))
+	check("a placeholder is no guess", placeholder ~= nil and placeholder.ghost == nil and simul.prediction(placeholder, "idle") == nil)
 	local dialog_editor = { id = "q", k = "col", p = { role = "omp.editor.ask" }, c = { { id = "q/field", k = "editor", p = { text = "dialog", ghost = "nope" } } } }
-	local mixed = radar.composer(dock({ text = "" }, { dialog_editor }))
+	local mixed = simul.composer(dock({ text = "" }, { dialog_editor }))
 	check("another editor in the dock is not the composer", mixed ~= nil and mixed.id == "j.line/input" and mixed.ghost == nil)
-	check("no composer, no guess", radar.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and radar.composer("text") == nil and radar.prediction(nil, "idle") == nil)
+	check("no composer, no guess", simul.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and simul.composer("text") == nil and simul.prediction(nil, "idle") == nil)
 end
 
 -- attached: omp's attachment markers and chips in its composer text (omp
 -- 18.20.3 `composer-attachments.ts`, `symbols.ts`), which a send through the
 -- composer would lose.
 do
-	check("attached: omp's markers", radar.attached("look [Image #1, 800x600] here") and radar.attached("[Paste #2 +40 lines]") and radar.attached("[Video #1]"))
-	check("attached: unicode, nerd and ASCII chips", radar.attached("see \u{1F5BC} #1 now") and radar.attached("\u{1F5BC}\u{FE0F} #2") and radar.attached("\u{F03E} #3") and radar.attached("img #1 then") and radar.attached("a txt #2") and radar.attached("vid #1"))
-	check("attached: plain text is not", not radar.attached("fix issue #12 and #3") and not radar.attached("check [Issue #12]") and not radar.attached("[Paste] #1") and not radar.attached("café #12") and not radar.attached("→ #3") and not radar.attached("img#1") and not radar.attached("bigimg #1") and not radar.attached(""))
+	check("attached: omp's markers", simul.attached("look [Image #1, 800x600] here") and simul.attached("[Paste #2 +40 lines]") and simul.attached("[Video #1]"))
+	check("attached: unicode, nerd and ASCII chips", simul.attached("see \u{1F5BC} #1 now") and simul.attached("\u{1F5BC}\u{FE0F} #2") and simul.attached("\u{F03E} #3") and simul.attached("img #1 then") and simul.attached("a txt #2") and simul.attached("vid #1"))
+	check("attached: plain text is not", not simul.attached("fix issue #12 and #3") and not simul.attached("check [Issue #12]") and not simul.attached("[Paste] #1") and not simul.attached("café #12") and not simul.attached("→ #3") and not simul.attached("img#1") and not simul.attached("bigimg #1") and not simul.attached(""))
 end
 
 -- btw_close: the Close of omp's BTW sheet in the layer region, as omp 18.19
@@ -725,26 +725,26 @@ do
 	local function layer(kids)
 		return { layer = { id = "layer", k = "col", c = kids } }
 	end
-	check("an open BTW sheet gives its Close", radar.btw_close(layer({ sheet("omp.overlay.btwHistory") })) == "r.actions/close")
-	check("another sheet's Close is left alone", radar.btw_close(layer({ sheet("omp.overlay.hotkeys") })) == nil)
-	check("no sheet, no Close", radar.btw_close(layer({})) == nil and radar.btw_close({}) == nil and radar.btw_close("text") == nil and radar.btw_close(nil) == nil)
+	check("an open BTW sheet gives its Close", simul.btw_close(layer({ sheet("omp.overlay.btwHistory") })) == "r.actions/close")
+	check("another sheet's Close is left alone", simul.btw_close(layer({ sheet("omp.overlay.hotkeys") })) == nil)
+	check("no sheet, no Close", simul.btw_close(layer({})) == nil and simul.btw_close({}) == nil and simul.btw_close("text") == nil and simul.btw_close(nil) == nil)
 end
 
 -- next_agent: waiting longest first, idle most recent first; cycles from the
 -- focused agent and wraps.
 do
 	local list = { agent(10, "working", 0), agent(11, "waiting_input", 30), agent(12, "waiting_input", 10), agent(13, "waiting_input", 20) }
-	local first = radar.next_agent(list, "waiting_input", 10)
+	local first = simul.next_agent(list, "waiting_input", 10)
 	check("next from a non-waiting pane is the longest waiting", first ~= nil and first.pane == 12)
-	local second = radar.next_agent(list, "waiting_input", 12)
+	local second = simul.next_agent(list, "waiting_input", 12)
 	check("next from a waiting pane is the one after it", second ~= nil and second.pane == 13)
-	local wrap = radar.next_agent(list, "waiting_input", 11)
+	local wrap = simul.next_agent(list, "waiting_input", 11)
 	check("next wraps to the longest waiting", wrap ~= nil and wrap.pane == 12)
-	check("no waiting agent gives nil", radar.next_agent({ agent(1, "idle", 0) }, "waiting_input", nil) == nil)
+	check("no waiting agent gives nil", simul.next_agent({ agent(1, "idle", 0) }, "waiting_input", nil) == nil)
 	local idle = { agent(1, "idle", 5), agent(2, "idle", 9), agent(3, "working", 1) }
-	local recent = radar.next_agent(idle, "idle", 3)
+	local recent = simul.next_agent(idle, "idle", 3)
 	check("next idle starts with the most recently finished", recent ~= nil and recent.pane == 2)
-	local older = radar.next_agent(idle, "idle", 2)
+	local older = simul.next_agent(idle, "idle", 2)
 	check("next idle then goes to the older one", older ~= nil and older.pane == 1)
 end
 
@@ -752,81 +752,81 @@ end
 -- and never a window that lists no agents of its own.
 do
 	local lease = { owner = "A", at = 100, dir = "/state", n = 0 }
-	local renew, stale = radar.LEASE_RENEW, radar.LEASE_STALE
-	check("no lease is taken", radar.lease_step(nil, "A", 100, 0, 1) == "take")
-	check("a fresh lease of this window is kept", radar.lease_step(lease, "A", 101, 0, 1) == "keep" and radar.lease_step(lease, "A", 100 + renew - 1, 0, 1) == "keep")
-	check("a lease of this window is renewed when due", radar.lease_step(lease, "A", 100 + renew, 0, 1) == "renew")
-	check("a fresh lease of another window is yielded to", radar.lease_step(lease, "B", 101, 0, 1) == "yield" and radar.lease_step(lease, "B", 100 + stale, 0, 1) == "yield")
-	check("a stale lease is taken by any window that lists agents", radar.lease_step(lease, "B", 101 + stale, 0, 1) == "take" and radar.lease_step(lease, "A", 101 + stale, 0, 1) == "take")
-	check("stale means more than the limit since the last renewal", not radar.lease_stale(lease, 100 + stale) and radar.lease_stale(lease, 101 + stale) and radar.lease_stale(nil, 0))
+	local renew, stale = simul.LEASE_RENEW, simul.LEASE_STALE
+	check("no lease is taken", simul.lease_step(nil, "A", 100, 0, 1) == "take")
+	check("a fresh lease of this window is kept", simul.lease_step(lease, "A", 101, 0, 1) == "keep" and simul.lease_step(lease, "A", 100 + renew - 1, 0, 1) == "keep")
+	check("a lease of this window is renewed when due", simul.lease_step(lease, "A", 100 + renew, 0, 1) == "renew")
+	check("a fresh lease of another window is yielded to", simul.lease_step(lease, "B", 101, 0, 1) == "yield" and simul.lease_step(lease, "B", 100 + stale, 0, 1) == "yield")
+	check("a stale lease is taken by any window that lists agents", simul.lease_step(lease, "B", 101 + stale, 0, 1) == "take" and simul.lease_step(lease, "A", 101 + stale, 0, 1) == "take")
+	check("stale means more than the limit since the last renewal", not simul.lease_stale(lease, 100 + stale) and simul.lease_stale(lease, 101 + stale) and simul.lease_stale(nil, 0))
 	check("a renewal leaves room for a paused hook: stale is three renewals and more than a 10 s pause", stale >= 3 * renew and stale > 10 + renew)
 	check("a window that lists no agents never takes a free or stale lease, so an empty window cannot blank the bar while the main window is away",
-		radar.lease_step(nil, "B", 100, 0, 0) == "yield" and radar.lease_step(lease, "B", 101 + stale, 0, 0) == "yield" and radar.lease_step(lease, "A", 101 + stale, 0, 0) == "yield")
+		simul.lease_step(nil, "B", 100, 0, 0) == "yield" and simul.lease_step(lease, "B", 101 + stale, 0, 0) == "yield" and simul.lease_step(lease, "A", 101 + stale, 0, 0) == "yield")
 	check("a holder that lost its agents keeps its fresh lease, so it writes the empty queue",
-		radar.lease_step(lease, "A", 101, 0, 0) == "keep" and radar.lease_step(lease, "A", 100 + renew, 0, 0) == "renew")
+		simul.lease_step(lease, "A", 101, 0, 0) == "keep" and simul.lease_step(lease, "A", 100 + renew, 0, 0) == "renew")
 	local empty = { owner = "B", at = 100, dir = "/state", n = 0 }
 	check("a window with agents that need the user takes a fresh lease from a window with none (an empty second window left the bar blank)",
-		radar.lease_step(empty, "A", 101, 4, 6) == "take")
+		simul.lease_step(empty, "A", 101, 4, 6) == "take")
 	local four = { owner = "A", at = 100, dir = "/state", n = 4 }
-	check("a window with as many or fewer yields to the holder", radar.lease_step(four, "B", 101, 4, 9) == "yield" and radar.lease_step(four, "B", 101, 0, 0) == "yield")
+	check("a window with as many or fewer yields to the holder", simul.lease_step(four, "B", 101, 4, 9) == "yield" and simul.lease_step(four, "B", 101, 0, 0) == "yield")
 	check("a lease without a count, from an older version, counts as empty",
-		radar.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 1, 1) == "take" and radar.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 0, 1) == "yield")
+		simul.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 1, 1) == "take" and simul.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 0, 1) == "yield")
 	check("the holder renews at once when its count changes, so other windows compare with the current count",
-		radar.lease_step(four, "A", 101, 3, 5) == "renew" and radar.lease_step(four, "A", 101, 4, 5) == "keep")
-	local read = radar.lease({ owner = "A", at = 5, dir = "/s", n = 2 })
-	check("lease reads a complete entry and its count", read ~= nil and read.owner == "A" and read.dir == "/s" and read.n == 2 and radar.lease({ owner = "A", at = 5, dir = "/s", n = "2" }).n == nil)
-	check("lease drops an incomplete entry", radar.lease({ owner = "A", at = 5 }) == nil and radar.lease("x") == nil and radar.lease(nil) == nil)
+		simul.lease_step(four, "A", 101, 3, 5) == "renew" and simul.lease_step(four, "A", 101, 4, 5) == "keep")
+	local read = simul.lease({ owner = "A", at = 5, dir = "/s", n = 2 })
+	check("lease reads a complete entry and its count", read ~= nil and read.owner == "A" and read.dir == "/s" and read.n == 2 and simul.lease({ owner = "A", at = 5, dir = "/s", n = "2" }).n == nil)
+	check("lease drops an incomplete entry", simul.lease({ owner = "A", at = 5 }) == nil and simul.lease("x") == nil and simul.lease(nil) == nil)
 end
 
 -- settings: defaults, type checks and toggles.
 do
-	local d = radar.settings(nil)
+	local d = simul.settings(nil)
 	check("settings default", d.sound == false and not d.all_windows and not d.quiet)
-	local s = radar.settings({ sound = true, quiet = "no", export = true, remind = 7, toast_waiting = false, show_idle = false })
+	local s = simul.settings({ sound = true, quiet = "no", export = true, remind = 7, toast_waiting = false, show_idle = false })
 	check("settings keep valid values and drop invalid and removed ones", s.sound and not s.quiet and (s :: any).export == nil and (s :: any).remind == nil and (s :: any).toast_waiting == nil and (s :: any).show_idle == nil)
-	local t = radar.toggle(d, "sound")
+	local t = simul.toggle(d, "sound")
 	check("toggle flips one setting and leaves the input", t.sound and not d.sound)
-	check("unknown setting changes nothing", radar.toggle(d, "bogus").sound == false and radar.toggle(d, "show_idle").sound == false and radar.toggle(d, "export").sound == false)
-	check("sound toggles on and back off", radar.toggle(d, "sound").sound and not radar.toggle(radar.toggle(d, "sound"), "sound").sound)
-	check("sound reads a stored boolean only", radar.settings({ sound = true }).sound and not radar.settings({ sound = "on" }).sound)
-	check("all windows is off by default and toggles on and back", not d.all_windows and radar.toggle(d, "all_windows").all_windows and not radar.toggle(radar.toggle(d, "all_windows"), "all_windows").all_windows)
-	check("all windows reads a stored boolean only", radar.settings({ all_windows = true }).all_windows and not radar.settings({ all_windows = 1 }).all_windows)
-	check("the quiet carousel is off by default and toggles on and back", not d.quiet and radar.toggle(d, "quiet").quiet and not radar.toggle(radar.toggle(d, "quiet"), "quiet").quiet)
-	check("the quiet carousel reads a stored boolean only", radar.settings({ quiet = true }).quiet and not radar.settings({ quiet = "on" }).quiet)
+	check("unknown setting changes nothing", simul.toggle(d, "bogus").sound == false and simul.toggle(d, "show_idle").sound == false and simul.toggle(d, "export").sound == false)
+	check("sound toggles on and back off", simul.toggle(d, "sound").sound and not simul.toggle(simul.toggle(d, "sound"), "sound").sound)
+	check("sound reads a stored boolean only", simul.settings({ sound = true }).sound and not simul.settings({ sound = "on" }).sound)
+	check("all windows is off by default and toggles on and back", not d.all_windows and simul.toggle(d, "all_windows").all_windows and not simul.toggle(simul.toggle(d, "all_windows"), "all_windows").all_windows)
+	check("all windows reads a stored boolean only", simul.settings({ all_windows = true }).all_windows and not simul.settings({ all_windows = 1 }).all_windows)
+	check("the quiet carousel is off by default and toggles on and back", not d.quiet and simul.toggle(d, "quiet").quiet and not simul.toggle(simul.toggle(d, "quiet"), "quiet").quiet)
+	check("the quiet carousel reads a stored boolean only", simul.settings({ quiet = true }).quiet and not simul.settings({ quiet = "on" }).quiet)
 	check("auto dismiss is off by default (reports stay), toggles on and back, and reads a stored boolean only",
-		not d.auto_dismiss and radar.toggle(d, "auto_dismiss").auto_dismiss and not radar.toggle(radar.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
-			and radar.settings({ auto_dismiss = true }).auto_dismiss and not radar.settings({ auto_dismiss = "on" }).auto_dismiss)
+		not d.auto_dismiss and simul.toggle(d, "auto_dismiss").auto_dismiss and not simul.toggle(simul.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
+			and simul.settings({ auto_dismiss = true }).auto_dismiss and not simul.settings({ auto_dismiss = "on" }).auto_dismiss)
 	local C = require("../lib/contracts")
-	check("the classifier model defaults to omp's smol role", d.classify_model == "@smol" and C.CLASSIFY.model == "@smol" and radar.settings({}).classify_model == "@smol")
+	check("the classifier model defaults to omp's smol role", d.classify_model == "@smol" and C.CLASSIFY.model == "@smol" and simul.settings({}).classify_model == "@smol")
 	for _, value in { "@task", "@code-review", "off", "openai-codex/gpt-6.1-terra", "openrouter/~anthropic/claude-sonnet-latest", "anthropic/claude-opus-5-5:max", "sonnet" } do
-		check("the classifier model keeps an omp role or model: " .. value, radar.settings({ classify_model = value }).classify_model == value)
+		check("the classifier model keeps an omp role or model: " .. value, simul.settings({ classify_model = value }).classify_model == value)
 	end
 	check("the classifier model falls back to @smol for anything that is not a role or a model",
-		radar.settings({ classify_model = "" }).classify_model == "@smol" and radar.settings({ classify_model = "two words" }).classify_model == "@smol"
-			and radar.settings({ classify_model = "@" }).classify_model == "@smol" and radar.settings({ classify_model = "@a b" }).classify_model == "@smol"
-			and radar.settings({ classify_model = "-p" }).classify_model == "@smol" and radar.settings({ classify_model = "a\nb" }).classify_model == "@smol"
-			and radar.settings({ classify_model = string.rep("a", 161) }).classify_model == "@smol"
-			and radar.settings({ classify_model = 7 }).classify_model == "@smol" and radar.settings({ classify_model = true }).classify_model == "@smol"
-			and radar.settings({ classify_model = { "off" } }).classify_model == "@smol" and radar.settings("off").classify_model == "@smol")
-	check("toggling the classifier model changes nothing (it is not a switch)", radar.toggle(d, "classify_model").classify_model == d.classify_model)
+		simul.settings({ classify_model = "" }).classify_model == "@smol" and simul.settings({ classify_model = "two words" }).classify_model == "@smol"
+			and simul.settings({ classify_model = "@" }).classify_model == "@smol" and simul.settings({ classify_model = "@a b" }).classify_model == "@smol"
+			and simul.settings({ classify_model = "-p" }).classify_model == "@smol" and simul.settings({ classify_model = "a\nb" }).classify_model == "@smol"
+			and simul.settings({ classify_model = string.rep("a", 161) }).classify_model == "@smol"
+			and simul.settings({ classify_model = 7 }).classify_model == "@smol" and simul.settings({ classify_model = true }).classify_model == "@smol"
+			and simul.settings({ classify_model = { "off" } }).classify_model == "@smol" and simul.settings("off").classify_model == "@smol")
+	check("toggling the classifier model changes nothing (it is not a switch)", simul.toggle(d, "classify_model").classify_model == d.classify_model)
 	check("the palette is signal by default and reads a stored choice only",
-		d.palette == "signal" and radar.settings({ palette = "mono" }).palette == "mono" and radar.settings({ palette = "multicolour" }).palette == "multicolour"
-			and radar.settings({ palette = "neon" }).palette == "signal" and radar.settings({ palette = true }).palette == "signal")
-	check("toggle leaves the palette alone", radar.toggle(radar.settings({ palette = "mono" }), "quiet").palette == "mono")
+		d.palette == "signal" and simul.settings({ palette = "mono" }).palette == "mono" and simul.settings({ palette = "multicolour" }).palette == "multicolour"
+			and simul.settings({ palette = "neon" }).palette == "signal" and simul.settings({ palette = true }).palette == "signal")
+	check("toggle leaves the palette alone", simul.toggle(simul.settings({ palette = "mono" }), "quiet").palette == "mono")
 end
 
 -- The queue and roster order as keys, for agents of several windows.
 do
-	local expiring = { rank = radar.queue_rank("expiring"), deadline = 100, weight = 6, since = 50, pane = 2 }
-	local warm_soon = { rank = radar.queue_rank("warm"), deadline = 10, weight = 1, since = 40, pane = 3 }
-	local warm_later = { rank = radar.queue_rank("warm"), deadline = 20, weight = 1, since = 40, pane = 4 }
-	local cold_asks = { rank = radar.queue_rank("cold"), deadline = math.huge, weight = radar.reason_weight("asks", "idle"), since = 70, pane = 5 }
-	local cold_done = { rank = radar.queue_rank("cold"), deadline = math.huge, weight = radar.reason_weight("done", "idle"), since = 10, pane = 6 }
-	check("queue key: the cache near its end first, then the earliest deadline", radar.queue_before(expiring, warm_soon) and radar.queue_before(warm_soon, warm_later) and not radar.queue_before(warm_later, warm_soon))
-	check("queue key: cold caches go by reason, then wait", radar.queue_before(cold_asks, cold_done) and radar.queue_before(warm_later, cold_done))
-	check("queue key: a tone it does not know ranks as unknown", radar.queue_rank("zzz") == radar.queue_rank("unknown"))
-	check("reason weight: a wait for input counts as one, another state as a finished turn", radar.reason_weight(nil, "waiting_input") == radar.reason_weight("waiting", "idle") and radar.reason_weight(nil, "idle") == radar.reason_weight("finished", "idle"))
-	check("roster order key: waiting, working, idle; idle most recent first", radar.state_before({ state = "waiting_input", since = 1, pane = 1 }, { state = "working", since = 0, pane = 2 }) and radar.state_before({ state = "idle", since = 9, pane = 3 }, { state = "idle", since = 2, pane = 4 }))
+	local expiring = { rank = simul.queue_rank("expiring"), deadline = 100, weight = 6, since = 50, pane = 2 }
+	local warm_soon = { rank = simul.queue_rank("warm"), deadline = 10, weight = 1, since = 40, pane = 3 }
+	local warm_later = { rank = simul.queue_rank("warm"), deadline = 20, weight = 1, since = 40, pane = 4 }
+	local cold_asks = { rank = simul.queue_rank("cold"), deadline = math.huge, weight = simul.reason_weight("asks", "idle"), since = 70, pane = 5 }
+	local cold_done = { rank = simul.queue_rank("cold"), deadline = math.huge, weight = simul.reason_weight("done", "idle"), since = 10, pane = 6 }
+	check("queue key: the cache near its end first, then the earliest deadline", simul.queue_before(expiring, warm_soon) and simul.queue_before(warm_soon, warm_later) and not simul.queue_before(warm_later, warm_soon))
+	check("queue key: cold caches go by reason, then wait", simul.queue_before(cold_asks, cold_done) and simul.queue_before(warm_later, cold_done))
+	check("queue key: a tone it does not know ranks as unknown", simul.queue_rank("zzz") == simul.queue_rank("unknown"))
+	check("reason weight: a wait for input counts as one, another state as a finished turn", simul.reason_weight(nil, "waiting_input") == simul.reason_weight("waiting", "idle") and simul.reason_weight(nil, "idle") == simul.reason_weight("finished", "idle"))
+	check("roster order key: waiting, working, idle; idle most recent first", simul.state_before({ state = "waiting_input", since = 1, pane = 1 }, { state = "working", since = 0, pane = 2 }) and simul.state_before({ state = "idle", since = 9, pane = 3 }, { state = "idle", since = 2, pane = 4 }))
 end
 
 -- sort: waiting, working, idle, exited, unknown; waiting and working longest
@@ -836,7 +836,7 @@ do
 		agent(1, "idle", 5), agent(2, "mystery", 0), agent(3, "exited", 0), agent(4, "working", 9),
 		agent(5, "waiting_input", 7), agent(6, "idle", 1), agent(7, "waiting_input", 3), agent(8, "exited", 4),
 	}
-	radar.sort(list)
+	simul.sort(list)
 	local order = {}
 	for _, a in list do
 		table.insert(order, a.pane)
@@ -847,7 +847,7 @@ end
 
 -- count: exited and unknown states are not counted.
 do
-	local c = radar.count({ agent(1, "working", 0), agent(2, "waiting_input", 0), agent(3, "idle", 0), agent(4, "idle", 0), agent(5, "exited", 0), agent(6, "mystery", 0) })
+	local c = simul.count({ agent(1, "working", 0), agent(2, "waiting_input", 0), agent(3, "idle", 0), agent(4, "idle", 0), agent(5, "exited", 0), agent(6, "mystery", 0) })
 	check("count", c.working == 1 and c.waiting == 1 and c.idle == 2)
 end
 
@@ -857,11 +857,11 @@ do
 	local function has_git(dir: string): boolean
 		return repos[dir] == true
 	end
-	check("project is the repo root", radar.project("/Users/me/@dev/radar/src/lib", has_git) == "radar")
-	check("project at the root itself", radar.project("/Users/me/@dev/radar", has_git) == "radar")
-	check("project outside a repo is the folder", radar.project("/Users/me/notes/work", has_git) == "work")
-	check("project of unknown cwd is empty", radar.project("", has_git) == "")
-	check("project of a remote cwd is its folder", radar.project("/Users/me/@dev/radar/src", nil) == "src")
+	check("project is the repo root", simul.project("/Users/me/@dev/radar/src/lib", has_git) == "radar")
+	check("project at the root itself", simul.project("/Users/me/@dev/radar", has_git) == "radar")
+	check("project outside a repo is the folder", simul.project("/Users/me/notes/work", has_git) == "work")
+	check("project of unknown cwd is empty", simul.project("", has_git) == "")
+	check("project of a remote cwd is its folder", simul.project("/Users/me/@dev/radar/src", nil) == "src")
 	-- A linked worktree (omp's `worktree.onStart: create`) is its main repo's project.
 	local wt = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = true, ["/Users/me/@dev/radar"] = true }
 	local files = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = "gitdir: /Users/me/@dev/radar/.git/worktrees/wt-20261107-002346-5a21faf\n" }
@@ -871,28 +871,28 @@ do
 	local function git_file(dir: string): string?
 		return files[dir]
 	end
-	check("a linked worktree is its repo's project", radar.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "radar")
-	check("a repo whose .git is a folder keeps its name", radar.project("/Users/me/@dev/radar", wt_git, git_file) == "radar")
-	local _, home = radar.repo("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file)
+	check("a linked worktree is its repo's project", simul.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "radar")
+	check("a repo whose .git is a folder keeps its name", simul.project("/Users/me/@dev/radar", wt_git, git_file) == "radar")
+	local _, home = simul.repo("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file)
 	check("a linked worktree's folder in the main checkout", home == "/Users/me/@dev/radar/src", tostring(home))
-	local _, none = radar.repo("/Users/me/@dev/radar/src", wt_git, git_file)
+	local _, none = simul.repo("/Users/me/@dev/radar/src", wt_git, git_file)
 	check("the main checkout has no home of its own", none == nil)
 	files["/Users/me/.omp/wt/x"] = "gitdir: /Users/me/@dev/radar/.git/modules/sub\n"
 	wt["/Users/me/.omp/wt/x"] = true
-	check("a submodule's .git file keeps its folder's name", radar.project("/Users/me/.omp/wt/x", wt_git, git_file) == "x")
+	check("a submodule's .git file keeps its folder's name", simul.project("/Users/me/.omp/wt/x", wt_git, git_file) == "x")
 	local win = { ["C:\\work\\repo"] = true }
 	local function win_git(dir: string): boolean
 		return win[dir] == true
 	end
-	check("project splits Windows paths", radar.project("C:\\work\\repo\\src", win_git) == "repo")
-	check("project of a Windows folder outside a repo", radar.project("C:\\notes", win_git) == "notes")
+	check("project splits Windows paths", simul.project("C:\\work\\repo\\src", win_git) == "repo")
+	check("project of a Windows folder outside a repo", simul.project("C:\\notes", win_git) == "notes")
 end
 
 -- clip: one line, ellipsis at the limit, multibyte safe.
 do
-	check("clip joins lines", radar.clip("a\n  b", 10) == "a b")
-	check("clip cuts with ellipsis", radar.clip("abcdef", 4) == "abc…")
-	check("clip counts characters", radar.clip("ééééé", 3) == "éé…")
+	check("clip joins lines", simul.clip("a\n  b", 10) == "a b")
+	check("clip cuts with ellipsis", simul.clip("abcdef", 4) == "abc…")
+	check("clip counts characters", simul.clip("ééééé", 3) == "éé…")
 end
 
 
@@ -1005,18 +1005,18 @@ do
 	check("an agent with no program and no link takes the rule for its model", cache.facts({ program = nil, model = "gpt-5.6-sol", since = 5000 }, nil, nil).ttl == 1800)
 	local entry = { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 }
 	local cold = { pane = 8, project = "api", state = "cold", since = 500 }
-	local keyed = radar.file_key({ schema = 2, live = true, at = 5, queue = { entry, cold } })
-	check("file_key reads the queue of a live file as queue_key spells it", keyed == radar.queue_key({ entry, cold }))
-	check("file_key of a live file with no queue is the empty key", radar.file_key({ schema = 2, live = true, at = 5 }) == "-" and radar.file_key({ schema = 2, live = true, queue = {} }) == "-")
-	check("file_key of a stale, foreign or broken file is nil", radar.file_key({ schema = 2, live = false }) == nil and radar.file_key({ schema = 1, live = true }) == nil and radar.file_key("x") == nil and radar.file_key({ schema = 2, live = true, queue = { { pane = "7" } } }) == nil)
-	check("the active agent is the focused pane only when it is queued", radar.active({ entry, cold }, 8) == 8 and radar.active({ entry, cold }, 99) == nil and radar.active({ entry }, nil) == nil)
-	check("the key changes with the active agent", radar.queue_key({ entry, cold }, 7) ~= radar.queue_key({ entry, cold }, 8) and radar.queue_key({ entry, cold }, 7) ~= radar.queue_key({ entry, cold }))
-	check("file_key reads the active agent", radar.file_key({ schema = 2, live = true, queue = { entry, cold }, active = 8 }) == radar.queue_key({ entry, cold }, 8))
+	local keyed = simul.file_key({ schema = 2, live = true, at = 5, queue = { entry, cold } })
+	check("file_key reads the queue of a live file as queue_key spells it", keyed == simul.queue_key({ entry, cold }))
+	check("file_key of a live file with no queue is the empty key", simul.file_key({ schema = 2, live = true, at = 5 }) == "-" and simul.file_key({ schema = 2, live = true, queue = {} }) == "-")
+	check("file_key of a stale, foreign or broken file is nil", simul.file_key({ schema = 2, live = false }) == nil and simul.file_key({ schema = 1, live = true }) == nil and simul.file_key("x") == nil and simul.file_key({ schema = 2, live = true, queue = { { pane = "7" } } }) == nil)
+	check("the active agent is the focused pane only when it is queued", simul.active({ entry, cold }, 8) == 8 and simul.active({ entry, cold }, 99) == nil and simul.active({ entry }, nil) == nil)
+	check("the key changes with the active agent", simul.queue_key({ entry, cold }, 7) ~= simul.queue_key({ entry, cold }, 8) and simul.queue_key({ entry, cold }, 7) ~= simul.queue_key({ entry, cold }))
+	check("file_key reads the active agent", simul.file_key({ schema = 2, live = true, queue = { entry, cold }, active = 8 }) == simul.queue_key({ entry, cold }, 8))
 	local seen_entry = { pane = 9, project = "web", state = "warm", deadline = 900, ttl = 300, since = 700, seen = true }
-	check("file_key reads seen, so a written file matches what the window meant to write", radar.file_key({ schema = 2, live = true, queue = { entry, seen_entry } }) == radar.queue_key({ entry, seen_entry }))
-	check("an older file without seen reads as unseen", radar.file_key({ schema = 2, live = true, queue = { entry } }) == radar.queue_key({ { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600, seen = false } }))
-	local stale_active = radar.attention_file({ entry }, false, 5, 7)
-	check("a stale file has no active agent", stale_active.active == nil and radar.attention_file({ entry }, true, 5, 7).active == 7)
+	check("file_key reads seen, so a written file matches what the window meant to write", simul.file_key({ schema = 2, live = true, queue = { entry, seen_entry } }) == simul.queue_key({ entry, seen_entry }))
+	check("an older file without seen reads as unseen", simul.file_key({ schema = 2, live = true, queue = { entry } }) == simul.queue_key({ { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600, seen = false } }))
+	local stale_active = simul.attention_file({ entry }, false, 5, 7)
+	check("a stale file has no active agent", stale_active.active == nil and simul.attention_file({ entry }, true, 5, 7).active == 7)
 end
 
 -- cache.state: warm, expiring in the last quarter, cold; unknown is never red.
@@ -1113,39 +1113,39 @@ do
 	check("an untruncated text keeps its first line", #whole == 3)
 end
 
--- radar.is_agent: an omp agent and a Touch ID tab as Tern 0.9.5 reported them
+-- simul.is_agent: an omp agent and a Touch ID tab as Tern 0.9.5 reported them
 -- (the tab is a script that printed OSC 9;4;4, then ran `exec sleep`), and a
 -- build with a progress bar.
 do
-	check("an agent that reports a model is an agent", radar.is_agent("Opus 5.5", nil, "zsh"))
-	check("an agent that replied is an agent, model or not", radar.is_agent(nil, "Done: the tests pass.", nil))
-	check("omp, Claude Code, Codex and Copilot are agents before Tern reports a model", radar.is_agent(nil, nil, "omp") and radar.is_agent(nil, nil, "claude") and radar.is_agent(nil, nil, "codex") and radar.is_agent(nil, nil, "copilot"))
-	check("a pane that only reports progress is not an agent", not radar.is_agent(nil, nil, "sleep") and not radar.is_agent(nil, nil, "cargo") and not radar.is_agent(nil, nil, nil))
-	check("an empty model or reply is none", not radar.is_agent("", "", "zsh"))
+	check("an agent that reports a model is an agent", simul.is_agent("Opus 5.5", nil, "zsh"))
+	check("an agent that replied is an agent, model or not", simul.is_agent(nil, "Done: the tests pass.", nil))
+	check("omp, Claude Code, Codex and Copilot are agents before Tern reports a model", simul.is_agent(nil, nil, "omp") and simul.is_agent(nil, nil, "claude") and simul.is_agent(nil, nil, "codex") and simul.is_agent(nil, nil, "copilot"))
+	check("a pane that only reports progress is not an agent", not simul.is_agent(nil, nil, "sleep") and not simul.is_agent(nil, nil, "cargo") and not simul.is_agent(nil, nil, nil))
+	check("an empty model or reply is none", not simul.is_agent("", "", "zsh"))
 	-- Tern 0.9.10 lists other full-screen programs as agent panes too, with no
 	-- model and no message (the user's `rumen tui`, 2026-11-04): only the program
 	-- the pane runs keeps a row, as for an omp whose surface Tern lost.
-	check("a TUI Tern lists as an agent pane is not an agent", not radar.is_agent(nil, nil, "rumen"))
+	check("a TUI Tern lists as an agent pane is not an agent", not simul.is_agent(nil, nil, "rumen"))
 end
 
 -- undrawn: an omp listed bare (no model, no surface) counts as
 -- undrawn only after the grace; one that draws again, or leaves, is forgotten.
 do
-	local blank, out = radar.undrawn({}, { [7] = true }, 1000, 30)
+	local blank, out = simul.undrawn({}, { [7] = true }, 1000, 30)
 	check("a pane first seen bare is not undrawn yet", blank[7] == 1000 and out[7] == nil)
-	blank, out = radar.undrawn(blank, { [7] = true }, 1029, 30)
+	blank, out = simul.undrawn(blank, { [7] = true }, 1029, 30)
 	check("it is not undrawn within the grace (a fresh omp before its first frame)", blank[7] == 1000 and out[7] == nil)
-	blank, out = radar.undrawn(blank, { [7] = true, [8] = true }, 1030, 30)
+	blank, out = simul.undrawn(blank, { [7] = true, [8] = true }, 1030, 30)
 	check("bare for the whole grace: undrawn; a newly bare pane starts its own clock", out[7] == true and out[8] == nil and blank[8] == 1030)
-	blank, out = radar.undrawn(blank, { [8] = true }, 1031, 30)
+	blank, out = simul.undrawn(blank, { [8] = true }, 1031, 30)
 	check("a pane that draws again is forgotten", blank[7] == nil and out[7] == nil)
-	blank, out = radar.undrawn(blank, { [7] = true }, 1040, 30)
+	blank, out = simul.undrawn(blank, { [7] = true }, 1040, 30)
 	check("bare again later: the clock starts over", blank[7] == 1040 and out[7] == nil and blank[8] == nil)
 
 	local lost = agent(7, "working", 0, { undrawn = true })
-	check("an undrawn agent needs the user even while Tern says it works", radar.needs_you(lost))
-	check("an undrawn agent the user dismissed leaves the queue", not radar.needs_you(agent(7, "idle", 0, { undrawn = true, dismissed = true })))
-	check("an idle undrawn agent with no finished turn is queued too", radar.needs_you(agent(8, "idle", 0, { undrawn = true })))
+	check("an undrawn agent needs the user even while Tern says it works", simul.needs_you(lost))
+	check("an undrawn agent the user dismissed leaves the queue", not simul.needs_you(agent(7, "idle", 0, { undrawn = true, dismissed = true })))
+	check("an idle undrawn agent with no finished turn is queued too", simul.needs_you(agent(8, "idle", 0, { undrawn = true })))
 end
 
 local function join(list: { string }): string
@@ -1155,11 +1155,11 @@ end
 -- Versions: Tern's managed omp names each build's process by its version; the
 -- numbers compare as numbers, and a pre-release is older than its release.
 do
-	check("a build's process name is its version", radar.build_name("18.10.4") == "18.10.4" and radar.build_name("18.13.0-rc.1") == "18.13.0-rc.1")
-	check("other process names give no version", radar.build_name("omp") == nil and radar.build_name("python3.12.1") == nil and radar.build_name(nil) == nil)
-	check("omp --version gives the version", radar.version_line("omp/18.12.6\n") == "18.12.6" and radar.version_line("") == nil)
-	check("versions compare by number", radar.version_compare("18.10.4", "18.12.6") == -1 and radar.version_compare("18.12.10", "18.12.9") == 1 and radar.version_compare("18.12.6", "18.12.6") == 0)
-	check("a pre-release is older than its release", radar.version_compare("18.13.0-rc.1", "18.13.0") == -1 and radar.version_compare("18.13.0", "18.13.0-rc.1") == 1)
+	check("a build's process name is its version", simul.build_name("18.10.4") == "18.10.4" and simul.build_name("18.13.0-rc.1") == "18.13.0-rc.1")
+	check("other process names give no version", simul.build_name("omp") == nil and simul.build_name("python3.12.1") == nil and simul.build_name(nil) == nil)
+	check("omp --version gives the version", simul.version_line("omp/18.12.6\n") == "18.12.6" and simul.version_line("") == nil)
+	check("versions compare by number", simul.version_compare("18.10.4", "18.12.6") == -1 and simul.version_compare("18.12.10", "18.12.9") == 1 and simul.version_compare("18.12.6", "18.12.6") == 0)
+	check("a pre-release is older than its release", simul.version_compare("18.13.0-rc.1", "18.13.0") == -1 and simul.version_compare("18.13.0", "18.13.0-rc.1") == 1)
 end
 
 -- launch: what `tern process --json` said for an omp under zsh (Tern 0.9.5,
@@ -1172,53 +1172,53 @@ do
 		group = 87709,
 		foreground = { pid = 87709, name = "18.10.4", argv = { "omp" }, cwd = "/Users/me/@dev/orbit-maps" },
 	}
-	local launch = radar.launch(under_shell, file, "18.12.6")
+	local launch = simul.launch(under_shell, file, "18.12.6")
 	check("an omp under a shell: its pid, its shell, and the version from its process before the transcript's",
 		launch ~= nil and launch.pid == 87709 and launch.shell == 83753 and launch.version == "18.10.4" and launch.via == "process" and launch.file == file,
 		launch and tostring(launch.version))
 	local exited = { child = under_shell.child, foreground = under_shell.child }
-	check("a shell whose omp exited has no launch", radar.launch(exited, file, nil) == nil)
+	check("a shell whose omp exited has no launch", simul.launch(exited, file, nil) == nil)
 	local own = { child = { pid = 5, name = "omp", argv = { "omp" }, cwd = "/p" }, foreground = { pid = 5, name = "omp", argv = { "omp" }, cwd = "/p" } }
-	local alone = radar.launch(own, file, "18.12.6")
+	local alone = simul.launch(own, file, "18.12.6")
 	check("omp as the pane's own program has no shell; the transcript names its version", alone ~= nil and alone.shell == nil and alone.version == "18.12.6" and alone.via == "transcript")
-	check("an omp whose version nothing says has none", (radar.launch(own, nil, nil) :: any).version == nil)
+	check("an omp whose version nothing says has none", (simul.launch(own, nil, nil) :: any).version == nil)
 end
 
 -- restart_argv: flags stay with their values; the first prompt and the session
 -- selectors go, as omp's own /restart does.
 do
-	check("the first prompt after a flag without a value is not sent again", join(radar.restart_argv({ "--auto-approve", "In this plugin, merge two" })) == "--auto-approve")
-	check("repeated value flags stay; the prompt goes", join(radar.restart_argv({ "--add-dir", "/a", "--add-dir", "/b", "Read the brief" })) == "--add-dir /a --add-dir /b")
-	check("the session selectors go, with their values", join(radar.restart_argv({ "--resume", "/x.jsonl", "--model", "opus", "-c" })) == "--model opus")
-	check("inline values stay; an inline selector goes", join(radar.restart_argv({ "--config=/a.yml", "--resume=/x" })) == "--config=/a.yml")
-	check("an extension's flag keeps a value-like successor", join(radar.restart_argv({ "--my-flag", "val", "prompt" })) == "--my-flag val")
-	check("a string flag takes even a flag-looking value", join(radar.restart_argv({ "--system-prompt", "--odd", "--yolo" })) == "--system-prompt --odd --yolo")
-	check("--plan yields to a flag-looking successor", join(radar.restart_argv({ "--plan", "--yolo" })) == "--plan --yolo")
-	check("everything after -- is prompt text", join(radar.restart_argv({ "--yolo", "--", "--model", "x" })) == "--yolo")
+	check("the first prompt after a flag without a value is not sent again", join(simul.restart_argv({ "--auto-approve", "In this plugin, merge two" })) == "--auto-approve")
+	check("repeated value flags stay; the prompt goes", join(simul.restart_argv({ "--add-dir", "/a", "--add-dir", "/b", "Read the brief" })) == "--add-dir /a --add-dir /b")
+	check("the session selectors go, with their values", join(simul.restart_argv({ "--resume", "/x.jsonl", "--model", "opus", "-c" })) == "--model opus")
+	check("inline values stay; an inline selector goes", join(simul.restart_argv({ "--config=/a.yml", "--resume=/x" })) == "--config=/a.yml")
+	check("an extension's flag keeps a value-like successor", join(simul.restart_argv({ "--my-flag", "val", "prompt" })) == "--my-flag val")
+	check("a string flag takes even a flag-looking value", join(simul.restart_argv({ "--system-prompt", "--odd", "--yolo" })) == "--system-prompt --odd --yolo")
+	check("--plan yields to a flag-looking successor", join(simul.restart_argv({ "--plan", "--yolo" })) == "--plan --yolo")
+	check("everything after -- is prompt text", join(simul.restart_argv({ "--yolo", "--", "--model", "x" })) == "--yolo")
 end
 
 -- restart_line: the command typed at the shell's prompt.
 do
-	check("safe words stay bare; others are single-quoted", radar.shell_quote("omp") == "omp" and radar.shell_quote("/a b") == "'/a b'" and radar.shell_quote("it's") == "'it'\\''s'" and radar.shell_quote("") == "''")
-	local launch: radar.Launch = { pid = 1, argv = { "omp", "--auto-approve", "Do X" }, cwd = "/p", shell = 2, shell_cwd = "/p", file = "/s/a b.jsonl" }
-	check("a bare program is typed as launched, with the session to resume", radar.restart_line(launch, "/bin/new/omp") == "omp --auto-approve --resume '/s/a b.jsonl'", radar.restart_line(launch, nil))
+	check("safe words stay bare; others are single-quoted", simul.shell_quote("omp") == "omp" and simul.shell_quote("/a b") == "'/a b'" and simul.shell_quote("it's") == "'it'\\''s'" and simul.shell_quote("") == "''")
+	local launch: simul.Launch = { pid = 1, argv = { "omp", "--auto-approve", "Do X" }, cwd = "/p", shell = 2, shell_cwd = "/p", file = "/s/a b.jsonl" }
+	check("a bare program is typed as launched, with the session to resume", simul.restart_line(launch, "/bin/new/omp") == "omp --auto-approve --resume '/s/a b.jsonl'", simul.restart_line(launch, nil))
 	local by_path = table.clone(launch)
 	by_path.argv = { "/T/omp/versions/18.12.5" }
-	check("an old build started by its path is replaced by the newest omp", radar.restart_line(by_path, "/T/omp/bin/omp") == "/T/omp/bin/omp --resume '/s/a b.jsonl'")
+	check("an old build started by its path is replaced by the newest omp", simul.restart_line(by_path, "/T/omp/bin/omp") == "/T/omp/bin/omp --resume '/s/a b.jsonl'")
 	local moved = table.clone(launch)
 	moved.cwd = "/q r"
-	check("omp that moved directory starts again where it is", radar.restart_line(moved, nil) == "cd -- '/q r' && omp --auto-approve --resume '/s/a b.jsonl'")
+	check("omp that moved directory starts again where it is", simul.restart_line(moved, nil) == "cd -- '/q r' && omp --auto-approve --resume '/s/a b.jsonl'")
 	local no_shell = table.clone(launch)
 	no_shell.shell = nil
 	local no_file = table.clone(launch)
 	no_file.file = nil
-	check("no line without a shell or a session file", radar.restart_line(no_shell, nil) == nil and radar.restart_line(no_file, nil) == nil)
+	check("no line without a shell or a session file", simul.restart_line(no_shell, nil) == nil and simul.restart_line(no_file, nil) == nil)
 end
 
 -- restart_plan: older omp agents; idle ones with a session file restart,
 -- under a shell or as their pane's own program. A parked one does not.
 do
-	local function omp(pane: number, state: string, version: string?, shell: number?, file: string?): radar.Agent
+	local function omp(pane: number, state: string, version: string?, shell: number?, file: string?): simul.Agent
 		return agent(pane, state, 0, {
 			name = "a" .. pane,
 			latest = "18.12.6",
@@ -1236,8 +1236,8 @@ do
 		agent(8, "idle", 0), -- not omp
 		omp(9, "parked", "18.12.1", 9, "/f"), -- in no tab
 	}
-	local outdated, ready = radar.restart_plan(list)
-	local function panes(l: { radar.Agent }): string
+	local outdated, ready = simul.restart_plan(list)
+	local function panes(l: { simul.Agent }): string
 		local out = {}
 		for _, a in l do
 			table.insert(out, tostring(a.pane))
@@ -1246,10 +1246,10 @@ do
 	end
 	check("older omp agents are listed; an unknown version is not called older", panes(outdated) == "1,2,3,6,7,9", panes(outdated))
 	check("idle ones with a session file restart, with or without a shell", panes(ready) == "1,6", panes(ready))
-	check("each refusal names its reason", radar.restart_blocker(list[2]) == "working" and radar.restart_blocker(list[3]) == "waiting for input"
-		and string.find(radar.restart_blocker(list[7]) or "", "session file", 1, true) ~= nil
-		and string.find(radar.restart_blocker(list[9]) or "", "parked", 1, true) ~= nil
-		and radar.restart_blocker(list[8]) == "not a local omp")
+	check("each refusal names its reason", simul.restart_blocker(list[2]) == "working" and simul.restart_blocker(list[3]) == "waiting for input"
+		and string.find(simul.restart_blocker(list[7]) or "", "session file", 1, true) ~= nil
+		and string.find(simul.restart_blocker(list[9]) or "", "parked", 1, true) ~= nil
+		and simul.restart_blocker(list[8]) == "not a local omp")
 	-- An agent Tern no longer draws restarts working or waiting too; the
 	-- older omp's bulk restart still takes idle ones only.
 	local lost_working = omp(10, "working", "18.10.4", 9, "/f")
@@ -1259,23 +1259,23 @@ do
 	local lost_parked = omp(12, "parked", "18.12.6", 9, "/f")
 	lost_parked.undrawn = true
 	local lost_bare = agent(13, "working", 0, { undrawn = true })
-	check("an undrawn agent restarts while it works or waits", radar.restart_blocker(lost_working) == nil and radar.restart_blocker(lost_waiting) == nil)
-	check("an undrawn agent still needs a tab and a local omp", string.find(radar.restart_blocker(lost_parked) or "", "parked", 1, true) ~= nil and radar.restart_blocker(lost_bare) == "not a local omp")
-	local _, lost_ready = radar.restart_plan({ lost_working, list[1] })
+	check("an undrawn agent restarts while it works or waits", simul.restart_blocker(lost_working) == nil and simul.restart_blocker(lost_waiting) == nil)
+	check("an undrawn agent still needs a tab and a local omp", string.find(simul.restart_blocker(lost_parked) or "", "parked", 1, true) ~= nil and simul.restart_blocker(lost_bare) == "not a local omp")
+	local _, lost_ready = simul.restart_plan({ lost_working, list[1] })
 	check("the older omp restart leaves a working undrawn agent to its own card", panes(lost_ready) == "1", panes(lost_ready))
 	-- The FAULTS case: one blocked older omp was described as "None is idle".
-	local lone = radar.restart_wait_hint({ list[7] })
+	local lone = simul.restart_wait_hint({ list[7] })
 	check("a lone blocked agent's hint names its real reason", string.find(lone, "session file", 1, true) ~= nil and string.find(lone, "None is idle", 1, true) == nil, lone)
-	check("busy agents only: the hint says none is idle", radar.restart_wait_hint({ list[2], list[3] }) == "None is idle. Agents that work or wait for input are not restarted.")
-	check("several with another reason point to the badges", string.find(radar.restart_wait_hint({ list[2], list[7] }), "version badge", 1, true) ~= nil)
+	check("busy agents only: the hint says none is idle", simul.restart_wait_hint({ list[2], list[3] }) == "None is idle. Agents that work or wait for input are not restarted.")
+	check("several with another reason point to the badges", string.find(simul.restart_wait_hint({ list[2], list[7] }), "version badge", 1, true) ~= nil)
 
 	-- restart_command: the own-program relaunch keeps flags, drops the first
 	-- prompt, and runs the newest omp by its path.
-	local own: radar.Launch = { pid = 1, argv = { "omp", "--add-dir", "/a b", "Read the brief" }, cwd = "/p", file = "/s.jsonl" }
-	local command = radar.restart_command(own, "/bin/omp-new")
+	local own: simul.Launch = { pid = 1, argv = { "omp", "--add-dir", "/a b", "Read the brief" }, cwd = "/p", file = "/s.jsonl" }
+	local command = simul.restart_command(own, "/bin/omp-new")
 	check("an own-program restart runs the newest omp with the flags and --resume", command ~= nil and table.concat(command, "|") == "/bin/omp-new|--add-dir|/a b|--resume|/s.jsonl", if command then table.concat(command, "|") else "nil")
-	check("without the newest omp's path the program stays as it was", (radar.restart_command(own, nil) or {})[1] == "omp")
-	check("no session file, no command", radar.restart_command({ pid = 1, argv = { "omp" }, cwd = "/p" }, "/bin/omp") == nil)
+	check("without the newest omp's path the program stays as it was", (simul.restart_command(own, nil) or {})[1] == "omp")
+	check("no session file, no command", simul.restart_command({ pid = 1, argv = { "omp" }, cwd = "/p" }, "/bin/omp") == nil)
 end
 
 -- parked_panes: an omp pane no tab holds is parked; a pane in a tab, or a
@@ -1293,13 +1293,13 @@ do
 			{ pane = 5, title = "", cwd = "/b", omp_session_file = "" },
 		},
 	}
-	local found = radar.parked_panes(info)
+	local found = simul.parked_panes(info)
 	local keys = {}
 	for pane in found do
 		table.insert(keys, pane)
 	end
 	check("only the omp pane in no tab is parked", #keys == 1 and found[3] ~= nil and found[3].file == "/s3" and found[3].cwd == "/pim", tostring(#keys))
-	check("an answer without sessions finds nothing", next(radar.parked_panes({ panes = info.panes })) == nil)
+	check("an answer without sessions finds nothing", next(simul.parked_panes({ panes = info.panes })) == nil)
 end
 
 -- background_panes: a closed window's omp agents are the panes Tern links to
@@ -1317,39 +1317,39 @@ do
 			{ pane = 5, cwd = "/u", omp_session_file = "" },
 		},
 	}
-	local rows = radar.background_panes(info)
+	local rows = simul.background_panes(info)
 	check("only running omp panes are background agents", #rows == 2 and rows[1].pane == 1 and rows[2].pane == 2, tostring(#rows))
 	check("a working one has been quiet for 0 ms", rows[1].working and rows[1].quiet_ms == 0)
 	check("an idle one keeps its quiet time and session file", not rows[2].working and rows[2].quiet_ms == 125000 and rows[2].file == "/s2.jsonl" and rows[2].title == "SHIP: Publish")
-	check("an answer without panes finds none", #radar.background_panes({}) == 0 and #radar.background_panes(nil) == 0)
+	check("an answer without panes finds none", #simul.background_panes({}) == 0 and #simul.background_panes(nil) == 0)
 end
 
 -- open_windows and background_keys: the keys probed for a closed window's
 -- sessions are "" and 2..high, less the open windows (CLIs do not count).
 do
-	local open = radar.open_windows({ clients = { { kind = "window", window = "" }, { kind = "cli", window = "" }, { kind = "window", window = "3" } } })
+	local open = simul.open_windows({ clients = { { kind = "window", window = "" }, { kind = "cli", window = "" }, { kind = "window", window = "3" } } })
 	check("the open windows are the window clients' keys", open ~= nil and open[""] == true and open["3"] == true and open["2"] == nil)
-	check("an answer without clients says nothing", radar.open_windows({}) == nil)
-	local keys = radar.background_keys(open :: any, 5)
+	check("an answer without clients says nothing", simul.open_windows({}) == nil)
+	local keys = simul.background_keys(open :: any, 5)
 	check("the probe skips open windows", table.concat(keys, ",") == "2,4,5", table.concat(keys, ","))
-	local first_closed = radar.background_keys({ ["2"] = true }, 3)
+	local first_closed = simul.background_keys({ ["2"] = true }, 3)
 	check("a closed first window is probed as \"\"", first_closed[1] == "" and table.concat(first_closed, ",") == ",3", table.concat(first_closed, ","))
 end
 
 -- state_began: a first-seen idle or waiting agent's start comes from its
 -- transcript; a known transition or a working agent keeps the windows' time.
 do
-	check("first seen idle: the transcript's time", radar.state_began(1000, nil, "idle", 400) == 400)
-	check("first seen parked: the transcript's time", radar.state_began(1000, nil, "parked", 400) == 400)
-	check("a seen transition keeps its time", radar.state_began(1000, "working", "idle", 400) == 1000)
-	check("working keeps its time: the last turn is not its start", radar.state_began(1000, nil, "working", 400) == 1000)
-	check("a turn written after the state began changes nothing", radar.state_began(1000, nil, "idle", 1200) == 1000)
+	check("first seen idle: the transcript's time", simul.state_began(1000, nil, "idle", 400) == 400)
+	check("first seen parked: the transcript's time", simul.state_began(1000, nil, "parked", 400) == 400)
+	check("a seen transition keeps its time", simul.state_began(1000, "working", "idle", 400) == 1000)
+	check("working keeps its time: the last turn is not its start", simul.state_began(1000, nil, "working", 400) == 1000)
+	check("a turn written after the state began changes nothing", simul.state_began(1000, nil, "idle", 1200) == 1000)
 end
 
 -- plain: the preview loses markdown marks but keeps its words.
 do
 	local text = "## Summary\n**Warning first:** the `/` disk is full. See [the log](https://x.y/z).\n- item one\n> quoted\nkeep __init__ and a_b * c"
-	local got = radar.plain(text)
+	local got = simul.plain(text)
 	check("headings, bold, code, links, list and quote marks go", got == "Summary\nWarning first: the / disk is full. See the log.\nitem one\nquoted\nkeep init and a_b * c", got)
 end
 
@@ -1366,9 +1366,9 @@ end
 
 -- restart_notice: one toast for a restart of one or several agents.
 do
-	local one = radar.restart_notice({ "Fix tests" }, {}, "18.12.6")
+	local one = simul.restart_notice({ "Fix tests" }, {}, "18.12.6")
 	check("one agent restarted is named", one == "Fix tests restarted on omp 18.12.6", one)
-	local mixed, detail = radar.restart_notice({ "a" }, { { name = "b", reason = "omp did not exit within 15 s" } }, "18.12.6")
+	local mixed, detail = simul.restart_notice({ "a" }, { { name = "b", reason = "omp did not exit within 15 s" } }, "18.12.6")
 	check("a partial restart counts both and names the failure", mixed == "1 of 2 agents restarted on omp 18.12.6" and detail == "b: omp did not exit within 15 s", mixed)
 end
 
@@ -1383,22 +1383,22 @@ end
 -- shows as work, or the pane stays idle throughout (Tern's alert for the old
 -- omp's exit then stands); pending restarts settle or expire.
 do
-	local since: radar.Since = {
+	local since: simul.Since = {
 		["1"] = { state = "idle", at = 105, seen = 105, from = "working" }, -- the idle after its restart at 100
 		["2"] = { state = "idle", at = 90, seen = 90 }, -- idle throughout its restart at 100
 		["3"] = { state = "working", at = 101, seen = 101 }, -- omp still starting
 		["5"] = { state = "idle", at = 90, seen = 90 }, -- idle throughout; its restart succeeded at 102
 	}
 	local restarts = { ["1"] = { began = 100 }, ["2"] = { began = 100 }, ["3"] = { began = 100 }, ["4"] = { began = 10 }, ["5"] = { began = 100, done = 102 } }
-	local out, left, changed = radar.settle_restarts(since, restarts, 110, 60, 5)
+	local out, left, changed = simul.settle_restarts(since, restarts, 110, 60, 5)
 	local agent1 = agent(1, "idle", 105, { from = "working", restarted = out["1"].restarted })
-	check("the idle after a restart is neither finished nor unseen", out["1"].restarted == true and not radar.finished(agent1) and not radar.unseen(agent1) and not radar.needs_you(agent1))
+	check("the idle after a restart is neither finished nor unseen", out["1"].restarted == true and not simul.finished(agent1) and not simul.unseen(agent1) and not simul.needs_you(agent1))
 	local agent2 = agent(2, "idle", 90, { alert = true, restarted = out["2"].restarted })
-	check("Tern's alert for the old omp's exit is no finished turn either", out["2"].restarted == true and not radar.unseen(agent2) and not radar.finished(agent2))
+	check("Tern's alert for the old omp's exit is no finished turn either", out["2"].restarted == true and not simul.unseen(agent2) and not simul.finished(agent2))
 	check("a new idle spell settles a restart; one still starting stays", left["1"] == nil and left["3"] ~= nil and out["3"].restarted == nil)
 	check("an idle-throughout restart stays until its grace after success ends", left["2"] ~= nil and left["5"] == nil and out["5"].restarted == true)
 	check("an old restart is dropped", left["4"] == nil and changed)
-	local tracked = radar.track(out, { { pane = 1, state = "working" } }, 120)
+	local tracked = simul.track(out, { { pane = 1, state = "working" } }, 120)
 	check("the mark ends with the spell", tracked["1"].restarted == nil)
 end
 
@@ -1406,57 +1406,57 @@ end
 -- its place in the queue, and its badge only while nobody had seen the turn.
 do
 	local finished = agent(1, "idle", 90, { from = "working", looked = true })
-	local mark = radar.restart_mark(finished, 100)
+	local mark = simul.restart_mark(finished, 100)
 	check("a restart during a finished turn records the turn and that it was seen", mark.began == 100 and mark.turn == true and mark.looked == true)
-	check("a restart of an agent with no finished turn records none", radar.restart_mark(agent(2, "idle", 90), 100).turn == nil)
-	check("a dismissed turn is not passed on", radar.restart_mark(agent(3, "idle", 90, { from = "working", dismissed = true }), 100).turn == nil)
-	check("the mark survives tern.kv", radar.restarts({ ["1"] = { began = 100, turn = true, looked = true, done = "x" } })["1"].turn == true and radar.restarts({ ["1"] = { began = 100, turn = "yes" } })["1"].turn == nil)
+	check("a restart of an agent with no finished turn records none", simul.restart_mark(agent(2, "idle", 90), 100).turn == nil)
+	check("a dismissed turn is not passed on", simul.restart_mark(agent(3, "idle", 90, { from = "working", dismissed = true }), 100).turn == nil)
+	check("the mark survives tern.kv", simul.restarts({ ["1"] = { began = 100, turn = true, looked = true, done = "x" } })["1"].turn == true and simul.restarts({ ["1"] = { began = 100, turn = "yes" } })["1"].turn == nil)
 
-	local since: radar.Since = {
+	local since: simul.Since = {
 		["1"] = { state = "idle", at = 90, seen = 90, from = "working", looked = true }, -- idle throughout
 		["2"] = { state = "idle", at = 105, seen = 105 }, -- the new pane of an own-program restart
 		["3"] = { state = "idle", at = 90, seen = 90, from = "working" }, -- unseen, idle throughout
 	}
-	local out = radar.settle_restarts(since, {
+	local out = simul.settle_restarts(since, {
 		["1"] = { began = 100, turn = true, looked = true },
 		["2"] = { began = 100, turn = true },
 		["3"] = { began = 100, turn = true },
 	}, 103, 60, 5)
 	local kept = agent(1, "idle", 90, { from = "working", alert = true, looked = out["1"].looked, restarted = out["1"].restarted, turn = out["1"].turn })
-	check("an idle-throughout restart keeps the finished turn in the queue", radar.finished(kept) and radar.needs_you(kept))
-	check("a seen turn gets no badge back from Tern's alert for the old omp's exit", not radar.unseen(kept))
+	check("an idle-throughout restart keeps the finished turn in the queue", simul.finished(kept) and simul.needs_you(kept))
+	check("a seen turn gets no badge back from Tern's alert for the old omp's exit", not simul.unseen(kept))
 	local moved = agent(2, "idle", 105, { restarted = out["2"].restarted, turn = out["2"].turn })
-	check("the new pane of an own-program restart keeps the turn", radar.needs_you(moved) and radar.unseen(moved))
+	check("the new pane of an own-program restart keeps the turn", simul.needs_you(moved) and simul.unseen(moved))
 	local unseen = agent(3, "idle", 90, { from = "working", restarted = out["3"].restarted, turn = out["3"].turn })
-	check("an unseen turn stays unseen through its restart", radar.unseen(unseen))
-	local reread = radar.since(out)
-	check("the passed-on turn survives tern.kv and the next poll", reread["1"].turn == true and radar.track(reread, { { pane = 1, state = "idle" } }, 200)["1"].turn == true)
-	check("the turn ends with the spell", radar.track(reread, { { pane = 1, state = "working" } }, 200)["1"].turn == nil)
+	check("an unseen turn stays unseen through its restart", simul.unseen(unseen))
+	local reread = simul.since(out)
+	check("the passed-on turn survives tern.kv and the next poll", reread["1"].turn == true and simul.track(reread, { { pane = 1, state = "idle" } }, 200)["1"].turn == true)
+	check("the turn ends with the spell", simul.track(reread, { { pane = 1, state = "working" } }, 200)["1"].turn == nil)
 end
 
 -- State-chip taps use the same state-specific jump as the window commands.
 do
 	local rows = { agent(1, "waiting_input", 10), agent(2, "working", 20), agent(3, "idle", 30) }
 	for i, state in { "waiting_input", "working", "idle" } do
-		local target = radar.next_agent(rows, state, nil)
+		local target = simul.next_agent(rows, state, nil)
 		check("state chip selects " .. state, target ~= nil and target.pane == i)
 	end
-	check("an empty state chip has no jump target", radar.next_agent({}, "working", nil) == nil)
+	check("an empty state chip has no jump target", simul.next_agent({}, "working", nil) == nil)
 end
 
 -- After a reload: the first poll compares with the stored states, so only a
 -- wait that began during the reload toasts; the jump history comes back.
 do
-	local stored = radar.stored_states(radar.since({
+	local stored = simul.stored_states(simul.since({
 		["1"] = { state = "working", at = 10 },
 		["2"] = { state = "waiting_input", at = 10 },
 	}))
 	local now = { agent(1, "waiting_input", 20), agent(2, "waiting_input", 10), agent(3, "waiting_input", 20) }
-	local waiting = radar.newly_waiting(stored, now)
+	local waiting = simul.newly_waiting(stored, now)
 	check("a wait that began during a reload toasts; an old one and an unknown pane do not", #waiting == 1 and waiting[1].pane == 1)
-	local h = radar.history({ recent = { 5, 4, 5, "x", 3 }, back = { pane = 4, session = 9 } }, 2)
+	local h = simul.history({ recent = { 5, 4, 5, "x", 3 }, back = { pane = 4, session = 9 } }, 2)
 	check("the stored history comes back, deduplicated and capped", #h.recent == 2 and h.recent[1] == 5 and h.recent[2] == 4 and h.back ~= nil and h.back.pane == 4 and h.back.session == 9)
-	check("a damaged history is empty", #radar.history({ recent = "no", back = { pane = "4" } }, 8).recent == 0 and radar.history(nil, 8).back == nil)
+	check("a damaged history is empty", #simul.history({ recent = "no", back = { pane = "4" } }, 8).recent == 0 and simul.history(nil, 8).back == nil)
 end
 
 -- Poll drivers relay: one polls, a later one takes over only after the ones
@@ -1464,67 +1464,67 @@ end
 do
 	local T = 120000
 	-- Beats every second from 0 to `stop` (ms), the way a driver's loop runs.
-	local function run(from: number, stop: number, period: number): radar.Beat
-		local b: radar.Beat? = nil
+	local function run(from: number, stop: number, period: number): simul.Beat
+		local b: simul.Beat? = nil
 		for t = from, stop, period do
-			b = radar.beat(b, t, 3 * period)
+			b = simul.beat(b, t, 3 * period)
 		end
-		return b :: radar.Beat
+		return b :: simul.Beat
 	end
 	local beats = { run(0, 10000, 1000), run(500, 10500, 1000) }
-	check("the second driver waits while the first beats", not radar.may_poll(beats, 2, 10500, T) and radar.may_poll(beats, 1, 10000, T))
+	check("the second driver waits while the first beats", not simul.may_poll(beats, 2, 10500, T) and simul.may_poll(beats, 1, 10000, T))
 	-- The first stops at 10 s; the second keeps beating.
 	beats[2] = run(500, 129500, 1000)
-	check("the second driver waits out the stall", not radar.may_poll(beats, 2, 129500, T))
+	check("the second driver waits out the stall", not simul.may_poll(beats, 2, 129500, T))
 	beats[2] = run(500, 130500, 1000)
-	check("the second driver takes over once the first was silent for the whole wait", radar.may_poll(beats, 2, 130500, T))
-	beats[1] = radar.beat(beats[1], 131000, 3000)
-	check("a first driver that comes back takes its turn again", not radar.may_poll(beats, 2, 131500, T))
+	check("the second driver takes over once the first was silent for the whole wait", simul.may_poll(beats, 2, 130500, T))
+	beats[1] = simul.beat(beats[1], 131000, 3000)
+	check("a first driver that comes back takes its turn again", not simul.may_poll(beats, 2, 131500, T))
 	-- A sleeping window: both drivers silent for 10 minutes, then both beat again.
-	local asleep = { run(0, 10000, 1000), radar.beat(run(500, 10500, 1000), 610500, 3000) }
-	check("a sleep breaks the second driver's run, so the first keeps its turn", not radar.may_poll(asleep, 2, 610500, T))
+	local asleep = { run(0, 10000, 1000), simul.beat(run(500, 10500, 1000), 610500, 3000) }
+	check("a sleep breaks the second driver's run, so the first keeps its turn", not simul.may_poll(asleep, 2, 610500, T))
 	local third = { run(0, 10000, 1000), run(500, 20500, 1000), run(0, 150000, 10000) }
-	check("the third driver waits for every driver before it", not radar.may_poll(third, 3, 140000, T) and radar.may_poll(third, 3, 150000, T))
-	check("a driver with no beats does not hold the turn", radar.may_poll({ [2] = run(0, 130000, 1000) }, 2, 130000, T))
+	check("the third driver waits for every driver before it", not simul.may_poll(third, 3, 140000, T) and simul.may_poll(third, 3, 150000, T))
+	check("a driver with no beats does not hold the turn", simul.may_poll({ [2] = run(0, 130000, 1000) }, 2, 130000, T))
 end
 
 -- finish and track: the result of a finished turn stays on the spell.
 do
-	local working = radar.track({}, { { pane = 1, state = "working" } }, 100)
-	local done = radar.finish(working, 1, "failed", 110)
+	local working = simul.track({}, { { pane = 1, state = "working" } }, 100)
+	local done = simul.finish(working, 1, "failed", 110)
 	check("finish records the result on the pane's entry", done["1"].result == "failed" and done["1"].at == 100)
 	check("finish leaves the old map alone", working["1"].result == nil)
-	local idle = radar.track(done, { { pane = 1, state = "idle" } }, 111)
+	local idle = simul.track(done, { { pane = 1, state = "idle" } }, 111)
 	check("the result follows the pane into idle", idle["1"].result == "failed" and idle["1"].state == "idle" and idle["1"].from == "working")
-	local renewed = radar.track(idle, { { pane = 1, state = "idle" } }, 200)
+	local renewed = simul.track(idle, { { pane = 1, state = "idle" } }, 200)
 	check("a renewed idle entry keeps the result", renewed["1"].result == "failed" and renewed["1"].seen == 200)
-	local focused = radar.track(idle, { { pane = 1, state = "idle", focused = true } }, 112)
+	local focused = simul.track(idle, { { pane = 1, state = "idle", focused = true } }, 112)
 	check("a focused idle entry keeps the result", focused["1"].result == "failed" and focused["1"].looked == true)
-	check("the next turn clears the result", radar.track(idle, { { pane = 1, state = "working" } }, 210)["1"].result == nil)
-	check("a question clears the result", radar.track(idle, { { pane = 1, state = "waiting_input" } }, 210)["1"].result == nil)
-	check("an exit keeps the result", radar.track(idle, { { pane = 1, state = "exited" } }, 210)["1"].result == "failed")
-	check("an unlisted pane keeps its result for a while", radar.track(idle, {}, 150)["1"].result == "failed")
-	local exited = radar.finish(idle, 1, "exited", 220)
+	check("the next turn clears the result", simul.track(idle, { { pane = 1, state = "working" } }, 210)["1"].result == nil)
+	check("a question clears the result", simul.track(idle, { { pane = 1, state = "waiting_input" } }, 210)["1"].result == nil)
+	check("an exit keeps the result", simul.track(idle, { { pane = 1, state = "exited" } }, 210)["1"].result == "failed")
+	check("an unlisted pane keeps its result for a while", simul.track(idle, {}, 150)["1"].result == "failed")
+	local exited = simul.finish(idle, 1, "exited", 220)
 	check("a later result replaces the earlier one", exited["1"].result == "exited")
-	local unknown = radar.finish({}, 7, "done", 300)
+	local unknown = simul.finish({}, 7, "done", 300)
 	check("a result for a pane no window listed yet is kept", unknown["7"] ~= nil and unknown["7"].result == "done" and unknown["7"].at == 300)
-	local closed = radar.finish({}, 8, "closed", 300)
+	local closed = simul.finish({}, 8, "closed", 300)
 	check("a closed pane's result is an exited entry", closed["8"].state == "exited")
-	local still = radar.track(unknown, { { pane = 7, state = "working" } }, 301)
+	local still = simul.track(unknown, { { pane = 7, state = "working" } }, 301)
 	check("a result guessed for an unlisted pane goes when the pane works", still["7"].result == nil)
-	local read = radar.since({ ["1"] = { state = "idle", at = 5, result = "done" }, ["2"] = { state = "idle", at = 5, result = 3 } })
+	local read = simul.since({ ["1"] = { state = "idle", at = 5, result = "done" }, ["2"] = { state = "idle", at = 5, result = 3 } })
 	check("since reads a string result back", read["1"].result == "done")
 	check("since ignores a result of another type", read["2"].result == nil)
-	local settled = radar.settle_restarts(idle, { ["1"] = { began = 120 } }, 130, 60, 5)
+	local settled = simul.settle_restarts(idle, { ["1"] = { began = 120 } }, 130, 60, 5)
 	check("a restart keeps the result", settled["1"].result == "failed")
-	check("dismissing keeps the result", radar.dismiss(idle, 1)["1"].result == "failed")
+	check("dismissing keeps the result", simul.dismiss(idle, 1)["1"].result == "failed")
 end
 
 -- title_parts: icon, tag and the rest of an omp session title.
 do
 	local Contracts = require("../lib/contracts")
 	local function parts(title: string): string
-		local icon, tag, rest = radar.title_parts(title)
+		local icon, tag, rest = simul.title_parts(title)
 		return string.format("[%s|%s|%s]", icon or "-", tag or "-", rest)
 	end
 	check("title_parts splits an icon, a tag and the rest", parts("\u{f0453} RELOAD: Improve Simul") == "[\u{f0453}|RELOAD|Improve Simul]", parts("\u{f0453} RELOAD: Improve Simul"))
@@ -1559,7 +1559,7 @@ do
 		{ "Über a long title", "Über a long t…" },
 		{ "", "" },
 	} do
-		check("short title: " .. sample[1], radar.short_title(sample[1]) == sample[2], radar.short_title(sample[1]))
+		check("short title: " .. sample[1], simul.short_title(sample[1]) == sample[2], simul.short_title(sample[1]))
 	end
 end
 
@@ -1567,38 +1567,38 @@ end
 do
 	local a = agent(1, "idle", 30, { from = "working", turn_started = 10, hands = { { to = 2, at = 20 } } })
 	local b = agent(2, "working", 21, { turn_started = 21 })
-	radar.place({ a, b }, 40)
-	check("a one-way sender still needs review", radar.needs_you(a))
+	simul.place({ a, b }, 40)
+	check("a one-way sender still needs review", simul.needs_you(a))
 	a.intent_kind = "awaits"
-	radar.place({ a, b }, 40)
-	check("an explicit await leaves attention while its receiver works", not radar.needs_you(a) and a.placed_lane == "working")
+	simul.place({ a, b }, 40)
+	check("an explicit await leaves attention while its receiver works", not simul.needs_you(a) and a.placed_lane == "working")
 	b.state = "waiting_input"
-	radar.place({ a, b }, 40)
-	check("a receiver question stays actionable", radar.needs_you(b) and a.placed_lane == "idle")
+	simul.place({ a, b }, 40)
+	check("a receiver question stays actionable", simul.needs_you(b) and a.placed_lane == "idle")
 	b.dismissed = true
-	radar.place({ a, b }, 40)
-	check("marking a member done closes its links", radar.needs_you(a) and #a.crew_edges == 0)
+	simul.place({ a, b }, 40)
+	check("marking a member done closes its links", simul.needs_you(a) and #a.crew_edges == 0)
 end
 
 -- episode: a refresh failure toasts once per run of failures.
 do
-	local open, toast = radar.episode(false, true)
+	local open, toast = simul.episode(false, true)
 	check("the first failure starts a run and toasts", open and toast)
-	local still_open, again = radar.episode(open, true)
+	local still_open, again = simul.episode(open, true)
 	check("a failure while the run lasts does not toast", still_open and not again)
-	local third_open, third = radar.episode(still_open, true)
+	local third_open, third = simul.episode(still_open, true)
 	check("the retries stay silent however long the run lasts", third_open and not third)
-	local closed, quiet = radar.episode(third_open, false)
+	local closed, quiet = simul.episode(third_open, false)
 	check("a success ends the run and does not toast", not closed and not quiet)
-	local ok_open, ok_toast = radar.episode(closed, false)
+	local ok_open, ok_toast = simul.episode(closed, false)
 	check("successes stay quiet", not ok_open and not ok_toast)
-	local next_open, next_toast = radar.episode(closed, true)
+	local next_open, next_toast = simul.episode(closed, true)
 	check("a failure after a success starts a new run and toasts again", next_open and next_toast)
 	-- Two windows fail together: one claim, so one toast.
-	local won_a, claims = radar.claim({}, 0, "refresh", 1000, 1000, "A")
-	local won_b = radar.claim(claims, 0, "refresh", 1001, 1001, "B")
+	local won_a, claims = simul.claim({}, 0, "refresh", 1000, 1000, "A")
+	local won_b = simul.claim(claims, 0, "refresh", 1001, 1001, "B")
 	check("two windows that fail at once toast once", won_a and not won_b)
-	local won_later = radar.claim(claims, 0, "refresh", 1100, 1100, "B")
+	local won_later = simul.claim(claims, 0, "refresh", 1100, 1100, "B")
 	check("a later run is a new claim", won_later)
 end
 

@@ -2,7 +2,7 @@
 -- Run with: luau tests/merged.test.luau
 local M = require("../lib/merged")
 local WModel = require("../lib/wmodel")
-local radar = require("../radar")
+local simul = require("../simul")
 local C = require("../lib/contracts")
 
 local failures = 0
@@ -27,7 +27,7 @@ end
 
 local a, b = own("main", 1, "working"), own("2", 2, "idle")
 local snapshot, changed = M.build(nil, "holder", { a, b }, 100)
-local lease: radar.Lease = { owner = "holder", at = 100, dir = "/state", rev = snapshot.rev, merged_at = 100, merged_until = 130 }
+local lease: simul.Lease = { owner = "holder", at = 100, dir = "/state", rev = snapshot.rev, merged_at = 100, merged_until = 130 }
 check("holder builds views for both distinct windows", changed and snapshot.windows.main ~= nil and snapshot.windows["2"] ~= nil)
 local selected = M.select(snapshot, lease, b, 101)
 check("non-holder keeps its own agent and the holder agent", selected ~= nil and #selected.agents == 2)
@@ -60,8 +60,8 @@ check("wrong holder files fall back", M.select(taken, lease, b, 110) == nil)
 check("wrong revisions fall back", M.select(updated, lease, b, 110) == nil)
 check("no lease falls back", M.select(snapshot, nil, b, 101) == nil)
 check("an old lease without merge fields falls back", M.select(snapshot, { owner = "holder", at = 100, dir = "/state" }, b, 101) == nil)
-check("two heartbeat intervals are still fresh", M.select(snapshot, lease, b, 100 + 2 * radar.LEASE_RENEW) ~= nil)
-check("more than two heartbeat intervals falls back", M.select(snapshot, lease, b, 101 + 2 * radar.LEASE_RENEW) == nil)
+check("two heartbeat intervals are still fresh", M.select(snapshot, lease, b, 100 + 2 * simul.LEASE_RENEW) ~= nil)
+check("more than two heartbeat intervals falls back", M.select(snapshot, lease, b, 101 + 2 * simul.LEASE_RENEW) == nil)
 local renewed = table.clone(lease)
 renewed.at = 120
 check("export renewal cannot revive an old merged snapshot", M.select(snapshot, renewed, b, 121) == nil)
@@ -73,7 +73,7 @@ source_expired.merged_until = 105
 check("holder freshness does not extend a source window's stale limit", M.select(snapshot, source_expired, b, 105) == nil)
 check("clock rollback falls back", M.select(snapshot, lease, b, 99) == nil)
 check("malformed snapshot falls back", M.select({ owner = "holder", rev = 1, windows = {} }, lease, b, 101) == nil)
-local read = radar.lease(lease)
+local read = simul.lease(lease)
 check("lease parsing preserves merged publication fields", read ~= nil and read.rev == lease.rev and read.merged_at == lease.merged_at and read.merged_until == lease.merged_until)
 
 if failures > 0 then error(tostring(failures) .. " failures") end

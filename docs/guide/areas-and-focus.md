@@ -46,7 +46,7 @@ The decisions for brief 2b1a also live in `lib/focus.luau`:
    Off and `live: false` add no keys. The keys control writes, not a timer.
    The existing minute heartbeat stays; neither external reader changes.
 
-Tests enable `radar.settings({domain_focus = true})` and inject file IO at the
+Tests enable `simul.settings({domain_focus = true})` and inject file IO at the
 poll boundary. The sandbox uses fixture-only `SIMUL_AREA_FOCUS=1`
 and `SIMUL_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
 and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the

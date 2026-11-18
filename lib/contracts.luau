@@ -127,7 +127,7 @@ end
 
 -- The action a home window sends a roster block (`cx.session:event`) when
 -- its list or its acks changed: the block looks at its keys at once.
-Contracts.WAKE_ACT = "radar-wake"
+Contracts.WAKE_ACT = "simul-wake"
 
 -- A roster block's outbox of actions. Writer: that block.
 function Contracts.out_key(roster_pane: number): string
@@ -393,7 +393,7 @@ Contracts.TIME = {
 	-- A reload on a busy Mac makes the next load trip too, and every reload
 	-- restarts every plugin (the user's log, 2026-11-05: 12 of 12 reloads came
 	-- from revives, each followed by 3 failed loads), so the first waits past
-	-- the relay's 120 s takeover (radar.TAKEOVER_MS) and the next ones wait long.
+	-- the relay's 120 s takeover (simul.TAKEOVER_MS) and the next ones wait long.
 	revive_after_s = 150, -- a list this old, from a window that stopped writing it
 	revive_watch_s = 10, -- and seen stale this long, without a gap, by this host run
 	revive_gap_s = 600, -- between two reloads of the plugin (a reload that did not bring the list back most likely failed its load); four times as long for each further one in a stale spell
@@ -917,14 +917,14 @@ export type Agent = {
 	own_cache: Cache?,
 	own_reason: Reason?,
 	omp: Omp?,
-	queue: number?, -- 1-based place in radar.attention; nil when not queued
+	queue: number?, -- 1-based place in simul.attention; nil when not queued
 	seen: boolean,
 	dismissed: boolean,
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
 	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,
 	-- Snoozed (0.79.0): a dismissal that keeps its needs-you card at the top
-	-- of the idle lane and wakes back into the queue (radar.wake).
+	-- of the idle lane and wakes back into the queue (simul.wake).
 	snoozed: boolean?,
 	-- A snoozed card's own wake time (0.83.0): minutes of cache left, one of
 	-- the `snooze_alert` choices; nil takes the setting.

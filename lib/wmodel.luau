@@ -12,7 +12,7 @@
 local C = require("./contracts")
 local Commands = require("./commands")
 local cache = require("../cache")
-local radar = require("../radar")
+local simul = require("../simul")
 local Links = require("./links")
 local Feed = require("./feed")
 local Cold = require("./cold")
@@ -24,10 +24,10 @@ export type Input = {
 	window: string, -- Contracts.window_name(cx:window_key())
 	gen: string, -- the window half's OWNER token
 	now: number,
-	-- This window's agents after `radar.place`, in roster order. Each carries
+	-- This window's agents after `simul.place`, in roster order. Each carries
 	-- its cache facts, launch, latest and parked flag.
-	agents: { radar.Agent },
-	queue: { radar.Agent }, -- radar.attention(agents, now)
+	agents: { simul.Agent },
+	queue: { simul.Agent }, -- simul.attention(agents, now)
 	turns: C.Turns?, -- kv turns_v2 (host facts)
 	latest: string?, -- the newest omp
 	others: { C.Other },
@@ -78,7 +78,7 @@ local function clip_opt(text: string?, max: number): string?
 	if text == nil then
 		return nil
 	end
-	return radar.clip(text, max)
+	return simul.clip(text, max)
 end
 
 local function cut_progress(progress: C.Progress): C.Progress
@@ -99,20 +99,20 @@ local function cut_dialog(dialog: C.Dialog): C.Dialog
 		if i > LIMIT.options then
 			break
 		end
-		options[i] = radar.clip(option, LIMIT.option)
+		options[i] = simul.clip(option, LIMIT.option)
 	end
-	return { question = radar.clip(dialog.question, LIMIT.question), options = options }
+	return { question = simul.clip(dialog.question, LIMIT.question), options = options }
 end
 
 -- Whether `facts` belong to the agent's idle spell: their turn was written at
 -- most TURN_SLACK seconds before the spell began. An older turn's reason and
 -- text do not apply.
-local function of_spell(agent: radar.Agent, facts: C.TurnFacts?): boolean
+local function of_spell(agent: simul.Agent, facts: C.TurnFacts?): boolean
 	local written = if facts ~= nil then facts.turn_at else nil
 	return type(written) == "number" and written >= agent.since - TURN_SLACK
 end
 
-local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
+local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	-- The card shows the session title as omp names it, icon and tag included.
 	local title = agent.name
 	local text: string? = nil
@@ -128,7 +128,7 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		source = facts.text
 	end
 	if source ~= nil and source ~= "" then
-		local plain = radar.clip(radar.plain(source), LIMIT.text)
+		local plain = simul.clip(simul.plain(source), LIMIT.text)
 		if plain ~= "" then
 			text = plain
 		end
@@ -143,14 +143,14 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		-- they do for the last message.
 		local sentence = if facts.reason ~= nil then facts.reason.need else nil
 		if type(sentence) == "string" then
-			local plain = radar.clip(radar.plain(sentence), LIMIT.need)
+			local plain = simul.clip(simul.plain(sentence), LIMIT.need)
 			need = if plain ~= "" then plain else nil
 		end
 		if facts.progress ~= nil then
 			progress = cut_progress(facts.progress)
 		end
 		if facts.tool ~= nil then
-			local cut: C.Tool = { name = radar.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+			local cut: C.Tool = { name = simul.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
 			tool = cut
 		end
 		if facts.step ~= nil then
@@ -168,8 +168,8 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		since = agent.since,
 		facts = facts,
 		stamp = builds,
-		title = radar.clip(title, LIMIT.title),
-		project_cut = radar.clip(agent.project, LIMIT.project),
+		title = simul.clip(title, LIMIT.title),
+		project_cut = simul.clip(agent.project, LIMIT.project),
 		text = text,
 		need = need,
 		progress = progress,
@@ -179,11 +179,11 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 	}
 end
 
-local function lane_of(agent: radar.Agent): C.Lane
+local function lane_of(agent: simul.Agent): C.Lane
 	if agent.placed_lane ~= nil then return agent.placed_lane end
-	if radar.needs_you(agent) then
+	if simul.needs_you(agent) then
 		return "needs"
-	elseif radar.activity(agent) == "working" then
+	elseif simul.activity(agent) == "working" then
 		return "working"
 	end
 	return "idle"
@@ -218,7 +218,7 @@ end
 -- handed work to a partner that never took it, the classified reason of this
 -- idle spell's turn, else a plain finished turn. A turn written long before the
 -- spell began is an older turn's, and its reason does not apply.
-local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
+local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
 	if agent.undrawn == true then
 		return { kind = "undrawn", source = "signal", open_todos = open_todos(facts) }
 	end
@@ -251,17 +251,17 @@ end
 
 -- Marks each agent that needs the user with the reason kind its card shows
 -- (`agent.reason_kind`) and the kind the queue weighs it as (`queue_kind`: a
--- classified request to do or wait counts as an offer), so `radar.attention`
+-- classified request to do or wait counts as an offer), so `simul.attention`
 -- can order the agents whose cache does not decide. Runs on every poll, after
--- `radar.place`.
-function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?, dialogs: { [number]: C.Dialog }?)
+-- `simul.place`.
+function WModel.mark_reasons(agents: { simul.Agent }, turns: C.Turns?, dialogs: { [number]: C.Dialog }?)
 	local panes = if turns ~= nil then turns.panes else nil
 	for _, agent in agents do
-		if radar.needs_you(agent) then
+		if simul.needs_you(agent) then
 			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
 			local reason = reason_of(agent, facts, nil, if dialogs ~= nil then dialogs[agent.pane] else nil)
 			agent.reason_kind = reason.kind
-			agent.queue_kind = radar.queue_kind(reason)
+			agent.queue_kind = simul.queue_kind(reason)
 		else
 			agent.reason_kind, agent.queue_kind = nil, nil
 		end
@@ -291,8 +291,8 @@ end
 -- up to about 1 in 40. GLM 5.3 Flash's no-request turns held such a request in
 -- 3 of 4 runs, and the feed's reply ends alone (no text between tool calls)
 -- left 2 blocking turns in 86, so the classifier reads the transcript first.
-function WModel.auto_dismissals(agents: { radar.Agent }, turns: C.Turns?, enabled: boolean): { radar.Agent }
-	local out: { radar.Agent } = {}
+function WModel.auto_dismissals(agents: { simul.Agent }, turns: C.Turns?, enabled: boolean): { simul.Agent }
+	local out: { simul.Agent } = {}
 	if not enabled then
 		return out
 	end
@@ -300,13 +300,13 @@ function WModel.auto_dismissals(agents: { radar.Agent }, turns: C.Turns?, enable
 	for _, agent in agents do
 		local began = agent.from_at
 		if
-			radar.needs_you(agent)
+			simul.needs_you(agent)
 			and agent.state == "idle"
 			and agent.from == "working"
 			and began ~= nil
 			and agent.restarted ~= true
 			and agent.undrawn ~= true
-			and radar.finished(agent)
+			and simul.finished(agent)
 		then
 			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
 			local written = if facts ~= nil then facts.turn_at else nil
@@ -324,7 +324,7 @@ function WModel.auto_dismissals(agents: { radar.Agent }, turns: C.Turns?, enable
 	return out
 end
 
-local function cache_of(agent: radar.Agent, now: number, seen: boolean): C.Cache
+local function cache_of(agent: simul.Agent, now: number, seen: boolean): C.Cache
 	local state = cache.state(agent.cache, now)
 	local tone: C.Tone = "unknown"
 	if state.state == "warm" then
@@ -353,8 +353,8 @@ local function background_rows(rows: { C.Background }?): { C.Background }
 		table.insert(out, {
 			pane = row.pane,
 			window = row.window,
-			title = radar.clip(row.title, LIMIT.title),
-			project = radar.clip(row.project, LIMIT.project),
+			title = simul.clip(row.title, LIMIT.title),
+			project = simul.clip(row.project, LIMIT.project),
 			cwd = row.cwd,
 			file = row.file,
 			working = row.working,
@@ -407,7 +407,7 @@ function WModel.build(input: Input): C.List
 		local lane = lane_of(agent)
 		local tally: { [string]: number } = counts
 		tally[lane] += 1
-		local seen = radar.seen(agent)
+		local seen = simul.seen(agent)
 		local row: C.Agent = {
 			pane = agent.pane,
 			lane = lane,
@@ -507,7 +507,7 @@ function WModel.build(input: Input): C.List
 		local context = agent.context
 		if context ~= nil then
 			row.context = math.clamp(context.value, 0, 1)
-			row.context_total = if context.total ~= nil then radar.clip(context.total, C.LIMIT.context_total) else nil
+			row.context_total = if context.total ~= nil then simul.clip(context.total, C.LIMIT.context_total) else nil
 			local thresholds = row.context_thresholds
 			if thresholds ~= nil and context.value >= thresholds.bad then
 				context_hot += 1
@@ -516,13 +516,13 @@ function WModel.build(input: Input): C.List
 			end
 		end
 		local launch = agent.launch
-		local is_outdated = radar.outdated(agent)
+		local is_outdated = simul.outdated(agent)
 		if launch ~= nil then
 			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated }
 		end
 		if is_outdated then
 			outdated += 1
-			if row.state == "idle" and radar.restart_blocker(agent) == nil then
+			if row.state == "idle" and simul.restart_blocker(agent) == nil then
 				restartable += 1
 			end
 		end
@@ -542,7 +542,7 @@ function WModel.build(input: Input): C.List
 	-- The places no agent's project names: cards with no agent line.
 	local places: { C.Place } = {}
 	for _, place in input.places or {} do
-		local name = radar.clip(place.name, LIMIT.project)
+		local name = simul.clip(place.name, LIMIT.project)
 		if name ~= "" and not named[name] and #place.cwd <= LIMIT.place_path and #places < LIMIT.places then
 			named[name] = true
 			projects += 1
@@ -614,7 +614,7 @@ function WModel.key(list: C.List): string
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
-			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
+			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 		}
@@ -760,8 +760,8 @@ end
 -- The list of one window together with the lists of the others (the
 -- `all_windows` setting): every agent in one list, each from another window
 -- tagged with that window's name (`Agent.window`), the queue ranked again over
--- all of them (`radar.queue_before`), the lanes counted again, the roster
--- order kept (`radar.state_before`). `remotes` are the other windows' lists as
+-- all of them (`simul.queue_before`), the lanes counted again, the roster
+-- order kept (`simul.state_before`). `remotes` are the other windows' lists as
 -- they published them, read and fresh (the caller drops a stale one); an agent
 -- listed by two windows stays that of the first. The facts add up, so a pane
 -- two windows list counts twice in the context and version counts.
@@ -832,29 +832,29 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		if placed[a.pane].kind then
 			local p = placed[a.pane]
 			local target = if p.target then by_pane[p.target] else nil
-			local name = if target then select(2, radar.title_parts(target.title)) or target.title else "Agent"
+			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"
 			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
 		end
 	end
 	facts.projects += added_projects
 	table.sort(agents, function(a: C.Agent, b: C.Agent): boolean
-		return radar.state_before(a, b)
+		return simul.state_before(a, b)
 	end)
 
-	local queued: { { agent: C.Agent, key: radar.QueueKey } } = {}
+	local queued: { { agent: C.Agent, key: simul.QueueKey } } = {}
 	for _, agent in agents do
 		local tally: { [string]: number } = facts.counts
 		tally[agent.lane] += 1
 		if agent.lane == "needs" then
 			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
 			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
-			local kind = radar.queue_kind(agent.reason)
+			local kind = simul.queue_kind(agent.reason)
 			table.insert(queued, {
 				agent = agent,
 				key = {
-					rank = radar.queue_rank(tone),
+					rank = simul.queue_rank(tone),
 					deadline = deadline,
-					weight = radar.reason_weight(kind, agent.state),
+					weight = simul.reason_weight(kind, agent.state),
 					since = agent.since,
 					pane = agent.pane,
 				},
@@ -862,7 +862,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		end
 	end
 	table.sort(queued, function(a, b)
-		return radar.queue_before(a.key, b.key)
+		return simul.queue_before(a.key, b.key)
 	end)
 	facts.next_cold_s = nil
 	for i, item in queued do

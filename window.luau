@@ -24,7 +24,7 @@
 -- (or from its action loop every second) and stores the acks
 -- (`lib/actions.luau`).
 -- Commands: "Show Simul" opens the roster, "Jump to next agent that needs
--- you" (cmd+alt+j) goes to the next agent in the queue (see `radar.attention`)
+-- you" (cmd+alt+j) goes to the next agent in the queue (see `simul.attention`)
 -- and cycles, "Jump to the agent that needs you most" (ctrl+cmd+alt+j, which
 -- the Hammerspoon hotkey sends) goes to the head of the queue, "Jump to next
 -- agent waiting for input" and "Jump to next idle agent" cycle through one
@@ -56,7 +56,7 @@ end
 
 local cache = require("./cache")
 local publish = require("./publish")
-local radar = require("./radar")
+local simul = require("./simul")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
@@ -76,7 +76,7 @@ local perf = Perf.new(tern.now, os.clock)
 
 local TIME = Contracts.TIME
 
-type Agent = radar.Agent
+type Agent = simul.Agent
 
 local ID = tern.plugin.id
 local OPEN = "plugin." .. ID .. ".open"
@@ -126,7 +126,7 @@ local LEASE_KEY = "export_lease"
 local CLI_KEY = "cli"
 local VERSIONS_KEY = Contracts.VERSIONS_KEY
 local VERSIONS_REQUEST_KEY = "versions_request"
--- The omp panes in no tab (see `radar.parked_panes`), and how long one a
+-- The omp panes in no tab (see `simul.parked_panes`), and how long one a
 -- window brought back stays out of the roster's Parked group: the host half
 -- looks again within ten seconds.
 local PARKED_KEY = "parked"
@@ -138,7 +138,7 @@ local UNPARK_HIDE_S = 20
 local BACKGROUND_KEY = "background"
 local BACKGROUND_REQUEST_KEY = "background_request"
 local BACKGROUND_HIDE_S = 60
--- The restarts not yet settled, by pane (see `radar.settle_restarts`): how
+-- The restarts not yet settled, by pane (see `simul.settle_restarts`): how
 -- long one may take to settle, and how long after a restart reported success
 -- its pane still counts as restarting, in seconds.
 local RESTARTS_KEY = "restarts"
@@ -151,7 +151,7 @@ local RESTART_TIMEOUT_MS = 40000
 local CONTEXT_EVERY_MS = 3000
 local CONTEXT_BUDGET_MS = 8
 -- How long an omp may be listed with no model and no surface before it counts
--- as undrawn (`radar.undrawn`), in seconds. A fresh omp draws
+-- as undrawn (`simul.undrawn`), in seconds. A fresh omp draws
 -- its first frame within a second or two; a Tern window that opens again
 -- lists some agents only from its second poll (0.33.1).
 local UNDRAWN_GRACE_S = 30
@@ -165,20 +165,20 @@ local LINUX_PLAYER = 'for p in pw-play paplay; do if command -v "$p" >/dev/null 
 local agents: { Agent } = {}
 -- How many agents the last poll listed in this window's own sessions (a parked
 -- pane the host half reports is not one). A window that lists none never takes
--- the export lease (`radar.lease_step`).
+-- the export lease (`simul.lease_step`).
 local listed = 0
 -- The agents per roster lane as the last list counted them: the status line
 -- shows these numbers, so it agrees with the roster.
 local lanes = { needs = 0, working = 0, idle = 0 }
 -- The settings as of the last poll (or the last change in this window).
-local settings: radar.Settings = radar.settings(nil)
+local settings: simul.Settings = simul.settings(nil)
 -- The quick actions and the projects' logo paths of the settings, which the
 -- roster block offers; kept so a change of one setting writes the others back
 -- as they were.
 local actions: { Contracts.QuickAction } = Contracts.read_actions(nil)
 local logos: { [string]: string } = Contracts.read_logos(nil)
 -- State per pane at the last poll. The first poll after a load compares with
--- the states `since` holds (`radar.stored_states`), so a wait that began during
+-- the states `since` holds (`simul.stored_states`), so a wait that began during
 -- a reload still sounds; a pane no window listed lately has no state there.
 local prev: { [number]: string }? = nil
 -- The export of the queue (see `export_step`): whether this window holds
@@ -199,24 +199,24 @@ local omp_sent = ""
 -- (`history`) as well, so a reload keeps them; with several windows, the one
 -- that stored last wins.
 local HISTORY_KEY = "history"
-local stored_history = (function(): radar.History
+local stored_history = (function(): simul.History
 	local ok, raw = pcall(tern.kv.get, HISTORY_KEY)
-	return radar.history(if ok then raw else nil, RECENT_KEEP)
+	return simul.history(if ok then raw else nil, RECENT_KEEP)
 end)()
 local back: { pane: number, session: number? }? = stored_history.back
 local recent: { number } = stored_history.recent
 -- The history as last stored, encoded; written again only when it changed.
 local history_sent = tern.json.encode({ recent = recent, back = back or tern.json.null })
 -- Project name per working directory, and the directory's place in the main
--- checkout when it is a linked worktree (radar.repo).
+-- checkout when it is a linked worktree (simul.repo).
 local projects: { [string]: { name: string, home: string? } } = {}
 -- omp's context and composer per pane and when `tern.now()` they were read;
 -- each is nil for a pane that reports none, which is asked again like any other.
 -- `drawn` is whether the pane had a surface at that read (nil when the read
 -- failed).
-local contexts: { [number]: { context: radar.Context?, composer: radar.Composer?, drawn: boolean?, at: number } } = {}
+local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number } } = {}
 -- When each listed omp was first seen bare (no model, no surface), by pane
--- (`radar.undrawn`).
+-- (`simul.undrawn`).
 local blank: { [number]: number } = {}
 -- This window's name in a claim. Windows that run at the same moment still
 -- differ in the milliseconds since they started and in the random part.
@@ -258,12 +258,12 @@ local segments_key = ""
 -- The error of the last poll; nil once a poll succeeds. Commands that need a
 -- fresh list stop on it.
 local last_error: string? = nil
--- Whether a run of failed polls is under way (`radar.episode`): its first
+-- Whether a run of failed polls is under way (`simul.episode`): its first
 -- failure toasts, the rest stay quiet until a poll succeeds.
 local outage_open = false
 -- tern.now() of the last poll.
 local last_poll = -math.huge
--- os.time() of this window half's first poll: `radar.track` keeps the spells
+-- os.time() of this window half's first poll: `simul.track` keeps the spells
 -- of panes not listed yet for a while past it.
 local watching: number? = nil
 -- The newest omp binary, as the host half last found it (`versions`).
@@ -281,7 +281,7 @@ end
 -- An error's message as the roster and the log show it: without the
 -- "path:line: " prefix Luau puts on runtime errors, cut to 120 characters.
 local function plain_error(err: any): string
-	return radar.clip((string.gsub(tostring(err), "^.-:%d+: ", "")), 120)
+	return simul.clip((string.gsub(tostring(err), "^.-:%d+: ", "")), 120)
 end
 
 local function has_git(dir: string): boolean
@@ -323,7 +323,7 @@ local function project_of(cwd: string, is_local: boolean): (string, string?)
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
-		local name, home = radar.repo(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
+		local name, home = simul.repo(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
 		known = { name = name, home = home }
 		projects[key] = known
 	end
@@ -331,9 +331,9 @@ local function project_of(cwd: string, is_local: boolean): (string, string?)
 end
 
 -- The persisted entry times, shared by every window through `tern.kv`.
-local function load_since(): radar.Since
+local function load_since(): simul.Since
 	local ok, value = pcall(tern.kv.get, SINCE_KEY)
-	return radar.since(if ok then value else nil)
+	return simul.since(if ok then value else nil)
 end
 
 -- The shared settings, from `tern.kv`.
@@ -344,7 +344,7 @@ local function load_shared()
 		if value.domain_focus == nil then value.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
 		ok = true
 	end
-	settings = radar.settings(if ok then value else nil)
+	settings = simul.settings(if ok then value else nil)
 	actions = Contracts.read_actions(if ok then value else nil)
 	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
 end
@@ -608,7 +608,7 @@ function Cross.refresh_model_roles(now: number)
 	if roles == nil then
 		local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
 			if result.status ~= 0 then
-				tern.log.warn("simul: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
+				tern.log.warn("simul: cannot read omp model roles", if result.timed_out then "timed out" else simul.clip(result.stderr, 160))
 				return
 			end
 			local decoded, raw = pcall(tern.json.decode, result.stdout)
@@ -757,10 +757,10 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 	local M = require("./lib/merged")
 	local Store = require("./lib/store")
 	local ok, raw = pcall(tern.kv.get, LEASE_KEY)
-	local held = if ok then radar.lease(raw) else nil
+	local held = if ok then simul.lease(raw) else nil
 	local remotes: { Contracts.List }? = nil
 	local shared: Contracts.List? = nil
-	if held ~= nil and held.owner == OWNER and not radar.lease_stale(held, now) then
+	if held ~= nil and held.owner == OWNER and not simul.lease_stale(held, now) then
 		remotes = Cross.read(window, now)
 		local inputs = { list }
 		local expires = list.at + TIME.list_stale_s
@@ -772,7 +772,7 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 		-- A failed/oversize file leaves local merging available.
 		pcall(function()
 			local snapshot, changed = M.build(Cross.merged, OWNER, inputs, now, tern.kv.get(Contracts.LINKS_KEY))
-			local current = radar.lease(tern.kv.get(LEASE_KEY))
+			local current = simul.lease(tern.kv.get(LEASE_KEY))
 			if current == nil or current.owner ~= OWNER then return end
 			local published = Store.get(tern, Contracts.MERGED_KEY)
 			if changed or current.rev ~= snapshot.rev or published == nil or published.owner ~= OWNER or published.rev ~= snapshot.rev then
@@ -781,16 +781,16 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 			end
 			-- Election has no CAS. Recheck after the file write too; readers
 			-- reject a file from any owner/rev other than the current lease.
-			current = radar.lease(tern.kv.get(LEASE_KEY))
+			current = simul.lease(tern.kv.get(LEASE_KEY))
 			if current == nil or current.owner ~= OWNER then return end
-			if current.rev ~= snapshot.rev or current.merged_at == nil or now - current.merged_at >= radar.LEASE_RENEW
+			if current.rev ~= snapshot.rev or current.merged_at == nil or now - current.merged_at >= simul.LEASE_RENEW
 				or current.merged_until == nil or now >= current.merged_until or expires < current.merged_until then
 				current.rev, current.merged_at, current.merged_until = snapshot.rev, now, expires
 				require("./lib/kv").shared(tern, LEASE_KEY, current)
 			end
 			shared = if needed then M.select(snapshot, current, list, now, tern.kv.get(Contracts.LINKS_KEY)) else nil
 		end)
-	elseif needed and radar.lease_merged_fresh(held, now) then
+	elseif needed and simul.lease_merged_fresh(held, now) then
 		local read_ok, snapshot = pcall(Store.get, tern, Contracts.MERGED_KEY)
 		if read_ok then
 			shared = M.select(snapshot, held, list, now, tern.kv.get(Contracts.LINKS_KEY))
@@ -844,7 +844,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	local now = os.time()
 	local ms = tern.now()
 	local window = cx:window_key()
-	local queue = radar.attention(agents, now)
+	local queue = simul.attention(agents, now)
 	local list = WModel.build({
 		window = Contracts.window_name(window),
 		gen = OWNER,
@@ -871,7 +871,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	lanes = { needs = summary.needs, working = summary.working, idle = summary.idle }
 	refresh_segments()
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock.
-	local widget_ok, widget_err = pcall(Cross.Widget.update, if settings.domain_focus then radar.attention(Cross.visible(), now) else queue, lanes, now)
+	local widget_ok, widget_err = pcall(Cross.Widget.update, if settings.domain_focus then simul.attention(Cross.visible(), now) else queue, lanes, now)
 	if not widget_ok then
 		tern.log.warn("simul widget: " .. tostring(widget_err))
 	end
@@ -1025,7 +1025,7 @@ local function claim(pane: number, kind: string, began: number): boolean
 	if not ok then
 		return true
 	end
-	local won, claims = radar.claim(radar.claims(raw), pane, kind, began, os.time(), OWNER)
+	local won, claims = simul.claim(simul.claims(raw), pane, kind, began, os.time(), OWNER)
 	if not won then
 		return false
 	end
@@ -1033,7 +1033,7 @@ local function claim(pane: number, kind: string, began: number): boolean
 		return true
 	end
 	local ok_back, back = pcall(tern.kv.get, CLAIMS_KEY)
-	return not ok_back or radar.holds(radar.claims(back), pane, kind, began, OWNER)
+	return not ok_back or simul.holds(simul.claims(back), pane, kind, began, OWNER)
 end
 
 -- Announces `due` agents that share one kind of notice: claims each one's
@@ -1060,7 +1060,7 @@ end
 -- within a small time budget, and drops the panes that are gone. omp's
 -- composer sits in its dock region; the nodes are found by their roles, so a
 -- pane without omp's composer reads nothing and the row shows no meter. The
--- composer gives omp's guess at your next message (`radar.prediction`), which
+-- composer gives omp's guess at your next message (`simul.prediction`), which
 -- the card puts in its reply field. The same read says whether the pane has a
 -- surface at all (`drawn`): Tern answers nil for a pane it draws no surface
 -- for (proven in a sandbox, 2026-11-04). An agent that waits for input is
@@ -1090,8 +1090,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 					return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
 				end)
 				held = {
-					context = if ok then radar.context(tree) else nil,
-					composer = if ok then radar.composer(tree) else nil,
+					context = if ok then simul.context(tree) else nil,
+					composer = if ok then simul.composer(tree) else nil,
 					drawn = if ok then type(tree) == "table" else nil,
 					at = started,
 				}
@@ -1108,7 +1108,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- the source for a pane with no fresh read.
 			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
 			agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
-			agent.prediction = if held then radar.prediction(held.composer, agent.state) else nil
+			agent.prediction = if held then simul.prediction(held.composer, agent.state) else nil
 		end
 	end
 	for pane in contexts do
@@ -1119,7 +1119,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	return docks
 end
 
--- Marks the listed omps that Tern no longer draws (`radar.undrawn`): a local
+-- Marks the listed omps that Tern no longer draws (`simul.undrawn`): a local
 -- one in a tab that Tern lists with no model, and whose last surface read
 -- found none, for UNDRAWN_GRACE_S. Tern may still give its last message (read
 -- from the session, proven in a sandbox 2026-11-04), so that does not count.
@@ -1142,7 +1142,7 @@ local function mark_undrawn(list: { Agent }, locals: { [number]: boolean }?, now
 			bare[agent.pane] = true
 		end
 	end
-	local kept, undrawn = radar.undrawn(blank, bare, now, UNDRAWN_GRACE_S)
+	local kept, undrawn = simul.undrawn(blank, bare, now, UNDRAWN_GRACE_S)
 	blank = kept
 	for _, agent in list do
 		agent.undrawn = if undrawn[agent.pane] then true else nil
@@ -1179,15 +1179,15 @@ local function pane_program(info: PaneInfo?): string?
 	end
 	local running = info.running
 	if type(running) == "table" and type(running.line) == "string" then
-		local program = radar.program(running.line)
+		local program = simul.program(running.line)
 		if program ~= nil then
 			return program
 		end
 	end
-	return radar.program(str(info.program))
+	return simul.program(str(info.program))
 end
 
--- The rows of `cx.agents:list()` that are agents (see `radar.is_agent`): a pane
+-- The rows of `cx.agents:list()` that are agents (see `simul.is_agent`): a pane
 -- that only reports progress is left out here, before anything else sees it.
 -- A row with no command takes what its pane runs, when Tern draws the pane as
 -- an agent (`infos`, from `pane_infos`): so an omp whose surface Tern lost
@@ -1196,12 +1196,12 @@ end
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
 	for _, item in cx.agents:list() do
-		local program = radar.program(str(item.command) or str((item :: any).program))
+		local program = simul.program(str(item.command) or str((item :: any).program))
 		local info = infos[item.pane]
 		if program == nil and info ~= nil and str(info.kind) == "agent" then
 			program = pane_program(info)
 		end
-		if radar.is_agent(str(item.model), str(item.last_message), program) then
+		if simul.is_agent(str(item.model), str(item.last_message), program) then
 			table.insert(out, item)
 		end
 	end
@@ -1231,12 +1231,12 @@ local function make_agent(
 	return {
 		pane = item.pane,
 		state = str(item.state) or "unknown",
-		name = radar.name(title, str(item.command) or str(extra.program), project, item.pane),
+		name = simul.name(title, str(item.command) or str(extra.program), project, item.pane),
 		project = project,
 		cwd = cwd,
 		home = home,
 		model = str(item.model),
-		program = radar.program(str(item.command) or str((item :: any).program)),
+		program = simul.program(str(item.command) or str((item :: any).program)),
 		session = if type(extra.session) == "number" then extra.session else nil,
 		since = since,
 		from = from,
@@ -1286,7 +1286,7 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 				table.insert(out, {
 					pane = pane,
 					state = "parked",
-					name = radar.name(title, "omp", project, pane),
+					name = simul.name(title, "omp", project, pane),
 					project = project,
 					cwd = cwd,
 					home = home,
@@ -1339,7 +1339,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			table.insert(out, {
 				pane = pane,
 				window = entry.window,
-				title = radar.name(title, "omp", project, pane),
+				title = simul.name(title, "omp", project, pane),
 				project = project,
 				cwd = cwd,
 				file = entry.file,
@@ -1362,7 +1362,7 @@ end
 -- and the sourced rules (`cache.facts`). Only this machine's panes are looked
 -- up: a remote pane can share its id with a local one. `ttl_override` in the
 -- plugin's `tern.kv` replaces every lifetime, for trying Simul. The
--- transcript also corrects when an agent's state began (`radar.state_began`).
+-- transcript also corrects when an agent's state began (`simul.state_began`).
 local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 	local ok, raw = pcall(tern.kv.get, CACHE_KEY)
 	local links = cache.links(if ok then raw else nil)
@@ -1372,7 +1372,7 @@ local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 		if agent.state ~= "exited" then
 			local link = if locals == nil or locals[agent.pane] == true or agent.state == "parked" then links[agent.pane] else nil
 			if link ~= nil then
-				agent.since = radar.state_began(agent.since, agent.from, agent.state, link.written)
+				agent.since = simul.state_began(agent.since, agent.from, agent.state, link.written)
 			end
 			agent.cache = cache.facts({ program = agent.program, model = agent.model, since = agent.since }, link, ttl)
 		end
@@ -1384,7 +1384,7 @@ end
 -- host keys a pane by this machine's window id, so remote panes are skipped.
 local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
 	local ok, raw = pcall(require("./lib/store").get, tern, VERSIONS_KEY)
-	local found = radar.versions(if ok then raw else nil)
+	local found = simul.versions(if ok then raw else nil)
 	versions_bin = found.bin
 	Cross.refresh_model_roles(os.time())
 	versions_latest = found.latest
@@ -1651,7 +1651,7 @@ local function read_others(window: string, now: number): { Contracts.Other }
 		holder = fixture.lease_gen()
 	else
 		local ok_lease, raw_lease = pcall(tern.kv.get, LEASE_KEY)
-		local held = if ok_lease then radar.lease(raw_lease) else nil
+		local held = if ok_lease then simul.lease(raw_lease) else nil
 		holder = if held ~= nil then held.owner else nil
 		local ok_closed, raw_closed = pcall(tern.kv.get, BACKGROUND_KEY)
 		if ok_closed and type(raw_closed) == "table" and type(raw_closed.closed) == "table" then
@@ -1837,8 +1837,8 @@ end
 
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
 -- user. Nulls and the empty array are explicit, as the file's readers expect.
-local function write_export(dir: string, queue: { radar.Entry }, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
-	channel.send(dir, radar.attention_json(radar.attention_file(queue, true, now, active, focus, elsewhere), tern.json))
+local function write_export(dir: string, queue: { simul.Entry }, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
+	channel.send(dir, simul.attention_json(simul.attention_file(queue, true, now, active, focus, elsewhere), tern.json))
 end
 
 -- One step of the export, from a poll or a focus change. Only the window that
@@ -1847,25 +1847,25 @@ end
 -- the user has seen or the active agent changed: the bar computes colors from
 -- the deadlines as time passes. A window lists only the agents of its own
 -- sessions, so the window with the longest queue takes the lease
--- (`radar.lease_step`). `focused` is the pane this window shows, which the
+-- (`simul.lease_step`). `focused` is the pane this window shows, which the
 -- caller reads from Tern rather than from the last poll's list (a second old
 -- after a jump); the queue is the last poll's. Every renewal also compares the
 -- file with what this window meant to write, which puts right a stale mark that
 -- the host half wrote in the moment between two windows.
 local function export_step(now: number, focused: number?)
-	local held = radar.lease(tern.kv.get(LEASE_KEY))
+	local held = simul.lease(tern.kv.get(LEASE_KEY))
 	local dir = publish.dir()
 	local snapshot = if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.current else nil
 	local focus = if snapshot ~= nil then snapshot.focus else nil
-	local queue = radar.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.areas else nil)
+	local queue = simul.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.areas else nil)
 	local elsewhere: number? = nil
 	if snapshot ~= nil then
 		elsewhere = 0
 		for _, agent in agents do
-			if radar.needs_you(agent) and not Cross.matches(agent.pane) then elsewhere += 1 end
+			if simul.needs_you(agent) and not Cross.matches(agent.pane) then elsewhere += 1 end
 		end
 	end
-	local step = radar.lease_step(held, OWNER, now, #queue, listed)
+	local step = simul.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then
 		exporting, exported_key = false, nil
 		return
@@ -1879,7 +1879,7 @@ local function export_step(now: number, focused: number?)
 		})
 		if step == "take" then
 			-- Read it back: another window may have taken it in the same moment.
-			local again = radar.lease(tern.kv.get(LEASE_KEY))
+			local again = simul.lease(tern.kv.get(LEASE_KEY))
 			if again == nil or again.owner ~= OWNER then
 				exporting, exported_key = false, nil
 				return
@@ -1888,11 +1888,11 @@ local function export_step(now: number, focused: number?)
 		end
 	end
 	exporting = true
-	local active = radar.active(queue, focused)
-	local key = radar.queue_key(queue, active, focus, elsewhere)
+	local active = simul.active(queue, focused)
+	local key = simul.queue_key(queue, active, focus, elsewhere)
 	if dir ~= exported_dir then
 		exported_key = nil
-	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
+	elseif step ~= "keep" and exported_key == key and simul.file_key(publish.read(dir)) ~= key then
 		exported_key = nil
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
@@ -1936,8 +1936,8 @@ local function poll_fixture(cx: WindowCx)
 	turns_view = fixture_turns(now)
 	dialogs = read_dialogs(cx, list)
 	attach_turns(list, nil, turns_view)
-	radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
-	radar.sort(list)
+	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
+	simul.sort(list)
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, turns_view, dialogs)
 	-- The fixture takes the experimental automatic dismissal as a real poll does.
@@ -1947,7 +1947,7 @@ local function poll_fixture(cx: WindowCx)
 			fixture.dismiss(agent.pane, true)
 			agent.dismissed, agent.auto_dismissed = true, true
 		end
-		radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
+		simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 		WModel.mark_reasons(list, turns_view, dialogs)
 	end
 	if settings.domain_focus then
@@ -2038,14 +2038,14 @@ local function poll(cx: WindowCx)
 	end
 	local stored = load_since()
 	if prev == nil then
-		prev = radar.stored_states(stored)
+		prev = simul.stored_states(stored)
 	end
 	watching = watching or now
-	local times, changed = radar.track(stored, states, now, watching)
+	local times, changed = simul.track(stored, states, now, watching)
 	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
-	local pending_restarts = radar.restarts(if ok_restarts then raw_restarts else nil)
+	local pending_restarts = simul.restarts(if ok_restarts then raw_restarts else nil)
 	if next(pending_restarts) ~= nil then
-		local settled, left, moved = radar.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
+		local settled, left, moved = simul.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
 		if moved then
 			times, changed = settled, true
 			Perf.timed(perf, "set.restarts", require("./lib/kv").shared, tern, RESTARTS_KEY, left)
@@ -2101,7 +2101,7 @@ local function poll(cx: WindowCx)
 	for _, agent in parked do
 		table.insert(list, agent)
 	end
-	radar.sort(list)
+	simul.sort(list)
 	Perf.mark(perf, "agents")
 	if part() then
 		waited = true
@@ -2130,14 +2130,14 @@ local function poll(cx: WindowCx)
 	end
 	-- After a safe point, take dismissals and finished turns from fresh state.
 	-- A card built before another window stored the pane's exit acts on the
-	-- spell the exit holds (`radar.acted`).
+	-- spell the exit holds (`simul.acted`).
 	local current = times
 	if waited then
 		current = load_since()
 		for _, agent in list do
 			local entry = current[tostring(agent.pane)]
 			if entry ~= nil and agent.state ~= "exited" then
-				entry = radar.acted(entry)
+				entry = simul.acted(entry)
 			end
 			if entry ~= nil then
 				agent.dismissed = entry.dismissed
@@ -2148,9 +2148,9 @@ local function poll(cx: WindowCx)
 			end
 		end
 	end
-	radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
-	-- The transcript may have moved a start back (`radar.state_began`).
-	radar.sort(list)
+	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
+	-- The transcript may have moved a start back (`simul.state_began`).
+	simul.sort(list)
 	report_omp(list, locals)
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, view, found)
@@ -2158,14 +2158,14 @@ local function poll(cx: WindowCx)
 	-- as a report leaves the queue now, as a dismissal does, with no safe point
 	-- since `current` was read above, so no other window's dismissal is lost.
 	-- Only the spell the agent was built from goes: when another window stored
-	-- a new one while this poll waited, `radar.dismiss` leaves it alone.
+	-- a new one while this poll waited, `simul.dismiss` leaves it alone.
 	-- Tern's own alert stays: clearing it passes the focus through the pane.
 	local auto = WModel.auto_dismissals(list, view, settings.auto_dismiss)
 	if #auto > 0 then
 		local stored = current
 		for _, agent in auto do
 			local built = times[tostring(agent.pane)]
-			local marked = radar.dismiss(stored, agent.pane, true, built or { state = "", at = -1 })
+			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 })
 			if marked ~= stored then
 				stored = marked
 				agent.dismissed, agent.auto_dismissed = true, true
@@ -2173,7 +2173,7 @@ local function poll(cx: WindowCx)
 		end
 		if stored ~= current then
 			Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, stored)
-			radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
+			simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 			WModel.mark_reasons(list, view, found)
 		end
 	end
@@ -2205,7 +2205,7 @@ local function poll(cx: WindowCx)
 	if prev ~= nil then
 		-- A finished turn is not here: its event announces it. The waits Tern
 		-- already alerted are left out too: its banner and bell say them.
-		local waiting = radar.newly_waiting(prev, list)
+		local waiting = simul.newly_waiting(prev, list)
 		if #waiting > 0 then
 			announce("waiting", waiting)
 		end
@@ -2223,7 +2223,7 @@ local function poll(cx: WindowCx)
 		end
 	end
 	prev = seen
-	recent = radar.remember(recent, focused_agent, alive, RECENT_KEEP)
+	recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
 	-- Jumps change `back` between polls; the next poll stores it.
 	local history = tern.json.encode({ recent = recent, back = back or tern.json.null })
 	if history ~= history_sent then
@@ -2254,7 +2254,7 @@ end
 -- and goes on in the next call, which `Cross.poll_soon` makes at once; a
 -- driver's beat or a command that comes first goes on with it instead, and no
 -- new poll starts until it ends. A failure is logged and toasted once when a
--- run of failures starts (`radar.episode`); the retries are silent until a
+-- run of failures starts (`simul.episode`); the retries are silent until a
 -- poll succeeds, and a later failure toasts again. The rosters keep their last
 -- good list and show no sync state: nothing is published while polls fail, so
 -- the list goes stale and the roster refuses actions until a poll works again.
@@ -2285,7 +2285,7 @@ local function safe_poll(cx: WindowCx)
 		Perf.add(perf, "poll.calls", Cross.slice.calls)
 	end
 	local ok = status == "done"
-	local open, begins = radar.episode(outage_open, not ok)
+	local open, begins = simul.episode(outage_open, not ok)
 	outage_open = open
 	if ok then
 		return
@@ -2302,7 +2302,7 @@ local function safe_poll(cx: WindowCx)
 end
 
 -- Three drivers of different hook kinds poll in a relay (see
--- `radar.may_poll`): the timer, then the sleep loop, then the watch loop, a
+-- `simul.may_poll`): the timer, then the sleep loop, then the watch loop, a
 -- `sleep` child every WATCH_S seconds whose end runs a process callback. Each
 -- one beats on every call, which takes no time in the UI; only the one whose
 -- turn it is polls, so a stall that turns off the poller's hook leaves the
@@ -2334,13 +2334,13 @@ local watch_warned = false
 local DRIVERS = { "the timer", "the sleep loop", "the watch loop" }
 -- A gap this long in a driver's beats breaks its run.
 local DRIVER_GAPS = { 3 * POLL_MS, 3 * SLEEP_MS, 3 * WATCH_S * 1000 }
-local beats: { [number]: radar.Beat } = {}
+local beats: { [number]: simul.Beat } = {}
 -- The driver that polled last, for the log line when another takes over.
 local poller = 1
 
 local function drive(rank: number, cx: WindowCx?)
 	local now = tern.now()
-	beats[rank] = radar.beat(beats[rank], now, DRIVER_GAPS[rank])
+	beats[rank] = simul.beat(beats[rank], now, DRIVER_GAPS[rank])
 	-- A poll that waits for its next call goes on at once, whichever driver
 	-- beats (`safe_poll`).
 	if cx ~= nil and Cross.Slice.waiting(Cross.slice) then
@@ -2349,7 +2349,7 @@ local function drive(rank: number, cx: WindowCx?)
 	end
 	-- A third of POLL_MS of slack: a poll an event ran in between delays the
 	-- next periodic one by at most one beat, not two.
-	if cx == nil or not poll_due(POLL_MS - 1000) or not radar.may_poll(beats, rank, now, radar.TAKEOVER_MS) then
+	if cx == nil or not poll_due(POLL_MS - 1000) or not simul.may_poll(beats, rank, now, simul.TAKEOVER_MS) then
 		return
 	end
 	if rank ~= poller then
@@ -2548,7 +2548,7 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 	for _, agent in agents do
 		alive[agent.pane] = true
 	end
-	recent = radar.remember(radar.remember(recent, from, alive, RECENT_KEEP), pane, alive, RECENT_KEEP)
+	recent = simul.remember(simul.remember(recent, from, alive, RECENT_KEEP), pane, alive, RECENT_KEEP)
 	if from ~= nil and from ~= pane then
 		back = { pane = from, session = from_session }
 	end
@@ -2682,7 +2682,7 @@ end
 -- Focuses the next agent in `state`, or toasts `none` when there is none.
 local function jump(cx: WindowCx, state: string, none: string)
 	poll_if_due(cx)
-	local target = radar.next_agent(Cross.visible(), state, cx.session:focused())
+	local target = simul.next_agent(Cross.visible(), state, cx.session:focused())
 	if target == nil then
 		cx:toast("info", none)
 		return
@@ -2691,7 +2691,7 @@ local function jump(cx: WindowCx, state: string, none: string)
 end
 
 -- Focuses the agent that needs the user next in queue order (see
--- `radar.attention`), cycling from the focused pane. Toasts "All agents clear"
+-- `simul.attention`), cycling from the focused pane. Toasts "All agents clear"
 -- when none does. A failed poll toasts its own error and leaves the jump
 -- undone: the list is stale then, and "clear" would be a guess.
 local function jump_attention(cx: WindowCx)
@@ -2700,7 +2700,7 @@ local function jump_attention(cx: WindowCx)
 		return
 	end
 	local focused = cx.session:focused()
-	local target = radar.next_attention(Cross.visible(), focused, os.time())
+	local target = simul.next_attention(Cross.visible(), focused, os.time())
 	if target == nil then
 		cx:toast("success", "All agents clear")
 		return
@@ -2737,7 +2737,7 @@ local function jump_head(cx: WindowCx)
 	if last_error then
 		return
 	end
-	local target = radar.head(Cross.visible(), os.time())
+	local target = simul.head(Cross.visible(), os.time())
 	if target == nil then
 		cx:toast("success", "All agents clear")
 		return
@@ -2755,7 +2755,7 @@ local function jump_prev(cx: WindowCx)
 		return
 	end
 	local focused = cx.session:focused()
-	local target = radar.next_attention(Cross.visible(), focused, os.time(), -1)
+	local target = simul.next_attention(Cross.visible(), focused, os.time(), -1)
 	if target == nil then
 		cx:toast("success", "All agents clear")
 	elseif target.pane ~= focused then
@@ -2770,7 +2770,7 @@ local function jump_marker(cx: WindowCx, n: number)
 	if last_error then
 		return
 	end
-	local target = radar.attention(Cross.visible(), os.time())[n]
+	local target = simul.attention(Cross.visible(), os.time())[n]
 	if target == nil then
 		cx:toast("info", string.format("No agent at marker %d", n))
 	elseif target.pane ~= cx.session:focused() then
@@ -2792,7 +2792,7 @@ local function jump_recent(cx: WindowCx)
 			if Cross.matches(pane) then table.insert(history, pane) end
 		end
 	end
-	local pane = radar.previous_agent(history, focused)
+	local pane = simul.previous_agent(history, focused)
 	local target = if pane ~= nil then Model.by_pane(agents, pane) else nil
 	if target == nil then
 		cx:toast("info", "No previous agent yet: it fills as you visit agents")
@@ -2805,21 +2805,21 @@ end
 -- keep the mark, and the agent leaves the queue and the bar's markers at once,
 -- and Tern's inbox (`Alert.clear`).
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
--- or a snooze back, so the agent is in the queue again (radar.wake); "alert"
+-- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
 -- sets a snoozed agent's own wake time to `alert` (0.83.0).
 local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?)
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, radar.snooze_alert(load_since(), agent.pane, alert))
+			require("./lib/kv").shared(tern, SINCE_KEY, simul.snooze_alert(load_since(), agent.pane, alert))
 		end
 		agent.snooze_alert = alert
 	elseif mode == "wake" then
 		if fixture.enabled then
 			fixture.wake(agent.pane)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, radar.wake(load_since(), agent.pane))
+			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
 		end
 		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert = nil, nil, nil, nil
 	else
@@ -2836,9 +2836,9 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
 			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
 		else
-			local since = radar.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze")
+			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze")
 			if mode == "snooze" and alert ~= nil then
-				since = radar.snooze_alert(since, agent.pane, alert)
+				since = simul.snooze_alert(since, agent.pane, alert)
 			end
 			require("./lib/kv").shared(tern, SINCE_KEY, since)
 			Alert.clear(cx, agent.pane)
@@ -2847,7 +2847,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.snoozed = if mode == "snooze" then true else nil
 		agent.snooze_alert = if mode == "snooze" then alert else nil
 	end
-	radar.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
+	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(os.time(), cx.session:focused())
 end
 
@@ -2860,11 +2860,11 @@ local function dismiss(cx: WindowCx)
 	end
 	local focused = cx.session:focused()
 	local current = if focused ~= nil then Model.by_pane(agents, focused) else nil
-	if current == nil or not radar.needs_you(current) then
+	if current == nil or not simul.needs_you(current) then
 		cx:toast("info", "This pane is not an agent that needs you")
 		return
 	end
-	local after = radar.next_attention(Cross.visible(), focused, os.time())
+	local after = simul.next_attention(Cross.visible(), focused, os.time())
 	dismiss_pane(cx, current)
 	if after ~= nil and after.pane ~= current.pane then
 		reveal(cx, after.pane, after.session)
@@ -2991,7 +2991,7 @@ done
 -- One restart of an omp that is its pane's own program: no shell is left to
 -- type into, so a new pane takes its place. Arguments: the Tern CLI, the
 -- id of the pane, omp's pid, its session file, its directory, then the
--- command (`radar.restart_command`). It checks omp as above, keeps the pane open
+-- command (`simul.restart_command`). It checks omp as above, keeps the pane open
 -- (so its tab stays), stops omp, splits a pane beside it that runs the
 -- command, then closes the old pane, which leaves the new one in its place.
 -- Two such moves at once put a new pane in the wrong tab or in none, so the
@@ -3039,7 +3039,7 @@ printf '%s\n' "$new"
 -- real finished turn.
 local function forget_restart(pane: number)
 	local ok, raw = pcall(tern.kv.get, RESTARTS_KEY)
-	local marks = radar.restarts(if ok then raw else nil)
+	local marks = simul.restarts(if ok then raw else nil)
 	if marks[tostring(pane)] ~= nil then
 		marks[tostring(pane)] = nil
 		pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, marks)
@@ -3048,7 +3048,7 @@ end
 
 -- Restarts `targets` on the newest omp, each in its own pane and shell, all at
 -- once; one toast says how it went when the last one ends. Each agent is
--- checked again first (`radar.restart_blocker`): the list may be a second old.
+-- checked again first (`simul.restart_blocker`): the list may be a second old.
 local function restart(cx: WindowCx, targets: { Agent })
 	if fixture.enabled then
 		local panes: { number } = {}
@@ -3069,7 +3069,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 			return
 		end
 		pcall(require("./lib/kv").shared, tern, VERSIONS_REQUEST_KEY, os.time())
-		local text, detail = radar.restart_notice(done, failed, latest)
+		local text, detail = simul.restart_notice(done, failed, latest)
 		if #failed > 0 then
 			tern.log.warn("simul restart", text, detail or "")
 		end
@@ -3079,7 +3079,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 	end
 	for _, agent in targets do
 		latest = latest or agent.latest
-		local blocker = radar.restart_blocker(agent)
+		local blocker = simul.restart_blocker(agent)
 		local launch = agent.launch
 		local cli = if locals == nil or locals[agent.pane] == true then tern_cli() else nil
 		-- Under a shell the new omp is typed at its prompt; as the pane's own
@@ -3087,12 +3087,12 @@ local function restart(cx: WindowCx, targets: { Agent })
 		local args: { string }? = nil
 		if launch ~= nil and cli ~= nil then
 			if launch.shell ~= nil then
-				local line = radar.restart_line(launch, versions_bin)
+				local line = simul.restart_line(launch, versions_bin)
 				if line ~= nil then
 					args = { "/bin/sh", "-c", RESTART_SCRIPT, "sh", cli, tostring(agent.pane), tostring(launch.pid), launch.file :: string, line }
 				end
 			else
-				local command = radar.restart_command(launch, versions_bin)
+				local command = simul.restart_command(launch, versions_bin)
 				if command ~= nil then
 					local own = { "/bin/sh", "-c", OWN_RESTART_SCRIPT, "sh", cli, tostring(agent.pane), tostring(launch.pid), launch.file :: string, launch.cwd }
 					table.move(command, 1, #command, #own + 1, own)
@@ -3112,8 +3112,8 @@ local function restart(cx: WindowCx, targets: { Agent })
 			local own = launch ~= nil and launch.shell == nil
 			restarting[pane] = true
 			local ok_raw, raw = pcall(tern.kv.get, RESTARTS_KEY)
-			local marks = radar.restarts(if ok_raw then raw else nil)
-			marks[tostring(pane)] = radar.restart_mark(agent, os.time())
+			local marks = simul.restarts(if ok_raw then raw else nil)
+			marks[tostring(pane)] = simul.restart_mark(agent, os.time())
 			pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, marks)
 			pending += 1
 			local started, err = pcall(tern.process.run, args, { timeout_ms = RESTART_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
@@ -3122,7 +3122,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 				if result.status == 0 then
 					table.insert(done, name)
 					local ok_done, raw_done = pcall(tern.kv.get, RESTARTS_KEY)
-					local held = radar.restarts(if ok_done then raw_done else nil)
+					local held = simul.restarts(if ok_done then raw_done else nil)
 					local mark = held[tostring(pane)]
 					if mark ~= nil then
 						mark.done = os.time()
@@ -3139,7 +3139,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 						pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, held)
 					end
 				else
-					local reason = radar.clip(result.stderr or "", 120)
+					local reason = simul.clip(result.stderr or "", 120)
 					if result.timed_out then
 						reason = "it took longer than 40 s"
 					elseif reason == "" then
@@ -3164,13 +3164,13 @@ end
 -- The idle agents that run an older omp, restarted on the newest.
 local function restart_outdated(cx: WindowCx)
 	safe_poll(cx)
-	local outdated, ready = radar.restart_plan(Cross.visible())
+	local outdated, ready = simul.restart_plan(Cross.visible())
 	if #ready > 0 then
 		restart(cx, ready)
 	elseif #outdated == 0 then
 		cx:toast("info", "Every omp agent runs the newest omp")
 	else
-		cx:toast("info", string.format("%d agents run an older omp", #outdated), radar.restart_wait_hint(outdated))
+		cx:toast("info", string.format("%d agents run an older omp", #outdated), simul.restart_wait_hint(outdated))
 	end
 end
 
@@ -3183,7 +3183,7 @@ local function restart_focused(cx: WindowCx)
 		cx:toast("info", "This pane is not a local omp agent")
 		return
 	end
-	local blocker = radar.restart_blocker(agent)
+	local blocker = simul.restart_blocker(agent)
 	if blocker ~= nil then
 		cx:toast("info", "Cannot restart this agent now", blocker)
 		return
@@ -3359,16 +3359,16 @@ if fixture.enabled then
 	})
 end
 
--- Records how a turn ended on the pane's state spell (`radar.finish`), for the
+-- Records how a turn ended on the pane's state spell (`simul.finish`), for the
 -- reason on its card, and keeps it in the shared times.
 local function record_finish(pane: number, result: string)
-	require("./lib/kv").shared(tern, SINCE_KEY, radar.finish(load_since(), pane, result, os.time()))
+	require("./lib/kv").shared(tern, SINCE_KEY, simul.finish(load_since(), pane, result, os.time()))
 end
 
 -- A turn that ends is announced from its event, as it happens. Only `done` and
 -- `failed` are turns: `exited` and `closed` are the pane going away, which
 -- Tern announces itself; the result of all four is kept. The notice follows
--- `radar.finish_kind`. Tern raises its own alert before it sends the event, so
+-- `simul.finish_kind`. Tern raises its own alert before it sends the event, so
 -- the alert is already in the list here; no second look is needed.
 tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	-- The list changes too: a poll right after this call (shared with the
@@ -3376,7 +3376,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	Cross.poll_soon(0)
 	-- omp's start after a restart is not a finished turn.
 	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
-	if ok_restarts and radar.restarts(raw_restarts)[tostring(ev.pane)] ~= nil then
+	if ok_restarts and simul.restarts(raw_restarts)[tostring(ev.pane)] ~= nil then
 		return
 	end
 	pcall(record_finish, ev.pane, ev.result)
@@ -3390,9 +3390,9 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	for _, item in agent_rows(cx, (pane_infos(cx))) do
 		if item.pane == ev.pane then
 			-- The turn ended now, unless a poll already saw the pane idle.
-			local began = radar.began(load_since(), ev.pane, "idle", os.time())
+			local began = simul.began(load_since(), ev.pane, "idle", os.time())
 			local agent = make_agent(cx, item, local_panes(cx), began, nil, nil)
-			local kind = radar.finish_kind(ev.result, agent)
+			local kind = simul.finish_kind(ev.result, agent)
 			if kind then
 				announce(kind, { agent })
 			end
@@ -3414,14 +3414,14 @@ end
 local FOLLOW_UP_KEY = "\x11"
 
 -- omp's composer in the pane, read fresh right before text goes into it.
-local function read_composer(cx: any, pane: number): radar.Composer?
+local function read_composer(cx: any, pane: number): simul.Composer?
 	local ok, tree = pcall(function()
 		return cx.session:surface(pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
 	end)
-	return if ok then radar.composer(tree) else nil
+	return if ok then simul.composer(tree) else nil
 end
 
--- omp's BTW sheet (a /btw answer, `radar.btw_close`) holds Tern's `ask`
+-- omp's BTW sheet (a /btw answer, `simul.btw_close`) holds Tern's `ask`
 -- until it closes, and it takes the keys a follow-up sends (user,
 -- 2026-11-12: "if I check the actual pane the BTW window is still open and
 -- blocking the message"): a send closes it first, in the same callback. The
@@ -3430,7 +3430,7 @@ local function close_btw(cx: any, pane: number)
 	local read, layer = pcall(function()
 		return cx.session:surface(pane, { as = "table", root = "layer", depth = 8, nodes = 600 })
 	end)
-	local close = if read and type(layer) == "table" then radar.btw_close({ layer = layer.main }) else nil
+	local close = if read and type(layer) == "table" then simul.btw_close({ layer = layer.main }) else nil
 	if close ~= nil then
 		cx.session:event(pane, { ev = "action", id = close, act = "close" })
 	end
@@ -3440,15 +3440,15 @@ end
 -- would, and puts back what was typed there, in one call: the events reach
 -- omp in order (probed 2026-11-04 with a draft in the field; an `edit`
 -- replaces the field's whole text, its offsets in UTF-16 units).
-local function through_composer(cx: any, pane: number, text: string, press: (field: radar.Composer) -> ()): (boolean, string?)
+local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> ()): (boolean, string?)
 	local field = read_composer(cx, pane)
 	if field == nil then
 		return false, "its pane shows no omp composer"
 	end
 	-- What omp's field holds goes back after the send as words only, and omp
 	-- drops an attachment whose marker the sent text lacks: the send waits,
-	-- with the text kept on the card (`radar.attached`).
-	if radar.attached(field.text) then
+	-- with the text kept on the card (`simul.attached`).
+	if simul.attached(field.text) then
 		return false, "an attachment waits in omp's field: send or clear it in the pane first"
 	end
 	return attempt(function()
@@ -3480,7 +3480,7 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 	end
 	local command, failure
 	if file ~= nil then
-		command = "omp --resume " .. radar.shell_quote(file)
+		command = "omp --resume " .. simul.shell_quote(file)
 	else
 		command, failure = Cross.start_command(options)
 	end
@@ -3510,13 +3510,13 @@ local real_verbs = {
 	-- `clearDraftForRecall`): a text you began in the pane left the screen.
 	-- With text there, the send goes through the composer instead, which puts
 	-- that text back after the submit (`through_composer`). Not when that text
-	-- holds an attachment (`radar.attached`): the composer path would refuse,
+	-- holds an attachment (`simul.attached`): the composer path would refuse,
 	-- and `ask` keeps all of it in omp's recall.
 	ask = function(cx: any, pane: number, text: string): (boolean, string?)
 		local field = read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
-		if string.find(typed, "%S") ~= nil and not radar.attached(typed) then
-			return through_composer(cx, pane, text, function(composer: radar.Composer)
+		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
+			return through_composer(cx, pane, text, function(composer: simul.Composer)
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit" })
 			end)
 		end
@@ -3526,12 +3526,12 @@ local real_verbs = {
 		end)
 	end,
 	steer = function(cx: any, pane: number, text: string): (boolean, string?)
-		return through_composer(cx, pane, text, function(field: radar.Composer)
+		return through_composer(cx, pane, text, function(field: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = field.id, act = "submit" })
 		end)
 	end,
 	follow_up = function(cx: any, pane: number, text: string): (boolean, string?)
-		return through_composer(cx, pane, text, function(_field: radar.Composer)
+		return through_composer(cx, pane, text, function(_field: simul.Composer)
 			cx:run(pane, FOLLOW_UP_KEY)
 		end)
 	end,
@@ -3547,14 +3547,14 @@ local real_verbs = {
 		if not ok then
 			return false, "its pane cannot be read"
 		end
-		local field = radar.composer(tree)
+		local field = simul.composer(tree)
 		if field == nil then
 			return false, "its pane shows no omp composer"
 		end
-		local last = radar.queue_next(radar.queue(tree))
+		local last = simul.queue_next(simul.queue(tree))
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
-		elseif last.text ~= radar.queue_text(text) then
+		elseif last.text ~= simul.queue_text(text) then
 			return false, "it is not omp's newest queued message"
 		end
 		return attempt(function()
@@ -3619,7 +3619,7 @@ local real_verbs = {
 				dirty = true
 				return
 			end
-			local reason = radar.clip(result.stderr or "", 120)
+			local reason = simul.clip(result.stderr or "", 120)
 			if result.timed_out then
 				reason = "tern close took longer than 10 s"
 			elseif reason == "" then
@@ -3651,7 +3651,7 @@ local real_verbs = {
 		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane) }
 		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
-				local reason = radar.clip(result.stderr or "", 120)
+				local reason = simul.clip(result.stderr or "", 120)
 				if result.timed_out then
 					reason = "closing its pane took longer than 25 s"
 				elseif reason == "" then
@@ -3699,7 +3699,7 @@ local real_verbs = {
 				background_done(pane)
 				return
 			end
-			local reason = radar.clip(result.stderr or "", 120)
+			local reason = simul.clip(result.stderr or "", 120)
 			if result.timed_out then
 				reason = "tern close took longer than 10 s"
 			elseif reason == "" then
@@ -4039,7 +4039,7 @@ local fixture_verbs = {
 	open = function(_cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
 		local command, failure
 		if file ~= nil then
-			command = "omp --resume " .. radar.shell_quote(file)
+			command = "omp --resume " .. simul.shell_quote(file)
 		else
 			command, failure = Cross.start_command(options)
 		end
@@ -4187,7 +4187,7 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 		if agent == nil or agent.dismissed ~= true then
 			error("this agent is not snoozed", 0)
 		end
-	elseif agent == nil or not radar.needs_you(agent) then
+	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
 	dismiss_pane(cx, agent, mode, alert)
@@ -4198,7 +4198,7 @@ end
 -- identity the block saw). The list may be a second old, so one more poll runs
 -- first; then each target is read fresh and left out when its state, directory
 -- or session changed, or when it can no longer restart
--- (`radar.restart_blocker`) or runs the newest omp already. An agent Tern no
+-- (`simul.restart_blocker`) or runs the newest omp already. An agent Tern no
 -- longer draws restarts on any omp: the restart is what draws it again.
 local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } })
 	safe_poll(cx)
@@ -4223,8 +4223,8 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		elseif agent == nil then
 			reason = "the agent is gone"
 		else
-			reason = radar.restart_blocker(agent)
-			if reason == nil and not radar.outdated(agent) and agent.undrawn ~= true then
+			reason = simul.restart_blocker(agent)
+			if reason == nil and not simul.outdated(agent) and agent.undrawn ~= true then
 				reason = "it runs the newest omp"
 			end
 		end
@@ -4352,7 +4352,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			error("a setting is on or off", 0)
 		end
 		if value == nil or value ~= current then
-			settings = radar.toggle(settings, name)
+			settings = simul.toggle(settings, name)
 		end
 	end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, {

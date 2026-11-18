@@ -23,7 +23,7 @@
 local C = require("./contracts")
 local Ask = require("./ask")
 local Form = require("./form")
-local radar = require("../radar")
+local simul = require("../simul")
 
 local FormAnswers = {}
 
@@ -79,7 +79,7 @@ FormAnswers.source = function(_pane: number): Form.Spec?
 end
 
 local function clip_option(text: string): string
-	return radar.clip(text, LIMIT.option)
+	return simul.clip(text, LIMIT.option)
 end
 
 local function tab_count(state: State): number
@@ -371,7 +371,7 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 		for _, tab in spec.tabs do
 			table.insert(labels, tab.label)
 		end
-		if radar.clip(table.concat(labels, " · "), LIMIT.question) ~= dialog.question then
+		if simul.clip(table.concat(labels, " · "), LIMIT.question) ~= dialog.question then
 			return false
 		end
 		state.tab = n + 1
@@ -381,7 +381,7 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 	local tab_at = 1
 	if n > 1 then
 		local at = live.at
-		if at == nil or live.of ~= n or spec.tabs[at] == nil or radar.clip(spec.tabs[at].label, LIMIT.answer) ~= live.tab then
+		if at == nil or live.of ~= n or spec.tabs[at] == nil or simul.clip(spec.tabs[at].label, LIMIT.answer) ~= live.tab then
 			return false
 		end
 		tab_at = at

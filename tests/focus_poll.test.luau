@@ -2,7 +2,7 @@
 -- The real poll's area/focus step, with injected files, then its consumers.
 local F = require("../lib/focus")
 local Areas = require("../lib/areas")
-local radar = require("../radar")
+local simul = require("../simul")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")
 local json = { null = newproxy(), array = function(t) return t or {} end }
@@ -35,15 +35,15 @@ for n = 1, 30 do
 	locals[n] = true
 end
 local wt = home .. "/.omp/wt/rumen-fix"
-local project, main = radar.repo(wt, function(dir) return dir == wt end, function(dir)
+local project, main = simul.repo(wt, function(dir) return dir == wt end, function(dir)
 	return if dir == wt then "gitdir: " .. home .. "/@dev/rumen/.git/worktrees/rumen-fix\n" else nil
 end)
 assert(project == "rumen" and main == home .. "/@dev/rumen")
 agents[1].cwd, agents[1].home = wt, main
 local function build(on)
-	radar.place(agents, 100)
+	simul.place(agents, 100)
 	local snapshot = if on then F.current else nil
-	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, areas=if snapshot ~= nil then snapshot.areas else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
+	return W.build({window="main", gen="g", now=100, agents=agents, queue=simul.attention(agents, 100), others={}, areas=if snapshot ~= nil then snapshot.areas else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
 end
 F.poll(false, agents, io, locals)
 assert(reads == 0 and calls == 0 and F.current == nil)
@@ -59,8 +59,8 @@ local first = build(true)
 -- The poll exports before publishing. A file change between those consumers
 -- must not trigger a second read or give the roster another value.
 local snapshot = F.current
-local queue = radar.queue_entries(agents, 100, snapshot.areas)
-local exported = radar.attention_json(radar.attention_file(queue, true, 100, nil, snapshot.focus), json)
+local queue = simul.queue_entries(agents, 100, snapshot.areas)
+local exported = simul.attention_json(simul.attention_file(queue, true, 100, nil, snapshot.focus), json)
 local saved_text = focus_text
 focus_text = '{"version":1,"mode":"Personal"}'
 local same_poll = build(true)
@@ -69,8 +69,8 @@ assert(table.concat(exported.focus.view, ",") == table.concat(same_poll.focus.vi
 assert(table.concat(exported.queue[1].areas, ",") == table.concat(snapshot.areas[exported.queue[1].pane], ","))
 assert(focus_reads == 1)
 focus_text = saved_text
-assert(radar.file_key(exported) == radar.queue_key(queue, nil, snapshot.focus))
-assert(radar.attention_file(queue, false, 100, nil, snapshot.focus).focus == nil)
+assert(simul.file_key(exported) == simul.queue_key(queue, nil, snapshot.focus))
+assert(simul.attention_file(queue, false, 100, nil, snapshot.focus).focus == nil)
 local key = W.key(first)
 local decoded = Model.read(first)
 assert(table.concat(decoded.agents[1].areas, ",") == "oss,dev")
@@ -104,7 +104,7 @@ local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
 U.use(Fake.ui)
-local render_settings = radar.settings({domain_focus=true})
+local render_settings = simul.settings({domain_focus=true})
 render_settings.actions = require("../lib/contracts").default_actions()
 local rendered = Lanes.render({
 	list=decoded, now=100, settings=render_settings,
@@ -138,11 +138,11 @@ focus_text = nil
 F.poll(true, agents, io, locals)
 assert(F.current.focus.view == nil and focus_reads == 6)
 local last_reads, last_calls = reads, calls
-local off_key = radar.queue_key(radar.queue_entries(agents, 100))
+local off_key = simul.queue_key(simul.queue_entries(agents, 100))
 focus_text = '{"version":1,"mode":"Personal"}'
 F.poll(false, agents, io, locals)
 assert(reads == last_reads and calls == last_calls and focus_reads == 6)
-assert(radar.queue_key(radar.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
+assert(simul.queue_key(simul.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
 assert(F.path(function(k) return ({HOME="/Users/real", SIMUL_FIXTURE="1"})[k] end) == nil)
 areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 clock += 3000
@@ -177,8 +177,8 @@ agents = next_agents
 assert(F.current == nil and focus_reads == before_off_reads and calls == before_off_calls)
 local function export_on()
 	local current = F.current
-	local entries = radar.queue_entries(agents, 100, if current ~= nil then current.areas else nil)
-	return radar.attention_json(radar.attention_file(entries, true, 100, nil, if current ~= nil then current.focus else nil), json)
+	local entries = simul.queue_entries(agents, 100, if current ~= nil then current.areas else nil)
+	return simul.attention_json(simul.attention_file(entries, true, 100, nil, if current ~= nil then current.focus else nil), json)
 end
 local pending_list, pending_export = build(true), export_on()
 assert(pending_list.focus == nil and pending_export.focus == nil, "on without a poll: no focus keys")

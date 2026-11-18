@@ -2,7 +2,7 @@
 -- Run with: luau tests/wmodel.test.luau
 local C = require("../lib/contracts")
 local WModel = require("../lib/wmodel")
-local radar = require("../radar")
+local simul = require("../simul")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -16,8 +16,8 @@ end
 
 local NOW = 200000
 
-local function mk(pane: number, state: string, since: number, extra: { [string]: any }?): radar.Agent
-	local a: radar.Agent = {
+local function mk(pane: number, state: string, since: number, extra: { [string]: any }?): simul.Agent
+	local a: simul.Agent = {
 		pane = pane, state = state, name = "Agent " .. pane, project = "", cwd = "/work/p" .. pane, since = since,
 		focused = false, alert = false,
 	}
@@ -28,7 +28,7 @@ local function mk(pane: number, state: string, since: number, extra: { [string]:
 end
 
 -- A finished turn: idle, and working before.
-local function finished(pane: number, since: number, extra: { [string]: any }?): radar.Agent
+local function finished(pane: number, since: number, extra: { [string]: any }?): simul.Agent
 	local fields: { [string]: any } = { from = "working" }
 	for key, value in extra or {} do
 		fields[key] = value
@@ -45,7 +45,7 @@ local function tf(extra: { [string]: any }?): C.TurnFacts
 end
 
 -- One poll: placement, reason kinds, queue, then list.
-local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?, extra: { [string]: any }?, at: number?): C.List
+local function build(agents: { simul.Agent }, facts: { [number]: C.TurnFacts }?, extra: { [string]: any }?, at: number?): C.List
 	local now = at or NOW
 	for _, a in agents do
 		local f = if facts then facts[a.pane] else nil
@@ -54,7 +54,7 @@ local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?,
 			a.intent_kind = if f.reason then f.reason.kind else a.intent_kind
 		end
 	end
-	radar.place(agents, now)
+	simul.place(agents, now)
 	local panes: { [string]: C.TurnFacts } = {}
 	for pane, f in facts or {} do
 		panes[tostring(pane)] = f
@@ -66,7 +66,7 @@ local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?,
 		gen = "g1",
 		now = now,
 		agents = agents,
-		queue = radar.attention(agents, now),
+		queue = simul.attention(agents, now),
 		turns = turns,
 		latest = nil,
 		others = {},
@@ -134,7 +134,7 @@ do
 	local idle = mk(22, "parked", NOW - 100, { parked = true, parked_state = "idle" })
 	local done = mk(23, "parked", NOW - 100, { parked = true, parked_state = "idle", from = "working" })
 	local list = build({ working, idle, done })
-	check("parked activity follows the inspect state", radar.activity(working) == "working" and radar.activity(idle) == "idle")
+	check("parked activity follows the inspect state", simul.activity(working) == "working" and simul.activity(idle) == "idle")
 	check("parked working, quiet and finished agents keep their activity lanes", find(list, 21).lane == "working" and find(list, 22).lane == "idle" and find(list, 23).lane == "needs")
 	check("every parked row keeps its mark", find(list, 21).parked and find(list, 22).parked and find(list, 23).parked)
 end
@@ -143,7 +143,7 @@ end
 do
 	local kinds: { C.ReasonKind } = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "not_taken", "unanswered" }
 	for _, kind in kinds do
-		local agents: { radar.Agent }
+		local agents: { simul.Agent }
 		local facts: { [number]: C.TurnFacts } = {}
 		if kind == "dialog" then
 			agents = { mk(1, "waiting_input", NOW - 100) }
@@ -326,17 +326,17 @@ do
 	local since = NOW - 1000
 	local worked = since - 300 -- the working spell before the finished turn began here
 	-- A finished turn whose working spell some window saw begin.
-	local function ended(extra: { [string]: any }?): radar.Agent
+	local function ended(extra: { [string]: any }?): simul.Agent
 		local fields: { [string]: any } = { from_at = worked }
 		for key, value in extra or {} do
 			fields[key] = value
 		end
 		return finished(1, since, fields)
 	end
-	local function due(agent: radar.Agent, reason: any, turn_at: number?, enabled: boolean?): boolean
+	local function due(agent: simul.Agent, reason: any, turn_at: number?, enabled: boolean?): boolean
 		local panes = { [tostring(agent.pane)] = tf({ turn_at = turn_at or since, reason = reason }) }
 		local turns: C.Turns = { schema = C.SCHEMA, at = NOW, panes = panes }
-		radar.place({ agent }, NOW)
+		simul.place({ agent }, NOW)
 		return #WModel.auto_dismissals({ agent }, turns, if enabled == nil then true else enabled) == 1
 	end
 	local function done(source: string?): any
@@ -379,7 +379,7 @@ do
 	-- outranks its judged report: it never leaves by itself.
 	local sender = ended({ hands = { { to = 2, at = since - 120 } } })
 	local receiver = mk(2, "idle", since - 2000, { turn_started = since - 2000 })
-	radar.place({ sender, receiver }, NOW)
+	simul.place({ sender, receiver }, NOW)
 	local reported: C.Turns = { schema = C.SCHEMA, at = NOW, panes = { ["1"] = tf({ turn_at = since, reason = done() }) } }
 	check("auto dismiss: a sender whose handoff was not taken stays, whatever the judge read",
 		sender.link_reason ~= nil and sender.link_reason.kind == "not_taken"
@@ -498,7 +498,7 @@ do
 	local omp = find(list, 5).omp :: C.Omp
 	check("omp version, newest and outdated", omp.version == "18.1.0" and omp.latest == "18.2.0" and omp.outdated == true)
 	check("an agent with no launch has no omp", warm.omp == nil)
-	check("the queue is the place in radar.attention", expiring.queue == 1 and warm.queue == 2 and unknown.queue ~= nil and find(list, 5).queue == nil)
+	check("the queue is the place in simul.attention", expiring.queue == 1 and warm.queue == 2 and unknown.queue ~= nil and find(list, 5).queue == nil)
 end
 
 -- A crew is a lead and the workers that report to it (spawn lineage); it
@@ -520,7 +520,7 @@ end
 
 -- Facts.
 do
-	local function launch(version: string): radar.Launch
+	local function launch(version: string): simul.Launch
 		return { pid = 1, version = version, argv = {}, cwd = "/w", file = "/s/1.jsonl" }
 	end
 	local agents = {
@@ -626,7 +626,7 @@ do
 	for _, place in list.places or {} do
 		table.insert(names, place.name .. "@" .. tostring(place.session))
 	end
-	local cut = radar.clip(long, C.LIMIT.project)
+	local cut = simul.clip(long, C.LIMIT.project)
 	check(
 		"places: an agent's project, a second of one name, an unnamed one and a too long path drop out; names are cut as an agent's are",
 		table.concat(names, ",") == "beta@5," .. cut .. "@8",
@@ -724,11 +724,11 @@ do
 	check("the main request decides: a decision after a step still weighs as an ask",
 		queue_of({ { quote = "Run it.", kind = "run" }, { quote = "Which one?", kind = "decide" } }) == 1)
 	check("a step before a wait is a step: the same weight", queue_of({ { quote = "Hold on.", kind = "wait" }, { quote = "Run it.", kind = "run" } }) == 2)
-	check("a rules `asks` with no requests keeps its weight", queue_of(nil) == 1 and radar.queue_kind({ kind = "asks", source = "rules" }) == "asks")
-	check("queue_kind: only a classified asks changes", radar.queue_kind({ kind = "done", source = "classifier" }) == "done"
-		and radar.queue_kind({ kind = "awaits", source = "classifier" }) == "awaits"
-		and radar.queue_kind({ kind = "asks", source = "classifier", requests = { { quote = "", kind = "run" } } }) == "offers"
-		and radar.queue_kind(nil) == nil)
+	check("a rules `asks` with no requests keeps its weight", queue_of(nil) == 1 and simul.queue_kind({ kind = "asks", source = "rules" }) == "asks")
+	check("queue_kind: only a classified asks changes", simul.queue_kind({ kind = "done", source = "classifier" }) == "done"
+		and simul.queue_kind({ kind = "awaits", source = "classifier" }) == "awaits"
+		and simul.queue_kind({ kind = "asks", source = "classifier", requests = { { quote = "", kind = "run" } } }) == "offers"
+		and simul.queue_kind(nil) == nil)
 	-- Weight beats the wait: a decision that began later still comes first.
 	local mixed = build({
 		finished(1, NOW - 500),

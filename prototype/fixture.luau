@@ -23,7 +23,7 @@ local C = require("../lib/contracts")
 local Form = require("../lib/form")
 local Places = require("../lib/places")
 local cache = require("../cache")
-local radar = require("../radar")
+local simul = require("../simul")
 local StartOptions = require("../lib/start_options")
 local Lapse = require("./lapse")
 
@@ -2128,7 +2128,7 @@ local function views(now: number): { View }
 			add({
 				pane = started.pane,
 				state = if bare then "idle" else "working",
-				title = started.title or (if bare then "omp" else radar.clip(started.prompt, C.LIMIT.title)),
+				title = started.title or (if bare then "omp" else simul.clip(started.prompt, C.LIMIT.title)),
 				project = basename(started.cwd),
 				age = t0 - started.at,
 				model = if started.options ~= nil and started.options.model ~= nil then StartOptions.short_name(started.options.model) else "Opus 5.5",
@@ -2241,13 +2241,13 @@ local function cache_of(view: View, t0: number): cache.Facts?
 	return { last = t0 - c.age, ttl = c.ttl, reset = c.reset, source = "measured" }
 end
 
-local function agent_of(view: View, t0: number): radar.Agent
+local function agent_of(view: View, t0: number): simul.Agent
 	local spec = view.spec
 	local cwd = if spec.project == "" then "" else project_dir(spec.project)
 	local live = view.state == "idle" or view.state == "working" or view.state == "waiting_input"
-	local launch: radar.Launch? = nil
+	local launch: simul.Launch? = nil
 	if live and not spec.nolaunch then
-		local built: radar.Launch = {
+		local built: simul.Launch = {
 			pid = 41000 + spec.pane,
 			version = view.version,
 			via = "process",
@@ -2317,8 +2317,8 @@ end
 -- The scenario's agents with every field the window would fill. The verbs'
 -- changes show: a stopped agent is exited, an interrupted one idle, a started
 -- one is added.
-function fixture.agents(now: number): { radar.Agent }
-	local out: { radar.Agent } = {}
+function fixture.agents(now: number): { simul.Agent }
+	local out: { simul.Agent } = {}
 	if not fixture.enabled then
 		return out
 	end
@@ -2410,7 +2410,7 @@ local function asked(spec: Spec): C.Dialog?
 				end
 				table.insert(options, option.label)
 			end
-			return { question = radar.clip(question, C.LIMIT.question), options = options }
+			return { question = simul.clip(question, C.LIMIT.question), options = options }
 		end
 	end
 	return nil

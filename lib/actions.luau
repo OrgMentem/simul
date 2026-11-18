@@ -26,7 +26,7 @@ local Commands = require("./commands")
 local Feed = require("./feed")
 local Model = require("./model")
 local StartOptions = require("./start_options")
-local radar = require("../radar")
+local simul = require("../simul")
 
 local Actions = {}
 
@@ -148,7 +148,7 @@ export type Ctx = {
 	gen: string, -- this window half's OWNER token
 	now: number,
 	roster_pane: number,
-	agents: { any }, -- this poll's radar.Agent rows (after the crew placement, lib/links.luau)
+	agents: { any }, -- this poll's simul.Agent rows (after the crew placement, lib/links.luau)
 	-- The agents in the sessions of closed windows, as this window last read them.
 	background: { C.Background }?,
 	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents
@@ -1539,7 +1539,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		if text ~= nil then
 			-- An unread composer (no omp surface, a failed read) counts as
 			-- holding it: nothing found there later can then prove a hand-back.
-			local before = radar.composer(ctx.verbs.surface(cx, d.pane, DOCK_READ))
+			local before = simul.composer(ctx.verbs.surface(cx, d.pane, DOCK_READ))
 			local want = trim(text)
 			held_text[d.draft] = { text = text, at = ctx.now, typed = before == nil or (want ~= "" and string.find(before.text, want, 1, true) ~= nil) }
 		end
@@ -1703,13 +1703,13 @@ local BOUNCE_S = 2
 -- newest. Such a send never arrives unless sent again. A long paste that omp
 -- folds into a marker in its composer is not found, and waits as before.
 function Actions.bounced(dock: any, text: string): boolean
-	local field = radar.composer(dock)
+	local field = simul.composer(dock)
 	local want = trim(text)
 	if field == nil or want == "" or string.find(field.text, want, 1, true) == nil then
 		return false
 	end
-	local shown = radar.queue_text(text)
-	for _, item in radar.queue(dock) do
+	local shown = simul.queue_text(text)
+	for _, item in simul.queue(dock) do
 		if item.text == shown then
 			return false
 		end

@@ -9,7 +9,7 @@
 -- `seen`, the moment the host half first saw it (its window had just closed)
 -- or you marked it done. Output after `seen` means a turn ran and ended with
 -- nobody looking. One quiet when first seen stays idle, as a live agent never
--- seen working does (radar.finished).
+-- seen working does (simul.finished).
 --
 -- The host half notes each look and stores `seen` in what it publishes (kv
 -- `background` for closed windows, kv `parked` for unlisted parked panes), so

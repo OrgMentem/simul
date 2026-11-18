@@ -1,11 +1,11 @@
 --!nonstrict
-local radar = require("../radar")
+local simul = require("../simul")
 local Sheets = require("../lib/v_sheets")
-assert(radar.settings(nil).domain_focus == false)
-assert(radar.settings({domain_focus="true"}).domain_focus == false)
-assert(radar.settings({domain_focus=true}).domain_focus == true)
-assert(radar.toggle(radar.settings(nil), "domain_focus").domain_focus == true)
-assert(radar.toggle(radar.settings({domain_focus=true}), "domain_focus").domain_focus == false)
+assert(simul.settings(nil).domain_focus == false)
+assert(simul.settings({domain_focus="true"}).domain_focus == false)
+assert(simul.settings({domain_focus=true}).domain_focus == true)
+assert(simul.toggle(simul.settings(nil), "domain_focus").domain_focus == true)
+assert(simul.toggle(simul.settings({domain_focus=true}), "domain_focus").domain_focus == false)
 local found = false
 for _, row in Sheets.SETTINGS do
 	if row.name == "domain_focus" then

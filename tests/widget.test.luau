@@ -4,7 +4,7 @@
 -- and click for an empty queue, a warm head, a cooling head, a cold or unknown
 -- cache and failed turns.
 local W = require("../lib/widget")
-local radar = require("../radar")
+local simul = require("../simul")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -20,8 +20,8 @@ local NOW = 100000
 local COMMANDS = { head = "plugin.simul.attention-head", open = "plugin.simul.open" }
 local COUNTS = { working = 3, idle = 10 }
 
-local function agent(pane: number, name: string, extra: { [string]: any }?): radar.Agent
-	local a: radar.Agent = {
+local function agent(pane: number, name: string, extra: { [string]: any }?): simul.Agent
+	local a: simul.Agent = {
 		pane = pane, state = "idle", name = name, project = "", cwd = "", since = NOW - 60,
 		focused = false, alert = false,
 	}

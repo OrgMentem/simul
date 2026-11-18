@@ -128,7 +128,7 @@
   This is an accepted edge: Simul takes the path from the person's setting,
   not from the area's first path.
 
-- Finished turns through a Tern update (0.132.4): `tests/radar.test.luau`
+- Finished turns through a Tern update (0.132.4): `tests/simul.test.luau`
   replays what the user's window listed on 2026-11-16 at 12:49 (idle panes listed
   as exited for 2 to 3 s, then idle), and fails without the fix. Tern
   0.9.22 sandbox probes with real haiku omps (2026-11-16) gave the rest. A

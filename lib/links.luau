@@ -169,7 +169,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 		visiting[pane] = true
 		local a = agents[pane]
 		local res: Placement? = nil
-		-- A parked agent (no verbs reach it) keeps the lane radar.place gave it.
+		-- A parked agent (no verbs reach it) keeps the lane simul.place gave it.
 		if a == nil then res = { lane = "idle" }
 		elseif not live(a) then res = { lane = a.lane }
 		elseif a.dismissed and a.state ~= "working" then res = { lane = "idle" }

@@ -3,13 +3,13 @@
 -- fixture's `focus` scenario: five areas in a areas file, agents in every
 -- lane spread over them, agents in no area, a project in two areas, an
 -- agent in a linked worktree (its second anchor is the main checkout, from
--- radar.repo), and an agent in `pim` that comes to need you 12 s after the
+-- simul.repo), and an agent in `pim` that comes to need you 12 s after the
 -- scenario starts (a hidden agent that comes to need you).
 --
 -- Callers: prototype/fixture.luau (`dir`, `sessions`, `specs`, `adjust`),
 -- prototype/focus/run (the areas file).
 
-local radar = require("../../radar")
+local simul = require("../../simul")
 
 local Cases = {}
 
@@ -168,13 +168,13 @@ function Cases.specs(): { any }
 end
 
 -- A fixture agent as the window half lists it, made to fit the scenario: the
--- worktree agent's cwd and its second anchor (the real `radar.repo`, over a
+-- worktree agent's cwd and its second anchor (the real `simul.repo`, over a
 -- stub `.git` file), and calendar's agent, which comes to need you
 -- Cases.LATE_S after the start.
 function Cases.adjust(spec: any, agent: any, t0: number, now: number, late_s: number?)
 	if spec.wt ~= nil then
 		local cwd = Cases.expand(spec.wt)
-		local name, home = radar.repo(cwd, function(dir: string): boolean
+		local name, home = simul.repo(cwd, function(dir: string): boolean
 			return dir == cwd
 		end, function(dir: string): string?
 			return if dir == cwd then WORKTREE_GIT else nil

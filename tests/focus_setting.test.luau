@@ -1,6 +1,6 @@
 --!nonstrict
 -- Run with: luau tests/focus_setting.test.luau
-local radar = require("../radar")
+local simul = require("../simul")
 local C = require("../lib/contracts")
 local Route = require("../lib/route")
 local Sheets = require("../lib/v_sheets")
@@ -32,15 +32,15 @@ local function context(settings)
 	}
 end
 
-local settings = radar.settings(nil)
+local settings = simul.settings(nil)
 for _, on in { false, true, false } do
-	if settings.domain_focus ~= on then settings = radar.toggle(settings, "domain_focus") end
+	if settings.domain_focus ~= on then settings = simul.toggle(settings, "domain_focus") end
 	-- Boolean JSON is the value stored in the shared settings object. Read it
 	-- back through the production settings validator, including explicit false.
 	local wire = '{"domain_focus":' .. tostring(settings.domain_focus) .. '}'
 	local decoded = Json.decode(wire)
 	assert(type(decoded.domain_focus) == "boolean" and decoded.domain_focus == on)
-	settings = radar.settings(decoded)
+	settings = simul.settings(decoded)
 	assert(settings.domain_focus == on, "both boolean values survive serialization and reload")
 	local ctx = context(settings)
 	assert(Sheets.page(ctx.ui.sheet) == 1, "the row belongs to General")

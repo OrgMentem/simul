@@ -53,7 +53,7 @@ local ViewState = require("./lib/view_state")
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
-local radar = require("./radar")
+local simul = require("./simul")
 
 -- How often the block looks for news, in milliseconds.
 local LOOK_MS = 250
@@ -310,7 +310,7 @@ end
 
 -- Settings ---------------------------------------------------------------------------------
 
--- The settings value from `tern.kv`: the booleans through radar.settings, the
+-- The settings value from `tern.kv`: the booleans through simul.settings, the
 -- quick actions through Contracts.read_actions, the projects' logo paths
 -- through Contracts.read_logos, and a project page's colours, pins and primary
 -- folders through Contracts.read_colors, read_pins and read_primary.
@@ -319,7 +319,7 @@ local function read_settings(raw: any): C.Settings
 		raw = if type(raw) == "table" then table.clone(raw) else {}
 		if raw.domain_focus == nil then raw.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
 	end
-	local base = radar.settings(raw)
+	local base = simul.settings(raw)
 	return {
 		sound = base.sound,
 		domain_focus = base.domain_focus,
@@ -4934,7 +4934,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local origin, file = Fx.origin(value or "")
 		local session, cwd = past_session(file)
 		if session ~= nil and cwd ~= nil then
-			copy_text(roster, "cd -- " .. radar.shell_quote(cwd) .. " && omp --resume " .. radar.shell_quote(session.file))
+			copy_text(roster, "cd -- " .. simul.shell_quote(cwd) .. " && omp --resume " .. simul.shell_quote(session.file))
 			if origin ~= nil then
 				Fx.copied(roster, origin)
 			end

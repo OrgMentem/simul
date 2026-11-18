@@ -3,7 +3,7 @@ local B = require("../lib/areas_editor")
 local Store = require("../lib/areas_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
-local radar = require("../radar")
+local simul = require("../simul")
 U.use(Fake.ui)
 local raw = '{"version":1,"owner":"tools","areas":[{"name":"oss","paths":["~/repos/one","~/repos/two"],"projects_folder":false},{"name":"dev","paths":["~/dev"]}],"editors":{"simul":{"seeded":1,"last":"oss"}}}'
 local writes = 0
@@ -14,7 +14,7 @@ B.use({
 })
 for _, on in {false, true} do
 	Store.forget()
-	local ctx = {ui={}, settings=radar.settings({domain_focus=on}), now=100}
+	local ctx = {ui={}, settings=simul.settings({domain_focus=on}), now=100}
 	local sheet = {filter={text="App", cursor=3}}
 	B.begin(ctx.ui)
 	B.state(ctx.ui).sel = "oss"

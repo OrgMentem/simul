@@ -4,7 +4,7 @@
 local C = require("./contracts")
 local WModel = require("./wmodel")
 local Model = require("./model")
-local radar = require("../radar")
+local simul = require("../simul")
 local Kv = require("./kv")
 
 local M = {}
@@ -52,11 +52,11 @@ end
 -- A fresh lease is not enough: the file must belong to that holder/revision,
 -- and must include this window's exact input. A new local agent/state/place
 -- therefore falls back immediately instead of disappearing until publication.
-function M.select(raw: any, lease: radar.Lease?, own: C.List, now: number, ledger: any?): C.List?
-	if not radar.lease_merged_fresh(lease, now) or type(raw) ~= "table" then
+function M.select(raw: any, lease: simul.Lease?, own: C.List, now: number, ledger: any?): C.List?
+	if not simul.lease_merged_fresh(lease, now) or type(raw) ~= "table" then
 		return nil
 	end
-	local held = lease :: radar.Lease
+	local held = lease :: simul.Lease
 	if raw.owner ~= held.owner or raw.rev ~= held.rev or type(raw.windows) ~= "table" or not Kv.equal(raw.ledger, ledger) then
 		return nil
 	end

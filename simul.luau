@@ -1,5 +1,5 @@
 --!strict
--- Simul's pure logic: no `tern` calls, so `tests/radar.test.luau` runs
+-- Simul's pure logic: no `tern` calls, so `tests/simul.test.luau` runs
 -- it under the plain `luau` CLI. `window.luau` feeds it what `cx.agents:list()`
 -- reports and acts on the answers.
 
@@ -7,7 +7,7 @@ local cache = require("./cache")
 local Contracts = require("./lib/contracts")
 local Links = require("./lib/links")
 
-local radar = {}
+local simul = {}
 
 -- An agent as the window half keeps it after each poll.
 export type Agent = {
@@ -16,7 +16,7 @@ export type Agent = {
 	name: string,
 	project: string,
 	cwd: string,
-	home: string?, -- `cwd` in the main checkout when `cwd` is in a linked worktree (radar.repo)
+	home: string?, -- `cwd` in the main checkout when `cwd` is in a linked worktree (simul.repo)
 	model: string?,
 	session: number?,
 	since: number, -- os.time() when it entered `state`
@@ -60,9 +60,9 @@ export type Agent = {
 	-- How much of its context window omp reports used, when it reports it.
 	context: Context?,
 	-- omp's prediction of the user's next message, read with the context
-	-- from its composer (`radar.composer`); nil when it offers none.
+	-- from its composer (`simul.composer`); nil when it offers none.
 	prediction: string?,
-	-- The program the agent runs, `radar.program` of its command: "omp" for omp.
+	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.
 	cache: cache.Facts?,
@@ -83,7 +83,7 @@ export type Agent = {
 	unlisted: boolean?,
 	-- The `agent_finished` result of its last finished turn ("done", "failed",
 	-- "exited" or "closed"). The window records it on the state spell
-	-- (`radar.finish`); it stays while the agent is idle or exited and is gone
+	-- (`simul.finish`); it stays while the agent is idle or exited and is gone
 	-- once the agent works or waits for input again.
 	result: string?,
 	hands: { Contracts.Hand }?,
@@ -106,11 +106,11 @@ export type Agent = {
 	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
 	-- queue orders agents whose cache does not decide by it.
 	reason_kind: string?,
-	-- What the queue weighs the agent's reason as (`radar.queue_kind`); nil:
+	-- What the queue weighs the agent's reason as (`simul.queue_kind`); nil:
 	-- `reason_kind`. Set with it by `WModel.mark_reasons`.
 	queue_kind: string?,
 	-- Tern lists the agent but no longer draws it: its row has no model and its
-	-- pane has no surface (`radar.undrawn`). Its pane looks
+	-- pane has no surface (`simul.undrawn`). Its pane looks
 	-- blank, so it is in the queue until a restart draws it again.
 	undrawn: boolean?,
 }
@@ -154,13 +154,13 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- the pane focused during this spell; `dismissed` once the user dismissed it,
 -- and `auto` with it when the dismissal was automatic (`auto_dismiss`);
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
--- when that restart came during a finished turn (see `radar.settle_restarts`).
--- `alerted` once Tern raised its alert during an idle spell (`radar.track`),
+-- when that restart came during a finished turn (see `simul.settle_restarts`).
+-- `alerted` once Tern raised its alert during an idle spell (`simul.track`),
 -- and `returned` when the spell came back after an exit (Tern's alerts during
 -- it are not kept). `result` is how the last finished turn ended
--- (`radar.finish`). `held`, on an `exited` spell only, is the idle spell the
+-- (`simul.finish`). `held`, on an `exited` spell only, is the idle spell the
 -- exit cut short, which comes back when the pane is idle again
--- (`radar.track`).
+-- (`simul.track`).
 export type Spell = {
 	state: string,
 	at: number,
@@ -201,7 +201,7 @@ local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex
 
 -- Whether a block that `cx.agents:list()` reports is an agent: Tern reports a
 -- model for it, or a reply, or its program is a known agent's (`program` as
--- `radar.program` names it). Older Terns listed any pane that reports progress
+-- `simul.program` names it). Older Terns listed any pane that reports progress
 -- with OSC 9;4 as an agent block, for example a script's tab that waits for
 -- Touch ID or a build with a progress bar; Tern 0.9.10 keeps such a pane a
 -- `terminal` and out of the list, but lists other full-screen programs as
@@ -211,7 +211,7 @@ local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex
 -- keeps its row but loses its model and command (and its message while its
 -- session has no turn; proven in a sandbox, 2026-11-04): the window then
 -- gives the program its pane runs (`pane_program` in window.luau).
-function radar.is_agent(model: string?, last_message: string?, program: string?): boolean
+function simul.is_agent(model: string?, last_message: string?, program: string?): boolean
 	return (model ~= nil and model ~= "")
 		or (last_message ~= nil and last_message ~= "")
 		or (program ~= nil and AGENT_PROGRAMS[program] == true)
@@ -220,7 +220,7 @@ end
 -- How many agents are working, waiting for input and idle. Exited agents and
 -- states this version does not know are not counted. Only `state` counts, so
 -- every kind of agent block is included.
-function radar.count(agents: { Agent }): Counts
+function simul.count(agents: { Agent }): Counts
 	local counts = { working = 0, waiting = 0, idle = 0 }
 	for _, agent in agents do
 		if agent.state == "working" then
@@ -262,7 +262,7 @@ end
 
 -- The persisted entry times from what `tern.kv` holds: known keys of the right
 -- type, else nothing.
-function radar.since(raw: any): Since
+function simul.since(raw: any): Since
 	local out: Since = {}
 	if type(raw) ~= "table" then
 		return out
@@ -295,7 +295,7 @@ end
 -- clears every alert, and then restarts the session daemon, which runs each
 -- omp again in its pane with `--restore` (pane ids stay). So:
 --   * Tern's alert on an idle pane marks the spell `alerted`, which outlasts
---     the alert (`radar.finished`). Not after an exit: Tern also alerts for an
+--     the alert (`simul.finished`). Not after an exit: Tern also alerts for an
 --     omp that exits, and that is no turn.
 --   * An idle spell that goes `exited` is held on the exited spell, and comes
 --     back whole (start, `from`, `looked`, dismissal) when the pane is idle
@@ -308,7 +308,7 @@ end
 --     (a new turn begins a new spell), so it marks nothing. A latch that
 --     cleared with the alert would let a window that read the alert before
 --     a safe point mark the spell after another window saw it clear.
-function radar.track(
+function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean? } },
 	now: number,
@@ -377,19 +377,19 @@ end
 
 -- When the transition into `state` began, for a claim: the time `since` holds
 -- for a pane in `state`, else `now` (no window has listed the change yet).
-function radar.began(since: Since, pane: number, state: string, now: number): number
+function simul.began(since: Since, pane: number, state: string, now: number): number
 	local entry = since[tostring(pane)]
 	return if entry ~= nil and entry.state == state then entry.at else now
 end
 
 -- The spell a card acts on: the idle spell an exit holds, whose card is the
 -- one the user still saw while the exit lasted, else the pane's entry. A
--- dismissal made on that card then comes back with the spell (`radar.track`),
+-- dismissal made on that card then comes back with the spell (`simul.track`),
 -- and a poll that reads the stored dismissals again reads them here.
-function radar.acted(entry: Spell): Spell
+function simul.acted(entry: Spell): Spell
 	return if entry.state == "exited" and entry.held ~= nil then entry.held :: Spell else entry
 end
-local acted = radar.acted
+local acted = simul.acted
 
 -- `since` with the acted spell of the pane at `key` replaced by `spell`.
 local function put_acted(since: Since, key: string, entry: Spell, spell: Spell): Since
@@ -413,7 +413,7 @@ end
 -- it, so two spells that begin in the same second still differ. Unchanged
 -- when the pane has no entry. During an exit, the held idle spell is the one
 -- dismissed (`acted`).
-function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?): Since
+function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	if entry == nil then
@@ -433,7 +433,7 @@ end
 
 -- `since` with a snoozed pane's own wake time (minutes of cache left, or nil
 -- for the setting's). Unchanged when the pane is not snoozed.
-function radar.snooze_alert(since: Since, pane: number, alert: string?): Since
+function simul.snooze_alert(since: Since, pane: number, alert: string?): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	if entry == nil or acted(entry).snoozed ~= true then
@@ -446,7 +446,7 @@ end
 
 -- `since` with the pane's dismissal (or snooze) taken back: it is in the
 -- queue again for this spell. Unchanged when the pane has no entry.
-function radar.wake(since: Since, pane: number): Since
+function simul.wake(since: Since, pane: number): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	if entry == nil or acted(entry).dismissed ~= true then
@@ -458,7 +458,7 @@ function radar.wake(since: Since, pane: number): Since
 end
 
 -- `since` with how the pane's last turn ended (`agent_finished`'s result):
--- "done", "failed", "exited" or "closed". `radar.track` keeps it while the pane
+-- "done", "failed", "exited" or "closed". `simul.track` keeps it while the pane
 -- is idle or exited and drops it when the pane works or waits for input. A
 -- pane no window has listed yet gets an entry at `now`, so the result is not
 -- lost before the first poll; it counts as exited for "exited" and "closed",
@@ -470,7 +470,7 @@ end
 -- again and ended a turn before a poll saw it idle), the pane is stored as
 -- working since the exit, and the next idle spell is a finished turn; in a
 -- spell that came back (`returned`), a new idle spell after a turn begins.
-function radar.finish(since: Since, pane: number, result: string, now: number): Since
+function simul.finish(since: Since, pane: number, result: string, now: number): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	local out = table.clone(since)
@@ -495,7 +495,7 @@ end
 -- at most `keep`, and where the last jump left from.
 export type History = { recent: { number }, back: { pane: number, session: number? }? }
 
-function radar.history(raw: any, keep: number): History
+function simul.history(raw: any, keep: number): History
 	local out: History = { recent = {}, back = nil }
 	if type(raw) ~= "table" then
 		return out
@@ -517,7 +517,7 @@ end
 -- The state each pane was in as `since` holds it, keyed like the poll's `prev`:
 -- what a window that just loaded compares its first poll with, so a wait that
 -- began while it reloaded still sounds, and one that already did does not.
-function radar.stored_states(since: Since): { [number]: string }
+function simul.stored_states(since: Since): { [number]: string }
 	local out: { [number]: string } = {}
 	for key, entry in since do
 		local pane = tonumber(key)
@@ -535,7 +535,7 @@ end
 export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean? }
 export type Restarts = { [string]: Mark }
 
-function radar.restarts(raw: any): Restarts
+function simul.restarts(raw: any): Restarts
 	local out: Restarts = {}
 	if type(raw) == "table" then
 		for key, mark in raw do
@@ -555,8 +555,8 @@ end
 -- The mark of a restart of `agent` that begins at `now`. A finished turn the
 -- user had not dismissed stays one through the restart: a restart for a new
 -- omp is not an answer to the agent.
-function radar.restart_mark(agent: Agent, now: number): Mark
-	local turn = radar.finished(agent) and agent.dismissed ~= true
+function simul.restart_mark(agent: Agent, now: number): Mark
+	local turn = simul.finished(agent) and agent.dismissed ~= true
 	return {
 		began = now,
 		turn = if turn then true else nil,
@@ -573,7 +573,7 @@ end
 -- idle, or `grace` seconds after it reported success; one older than `keep`
 -- seconds is dropped. Returns the new map, the restarts left, and whether
 -- either changed.
-function radar.settle_restarts(since: Since, restarts: Restarts, now: number, keep: number, grace: number): (Since, Restarts, boolean)
+function simul.settle_restarts(since: Since, restarts: Restarts, now: number, keep: number, grace: number): (Since, Restarts, boolean)
 	local out = since
 	local left: Restarts = {}
 	local changed = false
@@ -607,7 +607,7 @@ end
 
 -- The recently focused agents, newest first: `pane` moves to the front, panes
 -- no longer in `alive` drop out, and at most `keep` stay.
-function radar.remember(recent: { number }, pane: number?, alive: { [number]: boolean }, keep: number): { number }
+function simul.remember(recent: { number }, pane: number?, alive: { [number]: boolean }, keep: number): { number }
 	local out: { number } = {}
 	if pane ~= nil and alive[pane] then
 		table.insert(out, pane)
@@ -625,7 +625,7 @@ end
 
 -- The agent to go back to: the most recently focused one that is not
 -- `focused`, or nil when there is none.
-function radar.previous_agent(recent: { number }, focused: number?): number?
+function simul.previous_agent(recent: { number }, focused: number?): number?
 	for _, pane in recent do
 		if pane ~= focused then
 			return pane
@@ -639,8 +639,8 @@ end
 -- in `prev` (new, or the first poll) never counts, nor does the focused pane:
 -- the user is looking at it. An agent Tern raised its own alert for does not
 -- count either: Tern's banner and Needs-you entry already say it waits (Tern
--- 0.9.14), as they do for a finished turn (`radar.finish_kind`).
-function radar.newly_waiting(prev: { [number]: string }, agents: { Agent }): { Agent }
+-- 0.9.14), as they do for a finished turn (`simul.finish_kind`).
+function simul.newly_waiting(prev: { [number]: string }, agents: { Agent }): { Agent }
 	local out: { Agent } = {}
 	for _, agent in agents do
 		local before = prev[agent.pane]
@@ -655,7 +655,7 @@ end
 -- `failed` (a closed or exited agent is not a finished turn), the user is not
 -- looking at its pane, and Tern raised no alert of its own for it. Returns the
 -- notice kind ("finished" or "failed"), or nil.
-function radar.finish_kind(result: string, agent: Agent): string?
+function simul.finish_kind(result: string, agent: Agent): string?
 	if result ~= "done" and result ~= "failed" then
 		return nil
 	end
@@ -669,14 +669,14 @@ end
 -- and working agents that have been so longest come first; idle and exited
 -- ones that changed most recently come first, so a turn that just ended sits
 -- at the top of its group.
-function radar.sort(agents: { Agent })
-	table.sort(agents, radar.state_before)
+function simul.sort(agents: { Agent })
+	table.sort(agents, simul.state_before)
 end
 
 -- Whether `a` comes before `b` in roster order. Any agent-like record with a
 -- state, a since and a pane takes part, so a merged list of agents from
 -- several windows (lib/wmodel.luau `WModel.merge`) is ordered as one window's.
-function radar.state_before(a: { read state: string, read since: number, read pane: number }, b: { read state: string, read since: number, read pane: number }): boolean
+function simul.state_before(a: { read state: string, read since: number, read pane: number }, b: { read state: string, read since: number, read pane: number }): boolean
 	local ra, rb = RANK[a.state] or 99, RANK[b.state] or 99
 	if ra ~= rb then
 		return ra < rb
@@ -693,7 +693,7 @@ end
 -- The agent in `state` to show next: the one after `focused` in roster order
 -- (longest waiting first, most recently idle first), wrapping around, or the
 -- first when `focused` is not such an agent. Nil when no agent is in `state`.
-function radar.next_agent(agents: { Agent }, state: string, focused: number?): Agent?
+function simul.next_agent(agents: { Agent }, state: string, focused: number?): Agent?
 	local matching: { Agent } = {}
 	for _, agent in agents do
 		if agent.state == state then
@@ -703,7 +703,7 @@ function radar.next_agent(agents: { Agent }, state: string, focused: number?): A
 	if #matching == 0 then
 		return nil
 	end
-	radar.sort(matching)
+	simul.sort(matching)
 	for i, agent in matching do
 		if agent.pane == focused then
 			return matching[i % #matching + 1]
@@ -718,7 +718,7 @@ end
 -- front of the user is never unseen. The idle after a restart is unseen only
 -- as the turn it carries (`turn`), when nobody had looked at that turn: Tern's
 -- alert for the old omp's exit is not one.
-function radar.unseen(agent: Agent): boolean
+function simul.unseen(agent: Agent): boolean
 	if agent.state ~= "idle" or agent.focused then
 		return false
 	end
@@ -735,7 +735,7 @@ end
 -- window behind another app (proven in a 0.9.7 sandbox), and keeps it until
 -- the user sees the pane, so the focus alone is not enough. After a restart,
 -- Tern's alert for the old omp's exit is not one: the turn it carries counts.
-function radar.seen(agent: Agent): boolean
+function simul.seen(agent: Agent): boolean
 	if agent.restarted then
 		return agent.focused or agent.looked == true
 	end
@@ -758,7 +758,7 @@ local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, 
 -- a wait on someone else, then a report. The kinds are the reasons' (Contracts.ReasonKind).
 -- A classified `asks` weighs as `asks` when its main request decides, tells
 -- or signs in, and as `offers` when it asks for a step or a wait
--- (`radar.queue_kind`).
+-- (`simul.queue_kind`).
 local IMPORTANCE: { [string]: number } = {
 	undrawn = 1,
 	dialog = 1,
@@ -777,12 +777,12 @@ local IMPORTANCE: { [string]: number } = {
 -- An agent's IMPORTANCE; without a marked kind, a wait for input counts as
 -- one and anything else as a finished turn.
 local function weight(agent: Agent): number
-	return radar.reason_weight(agent.queue_kind or agent.reason_kind, agent.state)
+	return simul.reason_weight(agent.queue_kind or agent.reason_kind, agent.state)
 end
 
 -- The kind a reason weighs as in the queue: its own, except that a classified
 -- `asks` whose main request is a step (do) or a wait counts as `offers`.
-function radar.queue_kind(reason: Contracts.Reason?): string?
+function simul.queue_kind(reason: Contracts.Reason?): string?
 	if reason == nil then
 		return nil
 	end
@@ -798,13 +798,13 @@ end
 
 -- The weight of a reason kind; without one, a wait for input counts as one
 -- and anything else as a finished turn.
-function radar.reason_weight(kind: string?, state: string): number
+function simul.reason_weight(kind: string?, state: string): number
 	local named: string = kind or (if state == "waiting_input" then "waiting" else "finished")
 	return IMPORTANCE[named] or IMPORTANCE.finished
 end
 
 -- The state the lanes follow: a parked agent's activity (`parked_state`).
-function radar.activity(agent: Agent): string
+function simul.activity(agent: Agent): string
 	if agent.state == "parked" and agent.parked_state ~= nil then
 		return agent.parked_state
 	end
@@ -817,8 +817,8 @@ end
 -- user looks at it, and ends when the agent works again or exits, or its pane
 -- closes. The idle after a restart is one only when the restart came during a
 -- finished turn (`turn`). A parked agent counts by its activity (0.133.0).
-function radar.finished(agent: Agent): boolean
-	if radar.activity(agent) ~= "idle" then
+function simul.finished(agent: Agent): boolean
+	if simul.activity(agent) ~= "idle" then
 		return false
 	end
 	if agent.restarted then
@@ -828,10 +828,10 @@ function radar.finished(agent: Agent): boolean
 end
 
 -- Placement decides attention before the queue and roster count agents.
-function radar.needs_you(agent: Agent): boolean
+function simul.needs_you(agent: Agent): boolean
 	if agent.placed_lane ~= nil then return agent.placed_lane == "needs" end
 	return agent.dismissed ~= true
-		and (agent.state == "waiting_input" or agent.undrawn == true or radar.finished(agent))
+		and (agent.state == "waiting_input" or agent.undrawn == true or simul.finished(agent))
 end
 
 -- Which listed agents Tern no longer draws. `blank` holds, by pane, when each
@@ -841,7 +841,7 @@ end
 -- bare for `grace` seconds is undrawn. A pane that draws again, or that left
 -- the list, is forgotten. A fresh omp is bare for a second or two before its
 -- first frame, which `grace` leaves out.
-function radar.undrawn(blank: { [number]: number }, bare: { [number]: boolean }, now: number, grace: number): ({ [number]: number }, { [number]: boolean })
+function simul.undrawn(blank: { [number]: number }, bare: { [number]: boolean }, now: number, grace: number): ({ [number]: number }, { [number]: boolean })
 	local kept: { [number]: number } = {}
 	local out: { [number]: boolean } = {}
 	for pane in bare do
@@ -871,7 +871,7 @@ end
 -- and the rest. "<icon> RELOAD: Improve Simul" gives the icon, "RELOAD"
 -- and "Improve Simul". The tag keeps its case; lowercase words before a
 -- colon ("note: text") are no tag.
-function radar.title_parts(title: string): (string?, string?, string)
+function simul.title_parts(title: string): (string?, string?, string)
 	local icon: string? = nil
 	local rest = title
 	if #title > 0 and utf8.len(title) ~= nil then
@@ -896,11 +896,11 @@ end
 
 -- Adapt the window's raw agents once, then use the same pure placement as the
 -- host ledger. The window never writes links_v1.
-function radar.place(agents: { Agent }, now: number, ledger: any?)
+function simul.place(agents: { Agent }, now: number, ledger: any?)
 	local rows: { [number]: Contracts.Agent } = {}
 	for _, a in agents do
 		a.placed_lane, a.link_reason = nil, nil
-		local lane: Contracts.Lane = if radar.needs_you(a) then "needs" elseif radar.activity(a) == "working" then "working" else "idle"
+		local lane: Contracts.Lane = if simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
@@ -919,14 +919,14 @@ function radar.place(agents: { Agent }, now: number, ledger: any?)
 		a.prompt_sender, a.user_prompt_at = rows[a.pane].prompt_sender, rows[a.pane].user_prompt_at
 		if p.kind then
 			local target = if p.target then rows[p.target] else nil
-			local name = if target then select(2, radar.title_parts(target.title)) or target.title else "Agent"
+			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"
 			a.link_reason = { kind = p.kind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
 		end
 	end
 end
 
 -- The queue rank of a cache tone ("expiring", "warm", "unknown", "cold").
-function radar.queue_rank(tone: string): number
+function simul.queue_rank(tone: string): number
 	return QUEUE_RANK[tone] or 3
 end
 
@@ -936,7 +936,7 @@ export type QueueKey = { rank: number, deadline: number, weight: number, since: 
 -- deadline in ranks 1 and 2, the heavier reason in ranks 3 and 4, then the
 -- longest wait. A key is the same for an agent of this window and one of
 -- another (`WModel.merge`).
-function radar.queue_before(a: QueueKey, b: QueueKey): boolean
+function simul.queue_before(a: QueueKey, b: QueueKey): boolean
 	if a.rank ~= b.rank then
 		return a.rank < b.rank
 	end
@@ -953,13 +953,13 @@ function radar.queue_before(a: QueueKey, b: QueueKey): boolean
 end
 
 -- The agents that need the user, in queue order at `now`. The roster keeps its
--- own order (`radar.sort`); this is the order of the needs-you lane, the hotkey
+-- own order (`simul.sort`); this is the order of the needs-you lane, the hotkey
 -- and the bar. Where the cache does not decide (ranks 3 and 4), the most
 -- important reason comes first, then the longest wait.
-function radar.attention(agents: { Agent }, now: number): { Agent }
+function simul.attention(agents: { Agent }, now: number): { Agent }
 	local keyed: { Keyed } = {}
 	for _, agent in agents do
-		if radar.needs_you(agent) then
+		if simul.needs_you(agent) then
 			local state = cache.state(agent.cache, now)
 			table.insert(keyed, {
 				agent = agent,
@@ -970,7 +970,7 @@ function radar.attention(agents: { Agent }, now: number): { Agent }
 		end
 	end
 	table.sort(keyed, function(a: Keyed, b: Keyed): boolean
-		return radar.queue_before(
+		return simul.queue_before(
 			{ rank = a.rank, deadline = a.deadline, weight = a.weight, since = a.agent.since, pane = a.agent.pane },
 			{ rank = b.rank, deadline = b.deadline, weight = b.weight, since = b.agent.since, pane = b.agent.pane }
 		)
@@ -983,16 +983,16 @@ function radar.attention(agents: { Agent }, now: number): { Agent }
 end
 
 -- The agent the user should go to first, or nil when nothing needs them.
-function radar.head(agents: { Agent }, now: number): Agent?
-	return radar.attention(agents, now)[1]
+function simul.head(agents: { Agent }, now: number): Agent?
+	return simul.attention(agents, now)[1]
 end
 
 -- The agent that needs the user `step` places from `focused` in queue order
 -- (1 is the next, -1 the previous), wrapping around, or the first (with -1,
 -- the last) when `focused` is not one of them. Nil when nothing needs the
 -- user. It is `focused` itself when that is the only one.
-function radar.next_attention(agents: { Agent }, focused: number?, now: number, step: number?): Agent?
-	local list = radar.attention(agents, now)
+function simul.next_attention(agents: { Agent }, focused: number?, now: number, step: number?): Agent?
+	local list = simul.attention(agents, now)
 	local by = step or 1
 	if #list == 0 then
 		return nil
@@ -1018,7 +1018,7 @@ local CLAIM_KEEP = 600
 
 -- The claims from what `tern.kv` holds: known keys of the right type, else
 -- nothing.
-function radar.claims(raw: any): Claims
+function simul.claims(raw: any): Claims
 	local out: Claims = {}
 	if type(raw) ~= "table" then
 		return out
@@ -1038,7 +1038,7 @@ end
 -- with a `began` within `CLAIM_SLACK`. A new transition of the same pane and
 -- kind wins again. Returns whether `owner` won and the claims to store (those
 -- given when it did not). Claims older than `CLAIM_KEEP` seconds are dropped.
-function radar.claim(
+function simul.claim(
 	claims: Claims,
 	pane: number,
 	kind: string,
@@ -1064,7 +1064,7 @@ end
 -- Whether `claims` (read back after storing) still holds `owner`'s claim of
 -- that transition. `tern.kv` has no compare-and-set, so a window that wrote at
 -- the same moment as another can lose its claim here.
-function radar.holds(claims: Claims, pane: number, kind: string, began: number, owner: string): boolean
+function simul.holds(claims: Claims, pane: number, kind: string, began: number, owner: string): boolean
 	local held = claims[tostring(pane) .. ":" .. kind]
 	return held ~= nil and held.owner == owner and math.abs(held.began - began) <= CLAIM_SLACK
 end
@@ -1075,7 +1075,7 @@ end
 -- toast is due): the first failure after a success, or after the start, does;
 -- failures while the run lasts do not, whatever their cause; a success ends
 -- the run, so the next failure starts a new one.
-function radar.episode(open: boolean, failed: boolean): (boolean, boolean)
+function simul.episode(open: boolean, failed: boolean): (boolean, boolean)
 	return failed, failed and not open
 end
 
@@ -1120,7 +1120,7 @@ export type Settings = {
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
-function radar.settings(raw: any): Settings
+function simul.settings(raw: any): Settings
 	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
@@ -1155,7 +1155,7 @@ function radar.settings(raw: any): Settings
 end
 
 -- `settings` with `name` flipped. Unknown names change nothing.
-function radar.toggle(settings: Settings, name: string): Settings
+function simul.toggle(settings: Settings, name: string): Settings
 	local out = table.clone(settings)
 	if name == "sound" then
 		out.sound = not settings.sound
@@ -1174,7 +1174,7 @@ function radar.toggle(settings: Settings, name: string): Settings
 end
 
 -- The roster's group heading for a state.
-function radar.group(state: string): string
+function simul.group(state: string): string
 	if state == "waiting_input" then
 		return "Waiting for input"
 	elseif state == "working" then
@@ -1223,7 +1223,7 @@ end
 
 -- The program an agent block runs, from its command line: `claude` for
 -- `/usr/local/bin/claude --resume`, `omp` for `omp`. Nil without a command.
-function radar.program(command: string?): string?
+function simul.program(command: string?): string?
 	if command == nil then
 		return nil
 	end
@@ -1240,14 +1240,14 @@ end
 -- else its project, else its pane. A title that only repeats the command (the
 -- program's own path, which Tern shows until the program sets a title) does
 -- not name anything, so it counts as no title.
-function radar.name(title: string?, command: string?, project: string, pane: number): string
+function simul.name(title: string?, command: string?, project: string, pane: number): string
 	if title ~= nil and title ~= "" then
 		local first = if command ~= nil then first_word(command) else nil
 		if first == nil or (title ~= first and title ~= basename(first)) then
 			return title
 		end
 	end
-	local program = radar.program(command)
+	local program = simul.program(command)
 	if program ~= nil then
 		return program
 	end
@@ -1277,7 +1277,7 @@ end
 -- card. The second result is then `cwd`'s place in the main checkout (the
 -- same folder under the repo's own root): the project card's directory, so
 -- its plus and its past sessions stay in the main checkout (0.64.0).
-function radar.repo(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): (string, string?)
+function simul.repo(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): (string, string?)
 	if cwd == "" then
 		return "", nil
 	end
@@ -1296,12 +1296,12 @@ function radar.repo(cwd: string, has_git: ((dir: string) -> boolean)?, git_file:
 	return basename(cwd), nil
 end
 
-function radar.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): string
-	return (radar.repo(cwd, has_git, git_file))
+function simul.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): string
+	return (simul.repo(cwd, has_git, git_file))
 end
 
 -- `text` on one line, cut to `max` characters with a trailing ellipsis.
-function radar.clip(text: string, max: number): string
+function simul.clip(text: string, max: number): string
 	local line = string.gsub(text, "%s+", " ")
 	line = string.match(line, "^%s*(.-)%s*$") or line
 	local length = utf8.len(line)
@@ -1316,14 +1316,14 @@ function radar.clip(text: string, max: number): string
 end
 
 -- One short name for the widget and the closed-card mark.
-function radar.short_title(title: string): string
-	local _, tag, rest = radar.title_parts(title)
-	return tag or radar.clip(rest, 14)
+function simul.short_title(title: string): string
+	local _, tag, rest = simul.title_parts(title)
+	return tag or simul.clip(rest, 14)
 end
 
 -- `text` without the markdown marks that read as noise on one line: headings,
 -- quote and list markers, and the inline marks Contracts.unmark drops.
-function radar.plain(text: string): string
+function simul.plain(text: string): string
 	local lines: { string } = {}
 	for _, line in string.split(text, "\n") do
 		line = string.gsub(line, "^%s*#+%s+", "")
@@ -1341,7 +1341,7 @@ end
 -- transcript knows better: `written` is when its newest turn was written, the
 -- moment it stopped. A later `written` is a turn after `since` and changes
 -- nothing.
-function radar.state_began(since: number, from: string?, state: string, written: number?): number
+function simul.state_began(since: number, from: string?, state: string, written: number?): number
 	if from == nil and written ~= nil and written < since and (state == "idle" or state == "waiting_input" or state == "parked") then
 		return written
 	end
@@ -1354,7 +1354,7 @@ end
 -- omp session file count, so a parked shell or plugin block is left out.
 -- `working`: Tern's flag for the pane (an unlisted parked agent's lane).
 export type Parked = { title: string, cwd: string, file: string, working: boolean, quiet_ms: number }
-function radar.parked_panes(info: any): { [number]: Parked }
+function simul.parked_panes(info: any): { [number]: Parked }
 	local out: { [number]: Parked } = {}
 	if type(info) ~= "table" or type(info.panes) ~= "table" or type(info.sessions) ~= "table" then
 		return out
@@ -1399,7 +1399,7 @@ end
 -- proven in a 0.9.10 window half), in a tab or parked there. `quiet_ms` is
 -- how long its pane has been quiet (0 while it works).
 export type BackgroundPane = { pane: number, title: string, cwd: string, file: string, working: boolean, quiet_ms: number }
-function radar.background_panes(info: any): { BackgroundPane }
+function simul.background_panes(info: any): { BackgroundPane }
 	local out: { BackgroundPane } = {}
 	if type(info) ~= "table" or type(info.panes) ~= "table" then
 		return out
@@ -1432,7 +1432,7 @@ end
 
 -- The keys of the open windows, from a decoded `tern inspect --json` (its
 -- `clients`), as a set; nil when the answer lists no clients.
-function radar.open_windows(info: any): { [string]: boolean }?
+function simul.open_windows(info: any): { [string]: boolean }?
 	if type(info) ~= "table" or type(info.clients) ~= "table" then
 		return nil
 	end
@@ -1449,7 +1449,7 @@ end
 -- window's "" and the numbers from 2 to `high`, less the open ones. Tern
 -- names a closed window's key nowhere (`tern ls --window K` lists the open
 -- ones), so they are probed.
-function radar.background_keys(open: { [string]: boolean }, high: number): { string }
+function simul.background_keys(open: { [string]: boolean }, high: number): { string }
 	local out: { string } = {}
 	if not open[""] then
 		table.insert(out, "")
@@ -1464,7 +1464,7 @@ function radar.background_keys(open: { [string]: boolean }, high: number): { str
 end
 
 -- `path` with the home directory written `~`.
-function radar.tilde(path: string, home: string?): string
+function simul.tilde(path: string, home: string?): string
 	if home and home ~= "" then
 		if path == home then
 			return "~"
@@ -1481,7 +1481,7 @@ end
 -- `layer`, as `cx.session:surface` returns them). Nil when the tree holds none
 -- or the node has no number, so a pane that does not report it shows nothing.
 -- The node id moves between omp versions, so the role finds it.
-function radar.context(tree: any): Context?
+function simul.context(tree: any): Context?
 	if type(tree) ~= "table" then
 		return nil
 	end
@@ -1523,7 +1523,7 @@ end
 -- (with typed text, only the rest of it). Nil when the tree holds none.
 export type Composer = { id: string, text: string, ghost: string? }
 
-function radar.composer(tree: any): Composer?
+function simul.composer(tree: any): Composer?
 	if type(tree) ~= "table" then
 		return nil
 	end
@@ -1567,7 +1567,7 @@ end
 -- send through the composer replaces the text and puts back the words only,
 -- and omp drops at its submit every attachment whose marker the submitted
 -- text lacks (`#compactDraftImages`), so such a draft would lose it.
-function radar.attached(text: string): boolean
+function simul.attached(text: string): boolean
 	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
 		return true
 	end
@@ -1599,7 +1599,7 @@ end
 -- submit still goes through (probed in a Tern 0.9.18 sandbox with a real
 -- haiku omp 18.19, 2026-11-12). Close hides the sheet and leaves a running
 -- answer running.
-function radar.btw_close(tree: any): string?
+function simul.btw_close(tree: any): string?
 	local layer = if type(tree) == "table" then tree.layer else nil
 	if type(layer) ~= "table" or type(layer.c) ~= "table" then
 		return nil
@@ -1634,7 +1634,7 @@ end
 -- is on), and whether it is a steer. Empty when the tree holds no queue.
 export type Queued = { text: string, edit: string?, steer: boolean }
 
-function radar.queue(tree: any): { Queued }
+function simul.queue(tree: any): { Queued }
 	local out: { Queued } = {}
 	if type(tree) ~= "table" then
 		return out
@@ -1675,7 +1675,7 @@ end
 
 -- The row omp's Edit gives back: its last steer, else its last follow-up
 -- (omp 18.16 `popLastQueuedMessage`). Nil for an empty queue.
-function radar.queue_next(queue: { Queued }): Queued?
+function simul.queue_next(queue: { Queued }): Queued?
 	local steer: Queued? = nil
 	for _, item in queue do
 		if item.steer then
@@ -1687,7 +1687,7 @@ end
 
 -- A message as omp's queue shows it: line breaks (and the space around them)
 -- as " ↵ ", trimmed.
-function radar.queue_text(text: string): string
+function simul.queue_text(text: string): string
 	local shown = string.gsub(text, "%s*\r?\n%s*", " ↵ ")
 	return (string.match(shown, "^%s*(.-)%s*$") :: string)
 end
@@ -1695,7 +1695,7 @@ end
 -- omp's guess at the user's next message: the composer's ghost while its field
 -- is empty and the agent is idle. omp keeps the old ghost for a moment after a
 -- send, while the agent already works, so a working agent has none.
-function radar.prediction(composer: Composer?, state: string): string?
+function simul.prediction(composer: Composer?, state: string): string?
 	if composer == nil or state ~= "idle" or composer.text ~= "" then
 		return nil
 	end
@@ -1703,19 +1703,19 @@ function radar.prediction(composer: Composer?, state: string): string?
 end
 
 -- A context fraction as a whole percentage.
-function radar.percent(value: number): number
+function simul.percent(value: number): number
 	return math.floor(value * 100 + 0.5)
 end
 
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
 -- hotkey read. Schema 2: `{ schema, live, at, queue, active }`; `queue` is every
--- agent that needs the user, in the order of `radar.attention` (its first entry
+-- agent that needs the user, in the order of `simul.attention` (its first entry
 -- is the head the hotkey jumps to), and empty when none does; each entry says
 -- whether the user has seen it (`seen`, which an older file lacks: unseen);
 -- `active` is the pane of the queued agent in front of the user, nil when the
 -- focused pane is not in the queue; `live` is false, with neither, once no Tern
 -- window exports any more.
-radar.EXPORT_SCHEMA = 2
+simul.EXPORT_SCHEMA = 2
 
 export type Entry = {
 	pane: number,
@@ -1732,7 +1732,7 @@ export type Entry = {
 	-- Epoch seconds when the agent began to wait (or finished its turn).
 	since: number,
 	-- The user has seen it since it began to wait or finished its turn
-	-- (`radar.seen`): the bar dims its marker.
+	-- (`simul.seen`): the bar dims its marker.
 	seen: boolean,
 	areas: { string }?,
 }
@@ -1741,7 +1741,7 @@ export type Attention = { schema: number, live: boolean, at: number, queue: { En
 
 -- The pane of `focused` when it is in `queue`, else nil: the agent the bar
 -- outlines.
-function radar.active(queue: { Entry }, focused: number?): number?
+function simul.active(queue: { Entry }, focused: number?): number?
 	for _, entry in queue do
 		if entry.pane == focused then
 			return focused
@@ -1752,9 +1752,9 @@ end
 
 -- The queue at `now` as the file carries it. The project falls back to the
 -- agent's name when its directory is unknown.
-function radar.queue_entries(agents: { Agent }, now: number, areas: { [number]: { string } }?): { Entry }
+function simul.queue_entries(agents: { Agent }, now: number, areas: { [number]: { string } }?): { Entry }
 	local out: { Entry } = {}
-	for _, agent in radar.attention(agents, now) do
+	for _, agent in simul.attention(agents, now) do
 		local state = cache.state(agent.cache, now)
 		local project = if agent.project ~= "" then agent.project else agent.name
 		table.insert(out, {
@@ -1765,7 +1765,7 @@ function radar.queue_entries(agents: { Agent }, now: number, areas: { [number]: 
 			deadline = if state.deadline ~= nil then math.floor(state.deadline + 0.5) else nil,
 			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
 			since = agent.since,
-			seen = radar.seen(agent),
+			seen = simul.seen(agent),
 			areas = if areas ~= nil then areas[agent.pane] or {} else nil,
 		})
 	end
@@ -1789,7 +1789,7 @@ end
 -- What identifies an export for the bar: the file is written again only when
 -- this changes, never as time passes (the bar computes colors from the
 -- deadlines).
-function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Focus?, elsewhere: number?): string
+function simul.queue_key(queue: { Entry }, active: number?, focus: Contracts.Focus?, elsewhere: number?): string
 	local parts = table.create(#queue)
 	for i, entry in queue do
 		parts[i] = entry_key(entry)
@@ -1802,10 +1802,10 @@ function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Foc
 end
 
 -- What a decoded `attention.json` says about the queue and the active agent,
--- as `radar.queue_key` spells it, or nil when the file is stale, of another
+-- as `simul.queue_key` spells it, or nil when the file is stale, of another
 -- schema or not a file at all. A window compares it with what it meant to write.
-function radar.file_key(raw: any): string?
-	if type(raw) ~= "table" or raw.schema ~= radar.EXPORT_SCHEMA or raw.live ~= true then
+function simul.file_key(raw: any): string?
+	if type(raw) ~= "table" or raw.schema ~= simul.EXPORT_SCHEMA or raw.live ~= true then
 		return nil
 	end
 	local active = if type(raw.active) == "number" then raw.active else nil
@@ -1813,7 +1813,7 @@ function radar.file_key(raw: any): string?
 	local elsewhere = if focus ~= nil and type(raw.elsewhere) == "number" then raw.elsewhere else nil
 	local queue = raw.queue
 	if type(queue) ~= "table" then
-		return radar.queue_key({}, active, focus, elsewhere)
+		return simul.queue_key({}, active, focus, elsewhere)
 	end
 	local out: { Entry } = {}
 	for _, entry in queue do
@@ -1841,14 +1841,14 @@ function radar.file_key(raw: any): string?
 			areas = areas,
 		})
 	end
-	return radar.queue_key(out, active, focus, elsewhere)
+	return simul.queue_key(out, active, focus, elsewhere)
 end
 
 -- The file's content: stale (`live` false, no queue, no active agent) when
 -- `live` is false.
-function radar.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?): Attention
+function simul.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?): Attention
 	return {
-		schema = radar.EXPORT_SCHEMA,
+		schema = simul.EXPORT_SCHEMA,
 		live = live,
 		at = now,
 		queue = if live then queue else nil,
@@ -1860,7 +1860,7 @@ end
 
 -- The exact wire shape, shared with the injected poll tests. The host's
 -- stale writer still needs only attention_file; this adds explicit JSON nulls.
-function radar.attention_json(file: Attention, json: any): any
+function simul.attention_json(file: Attention, json: any): any
 	local out: { [string]: any } = {
 		schema = file.schema, live = file.live, at = file.at,
 		queue = json.null, active = if file.active ~= nil then file.active else json.null,
@@ -1896,7 +1896,7 @@ end
 -- the lease go stale, so another window takes over, and the host half marks the
 -- file stale when none does. `dir` is where the holder writes, so the host
 -- marks the same file. `n` is how many agents need the user in the holder's
--- own view (`radar.lease_step`).
+-- own view (`simul.lease_step`).
 export type Lease = { owner: string, at: number, dir: string, n: number?, rev: number?, merged_at: number?, merged_until: number? }
 
 -- A lease renews this often, and is stale this long after its last renewal,
@@ -1904,11 +1904,11 @@ export type Lease = { owner: string, at: number, dir: string, n: number?, rev: n
 -- whose timer hook pauses (5 s, then 10 s, ...) must not lose the lease to a
 -- window with fewer agents (the bar then shows the wrong queue): 3 s and 9 s
 -- made 20 rewrites a minute and lost it on a 10 s pause.
-radar.LEASE_RENEW = 10
-radar.LEASE_STALE = 30
+simul.LEASE_RENEW = 10
+simul.LEASE_STALE = 30
 
 -- The lease from what `tern.kv` holds: a complete entry, else nothing.
-function radar.lease(raw: any): Lease?
+function simul.lease(raw: any): Lease?
 	if type(raw) == "table" and type(raw.owner) == "string" and type(raw.at) == "number" and type(raw.dir) == "string" then
 		return {
 			owner = raw.owner, at = raw.at, dir = raw.dir,
@@ -1922,8 +1922,8 @@ function radar.lease(raw: any): Lease?
 end
 
 -- Whether nobody holds the lease any more at `now`.
-function radar.lease_stale(lease: Lease?, now: number): boolean
-	return lease == nil or now - lease.at > radar.LEASE_STALE
+function simul.lease_stale(lease: Lease?, now: number): boolean
+	return lease == nil or now - lease.at > simul.LEASE_STALE
 end
 
 -- A merged view needs its own successful-publish beat: export renewal alone
@@ -1931,10 +1931,10 @@ end
 -- takeover grace, while readers fall back after two holder heartbeats.
 -- `merged_until` is the earliest source-window expiry, so sharing cannot
 -- extend an already old source's normal list-staleness limit.
-function radar.lease_merged_fresh(lease: Lease?, now: number): boolean
+function simul.lease_merged_fresh(lease: Lease?, now: number): boolean
 	return lease ~= nil and lease.rev ~= nil and lease.merged_at ~= nil
-		and now >= lease.at and now - lease.at <= 2 * radar.LEASE_RENEW
-		and now >= lease.merged_at and now - lease.merged_at <= 2 * radar.LEASE_RENEW
+		and now >= lease.at and now - lease.at <= 2 * simul.LEASE_RENEW
+		and now >= lease.merged_at and now - lease.merged_at <= 2 * simul.LEASE_RENEW
 		and lease.merged_until ~= nil and now < lease.merged_until
 end
 
@@ -1950,8 +1950,8 @@ end
 -- when it polls again. A holder that loses its agents keeps the lease and
 -- writes the empty queue. A lease without a count, written by an older
 -- version, counts as empty.
-function radar.lease_step(held: Lease?, owner: string, now: number, queued: number, listed: number): string
-	if radar.lease_stale(held, now) then
+function simul.lease_step(held: Lease?, owner: string, now: number, queued: number, listed: number): string
+	if simul.lease_stale(held, now) then
 		return if listed > 0 then "take" else "yield"
 	end
 	local lease = held :: Lease
@@ -1959,7 +1959,7 @@ function radar.lease_step(held: Lease?, owner: string, now: number, queued: numb
 	if lease.owner ~= owner then
 		return if queued > count then "take" else "yield"
 	end
-	return if count ~= queued or now - lease.at >= radar.LEASE_RENEW then "renew" else "keep"
+	return if count ~= queued or now - lease.at >= simul.LEASE_RENEW then "renew" else "keep"
 end
 
 -- Poll drivers
@@ -1979,10 +1979,10 @@ end
 -- A driver's run of beats: when it began and the last one, in ms.
 export type Beat = { first: number, last: number }
 
-radar.TAKEOVER_MS = 120000
+simul.TAKEOVER_MS = 120000
 
 -- The beat at `now` after `beat`: a gap of more than `gap` ms starts a new run.
-function radar.beat(beat: Beat?, now: number, gap: number): Beat
+function simul.beat(beat: Beat?, now: number, gap: number): Beat
 	if beat == nil or now - beat.last > gap then
 		return { first = now, last = now }
 	end
@@ -1991,7 +1991,7 @@ end
 
 -- Whether driver `rank` (1 is the first) may poll at `now`, from each driver's
 -- last run of beats.
-function radar.may_poll(beats: { [number]: Beat }, rank: number, now: number, takeover: number): boolean
+function simul.may_poll(beats: { [number]: Beat }, rank: number, now: number, takeover: number): boolean
 	if rank == 1 then
 		return true
 	end
@@ -2013,7 +2013,7 @@ end
 -- The version in an executable's name, when the whole name is one: Tern's
 -- managed omp keeps each build as `omp/versions/18.12.6`, so its processes are
 -- named `18.12.6`. Nil for any other name (`omp`, `bun`, `python3.12`).
-function radar.build_name(name: any): string?
+function simul.build_name(name: any): string?
 	if type(name) ~= "string" then
 		return nil
 	end
@@ -2021,7 +2021,7 @@ function radar.build_name(name: any): string?
 end
 
 -- The version `omp --version` prints (`omp/18.12.6`), else nil.
-function radar.version_line(text: any): string?
+function simul.version_line(text: any): string?
 	if type(text) ~= "string" then
 		return nil
 	end
@@ -2031,7 +2031,7 @@ end
 -- -1, 0 or 1 as version `a` is older than, the same as or newer than `b`. The
 -- three numbers decide; with the same numbers a pre-release (`18.13.0-rc.1`)
 -- is older than the release.
-function radar.version_compare(a: string, b: string): number
+function simul.version_compare(a: string, b: string): number
 	local a1, a2, a3, arest = string.match(a, "^(%d+)%.(%d+)%.(%d+)(.*)$")
 	local b1, b2, b3, brest = string.match(b, "^(%d+)%.(%d+)%.(%d+)(.*)$")
 	if a1 == nil or b1 == nil then
@@ -2059,7 +2059,7 @@ end
 -- file Tern links to the pane and the newest build stamp in that file. Nil
 -- when the pane's foreground process is not omp (omp exited, or the shell runs
 -- something else).
-function radar.launch(info: any, file: string?, stamped: string?): Launch?
+function simul.launch(info: any, file: string?, stamped: string?): Launch?
 	if type(info) ~= "table" or type(info.foreground) ~= "table" then
 		return nil
 	end
@@ -2074,9 +2074,9 @@ function radar.launch(info: any, file: string?, stamped: string?): Launch?
 		end
 		table.insert(argv, arg)
 	end
-	local from_name = radar.build_name(fg.name)
+	local from_name = simul.build_name(fg.name)
 	local command = basename(argv[1])
-	if from_name == nil and command ~= "omp" and radar.build_name(command) == nil then
+	if from_name == nil and command ~= "omp" and simul.build_name(command) == nil then
 		return nil
 	end
 	local version, via = from_name, if from_name ~= nil then "process" else nil
@@ -2103,7 +2103,7 @@ function radar.launch(info: any, file: string?, stamped: string?): Launch?
 end
 
 -- `versions` as `tern.kv` holds it: the complete entries only, keyed by pane.
-function radar.versions(raw: any): Versions
+function simul.versions(raw: any): Versions
 	local out: Versions = { panes = {} }
 	if type(raw) ~= "table" then
 		return out
@@ -2203,7 +2203,7 @@ end
 -- its value; the session selectors go, and so do positionals (the first
 -- prompt, `@file` arguments), which are already in the transcript. Everything
 -- after `--` is prompt text.
-function radar.restart_argv(args: { string }): { string }
+function simul.restart_argv(args: { string }): { string }
 	local kept: { string } = {}
 	local i = 1
 	while i <= #args do
@@ -2233,7 +2233,7 @@ end
 
 -- `word` as one shell word: as it is when it holds only safe characters, else
 -- in single quotes. Both POSIX shells and fish read the result the same way.
-function radar.shell_quote(word: string): string
+function simul.shell_quote(word: string): string
 	if word ~= "" and string.match(word, "^[%w%-%._/=:@,+%%]+$") then
 		return word
 	end
@@ -2246,7 +2246,7 @@ end
 -- a path (an old build started by its path) is replaced by `bin`, the newest
 -- omp. When omp moved to another directory than its shell's (`/move`), the
 -- line changes to it first. Nil without a shell or a session file.
-function radar.restart_line(launch: Launch, bin: string?): string?
+function simul.restart_line(launch: Launch, bin: string?): string?
 	if launch.shell == nil or launch.file == nil then
 		return nil
 	end
@@ -2255,15 +2255,15 @@ function radar.restart_line(launch: Launch, bin: string?): string?
 		program = bin or "omp"
 	end
 	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
-	local words: { string } = { radar.shell_quote(program) }
-	for _, arg in radar.restart_argv(args) do
-		table.insert(words, radar.shell_quote(arg))
+	local words: { string } = { simul.shell_quote(program) }
+	for _, arg in simul.restart_argv(args) do
+		table.insert(words, simul.shell_quote(arg))
 	end
 	table.insert(words, "--resume")
-	table.insert(words, radar.shell_quote(launch.file :: string))
+	table.insert(words, simul.shell_quote(launch.file :: string))
 	local line = table.concat(words, " ")
 	if launch.cwd ~= "" and launch.shell_cwd ~= nil and launch.cwd ~= launch.shell_cwd then
-		line = "cd -- " .. radar.shell_quote(launch.cwd) .. " && " .. line
+		line = "cd -- " .. simul.shell_quote(launch.cwd) .. " && " .. line
 	end
 	return line
 end
@@ -2273,13 +2273,13 @@ end
 -- to type into). Tern starts it without the user's shell setup, so the program
 -- is `bin`, the newest omp, by its path; a bare name stays only when `bin` is
 -- unknown. Nil without a session file.
-function radar.restart_command(launch: Launch, bin: string?): { string }?
+function simul.restart_command(launch: Launch, bin: string?): { string }?
 	if launch.file == nil then
 		return nil
 	end
 	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
 	local out: { string } = { bin or launch.argv[1] }
-	for _, arg in radar.restart_argv(args) do
+	for _, arg in simul.restart_argv(args) do
 		table.insert(out, arg)
 	end
 	table.insert(out, "--resume")
@@ -2288,10 +2288,10 @@ function radar.restart_command(launch: Launch, bin: string?): { string }?
 end
 
 -- Whether an agent runs an older omp than the newest installed.
-function radar.outdated(agent: Agent): boolean
+function simul.outdated(agent: Agent): boolean
 	local launch = agent.launch
 	return launch ~= nil and launch.version ~= nil and agent.latest ~= nil
-		and radar.version_compare(launch.version :: string, agent.latest :: string) < 0
+		and simul.version_compare(launch.version :: string, agent.latest :: string) < 0
 end
 
 -- Why an agent cannot be restarted now, or nil when it can: only an idle omp
@@ -2300,7 +2300,7 @@ end
 -- its turn, and a waiting one its question. An agent Tern no longer draws
 -- (`undrawn`) restarts working or waiting too: nothing else brings it back, and
 -- the restart sheet says what stops with it.
-function radar.restart_blocker(agent: Agent): string?
+function simul.restart_blocker(agent: Agent): string?
 	local launch = agent.launch
 	local undrawn = agent.undrawn == true
 	if launch == nil then
@@ -2322,13 +2322,13 @@ end
 -- The agents that run an older omp (`outdated`), and those of them that can be
 -- restarted now, in roster order: idle ones only, also when Tern no longer
 -- draws one (a working or waiting one restarts from its own card).
-function radar.restart_plan(agents: { Agent }): ({ Agent }, { Agent })
+function simul.restart_plan(agents: { Agent }): ({ Agent }, { Agent })
 	local outdated: { Agent } = {}
 	local ready: { Agent } = {}
 	for _, agent in agents do
-		if radar.outdated(agent) then
+		if simul.outdated(agent) then
 			table.insert(outdated, agent)
-			if agent.state == "idle" and radar.restart_blocker(agent) == nil then
+			if agent.state == "idle" and simul.restart_blocker(agent) == nil then
 				table.insert(ready, agent)
 			end
 		end
@@ -2338,10 +2338,10 @@ end
 
 -- The restart row's hint when none of the `outdated` agents can restart now:
 -- the reason, when it is not only that they work or wait for input.
-function radar.restart_wait_hint(outdated: { Agent }): string
+function simul.restart_wait_hint(outdated: { Agent }): string
 	local other: string? = nil
 	for _, agent in outdated do
-		local blocker = radar.restart_blocker(agent)
+		local blocker = simul.restart_blocker(agent)
 		if blocker ~= nil and blocker ~= "working" and blocker ~= "waiting for input" then
 			other = blocker
 			break
@@ -2357,7 +2357,7 @@ end
 
 -- The toast after a restart: how many agents run the newest omp again, and
 -- what failed (the agent's name and the reason), or nil when nothing did.
-function radar.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?): (string, string?)
+function simul.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?): (string, string?)
 	local target = if latest ~= nil then "omp " .. latest else "the newest omp"
 	local text: string
 	if #failed == 0 then
@@ -2379,4 +2379,4 @@ function radar.restart_notice(done: { string }, failed: { { name: string, reason
 	return text, table.concat(parts, "; ")
 end
 
-return radar
+return simul

@@ -13,7 +13,7 @@
 -- An answer the card sends for the pane drops it (roster.luau `send_answer`):
 -- that answer's own flow takes over from the dialog the card shows.
 local C = require("./contracts")
-local radar = require("../radar")
+local simul = require("../simul")
 
 local Saving = {}
 
@@ -23,7 +23,7 @@ Saving.SETTLE_S = 3
 
 -- The note as the list shows it: one line, clipped as Ask.dialog clips it.
 function Saving.line(text: string): string
-	return radar.clip(text, C.LIMIT.question)
+	return simul.clip(text, C.LIMIT.question)
 end
 
 -- `dialog`'s options step with `text` as the question's note, on option `n`

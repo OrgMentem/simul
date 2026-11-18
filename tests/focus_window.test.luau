@@ -2,7 +2,7 @@
 local F = require("../lib/focus")
 local Areas = require("../lib/areas")
 local W = require("../lib/wmodel")
-local R = require("../radar")
+local R = require("../simul")
 local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }
 local noop = function() end
 T.tern = {

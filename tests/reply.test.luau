@@ -290,12 +290,12 @@ do
 	local draft = Reply.draft(ui, agent(5, "idle", 100), 1000)
 	typed(draft, "hi")
 	local changed = agent(5, "working", 500)
-	changed.cwd = "/work/radar-kit"
+	changed.cwd = "/work/raven-kit"
 	changed.session = 77
 	local again = Reply.draft(ui, changed, 1100)
 	check("the draft is the same table on a second call", again == draft and Reply.text(again) == "hi")
 	local id = draft.identity
-	check("every call refreshes the identity", id.state == "working" and id.since == 500 and id.cwd == "/work/radar-kit" and id.session == 77 and id.pane == 5)
+	check("every call refreshes the identity", id.state == "working" and id.since == 500 and id.cwd == "/work/raven-kit" and id.session == 77 and id.pane == 5)
 	local action = Reply.action(ui, draft, 3, 1200)
 	check("the action carries the refreshed identity", action ~= nil and action.identity.session == 77 and action.identity.state == "working")
 end

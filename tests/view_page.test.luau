@@ -86,12 +86,12 @@ local function probe(cwd: string, extra: { [string]: any }?): any
 	return out
 end
 
-local CWD = "/work/radar-kit"
+local CWD = "/work/raven-kit"
 
 -- Without a probe ---------------------------------------------------------------------------------
 
 do
-	local ctx = ctx_of("radar-kit")
+	local ctx = ctx_of("raven-kit")
 	local root = tree(ctx)
 	check("page: it takes the body's place under a node keyed pg", Fake.path(root, "main.app.body.pg") ~= nil)
 	check("page: with no probe it says so", string.find(Fake.text(root), "Not probed yet", 1, true) ~= nil)
@@ -106,14 +106,14 @@ end
 -- With a probe --------------------------------------------------------------------------------------
 
 do
-	local ctx = ctx_of("radar-kit", nil, { [CWD] = probe(CWD) })
+	local ctx = ctx_of("raven-kit", nil, { [CWD] = probe(CWD) })
 	local root = tree(ctx)
 	local text = Fake.text(root)
 	check("start: the total and its share of the window", string.find(text, "24.3k", 1, true) ~= nil and string.find(text, "2.4%", 1, true) ~= nil, text)
 	check("start: the parts bar has a segment per part", #Fake.by_class(root, "ar-pg-seg") == 5)
 	check("start: the largest items", string.find(text, "Largest: eval 9.1k", 1, true) ~= nil)
 	check("start: how long ago it was probed", string.find(text, "Probed 4m ago", 1, true) ~= nil, text)
-	local fresh_text = Fake.text(tree(ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { at = NOW - 30 }) })))
+	local fresh_text = Fake.text(tree(ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 30 }) })))
 	check("start: a probe under a minute reads now", string.find(fresh_text, "Probed now", 1, true) ~= nil, fresh_text)
 	check("start: what changed, with signed deltas", string.find(text, "+420", 1, true) ~= nil and string.find(text, "−540", 1, true) ~= nil)
 	local fails = Fake.by_class(root, "ar-pg-fix")
@@ -126,24 +126,24 @@ do
 	check("checks: a fix's act names its check and its place", #acts >= 1 and string.match(acts[1], "^page%-fix=%d+%.%d+$") ~= nil, table.concat(acts, ","))
 	local passing = Fake.by_key(root, "pass")
 	check("checks: passing checks fold behind a button", passing ~= nil and string.find(Fake.text(passing), "Show %d+ passing") ~= nil)
-	local open = ctx_of("radar-kit", nil, { [CWD] = probe(CWD) })
+	local open = ctx_of("raven-kit", nil, { [CWD] = probe(CWD) })
 	open.ui.page.passing = true
 	check("checks: the button opens them", #Fake.by_class(tree(open), "ar-pg-pass") > 0)
-	local busy = ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { busy = true }) })
+	local busy = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { busy = true }) })
 	check("start: while the host probes it says probing…", string.find(Fake.text(tree(busy)), "probing…", 1, true) ~= nil)
-	local asked = ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { at = NOW - 500 }) })
+	local asked = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 500 }) })
 	asked.ui.page.asked = NOW - 5
 	check("start: right after an ask it says probing… too", string.find(Fake.text(tree(asked)), "probing…", 1, true) ~= nil)
-	local failed = ctx_of("radar-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
+	local failed = ctx_of("raven-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
 	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "The probe failed: omp is not installed", 1, true) ~= nil)
-	local noted = ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { note = "git refused: dirty" }) })
+	local noted = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { note = "git refused: dirty" }) })
 	check("checks: the host's note shows", string.find(Fake.text(tree(noted)), "git refused: dirty", 1, true) ~= nil)
 end
 
 -- The settings, the folders and omp -----------------------------------------------------------------
 
 do
-	local ctx = ctx_of("radar-kit", { pins = { ["radar-kit"] = true }, logos = { ["radar-kit"] = "/logos/r.png" }, colors = { ["radar-kit"] = 5 } })
+	local ctx = ctx_of("raven-kit", { pins = { ["raven-kit"] = true }, logos = { ["raven-kit"] = "/logos/r.png" }, colors = { ["raven-kit"] = 5 } })
 	local root = tree(ctx)
 	local look = Fake.path(root, "main.app.body.pg.scroll.cols.side.look") :: Fake.Node
 	local switch = Fake.find(look, function(n) return n.k == "switch" end)
@@ -152,7 +152,7 @@ do
 	local sws = Fake.by_class(look, "ar-pg-sw")
 	check("in Simul: eight swatches, the set colour lit", #sws == 8 and Fake.has_class(sws[5], "is-on") and Fake.act(sws[2]) == "page-colour=2")
 	check("in Simul: the mark takes the set colour", Fake.has_class(Fake.path(root, "main.app.body.pg.head.mark") :: Fake.Node, "is-c5"))
-	local editing = ctx_of("radar-kit")
+	local editing = ctx_of("raven-kit")
 	editing.ui.page.edit = { text = "/x.png", cursor = 6 }
 	local field = Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.f") :: Fake.Node
 	check("in Simul: editing shows the buffer in an active field with save and cancel", Fake.has_class(field, "is-active") and Fake.by_key(field, "editor").p.text == "/x.png"
@@ -173,14 +173,14 @@ end
 
 do
 	local ctx = ctx_of(nil)
-	local project = Page.project(ctx, "radar-kit") :: Model.Project
+	local project = Page.project(ctx, "raven-kit") :: Model.Project
 	check("folders: the card's folder is the primary one by default", Page.folders(ctx, project)[1] == CWD and Page.primary(ctx, project) == CWD)
-	project.agents[1].home = "/work/radar-kit-2"
+	project.agents[1].home = "/work/raven-kit-2"
 	local two = Page.folders(ctx, project)
-	check("folders: another folder of an agent is a folder too", table.find(two, "/work/radar-kit-2") ~= nil and table.find(two, CWD) ~= nil)
-	local set = ctx_of(nil, { primary = { ["radar-kit"] = "/work/radar-kit-2" } })
-	check("folders: a primary the project still has comes first", Page.folders(set, project)[1] == "/work/radar-kit-2" and Page.primary(set, project) == "/work/radar-kit-2")
-	local gone = ctx_of(nil, { primary = { ["radar-kit"] = "/work/elsewhere" } })
+	check("folders: another folder of an agent is a folder too", table.find(two, "/work/raven-kit-2") ~= nil and table.find(two, CWD) ~= nil)
+	local set = ctx_of(nil, { primary = { ["raven-kit"] = "/work/raven-kit-2" } })
+	check("folders: a primary the project still has comes first", Page.folders(set, project)[1] == "/work/raven-kit-2" and Page.primary(set, project) == "/work/raven-kit-2")
+	local gone = ctx_of(nil, { primary = { ["raven-kit"] = "/work/elsewhere" } })
 	check("folders: a primary it no longer has is ignored", Page.primary(gone, project) == CWD and Page.folders(gone, project)[1] == CWD)
 	project.agents[1].home = nil
 end
@@ -218,16 +218,16 @@ do
 	local ctx = ctx_of(nil, { pins = { other = true } })
 	local roster, hooks, log = harness(ctx)
 	check("open: another act is not the page's", not Page.act(roster, "view-agents", nil, hooks))
-	check("open: page-open opens the page", Page.act(roster, "page-open", "radar-kit", hooks) and roster.ui.page ~= nil and roster.ui.page.name == "radar-kit")
+	check("open: page-open opens the page", Page.act(roster, "page-open", "raven-kit", hooks) and roster.ui.page ~= nil and roster.ui.page.name == "raven-kit")
 	check("open: with no probe it asks the host for one of the primary folder", store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil and roster.ui.page.asked ~= nil)
 	check("open: its own writes carry a stamp for the lost-update guard", store["probe_requests~w"] ~= nil)
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = probe(CWD, { at = os.time() - 60 }) } } }
 	Page.act(roster, "page-close", nil, hooks)
-	Page.act(roster, "page-open", "radar-kit", hooks)
+	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a fresh probe is read and not asked for again", roster.probes ~= nil and roster.probes[CWD] ~= nil and store.probe_requests == nil)
 	Page.act(roster, "page-close", nil, hooks)
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = probe(CWD, { at = os.time() - Page.STALE_S - 10 }) } } }
-	Page.act(roster, "page-open", "radar-kit", hooks)
+	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a probe over a day old is asked for again", store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil)
 	store.probe_requests = nil
 	Page.act(roster, "page-probe", nil, hooks)
@@ -237,40 +237,40 @@ do
 	check("probe: it keeps the requests of other folders", store.probe_requests["/other"] == 5 and store.probe_requests[CWD] ~= nil)
 
 	Page.act(roster, "page-pin", nil, hooks)
-	check("pin: a tap pins, keeping the other pins", log[#log] == "commit pins other=true,radar-kit=true", log[#log])
-	local pinned_ctx = ctx_of("radar-kit", { pins = { ["radar-kit"] = true } })
+	check("pin: a tap pins, keeping the other pins", log[#log] == "commit pins other=true,raven-kit=true", log[#log])
+	local pinned_ctx = ctx_of("raven-kit", { pins = { ["raven-kit"] = true } })
 	local pinned_roster, pinned_hooks, pinned_log = harness(pinned_ctx)
 	Page.act(pinned_roster, "page-pin", "true", pinned_hooks)
 	check("pin: a switch that agrees with the setting changes nothing", #pinned_log == 0)
 	Page.act(pinned_roster, "page-pin", "false", pinned_hooks)
 	check("pin: a switch turned off unpins", pinned_log[#pinned_log] == "commit pins ", tostring(pinned_log[#pinned_log]))
 	Page.act(roster, "page-colour", "6", hooks)
-	check("colour: a swatch saves it", log[#log] == "commit colors radar-kit=6", log[#log])
+	check("colour: a swatch saves it", log[#log] == "commit colors raven-kit=6", log[#log])
 	Page.act(roster, "page-colour", "9", hooks)
-	check("colour: one off the palette saves nothing", log[#log] == "commit colors radar-kit=6")
+	check("colour: one off the palette saves nothing", log[#log] == "commit colors raven-kit=6")
 	Page.act(roster, "page-primary", "/work/elsewhere", hooks)
-	check("primary: a folder the project does not know saves nothing", log[#log] == "commit colors radar-kit=6")
+	check("primary: a folder the project does not know saves nothing", log[#log] == "commit colors raven-kit=6")
 	local two = ctx_of(nil)
 	two.list = sample.list
-	local project = Page.project(two, "radar-kit") :: Model.Project
-	project.agents[1].home = "/work/radar-kit-2"
+	local project = Page.project(two, "raven-kit") :: Model.Project
+	project.agents[1].home = "/work/raven-kit-2"
 	local roster2, hooks2, log2 = harness(two)
-	roster2.ui.page = { name = "radar-kit" }
-	Page.act(roster2, "page-primary", "/work/radar-kit-2", hooks2)
-	check("primary: one of its folders is saved", log2[#log2] == "commit primary radar-kit=/work/radar-kit-2", tostring(log2[#log2]))
+	roster2.ui.page = { name = "raven-kit" }
+	Page.act(roster2, "page-primary", "/work/raven-kit-2", hooks2)
+	check("primary: one of its folders is saved", log2[#log2] == "commit primary raven-kit=/work/raven-kit-2", tostring(log2[#log2]))
 	project.agents[1].home = nil
 
 	Page.act(roster, "page-logo", nil, hooks)
 	check("logo: an edit starts with the buffer and the field's focus", roster.ui.page.edit ~= nil and log[#log] == "focus " .. Page.PATH)
 	roster.ui.page.edit = { text = "  /logos/new.png ", cursor = 4 }
 	Page.act(roster, "page-logo-save", nil, hooks)
-	check("logo: save trims the path and keeps the other logos", roster.ui.page.edit == nil and log[#log] == "commit logos radar-kit=/logos/new.png", log[#log])
+	check("logo: save trims the path and keeps the other logos", roster.ui.page.edit == nil and log[#log] == "commit logos raven-kit=/logos/new.png", log[#log])
 	Page.act(roster, "page-logo", nil, hooks)
 	Page.act(roster, "page-edit-cancel", nil, hooks)
 	check("logo: cancel stops the edit and saves nothing", roster.ui.page.edit == nil and log[#log] == "focus nil")
-	local with_logo = ctx_of(nil, { logos = { ["radar-kit"] = "/logos/r.png" } })
+	local with_logo = ctx_of(nil, { logos = { ["raven-kit"] = "/logos/r.png" } })
 	local roster3, hooks3, log3 = harness(with_logo)
-	roster3.ui.page = { name = "radar-kit", edit = { text = "", cursor = 0 } }
+	roster3.ui.page = { name = "raven-kit", edit = { text = "", cursor = 0 } }
 	Page.act(roster3, "page-logo-save", nil, hooks3)
 	check("logo: an empty path removes the logo", log3[#log3] == "commit logos ", tostring(log3[#log3]))
 	Page.act(roster, "page-pass", nil, hooks)
@@ -283,7 +283,7 @@ end
 
 do
 	store = {}
-	local ctx = ctx_of("radar-kit")
+	local ctx = ctx_of("raven-kit")
 	local value = probe(CWD)
 	local roster, hooks, log = harness(ctx, { [CWD] = value })
 	ctx.probes = { [CWD] = value }
@@ -336,7 +336,7 @@ end
 
 do
 	local function state(page: boolean, edit: boolean): any
-		local ctx = ctx_of(if page then "radar-kit" else nil)
+		local ctx = ctx_of(if page then "raven-kit" else nil)
 		if edit and ctx.ui.page ~= nil then ctx.ui.page.edit = { text = "", cursor = 0 } end
 		return Route.state(ctx)
 	end

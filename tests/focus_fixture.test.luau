@@ -19,7 +19,7 @@ local agents = fixture.agents(100)
 assert(#agents == 17)
 local linked = false
 for _, a in agents do
-	if a.pane == 9502 then linked = a.home == "/Users/fixture/@dev/radar-kit" and a.cwd == "/Users/fixture/.omp/wt/radar-kit-focus" end
+	if a.pane == 9502 then linked = a.home == "/Users/fixture/@dev/raven-kit" and a.cwd == "/Users/fixture/.omp/wt/raven-kit-focus" end
 end
 assert(linked)
 assert(fixture.sessions()[2].cwds[1] == "/Users/fixture/@pim/notes")

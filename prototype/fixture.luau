@@ -382,7 +382,7 @@ local PAST: { [string]: { { title: string, age: number } } } = {
 	mailroom = {
 		{ title = "\u{f0237} PILOT: Rotate the old keys", age = 2 * 86400 },
 	},
-	["radar-kit"] = {
+	["raven-kit"] = {
 		{ title = "Tidy the lane tabs", age = 40 * 60 },
 		{ title = "Probe the spinner icons", age = 30 * 3600 },
 		{ title = "Port the cache rules", age = 3 * 86400 },
@@ -506,25 +506,25 @@ local SUMMARIES: { [string]: { ran: number, turns: number, model: string, prompt
 		prompt = "Rotate the old DKIM keys and the SMTP relay password. Keep the old ones valid for a day.",
 		outcome = "New DKIM selector `mr2026b` is published; the old one stays until tomorrow 10:00. The relay password is rotated in the vault. Remove `mr2025a` from DNS after the overlap.",
 	},
-	["radar-kit/1"] = {
+	["raven-kit/1"] = {
 		ran = 12 * 60, turns = 3, model = OPUS,
 		prompt = "The lane tabs wrap on the phone at 390 px. Tidy them so they stay on one line.",
 		outcome = "The lane tabs drop their counts below 420 px and keep the dot, so all four fit at 390 px. Checked in the sandbox at 390 and 760.",
 		files = { "lanes.css" },
 	},
-	["radar-kit/2"] = {
+	["raven-kit/2"] = {
 		ran = 41 * 60, turns = 7, model = OPUS,
 		prompt = "Probe which spinner icons Tern renders and how big they are.",
 		outcome = "`starburst` and `braille` render at about 16 px; `dots` and `line` draw nothing. The table is in `spinners.md`.",
 		files = { "notes/spinners.md" },
 	},
-	["radar-kit/3"] = {
+	["raven-kit/3"] = {
 		ran = 66 * 60, turns = 11, model = OPUS,
 		prompt = "Port the cache rules from the old Python helper to Luau, same thresholds.",
 		outcome = "Ported to `cache.luau` with the same thresholds (warm under 5 min, cold over 60). 18 cases carried over to the Luau tests; all pass.",
 		files = { "lib/cache.luau", "tests/cache.test.luau" },
 	},
-	["radar-kit/4"] = {
+	["raven-kit/4"] = {
 		ran = 20 * 60, turns = 3, model = SONNET,
 		prompt = "Write notes on the phone layout: what changes below 520 px and why.",
 		outcome = "Notes in `phone.md`: one lane at a time, tabs on top, no dock, sheets full width. Two open questions about landscape.",
@@ -610,7 +610,7 @@ end
 local ARCHIVE: { { project: string, home: string, title: string, age: number, prompt: string } } = {
 	{ project = "ledger-app", home = "@dev/ledger-app", title = "Port the cron schedule to UTC", age = 14 * 86400, prompt = "The nightly cron runs at local time and skips a day at DST. Move it to UTC." },
 	{ project = "ledger-app", home = "@dev/ledger-app", title = "Add the FX rates table", age = 19 * 86400, prompt = "Add an fx_rates table and backfill it from the bank's daily feed." },
-	{ project = "radar-kit", home = "@dev/radar-kit", title = "Move the poller off cron", age = 27 * 86400, prompt = "The poller still runs from a cron entry. Move it into the host timer." },
+	{ project = "raven-kit", home = "@dev/raven-kit", title = "Move the poller off cron", age = 27 * 86400, prompt = "The poller still runs from a cron entry. Move it into the host timer." },
 	{ project = "billing-v1", home = "@dev/billing-v1", title = "Retire the old invoice cron", age = 63 * 86400, prompt = "The v1 invoice cron still runs every night. Find what reads its output, then turn it off." },
 	{ project = "billing-v1", home = "@dev/billing-v1", title = "Export the unpaid invoices", age = 70 * 86400, prompt = "Export the unpaid v1 invoices to CSV for the migration." },
 	{ project = "photo-archive", home = "@pim/photo-archive", title = "Collect the sample photos", age = 9 * 86400, prompt = "Set a monthly cron that copies the sample photos into photo-archive/incoming." },
@@ -645,7 +645,7 @@ local LAYER_GIT: { [string]: C.LayerGit } = {
 	["ledger-app"] = { b = "migrate-schema", def = false, d = 7, a = 3, t = 25 * 60 },
 	papyrus = { b = "main", def = true, d = 0, a = 0, t = 2 * 3600 },
 	mailroom = { b = "rotate-keys", def = false, d = 2, a = 0, t = 50 * 60 },
-	["radar-kit"] = { b = "projects/layer-chips-in-card-headers", def = false, d = 14, a = 6, t = 8 * 60 },
+	["raven-kit"] = { b = "projects/layer-chips-in-card-headers", def = false, d = 14, a = 6, t = 8 * 60 },
 	["atlas-docs"] = { b = "main", def = true, d = 1, a = 0, t = 7 * 3600 },
 	["quill-notes"] = { b = "main", def = true, d = 0, a = 0, t = 2 * 86400 },
 	["harbor-ci"] = { b = "pin-runner", def = false, d = 3, a = 1, t = 9 * 3600 },
@@ -665,7 +665,7 @@ local LAYER_RUMEN: { [string]: C.LayerRumen } = {
 	["ledger-app"] = { o = 23, p0 = 1, p1 = 4, n7 = 6 },
 	papyrus = { o = 9, p0 = 0, p1 = 1, n7 = 2 },
 	mailroom = { o = 41, p0 = 0, p1 = 7, n7 = 11 },
-	["radar-kit"] = { o = 64, p0 = 0, p1 = 9, n7 = 18 },
+	["raven-kit"] = { o = 64, p0 = 0, p1 = 9, n7 = 18 },
 	["atlas-docs"] = { o = 5, p0 = 0, p1 = 0, n7 = 0 },
 	["harbor-ci"] = { o = 12, p0 = 2, p1 = 3, n7 = 4 },
 	["courier-kit"] = { o = 37, p0 = 0, p1 = 5, n7 = 12 },
@@ -677,7 +677,7 @@ local LAYER_FORGE: { [string]: C.LayerForge } = {
 	["ledger-app"] = { pr = 2, is = 3 },
 	papyrus = { pr = 1, is = 0 },
 	mailroom = { pr = 0, is = 2 },
-	["radar-kit"] = { pr = 3, is = 1 },
+	["raven-kit"] = { pr = 3, is = 1 },
 	["atlas-docs"] = { pr = 0, is = 0 },
 	["harbor-ci"] = { pr = 1, is = 0 },
 	["courier-kit"] = { pr = 4, is = 1 },
@@ -1049,7 +1049,7 @@ local function baseline(): { Spec }
 		hands = { { to = 9004, ago = 600 }, { to = 9006, ago = 600 }, { to = 9007, ago = 600 } },
 	})
 	table.insert(specs, {
-		pane = 9005, state = "working", title = "Redesign the roster", project = "radar-kit", age = 720,
+		pane = 9005, state = "working", title = "Redesign the roster", project = "raven-kit", age = 720,
 		model = "Opus 5.5", session = 5, version = OLD, context = 0.72,
 		progress = { phase = "build", phase_i = 2, phase_n = 3, done = 6, total = 9, current = "Edit lanes.css" },
 		tool = { name = "edit", target = "lanes.css" },
@@ -1086,7 +1086,7 @@ local function baseline(): { Spec }
 	idle.nolaunch = true
 	table.insert(specs, idle)
 	-- A finished turn that the user dismissed: idle lane, not in the queue.
-	idle = idle_agent(9015, "Rename the module", "radar-kit", 28800, "The module is renamed and the imports are fixed.")
+	idle = idle_agent(9015, "Rename the module", "raven-kit", 28800, "The module is renamed and the imports are fixed.")
 	idle.from = "working"
 	idle.dismissed = true
 	idle.result = "done"
@@ -1302,7 +1302,7 @@ local function idle_compact(): { Spec }
 			reason = { kind = "asks", source = "classifier", need = "Do you want the old entry point kept for a release?", confidence = 0.9 },
 		},
 		{
-			pane = 9233, state = "idle", title = "Rename the flags", project = "radar-kit", age = 420,
+			pane = 9233, state = "idle", title = "Rename the flags", project = "raven-kit", age = 420,
 			model = "Opus 5.5", from = "working", alert = true, session = 5, result = "done", feed = true,
 			text = "The flags are renamed. The docs still use the old names in two places; shall I fix them?",
 			context = 0.12, version = LATEST, cache = { age = 2400, ttl = 3600 },
@@ -1370,7 +1370,7 @@ local function busy6(): { Spec }
 			reason = { kind = "offers", source = "classifier", need = "I can remove the 14 unused pages now; say go-ahead and I will.", confidence = 0.81 },
 		},
 		{
-			pane = 9203, state = "idle", title = "Test the phone layout", project = "radar-kit", age = 1500,
+			pane = 9203, state = "idle", title = "Test the phone layout", project = "raven-kit", age = 1500,
 			model = "Sonnet 5.5", from = "working", alert = true, session = 5, result = "done", nocache = true,
 			text = "The store review is still pending, so I cannot test the phone layout yet. Alex Kim has to approve the build first.",
 			context = 0.33, version = LATEST,
@@ -1755,8 +1755,8 @@ end
 -- turns that ask, offer, are blocked and are done, a dialog and a waiting one),
 -- 8 working and 6 idle. The working agents' progress and last tool come from
 -- the transcript files the feeder grows; the rest is what the fixture says.
-local PERF_PROJECTS = { "ledger-app", "radar-kit", "papyrus", "mailroom", "atlas-docs", "harbor-ci", "quill-notes", "pixel-forge" }
-local PERF_TAGS = { "LEDGER", "RADAR", "SHIP", "MAIL", "ATLAS", "HARBOR", "QUILL", "PIXEL" }
+local PERF_PROJECTS = { "ledger-app", "raven-kit", "papyrus", "mailroom", "atlas-docs", "harbor-ci", "quill-notes", "pixel-forge" }
+local PERF_TAGS = { "LEDGER", "RAVEN", "SHIP", "MAIL", "ATLAS", "HARBOR", "QUILL", "PIXEL" }
 local PERF_KINDS: { C.ReasonKind } = { "asks", "offers", "blocked", "done" }
 
 -- Quick actions (0.91.0, lib/quick.luau): one agent for each state an action
@@ -1804,7 +1804,7 @@ local function actions(): { Spec }
 			reason = reason("failed"),
 		},
 		{
-			pane = 9304, state = "idle", title = "DEPLOY: Ship the API", project = "radar-kit", age = 900,
+			pane = 9304, state = "idle", title = "DEPLOY: Ship the API", project = "raven-kit", age = 900,
 			model = "Opus 5.5", from = "working", alert = true, session = 5, result = "done", version = LATEST, context = 0.44,
 			text = "I cannot push: the deploy key is not on this host. I stopped here and changed nothing on the server.",
 			-- Stuck is a signal (a blocked to-do); the classifier never says it.
@@ -1989,7 +1989,7 @@ local function specs_of(name: string): { Spec }
 		} do
 			table.insert(built, {
 				pane = 9300 + i, state = "idle", from = "working", age = 60 + i,
-				title = example.title, project = "radar-kit", model = "Opus 5.5", session = 1,
+				title = example.title, project = "raven-kit", model = "Opus 5.5", session = 1,
 				text = if example.thresholds ~= nil then string.format("Fixture: warning at %d%%, error at %d%%.", example.thresholds.warn * 100, example.thresholds.bad * 100)
 					else "Fixture: missing omp thresholds stay neutral at 100%.",
 				context = example.value, context_thresholds = example.thresholds,
@@ -2615,12 +2615,12 @@ local RELEASE: { ScriptItem } = {
 }
 local REDESIGN_PROMPT = "Redesign the roster lanes: the lane headers should carry the control-room facts, and the cards should breathe on the phone."
 local REDESIGN: { ScriptItem } = {
-	stream_call("read", "/work/radar-kit/lanes.css", 1, ".lane { display: flex; }\n.lane-head { gap: 8px; }"),
-	stream_call("read", "/work/radar-kit/lib/v_lanes.luau", 1, "local Lanes = {}\n…"),
+	stream_call("read", "/work/raven-kit/lanes.css", 1, ".lane { display: flex; }\n.lane-head { gap: 8px; }"),
+	stream_call("read", "/work/raven-kit/lib/v_lanes.luau", 1, "local Lanes = {}\n…"),
 	stream_say("The lane header has room for the counts and the oldest wait. I will add them and tighten the card gaps on the phone."),
-	stream_call("edit", "/work/radar-kit/lanes.css", 1, "[lanes.css#A1B2]\nPUT 12.=14:\n+  gap: 6px;"),
+	stream_call("edit", "/work/raven-kit/lanes.css", 1, "[lanes.css#A1B2]\nPUT 12.=14:\n+  gap: 6px;"),
 	stream_think("At 390 px the cards need 6 px gaps, not 10, or the third card falls below the fold.", "**At 390 px the cards need 6 px gaps, not 10, or the third card falls below the fold.**\n\nThe lane header grows by one line with the counts, so the gap is the only room left. The Mac keeps 10 px."),
-	stream_call("edit", "/work/radar-kit/lanes.css", 1, "[lanes.css#C3D4]\nPUT >40:\n+@media (max-width: 640px) { .lane { gap: 6px; } }"),
+	stream_call("edit", "/work/raven-kit/lanes.css", 1, "[lanes.css#C3D4]\nPUT >40:\n+@media (max-width: 640px) { .lane { gap: 6px; } }"),
 	stream_call("bash", "bash tests/run.sh", 24, "ok tests/view_lanes.test.luau (88 checks)\nok tests/route.test.luau (140 checks)"),
 }
 

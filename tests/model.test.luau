@@ -633,14 +633,14 @@ end
 
 do
 	local projects = Model.projects(sample.list, NOW)
-	check("projects: needs first by earliest deadline, then count, then name", names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase", names(projects))
+	check("projects: needs first by earliest deadline, then count, then name", names(projects) == "ledger-app,papyrus,raven-kit,browser-kit,homebase", names(projects))
 	local by: { [string]: Model.Project } = {}
 	for _, p in projects do
 		by[p.name] = p
 	end
-	check("projects: the earliest needs deadline", by["ledger-app"].deadline == NOW - 600 and by["papyrus"].deadline == NOW + 60 and by["radar-kit"].deadline == nil and by["browser-kit"].deadline == nil)
-	local papyrus, radar_kit, browser_kit, homebase = by["papyrus"], by["radar-kit"], by["browser-kit"], by["homebase"]
-	check("projects: lane counts", papyrus.needs == 1 and radar_kit.needs == 1 and radar_kit.working == 1 and browser_kit.working == 2 and homebase.idle == 2)
+	check("projects: the earliest needs deadline", by["ledger-app"].deadline == NOW - 600 and by["papyrus"].deadline == NOW + 60 and by["raven-kit"].deadline == nil and by["browser-kit"].deadline == nil)
+	local papyrus, raven_kit, browser_kit, homebase = by["papyrus"], by["raven-kit"], by["browser-kit"], by["homebase"]
+	check("projects: lane counts", papyrus.needs == 1 and raven_kit.needs == 1 and raven_kit.working == 1 and browser_kit.working == 2 and homebase.idle == 2)
 	check("projects: a named project has a directory", by["ledger-app"].cwd == "/work/ledger-app")
 end
 
@@ -711,7 +711,7 @@ do
 	local projects = Model.projects(list, NOW)
 	check(
 		"projects: a place no agent's project names comes after projects with agents, by name",
-		names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase,alpha-tools,zeta-site",
+		names(projects) == "ledger-app,papyrus,raven-kit,browser-kit,homebase,alpha-tools,zeta-site",
 		names(projects)
 	)
 	local by: { [string]: Model.Project } = {}

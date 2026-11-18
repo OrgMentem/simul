@@ -25,7 +25,7 @@ Cases.HOME = "/Users/fixture"
 Cases.LATE_S = 12
 
 local DIRS: { [string]: string } = {
-	["radar-kit"] = "~/@dev/radar-kit",
+	["raven-kit"] = "~/@dev/raven-kit",
 	["tern-plugins"] = "~/@dev/tern-plugins",
 	["ledger-app"] = "~/@dev/ledger-app",
 	rumen = "~/@dev/rumen",
@@ -77,15 +77,15 @@ end
 
 function Cases.background(): { any }
 	return {
-		{ pane = 4294967310, title = "DEV-BG: Index the archive", project = "radar-kit", working = true, age = 420 },
+		{ pane = 4294967310, title = "DEV-BG: Index the archive", project = "raven-kit", working = true, age = 420 },
 		{ pane = 4294967311, title = "PIM-BG: Sort the inbox", project = "mailroom", working = false, age = 2400, needs = true },
 	}
 end
 
 -- The agent in a linked worktree: omp's `worktree.onStart` puts it outside
 -- ~/@dev, so its cwd is in no area; its second anchor is.
-local WORKTREE = "~/.omp/wt/radar-kit-focus"
-local WORKTREE_GIT = "gitdir: " .. Cases.HOME .. "/@dev/radar-kit/.git/worktrees/radar-kit-focus\n"
+local WORKTREE = "~/.omp/wt/raven-kit-focus"
+local WORKTREE_GIT = "gitdir: " .. Cases.HOME .. "/@dev/raven-kit/.git/worktrees/raven-kit-focus\n"
 
 local LATE = 9512
 
@@ -100,14 +100,14 @@ function Cases.specs(): { any }
 	return {
 		-- dev
 		{
-			pane = 9501, state = "working", title = "FOCUS-LEAD: Redesign the roster", project = "radar-kit", age = 720,
+			pane = 9501, state = "working", title = "FOCUS-LEAD: Redesign the roster", project = "raven-kit", age = 720,
 			model = "Opus 5.5", session = 1, version = "0.70.0", context = 0.52,
 			progress = { phase = "build", phase_i = 2, phase_n = 3, done = 6, total = 9, current = "Edit lanes.css" },
 			tool = { name = "edit", target = "lanes.css" },
 			hands = { { to = 9503, ago = 600 }, { to = 9510, ago = 600 } },
 		},
 		{
-			pane = 9502, state = "idle", title = "\u{eafe} FOCUS: Pick the focus control", project = "radar-kit", age = 300,
+			pane = 9502, state = "idle", title = "\u{eafe} FOCUS: Pick the focus control", project = "raven-kit", age = 300,
 			model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", context = 0.31, version = "0.70.0",
 			text = "Three designs are ready in the worktree. Which control do you want to keep?",
 			cache = { age = 300, ttl = 3600 }, wt = WORKTREE,

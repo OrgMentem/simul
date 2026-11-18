@@ -853,31 +853,31 @@ end
 
 -- project: nearest folder with .git, else the folder's own name.
 do
-	local repos = { ["/Users/me/@dev/radar"] = true }
+	local repos = { ["/Users/me/@dev/raven"] = true }
 	local function has_git(dir: string): boolean
 		return repos[dir] == true
 	end
-	check("project is the repo root", simul.project("/Users/me/@dev/radar/src/lib", has_git) == "radar")
-	check("project at the root itself", simul.project("/Users/me/@dev/radar", has_git) == "radar")
+	check("project is the repo root", simul.project("/Users/me/@dev/raven/src/lib", has_git) == "raven")
+	check("project at the root itself", simul.project("/Users/me/@dev/raven", has_git) == "raven")
 	check("project outside a repo is the folder", simul.project("/Users/me/notes/work", has_git) == "work")
 	check("project of unknown cwd is empty", simul.project("", has_git) == "")
-	check("project of a remote cwd is its folder", simul.project("/Users/me/@dev/radar/src", nil) == "src")
+	check("project of a remote cwd is its folder", simul.project("/Users/me/@dev/raven/src", nil) == "src")
 	-- A linked worktree (omp's `worktree.onStart: create`) is its main repo's project.
-	local wt = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = true, ["/Users/me/@dev/radar"] = true }
-	local files = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = "gitdir: /Users/me/@dev/radar/.git/worktrees/wt-20261107-002346-5a21faf\n" }
+	local wt = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = true, ["/Users/me/@dev/raven"] = true }
+	local files = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = "gitdir: /Users/me/@dev/raven/.git/worktrees/wt-20261107-002346-5a21faf\n" }
 	local function wt_git(dir: string): boolean
 		return wt[dir] == true
 	end
 	local function git_file(dir: string): string?
 		return files[dir]
 	end
-	check("a linked worktree is its repo's project", simul.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "radar")
-	check("a repo whose .git is a folder keeps its name", simul.project("/Users/me/@dev/radar", wt_git, git_file) == "radar")
+	check("a linked worktree is its repo's project", simul.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "raven")
+	check("a repo whose .git is a folder keeps its name", simul.project("/Users/me/@dev/raven", wt_git, git_file) == "raven")
 	local _, home = simul.repo("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file)
-	check("a linked worktree's folder in the main checkout", home == "/Users/me/@dev/radar/src", tostring(home))
-	local _, none = simul.repo("/Users/me/@dev/radar/src", wt_git, git_file)
+	check("a linked worktree's folder in the main checkout", home == "/Users/me/@dev/raven/src", tostring(home))
+	local _, none = simul.repo("/Users/me/@dev/raven/src", wt_git, git_file)
 	check("the main checkout has no home of its own", none == nil)
-	files["/Users/me/.omp/wt/x"] = "gitdir: /Users/me/@dev/radar/.git/modules/sub\n"
+	files["/Users/me/.omp/wt/x"] = "gitdir: /Users/me/@dev/raven/.git/modules/sub\n"
 	wt["/Users/me/.omp/wt/x"] = true
 	check("a submodule's .git file keeps its folder's name", simul.project("/Users/me/.omp/wt/x", wt_git, git_file) == "x")
 	local win = { ["C:\\work\\repo"] = true }

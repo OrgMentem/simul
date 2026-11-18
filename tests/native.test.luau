@@ -238,7 +238,7 @@ do
 	check("and takes no edit", not Native.event(r, edit("main.x", 0, 0, "", 0, 0), h))
 	-- A project page's logo path (lib/v_page.luau).
 	r.ui.sheet = nil
-	r.ui.page = { name = "radar-kit" }
+	r.ui.page = { name = "raven-kit" }
 	check("a page with no edit has no path", Native.path(r, h) == nil)
 	r.ui.page.edit = { text = "/a.png", cursor = 6 }
 	local Page = require("../lib/v_page")

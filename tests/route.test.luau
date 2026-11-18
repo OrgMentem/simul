@@ -505,7 +505,7 @@ end
 do
 	for _, kind in { "close", "interrupt", "restart" } do
 		local sheet = Route.sheet(kind, 105)
-		sheet.identity = { pane = 105, cwd = "/work/radar-kit", session = 5, state = "working", since = 1 }
+		sheet.identity = { pane = 105, cwd = "/work/raven-kit", session = 5, state = "working", since = 1 }
 		if kind == "restart" then
 			Route.extra(sheet).targets = Route.targets(sample.list)
 		end
@@ -526,7 +526,7 @@ do
 		check(kind .. ": switching back returns to the confirm button", sheet.cancel == false and Route.outcome(sheet, sample.list) ~= nil)
 	end
 	local close = Route.sheet("close", 105)
-	close.identity = { pane = 105, cwd = "/work/radar-kit", session = 5, state = "working", since = 1 }
+	close.identity = { pane = 105, cwd = "/work/raven-kit", session = 5, state = "working", since = 1 }
 	close.cancel = false
 	local outcome = Route.outcome(close, sample.list)
 	check("a confirmed close names the pane and the identity the block saw", outcome ~= nil and outcome.pane == 105 and outcome.identity.state == "working")

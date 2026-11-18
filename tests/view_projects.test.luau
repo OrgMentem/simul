@@ -147,14 +147,14 @@ end
 
 -- The sample list: 5 projects. Needs-you projects come
 -- first by earliest deadline (ledger-app's is past, papyrus's 60 s away,
--- radar-kit has no known deadline), then by agent count and name.
+-- raven-kit has no known deadline), then by agent count and name.
 local sample_ctx = ctx_of(sample.list)
 local sample_root = tree(sample_ctx)
 do
 	local names = box_names(sample_root)
 	check(
 		"sample: box order",
-		table.concat(names, ",") == "ledger-app,papyrus,radar-kit,browser-kit,homebase",
+		table.concat(names, ",") == "ledger-app,papyrus,raven-kit,browser-kit,homebase",
 		table.concat(names, ",")
 	)
 end
@@ -231,9 +231,9 @@ do
 		end
 	end
 	check("strip: the view's children are its columns, and theirs the project cards alone", only_boxes and cards == 5)
-	local radar = Fake.path(sample_root, box_path(sample_root, 3)) :: Fake.Node
+	local raven = Fake.path(sample_root, box_path(sample_root, 3)) :: Fake.Node
 	local keys = {}
-	for _, child in radar.c do
+	for _, child in raven.c do
 		table.insert(keys, child.p.key)
 	end
 	check("lines: the head and closed editor, then agents in lane order", table.concat(keys, ",") == "head,new,a104,a105", table.concat(keys, ","))
@@ -271,16 +271,16 @@ do
 		local extra = Route.extra(sheet) :: any
 		extra.step = step
 		extra.filter = { text = "", cursor = 0 }
-		extra.form = { cwd = "/work/radar-kit", prompt = { text = "go on", cursor = 5 } }
+		extra.form = { cwd = "/work/raven-kit", prompt = { text = "go on", cursor = 5 } }
 		ctx.ui.sheet = sheet
 		local root = tree(ctx)
 		local overlay = Fake.path(root, path) :: Fake.Node
 		local editor = Fake.path(root, path .. ".editor") :: Fake.Node
 		check("plus: step " .. tostring(step) .. " keeps only the closed editor", Fake.has_class(overlay, "is-closed") and overlay.c ~= nil and #overlay.c == 1 and editor.p.text == "" and editor.p.placeholder == "" and not Fake.has_class(editor, "is-active"))
-		check("plus: the card keeps its button while the form is open", Fake.act(Fake.path(root, box_path(root, 3) .. ".head.plus") :: Fake.Node) == "new-here=/work/radar-kit")
+		check("plus: the card keeps its button while the form is open", Fake.act(Fake.path(root, box_path(root, 3) .. ".head.plus") :: Fake.Node) == "new-here=/work/raven-kit")
 		check("plus: no pending line without a resume", #Fake.by_class(root, "ar-pres") == 0)
 	end
-	check("plus: the box index maps focus to its directory", Projects.cwd_of(ctx.list, 3, NOW) == "/work/radar-kit")
+	check("plus: the box index maps focus to its directory", Projects.cwd_of(ctx.list, 3, NOW) == "/work/raven-kit")
 end
 
 -- The header.
@@ -315,8 +315,8 @@ do
 		check(string.format("row %d says %q", pane, want), got == want, tostring(got))
 	end
 	says(101, "ledger-app", "asks")
-	says(104, "radar-kit", "blocked · 2 to-dos open")
-	says(105, "radar-kit", "Phase 2 of 2 · 6/9")
+	says(104, "raven-kit", "blocked · 2 to-dos open")
+	says(105, "raven-kit", "Phase 2 of 2 · 6/9")
 	says(106, "browser-kit", "3/5")
 	says(107, "browser-kit", "awaits")
 	says(108, "homebase", "40m")
@@ -362,7 +362,7 @@ do
 
 	local row = row_at(sample_root, i_of("ledger-app"), 101)
 	check("row: act opens the card", row ~= nil and Fake.act(row) == "card=101")
-	local working = row_at(sample_root, i_of("radar-kit"), 105)
+	local working = row_at(sample_root, i_of("raven-kit"), 105)
 	check("row: a working agent has omp's spinner", working ~= nil and Fake.find(working, function(n)
 		return n.k == "spinner"
 	end) ~= nil)
@@ -473,7 +473,7 @@ do
 	local names = box_names(past_root)
 	local i_ledger = table.find(names, "ledger-app") :: number
 	local i_papyrus = table.find(names, "papyrus") :: number
-	local i_radar = table.find(names, "radar-kit") :: number
+	local i_raven = table.find(names, "raven-kit") :: number
 	local ledger = Fake.path(past_root, box_path(past_root, i_ledger)) :: Fake.Node
 	local kids = ledger.c or {}
 	local last = kids[#kids]
@@ -492,8 +492,8 @@ do
 	local papyrus = Fake.path(past_root, box_path(past_root, i_papyrus)) :: Fake.Node
 	local only = Fake.by_key(papyrus, "past")
 	check("past: one past session, no older button", only ~= nil and Fake.by_key(only :: Fake.Node, "older") == nil and state_of(only :: Fake.Node) == "10m")
-	local radar = Fake.path(past_root, box_path(past_root, i_radar)) :: Fake.Node
-	check("past: a card whose directory has no past session has no last line", Fake.by_key(radar, "past") == nil)
+	local raven = Fake.path(past_root, box_path(past_root, i_raven)) :: Fake.Node
+	check("past: a card whose directory has no past session has no last line", Fake.by_key(raven, "past") == nil)
 	check("past: a directory no card shows draws nothing", string.find(Fake.text(past_root), "Not shown", 1, true) == nil)
 	local unknown_ctx = ctx_of(list_of({ agent(501, "idle", "") }))
 	unknown_ctx.past = PAST
@@ -695,13 +695,13 @@ do
 	local function box_of(project: string): number
 		return table.find(names, project) :: number
 	end
-	local i_radar, i_ledger = box_of("radar-kit"), box_of("ledger-app")
+	local i_raven, i_ledger = box_of("raven-kit"), box_of("ledger-app")
 
 	local root = tree(open_ctx(105, true))
-	local card = row_at(root, i_radar, 105) :: Fake.Node
+	local card = row_at(root, i_raven, 105) :: Fake.Node
 	check("place: a working agent's line opens as its full card in its project card", Fake.has_class(card, "ar-card") and Fake.has_class(card, "is-open") and Fake.has_class(card, "is-working"))
-	local radar = Fake.path(root, box_path(root, i_radar)) :: Fake.Node
-	check("place: the card has the line's key and its place; the other line stays a line", Fake.has_class(row_at(root, i_radar, 104) :: Fake.Node, "ar-prow") and #Fake.by_class(radar, "ar-prow") == 1)
+	local raven = Fake.path(root, box_path(root, i_raven)) :: Fake.Node
+	check("place: the card has the line's key and its place; the other line stays a line", Fake.has_class(row_at(root, i_raven, 104) :: Fake.Node, "ar-prow") and #Fake.by_class(raven, "ar-prow") == 1)
 	check("place: only that card is open, the view is the projects view", #Fake.by_class(root, "is-open") == 1 and root.p.key == "main")
 	check("place: the open working card has its close icon (the git block is in its menu, 0.79.0), its stop in the reply field", #Fake.by_class(card, "ar-card-x") == 1 and #Fake.by_class(Fake.by_key(card, "reply") :: Fake.Node, "ar-reply-stop") == 1)
 	check("place: its header closes it back to its line (Route.tap)", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "head=105" and Route.tap(open_ctx(105, true).ui, 105, nil, true) == "close")
@@ -726,7 +726,7 @@ do
 	check("place: the order's path is the open card's, so the reveal and the focus meet it", (function()
 		for _, entry in Projects.order(ctx) do
 			if entry.pane == 105 then
-				return entry.path == C.path_project_agent(col_of(tree(ctx), i_radar), i_radar, 105)
+				return entry.path == C.path_project_agent(col_of(tree(ctx), i_raven), i_raven, 105)
 			end
 		end
 		return false
@@ -771,8 +771,8 @@ do
 	local got = marks(root, i_ledger)
 	check("carousel: the open card's project lines name their distance, the last line after the agents", got == "a101:cs-n0 a103:cs-n1+cs-below past:cs-n2+cs-below", got)
 	check("carousel: the last line is seen by its place", state.seen.p1 == 2 and state.seen.a101 == 0)
-	local i_radar = table.find(names, "radar-kit") :: number
-	check("carousel: another project card's lines have no distance", string.find(marks(root, i_radar), "cs-", 1, true) == nil, marks(root, i_radar))
+	local i_raven = table.find(names, "raven-kit") :: number
+	check("carousel: another project card's lines have no distance", string.find(marks(root, i_raven), "cs-", 1, true) == nil, marks(root, i_raven))
 	check("carousel: a step between the card's agent lines rolls them", Carousel.step(state, 101, 103, 0))
 	check("carousel: a step to another project card's line does not", not Carousel.step(state, 101, 105, 0))
 	local tail_ctx = ctx_of(sample.list, nil, 107)
@@ -798,13 +798,13 @@ do
 	local ctx = with({})
 	local root = tree(ctx)
 	local names = box_names(root)
-	local at = table.find(names, "radar-kit") :: number
+	local at = table.find(names, "raven-kit") :: number
 	local head = Fake.path(root, box_path(root, at) .. ".head") :: Fake.Node
 	local icon = Fake.by_key(head, "page") :: Fake.Node
-	check("page: the header has a sliders icon that opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=radar-kit" and icon.p.title == "Settings for radar-kit")
-	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=radar-kit")
-	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=radar-kit")
-	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:radar-kit")
+	check("page: the header has a sliders icon that opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=raven-kit" and icon.p.title == "Settings for raven-kit")
+	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=raven-kit")
+	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=raven-kit")
+	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:raven-kit")
 	local unknown = Fake.path(many_root, box_path(many_root, box_count(many_root)) .. ".head") :: Fake.Node
 	check("page: the unknown project has no page", Fake.by_key(unknown, "page") == nil)
 
@@ -819,29 +819,29 @@ do
 	for i = 3, #pnames do table.insert(after, pnames[i]) end
 	check("pins: the others keep their order", table.concat(after, ",") == table.concat(rest, ","), table.concat(after, ","))
 
-	local before = Model.color("radar-kit")
-	local recoloured = with({ colors = { ["radar-kit"] = if before == 3 then 4 else 3 } })
+	local before = Model.color("raven-kit")
+	local recoloured = with({ colors = { ["raven-kit"] = if before == 3 then 4 else 3 } })
 	local rroot = tree(recoloured)
-	local rbox = Fake.path(rroot, box_path(rroot, table.find(box_names(rroot), "radar-kit") :: number)) :: Fake.Node
+	local rbox = Fake.path(rroot, box_path(rroot, table.find(box_names(rroot), "raven-kit") :: number)) :: Fake.Node
 	check("colour: a colour from the settings wins over the name's", Fake.has_class(rbox, "is-c" .. (if before == 3 then 4 else 3)) and not Fake.has_class(rbox, "is-c" .. before))
 
 	local plain = with({})
-	local plus = Fake.by_key(Fake.path(tree(plain), box_path(tree(plain), table.find(box_names(tree(plain)), "radar-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
-	check("primary: with no setting the plus starts in the card's folder", Fake.act(plus) == "new-here=/work/radar-kit")
-	local other = with({ primary = { ["radar-kit"] = "/work/radar-kit-2" } })
+	local plus = Fake.by_key(Fake.path(tree(plain), box_path(tree(plain), table.find(box_names(tree(plain)), "raven-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
+	check("primary: with no setting the plus starts in the card's folder", Fake.act(plus) == "new-here=/work/raven-kit")
+	local other = with({ primary = { ["raven-kit"] = "/work/raven-kit-2" } })
 	local oroot = tree(other)
-	local oplus = Fake.by_key(Fake.path(oroot, box_path(oroot, table.find(box_names(oroot), "radar-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
-	check("primary: a folder the project does not know is ignored", Fake.act(oplus) == "new-here=/work/radar-kit")
-	local known = with({ primary = { ["radar-kit"] = "/work/radar-kit-2" } })
+	local oplus = Fake.by_key(Fake.path(oroot, box_path(oroot, table.find(box_names(oroot), "raven-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
+	check("primary: a folder the project does not know is ignored", Fake.act(oplus) == "new-here=/work/raven-kit")
+	local known = with({ primary = { ["raven-kit"] = "/work/raven-kit-2" } })
 	for _, a in (known.list :: C.List).agents do
-		if a.project == "radar-kit" then
-			a.home = "/work/radar-kit-2"
+		if a.project == "raven-kit" then
+			a.home = "/work/raven-kit-2"
 			break
 		end
 	end
 	local kroot = tree(known)
-	local kplus = Fake.by_key(Fake.path(kroot, box_path(kroot, table.find(box_names(kroot), "radar-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
-	check("primary: one of the project's own folders moves the plus there", Fake.act(kplus) == "new-here=/work/radar-kit-2")
+	local kplus = Fake.by_key(Fake.path(kroot, box_path(kroot, table.find(box_names(kroot), "raven-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
+	check("primary: one of the project's own folders moves the plus there", Fake.act(kplus) == "new-here=/work/raven-kit-2")
 	for _, a in (known.list :: C.List).agents do
 		a.home = nil
 	end

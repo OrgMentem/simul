@@ -35,7 +35,7 @@ local list: C.List = {
 		},
 		{
 			pane = 104, lane = "needs", state = "idle", since = now - 1500,
-			title = "Test the phone layout", project = "radar-kit", cwd = "/work/radar-kit",
+			title = "Test the phone layout", project = "raven-kit", cwd = "/work/raven-kit",
 			session = 5, model = "Sonnet 5.5",
 			text = "The store review is still pending, so I cannot test the phone layout yet. Everything else is done.",
 			reason = { kind = "blocked", source = "classifier", need = "The store review is still pending, so I cannot test the phone layout yet.", confidence = 0.88, open_todos = 2 },
@@ -52,7 +52,7 @@ local list: C.List = {
 		},
 		{
 			pane = 105, lane = "working", state = "working", since = now - 720,
-			title = "Redesign the roster", project = "radar-kit", cwd = "/work/radar-kit",
+			title = "Redesign the roster", project = "raven-kit", cwd = "/work/raven-kit",
 			session = 5, model = "Opus 5.5",
 			progress = { phase = "build", phase_i = 2, phase_n = 2, done = 6, total = 9, current = "Edit lanes.css" },
 			tool = { name = "edit", target = "lanes.css" },

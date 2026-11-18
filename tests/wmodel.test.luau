@@ -528,7 +528,7 @@ do
 		mk(2, "working", NOW - 100, { project = "ledger", context = { value = 0.9 }, launch = launch("18.1.0"), latest = "18.2.0" }),
 		mk(3, "idle", NOW - 5000, { project = "", context = { value = 0.5 } }),
 		mk(4, "parked", NOW - 100, { project = "", parked = true }),
-		mk(6, "idle", NOW - 700, { project = "radar", launch = launch("18.2.0"), latest = "18.2.0" }),
+		mk(6, "idle", NOW - 700, { project = "raven", launch = launch("18.2.0"), latest = "18.2.0" }),
 	}
 	local others: { C.Other } = { { window = "2", needs = 1, working = 0, idle = 2, bar = false } }
 	local source = {

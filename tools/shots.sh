@@ -933,6 +933,7 @@ if [ "${1:-}" = native ]; then
 fi
 if [ "${1:-}" = widget ]; then
 	"$SB" --plugin "$here" --widgets '[{"id":"status"},{"id":"simul/queue"},{"id":"simul/queue","style":"text"}]' "$NAME" start
+	t key escape # a fresh Tern opens its macOS permissions sheet over the window
 	t size 1280 860
 	t theme dark
 	scenario baseline

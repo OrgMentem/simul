@@ -539,8 +539,10 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		summaries = Past.summaries(),
 		layers = (roster :: any).focus_layers or Layers.view(),
 		roots_env = tern.getenv("SIMUL_ROOTS"),
-		-- Closes waiting for their undo time (lib/close_undo.luau).
+		-- Closes waiting for their undo time (lib/close_undo.luau): out of
+		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
+		undo = require("./lib/close_undo").newest(roster),
 		-- The card's answers to forms (omp's drawer in the open card), and the
 		-- roster's own `ui`, which a crew member's view copies.
 		forms = roster.forms,

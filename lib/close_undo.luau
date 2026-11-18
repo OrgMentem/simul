@@ -5,11 +5,13 @@
 -- prefer B"; "6s").
 --
 -- The close × (and `x`, and the menu's close) in needs you, working and idle
--- opens no sheet: the card folds at once to one line where it was (its title,
--- Undo and a line that drains for the undo time; lib/v_card.luau draws it from
--- ctx.held), and the next card opens, as after the sheet's confirm (0.94.2).
+-- opens no sheet: the card leaves its lane at once (lib/v_lanes.luau leaves
+-- ctx.held out), the next card opens, as after the sheet's confirm (0.94.2),
+-- and Undo waits in the one row (lib/v_row.luau, from ctx.undo; 0.161.0,
+-- user, 2026-11-18, of the undo-nav prototype: the undo line in the card's
+-- place "blocks the user from tapping in that direction (prev/next)").
 -- The close itself waits: nothing goes to the window until the undo time ends.
--- An undo (the line's button, `u`, or ⌘Z) sends nothing; the card comes back
+-- An undo (the row's Undo, `u`, or ⌘Z) sends nothing; the card comes back
 -- and opens again. A working agent keeps the close sheet: its close ends a
 -- turn in progress ("maybe only the working lane should have a confirmation
 -- prompt"). A background agent's close keeps its sheet as well.
@@ -84,7 +86,7 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 	render(roster)
 end
 
--- Starts the shared clock again; each held card stays folded until it ends
+-- Starts the shared clock again; each held card stays out of its lane until it ends
 -- (its leaving mark, roster.luau `recent`, is stamped to the clock's end).
 local function restart(roster: any, hooks: Hooks)
 	local s = state_of(roster)
@@ -109,11 +111,10 @@ local function restart(roster: any, hooks: Hooks)
 end
 
 -- roster.luau perform, after open_confirm made the close sheet for `pane`:
--- true when the close is held (the sheet is gone, the card folded, and the
--- card out of the lane's keyboard order: hooks.refresh); false leaves the
+-- true when the close is held (the sheet is gone, and the card out of its
+-- lane and of the lane's keyboard order: hooks.refresh); false leaves the
 -- sheet up (a working agent, a background agent, a crew's card, whose crew
--- drawing replaces a card's own, or the projects view, whose agent lines
--- draw no undo line).
+-- drawing replaces a card's own, or the projects view).
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
 	if extra.background ~= nil or roster.ui.view ~= "agents" then
@@ -151,7 +152,7 @@ function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): number?
 end
 
 -- Whether `pane` waits for its undo time (roster.luau leaves it out of the
--- lanes' keyboard order, so j and k never land on its undo line).
+-- lanes' keyboard order, as the view leaves it out of the lanes).
 function CloseUndo.held(roster: any, pane: number): boolean
 	local s = roster.close_undo
 	return s ~= nil and s.held[pane] ~= nil
@@ -159,7 +160,7 @@ end
 
 -- roster.luau select_pane: a held card selected on purpose (the one row's
 -- history or tier menu, its line in the projects view) is taken back, as
--- its Undo does, so no path selects a card that draws only its undo line.
+-- its Undo does, so no path selects a card the lanes do not draw.
 function CloseUndo.claim(roster: any, pane: number)
 	local s = roster.close_undo
 	if s == nil or s.held[pane] == nil or s.hooks == nil then
@@ -170,7 +171,8 @@ function CloseUndo.claim(roster: any, pane: number)
 	pcall(hooks.refresh, roster)
 end
 
--- What the view draws (ctx.held): the held cards by pane; nil with none.
+-- What the view leaves out of the lanes (ctx.held): the held cards by pane;
+-- nil with none.
 function CloseUndo.view(roster: any): { [number]: { title: string, gen: number } }?
 	local s = roster.close_undo
 	if s == nil or #s.order == 0 then
@@ -181,6 +183,19 @@ function CloseUndo.view(roster: any): { [number]: { title: string, gen: number }
 		out[pane] = { title = h.title, gen = h.gen }
 	end
 	return out
+end
+
+-- What the row's Undo shows (ctx.undo): the newest held close, which a tap
+-- takes back, the clock's gen (it keys the draining parts) and how many
+-- closes wait; nil with none.
+function CloseUndo.newest(roster: any): { pane: number, title: string, gen: number, count: number }?
+	local s = roster.close_undo
+	local pane = if s ~= nil then s.order[#s.order] else nil
+	local h = if pane ~= nil then s.held[pane] else nil
+	if h == nil then
+		return nil
+	end
+	return { pane = pane :: number, title = h.title, gen = h.gen, count = #s.order }
 end
 
 return CloseUndo

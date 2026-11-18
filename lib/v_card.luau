@@ -177,8 +177,8 @@ end
 
 -- The corner icons (user, 2026-10-31). The × closes the agent (as `x`
 -- does), on every card that has one: a working agent's close sheet asks
--- first; elsewhere the card folds to its undo line and the close waits for
--- the undo time (lib/close_undo.luau, 0.97.0). A
+-- first; elsewhere the card leaves its lane and the close waits for the
+-- undo time, its Undo in the one row (lib/close_undo.luau, 0.97.0). A
 -- parked agent's row ends with bring back (as `b` does): an arrow into a tab,
 -- Tern's `log-in` icon.
 -- A working agent's stop opens the interrupt sheet (as `i` does): Ctrl-C ends
@@ -197,21 +197,6 @@ end
 
 local function unpark_icon(agent: C.Agent): any
 	return U.ibutton("unpark", "log-in", "Bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
-end
-
--- A close waiting for its undo time (lib/close_undo.luau, ctx.held): the card
--- folds to its header, the title and Undo, over a line that drains for the
--- undo time (keyed by the shared clock's gen, so it starts again with each
--- close or undo). User, 2026-11-12, of the prototype: "I prefer B".
-local function held_line(ctx: C.ViewCtx, agent: C.Agent, held: { title: string, gen: number }): any
-	return U.el("div", { class = "ar-card is-" .. agent.lane .. " is-held", key = "a" .. agent.pane }, {
-		-- A one-line row (`is-row`, as an idle card's), so it fits the
-		-- carousel's header slot next to the open card.
-		Card.head_row({ class = "ar-card-main is-row", key = "main" }, U.text("ar-card-title", held.title, "title"), nil, nil, {
-			U.button("undo", "Undo", "close-undo=" .. agent.pane, { class = "is-primary", caps = Card.key("close-undo", "cards", ctx), title = "Undo the close" }),
-		}),
-		U.el("span", { key = "drain" .. held.gen, class = "ar-held-drain" }),
-	})
 end
 
 -- The muted check at the end of a dismissed agent's idle row, before its age:
@@ -1778,10 +1763,6 @@ end
 -- without the open card under the `quiet` setting: the carousel's classes
 -- (lib/carousel.luau).
 function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
-	local held = if ctx.held ~= nil then ctx.held[agent.pane] else nil
-	if held ~= nil then
-		return held_line(ctx, agent, held)
-	end
 	local open = ctx.ui.open == agent.pane and ctx.glide_hold ~= agent.pane
 	-- Share the rendered scroller with the roster, including a crew member
 	-- drawn through a cloned context. A card with no text has no target.

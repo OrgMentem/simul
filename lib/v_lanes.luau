@@ -164,7 +164,21 @@ local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	return out
 end
 
-local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
+local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Agent }): any
+	-- A close in its undo time leaves its lane at once, so the neighbours
+	-- close up and take a tap; its Undo is in the one row (0.161.0; user,
+	-- 2026-11-18: the undo line in the card's place "blocks the user from
+	-- tapping in that direction (prev/next) until done"). roster.order leaves
+	-- it out too, so a glide's ghost index matches these cards.
+	local agents = all
+	if ctx.held ~= nil then
+		agents = {}
+		for _, agent in all do
+			if ctx.held[agent.pane] == nil then
+				table.insert(agents, agent)
+			end
+		end
+	end
 	local kids: { any } = {}
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
@@ -194,9 +208,7 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	-- counted, it left the open card a header's room short when it went, the
 	-- lane's scroll end came up, and the card sat lower, then grew to the full
 	-- room as the list dropped the agent and ran off the lane's bottom (user,
-	-- 2026-11-13, after the undo time of a close of a lane's last card). A
-	-- close still in its undo time (ctx.held) counts: its undo line needs the
-	-- room.
+	-- 2026-11-13, after the undo time of a close of a lane's last card).
 	local at: number? = nil
 	if held and ghost ~= nil then
 		at = ghost.index - 0.5
@@ -209,7 +221,6 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	end
 	local function gone(agent: C.Agent): boolean
 		return ctx.leaving ~= nil and ctx.leaving[agent.pane] == true
-			and (ctx.held == nil or ctx.held[agent.pane] == nil)
 	end
 	local first_in, last_in = 1, #agents
 	while first_in < #agents and gone(agents[first_in]) do

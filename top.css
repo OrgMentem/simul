@@ -229,3 +229,70 @@
 }
 /* end short copy */
 
+/* Undo (lib/v_row.luau `undo`, 0.161.0): a close in its undo time. The Mac: a
+   pill before ＋, Undo and the title, over a draining line. The phone, by the
+   room the row leaves: the gap between find and ＋ shows the pill (`↶ Undo`)
+   when it is 72 px or wider, else the ring (the flex-basis switch below: a
+   basis of (72px − 100%) × 999 is huge in a narrower gap, so that item takes
+   the visible first line alone and the other wraps under it, out of sight;
+   in a wider gap it is 0); no gap (find holds a search, or a screen under
+   371 px) puts the ring in ＋'s place. The ring runs out clockwise from the
+   top: two half discs in the spent colour, the left one turning, and a mask
+   until it passes the bottom (no animatable conic angle). */
+.ar-row-undo { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
+.ar-row-undo3 { display: none; }
+.ar-app .ar-row .ar-un-pill {
+	position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 34px;
+	box-sizing: border-box; padding: 0 13px 0 11px; overflow: hidden; border: 1px solid var(--accent); border-radius: 22px;
+	background: rgb(from var(--accent) r g b / 14%); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); white-space: nowrap;
+	animation: ar-un-pop .3s ease-out both;
+}
+.ar-un-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); font-weight: 400; }
+.ar-un-n { position: absolute; top: 0; right: 10px; z-index: 5; min-width: 14px; padding: 0 3px; border: 1.5px solid var(--ar-surface); border-radius: 8px; background: var(--accent); color: var(--ar-surface); font: 700 10px/11px var(--sans); text-align: center; }
+.ar-un-drain { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: ar-drain 6s linear both; }
+.ar-app .ar-row .ar-un-ring { position: relative; display: none; justify-content: center; min-width: 0; height: 44px; padding: 0; overflow: hidden; border: 0; background: none; }
+.ar-un-dial, .ar-un-face { position: absolute; left: 50%; width: 44px; height: 44px; margin-left: -22px; overflow: hidden; border-radius: 22px; background: var(--accent); }
+.ar-un-dial > * { position: absolute; width: 22px; height: 44px; background: color-mix(in srgb, var(--accent) 16%, var(--ar-surface)); animation: ar-un-half 6s linear both; }
+.ar-un-rs { z-index: 2; border-radius: 22px 0 0 22px; transform-origin: 100% 50%; animation-name: ar-un-turn; }
+.ar-un-rf { left: 22px; border-radius: 0 22px 22px 0; }
+.ar-un-rm { z-index: 3; background: var(--accent); animation-direction: reverse; }
+.ar-un-face { top: 3px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin-left: -19px; background: var(--ar-surface); color: var(--sf-c-accent); }
+.ar-un-ring > .ar-un-n { right: auto; left: calc(50% + 8px); }
+@keyframes ar-un-pop { 0% { opacity: 0; transform: scale(0.6); } }
+@keyframes ar-drain { to { transform: scaleX(0); } }
+@keyframes ar-un-turn { to { transform: rotate(360deg); } }
+@keyframes ar-un-half { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+	.ar-app .ar-row .ar-un-pill, .ar-un-drain, .ar-un-dial > * { animation: none; }
+}
+@media (max-width: 640px) {
+	/* + short: tools/short_css.py */
+	.ar-app .ar-row .ar-row-undo { flex: 1 1 0; flex-wrap: wrap; height: 44px; overflow: hidden; }
+	.ar-app .ar-row.is-find-idle:has(> .ar-row-undo) > .ar-row-fill, .ar-app .ar-row:not(.is-find-idle) > .ar-row-undo, .ar-app .ar-row:not(.is-find-idle):not(.is-open):has(> .ar-row-undo3) > .ar-row-new { display: none; }
+	.ar-app .ar-row:not(.is-find-idle):not(.is-open) > .ar-row-undo3 { display: flex; }
+	.ar-app .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
+	.ar-app .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
+	.ar-app .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	.ar-app .ar-row .ar-row-undo { flex: 1 1 0; flex-wrap: wrap; height: 44px; overflow: hidden; }
+	.ar-app .ar-row.is-find-idle:has(> .ar-row-undo) > .ar-row-fill, .ar-app .ar-row:not(.is-find-idle) > .ar-row-undo, .ar-app .ar-row:not(.is-find-idle):not(.is-open):has(> .ar-row-undo3) > .ar-row-new { display: none; }
+	.ar-app .ar-row:not(.is-find-idle):not(.is-open) > .ar-row-undo3 { display: flex; }
+	.ar-app .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
+	.ar-app .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
+	.ar-app .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
+}
+/* end short copy */
+
+/* Upright, the pill has room for `↶ Undo` alone; on its side, the title too.
+   A screen under 371 px leaves the gap under 44 px: the ring in ＋'s place. */
+@media (max-width: 640px) {
+	.ar-app .ar-row .ar-un-t { display: none; }
+}
+@media (max-width: 370px) {
+	.ar-app .ar-row > .ar-row-undo, .ar-app .ar-row:not(.is-open):has(> .ar-row-undo3) > .ar-row-new { display: none; }
+	.ar-app .ar-row.is-find-idle:has(> .ar-row-undo3) > .ar-row-fill { display: flex; }
+	.ar-app .ar-row:not(.is-open) > .ar-row-undo3 { display: flex; }
+}
+

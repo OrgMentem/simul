@@ -23,6 +23,14 @@
 --           find's does (user, 2026-11-11: "pop the keyboard to filter on
 --           first press ... the input row should replace the menu row, as it
 --           does on the find"). No hold: it is a field
+--   undo    while a close waits for its undo time (lib/close_undo.luau), its
+--           Undo, before ＋ (0.161.0; user, 2026-11-18, of the undo-nav
+--           prototype: "A1 ... we'll need to contract to A2 then A3 as space
+--           decreases"). The Mac: a pill with Undo and the title. The phone,
+--           by the room the row leaves it (top.css): in the gap between find
+--           and ＋ a pill, `↶ Undo`; a narrower gap, a round button whose
+--           ring runs out over the undo time; no gap (find holds a search,
+--           or a screen too narrow), that button in ＋'s place
 --   lane    the lane toggle: the lane shown (lit, its word and place) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
 --           idle back to needs; a hold lists the agents you left, then idle
@@ -368,6 +376,47 @@ local function plus(): any
 	}, kids)
 end
 
+-- Undo ---------------------------------------------------------------------------------
+
+-- The ring that runs out over the undo time, clockwise from the top: two half
+-- discs in the spent colour, the left one turning, and a mask that hides it
+-- until it passes the bottom (Tern's CSS animates no conic angle).
+local function ring_button(key: string, act: string, label: string, u: any): any
+	local kids: { any } = {
+		U.el("span", { key = "dial" .. u.gen, class = "ar-un-dial" }, {
+			U.el("span", { key = "s", class = "ar-un-rs" }),
+			U.el("span", { key = "f", class = "ar-un-rf" }),
+			U.el("span", { key = "m", class = "ar-un-rm" }),
+		}),
+		U.el("span", { key = "face", class = "ar-un-face" }, { U.icon("undo") }),
+	}
+	if u.count > 1 then
+		table.insert(kids, U.text("ar-un-n", tostring(u.count), "n"))
+	end
+	return U.el("button", { key = key, class = "ar-un-ring", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, kids)
+end
+
+-- The newest held close's Undo (ctx.undo), nil with none: `undo` holds the
+-- ring and the pill, of which the gap shows one (top.css); `undo3` the ring
+-- that stands in ＋'s place when there is no gap.
+local function undo(ctx: C.ViewCtx): (any?, any?)
+	local u = ctx.undo
+	if u == nil then
+		return nil, nil
+	end
+	local act = "close-undo=" .. u.pane
+	local label = "Undo the close of " .. u.title .. (if u.count > 1 then string.format(" (%d wait; each takes the newest back)", u.count) else "") .. " (u)"
+	local pill: { any } = { U.icon("undo"), U.text("ar-un-l", "Undo", "l"), U.text("ar-un-t", u.title, "t") }
+	if u.count > 1 then
+		table.insert(pill, U.text("ar-un-n", tostring(u.count), "n"))
+	end
+	table.insert(pill, U.el("span", { key = "drain" .. u.gen, class = "ar-un-drain" }))
+	return U.div("ar-row-undo", {
+		ring_button("ring", act, label, u),
+		U.el("button", { key = "pill", class = "ar-un-pill", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, pill),
+	}, "undo"), U.div("ar-row-undo3", { ring_button("ring", act, label, u) }, "undo3")
+end
+
 -- The form at step 1 on a narrow screen (`row`): ‹, then the same field, the
 -- project search or a new project's name, which ⟶ takes on to the message.
 -- The × and ⟶ carry fields, so their taps keep the keyboard up.
@@ -460,6 +509,11 @@ function Row.render(ctx: C.ViewCtx): any
 		table.insert(kids, Top.layers(ctx))
 	end
 	table.insert(kids, U.div("ar-fill ar-row-fill", {}, "fill"))
+	local gap, plus_place = undo(ctx)
+	if gap ~= nil and plus_place ~= nil then
+		table.insert(kids, gap)
+		table.insert(kids, plus_place)
+	end
 	table.insert(kids, plus())
 	table.insert(kids, lane_toggle(ctx))
 	table.insert(kids, U.ibutton("cfg", "sliders", "Settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))

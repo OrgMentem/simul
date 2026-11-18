@@ -1919,9 +1919,11 @@ export type ViewCtx = {
 	arrived: { [number]: boolean }?,
 	bumped: { [string]: boolean }?,
 	leaving: { [number]: boolean }?,
-	-- Closes waiting for their undo time (lib/close_undo.luau), by pane: each
-	-- card is drawn as its undo line. `gen` keys the draining line.
+	-- Closes waiting for their undo time (lib/close_undo.luau), by pane: the
+	-- lanes leave these cards out. `undo`: the newest, for the row's Undo
+	-- (lib/v_row.luau); `gen` keys its draining parts, `count` the closes.
 	held: { [number]: { title: string, gen: number } }?,
+	undo: { pane: number, title: string, gen: number, count: number }?,
 	-- Rows a copy came from a moment ago (a check pops on each) and the agents
 	-- the new-agent form started a moment ago (their card drops in), by node
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.

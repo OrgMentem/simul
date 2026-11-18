@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.167.0
+
+- **The classifier's calls carry a prompt-cache key** (user, 2026-11-18:
+  "ok add the prompt_cache_key to classify.sh and measure the hit rate
+  across real turns"). `tools/classify.sh` adds
+  `prompt_cache_key: "simul-classifier"` to every body, so a provider that
+  routes its cache by key (openai-codex through `omp auth-gateway stdio`)
+  can read the instructions at the head of each prompt from cache. Without
+  a key codex read nothing from cache, even for a repeated 10,757-token
+  body. Replayed at their real times on gpt-6.1-terra, four 2-hour windows
+  of real turns from the last 7 days had 18 hits in 102 calls: 17 of 51 in
+  the busiest window, 1 of 23, 0 of 17 and 0 of 11 in the others. A hit
+  read the instructions (median 1,152 tokens); no call hit after a gap of
+  5 minutes or more. 12.7 % of the prompt tokens came from cache, which cut
+  the calls' cost by 9.9 %. On GLM 5.3 (the default `@smol`, via mistral)
+  the key makes no difference: its cache works by prefix without one. A
+  repeated 2,744-token body read 1,216 tokens from cache on its first call
+  without a key (the live classifier had warmed the instructions), and 4 of
+  6 different turns sent back to back read the same 1,216.
+  The study, and why a branch of the session's warm context costs more than
+  this call: `dev/research/classifier-branch` on the branch
+  `research/classifier-branch`.
+
 ## Changes in 0.166.1
 
 - **Fix: the idle rail has its gap between tiers again** (user,

@@ -33,6 +33,12 @@ OMP_LIMIT_S=14
 STATE_DIR="${SIMUL_CLASSIFY_STATE:-${TMPDIR:-/tmp}/simul-classify}"
 OMP_MARKER="$STATE_DIR/omp-failed"
 OMP_SKIP_S=600
+# Every classifier call carries one prompt-cache key, so a provider that
+# routes its cache by key (openai-codex through omp's gateway) can read the
+# instructions, the same at the head of every prompt, from cache. Without a
+# key, codex read nothing from cache even for a repeated 10,757-token body
+# (2026-11-18, dev/research/classifier-branch).
+CACHE_KEY="simul-classifier"
 
 # The daemon's PATH is short. Append, never prepend, so a stub earlier on PATH
 # wins; the last entry is the omp that Tern installs.
@@ -52,7 +58,7 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/simul-classify.XXXXXX") || fail transport "no temporary folder"
 trap 'rm -rf "$TMP"' EXIT
 
-if ! cat | jq -c 'if type == "object" and (.model | type) == "string" and .model != "" then . else error("not a request") end' >"$TMP/body.json" 2>/dev/null; then
+if ! cat | jq -c --arg key "$CACHE_KEY" 'if type == "object" and (.model | type) == "string" and .model != "" then . + { prompt_cache_key: $key } else error("not a request") end' >"$TMP/body.json" 2>/dev/null; then
 	fail transport "bad request"
 fi
 

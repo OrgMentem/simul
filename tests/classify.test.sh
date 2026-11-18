@@ -141,7 +141,7 @@ run_classify
 invariants "answer"
 check "answer: via omp, the model that answered, the object and the usage" "$(printf '%s' "$out" | jq -e '.via == "omp" and .model == "mistral/zai-glm-5-3-flash" and .answer.requests[0].quote == "Which one?" and .answer.requests[0].category == 1 and .usage.prompt_tokens == 5' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 check "answer: omp is asked for auth-gateway stdio" "$(grep -qxF 'omp auth-gateway stdio' "$T/calls.log" && echo ok || echo bad)"
-check "answer: the omp line posts the chat body to /v1/chat/completions" "$(jq -e '.id == 1 and .path == "/v1/chat/completions" and .body.model == "mistral/zai-glm-5-3-flash" and .body.messages[0].role == "user" and .body.messages[0].content == "'"$SECRET_TEXT"'" and .body.max_tokens == 4000 and .body.reasoning_effort == "low"' "$T/omp.stdin" >/dev/null 2>&1 && echo ok || echo bad)" "$(cat "$T/omp.stdin" 2>/dev/null)"
+check "answer: the omp line posts the chat body to /v1/chat/completions" "$(jq -e '.id == 1 and .path == "/v1/chat/completions" and .body.model == "mistral/zai-glm-5-3-flash" and .body.messages[0].role == "user" and .body.messages[0].content == "'"$SECRET_TEXT"'" and .body.max_tokens == 4000 and .body.reasoning_effort == "low" and .body.prompt_cache_key == "simul-classifier"' "$T/omp.stdin" >/dev/null 2>&1 && echo ok || echo bad)" "$(cat "$T/omp.stdin" 2>/dev/null)"
 check "answer: the omp line is one JSON line" "$([ "$(wc -l <"$T/omp.stdin" | tr -d ' ')" = "1" ] && echo ok || echo bad)"
 check "answer: no marker" "$([ -e "$MARKER" ] && echo bad || echo ok)"
 

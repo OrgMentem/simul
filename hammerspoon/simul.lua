@@ -243,6 +243,11 @@ end
 
 local FOCUS_BY = "simul-hammerspoon"
 
+local function focus_owned(by)
+  if by == "agent-radar-hammerspoon" then return true end -- rename transition (Agent Radar → Simul): remove in phase 3
+  return by == FOCUS_BY
+end
+
 local function quote(value)
   local escaped = value:gsub('[%z\1-\31"\\]', function(char)
     if char == '"' then return '\\"' end
@@ -363,7 +368,7 @@ function M.focus_observe(state, value, api)
   local raw = object(decode(api.read(api.path), api.decode))
   local existing = M.focus_snapshot(raw)
   if value.error then
-    if not existing or not existing.mode or raw.by ~= FOCUS_BY then return false end
+    if not existing or not existing.mode or not focus_owned(raw.by) then return false end
     local clear = {
       modes = value.modes or existing.modes,
       looks = value.looks or existing.looks,
@@ -375,7 +380,7 @@ function M.focus_observe(state, value, api)
   local cleared = state.cleared
   state.cleared = nil
   if cleared and (same or first) then
-    if not existing or raw.by ~= FOCUS_BY or M.focus_text(existing, 0) ~= cleared then return false end
+    if not existing or not focus_owned(raw.by) or M.focus_text(existing, 0) ~= cleared then return false end
     if signature == cleared then return false end
   elseif first and existing and M.focus_text(existing, 0) == M.focus_text(value, 0) then
     return false

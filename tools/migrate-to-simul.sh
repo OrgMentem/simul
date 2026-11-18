@@ -1,14 +1,14 @@
 #!/bin/bash
 # Migrate the user's Agent Radar data before the first Simul release.
-# After the release and the Hammerspoon reload, switch the omp extension
-# and update the focus writer. Dry run by default in both phases.
+# After the release, switch the omp extension link. Dry run by default
+# in both phases.
 set -euo pipefail
 
 usage() {
 	printf '%s\n' \
 		"Usage: ${0##*/} [--dry-run | --apply] [--force | --after-release]" \
 		'Before the release: unlink Agent Radar, then run with --apply.' \
-		'After the release: reload Hammerspoon with the new Simul module, then run with --apply --after-release.'
+		'After the release: switch the omp extension link with --apply --after-release.'
 }
 
 die() { printf 'migrate-to-simul: %s\n' "$*" >&2; exit 1; }
@@ -29,7 +29,6 @@ if (( force && after_release )); then die '--force applies to data copies before
 helper=$(dirname "$0")/areas-write.sh
 tern_data="$HOME/Library/Application Support/Tern"
 areas="$HOME/.config/agent-areas/areas.json"
-focus="$HOME/.local/state/agent-areas/focus.json"
 data="$tern_data/plugin-data"
 old_data="$data/agent-radar"
 new_data="$data/simul"
@@ -48,6 +47,22 @@ copy_roots=("$data" "$HOME/.local/state" "$HOME/.config"
 if (( ! apply )); then
 	printf 'Dry run. No files change.\n'
 fi
+
+exists() { [[ -e "$1" || -L "$1" ]]; }
+is_link_to() { [[ -L "$1" && "$(readlink "$1")" == "$2" ]]; }
+feed_alias_ready() {
+	is_link_to "$new_feed" tern-radar && [[ -d "$old_feed" && "$new_feed" -ef "$old_feed" ]]
+}
+
+# Do not copy anything if a separate Simul feed folder already exists.
+if (( after_release )); then
+	if exists "$old_feed" && ! feed_alias_ready; then
+		die "expected $new_feed -> tern-radar before switching the extension"
+	fi
+elif exists "$new_feed" && ! is_link_to "$new_feed" tern-radar; then
+	die "$new_feed already exists and is not a symlink to tern-radar; nothing changed"
+fi
+
 plugin_state=$(unset TERN_CONFIG_DIR TERN_DAEMON_SOCKET; tern plugin list --json | jq -ser '
 	if length != 1 or (.[0].plugins | type != "array") then error("no plugin list") end |
 	.[0].plugins |
@@ -67,10 +82,6 @@ elif [[ "$radar_listed" == true || "$simul_listed" == true ]]; then
 else
 	printf 'Tern lists neither agent-radar nor simul.\n'
 fi
-
-exists() { [[ -e "$1" || -L "$1" ]]; }
-
-is_link_to() { [[ -L "$1" && "$(readlink "$1")" == "$2" ]]; }
 
 # Once the data link is in place, all copies have finished. If interrupted
 # between the rename and the link, finish the link without copying again.
@@ -152,24 +163,23 @@ link_plugin_data() {
 }
 
 link_feed() {
-	if is_link_to "$new_feed" tern-radar; then
-		printf 'Already done: %s -> tern-radar\n' "$new_feed"
-	elif exists "$new_feed"; then
-		printf 'Skip feed link: %s already exists.\n' "$new_feed"
-	elif [[ ! -d "$old_feed" ]]; then
+	if [[ ! -d "$old_feed" ]]; then
 		printf 'Skip feed link: %s is not a directory.\n' "$old_feed"
+	elif feed_alias_ready; then
+		printf 'Already done: %s -> tern-radar\n' "$new_feed"
 	elif (( apply )); then
-		ln -s tern-radar "$new_feed"
+		ln -sh tern-radar "$new_feed"
+		feed_alias_ready || die "$new_feed does not resolve to $old_feed"
 		printf 'Linked: %s -> tern-radar\n' "$new_feed"
 	else
 		printf 'Would link: %s -> tern-radar\n' "$new_feed"
 	fi
 }
 
-# Each filter produces no output when there is no old value. Compare the
-# result with the exact input before writing (under the lock for areas).
-update_json() (
-	local file=$1 label=$2 filter=$3 kind=$4 snapshot='' tmp='' result
+# The filter produces no output when the old key is absent. Compare
+# the exact input under the areas lock before replacing the file.
+update_areas() (
+	local file=$areas label='rename editors.agent-radar to editors.simul' snapshot='' tmp='' result
 	if ! exists "$file"; then
 		printf 'Skip %s: %s does not exist.\n' "$label" "$file"
 		return
@@ -184,75 +194,76 @@ update_json() (
 	tmp=$(mktemp "$file.simul-write.XXXXXX")
 	cp -p "$file" "$snapshot"
 	cp -p "$snapshot" "$tmp"
-	jq -s 'if length != 1 or (.[0] | type != "object") then error("expected one JSON object") else .[0] end | '"$filter" \
+	jq -s '
+		if length != 1 or (.[0] | type != "object") then error("expected one JSON object") else .[0] end |
+		select((.editors | type) == "object" and (.editors | has("agent-radar"))) |
+		if .version != 1 or .owner != "tools" or (.areas | type != "array") then
+			error("the areas file is not open for tool edits")
+		elif (.editors | has("simul")) then error("editors.simul already exists")
+		else .editors |= with_entries(if .key == "agent-radar" then .key = "simul" else . end) end' \
 		"$snapshot" >"$tmp" || die "cannot prepare the update to $file"
 	if [[ ! -s "$tmp" ]]; then
 		printf 'Already done: %s (no old value in %s).\n' "$label" "$file"
 		return
 	fi
-	if [[ "$kind" == areas ]]; then
-		if result=$(/bin/sh "$helper" "$file" "$file.lock" "$tmp" present <"$snapshot"); then
-			:
-		else
-			case "$?" in
-				3) die "$file is locked (pid ${result:-?}); try again when the writer is done" ;;
-				4) die "$file changed during migration; inspect it before trying again" ;;
-				*) die "could not write $file${result:+: $result}" ;;
-			esac
-		fi
+	if result=$(/bin/sh "$helper" "$file" "$file.lock" "$tmp" present <"$snapshot"); then
+		:
 	else
-		cmp -s "$snapshot" "$file" || die "$file changed during migration; inspect it before trying again"
-		mv -f "$tmp" "$file"
+		case "$?" in
+			3) die "$file is locked (pid ${result:-?}); try again when the writer is done" ;;
+			4) die "$file changed during migration; inspect it before trying again" ;;
+			*) die "could not write $file${result:+: $result}" ;;
+		esac
 	fi
 	printf 'Updated: %s (%s)\n' "$file" "$label"
 )
 
-change_link() {
+change_link() (
 	if exists "$old_link" && [[ ! -L "$old_link" ]]; then die "not a link: $old_link"; fi
-	if exists "$new_link" && ! is_link_to "$new_link" "$release_feed"; then
-		die "extension path already exists: $new_link"
-	fi
-	if is_link_to "$new_link" "$release_feed" && ! exists "$old_link"; then
-		printf 'Already done: %s -> %s\n' "$new_link" "$release_feed"
+	if exists "$new_link"; then
+		is_link_to "$new_link" "$release_feed" || die "extension path already exists: $new_link"
+		if ! exists "$old_link"; then
+			printf 'Already done: %s -> %s\n' "$new_link" "$release_feed"
+		elif (( apply )); then
+			rm "$old_link"
+			printf 'Removed old extension link: %s\n' "$old_link"
+		else
+			printf 'Would remove old extension link: %s\n' "$old_link"
+		fi
 		return
 	fi
 	if (( ! apply )); then
-		printf 'Would replace extension link: %s\n' "$old_link"
-		printf 'Would link: %s -> %s\n' "$new_link" "$release_feed"
+		printf 'Would retarget: %s -> %s\n' "$old_link" "$release_feed"
+		printf 'Would rename: %s -> %s\n' "$old_link" "$new_link"
 		return
 	fi
-	if ! exists "$new_link"; then
+	if ! is_link_to "$old_link" "$release_feed"; then
+		# The staged link has no .ts suffix, so omp does not load it.
 		mkdir -p "$extensions"
-		ln -s "$release_feed" "$new_link"
+		staging=$(mktemp -d "$extensions/.simul-feed.XXXXXX")
+		trap 'rm -f "$staging/link"; rmdir "$staging"' EXIT
+		ln -s "$release_feed" "$staging/link"
+		mv -f "$staging/link" "$old_link"
+		printf 'Retargeted: %s -> %s\n' "$old_link" "$release_feed"
 	fi
-	if [[ -L "$old_link" ]]; then
-		rm "$old_link"
-		printf 'Removed old extension link: %s\n' "$old_link"
-	fi
-	printf 'Linked: %s -> %s\n' "$new_link" "$release_feed"
-}
+	mv "$old_link" "$new_link"
+	printf 'Renamed: %s -> %s\n' "$old_link" "$new_link"
+)
 
 if (( after_release )); then
 	change_link
-	update_json "$focus" 'set the focus writer to simul-hammerspoon' '
-		select(.by == "agent-radar-hammerspoon") | .by = "simul-hammerspoon"' focus
 else
 	check_data_link
 	copy_data
 	link_plugin_data
 	link_feed
-	update_json "$areas" 'rename editors.agent-radar to editors.simul' '
-		select((.editors | type) == "object" and (.editors | has("agent-radar"))) |
-		if .version != 1 or .owner != "tools" or (.areas | type != "array") then
-			error("the areas file is not open for tool edits")
-		elif (.editors | has("simul")) then error("editors.simul already exists")
-		else .editors |= with_entries(if .key == "agent-radar" then .key = "simul" else . end) end' areas
+	update_areas
 fi
 
 printf '%s\n' 'Follow-up steps this script does not do:' \
 	'  Unlink Agent Radar before phase A. Release Simul from the merged checkout after phase A.' \
 	'  Apply the Hammerspoon, SketchyBar and kanata dotfiles through chezmoi.' \
-	'  Reload Hammerspoon and SketchyBar. Then run --apply --after-release.' \
+	'  Reload Hammerspoon and SketchyBar. Run --apply --after-release once Simul is live.' \
 	'  Close old roster tabs and open the new roster with plugin.simul.open.' \
 	'  Existing omp sessions keep the old extension until they restart. Leave the old feed folder in place.' \
 	'  Keep the old data. Rename the checkout only after all sessions leave it.' \

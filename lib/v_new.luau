@@ -213,8 +213,15 @@ end
 
 -- A start option in the composer's bar: a pill whose label is its state.
 -- `detail` follows the label where there is room (not on the phone).
-local function option(key: string, icon: string, label: string, detail: string?, title: string, on: boolean, inert: boolean): any
-	local kids: { any } = { U.icon(icon), U.text("ar-naf-opt-l", label, "label") }
+-- `icon` is an icon name or a node (the thinking pill's effort glyph); nil draws none.
+local function option(key: string, icon: (string | any)?, label: string?, detail: string?, title: string, on: boolean, inert: boolean): any
+	local kids: { any } = {}
+	if icon ~= nil then
+		table.insert(kids, if type(icon) == "string" then U.icon(icon) else icon)
+	end
+	if label ~= nil then
+		table.insert(kids, U.text("ar-naf-opt-l", label, "label"))
+	end
 	if detail ~= nil then
 		table.insert(kids, U.text("ar-naf-opt-d", detail, "detail"))
 	end
@@ -260,10 +267,13 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 		table.insert(pills, option("worktree", "branch", "Worktree", nil,
 			"Start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
 	end
-	table.insert(pills, option("model", "layers", role, if model ~= nil then "· " .. model else nil,
+	-- Thinking, then model, as omp's composer draws them: Tern's effort glyph
+	-- (its `effort` node, the one omp's model chip leads with) joined to the
+	-- role pill. Auto has no level: the glyph's empty track.
+	table.insert(pills, option("thinking", U.node("effort", { level = if thinking == "auto" then nil else thinking }), nil, nil,
+		"Thinking " .. thinking .. ": auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert))
+	table.insert(pills, option("model", nil, role, if model ~= nil then "· " .. model else nil,
 		"Model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous", role ~= "default", inert))
-	table.insert(pills, option("thinking", "sliders", if thinking == "auto" then "Thinking" else "Thinking " .. thinking, nil,
-		"Thinking: auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert))
 	return U.div("ar-naf-opts", pills, "opts")
 end
 

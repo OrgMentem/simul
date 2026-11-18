@@ -669,9 +669,25 @@
 	opacity: 0.75;
 	font: 12px/1 var(--sans);
 }
-/* Fixed-width pills (0.64.3). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 184px; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 128px; }
+/* Fixed-width pills (0.64.3). Thinking is Tern's effort glyph joined to the
+   front of the model pill, as omp's composer leads the model with it. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model {
+	width: 172px;
+	padding-left: 6px;
+	border-left: none;
+	border-radius: 0 15px 15px 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking {
+	margin-right: -6px;
+	padding: 0 4px 0 10px;
+	border-right: none;
+	border-radius: 15px 0 0 15px;
+}
+/* The glyph's colour is the level: no "on" fill on half the joined pill. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking.is-on {
+	border-color: var(--l1);
+	background: transparent;
+}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
 	display: flex;
 	flex: none;
@@ -781,11 +797,9 @@
 	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-worktree,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-git { padding: 0 8px; }
-	/* Back, the pills and the arrow fit 390 px: model and thinking drop their icons. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 66px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 100px; }
-	.ar-app .ar-naf-opt.is-model > .sf-icon,
-	.ar-app .ar-naf-opt.is-thinking > .sf-icon { display: none; }
+	/* Back, the pills and the arrow fit 390 px. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 70px; border-radius: 0 17px 17px 0; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { border-radius: 17px 0 0 17px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
 		width: 38px;
 		height: 38px;

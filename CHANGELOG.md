@@ -1,5 +1,17 @@
 # Agent Radar changelog
 
+## Changes in 0.160.0
+
+- **The new-agent form's thinking is Tern's effort glyph, in front of the
+  model role** (user, 2026-11-18: "role and thinking fields should be more
+  like tern"). The Thinking pill with its sliders icon and level text is now
+  Tern's own `effort` node, the glyph omp's composer leads the model with:
+  an empty track for auto, a ring that fills and changes colour from off to
+  xhigh, a flame for max. It sits joined to the front of the role pill
+  (`default · sonnet 5.5`), which drops its layers icon. The glyph still
+  cycles on a tap or `⇧⇥`; its tooltip names the level. Seen in a fixture
+  sandbox at 1280 × 860 dark and light and at 390 × 844 in the phone shell.
+
 ## Changes in 0.159.3
 
 - **Fix: a tap on Next no longer raises the keyboard** (user,

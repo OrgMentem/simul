@@ -28,6 +28,14 @@
 	--pt: var(--t3);
 	--pt-t: var(--t2);
 }
+/* The idle lane's cache tones (lib/snooze.luau Snooze.idle_rail): warm, and
+   past its alert time. */
+.is-t-warm {
+	--pt: var(--warn);
+}
+.is-t-due {
+	--pt: var(--bad);
+}
 
 /* The reason's words and badge, and the projects view's reason glyph, take
    their tone (--pt, --pt-t above); the muted tone's text is the quiet one. */
@@ -117,6 +125,10 @@
 	margin: 0;
 	background: none;
 }
+/* The idle lane's first pip of a tier (lib/snooze.luau Snooze.idle_rail). */
+.ar-rail-pip.is-tier-start {
+	margin-top: 6px;
+}
 .ar-rail-bar {
 	width: 3px;
 	height: 100%;
@@ -130,6 +142,11 @@
 	--pt: var(--t1);
 }
 .ar-rail-pip.is-unseen .ar-rail-bar {
+	opacity: 1;
+}
+/* A warm or due idle pip is at full strength too. */
+.ar-rail-pip.is-t-warm .ar-rail-bar,
+.ar-rail-pip.is-t-due .ar-rail-bar {
 	opacity: 1;
 }
 /* The open card's segment: a wider bar at full strength in its own kind
@@ -151,6 +168,13 @@
 		transform: scale(0.6, 0.5);
 	}
 }
+
+/* Narrow and short windows. Tern ignores comma-separated media queries, so
+   the rules the upright phone and the short window share sit in a marked
+   width block, and tools/short_css.py writes their short copy after it. The
+   left thumb's rules (0.84.0: mirrored, the bar at the edge) sit beside the
+   right thumb's: `.ar-app.is-thumb-left` gives them more specificity, so only
+   their order among themselves counts, and it is the order of the blocks. */
 
 /* 521-640px: rail at the lane top; thumb gutter. */
 @media (max-width: 640px) {
@@ -179,13 +203,28 @@
 	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 28px;
 	}
+	.ar-app.is-thumb-left .ar-rail {
+		right: auto;
+		left: 0;
+	}
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+		padding-left: 28px;
+		padding-right: 8px;
+	}
 }
-/* Phone (docs/guide/phone.md): rail in the 10px padding, bar 3px in (a tap past it reaches Tern). */
+/* Phone (docs/guide/phone.md): rail in the 10px padding, bar 3px in (a tap
+   past it reaches Tern). Left thumb: Tern keeps the screen's left 20px for
+   its back swipe, so the rail is wider and taps land at x 20 to 42. */
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
 	.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip {
 		justify-content: flex-end;
 		padding: 1.5px 3px 1.5px 0;
+	}
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-rail-pip {
+		width: 100%;
+		justify-content: flex-start;
+		padding: 1.5px 0 1.5px 3px;
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -194,12 +233,24 @@
 		justify-content: flex-end;
 		padding: 1.5px 3px 1.5px 0;
 	}
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-rail-pip {
+		width: 100%;
+		justify-content: flex-start;
+		padding: 1.5px 0 1.5px 3px;
+	}
 }
 /* end short copy */
 
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 10px;
+	}
+	.ar-app.is-thumb-left .ar-rail {
+		width: 32px;
+	}
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+		padding-left: 10px;
+		padding-right: 0;
 	}
 }
 /* Sideways phone: rail in the 8px side padding. */
@@ -213,6 +264,14 @@
 	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 4px;
 	}
+	.ar-app.is-thumb-left .ar-rail {
+		right: auto;
+		left: -8px;
+		width: 26px;
+	}
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+		padding-left: 4px;
+	}
 }
 /* Keyboard up: rail at the right edge. */
 @media (max-width: 520px) and (max-height: 500px) {
@@ -222,42 +281,14 @@
 	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 10px;
 	}
-}
-
-/* Left thumb (0.84.0): mirrored, bar at the edge. Tern keeps the screen's left 20px for back swipe, so the rail is wider: taps land at x 20 to 42. */
-@media (max-width: 640px) {
-	.ar-app.is-thumb-left .ar-rail { right: auto; left: 0; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 28px; padding-right: 8px; }
-}
-@media (max-width: 520px) {
-	.ar-app.is-thumb-left .ar-rail { width: 32px; }
-	.sf-region[data-surface='plugin.simul.roster'] {
-		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
+	.ar-app.is-thumb-left .ar-rail {
+		left: 0;
+		width: 32px;
 	}
-}
-@media (max-width: 520px) {
-	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.simul.roster'] {
-		& .ar-app.is-thumb-left .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+		padding-left: 10px;
+		padding-right: 0;
 	}
-}
-/* short copy (tools/short_css.py) */
-@media (max-height: 500px) {
-	.sf-region[data-surface='plugin.simul.roster'] {
-		& .ar-app.is-thumb-left .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
-	}
-}
-/* end short copy */
-
-@media (max-height: 500px) {
-	.ar-app.is-thumb-left .ar-rail { right: auto; left: -8px; width: 26px; }
-	.sf-region[data-surface='plugin.simul.roster'] {
-		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 4px; }
-	}
-}
-@media (max-width: 520px) and (max-height: 500px) {
-	.ar-app.is-thumb-left .ar-rail { left: 0; width: 32px; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.164.3
+
+- **The rail's styles are in one place** (user, 2026-11-18: "can i
+  consolidate styles without other regressions?"). `rail.css` has one
+  block per window size again: the left thumb's rules sit beside the right
+  thumb's instead of in six blocks of their own, and the nested
+  `.sf-region { & … }` rules are flat like the rest of the file. The idle
+  rail's rules (the warm and due tones, their full-strength bars, the
+  tier's first pip) move from `lanes.css` to `rail.css`. Nothing is drawn
+  differently. A script compared the cascade of all 17 style files before
+  and after at ten window sizes, with and without reduced motion: every
+  other rule keeps its place in the cascade, and the five moved rules keep
+  their specificity and compete only with rules for other elements or with
+  the same value. A fixture sandbox (palette and baseline scenarios)
+  measured the rail, its pips and bars, the lanes, their bodies and the
+  open card at 1280 × 860, 760 × 900, 600 × 800, 390 × 844, 874 × 402 and
+  390 × 460, for both thumbs: all 48 measurements match 0.164.2, and the
+  screenshots differ only in spinner and progress frames and the sandbox
+  name. Below 761 px those runs showed the idle lane's rail, not the
+  needs-you lane's; the narrow rules apply to every lane's rail alike.
+  Found and not changed: the gap before an idle tier's first pip
+  (`.ar-rail-pip.is-tier-start`, `margin-top: 6px`, 0.83.0) loses to the
+  pip's `margin: 0` (`.sf-region[…] .ar-rail-pip`, more specific), so it
+  is not drawn; no fixture has two idle tiers to show it.
+
 ## Changes in 0.164.2
 
 - **Fix: the Undo ring no longer runs out of room** (user, 2026-11-18, a

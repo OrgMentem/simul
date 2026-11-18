@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.171.0
+
+- **No "Finished" banner from Tern while you are on Simul** (user,
+  2026-11-18: "find a way to surpress or disable tern's agent completion
+  notifications while the user is on Simul (or always)"). While the roster
+  is the focused pane of the tab shown, Tern's in-app "Finished" banner
+  (top right) does not show; the roster already shows the turn. Tern 0.9.27
+  has no setting for these banners (Settings › Agents › Notifications covers
+  only the system notifications while Tern is in the background, and
+  `turn finished` is off by default) and no plugin call, so one rule in
+  `base.css` hides `#banners .tn-bn` with a `done` kind while
+  `.tn-pane.on:not(.off)` holds the roster (a tab not shown keeps its panes
+  in the page as `.tn-pane.off`, so the roster's presence alone matches from
+  every tab). The inbox entry, the check on the tab and the ring stay; a
+  failed turn, an agent waiting on you and a bell keep their banners. Limit:
+  the banner's timer (about 8 s) runs while it is hidden, so leaving the
+  roster before it ends shows the rest of it (`docs/reference/limits.md`).
+  Proven in a fixture sandbox on Tern 0.9.27 with a stub program that sends
+  omp's OSC 7501 `working` then `done`: hidden with the roster focused (tabs
+  horizontal and vertical, and in a split); shown from a shell tab, from the
+  split's other pane and from another session; `blocked` and `error`
+  banners shown on the roster; the hidden banner's entry in the inbox.
+
 ## Changes in 0.170.1
 
 - **Fix: Simul on the iPhone no longer shrinks the Mac's open card**

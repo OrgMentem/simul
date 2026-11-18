@@ -320,6 +320,14 @@
   the same rule, so a pane that finished twice without you looking at it is
   announced once, and an agent that begins waiting while the alert stands gets
   no waiting sound either: Tern's banner and Needs-you entry already cover it.
+- The roster hides Tern's "Finished" banner with CSS while it is the focused
+  pane of the tab shown (0.171.0); Tern has no setting or plugin call for its
+  in-app banners. The rule reads Tern's own markup (`#banners`, `.tn-bn-k.done`,
+  `.tn-pane.on`, `.tn-pane.off`, Tern 0.9.27), so a Tern that renames those
+  shows the banners again. The banner's timer (about 8 s) runs while it is
+  hidden: leave the roster before it ends and you see the rest of it. The roster
+  open but not focused (the other pane of its split, or another tab or session)
+  hides nothing.
 - A clear of Tern's alert puts back the tab that the agent's session showed
   only when this window half saw you in that session since it loaded (it keeps
   the pane a session showed from the focus events). Otherwise, that session

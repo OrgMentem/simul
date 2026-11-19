@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.185.5
+
+- **Quick picks in a row stay drawn on the iPhone** (user, 2026-11-19:
+  "any two or more picks in quick succession" revert and stay on the old
+  answer until the next tap, on radios, checks and pills; omp still got
+  every pick). The iPhone runs Tern 0.9.27. In the Mac's phone client
+  (0.9.28) the same taps stayed, so the cause there is not seen. A
+  control now gets a new key whenever the `checked` the card draws for it
+  changes, so the phone draws it anew from the card's answer, not only by
+  a `checked` patch. The 0.6 s hold after a tap stays.
+
 ## Changes in 0.185.4
 
 - **A pick in the card no longer reverts when omp clips a pill** (user,

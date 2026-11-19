@@ -622,12 +622,15 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   and the card takes the change one round trip later. For 0.6 s after a
   change in a field, the card draws that field's controls as it drew them
   before, so a second tap within one round trip does not flash the first
-  one's state. A radio pick in omp 19's open field folds it and opens the
-  next field with no answer (omp itself moves on only on ⏎); that fold
-  waits one round trip. Other… still waits one round trip: its row keeps
-  the transparent field that raises the iPhone keyboard, so the native
-  radio under it does not get the tap. The dialog keys' row shows as a
-  row with an accent edge, not omp's list highlight. Proven in a sandbox
+  one's state; then each control whose `checked` changes gets a new key, so
+  the phone draws it anew (0.185.5: on the iPhone's Tern 0.9.27, quick
+  picks reached omp while the phone kept the old answers drawn). A radio
+  pick in omp 19's open field folds it and opens the next field with no
+  answer (omp itself moves on only on ⏎); that fold waits one round trip.
+  Other… still waits one round trip: its row keeps the transparent field
+  that raises the iPhone keyboard, so the native radio under it does not
+  get the tap. The dialog keys' row shows as a tinted row, not omp's list
+  highlight. Proven in a sandbox
   (Tern 0.9.28, a real haiku omp 19.0.0, Mac and phone client): radios,
   checks and pills, the move on (skipping an answered field), and Submit
   (omp's result held every answer); in the `prototype/tap-feel` sandbox

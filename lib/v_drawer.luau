@@ -119,9 +119,12 @@ end
 -- took a change in a group, its controls draw what they drew before it, so a
 -- second tap within one round trip of the first does not flash the first
 -- one's frame; then the card's answers (roster.luau draws again then). A
--- control whose answer then differs from what the phone was told it shows
--- (a refused change, the dialog keys during the hold) gets a new key, so
--- the phone draws it anew instead of keeping its own state.
+-- control gets a new key whenever the `checked` it draws changes, or its
+-- answer differs from what the phone was told it shows (a refused change,
+-- the dialog keys during the hold): the phone draws it anew from `checked`.
+-- A `checked` patch alone left a control as the phone had drawn it on
+-- the user's iPhone (Tern 0.9.27, 2026-11-19: quick picks reached omp, but the
+-- phone drew the old answers until the next tap).
 V.NATIVE_HOLD_MS = 600
 
 -- A group's state: when the card last took a change in it (ms), what each
@@ -167,7 +170,8 @@ local function native_checked(s: PaneState, name: string, value: string, on: boo
 		if client == nil and held.radio ~= nil then
 			client = value == held.radio
 		end
-		if client ~= nil and client ~= on then
+		local drawn = held.drawn[value]
+		if (client ~= nil and client ~= on) or (drawn ~= nil and drawn ~= on) then
 			held.bump[value] = (held.bump[value] or 0) + 1
 		end
 		held.client[value] = on

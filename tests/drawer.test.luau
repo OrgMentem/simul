@@ -620,7 +620,7 @@ do
 	check("card: within the hold a group draws what it drew (Lint as before the tap)", inputs("checkbox")[1].p.checked ~= true)
 	clock_ms += VDrawer.NATIVE_HOLD_MS + 1
 	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
-	check("card: after it, the card's answers (Lint checked)", inputs("checkbox")[1].p.checked == true and inputs("checkbox")[1].p.key == "in")
+	check("card: after it, the card's answers (Lint checked), drawn anew", inputs("checkbox")[1].p.checked == true and inputs("checkbox")[1].p.key ~= "in", tostring(inputs("checkbox")[1].p.key))
 	-- A change the card did not take (here refused outright): the control the
 	-- phone shows otherwise is drawn anew, with a new key.
 	Drawer.refuse(card_roster, { ev = "change", id = "x.opts.f2.o2.in", name = checks_group, value = "2", checked = false, values = { [checks_group] = { "1" } } })

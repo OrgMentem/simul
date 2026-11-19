@@ -59,9 +59,9 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 	return out
 end
 
-local function matches(project: Project, q: string): boolean
+local function matches(project: Project, q: string, path: boolean): boolean
 	return q == "" or string.find(string.lower(project.name), q, 1, true) ~= nil
-		or (project.label ~= nil and string.find(string.lower(project.label), q, 1, true) ~= nil)
+		or (not path and project.label ~= nil and string.find(string.lower(project.label), q, 1, true) ~= nil)
 		or string.find(string.lower(project.cwd), q, 1, true) ~= nil
 end
 
@@ -72,7 +72,7 @@ local function carries(all: { Project }, query: string): boolean
 	if string.match(query, "^%s*$") ~= nil or NewFolder.is_path(query) then return false end
 	local q = string.lower(query)
 	for _, project in all do
-		if matches(project, q) then return false end
+		if matches(project, q, false) then return false end
 	end
 	return true
 end
@@ -84,13 +84,14 @@ end
 function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 	local rows: { Project } = {}
 	local q = string.lower(query)
+	local path = NewFolder.is_path(query)
 	local all = NewAgent.projects(ctx)
 	for _, project in all do
-		if matches(project, q) then
+		if matches(project, q, path) then
 			table.insert(rows, project)
 		end
 	end
-	if #rows == 0 and NewFolder.is_path(query) then table.insert(rows, custom(query)) end
+	if #rows == 0 and path then table.insert(rows, custom(query)) end
 	if #rows == 0 and carries(all, query) then return all end
 	return rows
 end

@@ -114,6 +114,18 @@ function Cases.run(R)
 	R.refilter(roster)
 	check("search cannot reveal hidden agent",#roster.filtered.list.agents==0 and #roster.order.needs==0)
 	TextEdit.set(Search.buffer(roster.ui),""); R.refilter(roster)
+	do
+		local saved=H.values.settings
+		local r=R.init(H.cx,nil)
+		H.values.settings={domain_focus=false,display_names={["ledger-app"]="Ledger Studio"}}
+		R.sync(r,os.time()); R.adopt(r,scene(nil),os.time())
+		r.ui.view="agents"; r.ui.lane="needs"
+		TextEdit.set(Search.buffer(r.ui),"Ledger Studio"); R.refilter(r)
+		check("alias search selects a visible agent",r.ui.cursor.needs~=nil and #r.order.needs>0)
+		H.values.settings={domain_focus=false}; R.sync(r,os.time())
+		check("resetting an alias in another roster clears its search selection",r.ui.cursor.needs==nil and #r.order.needs==0)
+		H.values.settings=saved
+	end
 	-- Six states: selection, drafts, form choices, close undo, open card, first tap.
 	local all=scene(nil); R.adopt(roster,all,os.time())
 	local ui=roster.ui
@@ -173,7 +185,55 @@ function Cases.run(R)
 	local off=scene("Work"); off.focus=nil
 	R.adopt(roster,off,os.time()); ctx=R.ctx(roster)
 	check("switch off keeps raw identity",ctx.list==off and ctx.raw_list==off and #ctx.list.agents==10)
+	Cases.name_confirmation(R)
 	Cases.boundaries(R)
+end
+function Cases.name_confirmation(R)
+	local saved,get=H.values.settings,H.tern.kv.get
+	local r,now=R.init(H.cx,nil),os.time()
+	local project="ledger-app"
+	R.adopt(r,scene(nil),now)
+	r.ui.page={name=project}
+	local function edit(label)
+		R.commit_map(r,"display_names",{[project]=label})
+		return r.outbox[#r.outbox].id
+	end
+	local function failed_read()
+		H.tern.kv.get=function(k) if k=="settings" then error("settings unavailable") end; return get(k) end
+		R.sync(r,now)
+		H.tern.kv.get=get
+	end
+	H.values.settings={}
+	local first=edit("First")
+	local second=edit("Second")
+	R.absorb(r,first,{status="failed"})
+	check("an older failure keeps the later name pending",r.pending_names[project].id==second)
+	R.absorb(r,second,{status="done"})
+	failed_read()
+	check("a failed read after done keeps the name visible",r.settings.display_names[project]=="Second")
+	R.sync(r,now)
+	check("a stale read keeps the name visible",r.settings.display_names[project]=="Second")
+	H.values.settings={display_names={[project]="Second"}}
+	R.sync(r,now)
+	check("a matching read confirms the name",r.pending_names[project]==nil)
+	local reset=edit(nil)
+	H.values.settings={}
+	R.sync(r,now)
+	check("a read before done does not confirm the reset",r.pending_names[project]~=nil)
+	R.absorb(r,reset,{status="done"})
+	failed_read()
+	check("a failed read does not confirm the reset",r.pending_names[project]~=nil)
+	H.values.settings={display_names={[project]="Second"}}
+	R.sync(r,now)
+	check("a stale read keeps the reset visible",r.settings.display_names[project]==nil)
+	H.values.settings={}
+	R.sync(r,now)
+	check("a matching read confirms the reset",r.pending_names[project]==nil)
+	local last=edit("Last")
+	R.absorb(r,last,{status="done"})
+	R.sync(r,r.pending_names[project].expires)
+	check("an unconfirmed name expires",r.pending_names[project]==nil and r.settings.display_names[project]==nil)
+	H.values.settings=saved
 end
 function Cases.boundaries(R)
 	local function fresh(list)

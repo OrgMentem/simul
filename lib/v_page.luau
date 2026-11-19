@@ -615,6 +615,14 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		end
 	elseif act == "page-logo" or act == "page-title" then
 		local title = act == "page-title"
+		if page.edit ~= nil then
+			local editing_title = page.edit.kind == "title"
+			if title ~= editing_title then
+				hooks.notice(if editing_title then "Save or cancel the display name first." else "Save or cancel the logo path first.")
+			end
+			hooks.focus(if editing_title then Page.TITLE else Page.PATH)
+			return true
+		end
 		local map = if title then settings.display_names else settings.logos
 		local text = if map ~= nil then map[page.name] or "" else ""
 		page.edit = { kind = if title then "title" else "logo", text = text, cursor = utf8.len(text) or 0 }

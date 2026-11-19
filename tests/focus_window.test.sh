@@ -20,13 +20,13 @@ return {
  ask=real_verbs.ask, steer=real_verbs.steer,
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus
-  settings=simul.settings({domain_focus=true,sound=true})
+  T.store.settings={domain_focus=true,sound=true}
+  load_shared()
   poll_if_due=function() end
   reveal=function(_,pane) table.insert(T.jumps,pane) end
   recent={1,2,3}; back={pane=1}
   safe_poll=function() end
   dismiss_pane=function(_,agent) T.dismissed=agent.pane end
-  load_shared=function() end
   agent_rows=function() return rows end
   pane_infos=function() return {} end
   local_panes=function() return nil end

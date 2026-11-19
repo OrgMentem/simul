@@ -110,7 +110,7 @@ type Roster = {
 	settings: C.Settings,
 	settings_sig: string,
 	pending: { [string]: { value: any, expires: number } },
-	pending_names: { [string]: { id: string, label: string?, expires: number } },
+	pending_names: { [string]: { id: string, label: string?, done: boolean?, expires: number } },
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
@@ -377,6 +377,8 @@ local function settings_sig(s: C.Settings): string
 end
 
 
+local refilter: (Roster) -> ()
+
 -- Reads the shared settings; a change the user just made shows at once and
 -- stays until the window's value agrees (or PENDING_S passes).
 local function sync_settings(roster: Roster, now: number): boolean
@@ -409,7 +411,8 @@ local function sync_settings(roster: Roster, now: number): boolean
 	local names = effective.display_names
 	if names then
 		for project, pending in roster.pending_names do
-			if now >= pending.expires then
+			-- Before the ack, an old value can already match a queued reset.
+			if now >= pending.expires or (pending.done and ok and names[project] == pending.label) then
 				roster.pending_names[project] = nil
 			else
 				names[project] = pending.label
@@ -422,11 +425,11 @@ local function sync_settings(roster: Roster, now: number): boolean
 	end
 	local refresh_search = Search.active(roster.ui) and map_sig(roster.settings.display_names) ~= map_sig(effective.display_names)
 	roster.settings, roster.settings_sig = effective, sig
-	if effective.domain_focus ~= true and (roster.focus_view ~= nil or roster.focus_override ~= nil) then
+	if refresh_search then
+		refilter(roster)
+	elseif effective.domain_focus ~= true and (roster.focus_view ~= nil or roster.focus_override ~= nil) then
 		Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), false);
 		(roster :: any).focus_order = true
-	elseif refresh_search then
-		Search.refresh(roster, Past.view(now), Layers.view(), now, false)
 	end
 	return true
 end
@@ -1020,7 +1023,7 @@ local function derive_search(roster: Roster)
 	end
 end
 
-local function refilter(roster: Roster)
+function refilter(roster: Roster)
 	local prev, open = roster.order, roster.ui.open
 	derive_search(roster)
 	repair(roster, prev)
@@ -1578,7 +1581,13 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local name, value = record.payload.name, record.payload.value
 			if name == "display_names" and type(value) == "table" and type(value.project) == "string" then
 				local pending = roster.pending_names[value.project]
-				if pending and pending.id == id then roster.pending_names[value.project] = nil end
+				if pending and pending.id == id then
+					if status == "done" then
+						pending.done = true
+					else
+						roster.pending_names[value.project] = nil
+					end
+				end
 			elseif status ~= "done" and type(name) == "string" then
 				roster.pending[name] = nil
 			end
@@ -3127,7 +3136,7 @@ local function commit_map(roster: Roster, name: string, value: any)
 	;(roster.settings :: any)[name] = value
 	roster.settings_sig = settings_sig(roster.settings)
 	if project and Search.active(roster.ui) then
-		Search.refresh(roster, Past.view(now), Layers.view(), now, false)
+		refilter(roster)
 	end
 end
 

@@ -237,6 +237,21 @@ do
 end
 
 do
+	local roster, hooks, log = harness(ctx_of("raven-kit"))
+	for _, title in { true, false } do
+		Page.act(roster, if title then "page-title" else "page-logo", nil, hooks)
+		local draft = roster.ui.page.edit
+		draft.text, draft.cursor = "unsaved", 3
+		Page.act(roster, if title then "page-logo" else "page-title", nil, hooks)
+		local field = if title then "display name" else "logo path"
+		check("switching fields keeps the " .. field .. " draft and caret", roster.ui.page.edit == draft
+			and draft.text == "unsaved" and draft.cursor == 3 and log[#log] == "focus " .. (if title then Page.TITLE else Page.PATH))
+		check("switching fields explains how to finish the " .. field, log[#log - 1] == "notice Save or cancel the " .. field .. " first.")
+		Page.act(roster, "page-edit-cancel", nil, hooks)
+	end
+end
+
+do
 	store = {}
 	local ctx = ctx_of(nil, { pins = { other = true } })
 	local roster, hooks, log = harness(ctx)

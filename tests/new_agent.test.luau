@@ -28,6 +28,14 @@ for _, cwd in { "/new/place", "~/new-place" } do
 	local rows = NewAgent.rows(ctx, cwd)
 	check("unmatched path offers one custom row: " .. cwd, #rows == 1 and rows[1].custom and rows[1].cwd == cwd)
 end
+do
+	local named = table.clone(ctx)
+	named.settings = { display_names = { Alpha = "/new/place" } }
+	local path = NewAgent.rows(named, "/new/place")
+	check("a display name cannot redirect a typed path", #path == 1 and path[1].custom and path[1].cwd == "/new/place")
+	local label = NewAgent.rows(named, "place")
+	check("a plain search still selects the named project", #label == 1 and label[1].cwd == "/work/alpha")
+end
 check("matching path suppresses custom row", #NewAgent.rows(ctx, "/work") == 3 and not NewAgent.rows(ctx, "/work")[1].custom)
 check("empty project has no context", NewAgent.project(ctx, "") == nil)
 check("custom directory has context", NewAgent.project(ctx, "~/new-place").name == "new-place")

@@ -176,6 +176,14 @@ function T.run(api)
  api.change_setting(cx,"pins",{second=true})
  local saved=T.store.settings
  assert(saved.display_names.first=="One" and saved.display_names.second=="Deux","an unrelated settings write preserves the trimmed names")
+ local get=T.tern.kv.get
+ T.tern.kv.get=function(k) if k=="settings" then error("settings unavailable") end; return get(k) end
+ for _,edit in {{name="display_names",value={project="first",label=""}},{name="pins",value={}}} do
+  local ok,err=pcall(api.change_setting,cx,edit.name,edit.value)
+  assert(not ok and err=="could not read the saved settings","a failed settings read refuses "..edit.name)
+  assert(T.store.settings==saved and saved.display_names.first=="One" and saved.pins.second,"a failed read leaves the saved settings untouched")
+ end
+ T.tern.kv.get=get
  api.change_setting(cx,"display_names",{project="first",label=""})
  assert(T.store.settings.display_names.first==nil and T.store.settings.display_names.second=="Deux" and T.store.settings.pins.second,"resetting one name preserves the other project's settings")
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")

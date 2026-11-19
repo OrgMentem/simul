@@ -336,9 +336,10 @@ local function load_since(): simul.Since
 	return simul.since(if ok then value else nil)
 end
 
--- The shared settings, from `tern.kv`.
-local function load_shared()
+-- A writer must merge every setting from the same successful read.
+local function load_shared(for_write: boolean?): any
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
+	if not ok and for_write then error("could not read the saved settings", 0) end
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
 		if value.domain_focus == nil then value.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
@@ -347,6 +348,7 @@ local function load_shared()
 	settings = simul.settings(if ok then value else nil)
 	actions = Contracts.read_actions(if ok then value else nil)
 	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
+	return value
 end
 
 -- Roster
@@ -4263,16 +4265,15 @@ end
 -- Changes one setting for every window: a boolean one to the given value (or
 -- flipped, without one), `actions`, the quick actions, or `logos`, the
 -- projects' logo paths (project name -> PNG path; all of them, as a project's
--- page edits them), or `colors`, `pins`, `primary` or `display_names`, a project page's maps
--- (all of them, by project name).
+-- page edits them), or `colors`, `pins` or `primary` (also whole maps).
+-- `display_names` changes only one project's entry.
 local function change_setting(_cx: WindowCx, name: string, value: any)
-	load_shared()
-	local kept_ok, kept = pcall(tern.kv.get, SETTINGS_KEY)
+	local kept = load_shared(true)
 	local marks: { [string]: any } = {
-		colors = Contracts.read_colors(if kept_ok and type(kept) == "table" then kept.colors else nil),
-		pins = Contracts.read_pins(if kept_ok and type(kept) == "table" then kept.pins else nil),
-		primary = Contracts.read_primary(if kept_ok and type(kept) == "table" then kept.primary else nil),
-		display_names = Contracts.read_display_names(if kept_ok and type(kept) == "table" then kept.display_names else nil),
+		colors = Contracts.read_colors(if type(kept) == "table" then kept.colors else nil),
+		pins = Contracts.read_pins(if type(kept) == "table" then kept.pins else nil),
+		primary = Contracts.read_primary(if type(kept) == "table" then kept.primary else nil),
+		display_names = Contracts.read_display_names(if type(kept) == "table" then kept.display_names else nil),
 	}
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
@@ -4306,7 +4307,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		end
 		logos = read
 	elseif name == "display_names" then
-		if not kept_ok then error("could not read the saved project display names", 0) end
 		if type(value) ~= "table" or type(value.project) ~= "string" or value.project == "" then
 			error("a display name needs its project name", 0)
 		end

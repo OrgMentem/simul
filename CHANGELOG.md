@@ -27,8 +27,8 @@
   stream `scroll … end`, where it follows the turn again. A card that closes
   while its box's scroll (the peek or this) still waits for its frame keeps
   no box. The open cards draw their text with the kept boxes' `needs_text`
-  and `idle_text`, and `ui.recent` is now noted before the cards draw. Five
-  review rounds of the branch against main found fifteen ways it opened a
+  and `idle_text`, and `ui.recent` is now noted before the cards draw. Seven
+  review rounds of the branch against main found seventeen ways it opened a
   card worse than before. Most came from skipping a short reply's peek (a
   client with no offset for the box, such as a relaunched app or the phone,
   then showed it at its top) or from showing the kept text while a read was

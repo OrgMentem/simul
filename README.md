@@ -21,6 +21,7 @@ conversation at the cold-input price.
   a [reply](docs/guide/replying.md), or [answer a dialog](docs/guide/dialogs.md).
 - **Pick up earlier work.** Group agents by project and
   [find or resume a closed omp session](docs/guide/find-sessions.md).
+  Give each project a [display name and a mark](docs/guide/projects-view.md#the-projects-page) to recognise it in Projects and New Agent.
 
 Simul takes its name from a chess exhibition. One player makes a move on
 each board in turn. In a clock simul, all the clocks run at once.

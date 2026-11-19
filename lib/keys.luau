@@ -93,9 +93,9 @@ local KEYS: { Key } = {
 	-- A project's page (lib/v_page.luau) takes the view's place; `n`, `?` and `,`
 	-- keep their meaning there and the header has their buttons.
 	{ scope = "page", keys = { "esc" }, label = "Back to the projects", act = "page-close", when = "page" },
-	{ scope = "page", keys = { "e" }, label = "Edit display name", act = "page-title", when = "page" },
-	{ scope = "page", keys = { "⏎" }, label = "Save the field", act = "page-edit-save", when = "page-edit" },
-	{ scope = "page", keys = { "esc" }, label = "Stop editing", act = "page-edit-cancel", when = "page-edit" },
+	{ scope = "page", keys = { "e" }, label = "Edit project appearance", act = "page-title", when = "page" },
+	{ scope = "page", keys = { "⏎" }, label = "Save appearance", act = "page-edit-save", when = "page-edit" },
+	{ scope = "page", keys = { "esc" }, label = "Cancel changes", act = "page-edit-cancel", when = "page-edit" },
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⌥", "↑", "↓" }, label = "Scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page)", when = "open" },

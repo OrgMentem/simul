@@ -15,6 +15,7 @@
 -- lists of closed rosters, from a kv.json offline.
 
 local Cold = require("./cold")
+local Mark = require("./project_mark")
 
 local Contracts = {}
 
@@ -342,8 +343,9 @@ Contracts.LIMIT = {
 	actions_bytes = 6144, -- the quick actions encoded: a save goes through the outbox (out_bytes)
 	logos = 64, -- projects with a logo path in the settings
 	marks = 64, -- projects in each project settings map
+	project_key = 1024, -- bytes in a canonical project name in the settings
 	display_name = 80, -- Unicode code points in a project display name
-	logo_path = 1024, -- a logo path's characters
+	logo_path = 1024, -- bytes in a logo path
 	logo_bytes = 262144, -- a logo PNG read from disk
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
 	past = 10, -- past sessions per project directory: the last closed one and the nine before it
@@ -1280,9 +1282,9 @@ export type AskKeys = { pane: number, question: string, at: number }
 -- the list showed (`base`) and its dialog (`truth`), and when the send went
 -- and was acked done.
 export type Saving = { id: string, question: string, n: number, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
--- A project's open page: its project, the active field (a text buffer with
--- kind "title" or "logo"), the fix that asks a second tap ("<check>.<fix>"), whether the
--- passing checks show, and when the page last asked for a probe.
+-- The project page keeps one appearance draft until Save or Cancel. Its title
+-- and path are independent text buffers; the current field can also be nil.
+-- `confirm` names the fix that needs a second tap ("<check>.<fix>").
 export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
 -- turn; folded (nil: folded until the first tap on a mark), whether a tap on
@@ -1448,9 +1450,10 @@ export type Settings = {
 	active_card: string?,
 	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
 	actions: { QuickAction },
-	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
-	-- path per project in settings"); Contracts.read_logos. Absent: none.
+	-- The original PNG path stays even when the project uses an initial or icon.
 	logos: { [string]: string }?,
+	mark_kinds: { [string]: string }?, -- initial, icon or file; absent: a legacy logo, else the initial
+	mark_icons: { [string]: string }?, -- selected glyph, including while another mark is active
 	-- The new projects folder (0.92.0; lib/new_folder.luau `read_setting`):
 	-- `~`, `~/…` or `/…`; nil: SIMUL_ROOTS, else the home folder.
 	project_root: string?,
@@ -1758,57 +1761,49 @@ function Contracts.default_actions(): { QuickAction }
 	return Contracts.copy_actions(Contracts.ACTIONS)
 end
 
--- The logo paths from `settings.logos` in `tern.kv`: project name -> PNG
--- path, both strings, the path trimmed and not empty, at most LIMIT.logos
--- (by name, so the same ones always stay). Anything else gives none.
-function Contracts.read_logos(raw: any): { [string]: string }
-	local out: { [string]: string } = {}
+local function project_key(name: any): boolean
+	return type(name) == "string" and name ~= "" and #name <= Contracts.LIMIT.project_key
+		and not string.find(name, "%c") and utf8.len(name) ~= nil
+end
+
+-- Project settings maps keep valid entries, up to the limit in name order.
+local function read_marks(raw: any, keep: (value: any) -> any?, limit: number?): { [string]: any }
+	local out: { [string]: any } = {}
 	if type(raw) ~= "table" then
 		return out
 	end
-	local names: { string } = {}
-	for name, path in raw do
-		if type(name) == "string" and name ~= "" and type(path) == "string" then
-			local trimmed = trim(path)
-			if trimmed ~= "" and #trimmed <= Contracts.LIMIT.logo_path then
-				table.insert(names, name)
-				out[name] = trimmed
+	local count = 0
+	for name, value in raw do
+		if project_key(name) then
+			local kept = keep(value)
+			if kept ~= nil then
+				out[name] = kept
+				count += 1
 			end
 		end
 	end
-	if #names > Contracts.LIMIT.logos then
+	local max = limit or Contracts.LIMIT.marks
+	if count > max then
+		local names = table.create(count)
+		for name in out do table.insert(names, name) end
 		table.sort(names)
-		for i = Contracts.LIMIT.logos + 1, #names do
+		for i = max + 1, #names do
 			out[names[i]] = nil
 		end
 	end
 	return out
 end
 
--- A project's page maps from `settings` in `tern.kv` (project name -> value;
--- anything else is dropped, at most LIMIT.marks by name).
-local function read_marks(raw: any, keep: (value: any) -> any?): { [string]: any }
-	local out: { [string]: any } = {}
-	if type(raw) ~= "table" then
-		return out
-	end
-	local names: { string } = {}
-	for name, value in raw do
-		if type(name) == "string" and name ~= "" then
-			local kept = keep(value)
-			if kept ~= nil then
-				out[name] = kept
-				table.insert(names, name)
-			end
-		end
-	end
-	if #names > Contracts.LIMIT.marks then
-		table.sort(names)
-		for i = Contracts.LIMIT.marks + 1, #names do
-			out[names[i]] = nil
-		end
-	end
-	return out
+-- Keep the user's spelling (including ~/ and relative paths). The page reads
+-- the file to check its PNG contents; neither a suffix nor an absolute path is required.
+function Contracts.logo_path(value: any): string?
+	if type(value) ~= "string" or string.find(value, "%c") then return nil end
+	local path = trim(value)
+	return if path ~= "" and #path <= Contracts.LIMIT.logo_path and utf8.len(path) ~= nil then path else nil
+end
+
+function Contracts.read_logos(raw: any): { [string]: string }
+	return read_marks(raw, Contracts.logo_path, Contracts.LIMIT.logos)
 end
 
 function Contracts.display_name(value: any): string?
@@ -1828,10 +1823,12 @@ function Contracts.project_label(settings: Settings?, name: string): string
 end
 
 -- Colours: a whole number 1..8.
+local function color(value: any): number?
+	return if type(value) == "number" and value >= 1 and value <= 8 and value == math.floor(value) then value else nil
+end
+
 function Contracts.read_colors(raw: any): { [string]: number }
-	return read_marks(raw, function(value: any): any?
-		return if type(value) == "number" and value >= 1 and value <= 8 and value == math.floor(value) then value else nil
-	end)
+	return read_marks(raw, color)
 end
 
 -- Pins: true.
@@ -1846,6 +1843,80 @@ function Contracts.read_primary(raw: any): { [string]: string }
 	return read_marks(raw, function(value: any): any?
 		return if type(value) == "string" and string.sub(value, 1, 1) == "/" and #value <= Contracts.LIMIT.logo_path then value else nil
 	end)
+end
+
+export type Appearance = { project: string, label: string, kind: string, icon: string, path: string, color: number }
+
+local function mark_kind(value: any): string?
+	return if value == "initial" or value == "icon" or value == "file" then value else nil
+end
+
+local function mark_icon(value: any): string?
+	return if Mark.valid_icon(value) then value else nil
+end
+
+-- The wire fields and their backing maps. An empty label or path removes
+-- that entry. An explicit kind distinguishes a remembered path from an active logo.
+local APPEARANCE_FIELDS: { { field: string, map: string, title: string, read: (any) -> any, limit: number? } } = {
+	{ field = "label", map = "display_names", title = "display names", read = Contracts.read_display_names },
+	{ field = "kind", map = "mark_kinds", title = "mark choices", read = function(raw: any) return read_marks(raw, mark_kind) end },
+	{ field = "icon", map = "mark_icons", title = "icons", read = function(raw: any) return read_marks(raw, mark_icon) end },
+	{ field = "path", map = "logos", title = "PNG paths", read = Contracts.read_logos, limit = Contracts.LIMIT.logos },
+	{ field = "color", map = "colors", title = "tile colours", read = Contracts.read_colors },
+}
+
+function Contracts.read_appearance_maps(into: any, raw: any)
+	for _, f in APPEARANCE_FIELDS do
+		into[f.map] = f.read(if type(raw) == "table" then raw[f.map] else nil)
+	end
+end
+
+-- Both the editor and the writer validate. Only the writer has the latest
+-- shared maps, so a second roster cannot take the last free entry twice.
+function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
+	if type(value) ~= "table" or not project_key(value.project) then return nil, "Invalid project name" end
+	local label = Contracts.display_name(value.label)
+	if not label and value.label ~= "" then
+		return nil, "Use one line of up to " .. Contracts.LIMIT.display_name .. " characters for the display name"
+	end
+	if not mark_kind(value.kind) then return nil, "Choose Initial, Icon or File" end
+	if not mark_icon(value.icon) then return nil, "Choose a project icon" end
+	if not color(value.color) then return nil, "Choose a tile colour from 1 to 8" end
+	local path = Contracts.logo_path(value.path)
+	if not path and value.path ~= "" then
+		return nil, "Use a PNG path of up to " .. Contracts.LIMIT.logo_path .. " bytes"
+	end
+	if value.kind == "file" and not path then return nil, "Choose a PNG file" end
+	local change: Appearance = {
+		project = value.project, label = if label and label ~= value.project then label else "",
+		kind = value.kind, icon = value.icon, path = path or "", color = value.color,
+	}
+	for _, f in APPEARANCE_FIELDS do
+		local map = settings[f.map]
+		if (change :: any)[f.field] ~= "" and map and map[change.project] == nil then
+			local count = 0
+			for _ in map do count += 1 end
+			local max = f.limit or Contracts.LIMIT.marks
+			if count >= max then return nil, "Simul can save " .. f.title .. " for at most " .. max .. " projects" end
+		end
+	end
+	return change, nil
+end
+
+-- Work only on maps returned by read_appearance_maps, never the kv tables.
+function Contracts.apply_appearance(settings: any, change: Appearance)
+	for _, f in APPEARANCE_FIELDS do
+		local value = (change :: any)[f.field]
+		settings[f.map][change.project] = if value == "" then nil else value
+	end
+end
+
+function Contracts.has_appearance(settings: any, change: Appearance): boolean
+	for _, f in APPEARANCE_FIELDS do
+		local value = (change :: any)[f.field]
+		if settings[f.map][change.project] ~= (if value == "" then nil else value) then return false end
+	end
+	return true
 end
 
 -- One complete reply of a turn: its text (cut to its end, `cut`) and, for a

@@ -1044,6 +1044,8 @@ if [ "${1:-}" = native ]; then
 	shot page-wide-dark
 	t click '.ar-pg-title-field .sf-editor'
 	t type 'Release desk'
+	t click '.ar-pg-kind[title="Icon"]'
+	t click '.ar-pg-symbol[title="Star"]'
 	shot page-display-name
 	t key escape
 	t ctl phone on

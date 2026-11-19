@@ -304,11 +304,11 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local lead: { any } = {}
 	local trail: { any } = {}
 	local label = C.project_label(ctx.settings, agent.project)
-	local tile = U.tile(agent.project, ctx.logos, label)
+	local tile = U.tile(agent.project, ctx.logos, label, ctx.settings)
 	local holder: any? = nil
 	if tile ~= nil then
 		holder = U.el("span", {
-			class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)),
+			class = "ar-hd-tile is-c" .. tostring(U.tile_color(agent.project, ctx.settings)),
 			key = "mark",
 			title = "Project: " .. label,
 		}, { tile })
@@ -1701,7 +1701,7 @@ end
 local function idle_text(ctx: C.ViewCtx, agent: C.Agent, where: boolean): { any }
 	local body: { any } = {}
 	if where then
-		table.insert(body, joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
+		table.insert(body, joined("ar-card-meta", "where", project_node(ctx, agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
 	end
 	for _, node in open_text(ctx, agent) do
 		table.insert(body, node)

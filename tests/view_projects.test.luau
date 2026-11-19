@@ -10,6 +10,7 @@
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
+local Mark = require("../lib/project_mark")
 local Route = require("../lib/route")
 local U = require("../lib/ui")
 local sample = require("./samples/model")
@@ -369,9 +370,7 @@ do
 	local idle = row_at(sample_root, i_of("homebase"), 108)
 	check("row: an idle agent has the plain idle lamp", idle ~= nil and #Fake.by_class(idle, "is-idle") == 1)
 
-	-- The mark: the logo's image when the roster made a blob for it, else the
-	-- first letter or digit of the name as written; none for the unknown
-	-- project, and never a colour dot (user, 2026-11-01).
+	-- Older settings can have a PNG blob but no explicit mark kind.
 	local logo_ctx = ctx_of(sample.list)
 	logo_ctx.logos = { homebase = "blob-1" }
 	local logo_root = tree(logo_ctx)
@@ -381,16 +380,62 @@ do
 	end)
 	check("mark: a project with a logo shows the image of its blob", Fake.has_class(logo_tile, "is-logo") and image ~= nil and image.p.blob == "blob-1")
 	local letter = Fake.path(logo_root, box_path(logo_root, i_of("ledger-app")) .. ".head.tile")
-	check("mark: a project without one shows the first letter of its name", letter ~= nil and letter.p.text == "l" and not Fake.has_class(letter, "is-logo"))
+	check("mark: a project without one shows the first letter of its name", letter ~= nil and Fake.text(letter) == "l" and not Fake.has_class(letter, "is-logo"))
 	local at_root = tree(ctx_of(list_of({ agent(301, "idle", "@pim") })))
 	local at_tile = Fake.path(at_root, box_path(at_root, 1) .. ".head.tile")
-	check("mark: a leading symbol is skipped", at_tile ~= nil and at_tile.p.text == "p", at_tile and tostring(at_tile.p.text))
+	check("mark: a leading symbol is skipped", at_tile ~= nil and Fake.text(at_tile) == "p")
 	check("mark: the unknown project has none", Fake.path(many_root, box_path(many_root, box_count(many_root)) .. ".head.tile") == nil)
 	check("no project header shows a colour dot", #Fake.by_class(sample_root, "ar-dot") == 0)
 
 	local cursor_root = tree(ctx_of(sample.list, nil, 109))
 	local marked = Fake.by_class(cursor_root, "is-cursor")
 	check("row: ui.cursor.projects marks one row", #marked == 1 and marked[1].p.key == "a109", tostring(#marked))
+end
+
+-- Resolve the mark against the canonical project key, never its display name.
+do
+	local ctx = ctx_of(list_of({ agent(301, "idle", "sample") }))
+	ctx.settings = table.clone(SETTINGS)
+	ctx.settings.display_names = { sample = "Élan" }
+	ctx.settings.logos = { sample = "/marks/logo.png" }
+	ctx.settings.colors = { sample = 7 }
+	ctx.logos = { sample = "cached" }
+	local kinds = { sample = "initial" }
+	ctx.settings.mark_kinds = kinds
+	local function tile(): Fake.Node
+		local root = tree(ctx)
+		return assert(Fake.path(root, box_path(root, 1) .. ".head.tile"))
+	end
+	local initial = tile()
+	check("mark: the chosen initial ignores the cached PNG and uses the display name", Fake.text(initial) == "É" and not Fake.has_class(initial, "is-logo"))
+	check("mark: a renamed tile still opens the canonical project", Fake.act(initial) == "page-open=sample")
+	kinds.sample = "icon"
+	local emblem = { sample = "star" }
+	ctx.settings.mark_icons = emblem
+	local icon = tile()
+	local star = Fake.find(icon, function(n) return n.k == "icon" and n.p.name == "star" end)
+	check("mark: the chosen icon ignores the cached PNG", Fake.has_class(icon, "is-symbol") and star ~= nil and not Fake.has_class(icon, "is-logo"))
+	local root = tree(ctx)
+	check("mark: the icon keeps the saved colour", Fake.has_class(assert(Fake.path(root, box_path(root, 1))), "is-c7"))
+	for _, id in { "folder", "terminal", "globe", "smartphone", "server", "database", "cube", "book", "pen", "wrench", "flask", "star" } do
+		emblem.sample = id
+		local node = U.tile("sample", ctx.logos, nil, ctx.settings)
+		local ok = if id == "book" or id == "flask" then #Fake.by_class(node, "ar-mark-" .. id) == 1
+			else Fake.find(node, function(n) return n.k == "icon" and n.p.name == id end) ~= nil
+		check("mark: the catalog draws " .. id, Mark.valid_icon(id) and ok)
+	end
+	emblem.sample = "unknown"
+	check("mark: an invalid icon falls back to the folder", not Mark.valid_icon(emblem.sample) and Fake.find(tile(), function(n) return n.k == "icon" and n.p.name == "folder" end) ~= nil)
+	kinds.sample = "file"
+	local image = Fake.find(tile(), function(n) return n.k == "image" end)
+	check("mark: File uses the real PNG blob", image ~= nil and image.p.blob == "cached")
+	ctx.logos = nil
+	local missing = tile()
+	check("mark: a missing PNG shows a neutral file indicator, not the inactive icon or initial",
+		Fake.has_class(missing, "is-logo") and Fake.has_class(missing, "is-missing") and Fake.text(missing) == ""
+		and Fake.find(missing, function(n) return n.k == "icon" and n.p.name == "image" end) ~= nil)
+	ctx.settings.mark_kinds = nil
+	check("mark: a saved path with no kind still selects File when the PNG is missing", Fake.has_class(tile(), "is-missing"))
 end
 
 -- Projects.order: each pane once, in the cards' reading order.
@@ -869,6 +914,17 @@ do
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
 	local projects = New.projects(ctx)
 	check("new form: the projects list newest first", #assert(rail.c) == #projects and string.find(Fake.text(pick), projects[1].name, 1, true) ~= nil)
+	do
+		local project = projects[1]
+		ctx.settings = table.clone(SETTINGS)
+		ctx.settings.display_names = { [project.name] = "Friendly name" }
+		ctx.settings.mark_kinds = { [project.name] = "icon" }
+		ctx.settings.mark_icons = { [project.name] = "flask" }
+		local named = assert(assert(Fake.path(form_tree(), "main.app.new.body.cols.rail")).c)[1]
+		check("new form: the saved label and mark keep the same folder action", Fake.text(assert(Fake.by_key(named, "name"))) == "Friendly name"
+			and #Fake.by_class(named, "ar-mark-flask") == 1 and Fake.act(named) == "new-pick=" .. project.cwd)
+		ctx.settings = SETTINGS
+	end
 	check("new form: step one has no context pane", Fake.path(form_tree(), "main.app.new.body.context") == nil and Fake.path(form_tree(), "main.app.new.body.cols.context") == nil)
 	check("new form: no top row and no close button in step one", Fake.path(form_tree(), "main.app.new.body.head") == nil and Fake.by_key(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "cancel") == nil and #Fake.by_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "ar-naf-x") == 0)
 	local back = Fake.path(form_tree(), "main.app.new.body.prompt.back") :: Fake.Node

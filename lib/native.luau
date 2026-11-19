@@ -49,7 +49,8 @@ function Native.path(roster: any, hooks: Hooks): string?
 	if ui.sheet ~= nil then
 		return Sheets.field_path(ui.sheet)
 	elseif ui.page ~= nil and ui.page.edit ~= nil then
-		return if ui.page.edit.kind == "title" then Page.TITLE else Page.PATH
+		local field = ui.page.edit.field
+		return if field == "title" then Page.TITLE elseif field == "path" then Page.PATH else nil
 	elseif ui.search_open then
 		return Search.ROW
 	elseif ui.editing ~= nil then
@@ -132,7 +133,8 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		return true
 	elseif ui.page ~= nil then
 		-- Both project page fields take one line.
-		return ui.page.edit ~= nil and (TextEdit.native :: any)(ui.page.edit, ev, true) ~= nil
+		local edit = ui.page.edit
+		return edit ~= nil and edit.field ~= nil and (TextEdit.native :: any)(edit[edit.field], ev, true) ~= nil
 	elseif ui.search_open then
 		local result = (TextEdit.native :: any)(Search.buffer(ui), ev, true)
 		if result == nil then

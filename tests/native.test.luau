@@ -240,14 +240,16 @@ do
 	r.ui.sheet = nil
 	r.ui.page = { name = "raven-kit" }
 	check("a page with no edit has no path", Native.path(r, h) == nil)
-	r.ui.page.edit = { text = "/a.png", cursor = 6 }
+	r.ui.page.edit = { title = { text = "Raven", cursor = 5 }, path = { text = "/a.png", cursor = 6 }, kind = "file" }
+	check("opening the mark does not focus a text field", Native.path(r, h) == nil)
+	r.ui.page.edit.field = "path"
 	local Page = require("../lib/v_page")
 	check("the page's logo field is its path", Native.path(r, h) == Page.PATH)
-	check("the logo path takes an edit", Native.event(r, edit(Page.PATH, 2, 2, "", 2, 6), h) and r.ui.page.edit.cursor == 2)
+	check("the logo path takes an edit", Native.event(r, edit(Page.PATH, 2, 2, "", 2, 6), h) and r.ui.page.edit.path.cursor == 2)
 	check("an edit for another field is ignored", not Native.event(r, edit("main.x", 0, 0, "", 0, 6), h))
-	r.ui.page.edit = { kind = "title", text = "Raven", cursor = 5 }
+	r.ui.page.edit.field = "title"
 	check("the title takes native edits at its own path", Native.path(r, h) == Page.TITLE
-		and Native.event(r, edit(Page.TITLE, 0, 5, "Bird", 4, 5), h) and r.ui.page.edit.text == "Bird")
+		and Native.event(r, edit(Page.TITLE, 0, 5, "Bird", 4, 5), h) and r.ui.page.edit.title.text == "Bird" and r.ui.page.edit.path.text == "/a.png")
 	check("a stale logo edit cannot change the title", not Native.event(r, edit(Page.PATH, 0, 4, "", 0, 4), h))
 	r.ui.page = nil
 end

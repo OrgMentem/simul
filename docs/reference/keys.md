@@ -79,9 +79,9 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | Keys | Does |
 | --- | --- |
 | `esc` | Back to the projects |
-| `e` | Edit display name |
-| `⏎` | Save the field |
-| `esc` | Stop editing |
+| `e` | Edit project appearance |
+| `⏎` | Save appearance |
+| `esc` | Cancel changes |
 
 ## Cards (both views)
 

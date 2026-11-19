@@ -185,17 +185,17 @@ function Cases.run(R)
 	local off=scene("Work"); off.focus=nil
 	R.adopt(roster,off,os.time()); ctx=R.ctx(roster)
 	check("switch off keeps raw identity",ctx.list==off and ctx.raw_list==off and #ctx.list.agents==10)
-	Cases.name_confirmation(R)
+	Cases.appearance_confirmation(R)
 	Cases.boundaries(R)
 end
-function Cases.name_confirmation(R)
+function Cases.appearance_confirmation(R)
 	local saved,get=H.values.settings,H.tern.kv.get
 	local r,now=R.init(H.cx,nil),os.time()
 	local project="ledger-app"
 	R.adopt(r,scene(nil),now)
 	r.ui.page={name=project}
-	local function edit(label)
-		R.commit_map(r,"display_names",{[project]=label})
+	local function edit(label,kind,icon,color)
+		R.commit_map(r,"appearance",{project=project,label=label,kind=kind,icon=icon,color=color,path="/saved.png"})
 		return r.outbox[#r.outbox].id
 	end
 	local function failed_read()
@@ -204,35 +204,39 @@ function Cases.name_confirmation(R)
 		H.tern.kv.get=get
 	end
 	H.values.settings={}
-	local first=edit("First")
-	local second=edit("Second")
+	local function stored(label,kind,icon,color)
+		return {display_names={[project]=label},mark_kinds={[project]=kind},mark_icons={[project]=icon},colors={[project]=color},logos={[project]="/saved.png"}}
+	end
+	local first=edit("First","initial","folder",2)
+	local second=edit("Second","icon","star",4)
 	R.absorb(r,first,{status="failed"})
-	check("an older failure keeps the later name pending",r.pending_names[project].id==second)
+	check("an older failure keeps the later appearance pending",r.pending_appearance[project].id==second)
 	R.absorb(r,second,{status="done"})
 	failed_read()
-	check("a failed read after done keeps the name visible",r.settings.display_names[project]=="Second")
+	check("a failed read after done keeps the name and icon",r.settings.display_names[project]=="Second" and r.settings.mark_icons[project]=="star")
+	H.values.settings=stored("Second","initial","folder",2)
 	R.sync(r,now)
-	check("a stale read keeps the name visible",r.settings.display_names[project]=="Second")
-	H.values.settings={display_names={[project]="Second"}}
+	check("the name alone cannot confirm the whole appearance",r.pending_appearance[project]~=nil and r.settings.mark_kinds[project]=="icon" and r.settings.colors[project]==4)
+	H.values.settings=stored("Second","icon","star",4)
 	R.sync(r,now)
-	check("a matching read confirms the name",r.pending_names[project]==nil)
-	local reset=edit(nil)
-	H.values.settings={}
+	check("a matching read confirms the appearance",r.pending_appearance[project]==nil)
+	local reset=edit("","initial","star",4)
+	H.values.settings=stored(nil,"initial","star",4)
 	R.sync(r,now)
-	check("a read before done does not confirm the reset",r.pending_names[project]~=nil)
+	check("a matching read before done cannot confirm a reset",r.pending_appearance[project]~=nil)
 	R.absorb(r,reset,{status="done"})
 	failed_read()
-	check("a failed read does not confirm the reset",r.pending_names[project]~=nil)
-	H.values.settings={display_names={[project]="Second"}}
+	check("a failed read after done cannot confirm a reset",r.pending_appearance[project]~=nil)
+	H.values.settings=stored("Second","icon","star",4)
 	R.sync(r,now)
-	check("a stale read keeps the reset visible",r.settings.display_names[project]==nil)
-	H.values.settings={}
+	check("a stale read keeps the reset visible",r.settings.display_names[project]==nil and r.settings.mark_kinds[project]=="initial")
+	H.values.settings=stored(nil,"initial","star",4)
 	R.sync(r,now)
-	check("a matching read confirms the reset",r.pending_names[project]==nil)
-	local last=edit("Last")
+	check("a matching read confirms the reset",r.pending_appearance[project]==nil)
+	local last=edit("Last","file","star",4)
 	R.absorb(r,last,{status="done"})
-	R.sync(r,r.pending_names[project].expires)
-	check("an unconfirmed name expires",r.pending_names[project]==nil and r.settings.display_names[project]==nil)
+	R.sync(r,r.pending_appearance[project].expires)
+	check("an unconfirmed change expires as a whole",r.pending_appearance[project]==nil and r.settings.display_names[project]==nil and r.settings.mark_kinds[project]=="initial")
 	H.values.settings=saved
 end
 function Cases.boundaries(R)

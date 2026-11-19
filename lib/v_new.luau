@@ -38,8 +38,8 @@ function V.app_class(ctx: C.ViewCtx): string
 end
 
 local function mark(ctx: C.ViewCtx, p: New.Project, class: string): any
-	local tile = U.tile(p.name, ctx.logos, p.label)
-	return U.div(class .. " is-c" .. p.color, if tile then { tile } else { U.icon("folder") }, "mark")
+	local tile = U.tile(p.name, ctx.logos, p.label, ctx.settings)
+	return U.div(class .. " is-c" .. U.tile_color(p.name, ctx.settings, p.color), if tile then { tile } else { U.icon("folder") }, "mark")
 end
 
 -- The agents' lamps, at most six and a count.

@@ -110,7 +110,7 @@ type Roster = {
 	settings: C.Settings,
 	settings_sig: string,
 	pending: { [string]: { value: any, expires: number } },
-	pending_names: { [string]: { id: string, label: string?, done: boolean?, expires: number } },
+	pending_appearance: { [string]: { id: string, value: C.Appearance, done: boolean?, expires: number } },
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
@@ -308,17 +308,15 @@ end
 
 -- Settings ---------------------------------------------------------------------------------
 
--- The settings value from `tern.kv`: the booleans through simul.settings, the
--- quick actions through Contracts.read_actions, the projects' logo paths
--- through Contracts.read_logos, and a project page's colours, pins and primary
--- folders through Contracts.read_colors, read_pins and read_primary.
+-- Read fresh, mutable settings for this roster. Only fixtures seed logo paths.
 local function read_settings(raw: any): C.Settings
 	if fixture.enabled then
 		raw = if type(raw) == "table" then table.clone(raw) else {}
 		if raw.domain_focus == nil then raw.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
+		if raw.logos == nil then raw.logos = fixture.logos() end
 	end
 	local base = simul.settings(raw)
-	return {
+	local settings: C.Settings = {
 		sound = base.sound,
 		domain_focus = base.domain_focus,
 		all_windows = base.all_windows,
@@ -337,12 +335,11 @@ local function read_settings(raw: any): C.Settings
 		active_card = base.active_card,
 		project_root = base.project_root,
 		actions = C.read_actions(raw),
-		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
-		colors = C.read_colors(if type(raw) == "table" then raw.colors else nil),
 		pins = C.read_pins(if type(raw) == "table" then raw.pins else nil),
 		primary = C.read_primary(if type(raw) == "table" then raw.primary else nil),
-		display_names = C.read_display_names(if type(raw) == "table" then raw.display_names else nil),
 	}
+	C.read_appearance_maps(settings, raw)
+	return settings
 end
 
 local function actions_sig(actions: { C.QuickAction }): string
@@ -353,10 +350,11 @@ local function actions_sig(actions: { C.QuickAction }): string
 	return table.concat(parts, "\0")
 end
 
--- A settings map (logos, colors, pins, primary) as one string, to tell two apart.
+-- A stable signature for a project settings map.
 local function map_sig(map: { [string]: any }?): string
+	if not map or next(map) == nil then return "" end
 	local parts: { string } = {}
-	for name, value in map or {} do
+	for name, value in map do
 		table.insert(parts, name .. "\1" .. tostring(value))
 	end
 	table.sort(parts)
@@ -372,8 +370,8 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.project_root),
 		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
-		map_sig(s.display_names),
-	}, "|")
+		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
+	}, "\2") -- project names and labels can contain "|", but not control characters
 end
 
 
@@ -383,7 +381,9 @@ local refilter: (Roster) -> ()
 -- stays until the window's value agrees (or PENDING_S passes).
 local function sync_settings(roster: Roster, now: number): boolean
 	local ok, raw = pcall(tern.kv.get, SETTINGS_KEY)
-	local effective = read_settings(if ok then raw else nil)
+	-- A failed read cannot confirm a save or supply the values to show instead.
+	if not ok then return false end
+	local effective = read_settings(raw)
 	local values: any = effective
 	for name, pending in roster.pending do
 		if now >= pending.expires then
@@ -396,7 +396,7 @@ local function sync_settings(roster: Roster, now: number): boolean
 			else
 				effective.actions = saved
 			end
-		elseif name == "logos" or name == "colors" or name == "pins" or name == "primary" then
+		elseif name == "pins" or name == "primary" then
 			if map_sig(values[name]) == map_sig(pending.value) then
 				roster.pending[name] = nil
 			else
@@ -408,15 +408,13 @@ local function sync_settings(roster: Roster, now: number): boolean
 			values[name] = pending.value
 		end
 	end
-	local names = effective.display_names
-	if names then
-		for project, pending in roster.pending_names do
-			-- Before the ack, an old value can already match a queued reset.
-			if now >= pending.expires or (pending.done and ok and names[project] == pending.label) then
-				roster.pending_names[project] = nil
-			else
-				names[project] = pending.label
-			end
+	for project, pending in roster.pending_appearance do
+		-- A stale read can already match a queued reset. Wait for its own
+		-- acknowledgement and a successful read that matches the whole change.
+		if now >= pending.expires or (pending.done and C.has_appearance(effective, pending.value)) then
+			roster.pending_appearance[project] = nil
+		else
+			C.apply_appearance(effective, pending.value)
 		end
 	end
 	local sig = settings_sig(effective)
@@ -571,42 +569,31 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	}
 end
 
--- The projects' logos as image blob ids by project name (ctx.logos; user,
--- 2026-11-01: "a path per project in settings"). Each PNG is read once per
--- path (at most LIMIT.logo_bytes, PNG only) and stored with cx:blob. A path
--- that cannot be read gives no logo, so the card shows its initial, and one
--- warning; a changed path is read again. The fixture's own logos stand in
--- while the settings name none.
-local PNG = "\137PNG\r\n\26\n"
+local ProjectPng = require("./lib/project_png")
 
 local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
-	local paths = roster.settings.logos or {}
-	if fixture.enabled and next(paths) == nil then
-		paths = fixture.logos()
-	end
-	local home = tern.getenv("HOME")
+	-- Each saved PNG has one cached id. An inactive file needs no disk read.
 	local out: { [string]: string } = {}
-	for name, path in paths do
-		local full = if home ~= nil and string.sub(path, 1, 2) == "~/" then home .. string.sub(path, 2) else path
-		local id = roster.logo_blobs[full]
+	for name, path in roster.settings.logos or {} do
+		if roster.settings.mark_kinds and roster.settings.mark_kinds[name] and roster.settings.mark_kinds[name] ~= "file" then continue end
+		local id = roster.logo_blobs[path]
 		if id == nil then
-			id = false
-			local ok, bytes = pcall(tern.fs.read, full, C.LIMIT.logo_bytes)
-			if ok and type(bytes) == "string" and string.sub(bytes, 1, #PNG) == PNG then
-				local made, blob = pcall(function()
-					return cx:blob(bytes, "image/png")
-				end)
-				if made and type(blob) == "string" then
-					id = blob
-				end
-			end
+			id = ProjectPng.load(cx, path) or false
 			if id == false then
-				warn_once("logo:" .. full, "no PNG logo for", name, "at", full)
+				warn_once("logo:" .. path, "no PNG logo for", name, "at", path)
 			end
-			roster.logo_blobs[full] = id
+			roster.logo_blobs[path] = id
 		end
 		if type(id) == "string" then
 			out[name] = id
+		end
+	end
+	local page = roster.ui.page
+	local edit = if page then page.edit else nil
+	if edit and edit.kind == "file" then
+		local path = string.match(edit.path.text, "^%s*(.-)%s*$") or ""
+		if path ~= edit.checkedPath then
+			edit.checkedPath, edit.blob = path, ProjectPng.load(cx, path)
 		end
 	end
 	return out
@@ -1579,13 +1566,13 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	if final then
 		if record.act == "settings" and record.payload ~= nil then
 			local name, value = record.payload.name, record.payload.value
-			if name == "display_names" and type(value) == "table" and type(value.project) == "string" then
-				local pending = roster.pending_names[value.project]
+			if name == "appearance" and type(value) == "table" and type(value.project) == "string" then
+				local pending = roster.pending_appearance[value.project]
 				if pending and pending.id == id then
 					if status == "done" then
 						pending.done = true
 					else
-						roster.pending_names[value.project] = nil
+						roster.pending_appearance[value.project] = nil
 					end
 				end
 			elseif status ~= "done" and type(name) == "string" then
@@ -2646,6 +2633,10 @@ local function set_view(roster: Roster, view: C.View)
 	if ui.view == view then
 		return
 	end
+	if ui.page and ui.page.edit then
+		notice(roster, "Save or cancel the project appearance first.")
+		return
+	end
 	leave_editor(roster)
 	ui.page = nil
 	local pane = Route.selected_pane(ui)
@@ -2853,6 +2844,10 @@ end
 -- `brief` (a new agent): the message the form starts with; nothing is sent.
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, brief: string?)
 	local ui = roster.ui
+	if kind == "new" and ui.page and ui.page.edit then
+		notice(roster, "Save or cancel the project appearance first.")
+		return
+	end
 	leave_editor(roster)
 	if kind == "new" then
 		ui.page = nil
@@ -3118,26 +3113,38 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 	end
 end
 
--- Saves a project's settings map for every window. It shows at once and stays
--- until the window's value agrees.
-local function commit_map(roster: Roster, name: string, value: any)
-	-- Send only the edited name. A second roster can have an older map.
-	local project = if name == "display_names" and roster.ui.page then roster.ui.page.name else nil
-	if name == "display_names" and (not project or project == "") then return end
-	local change = if project then { project = project, label = value[project] or "" } else value
-	local record = make_action(roster, "settings", nil, nil, { name = name, value = change })
-	if not record then return end
-	local now = os.time()
-	if project then
-		roster.pending_names[project] = { id = record.id, label = value[project], expires = now + PENDING_S }
-	else
-		roster.pending[name] = { value = value, expires = now + PENDING_S }
+-- Pin and primary-folder edits send maps. An appearance edit sends only one
+-- project so the window can merge it with the latest settings from all rosters.
+local function commit_map(roster: Roster, name: string, value: any): boolean
+	local appearance: C.Appearance? = nil
+	if name == "appearance" then
+		local change, why = C.appearance(roster.settings, value)
+		if not change then
+			notice(roster, why or "Invalid project appearance")
+			return false
+		end
+		appearance = change
+	elseif name ~= "pins" and name ~= "primary" then
+		return false
 	end
-	;(roster.settings :: any)[name] = value
+	local record = make_action(roster, "settings", nil, nil, { name = name, value = appearance or value })
+	if not record then return false end
+	local expires = os.time() + PENDING_S
+	local renamed = false
+	if appearance then
+		renamed = C.project_label(roster.settings, appearance.project)
+			~= (if appearance.label ~= "" then appearance.label else appearance.project)
+		roster.pending_appearance[appearance.project] = { id = record.id, value = appearance, expires = expires }
+		C.apply_appearance(roster.settings, appearance)
+	else
+		roster.pending[name] = { value = value, expires = expires }
+		;(roster.settings :: any)[name] = value
+	end
 	roster.settings_sig = settings_sig(roster.settings)
-	if project and Search.active(roster.ui) then
+	if renamed and Search.active(roster.ui) then
 		refilter(roster)
 	end
+	return true
 end
 
 -- A choice (C.CHOICES) takes `chosen`, or steps `step` places from its value
@@ -4563,9 +4570,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		if act == "page-key" then
 			local page = ui.page
-			if page ~= nil and page.edit ~= nil then
+			if page and page.edit and page.edit.field then
 				-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
-				local result, payload = (TextEdit.key :: any)(page.edit, key, false)
+				local result, payload = (TextEdit.key :: any)(page.edit[page.edit.field], key, false)
 				if result == "submit" then
 					perform(roster, "page-edit-save", nil, nil, nil)
 				elseif result == "cut" then
@@ -4578,8 +4585,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			ctx = function(): C.ViewCtx
 				return ctx_of(roster)
 			end,
-			commit = function(name: string, map: any)
-				commit_map(roster, name, map)
+			png = function(path: string): string?
+				-- Recheck on Save even when the path has not changed since the preview.
+				local id = ProjectPng.load(roster.cx, path)
+				if id then roster.logo_blobs[path] = id end
+				return id
+			end,
+			commit = function(name: string, value: any): boolean
+				return commit_map(roster, name, value)
 			end,
 			action = function(kind: string, payload: { [string]: any })
 				make_action(roster, kind :: C.ActKind, nil, nil, payload)
@@ -5486,7 +5499,7 @@ local function on_focus(roster: Roster, id: string)
 	local Page = require("./lib/v_page")
 	if ui.sheet == nil and ui.page ~= nil and (id == Page.TITLE or id == Page.PATH) then
 		local title = id == Page.TITLE
-		if ui.page.edit == nil or (ui.page.edit.kind == "title") ~= title then
+		if ui.page.edit == nil or ui.page.edit.field ~= (if title then "title" else "path") then
 			perform(roster, if title then "page-title" else "page-logo", nil, nil, nil)
 		end
 		return
@@ -5815,7 +5828,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		settings = settings,
 		settings_sig = settings_sig(settings),
 		pending = {},
-		pending_names = {},
+		pending_appearance = {},
 		stamps = {},
 		outbox = {},
 		out_dirty = false,

@@ -97,7 +97,10 @@ local function stack(projects: { any }, ctx: C.ViewCtx): any
 	for i, project in projects do
 		if i > 3 then break end
 		local label = C.project_label(ctx.settings, project.name)
-		table.insert(kids, U.el("span", { key = "p" .. tostring(i), class = "ar-fc-tile is-c" .. tostring(project.color), title = label }, { U.tile(project.name, ctx.logos, label) }))
+		local color = U.tile_color(project.name, ctx.settings, project.color)
+		table.insert(kids, U.el("span", {
+			key = "p" .. tostring(i), class = "ar-fc-tile is-c" .. tostring(color), title = label,
+		}, { U.tile(project.name, ctx.logos, label, ctx.settings) }))
 	end
 	if #projects > 3 then table.insert(kids, U.text("ar-fc-more", "+" .. tostring(#projects - 3), "more")) end
 	return U.div("ar-fc-stack", kids, "stack")

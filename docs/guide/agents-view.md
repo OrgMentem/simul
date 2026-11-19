@@ -109,9 +109,9 @@ the theme's warning colour means needs you, and only that; its accent marks
 working and the selected card.
 - *The header* (0.53.0; user, 2026-11-05, after the layout prototype:
   "A - mark. but no "working" pill - that's already expressed by the
-  column"): the project's mark (its logo or letter tile, as on the projects
-  view; the project's name in its tooltip) leads the title, after a working
-  card's spinner. A needs you card's reason, set by the first signal that
+  column"): the project's [mark](projects-view.md#the-projects-page) leads
+  the title, after a working card's spinner. Its tooltip shows the project name.
+  A needs you card's reason, set by the first signal that
   applies (see [Why an agent needs you](../concepts/needs-you.md)), is a
   badge on the mark's top right corner: the reason's icon in its tone, with
   the whole label, the age and `by rules` in its tooltip (0.159.0; user,

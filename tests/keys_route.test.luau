@@ -141,7 +141,7 @@ end
 
 for _, edit in { false, true } do
 	local ctx = context({ view = "projects", page = { name = "ledger-app" } })
-	if edit then ctx.ui.page.edit = { text = "/logo.png", cursor = 9 } end
+	if edit then ctx.ui.page.edit = { field = "title", title = { text = "Ledger", cursor = 6 } } end
 	add("page/" .. tostring(edit), ctx, if edit then "page-edit" else "page")
 end
 for _, naming in { false, true } do

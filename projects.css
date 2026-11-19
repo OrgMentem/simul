@@ -143,7 +143,7 @@
 .ar-phead:hover {
 	background-image: linear-gradient(color-mix(in srgb, var(--t1) 10%, transparent), color-mix(in srgb, var(--t1) 10%, transparent)), linear-gradient(var(--well), var(--well));
 }
-/* Logo or letter tile at 32% (user, 2026-11-01). Never a dot: that is an agent lamp. */
+/* Initials and icons use the project's colour. Files keep their own pixels. */
 .ar-ptile {
 	flex: none;
 	display: flex;
@@ -159,19 +159,33 @@
 	font-weight: 700;
 	line-height: 1;
 	overflow: hidden;
+	padding: 0;
 }
+.ar-ptile > .ar-ptile-letter { display: block; flex: none; text-align: center; line-height: 1; }
+.ar-mark-glyph { display: inline-flex; flex: none; position: relative; width: 18px; height: 18px; }
+.ar-mark-glyph::before, .ar-mark-glyph::after, .ar-mark-stroke::before, .ar-mark-stroke::after { content: ""; position: absolute; }
+.ar-mark-book::before, .ar-mark-book::after { top: 17%; width: 48%; height: 67%; border: 1.5px solid currentColor; }
+.ar-mark-book::before { left: 3%; border-radius: 1px 4px 1px 1px; }
+.ar-mark-book::after { right: 3%; border-radius: 4px 1px 1px 1px; }
+.ar-mark-flask::before { left: 33%; top: 5%; width: 34%; height: 36%; border: 1.5px solid currentColor; border-bottom: none; }
+.ar-mark-flask::after { left: 21%; top: 34%; height: 58%; border-left: 1.5px solid currentColor; transform: rotate(28deg); }
+.ar-mark-stroke { position: absolute; inset: 0; }
+.ar-mark-stroke::before { right: 21%; top: 34%; height: 58%; border-left: 1.5px solid currentColor; transform: rotate(-28deg); }
+.ar-mark-stroke::after { left: 12%; top: 88%; width: 76%; border-bottom: 1.5px solid currentColor; }
+.ar-app .ar-ptile:is(.is-symbol,.is-missing) > :is(.sf-icon,.ar-mark-glyph) { width: 65%; height: 65%; }
 .ar-ptile.is-logo {
 	background: none;
 }
-.ar-pbox:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8) .ar-ptile:not(.is-logo) {
+.ar-ptile.is-logo.is-missing { background: var(--l1); color: var(--t2); border: 1px dashed var(--t3); }
+:is(.ar-pbox,.ar-rline):is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8) .ar-ptile:not(.is-logo) {
 	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
 }
 /* A logo passes the tap to its control, not Tern's zoom. */
 .ar-ptile .sf-image,
 .ar-ptile .sf-img-frame {
-	width: 20px;
-	height: 20px;
-	border-radius: var(--ar-rt);
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
 	box-shadow: none;
 	pointer-events: none;
 }

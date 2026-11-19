@@ -6,7 +6,7 @@
 -- with no agent running, and from the phone:
 --   checks       problems that need several sources together, with fixes
 --   the start    what a new agent starts with, its parts, what changed
---   in Simul     pin to the top, the logo path, the colour
+--   in Simul     pin to the top; the header edits the name and mark
 --   folders      the primary one is where the plus on the card starts omp
 --   in omp       buttons that open omp's own screens in a new tab
 -- Two columns on a wide window (3:2, capped), one under 900 px.
@@ -15,9 +15,8 @@
 -- checks come from lib/checks.luau. Opening the page asks the host for a
 -- probe of the project's primary folder when there is none or it is a day
 -- old (kv `probe_requests`); the probe button always asks. Nothing in the
--- page writes a file: its writes are the settings maps (colors, pins,
--- primary, logos), kv `probe_requests` and `probe_actions`, and the actions
--- the window runs (a new tab with omp's screen, a file opened).
+-- page writes a file: its writes are the project settings, kv `probe_requests`
+-- and `probe_actions`, and the actions the window runs (a new omp tab, an open file).
 --
 -- Node keys: `pg` > `head`, `scroll` > `cols` > `main` (`checks`, `start`)
 -- and `side` (`look`, `folders`, `omp`).
@@ -25,7 +24,7 @@
 local C = require("./contracts")
 local Checks = require("./checks")
 local Model = require("./model")
-local TextEdit = require("./textedit")
+local Appearance = require("./page_appearance")
 local Probe = require("./probe")
 local U = require("./ui")
 
@@ -34,9 +33,9 @@ local Page = {}
 -- The runtime the page reads and writes kv through: `tern`, or a test's fake.
 Page.api = nil :: any
 
--- The logo path's field (an editor, so a phone tap raises the keyboard).
-Page.PATH = "main.app.body.pg.scroll.cols.side.look.logo.c.f.editor"
-Page.TITLE = "main.app.body.pg.head.title.field.editor"
+-- Both tap targets are native fields with the same key paths before and during typing.
+Page.PATH = Appearance.PATH
+Page.TITLE = Appearance.TITLE
 Page.STALE_S = 86400 -- a probe older than this is asked for again on open
 Page.WAIT_S = 120 -- "probing…" shows at most this long after an ask
 
@@ -335,38 +334,11 @@ end
 
 -- In Simul -------------------------------------------------------------------------------
 
-local function look_card(ctx: C.ViewCtx, page: C.PageUi, project: Model.Project?): any
+local function look_card(ctx: C.ViewCtx, page: C.PageUi): any
 	local name = page.name
 	local pinned = ctx.settings.pins ~= nil and ctx.settings.pins[name] == true
-	local path = if ctx.settings.logos ~= nil then ctx.settings.logos[name] else nil
-	local editing = page.edit ~= nil and page.edit.kind ~= "title"
-	local buf = if editing then page.edit else { text = path or "", cursor = 0 }
-	local field = U.div("ar-field ar-pref-field ar-pg-f" .. (if editing then " is-active" else ""), {
-		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then "None" else buf.text, "preview"),
-		U.node("editor", {
-			key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf), anchor = TextEdit.anchor16(buf), placeholder = "The path of a png file", maxLines = 4,
-		}),
-	}, "f")
-	local logo_right: { any } = { field }
-	if editing then
-		table.insert(logo_right, button("save", "Save", "page-edit-save", "is-primary"))
-		table.insert(logo_right, button("cancel", "Cancel", "page-edit-cancel"))
-	else
-		table.insert(logo_right, button("edit", if path ~= nil then "Change" else "Set", "page-logo"))
-	end
-	local current = Model.color(name)
-	local initial = U.initial(C.project_label(ctx.settings, name))
-	local swatches: { any } = {}
-	for n = 1, 8 do
-		table.insert(swatches, U.el("button", {
-			key = "c" .. n, class = "ar-pg-sw is-c" .. n .. (if current == n then " is-on" else ""), title = "Colour " .. n,
-			actions = { click = "page-colour=" .. n },
-		}, { U.text("ar-ptile", initial, "t") }))
-	end
 	return block("look", "In Simul", {
 		setting("pin", "Pin to the top", "A pinned project's card comes first in the projects view", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin"),
-		setting("logo", "Logo", "A png; none shows the letter", logo_right),
-		setting("colour", "Colour", nil, { U.div("ar-pg-sws", swatches, "sws") }),
 	})
 end
 
@@ -405,32 +377,6 @@ end
 
 -- The page ----------------------------------------------------------------------------------------
 
-local function title_controls(page: C.PageUi, label: string, alias: string?): any
-	local edit = page.edit
-	local active = edit ~= nil and edit.kind == "title"
-	local text = if active then edit.text else alias or ""
-	local field = {
-		U.text("ar-set-preview ar-pg-name", if active and text ~= "" then text else label, "preview"),
-	}
-	if not active then table.insert(field, U.icon("pen")) end
-	table.insert(field, U.node("editor", {
-		key = "editor", class = "ar-set-input", aria = "Display name", title = "Edit display name",
-		text = text, placeholder = page.name, maxLines = 1,
-		cursor = if active then TextEdit.cursor16(edit) else 0,
-		anchor = if active then TextEdit.anchor16(edit) else nil,
-	}))
-	local controls = {
-		U.div("ar-field ar-pref-field ar-pg-f ar-pg-title-field" .. (if active then " is-active" else ""), field, "field"),
-	}
-	if active then
-		table.insert(controls, U.ibutton("save", "check", "Save display name", "page-edit-save", "ar-pg-title-save"))
-		table.insert(controls, U.ibutton("cancel", "x", "Cancel edit", "page-edit-cancel"))
-	elseif alias ~= nil then
-		table.insert(controls, U.ibutton("reset", "revert", "Use folder name", "page-title-reset"))
-	end
-	return U.div("ar-pg-title", controls, "title")
-end
-
 function Page.render(ctx: C.ViewCtx): any?
 	local page = ctx.ui.page
 	if page == nil then
@@ -441,31 +387,26 @@ function Page.render(ctx: C.ViewCtx): any?
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
 	local cwd = folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
-	local name = page.name
-	local label = C.project_label(ctx.settings, name)
-	local head = U.div("ar-pg-head", {
-		U.ibutton("back", "arrow-left", "Back to the projects", "page-close", "ar-pg-back"),
-		U.el("span", { class = "ar-pg-mark is-c" .. Model.color(name), key = "mark", title = cwd }, { U.tile(name, ctx.logos, label) }),
-		title_controls(page, label, if ctx.settings.display_names ~= nil then ctx.settings.display_names[name] else nil),
-		U.div("ar-pg-fill", nil, "fill"),
-		if cwd ~= nil then U.ibutton("new", "plus", "New agent in " .. label, "new-here=" .. cwd, "ar-pg-back") else nil,
-	}, "head")
 	local body = U.div("ar-pg-cols", {
 		U.div("ar-pg-main", { checks_card(page, probe, cwd), start_card(page, probe, ctx.now) }, "main"),
-		U.div("ar-pg-side", { look_card(ctx, page, project), folders_card(folders), omp_card(cwd) }, "side"),
+		U.div("ar-pg-side", { look_card(ctx, page), folders_card(folders), omp_card(cwd) }, "side"),
 	}, "cols")
-	return U.div("ar-pg", { head, U.div("ar-pg-scroll", { body }, "scroll") }, "pg")
+	local dismiss = if page.edit then U.el("button", {
+		key = "dismiss", class = "ar-pg-dismiss", title = "Cancel project changes", actions = { click = "page-edit-cancel" },
+	}) else nil
+	return U.div("ar-pg", { Appearance.head(ctx, page, cwd), U.div("ar-pg-scroll", { body }, "scroll"), dismiss }, "pg")
 end
 
 -- Acts --------------------------------------------------------------------------------------------
 
 -- What the roster hands in (roster.luau is at Luau's local limit):
---   ctx() the view context · commit(name, value) saves a settings map ·
---   action(act, payload) asks the window · open_new(cwd, brief) the new-agent
---   form at step 2 · focus(path) the editor to type in · notice(text)
+--   ctx() the view context · commit(name, value) queues one settings change ·
+--   png(path) resolves the PNG for Save · action(act, payload) asks the window ·
+--   open_new(cwd, brief) opens step 2 · focus(path) selects an editor · notice(text)
 export type Hooks = {
 	ctx: () -> C.ViewCtx,
-	commit: (name: string, value: any) -> (),
+	commit: (name: string, value: any) -> boolean?,
+	png: (path: string) -> string?,
 	action: (act: string, payload: { [string]: any }) -> (),
 	open_new: (cwd: string, brief: string?) -> (),
 	focus: (path: string?) -> (),
@@ -570,6 +511,10 @@ end
 function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boolean
 	local ui = roster.ui
 	if act == "page-open" then
+		if ui.page and ui.page.edit then
+			hooks.notice("Save or cancel the project changes first.")
+			return true
+		end
 		Page.open(roster, value or "", hooks)
 		return true
 	elseif string.sub(act, 1, 5) ~= "page-" then
@@ -583,14 +528,16 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		page.confirm = nil
 	end
 	local ctx = hooks.ctx()
+	if Appearance.act(page, act, value, ctx, hooks) then return true end
+	if page.edit then
+		hooks.notice("Save or cancel the project changes first.")
+		return true
+	end
 	local project = Page.project(ctx, page.name)
 	local cwd = if project ~= nil then Page.primary(ctx, project) else nil
 	local settings = ctx.settings
 	if act == "page-close" then
 		ui.page = nil
-		if page.edit ~= nil then
-			hooks.focus(nil)
-		end
 	elseif act == "page-pass" then
 		page.passing = not page.passing
 	elseif act == "page-probe" then
@@ -604,65 +551,10 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		if value == nil or (value == "true") ~= was then
 			hooks.commit("pins", map_with(settings.pins, page.name, if was then nil else true))
 		end
-	elseif act == "page-colour" then
-		local n = tonumber(value)
-		if n ~= nil and n >= 1 and n <= 8 then
-			hooks.commit("colors", map_with(settings.colors, page.name, math.floor(n)))
-		end
 	elseif act == "page-primary" then
 		if project ~= nil and value ~= nil and table.find(Page.folders(ctx, project), value) ~= nil then
 			hooks.commit("primary", map_with(settings.primary, page.name, value))
 		end
-	elseif act == "page-logo" or act == "page-title" then
-		local title = act == "page-title"
-		if page.edit ~= nil then
-			local editing_title = page.edit.kind == "title"
-			if title ~= editing_title then
-				hooks.notice(if editing_title then "Save or cancel the display name first." else "Save or cancel the logo path first.")
-			end
-			hooks.focus(if editing_title then Page.TITLE else Page.PATH)
-			return true
-		end
-		local map = if title then settings.display_names else settings.logos
-		local text = if map ~= nil then map[page.name] or "" else ""
-		page.edit = { kind = if title then "title" else "logo", text = text, cursor = utf8.len(text) or 0 }
-		hooks.focus(if title then Page.TITLE else Page.PATH)
-	elseif act == "page-title-reset" then
-		if settings.display_names ~= nil and settings.display_names[page.name] ~= nil then
-			hooks.commit("display_names", map_with(settings.display_names, page.name, nil))
-		end
-	elseif act == "page-edit-save" and page.edit ~= nil then
-		local edit = page.edit
-		local title = edit.kind == "title"
-		local map = if title then settings.display_names else settings.logos
-		local text = string.match(edit.text, "^%s*(.-)%s*$") or ""
-		if title and text ~= "" then
-			local label = C.display_name(edit.text)
-			if label == nil then
-				hooks.notice("Use one line of up to " .. C.LIMIT.display_name .. " characters")
-				hooks.focus(Page.TITLE)
-				return true
-			end
-			text = label
-		end
-		local next_value = if text == "" or (title and text == page.name) then nil else text
-		if title and next_value ~= nil and map ~= nil and map[page.name] == nil then
-			local count = 0
-			for _ in map do count += 1 end
-			if count >= C.LIMIT.marks then
-				hooks.notice("Remove another display name first. The limit is " .. C.LIMIT.marks .. " names.")
-				hooks.focus(Page.TITLE)
-				return true
-			end
-		end
-		page.edit = nil
-		hooks.focus(nil)
-		if (if map ~= nil then map[page.name] else nil) ~= next_value then
-			hooks.commit(if title then "display_names" else "logos", map_with(map, page.name, next_value))
-		end
-	elseif act == "page-edit-cancel" then
-		page.edit = nil
-		hooks.focus(nil)
 	elseif act == "page-fix" then
 		local i, j = string.match(value or "", "^(%d+)%.(%d+)$")
 		local probe: any = if cwd ~= nil and roster.probes ~= nil then roster.probes[cwd] else nil

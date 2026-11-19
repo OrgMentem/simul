@@ -1,5 +1,9 @@
 # Simul changelog
 
+## Changes in 0.183.0
+
+- **Project appearance:** The project mark and the title pencil open one editor. Give the project a display name and choose an initial, an icon, or a PNG file. The initial and icon share one colour. PNG files keep their own colours. Save applies the name and mark to Projects and New Agent without changing any folder or session.
+
 ## Changes in 0.182.0
 
 - **Layer providers: your own facts on the project cards, with no fork**

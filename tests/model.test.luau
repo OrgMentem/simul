@@ -974,6 +974,70 @@ do
 	check("display names: a reset preserves the other project on reload", C.project_label(settings, "one") == "one" and C.project_label(settings, "two") == "Deux")
 end
 
+do
+	local Mark = require("../lib/project_mark")
+	local settings: any = {}
+	C.read_appearance_maps(settings, {
+		logos = { legacy = " ~/legacy ", chosen = "relative/asset", bad = "one\ntwo" },
+		mark_kinds = { chosen = "initial", invalid = "image", array = {} },
+		mark_icons = { chosen = "terminal", invalid = "Terminal", number = 7 },
+	})
+	check("appearance: a legacy path means File; missing paths mean Initial",
+		Mark.kind(settings, "legacy") == "file" and Mark.kind(settings, "new") == "initial")
+	check("appearance: an explicit Initial keeps an inactive icon and path",
+		Mark.kind(settings, "chosen") == "initial" and settings.mark_icons.chosen == "terminal" and settings.logos.chosen == "relative/asset")
+	check("appearance: invalid stored values do not become mark choices",
+		settings.mark_kinds.invalid == nil and settings.mark_kinds.array == nil
+		and settings.mark_icons.invalid == nil and settings.mark_icons.number == nil and settings.logos.bad == nil)
+
+	local edit: any = { project = "chosen", label = "  🐦 New  ", kind = "icon", icon = "flask", path = "  ~/remember  ", color = 8 }
+	local change = assert(C.appearance(settings, edit))
+	check("appearance: validation normalizes a copy without editing the settings",
+		change.label == "🐦 New" and change.path == "~/remember" and edit.path == "  ~/remember  " and not C.has_appearance(settings, change))
+	C.apply_appearance(settings, change)
+	check("appearance: effective settings retain inactive fields and the other project",
+		C.has_appearance(settings, change) and settings.logos.legacy == "~/legacy" and Mark.kind(settings, "chosen") == "icon")
+	for _, field in { "project", "kind", "icon", "color", "label", "path" } do
+		local missing = table.clone(edit)
+		missing[field] = nil
+		check("appearance: missing " .. field .. " refuses the edit", C.appearance(settings, missing) == nil)
+	end
+	local invalid: { { any } } = {
+		{ "project", "" }, { "project", "a\0b" }, { "project", string.rep("x", C.LIMIT.project_key + 1) },
+		{ "label", "a\nb" }, { "label", "\255" }, { "label", string.rep("é", C.LIMIT.display_name + 1) },
+		{ "kind", "Icon" }, { "icon", "made-up" }, { "color", 0 }, { "color", 9 }, { "color", 1.5 },
+		{ "path", "x\0y" }, { "path", "\255" }, { "path", string.rep("é", C.LIMIT.logo_path // 2 + 1) },
+	}
+	for _, test in invalid do
+		local bad = table.clone(edit)
+		bad[test[1]] = test[2]
+		check("appearance: invalid " .. test[1] .. " refuses the edit", C.appearance(settings, bad) == nil)
+	end
+	edit.kind, edit.path = "file", ""
+	check("appearance: File needs a path", C.appearance(settings, edit) == nil)
+	edit.kind, edit.label = "initial", "chosen"
+	local reset = assert(C.appearance(settings, edit))
+	C.apply_appearance(settings, reset)
+	check("appearance: the canonical title and empty path remove only those overrides",
+		settings.display_names.chosen == nil and settings.logos.chosen == nil and settings.mark_icons.chosen == "flask" and settings.colors.chosen == 8)
+
+	-- Every map enforces its own bound, including legacy maps with no kinds.
+	edit.project, edit.label, edit.path = "new", "New title", "/new.png"
+	local values: { [string]: any } = { display_names = "Other", mark_kinds = "file", mark_icons = "book", colors = 1, logos = "/old.png" }
+	for key, value in values do
+		local limit = if key == "logos" then C.LIMIT.logos else C.LIMIT.marks
+		local many = {}
+		for i = 1, limit + 1 do many[string.format("p%03d", i)] = value end
+		C.read_appearance_maps(settings, { [key] = many })
+		local last = string.format("p%03d", limit + 1)
+		check("appearance: " .. key .. " reads only the first valid keys by name", settings[key].p001 == value and settings[key][last] == nil)
+		edit.project = "new"
+		check("appearance: a full " .. key .. " cannot evict another project", C.appearance(settings, edit) == nil)
+		edit.project = "p001"
+		check("appearance: a full " .. key .. " still accepts edits to its existing project", C.appearance(settings, edit) ~= nil)
+	end
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

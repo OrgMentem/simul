@@ -676,25 +676,16 @@
    card comes after it, past the card's edge, where the card (overflow
    hidden) clips it: no `display` changes, so the two stacks can undo it.
    A one-line idle or parked row is a header already. */
-.ar-card.is-needs.cs-above,
-.ar-card.is-needs.cs-below,
-.ar-card.is-needs.cs-quiet,
-.ar-card.is-working.cs-above,
-.ar-card.is-working.cs-below,
-.ar-card.is-working.cs-quiet {
+.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 	height: 36px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above > .ar-card-main:not(.is-row),
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below > .ar-card-main:not(.is-row),
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet > .ar-card-main:not(.is-row) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 	flex: none;
 	padding-top: 0;
 	padding-bottom: 0;
 	background: var(--ar-head);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-head,
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-head,
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
 	flex: none;
 	height: 34px;
 	box-sizing: border-box;
@@ -706,17 +697,10 @@
 /* Each header around the open card stays a positioned box. It held the
    cache bar on its bottom edge until the cache line moved to the card's
    top edge for good (0.124.0); kept so nothing drawn on it moves. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above,
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below,
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet {
+.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
 	position: relative;
 }
-.ar-card.is-needs.cs-above .ar-card-title,
-.ar-card.is-needs.cs-below .ar-card-title,
-.ar-card.is-needs.cs-quiet .ar-card-title,
-.ar-card.is-working.cs-above .ar-card-title,
-.ar-card.is-working.cs-below .ar-card-title,
-.ar-card.is-working.cs-quiet .ar-card-title {
+.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -778,25 +762,16 @@
 		min-height: 0;
 		max-height: var(--ar-scroll-h);
 	}
-	.ar-card.is-needs.cs-above,
-	.ar-card.is-needs.cs-below,
-	.ar-card.is-needs.cs-quiet,
-	.ar-card.is-working.cs-above,
-	.ar-card.is-working.cs-below,
-	.ar-card.is-working.cs-quiet {
+	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 		height: auto;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above > .ar-card-main:not(.is-row),
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below > .ar-card-main:not(.is-row),
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet > .ar-card-main:not(.is-row) {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 		flex: 0 1 auto;
 		padding-top: 9px;
 		padding-bottom: 9px;
 		background: none;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
 		flex: 0 1 auto;
 		height: auto;
 		margin-top: -9px;
@@ -804,17 +779,10 @@
 		padding-bottom: 8px;
 		background: var(--ar-head);
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
 		position: static;
 	}
-	.ar-card.is-needs.cs-above .ar-card-title,
-	.ar-card.is-needs.cs-below .ar-card-title,
-	.ar-card.is-needs.cs-quiet .ar-card-title,
-	.ar-card.is-working.cs-above .ar-card-title,
-	.ar-card.is-working.cs-below .ar-card-title,
-	.ar-card.is-working.cs-quiet .ar-card-title {
+	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 		white-space: normal;
 		overflow: visible;
 		text-overflow: clip;
@@ -876,16 +844,16 @@
 	min-height: 0;
 	max-height: var(--ar-scroll-h);
 }
-:where(.pw-1100) .ar-card.is-needs.cs-above, :where(.pw-1100) .ar-card.is-needs.cs-below, :where(.pw-1100) .ar-card.is-needs.cs-quiet, :where(.pw-1100) .ar-card.is-working.cs-above, :where(.pw-1100) .ar-card.is-working.cs-below, :where(.pw-1100) .ar-card.is-working.cs-quiet {
+:where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 	height: auto;
 }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-above > .ar-card-main:not(.is-row), .sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-below > .ar-card-main:not(.is-row), .sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-quiet > .ar-card-main:not(.is-row) {
+.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 	flex: 0 1 auto;
 	padding-top: 9px;
 	padding-bottom: 9px;
 	background: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-above > .ar-card-main > .ar-card-head, .sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-below > .ar-card-main > .ar-card-head, .sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
+.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
 	flex: 0 1 auto;
 	height: auto;
 	margin-top: -9px;
@@ -893,10 +861,10 @@
 	padding-bottom: 8px;
 	background: var(--ar-head);
 }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-above, .sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-below, .sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card.cs-quiet {
+.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
 	position: static;
 }
-:where(.pw-1100) .ar-card.is-needs.cs-above .ar-card-title, :where(.pw-1100) .ar-card.is-needs.cs-below .ar-card-title, :where(.pw-1100) .ar-card.is-needs.cs-quiet .ar-card-title, :where(.pw-1100) .ar-card.is-working.cs-above .ar-card-title, :where(.pw-1100) .ar-card.is-working.cs-below .ar-card-title, :where(.pw-1100) .ar-card.is-working.cs-quiet .ar-card-title {
+:where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 	white-space: normal;
 	overflow: visible;
 	text-overflow: clip;
@@ -961,25 +929,16 @@
 		min-height: 64px;
 		max-height: none;
 	}
-	.ar-card.is-needs.cs-above,
-	.ar-card.is-needs.cs-below,
-	.ar-card.is-needs.cs-quiet,
-	.ar-card.is-working.cs-above,
-	.ar-card.is-working.cs-below,
-	.ar-card.is-working.cs-quiet {
+	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 		height: 50px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above > .ar-card-main:not(.is-row),
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below > .ar-card-main:not(.is-row),
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet > .ar-card-main:not(.is-row) {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 		flex: none;
 		padding-top: 0;
 		padding-bottom: 0;
 		background: var(--ar-head);
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
 		flex: none;
 		height: 48px;
 		box-sizing: border-box;
@@ -988,17 +947,10 @@
 		padding-bottom: 13px;
 		background: none;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-above,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-below,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
 		position: relative;
 	}
-	.ar-card.is-needs.cs-above .ar-card-title,
-	.ar-card.is-needs.cs-below .ar-card-title,
-	.ar-card.is-needs.cs-quiet .ar-card-title,
-	.ar-card.is-working.cs-above .ar-card-title,
-	.ar-card.is-working.cs-below .ar-card-title,
-	.ar-card.is-working.cs-quiet .ar-card-title {
+	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;

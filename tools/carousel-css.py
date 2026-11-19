@@ -52,7 +52,10 @@ STACKS = [
     ("idle", f"{R} .ar-lane.is-idle .ar-card", [0, 2, 5, 9]),
     ("line", f"{R} .ar-pbox ", [0, 1, 3, 6]),
 ]
-SIDES = ["cs-above", "cs-below", "cs-quiet"]
+# One class choice per :is() keeps the specificity of the expanded selectors
+# without repeating the full card path for every side and each layout.
+SIDE = ".ar-card:is(.cs-above,.cs-below,.cs-quiet)"
+HEAD_CARD = SIDE + ":is(.is-needs,.is-working)"
 OPEN = ".ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0"
 # A parked agent's row (lib/v_card.luau `parked_card`) has no open form.
 IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked)"
@@ -78,14 +81,6 @@ WIDE = {"head": 36, "band": 34, "pad": 6, "sp": 43, "mid": 88, "first": 44, "las
 # row reads whole above the one row (user, 2026-11-13: "the next card header
 # is slightly blurred under the navbar").
 PHONE = {"head": 50, "band": 48, "pad": 13, "sp": 57, "mid": 113, "first": 56, "last": 57, "imid": 80, "ifirst": 42}
-
-
-def sides(fmt):
-    return ",\n".join(fmt.format(s=s) for s in SIDES)
-
-
-def heads(fmt):
-    return ",\n".join(fmt.format(k=k, s=s) for k in ("is-needs", "is-working") for s in SIDES)
 
 
 # (comment, selector, LAYOUT, UNDO, SHORT); None: the block leaves it alone.
@@ -138,19 +133,19 @@ RULES = [
      "card comes after it, past the card's edge, where the card (overflow\n"
      "hidden) clips it: no `display` changes, so the two stacks can undo it.\n"
      "A one-line idle or parked row is a header already.",
-     heads(".ar-card.{k}.{s}"), "height: {head}px;", "height: auto;", None),
-    (None, sides(R + " .ar-card.{s} > .ar-card-main:not(.is-row)"),
+     HEAD_CARD, "height: {head}px;", "height: auto;", None),
+    (None, f"{R} {SIDE} > .ar-card-main:not(.is-row)",
      "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
      "flex: 0 1 auto;\npadding-top: 9px;\npadding-bottom: 9px;\nbackground: none;", None),
-    (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-head"),
+    (None, f"{R} {SIDE} > .ar-card-main > .ar-card-head",
      "flex: none;\nheight: {band}px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: {pad}px;\npadding-bottom: {pad}px;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
     ("Each header around the open card stays a positioned box. It held the\n"
      "cache bar on its bottom edge until the cache line moved to the card's\n"
      "top edge for good (0.124.0); kept so nothing drawn on it moves.",
-     sides(R + " .ar-card.{s}"), "position: relative;", "position: static;", None),
-    (None, heads(".ar-card.{k}.{s} .ar-card-title"),
+     f"{R} {SIDE}", "position: relative;", "position: static;", None),
+    (None, f"{HEAD_CARD} .ar-card-title",
      "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
      "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),
 ]

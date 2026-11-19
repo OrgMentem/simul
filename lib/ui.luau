@@ -9,6 +9,7 @@ local C = require("./contracts")
 local Keys = require("./keys")
 local Model = require("./model")
 local Palette = require("./palette")
+local Mark = require("./project_mark")
 
 local U = {}
 
@@ -220,22 +221,31 @@ function U.initial(label: string): string
 	return string.sub(label, start, (utf8.offset(label, 2, start) or (#label + 1)) - 1)
 end
 
--- A project's mark (user, 2026-11-01: "would be nice if it showed the logo of
--- each project"): its logo, the PNG whose path the settings give for the
--- project (`logos` holds the blob ids the roster made, ctx.logos), else the
--- first letter or digit of its name as written, on a 20 px tile whose colour
--- the parent's `is-c<n>` gives. Never a dot: a dot is an agent's lamp. The
--- unknown project ("") has none. The projects view's card headers, the
--- new-agent form's project cards and the agents view's card headers use it.
-function U.tile(name: string, logos: { [string]: string }?, label: string?): any?
-	if name == "" then
-		return nil
+-- Colour belongs to the holder: the editor can preview its draft without changing settings.
+function U.tile_color(name: string, settings: C.Settings?, base: number?): number
+	local color = settings and settings.colors and settings.colors[name]
+	return color or base or Model.color(name)
+end
+
+function U.mark(name: string, label: string?, kind: string, icon: string?, blob: string?): any?
+	if name == "" then return nil end
+	if kind == "file" then
+		if blob ~= nil then
+			return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
+		end
+		return U.el("span", { class = "ar-ptile is-logo is-missing", key = "tile", title = "No PNG to display" }, { U.icon("image") })
+	elseif kind == "icon" then
+		return U.el("span", { class = "ar-ptile is-symbol", key = "tile" }, { Mark.glyph(U, icon) })
 	end
-	local blob = if logos ~= nil then logos[name] else nil
-	if blob ~= nil then
-		return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
-	end
-	return U.text("ar-ptile", U.initial(label or name), "tile")
+	local initial = U.initial(if label and label ~= "" then label else name)
+	return U.el("span", { class = "ar-ptile", key = "tile" }, { U.text("ar-ptile-letter", initial) })
+end
+
+function U.tile(name: string, logos: { [string]: string }?, label: string?, settings: C.Settings?): any?
+	local blob = logos and logos[name]
+	local kind = Mark.kind(settings, name, blob)
+	local icon = settings and settings.mark_icons and settings.mark_icons[name]
+	return U.mark(name, label or C.project_label(settings, name), kind, icon, blob)
 end
 
 export type Tone = "warn" | "bad" | "ok"

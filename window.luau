@@ -172,11 +172,6 @@ local listed = 0
 local lanes = { needs = 0, working = 0, idle = 0 }
 -- The settings as of the last poll (or the last change in this window).
 local settings: simul.Settings = simul.settings(nil)
--- The quick actions and the projects' logo paths of the settings, which the
--- roster block offers; kept so a change of one setting writes the others back
--- as they were.
-local actions: { Contracts.QuickAction } = Contracts.read_actions(nil)
-local logos: { [string]: string } = Contracts.read_logos(nil)
 -- State per pane at the last poll. The first poll after a load compares with
 -- the states `since` holds (`simul.stored_states`), so a wait that began during
 -- a reload still sounds; a pane no window listed lately has no state there.
@@ -343,11 +338,10 @@ local function load_shared(for_write: boolean?): any
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
 		if value.domain_focus == nil then value.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
+		if for_write and value.logos == nil then value.logos = fixture.logos() end
 		ok = true
 	end
 	settings = simul.settings(if ok then value else nil)
-	actions = Contracts.read_actions(if ok then value else nil)
-	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
 	return value
 end
 
@@ -4262,19 +4256,11 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 	return true
 end
 
--- Changes one setting for every window: a boolean one to the given value (or
--- flipped, without one), `actions`, the quick actions, or `logos`, the
--- projects' logo paths (project name -> PNG path; all of them, as a project's
--- page edits them), or `colors`, `pins` or `primary` (also whole maps).
--- `display_names` changes only one project's entry.
+-- Start every settings write from one fresh read. An appearance action owns
+-- just one project's five entries, never a roster's cached copies of the maps.
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	local kept = load_shared(true)
-	local marks: { [string]: any } = {
-		colors = Contracts.read_colors(if type(kept) == "table" then kept.colors else nil),
-		pins = Contracts.read_pins(if type(kept) == "table" then kept.pins else nil),
-		primary = Contracts.read_primary(if type(kept) == "table" then kept.primary else nil),
-		display_names = Contracts.read_display_names(if type(kept) == "table" then kept.display_names else nil),
-	}
+	local saved = if type(kept) == "table" then table.clone(kept) else {}
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
 			error(string.format("the quick actions must be a list of at most %d", Contracts.LIMIT.actions), 0)
@@ -4294,34 +4280,13 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 			table.insert(list, a)
 		end
-		actions = list
-	elseif name == "logos" then
-		if type(value) ~= "table" then
-			error("the logos must be a table of project names and paths", 0)
-		end
-		local read = Contracts.read_logos(value)
-		for project, path in value do
-			if read[project] == nil and not (type(path) == "string" and string.match(path, "^%s*$") ~= nil) then
-				error(string.format("a logo is a project name and a path of at most %d characters, at most %d of them", Contracts.LIMIT.logo_path, Contracts.LIMIT.logos), 0)
-			end
-		end
-		logos = read
-	elseif name == "display_names" then
-		if type(value) ~= "table" or type(value.project) ~= "string" or value.project == "" then
-			error("a display name needs its project name", 0)
-		end
-		local label = Contracts.display_name(value.label)
-		if not label and value.label ~= "" then error("invalid project display name", 0) end
-		local names = marks.display_names
-		if label and not names[value.project] then
-			local count = 0
-			for _ in names do count += 1 end
-			if count >= Contracts.LIMIT.marks then error("too many project display names", 0) end
-		end
-		names[value.project] = label
-	elseif name == "colors" or name == "pins" or name == "primary" then
-		-- A project's page sets these (lib/v_page.luau); they are written back
-		-- below with the other maps, read from kv here (no module local).
+		saved.actions = list
+	elseif name == "appearance" then
+		Contracts.read_appearance_maps(saved, kept)
+		local change, why = Contracts.appearance(saved, value)
+		if not change then error(why or "invalid project appearance", 0) end
+		Contracts.apply_appearance(saved, change)
+	elseif name == "pins" or name == "primary" then
 		if type(value) ~= "table" then
 			error("the " .. name .. " must be a table of project names", 0)
 		end
@@ -4331,7 +4296,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 				error(string.format("%s: a project name and a valid value, at most %d of them", name, Contracts.LIMIT.marks), 0)
 			end
 		end
-		marks[name] = read
+		saved[name] = read
 	elseif name == "project_root" then
 		-- The new projects folder (0.92.0): a folder, or nil / "" for none.
 		if value ~= nil and type(value) ~= "string" then
@@ -4369,33 +4334,15 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			settings = simul.toggle(settings, name)
 		end
 	end
-	require("./lib/kv").shared(tern, SETTINGS_KEY, {
-		sound = settings.sound,
-		domain_focus = settings.domain_focus,
-		all_windows = settings.all_windows,
-		quiet = settings.quiet,
-		auto_dismiss = settings.auto_dismiss,
-		ask_marks = settings.ask_marks,
-		return_key = settings.return_key,
-		classify_model = settings.classify_model,
-		palette = settings.palette,
-		snooze_alert = settings.snooze_alert,
-		snooze_return = settings.snooze_return,
-		thumb = settings.thumb,
-		bar_hide = settings.bar_hide,
-		arrival_banner = settings.arrival_banner,
-		tern_banners = settings.tern_banners,
-		project_root = settings.project_root,
-		active_card = settings.active_card,
-		actions = actions,
-		-- `actions` holds every default up to this revision (read_actions).
-		actions_rev = Contracts.ACTIONS_REV,
-		logos = logos,
-		colors = marks.colors,
-		pins = marks.pins,
-		primary = marks.primary,
-		display_names = marks.display_names,
-	})
+	-- Keep unrelated keys, including ones this version does not know. Replace
+	-- the legacy quick-action and banner formats with the current revision.
+	for key, current in settings do saved[key] = current end
+	saved.project_root = settings.project_root -- nil removes the old folder
+	saved.banner_hide = nil
+	if name ~= "actions" then saved.actions = Contracts.read_actions(kept) end
+	saved.quick, saved.steers = nil, nil
+	saved.actions_rev = Contracts.ACTIONS_REV
+	require("./lib/kv").shared(tern, SETTINGS_KEY, saved)
 	refresh_segments()
 end
 

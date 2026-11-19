@@ -5,13 +5,8 @@ line for each agent in that project, and a plus icon on top right of each
 project card"). One card per project, no strip; on a wide
 window the cards fill three columns, each card in the shortest one (0.21.0;
 the user: rows of cards left holes under the short ones), 14 px apart. Each
-header starts with the project's **mark**: its logo, a PNG whose path you
-set on the project's page, else the first letter of its
-name on a tile in the project's colour (user, 2026-11-01: "would be nice if
-it showed the logo of each project", then the colour tile of two; the page
-picks the colour, 0.76.0). The colour
-is on that tile alone, never a dot (the user: "no dot colour - mixes semantics
-with agent status"): a dot on the roster is always an agent's lamp. The
+header starts with the project's **mark**: an initial, an icon, or a PNG you choose on the project's page.
+The initial and icon use the project's colour; the PNG keeps its own colours. A dot on the roster always shows an agent's status. The
 header sits on the plain band of a card header and shows the name, the
 earliest cache deadline while it is warm (`cold in 4m`; once it has passed,
 nothing, since cold is the normal state) and, at the top right, the
@@ -39,11 +34,16 @@ surfaces"). The sliders icon on a project card, or a tap on its tile or
 name, replaces the view with that project's page; `esc` or the back arrow
 returns, and the plus in its header starts an agent in the primary folder.
 
-Tap the title beside the pencil, or press `e`, to edit the **display name**. Press Enter or tap the check to save. Escape cancels the edit.
-Choose **Use folder name** to restore the original name. Changing the display name does not rename a folder or a Tern session.
-You can find the project by either name.
+Tap the project mark to change its appearance. Tap the pencil or press `e` to open the same editor and type a **display name**.
 
-![Editing the project title beside the Save and Cancel buttons](../assets/screenshots/page-display-name.png)
+- **Initial** uses the first letter or digit of the display name. Clear the name to use the folder name again.
+- **Icon** offers 12 symbols. Initial and Icon share one colour, even if you switch to File and back.
+- **File** uses a PNG from your Mac, up to 256 KiB. Use the file itself, not a symbolic link. The image keeps its own colours. Simul remembers the path when you choose another mark.
+
+Choose **Save** or press Enter to apply the name and mark together. **Cancel** or Escape discards both changes.
+Projects and New Agent show the saved name and mark. Search accepts either name. The folder and Tern session keep their original names.
+
+![The project appearance editor with the icon and colour choices open](../assets/screenshots/page-display-name.png)
 
 The page also shows what omp cannot show, since omp shows its screens inside one
 running session while Simul sees every project with no agent running:
@@ -66,8 +66,7 @@ running session while Simul sees every project with no agent running:
   `tools/probe.sh`) when the page opens and the last probe is a day old,
   and on **probe**. The host keeps 12 snapshots per folder
   (`probe_history_v1`) and publishes `probes_v1`.
-- **In Simul**: pin to the top, the logo path (the settings sheet's old
-  Logos page), the tile's colour.
+- **In Simul**: pin the project to the top of Projects.
 - **folders**: the folders the project knows (its agents', its card's, its
   Tern sessions'), one spelling each (`/private/tmp` is `/tmp`); the
   **primary** one is where the plus on the card, the page's plus and `n`

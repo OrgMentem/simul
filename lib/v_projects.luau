@@ -512,11 +512,11 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	-- header still folds the card.
 	local page = if project.name ~= "" then "page-open=" .. project.name else nil
 	local label = C.project_label(ctx.settings, project.name)
-	local mark = U.tile(project.name, ctx.logos, label)
+	local mark = U.tile(project.name, ctx.logos, label, ctx.settings)
 	if mark ~= nil then
 		if page ~= nil then
 			mark.p.actions = { click = page }
-			mark.p.title = "Open the project's page"
+			mark.p.title = if mark.p.title then mark.p.title .. " · open the project's page" else "Open the project's page"
 		end
 		table.insert(children, mark)
 	end
@@ -723,7 +723,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	if project.name == "" then
 		class ..= " is-unknown"
 	else
-		class ..= " is-c" .. tostring(project.color)
+		class ..= " is-c" .. tostring(U.tile_color(project.name, ctx.settings, project.color))
 	end
 	local facts = facts_of(box, ctx.settings)
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
@@ -785,23 +785,24 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		}, "head"),
 	}
 	for _, repo in extra.repos do
+		local label = C.project_label(ctx.settings, repo.n)
 		local kids: { any } = {
-			U.text("ar-ptile", string.match(repo.n, "%w") or string.sub(repo.n, 1, 1), "tile"),
-			U.text("ar-pname", repo.n, "name"),
+			U.tile(repo.n, ctx.logos, label, ctx.settings),
+			U.text("ar-pname", label, "name"),
 		}
 		local git = header_facts(repo.c, 0, ctx)
 		if git ~= nil then table.insert(kids, git) end
 		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
-		table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
+		table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. label, "new-here=" .. repo.c, "is-plus"))
 		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
 		local wrap: { any } = { U.el("div", {
 			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
 			key = "row",
-			title = "Open " .. repo.n .. " in the git block",
+			title = "Open " .. label .. " in the git block",
 			actions = { click = "git=" .. repo.c },
 		}, kids) }
 		table.insert(wrap, plus_overlay())
-		table.insert(lines, U.div("ar-rline is-c" .. tostring(Model.color(repo.n)), wrap, repo_key(repo.c)))
+		table.insert(lines, U.div("ar-rline is-c" .. tostring(U.tile_color(repo.n, ctx.settings)), wrap, repo_key(repo.c)))
 	end
 	if extra.hidden > 0 then
 		table.insert(lines, U.el("button", {

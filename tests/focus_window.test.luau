@@ -168,24 +168,57 @@ function T.run(api)
  api.announce("waiting",{T.agents[4]})
  api.export(164,nil)
  assert(T.notices==before and T.sounds==before_sound and T.writes[#T.writes].elsewhere==2,"new hidden need grows elsewhere without notice or sound")
- -- Both rosters prepare their edits before either sees the other's write.
- local first={project="first",label=" One "}
- local second={project="second",label="Deux"}
- api.change_setting(cx,"display_names",first)
- api.change_setting(cx,"display_names",second)
+ -- Two rosters prepared these edits before either saw the other one's settings.
+ local first={project="first",label=" One ",kind="file",icon="star",path=" ~/marks/one ",color=3}
+ local second={project="second",label="Deux",kind="icon",icon="globe",path="/two.png",color=8}
+ T.store.settings=table.freeze({sound=true,logos=table.freeze({legacy="/legacy.png"}),unknown="preserve"})
+ local writes=0
+ local set=T.tern.kv.set
+ T.tern.kv.set=function(k,v) if k=="settings" then writes+=1 end; set(k,v) end
+ api.change_setting(cx,"appearance",first)
+ api.change_setting(cx,"appearance",second)
+ assert(writes==2,"each appearance issues exactly one settings write")
  api.change_setting(cx,"pins",{second=true})
  local saved=T.store.settings
- assert(saved.display_names.first=="One" and saved.display_names.second=="Deux","an unrelated settings write preserves the trimmed names")
+ assert(saved.mark_kinds.first=="file" and saved.mark_icons.first=="star" and saved.logos.first=="~/marks/one"
+  and saved.display_names.first=="One" and saved.colors.first==3,"the complete first edit survives both later writes")
+ assert(saved.mark_kinds.second=="icon" and saved.mark_icons.second=="globe" and saved.logos.second=="/two.png"
+  and saved.display_names.second=="Deux" and saved.colors.second==8,"switching to an icon retains its inactive path")
+ assert(saved.logos.legacy=="/legacy.png" and saved.mark_kinds.legacy==nil and saved.sound and saved.unknown=="preserve",
+  "a legacy path, global setting and unknown key survive")
+ local reset={project="first",label="",kind="initial",icon="star",path="",color=5}
  local get=T.tern.kv.get
  T.tern.kv.get=function(k) if k=="settings" then error("settings unavailable") end; return get(k) end
- for _,edit in {{name="display_names",value={project="first",label=""}},{name="pins",value={}}} do
+ for _,edit in {{name="appearance",value=reset},{name="pins",value={}}} do
   local ok,err=pcall(api.change_setting,cx,edit.name,edit.value)
   assert(not ok and err=="could not read the saved settings","a failed settings read refuses "..edit.name)
-  assert(T.store.settings==saved and saved.display_names.first=="One" and saved.pins.second,"a failed read leaves the saved settings untouched")
+  assert(T.store.settings==saved and writes==3,"a failed read cannot replace saved settings")
  end
  T.tern.kv.get=get
- api.change_setting(cx,"display_names",{project="first",label=""})
- assert(T.store.settings.display_names.first==nil and T.store.settings.display_names.second=="Deux" and T.store.settings.pins.second,"resetting one name preserves the other project's settings")
+ -- A bad field cannot commit even the valid parts of the same edit.
+ local bad=table.clone(reset); bad.color=2.5
+ assert(not pcall(api.change_setting,cx,"appearance",bad) and writes==3 and T.store.settings==saved)
+ for _,name in {"display_names","logos","colors","mark_kinds","mark_icons"} do
+  assert(not pcall(api.change_setting,cx,name,{}) and writes==3,"refuse stale whole-map write: "..name)
+ end
+ api.change_setting(cx,"appearance",reset)
+ saved=T.store.settings
+ assert(saved.display_names.first==nil and saved.logos.first==nil and saved.mark_kinds.first=="initial"
+  and saved.mark_icons.first=="star" and saved.colors.first==5,"one save resets the path and name together")
+ assert(saved.display_names.second=="Deux" and saved.logos.second=="/two.png" and saved.pins.second and saved.logos.legacy=="/legacy.png",
+  "resetting one project preserves all others")
+ -- There was one slot left when both pages opened. Only the first save gets it.
+ local paths={}
+ for i=1,C.LIMIT.logos-1 do paths["old"..i]="/old.png" end
+ T.store.settings={logos=paths}
+ api.change_setting(cx,"appearance",first)
+ saved=T.store.settings
+ assert(not pcall(api.change_setting,cx,"appearance",second) and writes==5 and T.store.settings==saved
+  and saved.logos.old1=="/old.png" and saved.display_names.second==nil,"a full legacy map refuses the whole second save")
+ api.change_setting(cx,"appearance",reset)
+ api.change_setting(cx,"appearance",second)
+ assert(writes==7 and T.store.settings.logos.second=="/two.png","clearing a path frees a slot")
+ T.tern.kv.set=set
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")
  print("focus production window callers passed")
 end

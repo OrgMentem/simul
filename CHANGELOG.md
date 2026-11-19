@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.176.0
+
+- **Cache clock:** Simul starts the clock at the send time of a confirmed omp 19
+  cache hit or write. A miss without a write marks the cache cold. Switching
+  branches or clearing a session does not transfer warmth to a different prompt.
+- **Background handoff:** `/handoff` and `/compact handoff` run during the
+  current turn and keep the pane's draft. Other compaction modes still wait.
+  The card reports an unconfirmed handoff if it cannot identify the result.
+- **Side questions:** On omp cards, `?question` uses `/btw` without asking how
+  to queue it. A native question note confirms delivery. A refusal keeps the
+  draft. Other agents, dialog answers and literal reply options keep the `?`.
+- **Named tangents:** `/tan` workers keep their names in live and historical
+  rows. An ordinary task with a similar filename stays an ordinary task.
+- **Model labels:** A session-only model pick shows the model name, even if
+  it matches a configured role. Restoring the primary model restores its role
+  label without changing how Ctrl+P cycles.
+- **Project cleanup:** Simul lists ovnfs and other backend-owned leftovers
+  without a Remove button. It rechecks ownership before removing a Git clone.
+
+Restart existing omp sessions when convenient to load the updated feed extension.
+
 ## Changes in 0.175.0
 
 - **Every line about a send sits above its field, and says it once**

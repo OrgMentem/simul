@@ -1026,7 +1026,9 @@ function Transcript.feed_needs_detail(value: any): boolean
 	if value.tools_full_omitted ~= nil then
 		if value.tools_full_omitted == true then return true end
 		-- An `ask` call's form (its HTML) and the answers it masks come only
-		-- from the transcript (`asked`).
+		-- from the transcript (`asked`); an open ask can have left the last
+		-- eight tool rows.
+		if value.dialog ~= nil or (type(value.wait) == "table" and value.wait.kind == "ask") then return true end
 		for _, tool in value.tools do
 			if string.lower(tool.name) == "ask" then return true end
 		end

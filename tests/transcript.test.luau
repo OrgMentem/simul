@@ -1093,6 +1093,9 @@ do
 	local asking = table.clone(evalRow)
 	asking.tools = { { id = "a1", name = "ask", failed = false } }
 	check("feed: an ask call needs the transcript for its form even when the size guard cut nothing", Transcript.feed_needs_detail(asking))
+	local waiting = table.clone(evalRow)
+	waiting.wait = { kind = "ask", label = "Pick one", since = 99 }
+	check("feed: an open ask whose row left the last eight tools still needs the transcript", Transcript.feed_needs_detail(waiting))
 	check("feed: freshness uses writer time and expires at 90 seconds", Transcript.feed(pane, 189) == value and Transcript.feed(pane, 190) == nil)
 
 	local running = table.clone(value)

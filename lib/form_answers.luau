@@ -256,7 +256,10 @@ local function read_of(state: State): Ask.Read
 	local tab = spec.tabs[state.tab]
 	read.active = if n > 1 then state.tab else nil
 	local fields: { Ask.Field } = {}
-	for _, fi in tab.fields do
+	-- omp 19's card: what the pane shows now for each folded field (its note).
+	local live = if state.flat and state.truth ~= nil then state.truth.live else nil
+	local shown = if live ~= nil then live.fields else nil
+	for j, fi in tab.fields do
 		local field = spec.fields[fi]
 		local value = state.values[fi]
 		if field.kind == "text" then
@@ -294,6 +297,9 @@ local function read_of(state: State): Ask.Read
 					detail = if typed ~= "" then typed else nil,
 				} :: Ask.Item)
 			end
+			-- omp's note on a folded field names no option (C.FormField), so
+			-- it stays omp's: the pane's, as the pane shows it now.
+			local omp = if shown ~= nil then shown[j] else nil
 			table.insert(fields, {
 				label = field_label(field),
 				kind = "choice",
@@ -301,6 +307,7 @@ local function read_of(state: State): Ask.Read
 				items = items,
 				multi = field.kind == "many",
 				error = state.errors[fi],
+				fold_note = if omp ~= nil and omp.folded then omp.fold_note else nil,
 			} :: Ask.Field)
 		end
 	end

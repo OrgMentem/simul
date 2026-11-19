@@ -792,6 +792,8 @@ end
 -- Field `j` folded, as omp folds it: its mark and question, then its pills
 -- (a tap picks or checks in the card's answers) or its text, and its error.
 -- A tap elsewhere on it opens it in the card.
+-- While a pill is on, the pills end with a note as omp's do: the card's note
+-- on the first picked option that has one, else the note omp's fold shows.
 local function card_fold(m: Ctx, j: number, key: string): any
 	local lf = (m.live.fields :: { C.FormField })[j]
 	local pane = m.pane
@@ -832,6 +834,22 @@ local function card_fold(m: Ctx, j: number, key: string): any
 		end
 		if count > shown then
 			table.insert(pills, U.node("button", { key = "more", role = "omp.ask.pill.more", size = "sm", text = "+" .. (count - shown), title = "Show every option", actions = act(m, string.format("drawer-open=%d:%d", pane, j)) }))
+		end
+		local note: string? = nil
+		local any = own ~= ""
+		for n, on in lf.picked do
+			if on then
+				any = true
+				local said = if lf.notes ~= nil then lf.notes[tostring(n)] else nil
+				if note == nil and said ~= nil and string.find(said, "%S") ~= nil then
+					note = said
+				end
+			end
+		end
+		note = note or lf.fold_note
+		if any and note ~= nil then
+			local line = string.match((string.gsub(note, "%s+", " ")), "^%s*(.-)%s*$") or ""
+			table.insert(pills, U.node("text", { key = "note", role = "omp.ask.fold.note", spans = { span("✎ ", "dim"), span(line, "em") }, lines = 1, truncate = "end" }))
 		end
 		table.insert(kids, U.node("row", { key = "sum", role = "omp.ask.pills", align = "center", gap = "xs", wrap = true }, pills))
 	end

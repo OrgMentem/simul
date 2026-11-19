@@ -102,9 +102,12 @@
 --           omp.ask.pills (buttons role omp.ask.pill, `actions.click`
 --           "pick:<i>:<option>" from 0, `on` for a pick; Other's typed
 --           answer as a picked pill "Other: <text>" that opens the field;
---           omp.ask.pill.more "+N" when it shows only the first options),
---           or a text field's text role omp.ask.fold.well (empty) or
---           omp.ask.fold.answer (its text, whitespace collapsed)
+--           omp.ask.pill.more "+N" when it shows only the first options,
+--           and while a pill is on, text role omp.ask.fold.note: "✎ " dim,
+--           then the note em, from the first picked option that has one,
+--           whitespace collapsed), or a text field's text role
+--           omp.ask.fold.well (empty) or omp.ask.fold.answer (its text,
+--           whitespace collapsed)
 --     row role omp.actions > buttons cancel, note and submit
 -- Events: a pill's action picks (a check toggles) without opening the field;
 -- `open:<i>` on a fold opens that field and folds the open one, keeping its
@@ -154,10 +157,12 @@ export type Field = {
 	error: string?,
 	-- omp 19's folded field (see the header): the fold's id and its
 	-- "open:<i>"; `partial` when its pills leave options out. A folded
-	-- choice's `multi` is unknown (false).
+	-- choice's `multi` is unknown (false). `fold_note`: the note its pills
+	-- show (omp.ask.fold.note), which names no option.
 	fold: string?,
 	open_act: string?,
 	partial: boolean?,
+	fold_note: string?,
 }
 
 -- One read of the dialog, with the node ids an answer needs. `question` is the
@@ -702,6 +707,16 @@ local function read_card(root: any, budget: { n: number }): Read?
 			elseif role == "omp.ask.error" then
 				local said = trim(spans_text(p.spans))
 				made.error = if said ~= "" then said else nil
+			elseif role == "omp.ask.fold.note" then
+				-- The note is the em span; the "✎ " before it is omp's mark.
+				local said: { string } = {}
+				for _, s in (if type(p.spans) == "table" then p.spans else {}) :: { any } do
+					if type(s) == "table" and s.s == "em" and type(s.t) == "string" then
+						table.insert(said, s.t)
+					end
+				end
+				local note = trim(table.concat(said))
+				made.fold_note = if note ~= "" then note else nil
 			end
 			return nil
 		end)
@@ -983,6 +998,7 @@ function Ask.dialog(read: Read): C.Dialog
 					open = field.editor ~= nil,
 					error = if field.error ~= nil then simul.clip(field.error, LIMIT.option) else nil,
 					folded = if field.fold ~= nil then true else nil,
+					fold_note = if field.fold_note ~= nil then simul.clip(field.fold_note, LIMIT.question) else nil,
 				}
 				if field.kind == "text" then
 					-- A textarea's lines stay: the card's field shows them.

@@ -208,6 +208,19 @@
 	background: var(--l2);
 }
 
+/* The note at the end of a folded field's pills (lib/v_drawer.luau
+   `card_fold`): Tern 0.9.28's own rule, line height the pills' 24 px. */
+.ar-dw .sf-text[data-role='omp.ask.fold.note'] {
+	min-width: 0;
+	flex: 0 1 auto;
+	font: 12.5px/24px var(--sans);
+	color: var(--t3);
+}
+
+.ar-dw .sf-text[data-role='omp.ask.fold.note'] .sf-t-em {
+	font-style: normal;
+}
+
 .ar-dw .sf-col[data-role='omp.ask.fold'] > .sf-text[data-role='omp.ask.error'] {
 	font: 12.5px/17px var(--sans);
 	color: var(--bad);

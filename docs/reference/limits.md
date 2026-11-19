@@ -576,6 +576,18 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   held every answer, the note included. Looked at, not tapped, at 390 ×
   844. Not tried: the iPhone, and omp's own note step (the card then draws
   its own rows).
+  A folded choice with a pick ends its pills with a note, as omp's does
+  (0.179.0): the card's own note on the first picked option that has one,
+  else the note omp's folded field shows. omp's note names no option, so
+  the card cannot tell which pick it belongs to: when the card unpicks that
+  option and another stays picked, the note stays until Submit, while omp's
+  card would drop it.
+  Proven in a sandbox (Tern 0.9.28, a real haiku omp 19.0.0): a note typed
+  in the card on a picked Lint, and a note saved in omp's own card, each
+  showed at the end of the folded pills, also after a pick in the card;
+  Submit gave omp the card's note. Looked at, not tapped, at 760 × 900, 390
+  × 844 and 874 × 402 in the phone client. Not tried: the iPhone (its older
+  Tern draws the note with `askcard.css`'s copy of Tern 0.9.28's rule).
 
 ## Classifier and progress
 

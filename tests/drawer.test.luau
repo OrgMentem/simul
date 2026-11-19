@@ -520,6 +520,30 @@ do
 	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
 	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
 	check("card: a text field opens as the card's own field, and Note goes", Fake.by_key(drawn_card, "f3") ~= nil and #in_role("omp.btn") == 2)
+	check("card: no note on a folded field omp shows none", #in_role("omp.ask.fold.note") == 0)
+	-- omp's note on a folded field: read as the fold's (it names no option),
+	-- drawn at the end of its pills, whitespace collapsed as omp shows it.
+	local NOTED = 9241
+	local noted_tree = json.decode(cards.pills)
+	check("card: the pills sample has Tests checked in a folded row", require("./helpers/fold_note")(noted_tree, "Tests", "only\n  CI runs"))
+	local noted_read = Ask.read(noted_tree) :: Ask.Read
+	local noted_field = ((Ask.dialog(noted_read).live :: C.Live).fields or {})[2]
+	check("card: omp's fold note is the field's, not an option's",
+		noted_field ~= nil and noted_field.fold_note == "only CI runs" and noted_field.notes == nil, if noted_field ~= nil then tostring(noted_field.fold_note) else "no field")
+	local noted_list = list_with(NOTED, Ask.dialog(noted_read))
+	local noted_drawn = VDrawer.card(ctx_of(noted_list, NOTED), Model.by_pane(noted_list.agents, NOTED) :: C.Agent, stub_field)
+	local noted_all = if noted_drawn ~= nil then paths(noted_drawn, NOTED) else {}
+	local drawn_notes = {}
+	for _, entry in noted_all do
+		if entry.node.p.role == "omp.ask.fold.note" then
+			table.insert(drawn_notes, entry)
+		end
+	end
+	local drawn_note = drawn_notes[1]
+	check("card: the note ends the folded field's pills, on one line",
+		#drawn_notes == 1 and drawn_note.node.p.spans[2].t == "only CI runs" and drawn_note.node.p.spans[2].s == "em" and drawn_note.node.p.lines == 1
+			and string.find(drawn_note.path, "%.sum%.note$") ~= nil,
+		if drawn_note ~= nil then drawn_note.path else tostring(#drawn_notes))
 	FormAnswers.source = was
 end
 

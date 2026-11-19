@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.179.0
+
+- **A folded question shows its note** (user, 2026-11-19: "yes build the
+  folded note feature"). omp 19's card ends a folded choice's pills with
+  the note on its first picked option (`omp.ask.fold.note`: "✎ " dim, the
+  note em, one line). Simul's card drew no note there, so a note added in
+  the card, or in omp's own card, vanished once its question folded. Now
+  lib/v_drawer.luau `card_fold` ends the pills the same way: the card's own
+  note on the first picked option that has one, else the note omp's folded
+  field shows (lib/ask.luau `read_card` reads it as the field's
+  `fold_note`, since omp's note names no option; lib/form_answers.luau
+  keeps it from the pane while the card's answers stand in). askcard.css
+  carries Tern 0.9.28's rule for the role for the iPhone's older Tern.
+  Proven in a sandbox (Tern 0.9.28, a real haiku omp 19.0.0) at 1280 ×
+  860 dark and light, 760 × 900, and 390 × 844 and 874 × 402 in the phone
+  client; limits in `docs/reference/limits.md`.
+
 ## Changes in 0.178.0
 
 - **A long reply you come back to opens where you left it** (user,

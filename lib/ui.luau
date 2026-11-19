@@ -195,15 +195,19 @@ function U.tap_field(class: string, key: string): any
 	return U.div(class, { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, key)
 end
 
+-- Encode the action in one focus-path segment, including any folder punctuation.
+function U.action_field(class: string, act: string): any
+	local key = string.gsub(act, "[^%w%-_=|:]", function(ch) return string.format("%%%02X", string.byte(ch)) end)
+	return U.tap_field(class, "keep-" .. key)
+end
+
 -- A field owns a keep-typing tap. The focus handler dispatches its action;
 -- there is deliberately no click action, which would also fire on the Mac.
--- Escape punctuation in values so each action stays one keyed path segment.
 function U.keep_tap(node: any, act: string): any
-	local key = string.gsub(act, "[^%w%-_=|:]", function(ch) return string.format("%%%02X", string.byte(ch)) end)
 	node.p.class = (node.p.class or "") .. " ar-keep-control"
 	if node.p.actions ~= nil then node.p.actions.click = nil end
 	node.c = node.c or {}
-	table.insert(node.c, U.tap_field("ar-keep-tap", "keep-" .. key))
+	table.insert(node.c, U.action_field("ar-keep-tap", act))
 	return node
 end
 

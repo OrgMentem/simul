@@ -110,7 +110,8 @@ type Roster = {
 	settings: C.Settings,
 	settings_sig: string,
 	pending: { [string]: { value: any, expires: number } },
-	pending_appearance: { [string]: { id: string, value: C.Appearance, done: boolean?, expires: number } },
+	settings_source: any?, -- last successful shared read, before optimistic edits
+	pending_appearance: { { id: string, value: C.Appearance, done: boolean?, expires: number } },
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
@@ -376,14 +377,35 @@ end
 
 
 local refilter: (Roster) -> ()
+local remove_record: (Roster, string) -> ()
 
 -- Reads the shared settings; a change the user just made shows at once and
 -- stays until the window's value agrees (or PENDING_S passes).
-local function sync_settings(roster: Roster, now: number): boolean
+local function sync_settings(roster: Roster, now: number, rollback: boolean?): boolean
+	local queue = roster.pending_appearance
+	local expired = false
+	for i = #queue, 1, -1 do
+		local pending = queue[i]
+		if now >= pending.expires then
+			table.remove(queue, i)
+			expired = true
+			if not pending.done then
+				remove_record(roster, pending.id)
+				local page = roster.ui.page
+				if page and page.name == pending.value.project and page.edit and page.edit.saving == pending.id then
+					page.edit.saving = nil
+					notice(roster, "Save timed out. Your changes are still here.")
+				end
+			end
+		end
+	end
 	local ok, raw = pcall(tern.kv.get, SETTINGS_KEY)
-	-- A failed read cannot confirm a save or supply the values to show instead.
-	if not ok then return false end
-	local effective = read_settings(raw)
+	if ok then
+		roster.settings_source = raw
+	elseif not expired and not rollback then
+		return false
+	end
+	local effective = read_settings(roster.settings_source)
 	local values: any = effective
 	for name, pending in roster.pending do
 		if now >= pending.expires then
@@ -408,18 +430,17 @@ local function sync_settings(roster: Roster, now: number): boolean
 			values[name] = pending.value
 		end
 	end
-	for project, pending in roster.pending_appearance do
-		-- A stale read can already match a queued reset. Wait for its own
-		-- acknowledgement and a successful read that matches the whole change.
-		if now >= pending.expires or (pending.done and C.has_appearance(effective, pending.value)) then
-			roster.pending_appearance[project] = nil
-		else
-			C.apply_appearance(effective, pending.value)
+	-- Compare against the shared read, not another patch's optimistic values.
+	if ok then
+		for i = #queue, 1, -1 do
+			local pending = queue[i]
+			if pending.done and C.has_appearance(effective, pending.value) then table.remove(queue, i) end
 		end
 	end
+	for _, pending in queue do C.apply_appearance(effective, pending.value) end
 	local sig = settings_sig(effective)
 	if sig == roster.settings_sig then
-		return false
+		return expired
 	end
 	local refresh_search = Search.active(roster.ui) and map_sig(roster.settings.display_names) ~= map_sig(effective.display_names)
 	roster.settings, roster.settings_sig = effective, sig
@@ -1428,7 +1449,7 @@ local function record_of(roster: Roster, id: string): C.Action?
 	return nil
 end
 
-local function remove_record(roster: Roster, id: string)
+function remove_record(roster: Roster, id: string)
 	for i, record in roster.outbox do
 		if record.id == id then
 			table.remove(roster.outbox, i)
@@ -1567,12 +1588,34 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if record.act == "settings" and record.payload ~= nil then
 			local name, value = record.payload.name, record.payload.value
 			if name == "appearance" and type(value) == "table" and type(value.project) == "string" then
-				local pending = roster.pending_appearance[value.project]
-				if pending and pending.id == id then
+				local queue = roster.pending_appearance
+				for i, pending in queue do
+					if pending.id ~= id then continue end
 					if status == "done" then
 						pending.done = true
+						-- The window applied these fields after all earlier actions in this outbox.
+						-- Do not revive an earlier value when this patch's read arrives first.
+						for j = 1, i - 1 do
+							local older = queue[j].value
+							if older.project == value.project then
+								for field in pending.value :: any do
+									if field ~= "project" then (older :: any)[field] = nil end
+								end
+							end
+						end
 					else
-						roster.pending_appearance[value.project] = nil
+						table.remove(queue, i)
+						sync_settings(roster, os.time(), true)
+					end
+					break
+				end
+				local page = ui.page
+				if page and page.name == value.project and page.edit and page.edit.saving == id then
+					if status == "done" then
+						page.edit = nil
+						if not ui.sheet then queue_frame(roster, nil, "main.app") end
+					else
+						page.edit.saving = nil
 					end
 				end
 			elseif status ~= "done" and type(name) == "string" then
@@ -3118,9 +3161,16 @@ end
 local function commit_map(roster: Roster, name: string, value: any): boolean
 	local appearance: C.Appearance? = nil
 	if name == "appearance" then
+		local page = roster.ui.page
+		if page and page.edit and page.edit.saving and type(value) == "table" and value.project == page.name then return false end
 		local change, why = C.appearance(roster.settings, value)
 		if not change then
 			notice(roster, why or "Invalid project appearance")
+			return false
+		end
+		if change.label == nil and change.kind == nil and change.icon == nil and change.path == nil and change.color == nil then return true end
+		if #roster.pending_appearance >= C.LIMIT.out_records then
+			notice(roster, "Busy, try again")
 			return false
 		end
 		appearance = change
@@ -3132,9 +3182,12 @@ local function commit_map(roster: Roster, name: string, value: any): boolean
 	local expires = os.time() + PENDING_S
 	local renamed = false
 	if appearance then
-		renamed = C.project_label(roster.settings, appearance.project)
+		renamed = appearance.label ~= nil and C.project_label(roster.settings, appearance.project)
 			~= (if appearance.label ~= "" then appearance.label else appearance.project)
-		roster.pending_appearance[appearance.project] = { id = record.id, value = appearance, expires = expires }
+		-- Ack reconciliation may trim a shadowed field, never the queued wire payload.
+		table.insert(roster.pending_appearance, { id = record.id, value = table.clone(appearance), expires = expires })
+		local page = roster.ui.page
+		if page and page.name == appearance.project and page.edit then page.edit.saving = record.id end
 		C.apply_appearance(roster.settings, appearance)
 	else
 		roster.pending[name] = { value = value, expires = expires }
@@ -4582,7 +4635,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		if act == "page-key" then
 			local page = ui.page
-			if page and page.edit and page.edit.field then
+			if page and page.edit and not page.edit.saving and page.edit.field then
 				-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 				local result, payload = (TextEdit.key :: any)(page.edit[page.edit.field], key, false)
 				if result == "submit" then
@@ -4910,7 +4963,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if sheet ~= nil and sheet.kind == "new" then
 			local ctx = ctx_of(roster)
 			local extra = Route.extra(sheet)
-			if extra.naming == true and act == "new-next" then
+			-- The tap carries the rendered folder, not its position in a list
+			-- that can change before the focus event arrives.
+			if act == "new-pick" then
+				if extra.step ~= 1 or extra.naming or not value then return end
+				for _, project in New.rows(ctx, extra.filter.text) do
+					if project.cwd == value then new_step(roster, value); break end
+				end
+				return
+			end
+			if extra.naming == true then
 				-- ⏎, the keyboard's return or the arrow in the name field: the
 				-- message in the folder the name makes; a name that makes none
 				-- shakes its folder line.
@@ -4930,7 +4992,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					extra.nudge, extra.nudge_at = (extra.nudge or 0) + 1, os.time()
 					require("./lib/fx").render_later(roster, 3200)
 				end
-			elseif value == nil and not New.may_pick(sheet, ctx) then
+			elseif not New.may_pick(sheet, ctx) then
 				-- A message in the search and no arrow has chosen a project for
 				-- it: ⏎ does not guess, the line over the search shakes.
 				extra.nudge, extra.nudge_at = (extra.nudge or 0) + 1, os.time()
@@ -4938,8 +5000,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			else
 				local rows = New.rows(ctx, if extra.filter ~= nil then extra.filter.text else "")
 				local row = rows[New.clamp(sheet.sel, #rows)]
-				local cwd = value or (if row ~= nil then row.cwd else nil)
-				if cwd ~= nil then new_step(roster, cwd) end
+				if row ~= nil then new_step(roster, row.cwd) end
 			end
 		end
 	elseif act == "new-back" then
@@ -5522,11 +5583,7 @@ local function on_focus(roster: Roster, id: string)
 		local field, n, part = Sheets.parse_focus(id)
 		local extra = Route.extra(sheet)
 		if sheet.kind == "new" then
-			local row = tonumber(string.match(id, "%.rail%.row(%d+)%.tap%.editor$"))
-			if row ~= nil and extra.step == 1 then
-				local project = New.rows(ctx_of(roster), extra.filter.text)[row]
-				if project ~= nil then new_step(roster, project.cwd) end
-			elseif extra.step == 1 and id == Sheets.field_path(sheet) then
+			if extra.step == 1 and id == Sheets.field_path(sheet) then
 				-- The tap raised the keyboard into the search (or the name).
 				extra.searching = true
 			elseif extra.step == 1 and string.match(id, "%.also%.mk%.tap%.editor$") ~= nil then

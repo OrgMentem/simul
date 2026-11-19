@@ -1848,7 +1848,8 @@ function Contracts.read_primary(raw: any): { [string]: string }
 	end)
 end
 
-export type Appearance = { project: string, label: string, kind: string, icon: string, path: string, color: number }
+-- Only fields the person changed travel with the project key.
+export type Appearance = { project: string, label: string?, kind: string?, icon: string?, path: string?, color: number? }
 
 local function mark_kind(value: any): string?
 	return if value == "initial" or value == "icon" or value == "file" then value else nil
@@ -1868,9 +1869,13 @@ local APPEARANCE_FIELDS: { { field: string, map: string, title: string, read: (a
 	{ field = "color", map = "colors", title = "tile colours", read = Contracts.read_colors },
 }
 
-function Contracts.read_appearance_maps(into: any, raw: any)
+function Contracts.read_appearance_maps(into: any, raw: any, patch: any?)
 	for _, f in APPEARANCE_FIELDS do
-		into[f.map] = f.read(if type(raw) == "table" then raw[f.map] else nil)
+		-- Clearing the path also depends on the latest explicit kind. No
+		-- unrelated legacy map needs validation or a write.
+		if patch == nil or (type(patch) == "table" and (patch[f.field] ~= nil or (f.field == "kind" and patch.path == ""))) then
+			into[f.map] = f.read(if type(raw) == "table" then raw[f.map] else nil)
+		end
 	end
 end
 
@@ -1878,25 +1883,44 @@ end
 -- shared maps, so a second roster cannot take the last free entry twice.
 function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 	if type(value) ~= "table" or not project_key(value.project) then return nil, "Invalid project name" end
-	local label = Contracts.display_name(value.label)
-	if not label and value.label ~= "" then
-		return nil, "Use one line of up to " .. Contracts.LIMIT.display_name .. " characters for the display name"
+	local change: Appearance = { project = value.project }
+	if value.label ~= nil then
+		local label = Contracts.display_name(value.label)
+		if not label and value.label ~= "" then
+			return nil, "Use one line of up to " .. Contracts.LIMIT.display_name .. " characters for the display name"
+		end
+		change.label = if label and label ~= change.project then label else ""
 	end
-	if not mark_kind(value.kind) then return nil, "Choose Initial, Icon or File" end
-	if not mark_icon(value.icon) then return nil, "Choose a project icon" end
-	if not color(value.color) then return nil, "Choose a tile colour from 1 to 8" end
-	local path = Contracts.logo_path(value.path)
-	if not path and value.path ~= "" then
-		return nil, "Use a PNG path of up to " .. Contracts.LIMIT.logo_path .. " bytes"
+	if value.kind ~= nil then
+		change.kind = mark_kind(value.kind)
+		if not change.kind then return nil, "Choose Initial, Icon or File" end
 	end
-	if value.kind == "file" and not path then return nil, "Choose a PNG file" end
-	local change: Appearance = {
-		project = value.project, label = if label and label ~= value.project then label else "",
-		kind = value.kind, icon = value.icon, path = path or "", color = value.color,
-	}
+	if value.icon ~= nil then
+		change.icon = mark_icon(value.icon)
+		if not change.icon then return nil, "Choose a project icon" end
+	end
+	if value.color ~= nil then
+		change.color = color(value.color)
+		if not change.color then return nil, "Choose a tile colour from 1 to 8" end
+	end
+	if value.path ~= nil then
+		local path = Contracts.logo_path(value.path)
+		if not path and value.path ~= "" then
+			return nil, "Use a PNG path of up to " .. Contracts.LIMIT.logo_path .. " bytes"
+		end
+		change.path = path or ""
+	end
+	if change.kind == "file" and (not change.path or change.path == "") then
+		-- The path must be the one the editor actually opened. Using a later
+		-- stored path here could select a different file than the preview.
+		return nil, "Choose a PNG file"
+	elseif change.path == "" and (change.kind or (settings.mark_kinds and settings.mark_kinds[change.project])) == "file" then
+		return nil, "Choose another mark before clearing its PNG path"
+	end
 	for _, f in APPEARANCE_FIELDS do
 		local map = settings[f.map]
-		if (change :: any)[f.field] ~= "" and map and map[change.project] == nil then
+		local field = (change :: any)[f.field]
+		if field ~= nil and field ~= "" and map and map[change.project] == nil then
 			local count = 0
 			for _ in map do count += 1 end
 			local max = f.limit or Contracts.LIMIT.marks
@@ -1906,18 +1930,23 @@ function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 	return change, nil
 end
 
--- Work only on maps returned by read_appearance_maps, never the kv tables.
-function Contracts.apply_appearance(settings: any, change: Appearance)
+-- The writer passes fresh mutable maps for the patch and leaves every other
+-- stored map alone. The roster applies a patch to its own mutable read.
+function Contracts.apply_appearance(settings: any, change: Appearance, maps: any?)
 	for _, f in APPEARANCE_FIELDS do
 		local value = (change :: any)[f.field]
-		settings[f.map][change.project] = if value == "" then nil else value
+		if value ~= nil then
+			local map = (maps or settings)[f.map]
+			map[change.project] = if value == "" then nil else value
+			if maps then settings[f.map] = map end
+		end
 	end
 end
 
 function Contracts.has_appearance(settings: any, change: Appearance): boolean
 	for _, f in APPEARANCE_FIELDS do
 		local value = (change :: any)[f.field]
-		if settings[f.map][change.project] ~= (if value == "" then nil else value) then return false end
+		if value ~= nil and (settings[f.map] and settings[f.map][change.project]) ~= (if value == "" then nil else value) then return false end
 	end
 	return true
 end

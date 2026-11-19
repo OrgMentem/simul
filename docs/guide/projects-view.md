@@ -40,7 +40,7 @@ Tap the project mark to change its appearance. Tap the pencil or press `e` to op
 - **Icon** offers 12 symbols. Initial and Icon share one colour, even if you switch to File and back.
 - **File** uses a PNG from your Mac, up to 256 KiB. Use the file itself, not a symbolic link. The image keeps its own colours. Simul remembers the path when you choose another mark.
 
-Choose **Save** or press Enter to apply the name and mark together. **Cancel** or Escape discards both changes.
+Choose **Save** or press Enter to apply your changes together. If the save fails, the editor keeps your draft. To discard a draft before saving, choose **Cancel** or press Escape.
 Projects and New Agent show the saved name and mark. Search accepts either name. The folder and Tern session keep their original names.
 
 ![The project appearance editor with the icon and colour choices open](../assets/screenshots/page-display-name.png)

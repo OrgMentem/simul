@@ -911,7 +911,7 @@ do
 	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "Find a project" and NewView.app_class(ctx) == " is-new-step1")
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
-	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
+	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_class(pick, "ar-naf-tap")[1], "editor") ~= nil)
 	local projects = New.projects(ctx)
 	check("new form: the projects list newest first", #assert(rail.c) == #projects and string.find(Fake.text(pick), projects[1].name, 1, true) ~= nil)
 	do

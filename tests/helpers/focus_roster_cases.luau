@@ -193,50 +193,110 @@ function Cases.appearance_confirmation(R)
 	local r,now=R.init(H.cx,nil),os.time()
 	local project="ledger-app"
 	R.adopt(r,scene(nil),now)
-	r.ui.page={name=project}
-	local function edit(label,kind,icon,color)
-		R.commit_map(r,"appearance",{project=project,label=label,kind=kind,icon=icon,color=color,path="/saved.png"})
+	local function queue(patch)
+		patch.project=project
+		assert(R.commit_map(r,"appearance",patch))
 		return r.outbox[#r.outbox].id
 	end
-	local function failed_read()
+	local function no_read(fn)
 		H.tern.kv.get=function(k) if k=="settings" then error("settings unavailable") end; return get(k) end
-		R.sync(r,now)
+		fn()
 		H.tern.kv.get=get
 	end
-	H.values.settings={}
-	local function stored(label,kind,icon,color)
-		return {display_names={[project]=label},mark_kinds={[project]=kind},mark_icons={[project]=icon},colors={[project]=color},logos={[project]="/saved.png"}}
+	local function act(roster,name,value) R.perform(roster,name,value,nil,nil) end
+	local function save_title(roster,text)
+		act(roster,"page-title")
+		local draft=roster.ui.page.edit
+		TextEdit.set(draft.title,text)
+		act(roster,"page-edit-save")
+		return draft,roster.outbox[#roster.outbox].id
 	end
-	local first=edit("First","initial","folder",2)
-	local second=edit("Second","icon","star",4)
-	R.absorb(r,first,{status="failed"})
-	check("an older failure keeps the later appearance pending",r.pending_appearance[project].id==second)
+	H.values.settings={colors={[project]=2}}
+	R.sync(r,now)
+	r.ui.page={name=project}
+
+	-- Two real roster pages open before either gets a new shared read.
+	local cx=table.clone(H.cx); cx.pane+=100
+	local other=R.init(cx,nil)
+	R.adopt(other,scene(nil),now); R.sync(other,now); other.ui.page={name=project}
+	act(other,"page-appearance")
+	local title,first=save_title(r,"First")
+	act(other,"page-kind","icon"); act(other,"page-icon","star"); act(other,"page-edit-save")
+	local a=r.outbox[#r.outbox].payload.value
+	local b=other.outbox[#other.outbox].payload.value
+	check("independent pages send only their edited fields",a.project==b.project and a.label=="First" and a.kind==nil and a.color==nil
+		and b.label==nil and b.color==nil and b.kind=="icon" and b.icon=="star")
+	check("a queued save retains its draft",r.ui.page.edit==title and title.saving==first)
+	check("a pending draft cannot submit a second save",not R.commit_map(r,"appearance",{project=project,label="Repeated"}) and #r.outbox==1)
+
+	-- The user discards the editor, not the queued action. A second, disjoint
+	-- patch from this roster must not hide the earlier title.
+	act(r,"page-edit-cancel")
+	act(r,"page-appearance")
+	local second=queue({kind="icon",icon="star"})
+	R.sync(r,now)
+	check("queued disjoint patches both stay visible on a stale read",r.settings.display_names[project]=="First" and r.settings.mark_icons[project]=="star")
 	R.absorb(r,second,{status="done"})
-	failed_read()
-	check("a failed read after done keeps the name and icon",r.settings.display_names[project]=="Second" and r.settings.mark_icons[project]=="star")
-	H.values.settings=stored("Second","initial","folder",2)
+	check("the matching done closes its draft and returns focus",not r.ui.page.edit and r.frame.focus=="main.app")
+	no_read(function() R.sync(r,now) end)
+	check("a failed read cannot confirm either patch",#r.pending_appearance==2)
+	H.values.settings={colors={[project]=2},mark_icons={[project]="star"},mark_kinds={[project]="icon"}}
+	R.absorb(other,other.outbox[#other.outbox].id,{status="done"}); R.sync(other,now)
+	check("the other roster confirms its own mark",not other.ui.page.edit and #other.pending_appearance==0)
 	R.sync(r,now)
-	check("the name alone cannot confirm the whole appearance",r.pending_appearance[project]~=nil and r.settings.mark_kinds[project]=="icon" and r.settings.colors[project]==4)
-	H.values.settings=stored("Second","icon","star",4)
+	check("a matching sparse read confirms only its own patch",#r.pending_appearance==1 and r.pending_appearance[1].id==first
+		and r.settings.display_names[project]=="First")
+	R.absorb(r,first,{status="failed"})
+	check("the older failure rolls back only its fields",#r.pending_appearance==0 and r.settings.display_names[project]==nil
+		and r.settings.mark_kinds[project]=="icon" and not r.ui.page.edit)
+
+	local denied,id=save_title(r,"Keep this draft")
+	local cursor=denied.title.cursor
+	no_read(function() R.absorb(r,id,{status="refused",detail="name limit reached"}) end)
+	check("a refusal rolls back immediately and preserves the exact draft",r.ui.page.edit==denied and not denied.saving
+		and denied.title.text=="Keep this draft" and denied.title.cursor==cursor and r.settings.display_names[project]==nil)
+	act(r,"page-edit-save")
+	local retry=denied.saving
+	R.absorb(r,id,{status="done"})
+	check("late success cannot close the retry",retry and retry~=id and r.ui.page.edit==denied and denied.saving==retry)
+	H.values.settings.display_names={[project]="Keep this draft"}
 	R.sync(r,now)
-	check("a matching read confirms the appearance",r.pending_appearance[project]==nil)
-	local reset=edit("","initial","star",4)
-	H.values.settings=stored(nil,"initial","star",4)
+	check("a matching read before done cannot confirm the retry",#r.pending_appearance==1)
+	R.absorb(r,retry,{status="done"}); R.sync(r,now)
+	check("the matching done and read finish the retry",not r.ui.page.edit and #r.pending_appearance==0)
+
+	local older=queue({label="Old",color=3})
+	local newer=queue({label="New"})
+	R.absorb(r,newer,{status="done"})
+	H.values.settings.display_names={[project]="New"}
 	R.sync(r,now)
-	check("a matching read before done cannot confirm a reset",r.pending_appearance[project]~=nil)
-	R.absorb(r,reset,{status="done"})
-	failed_read()
-	check("a failed read after done cannot confirm a reset",r.pending_appearance[project]~=nil)
-	H.values.settings=stored("Second","icon","star",4)
-	R.sync(r,now)
-	check("a stale read keeps the reset visible",r.settings.display_names[project]==nil and r.settings.mark_kinds[project]=="initial")
-	H.values.settings=stored(nil,"initial","star",4)
-	R.sync(r,now)
-	check("a matching read confirms the reset",r.pending_appearance[project]==nil)
-	local last=edit("Last","file","star",4)
-	R.absorb(r,last,{status="done"})
-	R.sync(r,r.pending_appearance[project].expires)
-	check("an unconfirmed change expires as a whole",r.pending_appearance[project]==nil and r.settings.display_names[project]==nil and r.settings.mark_kinds[project]=="initial")
+	check("a newer confirmation cannot revive an older overlapping field",r.settings.display_names[project]=="New" and r.settings.colors[project]==3
+		and #r.pending_appearance==1 and r.outbox[1].payload.value.label=="Old")
+	R.absorb(r,older,{status="failed"})
+	check("an older rejection retains the newer name",r.settings.display_names[project]=="New" and r.settings.colors[project]==2)
+
+	local timed,late=save_title(r,"Late")
+	local expiry=r.pending_appearance[1].expires
+	no_read(function() R.sync(r,expiry) end)
+	check("a timeout with no settings read unlocks the same draft",r.ui.page.edit==timed and not timed.saving and timed.title.text=="Late"
+		and #r.pending_appearance==0 and #r.outbox==0 and r.settings.display_names[project]=="New")
+	act(r,"page-edit-save")
+	local final=timed.saving
+	check("the timed-out draft can retry",final and final~=late)
+	local elsewhere={name="other",edit={title={text="untouched"}}}
+	r.ui.page=elsewhere; r.frame.focus="other-field"
+	R.absorb(r,final,{status="done"})
+	check("a late result cannot steal a different page or its focus",r.ui.page==elsewhere and elsewhere.edit.title.text=="untouched" and r.frame.focus=="other-field")
+	R.sync(r,r.pending_appearance[1].expires)
+	check("a done patch without a matching read also expires",#r.pending_appearance==0 and r.settings.display_names[project]=="New")
+	-- Done releases the outbox entry before a settings read confirms it. That
+	-- gap must not allow an unbounded number of optimistic patches.
+	for i=1,C.LIMIT.out_records do
+		assert(R.commit_map(r,"appearance",{project="bounded-"..i,label="Visible"}))
+		R.absorb(r,r.outbox[#r.outbox].id,{status="done"})
+	end
+	check("unconfirmed patches stay within the outbox limit",#r.outbox==0 and #r.pending_appearance==C.LIMIT.out_records
+		and not R.commit_map(r,"appearance",{project="overflow",label="Over"}))
 	H.values.settings=saved
 end
 function Cases.boundaries(R)
@@ -305,6 +365,24 @@ function Cases.boundaries(R)
 		u.sheet=nil
 		R.focus(r,"main.app.body.projects.inner.c1.p"..index..".new.editor")
 		check("project plus resolves visible index "..index,u.sheet~=nil and Route.extra(u.sheet).form.cwd==p.cwd)
+	end
+
+	do
+		local r, u = fresh(scene(nil))
+		r.settings.display_names = { ["ledger-app"] = "empty-dev desk" }
+		act(r,"sheet-new")
+		local extra = Route.extra(u.sheet)
+		TextEdit.set(extra.filter,"empty-dev")
+		local form = require("../../lib/v_new").form(R.ctx(r))
+		local picked = assert(Fake.find(form,function(n) return n.p.title == "New agent in /work/ledger-app" end))
+		local field = Fake.by_class(picked,"ar-naf-tap")[1]
+		local event = "main.app.new.body.cols.rail."..picked.p.key.."."..field.p.key..".editor"
+		r.settings.display_names = {}
+		R.focus(r,event)
+		check("a tap on a removed search result does not open the folder now in its place",extra.step==1)
+		r.settings.display_names = { ["ledger-app"] = "empty-dev again" }
+		R.focus(r,event)
+		check("the same tap opens its own folder while it still matches",extra.step==2 and extra.form.cwd=="/work/ledger-app")
 	end
 
 	local mixed=scene("Work")

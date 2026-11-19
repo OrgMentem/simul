@@ -49,6 +49,7 @@ function Native.path(roster: any, hooks: Hooks): string?
 	if ui.sheet ~= nil then
 		return Sheets.field_path(ui.sheet)
 	elseif ui.page ~= nil and ui.page.edit ~= nil then
+		if ui.page.edit.saving then return nil end
 		local field = ui.page.edit.field
 		return if field == "title" then Page.TITLE elseif field == "path" then Page.PATH else nil
 	elseif ui.search_open then

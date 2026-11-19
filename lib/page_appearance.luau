@@ -21,12 +21,16 @@ end
 local function begin(page: C.PageUi, settings: C.Settings): any
 	if not page.edit then
 		local name = page.name
-		page.edit = {
-			title = buffer(if settings.display_names then settings.display_names[name] or "" else ""),
-			path = buffer(if settings.logos then settings.logos[name] or "" else ""),
+		-- Compare with the opening values, not the live maps: another window can
+		-- change an untouched field while this draft is open.
+		local label = if settings.display_names then settings.display_names[name] or "" else ""
+		local base = {
+			label = if label == name then "" else label,
+			path = if settings.logos then settings.logos[name] or "" else "",
 			kind = Mark.kind(settings, name), icon = if settings.mark_icons then settings.mark_icons[name] or "folder" else "folder",
 			color = U.tile_color(name, settings),
 		}
+		page.edit = { base = base, title = buffer(base.label), path = buffer(base.path), kind = base.kind, icon = base.icon, color = base.color }
 	end
 	return page.edit
 end
@@ -35,18 +39,42 @@ local function checked_blob(edit: any): string?
 	return if edit.checkedPath == trim(edit.path.text) then edit.blob else nil
 end
 
+local function changes(page: C.PageUi, settings: C.Settings): C.Appearance
+	local edit = page.edit
+	local base = edit.base
+	local patch: C.Appearance = { project = page.name }
+	local label = trim(edit.title.text)
+	if label == page.name then label = "" end
+	local path = trim(edit.path.text)
+	if label ~= base.label then patch.label = label end
+	if edit.kind ~= base.kind then patch.kind = edit.kind end
+	if edit.icon ~= base.icon then patch.icon = edit.icon end
+	if edit.color ~= base.color then patch.color = edit.color end
+	-- Choosing File activates the exact PNG in the preview, even if the
+	-- remembered path changed in another window after this palette opened.
+	if path ~= base.path or patch.kind == "file" then
+		patch.path = path
+		-- Remembering the first file must not activate it on a legacy Initial.
+		if path ~= "" and edit.kind == "initial" and not (settings.mark_kinds and settings.mark_kinds[page.name]) then
+			patch.kind = "initial"
+		end
+	end
+	return patch
+end
+
+local function unchanged(change: C.Appearance): boolean
+	return change.label == nil and change.path == nil and change.kind == nil and change.icon == nil and change.color == nil
+end
+
 -- Render and submit use the same storage rules. File mode also requires the
 -- blob for this exact path, not one left over from an earlier preview.
-local function validate(page: C.PageUi, settings: C.Settings): (C.Appearance?, string?, string?)
+local function validate(page: C.PageUi, settings: C.Settings, patch: C.Appearance): (C.Appearance?, string?, string?)
 	local edit = page.edit
 	local path = trim(edit.path.text)
 	if edit.kind == "file" and path == "" then return nil, "Enter the path to a PNG file", "path" end
-	local label = trim(edit.title.text)
-	local change, issue = C.appearance(settings, {
-		project = page.name, label = label, kind = edit.kind, icon = edit.icon, path = path, color = edit.color,
-	})
+	local change, issue = C.appearance(settings, patch)
 	if issue then
-		if label ~= "" and not C.display_name(label) then return nil, issue, "title" end
+		if patch.label and patch.label ~= "" and not C.display_name(patch.label) then return nil, issue, "title" end
 		if path ~= "" and not C.logo_path(path) then return nil, issue, "path" end
 	elseif edit.kind == "file" and not checked_blob(edit) then
 		return nil, "Cannot load this PNG. Check the path.", "path"
@@ -54,9 +82,9 @@ local function validate(page: C.PageUi, settings: C.Settings): (C.Appearance?, s
 	return change, issue, nil
 end
 
-local function editor(buf: any?, text: string, placeholder: string, label: string): any
+local function editor(buf: any?, text: string, placeholder: string, label: string, lines: number): any
 	return U.node("editor", {
-		key = "editor", class = "ar-set-input", aria = label, title = label, text = text, placeholder = placeholder, maxLines = 1,
+		key = "editor", class = "ar-set-input", aria = label, title = label, text = text, placeholder = placeholder, maxLines = lines,
 		cursor = if buf then TextEdit.cursor16(buf) else 0, anchor = if buf then TextEdit.anchor16(buf) else nil,
 	})
 end
@@ -104,7 +132,7 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx, issue: string?): any
 		local logos = file_choices(ctx, edit)
 		if logos then table.insert(rows, logos) end
 		table.insert(rows, U.div("ar-field ar-pg-f ar-pg-path" .. (if edit.field == "path" then " is-active" else " ar-pg-no-caret"), {
-			editor(edit.path, edit.path.text, "/path/to/logo.png", "PNG file path"),
+			editor(edit.path, edit.path.text, "/path/to/logo.png", "PNG file path", 4),
 		}, "path"))
 	else
 		local swatches = {}
@@ -131,26 +159,31 @@ function A.head(ctx: C.ViewCtx, page: C.PageUi, cwd: string?): any
 	local text = if edit then edit.title.text else saved or ""
 	local field = { U.text("ar-set-preview ar-pg-name", label, "preview") }
 	if not edit then table.insert(field, U.icon("pen")) end
-	table.insert(field, editor(if edit then edit.title else nil, text, name, "Edit project display name"))
+	table.insert(field, editor(if edit then edit.title else nil, text, name, "Edit project display name", 1))
 	local controls = { U.div("ar-field ar-pref-field ar-pg-f ar-pg-title-field" .. (if edit then " is-active" else "")
 		.. (if edit and edit.field ~= "title" then " ar-pg-no-caret" else ""), field, "field") }
 	local issue: string? = nil
 	if edit then
-		local _, why = validate(page, ctx.settings)
-		issue = why
+		local busy = edit.saving ~= nil
+		if not busy then
+			local _, why = validate(page, ctx.settings, changes(page, ctx.settings))
+			issue = why
+		end
+		local save_label = if busy then "Saving project appearance" else "Save project appearance"
 		table.insert(controls, U.el("button", {
-			key = "save", title = issue or "Save project appearance", class = "ar-ibtn ar-pg-title-save" .. (if issue then " is-off" else ""),
-			attrs = { ["aria-label"] = "Save project appearance", ["aria-disabled"] = tostring(issue ~= nil) },
-			actions = if not issue then { click = "page-edit-save" } else nil,
-		}, { U.icon("check") }))
-		table.insert(controls, U.ibutton("cancel", "x", "Cancel project changes", "page-edit-cancel"))
-		if text ~= "" then table.insert(controls, U.ibutton("reset", "revert", "Use folder name", "page-title-reset")) end
+			key = "save", title = issue or save_label, class = "ar-ibtn ar-pg-title-save" .. (if issue then " is-off" else ""),
+			attrs = { ["aria-label"] = save_label, ["aria-busy"] = tostring(busy), ["aria-disabled"] = tostring(busy or issue ~= nil) },
+			actions = if not busy and not issue then { click = "page-edit-save" } else nil,
+		}, { if busy then U.wait_glyph("clock", save_label) else U.icon("check") }))
+		table.insert(controls, U.ibutton("cancel", "x", if busy then "Close editor while saving" else "Cancel project changes", "page-edit-cancel"))
+		if text ~= "" then table.insert(controls, U.ibutton("reset", "revert", "Use folder name", if busy then nil else "page-title-reset")) end
 	end
 	local tile = if edit then U.mark(name, trim(text), edit.kind, edit.icon, checked_blob(edit)) else U.tile(name, ctx.logos, label, ctx.settings)
 	local mark = U.el("button", {
 		key = "mark", class = "ar-pg-mark is-c" .. (if edit then edit.color else U.tile_color(name, ctx.settings)),
-		title = if edit then "Cancel project changes" else "Edit project appearance", attrs = { ["aria-expanded"] = tostring(edit ~= nil) },
-		actions = { click = "page-appearance" },
+		title = if edit and edit.saving then "Project appearance" elseif edit then "Cancel project changes" else "Edit project appearance",
+		attrs = { ["aria-expanded"] = tostring(edit ~= nil) },
+		actions = if edit and edit.saving then nil else { click = "page-appearance" },
 	}, { tile, U.icon(if edit then "chev-up" else "chev") })
 	local head = {
 		U.ibutton("back", "arrow-left", "Back to the projects", "page-close", "ar-pg-back"), mark,
@@ -158,7 +191,7 @@ function A.head(ctx: C.ViewCtx, page: C.PageUi, cwd: string?): any
 	}
 	if not edit and cwd then table.insert(head, U.ibutton("new", "plus", "New agent in " .. label, "new-here=" .. cwd, "ar-pg-back")) end
 	if edit then table.insert(head, palette(page, ctx, issue)) end
-	return U.div("ar-pg-head" .. (if edit then " is-editing" else ""), head, "head")
+	return U.div("ar-pg-head" .. (if edit then " is-editing" else "") .. (if edit and edit.saving then " is-saving" else ""), head, "head")
 end
 
 -- A choice finishes typing, not the transaction. Both buffers keep their selection.
@@ -176,6 +209,7 @@ end
 
 function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hooks: any): boolean
 	local edit = page.edit
+	if edit and edit.saving and act ~= "page-edit-cancel" then return true end
 	if act == "page-appearance" then
 		if edit then cancel(page, hooks) else begin(page, ctx.settings) end
 	elseif act == "page-title" or act == "page-logo" then
@@ -201,12 +235,13 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 		TextEdit.set(edit.title, "")
 		blur(edit, hooks)
 	elseif act == "page-edit-save" then
-		local path = trim(edit.path.text)
+		local patch = changes(page, ctx.settings)
 		if edit.kind == "file" then
+			local path = trim(edit.path.text)
 			edit.checkedPath = path
 			edit.blob = if C.logo_path(path) then hooks.png(path) else nil
 		end
-		local change, issue, field = validate(page, ctx.settings)
+		local change, issue, field = validate(page, ctx.settings, patch)
 		if issue then
 			hooks.notice(issue)
 			if field then
@@ -216,7 +251,11 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 			end
 			return true
 		end
-		if hooks.commit("appearance", change) ~= false then cancel(page, hooks) end
+		if change and unchanged(change) then
+			cancel(page, hooks)
+		elseif change and hooks.commit("appearance", change) ~= false then
+			if edit.saving then blur(edit, hooks) else cancel(page, hooks) end
+		end
 	else
 		return false
 	end

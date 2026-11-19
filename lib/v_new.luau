@@ -99,14 +99,15 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 		mark(ctx, p, "ar-naf-mark"),
 		U.div("ar-naf-card-text", text, "text"),
 	}
+	local pick = "new-pick=" .. p.cwd
 	if not inert then
-		table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
+		table.insert(kids, U.action_field("ar-naf-tap", pick))
 	end
 	return U.el("button", {
 		key = "row" .. i,
 		class = "ar-naf-card" .. (if i == cursor then " is-cursor" else "") .. (if p.custom then " is-custom" else ""),
 		title = (if p.custom then "Start in " else "New agent in ") .. p.cwd,
-		actions = if inert then nil else { click = "new-pick=" .. p.cwd },
+		actions = if inert then nil else { click = pick },
 	}, kids)
 end
 

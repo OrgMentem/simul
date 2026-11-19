@@ -245,7 +245,7 @@ do
 	local empty = tree(ctx)
 	check("file: the palette replaces colours and icons with a native path field",
 		#Fake.by_class(empty, "ar-pg-sw") == 0 and #Fake.by_class(empty, "ar-pg-symbol") == 0 and Fake.path(empty, Page.PATH).k == "editor"
-		and Fake.event_id(empty, Fake.path(empty, Page.PATH), "main") == Page.PATH)
+		and Fake.path(empty, Page.PATH).p.maxLines == 4 and Fake.event_id(empty, Fake.path(empty, Page.PATH), "main") == Page.PATH)
 	check("file: no sample path or thumbnail; an empty file blocks Save",
 		not Fake.by_key(empty, "logos") and Fake.by_key(empty, "save").p.attrs["aria-disabled"] == "true"
 		and not Fake.act(Fake.by_key(empty, "save")) and string.find(Fake.text(empty), "Enter the path to a PNG", 1, true) ~= nil)
@@ -272,7 +272,7 @@ do
 	check("initial: the header previews the draft title's first letter", Fake.text(Fake.by_key(tree(ctx), "tile")) == "N")
 	act("page-edit-save")
 	local value = writes[1].value
-	check("save: one canonical project change contains the whole draft, including dormant choices", #writes == 1 and writes[1].name == "appearance"
+	check("save: remembering the first path also pins Initial instead of implicitly selecting File", #writes == 1 and writes[1].name == "appearance"
 		and value.project == "raven-kit" and value.label == "New name" and value.kind == "initial" and value.icon == "flask"
 		and value.color == 6 and value.path == "/logos/new" and not ctx.ui.page.edit and log[#log] == "focus nil")
 end
@@ -295,7 +295,7 @@ do
 		and edit.icon == "server" and edit.kind == "file" and #writes == 0)
 	act("page-edit-save")
 	check("file: Save verifies the current path without waiting for a preview render", #writes == 1 and writes[1].value.path == "/logos/new"
-		and writes[1].value.label == "" and writes[1].value.kind == "file")
+		and writes[1].value.label == "" and writes[1].value.kind == nil and writes[1].value.icon == nil and writes[1].value.color == nil)
 	act("page-title")
 	ctx.ui.page.edit.title.text = "discard"
 	act("page-close")
@@ -324,9 +324,81 @@ do
 	Page.act(roster, "page-edit-save", nil, hooks)
 	check("title: the limit on names cannot evict a different project", #writes == 0 and ctx.ui.page.edit == edit and not Fake.act(Fake.by_key(tree(ctx), "save")))
 	edit.title.text = ctx.ui.page.name
+	Page.act(roster, "page-kind", "icon", hooks)
 	hooks.commit = function() return false end
 	Page.act(roster, "page-edit-save", nil, hooks)
 	check("save: a rejected write keeps the draft open", ctx.ui.page.edit == edit and Fake.act(Fake.by_key(tree(ctx), "save")) == "page-edit-save")
+end
+
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name, { display_names = { [name] = "Bird" }, mark_kinds = { [name] = "icon" }, mark_icons = { [name] = "book" },
+		colors = { [name] = 1 }, logos = { [name] = "/logos/new" } })
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	act("page-title")
+	-- A second roster changes four fields on this project while the first edits its colour.
+	ctx.settings.display_names[name], ctx.settings.mark_kinds[name], ctx.settings.mark_icons[name], ctx.settings.logos[name] = "Sky", "initial", "globe", "/elsewhere"
+	act("page-colour", "7")
+	act("page-edit-save")
+	local change = writes[1].value
+	C.apply_appearance(ctx.settings, change)
+	check("save: the colour changes without overwriting new values from another roster", change.project == name and change.color == 7
+		and not change.label and not change.kind and not change.icon and not change.path and ctx.settings.display_names[name] == "Sky"
+		and ctx.settings.mark_kinds[name] == "initial" and ctx.settings.mark_icons[name] == "globe" and ctx.settings.logos[name] == "/elsewhere")
+	act("page-title")
+	ctx.ui.page.edit.title.text = "  Sky  "
+	act("page-kind", "icon")
+	act("page-kind", "initial")
+	act("page-edit-save")
+	check("save: reverting all fields closes without queueing a write", #writes == 1 and not ctx.ui.page.edit)
+	act("page-logo")
+	local checked
+	hooks.png = function(path) checked = path; return nil end
+	act("page-edit-save")
+	check("file: selecting a remembered path validates it even if the path did not change", checked == "/elsewhere" and ctx.ui.page.edit ~= nil and #writes == 1)
+	ctx.settings.logos[name] = "/newer"
+	hooks.png = function(path) checked = path; return "loaded" end
+	act("page-edit-save")
+	check("file: switching to File writes the validated preview path, not the concurrent replacement",
+		checked == "/elsewhere" and writes[2].value.kind == "file" and writes[2].value.path == "/elsewhere")
+	C.apply_appearance(ctx.settings, writes[2].value)
+	act("page-title")
+	ctx.ui.page.edit.title.text = "Cloud"
+	ctx.settings.logos[name] = "/newer"
+	act("page-edit-save")
+	C.apply_appearance(ctx.settings, writes[3].value)
+	check("file: renaming an already active File leaves its concurrent replacement intact",
+		ctx.settings.display_names[name] == "Cloud" and ctx.settings.logos[name] == "/newer" and not writes[3].value.path and not writes[3].value.kind)
+end
+
+do
+	local ctx = ctx_of("raven-kit")
+	local roster, hooks = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	act("page-title")
+	local edit = ctx.ui.page.edit
+	edit.title.text = "Pending alias"
+	local submissions = 0
+	hooks.commit = function()
+		submissions += 1
+		edit.saving = "request-1"
+		return true
+	end
+	act("page-edit-save")
+	local pending = tree(ctx)
+	check("save: a pending write keeps the draft and replaces Save with a wait glyph",
+		ctx.ui.page.edit == edit and edit.title.text == "Pending alias" and not edit.field and Fake.by_key(pending, "save").p.attrs["aria-busy"] == "true"
+		and not Fake.act(Fake.by_key(pending, "save")) and #Fake.by_class(Fake.by_key(pending, "save"), "ar-wait") == 1)
+	act("page-edit-save")
+	act("page-kind", "file")
+	act("page-title-reset")
+	act("page-title")
+	act("page-close")
+	check("save: repeated submits, editing, and navigation cannot disturb a pending draft",
+		submissions == 1 and ctx.ui.page.edit == edit and edit.title.text == "Pending alias" and edit.kind == "initial" and not edit.field)
+	act("page-edit-cancel")
+	check("save: Cancel closes the pending editor without another submit", not ctx.ui.page.edit and submissions == 1)
 end
 
 do

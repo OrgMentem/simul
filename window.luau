@@ -4256,8 +4256,8 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 	return true
 end
 
--- Start every settings write from one fresh read. An appearance action owns
--- just one project's five entries, never a roster's cached copies of the maps.
+-- Start every settings write from one fresh read. An appearance patch owns
+-- only the fields edited in one project, even if another page edited that project too.
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	local kept = load_shared(true)
 	local saved = if type(kept) == "table" then table.clone(kept) else {}
@@ -4282,10 +4282,12 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		end
 		saved.actions = list
 	elseif name == "appearance" then
-		Contracts.read_appearance_maps(saved, kept)
-		local change, why = Contracts.appearance(saved, value)
+		local maps = {}
+		Contracts.read_appearance_maps(maps, kept, value)
+		local change, why = Contracts.appearance(maps, value)
 		if not change then error(why or "invalid project appearance", 0) end
-		Contracts.apply_appearance(saved, change)
+		if Contracts.has_appearance(maps, change) then return end
+		Contracts.apply_appearance(saved, change, maps)
 	elseif name == "pins" or name == "primary" then
 		if type(value) ~= "table" then
 			error("the " .. name .. " must be a table of project names", 0)

@@ -997,11 +997,21 @@ do
 	C.apply_appearance(settings, change)
 	check("appearance: effective settings retain inactive fields and the other project",
 		C.has_appearance(settings, change) and settings.logos.legacy == "~/legacy" and Mark.kind(settings, "chosen") == "icon")
-	for _, field in { "project", "kind", "icon", "color", "label", "path" } do
-		local missing = table.clone(edit)
-		missing[field] = nil
-		check("appearance: missing " .. field .. " refuses the edit", C.appearance(settings, missing) == nil)
-	end
+	check("appearance: no project key refuses an edit", C.appearance(settings, { label = "New" }) == nil)
+	local rename = assert(C.appearance(settings, { project = "chosen", label = "Title only" }))
+	C.apply_appearance(settings, rename)
+	check("appearance: omitted fields neither change nor participate in confirmation", rename.kind == nil and rename.color == nil
+		and settings.mark_kinds.chosen == "icon" and settings.logos.chosen == "~/remember" and settings.colors.chosen == 8
+		and C.has_appearance({ display_names = { chosen = "Title only" } }, rename))
+	check("appearance: a new File choice must identify the previewed path, even when it was remembered",
+		C.appearance(settings, { project = "chosen", kind = "file" }) == nil)
+	local file = assert(C.appearance(settings, { project = "chosen", kind = "file", path = "~/remember" }))
+	C.apply_appearance(settings, file)
+	check("appearance: File can reuse a stored path but cannot clear it without changing kind",
+		settings.logos.chosen == "~/remember" and C.appearance(settings, { project = "chosen", path = "" }) == nil)
+	check("appearance: cannot activate File without a saved path", C.appearance(settings, { project = "new", kind = "file" }) == nil)
+	check("appearance: a title edit need not repair an unrelated missing file",
+		C.appearance({ mark_kinds = { chosen = "file" } }, { project = "chosen", label = "Other" }) ~= nil)
 	local invalid: { { any } } = {
 		{ "project", "" }, { "project", "a\0b" }, { "project", string.rep("x", C.LIMIT.project_key + 1) },
 		{ "label", "a\nb" }, { "label", "\255" }, { "label", string.rep("é", C.LIMIT.display_name + 1) },
@@ -1033,6 +1043,9 @@ do
 		check("appearance: " .. key .. " reads only the first valid keys by name", settings[key].p001 == value and settings[key][last] == nil)
 		edit.project = "new"
 		check("appearance: a full " .. key .. " cannot evict another project", C.appearance(settings, edit) == nil)
+		local unrelated: any = { project = "new" }
+		if key == "display_names" then unrelated.color = 2 else unrelated.label = "New" end
+		check("appearance: a full " .. key .. " permits independent changes", C.appearance(settings, unrelated) ~= nil)
 		edit.project = "p001"
 		check("appearance: a full " .. key .. " still accepts edits to its existing project", C.appearance(settings, edit) ~= nil)
 	end

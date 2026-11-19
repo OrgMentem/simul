@@ -251,6 +251,9 @@ do
 	check("the title takes native edits at its own path", Native.path(r, h) == Page.TITLE
 		and Native.event(r, edit(Page.TITLE, 0, 5, "Bird", 4, 5), h) and r.ui.page.edit.title.text == "Bird" and r.ui.page.edit.path.text == "/a.png")
 	check("a stale logo edit cannot change the title", not Native.event(r, edit(Page.PATH, 0, 4, "", 0, 4), h))
+	r.ui.page.edit.saving = "queued"
+	check("a delayed native event cannot replace the name during Save",
+		not Native.event(r, edit(Page.TITLE, 0, 4, "Lost", 4, 4), h) and r.ui.page.edit.title.text == "Bird")
 	r.ui.page = nil
 end
 

@@ -218,6 +218,32 @@ function T.run(api)
  api.change_setting(cx,"appearance",reset)
  api.change_setting(cx,"appearance",second)
  assert(writes==7 and T.store.settings.logos.second=="/two.png","clearing a path frees a slot")
+ -- Roster A edits the name. Roster B selects an icon for the same project
+ -- from its older page. Neither page claims the other's fields.
+ T.store.settings={logos=table.freeze({same="~/saved.png"}),unknown="untouched"}
+ local a={project="same",label="Name from A"}
+ local b={project="same",kind="icon",icon="terminal"}
+ api.change_setting(cx,"appearance",a)
+ saved=T.store.settings
+ assert(saved.mark_kinds==nil and saved.colors==nil and saved.mark_icons==nil,"a rename allocates no mark, colour or icon defaults")
+ api.change_setting(cx,"appearance",b)
+ saved=T.store.settings
+ assert(saved.display_names.same=="Name from A" and saved.mark_icons.same=="terminal" and saved.mark_kinds.same=="icon"
+  and saved.colors==nil and saved.logos.same=="~/saved.png" and saved.unknown=="untouched","disjoint edits merge on the same project")
+ -- A's still-open page can save another name without undoing B's mark.
+ api.change_setting(cx,"appearance",{project="same",label="Renamed"})
+ assert(T.store.settings.mark_icons.same=="terminal" and T.store.settings.mark_kinds.same=="icon")
+ api.change_setting(cx,"appearance",{project="same",kind="file",path="~/saved.png"})
+ saved=T.store.settings
+ assert(saved.mark_kinds.same=="file" and saved.logos.same=="~/saved.png","File selects the path checked by the editor")
+ assert(not pcall(api.change_setting,cx,"appearance",{project="same",path="",label="invalid"})
+  and T.store.settings==saved,"cannot clear the path from under another roster's active File")
+ api.change_setting(cx,"appearance",{project="same",kind="initial",path=""})
+ saved=T.store.settings
+ assert(not pcall(api.change_setting,cx,"appearance",{project="same",kind="file"})
+  and T.store.settings==saved,"a stale request for File cannot reuse a path the other roster cleared")
+ assert(saved.mark_icons.same=="terminal" and saved.display_names.same=="Renamed" and saved.colors==nil,
+  "changing just the kind and path keeps inactive icon and title")
  T.tern.kv.set=set
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")
  print("focus production window callers passed")

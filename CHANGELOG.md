@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.186.2
+
+- **A picked row is drawn anew** (user, 2026-11-19: on the iPhone "the
+  2nd and 3rd radios were unselectable. highlighted when tapped, but no
+  radio", while 0.186.1's probe showed the card's answers took each pick
+  and omp got them on Submit). A form row's key now carries its pick, so
+  a pick replaces the row instead of patching its tone. A test of a
+  guess: 0.185.4–0.185.5 saw that phone keep an input's old state under a
+  patch and draw it right under a new key. The probe stays.
+
 ## Changes in 0.186.1
 
 - **Probe: what a pick in the ask card does** (user, 2026-11-19, on

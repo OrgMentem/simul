@@ -1,5 +1,48 @@
 # Simul changelog
 
+## Changes in 0.175.0
+
+- **Every line about a send sits above its field, and says it once**
+  (user, 2026-11-19: some errors landed under the composer, some both above
+  and below it). The reply field's own outcome (`state_node`: a failure with
+  its x-circle, `Delivery not confirmed`, a slash command's detail, a held
+  send's mode) and the resend warning moved from under the field into the
+  stack above it, after the queue's rows (`outcome_rows` in
+  `lib/v_card.luau`). A send that failed before omp held it and one that
+  failed after now say so in the same place. Under the field there is only
+  **How should omp take it?** while you pick. A dialog's own text field
+  draws its outcome above the field too, in the failure style (it was a
+  plain grey line under the **Answer** button), and the new-agent form's
+  `Could not start: …` sits above its message field.
+- **Send gates say it on the field, not in the dock.** The code gate (`!…`,
+  `$ …`), the resend gate and the gate after `Delivery not confirmed` arm
+  through `Reply.arm` (`draft.armed`, not saved; an edit or omp's new guess
+  drops it), and the card on screen says it nearest the field, after the
+  last send's state: `This runs as a shell command: send again to run it`,
+  `Same as the last send: send again to confirm` (in place of `You sent this
+  text before`), `May have arrived: send again to confirm`. A quick action's
+  gate names its text. A card that is not on screen keeps the dock notice.
+- **One message per failure.** No `Not answered: …` notice when the open
+  card on screen already shows the refusal (omp's errors on a form's fields,
+  marked by the window as `Ack.inline`; or the line above your own answer's
+  field). A take-back omp refused says `Not taken back: …` in its queue row
+  (`Flight.refusal`) instead of the dock, and no longer also `Not done: …`.
+  A failed agent start says why on the form only: the window no longer
+  toasts it, and the roster toasts only when the form is no longer open for
+  that start, or the window when the roster dropped the record while
+  `git init` ran. The `Not started: …` notice is gone.
+- Checked: the tests (`tests/view_agents.test.luau`,
+  `tests/reply.test.luau`, `tests/actions.test.luau` cover the stack, the
+  gates and the start toasts), and a fixture sandbox at 1280 × 860 and on
+  the phone shell at 390 × 844: an idle card's `Not delivered: …` line above
+  its field, the code gate's line above the field with no dock notice, an
+  edit dropping it, and a failed start's line above the new-agent field with
+  no toast. Not seen in a sandbox: the recall refusal and the form refusal
+  (the fixture never refuses them; tests and review only). A `/btw` failure
+  shows once: omp marks it on its BTW record (the card's btw box) and writes
+  no error notice for a failed answer (omp's `btw-controller.ts`, read, not
+  run), so the field adds no second line.
+
 ## Changes in 0.174.2
 
 Three motion fixes from the same audit as 0.174.1 (user, 2026-11-19).

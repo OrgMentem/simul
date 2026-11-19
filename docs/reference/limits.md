@@ -486,7 +486,9 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   again and waits for it to change (step, question, tab, picks, omp's field,
   a form's shown fields) or close; one that stays as it was for 5 s says
   `Not answered: omp did not take the answer`. A form's answers in one go
-  already wait for omp's Submit (below). The check was run as tests; on a
+  already wait for omp's Submit (below). From 0.175.0 no notice repeats what
+  the open card on screen shows itself: omp's errors on a refused form's
+  fields, or the red line above your own answer's open field. The check was run as tests; on a
   real omp form only its signature was read (it stayed the same across reads
   with no answer). Not tried: your own
   agents, a phone tap on a real dialog, a parked agent's dialog, and a note

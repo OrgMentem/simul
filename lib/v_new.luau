@@ -519,19 +519,21 @@ function V.form(ctx: C.ViewCtx): any
 			options(ctx, extra, inert),
 			U.ibutton("send", "send", if extra.pending ~= nil then "Starting the agent" else "Start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
+		-- The cause of a failed start stays as a line right above the field,
+		-- led by the failed glyph, where the reply field says its own
+		-- (lib/v_card.luau `outcome_rows`); nothing goes under the field.
+		if extra.error ~= nil then
+			table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
+				U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),
+				U.text("ar-naf-error-t", "Could not start: " .. extra.error, "t"),
+			}))
+		end
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
 	end
 	-- Closed, the panel is empty and hidden (new-agent.css): the one row's
 	-- ＋ opens the form (lib/v_row.luau, 0.93.0; the launcher bar went).
 	-- While the agent starts the form's arrow breathes (cards.css), and the
-	-- agent's card drops in where it lands (user, 2026-11-09, C11); the
-	-- cause of a failed start stays as a line, led by the failed glyph.
-	if step == 2 and extra.error ~= nil then
-		table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
-			U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),
-			U.text("ar-naf-error-t", "Could not start: " .. extra.error, "t"),
-		}))
-	end
+	-- agent's card drops in where it lands (user, 2026-11-09, C11).
 	local class = if inert then " is-open is-leaving" elseif open then " is-open" else " is-closed"
 	if step > 0 then
 		class ..= " is-step" .. step

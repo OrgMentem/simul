@@ -284,6 +284,20 @@ do
 	check("different text is not", not Reply.duplicate(draft))
 end
 
+-- A send gate: the first send of a text arms it, the next one goes; an edit
+-- disarms it, and so does the send itself.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5), 1000)
+	typed(draft, "!ls")
+	check("gate: the first send arms and holds", Reply.arm(draft, "!ls", "runs as shell") and draft.armed ~= nil and draft.armed.said == "runs as shell")
+	check("gate: the same text again goes", not Reply.arm(draft, "!ls", "runs as shell"))
+	typed(draft, " -a")
+	check("gate: an edit disarms, so the next send asks again", draft.armed == nil and Reply.arm(draft, "!ls -a", "runs as shell"))
+	Reply.action(ui, draft, 3, 2000)
+	check("gate: the send it let through clears it", draft.armed == nil)
+end
+
 -- Identity refresh.
 do
 	local ui = new_ui()

@@ -4504,12 +4504,12 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	local Actions = require("./lib/actions")
 	local ctx = make_ctx(cx, pane, remote)
-	local acks, changed = Actions.handle(cx, outbox, held, ctx)
+	local acks, changed, outbox_ids = Actions.handle(cx, outbox, held, ctx)
 	local wrote = changed
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
 	end
-	acks, changed = Actions.dispatch(cx, acks, ctx)
+	acks, changed = Actions.dispatch(cx, acks, ctx, outbox_ids)
 	if changed then
 		wrote = true
 		require("./lib/kv").set(tern, key, acks)

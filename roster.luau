@@ -118,7 +118,6 @@ type Roster = {
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
-	armed: { [number]: string }, -- pane -> the text whose resend was warned about
 	tap: Route.Tap?, -- the card a tap just opened or closed: a second tap within Route.DOUBLE_MS jumps
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
@@ -1553,25 +1552,41 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" then
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
 			end
 		end
 		-- A queued send taken back from omp returns to the field; a refusal
-		-- leaves it queued and the notice says why.
+		-- leaves it queued and its row says why while the card on screen draws
+		-- that row (its reply area, so no dialog and no project page over it);
+		-- otherwise, a draft gone too, the notice does.
 		if record.act == "recall" and record.pane ~= nil then
 			local draft = ui.drafts[tostring(record.pane)]
 			local fid = if record.payload ~= nil then record.payload.draft else nil
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
 			if draft ~= nil and type(fid) == "string" then
 				draft.recalling = nil
-				if status == "done" then
+			end
+			if status == "done" then
+				if draft ~= nil and type(fid) == "string" then
 					Reply.take(draft, fid)
-					local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
 					if agent ~= nil and ui.open == record.pane then
 						ui.editing = record.pane
 						queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
 					end
+				end
+			else
+				local row: C.Flight? = nil
+				if draft ~= nil and agent ~= nil and C.card_on_screen(ui, agent.pane) and Model.can_send(agent) and not Model.answer_field(ui, agent) then
+					for _, flight in draft.flights or {} do
+						if flight.id == fid and Reply.held(flight) then
+							row = flight
+						end
+					end
+				end
+				if row ~= nil then
+					row.refusal = "Not taken back: " .. (detail or status)
 				else
 					notice(roster, "Not taken back: " .. (detail or status))
 				end
@@ -1622,8 +1637,16 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			end
 			-- The drawer's quiet tab move (lib/drawer.luau `after`) goes again
-			-- by itself: its refusal says nothing.
-			if status ~= "done" and not (record.payload ~= nil and record.payload.tab_to ~= nil) then
+			-- by itself: its refusal says nothing. A refusal the card on screen
+			-- shows itself needs no notice: omp's errors on a form's fields
+			-- (`ack.inline`; not while a Hide folds the drawer), or the open
+			-- field's own answer, whose line is above that field
+			-- (lib/v_card.luau `dialog_field`).
+			local agent = if record.pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane) else nil
+			local in_field = touched and agent ~= nil and C.card_on_screen(ui, agent.pane) and Model.answer_field(ui, agent)
+			local on_form = ack.inline == true and agent ~= nil and C.card_on_screen(ui, agent.pane)
+				and not require("./lib/v_drawer").folded_by_hide(ui, agent.pane)
+			if status ~= "done" and not (record.payload ~= nil and record.payload.tab_to ~= nil) and not on_form and not in_field then
 				notice(roster, "Not answered: " .. (detail or status))
 			end
 		end
@@ -1647,7 +1670,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project
-			-- and message, with the reason beside the composer.
+			-- and message, with the reason above the form's field. The form
+			-- is the one place that says it; a form no longer open for this
+			-- start leaves it to a toast (the window raises none).
 			local sheet = ui.sheet
 			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 			if extra ~= nil and extra.pending == id then
@@ -1657,14 +1682,13 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()
 					require("./lib/fx").render_later(roster, 3200)
 				end
+			elseif status ~= "done" then
+				roster.cx:toast("error", "Simul could not start an agent", detail or status)
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
 			-- start (user, 2026-11-09, C11), so no notice says so.
 			if status == "done" and tonumber(detail) ~= nil then
 				require("./lib/fx").started(roster, tonumber(detail) :: number)
-			end
-			if status == "refused" then
-				notice(roster, "Not started: " .. (detail or status))
 			end
 		elseif record.act == "omp-screen" or record.act == "open-file" then
 			-- The new tab or the opened file is the feedback.
@@ -3519,12 +3543,20 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	-- A text that omp runs as code (`!…` bash, `$ …` Python; C.runs_code)
-	-- does something in the agent's pane: it goes on a second send only.
-	local wanted = submitted or prompt or Reply.text(Reply.draft(ui, agent, os.time()))
+	-- does something in the agent's pane: it goes on a second send only. The
+	-- card's field says so above it (Reply.arm), naming a quick action's text
+	-- (the field holds other text); a card not on screen has no field to say
+	-- it, so the notice does.
+	local gated = Reply.draft(ui, agent, os.time())
+	local wanted = submitted or prompt or Reply.text(gated)
 	local code = if answer == nil then C.runs_code(wanted) else nil
-	if code ~= nil and roster.armed[pane] ~= wanted then
-		roster.armed[pane] = wanted
-		notice(roster, if code == "shell" then "This runs as a shell command: send again" else "omp runs this as Python: send again")
+	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
+	local said = if code == "shell" then (if quoted ~= nil then quoted .. " runs as a shell command: send it again to run it" else "This runs as a shell command: send again to run it")
+		else "omp runs " .. (quoted or "this") .. " as Python: send " .. (if quoted ~= nil then "it " else "") .. "again to run it"
+	if code ~= nil and Reply.arm(gated, wanted, said) then
+		if not C.card_on_screen(ui, pane) then
+			notice(roster, said)
+		end
 		return
 	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
@@ -3594,14 +3626,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	local text = submitted or prompt or draft.buf.text
 	-- A slash command often repeats (/compact again): only a plain text asks
-	-- once more for a resend.
+	-- once more for a resend, as code does.
 	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(text) and draft.last_sent == text))
-	if again and roster.armed[pane] ~= text then
-		roster.armed[pane] = text
-		notice(roster, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm")
+	if again and Reply.arm(draft, text, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm") then
+		if not C.card_on_screen(ui, pane) then
+			notice(roster, (draft.armed :: { text: string, said: string }).said)
+		end
 		return
 	end
-	roster.armed[pane] = nil
 	if #roster.outbox >= C.LIMIT.out_records then
 		notice(roster, "Busy, try again")
 		return
@@ -5224,7 +5256,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				if draft.recalling ~= fid then
 					local record = make_action(roster, "recall", pane, draft.identity, { draft = fid, text = Images.expand(held.text, held.images) })
 					if record ~= nil then
-						draft.recalling = fid
+						draft.recalling, held.refusal = fid, nil
 					end
 				end
 			else
@@ -5701,7 +5733,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,
-		armed = {},
 		tap = nil,
 		failed_full = nil,
 		logo_blobs = {},

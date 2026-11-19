@@ -821,6 +821,13 @@ function V.hide(ui: C.Ui, pane: number, id: string?)
 	pane_state(ui, pane).hidden = id
 end
 
+-- Whether a Hide folded the agent's drawer (any ask: one folded for an
+-- earlier ask counts too), so the card does not show its fields' errors.
+function V.folded_by_hide(ui: C.Ui, pane: number): boolean
+	local s = state_of(ui, pane)
+	return s ~= nil and s.hidden ~= nil
+end
+
 -- The row a tap touched in form field `j` (0: a plain ask's list).
 function V.touch(ui: C.Ui, pane: number, j: number, row: number | string)
 	local s = pane_state(ui, pane)

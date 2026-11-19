@@ -1132,7 +1132,9 @@ export type Dispatch = {
 -- dialog's signature before (lib/ask.luau `Ask.signature`), and when it went.
 export type AnswerCheck = { pane: number, sig: string, at: number }
 
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck? }
+-- `inline`: the card itself shows this failure (omp's errors on a refused
+-- form's fields), so the roster adds no notice.
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean? }
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 
@@ -1207,12 +1209,17 @@ export type Draft = {
 	failed_at: number?, -- epoch s the send last failed, for the failure glyph's one shake (not saved)
 	sent_at: number?, -- epoch s the send was last taken, for the arrow's or chip's one send flourish (not saved)
 	quick: number?, -- the quick reply slot of the send in flight or just sent, nil for typed text (not saved)
+	-- A send gate's warning (code that runs, a resend, a send that may have
+	-- arrived): `text` goes on the next send, and the field says `said` above
+	-- it until then; an edit drops it (not saved).
+	armed: { text: string, said: string }?,
 }
 -- One queued send (Draft.flights): its action id, the field text it had
 -- (image tokens, with their files), how the agent takes it, and its state:
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
-export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number? } -- pinned: epoch s it left the field; failed_at: epoch s it failed (neither saved)
+-- `refusal`: why omp did not give a held one back (its row says it).
+export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
 -- How a reply reaches a working omp: `steer` (omp's Enter) at its next step,
 -- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
 -- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.
@@ -2028,6 +2035,14 @@ function Contracts.open_pane(ui: Ui): number?
 	end
 	if ui.view == "agents" and ui.open ~= nil and ui.crew_active ~= nil then return ui.crew_active end
 	return ui.open
+end
+
+-- Whether `pane`'s open card is what the view on screen draws: its open
+-- card, with no project page and no sheet (the new-agent form hides the
+-- roster; the others cover it) over it. A line on that card (a send's
+-- outcome, omp's errors on a form) needs no notice to repeat it.
+function Contracts.card_on_screen(ui: Ui, pane: number): boolean
+	return ui.page == nil and ui.sheet == nil and Contracts.open_pane(ui) == pane
 end
 
 function Contracts.path_sheet_row(n: number, kind: SheetKind): string

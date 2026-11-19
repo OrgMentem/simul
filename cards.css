@@ -1544,7 +1544,8 @@
 	overscroll-behavior: contain;
 }
 
-/* Held sends (`queue_rows`). */
+/* Held sends (`queue_rows`), then the field's outcome (`outcome_rows`): every
+   line about a send sits above the field, none under it. */
 .ar-reply:not(.ar-ask-field) > .ar-queue {
 	flex: 0 0 100%;
 	order: -2;
@@ -1628,6 +1629,10 @@
 }
 .ar-draft-state.is-bad {
 	color: var(--sf-c-error);
+}
+/* A send gate that the next send confirms (`Reply.arm`). */
+.ar-draft-state.is-armed {
+	color: var(--t1);
 }
 /* Pasted images (lib/images.luau). */
 .ar-attachments {

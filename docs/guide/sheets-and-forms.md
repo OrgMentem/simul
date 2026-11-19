@@ -219,7 +219,9 @@ Its message keeps its share-based height, not the 78 px cap.
   Closing returns focus to the roster, so the next tap opens it again.
   The form keeps its slide-out (`C.TIME.leave_ms`), including after a start.
   While pending the send glyph breathes; failure keeps the project and message
-  and says `could not start: <why>` after an x-circle that shakes once.
+  and says `could not start: <why>` right above the message field, after an
+  x-circle that shakes once (0.175.0: above the field, and the one place that
+  says it; a toast only when the form is no longer open for that start).
   The start keeps the roster in view
   (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
   tab of the session you are in, without moving your focus, and gets the
@@ -229,8 +231,8 @@ Its message keeps its share-based height, not the 78 px cap.
   it stays in the current session. The form closes and the new card drops in
   where it lands (no notice). (Tern's `cx.agents:start` also takes a prompt, but Tern shows its
   new tab.) A typed path may start with `~/` (your home folder); it must be a
-  full path to a folder that exists, else nothing starts, and the form and
-  one error toast say why (`not a full path: …`, `no such directory: …`):
+  full path to a folder that exists, else nothing starts, and the form says
+  why (`not a full path: …`, `no such directory: …`):
   Tern would open the tab in your home folder instead. If Tern refuses the
   prompt, its tab is closed again. If omp refuses it after the form closed
   (no key for its model, a login that expired), one error toast says so in
@@ -244,7 +246,7 @@ Its message keeps its share-based height, not the 78 px cap.
   new project with **git init** on, `git init -q` runs there (a process,
   so the start's ack is `making` until it ends; the end wakes the
   roster's actions, which open omp; the process has 15 s). The start is
-  refused, with the form's own `could not start: …` line and one toast, and
+  refused, with the form's own `could not start: …` line, and
   the message kept, when the folder exists and holds anything but a `.git`
   (an earlier try of this form that failed after `git init` can be started
   again), when it cannot be made, or when `git init` fails or times out;
@@ -252,7 +254,8 @@ Its message keeps its share-based height, not the 78 px cap.
   its record and its ack (0.77.0 review): once the block no longer holds
   the record (a roster reload drops it, and the restored sheet may send
   again) the start fails with `the roster dropped this start (it reloaded)
-  while it waited; nothing was opened` and opens no omp; a finished start
+  while it waited; nothing was opened`, in a toast (the roster holds no
+  record to say it), and opens no omp; a finished start
   keeps its ack and replays it until the block consumes it, so a lost
   write does not turn a running agent into a failure; and a new folder has
   no project session, so its agent goes back to the session the start came

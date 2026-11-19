@@ -431,9 +431,9 @@ end
 
 -- One window turn: handle, write (the round trip), dispatch, write.
 local function cycle(outbox, acks, ctx)
-	local a = Actions.handle(nil, roundtrip(outbox), roundtrip(acks), ctx)
+	local a, _, ids = Actions.handle(nil, roundtrip(outbox), roundtrip(acks), ctx)
 	a = roundtrip(a)
-	a = Actions.dispatch(nil, a, ctx)
+	a = Actions.dispatch(nil, a, ctx, ids)
 	return roundtrip(a)
 end
 
@@ -1605,8 +1605,8 @@ do
 	end)
 	world.dialogs[5] = Ask.read(erred)
 	acks = cycle(box(plain), acks, ctx)
-	check("form: omp's errors after Submit refuse it", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "refused"
-		and ack_of(acks, "900.b1.3").detail == "Days: Enter a number", show(ack_of(acks, "900.b1.3")))
+	check("form: omp's errors after Submit refuse it, marked as shown on the card (no notice repeats them)", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "refused"
+		and ack_of(acks, "900.b1.3").detail == "Days: Enter a number" and ack_of(acks, "900.b1.3").inline == true, show(ack_of(acks, "900.b1.3")))
 
 	-- A pane that never moves: refused after FORM_S, with why.
 	Actions.reset()
@@ -1617,8 +1617,8 @@ do
 	acks = cycle(box(stuck), nil, ctx)
 	ctx.now = NOW + Actions.FORM_S + 1
 	acks = cycle(box(stuck), acks, ctx)
-	check("form: a pane that never takes the answers refuses them after FORM_S", ack_of(acks, "900.b1.4") ~= nil and ack_of(acks, "900.b1.4").status == "refused"
-		and ack_of(acks, "900.b1.4").detail == "omp did not take the answers in time", show(ack_of(acks, "900.b1.4")))
+	check("form: a pane that never takes the answers refuses them after FORM_S, with the notice to say so", ack_of(acks, "900.b1.4") ~= nil and ack_of(acks, "900.b1.4").status == "refused"
+		and ack_of(acks, "900.b1.4").detail == "omp did not take the answers in time" and ack_of(acks, "900.b1.4").inline == nil, show(ack_of(acks, "900.b1.4")))
 
 	-- An agent that no longer asks: nothing goes.
 	Actions.reset()
@@ -1721,8 +1721,8 @@ do
 		local id = "900.b1." .. tostring(20 + i)
 		acks = cycle(box({ rec(id, "start", { payload = { cwd = typed, prompt = "go" } }) }), acks, ctx)
 		check(
-			"start: a typed directory that is not a full path (" .. typed .. ") opens nothing and says so in one toast",
-			ack_of(acks, id).status == "failed" and ack_of(acks, id).detail == "not a full path: " .. typed and count(world, "open") == opened and #toasts == i and toasts[i].detail == "not a full path: " .. typed,
+			"start: a typed directory that is not a full path (" .. typed .. ") opens nothing and the ack says why (no window toast: the roster says it)",
+			ack_of(acks, id).status == "failed" and ack_of(acks, id).detail == "not a full path: " .. typed and count(world, "open") == opened and #toasts == 0,
 			show(ack_of(acks, id))
 		)
 	end
@@ -1737,8 +1737,8 @@ do
 	local refused = ack_of(acks, "900.b1.2")
 	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "move") == 2)
 	check(
-		"start: a refused first message gives failed and one error toast, both with the cause",
-		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before + 1 and toasts[#toasts].text == "Simul could not start an agent" and toasts[#toasts].detail == "native omp does not support prompt send"
+		"start: a refused first message gives failed with the cause, and no window toast",
+		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before
 	)
 	world.ask_error = nil
 
@@ -1746,8 +1746,8 @@ do
 	world.open_error = "no such directory: " .. CWD
 	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
 	check(
-		"start: a failing open gives failed and one error toast with the cause, and asks nothing",
-		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory: " .. CWD and #toasts == before + 2 and toasts[#toasts].detail == "no such directory: " .. CWD and count(world, "ask") == asked
+		"start: a failing open gives failed with the cause, no window toast, and asks nothing",
+		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory: " .. CWD and #toasts == before and count(world, "ask") == asked
 	)
 	check("start: a failed open moves nothing", count(world, "move") == 2)
 end
@@ -1878,19 +1878,19 @@ do
 	check("make: the same record never makes or opens twice", count(world, "make") == 1 and count(world, "open") == 1)
 	check("make: no toast when it works", #toasts == 0)
 
-	-- git init fails: one toast, the reason, nothing opened.
+	-- git init fails: the reason, nothing opened, no window toast.
 	world.calls = {}
 	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = DIR .. "3", prompt = "go", make = { git = true } } }) }), acks, ctx)
 	world.init_done(false, "git init: fatal: bad", nil)
 	check("make: a failed git init does not wake a roster without a cx", woken == 1)
 	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = DIR .. "3", prompt = "go", make = { git = true } } }) }), acks, ctx)
-	check("make: a failed git init fails the start with its reason and opens nothing", ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "git init: fatal: bad" and count(world, "open") == 0 and #toasts == 1 and toasts[1].detail == "git init: fatal: bad", show(ack_of(acks, "900.b1.3")))
+	check("make: a failed git init fails the start with its reason and opens nothing", ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "git init: fatal: bad" and count(world, "open") == 0 and #toasts == 0, show(ack_of(acks, "900.b1.3")))
 
 	-- The folder cannot be made (or exists with something in it): no git, no omp.
 	world.calls = {}
 	world.make_error = DIR .. "4 already exists and is not empty"
 	acks = cycle(box({ rec("900.b1.4", "start", { payload = { cwd = DIR .. "4", prompt = "go", make = { git = true } } }) }), acks, ctx)
-	check("make: a folder that cannot be made fails the start before git and omp", ack_of(acks, "900.b1.4").status == "failed" and ack_of(acks, "900.b1.4").detail == world.make_error and order() == "make" and #toasts == 2, order())
+	check("make: a folder that cannot be made fails the start before git and omp", ack_of(acks, "900.b1.4").status == "failed" and ack_of(acks, "900.b1.4").detail == world.make_error and order() == "make" and #toasts == 0, order())
 	world.make_error = nil
 
 	-- git init does not start.
@@ -1919,7 +1919,16 @@ do
 		table.insert(seen, detail)
 	end
 	acks = cycle(box({ rec("900.b1.7", "start", { payload = { cwd = DIR .. "7", prompt = "go", make = { git = true } } }) }), acks, reloaded)
-	check("make: a start that waited through a reload fails, so the sheet gets its message back", ack_of(acks, "900.b1.7").status == "failed" and string.find(ack_of(acks, "900.b1.7").detail, "reloaded", 1, true) ~= nil and #seen == 1 and count(world, "open") == 0, show(ack_of(acks, "900.b1.7")))
+	check("make: a start that waited through a reload fails, so the sheet gets its message back", ack_of(acks, "900.b1.7").status == "failed" and string.find(ack_of(acks, "900.b1.7").detail, "reloaded", 1, true) ~= nil and #seen == 0 and count(world, "open") == 0, show(ack_of(acks, "900.b1.7")))
+
+	-- The roster reloads and drops the waiting start: it no longer holds the
+	-- record, so this half says it in one toast.
+	world.calls = {}
+	acks = cycle(box({ rec("900.b1.10", "start", { payload = { cwd = DIR .. "10", prompt = "go", make = { git = true } } }) }), acks, reloaded)
+	check("make: waiting for git init again", ack_of(acks, "900.b1.10").status == "making")
+	acks = cycle(box({}), acks, reloaded)
+	local dropped = ack_of(acks, "900.b1.10")
+	check("make: a start the roster dropped fails with one window toast, the roster having no record to say it", dropped ~= nil and dropped.status == "failed" and #seen == 1 and count(world, "open") == 0, show(dropped))
 
 	-- A bad path never reaches the folder.
 	world.calls = {}

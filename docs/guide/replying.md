@@ -82,11 +82,24 @@ text. One row has a pencil: the one omp's own Edit on its queue
 last follow-up. The text comes back into the field, before anything typed
 there, and omp's composer keeps what was typed in it (0.43.1; 0.42.0
 refused then). The other rows come back in turn. The pencil refuses when
-omp's next message to give back is another one. A row that did not go
-through says why, with a pencil (the text back in the field) and a ×. omp's
-own esc (and its `⌥↑`) gives its queued messages back to its composer; a row
-whose text is then in omp's field and not in its queue says `Not sent: omp
-put it back in its composer` (0.135.11).
+omp's next message to give back is another one; that row then says
+`Not taken back: …` in place of its chip (0.175.0; a row no longer on
+screen leaves it to the notice). A row that did not go through says why,
+with a pencil (the text back in the field) and a ×. omp's own esc (and its
+`⌥↑`) gives its queued messages back to its composer; a row whose text is
+then in omp's field and not in its queue says `Not sent: omp put it back in
+its composer` (0.135.11).
+
+### Where a send's outcome shows
+
+Every line about a send sits above the field, never under it (0.175.0):
+the held and failed rows of the queue first, then the field's own line (a
+state, a failure with its x-circle, or the resend warning), then a gate's
+line nearest the field. A send that failed before omp held it and one that
+failed after now say so in the same place. The reply sits at the card's
+foot, so a line that comes or goes there leaves the field where it was. Under
+the field there is only **How should omp take it?** while you pick. A
+dialog's own text field and the new-agent form follow the same rule.
 
 ### Slash commands
 
@@ -320,16 +333,23 @@ chips are hidden) it keeps its line.
 
 The roster never sends a reply to an agent in `waiting_input`: its dialog
 card answers the dialog instead (see **Answering a dialog**), and a dialog
-the roster cannot read in the pane says `Answer in its pane`. Sending the
-same typed text again shows `You sent this text before` and asks once more;
-a quick reply may repeat (**continue** again after the next turn).
+the roster cannot read in the pane says `Answer in its pane`. Typing the
+text of your last send shows `You sent this text before`; sending it then
+says `Same as the last send: send again to confirm` in its place, and the
+next send goes. After `Delivery not confirmed`, a send says `May have
+arrived: send again to confirm` first. A quick reply may repeat
+(**continue** again after the next turn).
 
 omp runs a text that starts with `!` as a shell command and one that starts
 with `$ ` as Python, in the agent's pane (not a pasted shell prompt such as
 `$ git status`, which omp sends as a message). The first send of such a text
-says `This runs as a shell command: send again` (or `omp runs this as
-Python: send again`); the second runs it, and the card says `ran in omp` once
-omp shows the run, or omp's refusal while another one runs.
+says `This runs as a shell command: send again to run it` (or `omp runs
+this as Python: send again to run it`; a quick action names its text:
+`“!npm test” runs as a shell command: send it again to run it`); the second
+runs it, and the card says `ran in omp` once omp shows the run, or omp's
+refusal while another one runs. These gate lines sit above the field of the
+card on screen, and an edit of the text drops them (0.175.0); a send from a
+card that is not on screen says them in the dock's notice instead.
 
 omp takes a lone `c` or `.` as its continue shortcut: it goes on with the
 turn under a hidden directive of its own and shows no message of yours. Such

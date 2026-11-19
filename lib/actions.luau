@@ -681,11 +681,10 @@ local function full_directory(path: string, home: string?): string?
 	return if trimmed == "" then "/" else trimmed
 end
 
--- A start that did not happen: one error toast with the cause, and the ack.
-local function start_failed(cx: any, ctx: Ctx, why: string): C.Ack
-	if ctx.toast ~= nil then
-		ctx.toast(cx, "Simul could not start an agent", why)
-	end
+-- A start that did not happen: the ack with the cause. The roster says it
+-- once: under the new-agent form's field, or in a toast when that form is
+-- no longer open (roster.luau `absorb`).
+local function start_failed(ctx: Ctx, why: string): C.Ack
 	return make_ack(ctx, "failed", why)
 end
 
@@ -694,12 +693,12 @@ end
 local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, origin: number?): C.Ack
 	local pane, err = ctx.verbs.open(cx, cwd, nil, options)
 	if pane == nil then
-		return start_failed(cx, ctx, err or "could not start")
+		return start_failed(ctx, err or "could not start")
 	end
 	local ok, why = ctx.verbs.ask(cx, pane, prompt)
 	if not ok then
 		ctx.verbs.stop(cx, pane)
-		return start_failed(cx, ctx, why or "the first message did not go")
+		return start_failed(ctx, why or "the first message did not go")
 	end
 	-- omp may refuse it yet (no key for its model, a login that expired):
 	-- `watch_starts` says so.
@@ -731,7 +730,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 			end
 		end)
 		if not started then
-			return start_failed(cx, ctx, err or fallback)
+			return start_failed(ctx, err or fallback)
 		end
 		return make_ack(ctx, "making", nil)
 	end
@@ -742,7 +741,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 	if ended ~= "git" then
 		local made, why = ctx.verbs.make_folder(cx, wait.cwd)
 		if not made then
-			return start_failed(cx, ctx, why or "could not make the folder")
+			return start_failed(ctx, why or "could not make the folder")
 		end
 		if wait.git then
 			return process(ctx.verbs.init_repo, "git", "git init did not start")
@@ -762,8 +761,8 @@ end
 -- tab then moves to the project's own session (the one with most of its
 -- agents), without a switch of the view; a failed move leaves a started
 -- agent, which is still a success. A refused message closes the new pane, so
--- no agent runs without it. A failure is one error toast from here and an ack
--- that gives the message back to the sheet or the line.
+-- no agent runs without it. A failure is an ack that gives the message back
+-- to the form, which says why (`start_failed`).
 -- `payload.make` (a new project, a temp agent): the folder is made first and
 -- the start refused when that fails (it exists and holds something, or cannot
 -- be made). With `make.git`, `git init` runs in it before omp opens, which
@@ -778,7 +777,7 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	local cwd = full_directory(typed, ctx.home)
 	if cwd == nil then
-		return start_failed(cx, ctx, "not a full path: " .. typed)
+		return start_failed(ctx, "not a full path: " .. typed)
 	end
 	local options = if payload ~= nil then payload.options else nil
 	local make = if payload ~= nil and type(payload.make) == "table" then payload.make else nil
@@ -1095,7 +1094,18 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			end
 			return make_ack(ctx, "done", nil)
 		end
-		return make_ack(ctx, "refused", if status == "wait" then "omp did not take the answers in time" else why)
+		local ack = make_ack(ctx, "refused", if status == "wait" then "omp did not take the answers in time" else why)
+		-- omp refused Submit with its errors on the fields: the card shows the
+		-- form with them (lib/v_card.luau `form_nodes`), so no notice repeats.
+		if status == "refused" and progress.submitted and read ~= nil then
+			for _, field in read.fields or {} do
+				if field.error ~= nil then
+					ack.inline = true
+					break
+				end
+			end
+		end
+		return ack
 	end
 	local sent, err = send_events(cx, ctx, pane, events)
 	if not sent then
@@ -1302,15 +1312,17 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	return make_ack(ctx, "refused", "unknown action")
 end
 
--- Handles the outbox's new records; returns the acks to write and whether they
--- differ from `acks`. A record runs at most once: its ack is remembered, so a
--- record whose ack did not reach the key gets the same ack again, and a
--- dispatched send is never sent again (a reload adopts it read-only).
-function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C.Acks, boolean)
+-- Handles the outbox's new records; returns the acks to write, whether they
+-- differ from `acks`, and the ids of the records the outbox holds (nil when it
+-- could not be read; `dispatch` takes them). A record runs at most once: its
+-- ack is remembered, so a record whose ack did not reach the key gets the same
+-- ack again, and a dispatched send is never sent again (a reload adopts it
+-- read-only).
+function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C.Acks, boolean, { [string]: boolean }?)
 	local out = working(acks, ctx)
 	local map = out.acks
 	if outbox ~= nil and outbox.schema ~= C.SCHEMA then
-		return out, acks ~= nil and stale_header(acks, ctx)
+		return out, acks ~= nil and stale_header(acks, ctx), nil
 	end
 	local records: { C.Action } = if outbox ~= nil then outbox.records else {}
 	local live: { [string]: boolean } = {}
@@ -1425,7 +1437,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			texts += 1
 		end
 	end
-	return out, changed
+	return out, changed, live
 end
 
 -- Whether the agent in `pane` is listed with another program than omp
@@ -1472,8 +1484,9 @@ Actions.command = C.is_command
 -- (run it after the window wrote handle's acks), after a fresh read of its agent,
 -- and moves it to `queued`; to `not_sent` when the read fails or the agent no
 -- longer is at its prompt in the same place; to `failed` with the error when
--- `ask` fails. A dispatch from another generation is never asked.
-function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
+-- `ask` fails. A dispatch from another generation is never asked. `held`: the
+-- record ids the outbox held at this pass's `handle` (nil: unknown).
+function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boolean }?): (C.Acks, boolean)
 	local out = working(acks, ctx)
 	local changed = stale_header(acks, ctx)
 	-- The starts that wait for a process (git init, a sandbox's guard) go on
@@ -1497,12 +1510,20 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		if wait ~= nil and wait.final ~= nil then
 			final = wait.final
 		elseif wait == nil or ack.gen ~= ctx.gen then
-			final = start_failed(cx, ctx, "the roster dropped this start (it reloaded) while it waited; nothing was opened")
+			-- This half forgot the start: the roster dropped the record
+			-- (`handle`), or this half reloaded. A roster that still holds the
+			-- record says it; one that does not (or an outbox not read) cannot,
+			-- so a toast from here.
+			local why = "the roster dropped this start (it reloaded) while it waited; nothing was opened"
+			if (held == nil or not held[id]) and ctx.toast ~= nil then
+				ctx.toast(cx, "Simul could not start an agent", why)
+			end
+			final = start_failed(ctx, why)
 		elseif wait.result ~= nil then
 			local result = wait.result
 			wait.result = nil
 			if not result.ok then
-				final = start_failed(cx, ctx, result.why or "git init failed")
+				final = start_failed(ctx, result.why or "git init failed")
 			else
 				local next_ack = proceed(cx, ctx, id, wait)
 				if next_ack.status ~= "making" then

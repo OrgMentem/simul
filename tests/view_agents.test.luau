@@ -399,6 +399,13 @@ do
 	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "Answer", 1, true) ~= nil)
 	check("the open card offers no field button, only back", Fake.by_key(card, "own") == nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	check("an answer's field offers no quick replies", Fake.by_key(card, "quick") == nil)
+	-- A refused answer of your own: a red line above that field, the editor
+	-- under it, never under the field.
+	draft.state, draft.detail, draft.failed_at = "refused", "Not sent: the question changed", NOW
+	local other = Fake.by_key(card_of(app_of(ctx), agent), "other")
+	local refused_line = Fake.by_key(other, "state")
+	check("a refused answer is a red line with the failed glyph above its field", refused_line ~= nil and Fake.has_class(refused_line, "is-bad") and #Fake.by_class(refused_line, "ar-fail") == 1 and other.c[1] == refused_line and other.c[2].p.key == "editor")
+	draft.state, draft.detail = "draft", nil
 
 	-- Other… just chosen: the card shows the field's step at once, before the
 	-- list has omp's field open, so its height changes once.
@@ -1853,6 +1860,37 @@ do
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "Taking it back" end)
 	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one Next step two Not delivered: no pane")
+
+	-- Every line about a send sits above the field: the held sends, then the
+	-- field's own outcome; nothing under the field but the modes.
+	d4.recalling = nil
+	fill(d4, "try again")
+	d4.state, d4.detail, d4.failed_at = "not_delivered", "not delivered: No API key found for groq.", NOW
+	local reply = Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply")
+	queue = Fake.by_key(reply, "queue")
+	local own = Fake.by_key(queue, "state")
+	check("a send that failed before omp held it says so in the same stack as one that failed after", own ~= nil and Fake.has_class(own, "is-bad") and queue.c[#queue.c] == own and string.find(Fake.text(own), "No API key found for groq.", 1, true) ~= nil)
+	local below = 0
+	for i = 2, #reply.c do
+		below += #Fake.by_class(reply.c[i], "ar-draft-state")
+	end
+	check("the stack comes before the field and no outcome line follows it", reply.c[1] == queue and below == 0)
+	d4.state, d4.detail = "draft", nil
+	d4.last_sent = "try again"
+	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
+	check("the resend warning is in the stack too", Fake.by_key(queue, "dup") ~= nil)
+	Reply.arm(d4, "try again", "Same as the last send: send again to confirm")
+	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
+	local armed = Fake.by_key(queue, "armed")
+	check("an armed gate says what the next send does, in place of the warning it repeats", armed ~= nil and Fake.has_class(armed, "is-armed") and Fake.text(armed) == "Same as the last send: send again to confirm" and Fake.by_key(queue, "dup") == nil)
+	d4.state, d4.detail, d4.failed_at = "not_delivered", "not delivered: omp quit", NOW
+	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
+	check("a gate never hides the last send's failure: the failure, then the gate nearest the field", Fake.by_key(queue, "state") ~= nil and queue.c[#queue.c] == Fake.by_key(queue, "armed") and queue.c[#queue.c - 1] == Fake.by_key(queue, "state"))
+	d4.state, d4.detail = "draft", nil
+	d4.flights[1].refusal = "Not taken back: omp's queue changed"
+	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
+	held_row = Fake.find(queue, function(n) return n.p.key == "qf1" end)
+	check("a take-back omp refused says so in its own row, in place of the mode word", held_row ~= nil and Fake.text(held_row) == "one Not taken back: omp's queue changed" and #Fake.by_class(held_row, "is-bad") == 1)
 
 	-- Started and copied marks come from the roster's stamps only.
 	local c5 = ctx_of()

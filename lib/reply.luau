@@ -40,12 +40,14 @@ end
 -- A change of the text after a failed or finished send makes it a plain draft
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
--- leaves it empty, as the × does.
+-- leaves it empty, as the × does. A gate's warning (`armed`) is for the text
+-- it saw: an edit drops it, so the next send asks again.
 local function touched(draft: C.Draft)
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
 	draft.predicted = nil
+	draft.armed = nil
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
@@ -74,7 +76,7 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 	if draft.predicted ~= nil then
 		if offered ~= draft.predicted then
 			TextEdit.set(draft.buf, offered or "")
-			draft.predicted = offered
+			draft.predicted, draft.armed = offered, nil
 		end
 	elseif offered ~= nil and draft.buf.text ~= "" then
 		-- Your own text passes the guess over: emptied later, the field
@@ -82,7 +84,7 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 		draft.dropped = offered
 	elseif offered ~= nil and offered ~= draft.dropped then
 		TextEdit.set(draft.buf, offered)
-		draft.predicted = offered
+		draft.predicted, draft.armed = offered, nil
 	end
 end
 
@@ -190,7 +192,7 @@ function Reply.key(draft: C.Draft, key: any, mode: string?, touch: boolean?): (s
 		local ghost = Reply.ghost(draft)
 		if ghost ~= nil then
 			TextEdit.set(draft.buf, ghost)
-			draft.predicted, draft.dropped = ghost, nil
+			draft.predicted, draft.dropped, draft.armed = ghost, nil, nil
 		end
 		return nil, nil
 	end
@@ -231,7 +233,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
-	draft.quick = nil
+	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
@@ -447,6 +449,18 @@ end
 -- True when the draft's text is the text of its last send: a resend warns.
 function Reply.duplicate(draft: C.Draft): boolean
 	return draft.last_sent ~= nil and draft.buf.text == draft.last_sent
+end
+
+-- A send gate (code that runs, a resend, a send that may have arrived): the
+-- first send of `text` arms it, and the field says `said` above it
+-- (lib/v_card.luau `outcome_rows`) until the next send, which goes; an edit
+-- disarms it (`touched`). Returns whether it armed, so this send holds.
+function Reply.arm(draft: C.Draft, text: string, said: string): boolean
+	if draft.armed ~= nil and draft.armed.text == text then
+		return false
+	end
+	draft.armed = { text = text, said = said }
+	return true
 end
 
 -- A plain table for the block's `save`.

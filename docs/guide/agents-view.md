@@ -254,9 +254,9 @@ working and the selected card.
 
   | State | Holds when |
   | --- | --- |
-  | asks | idle, and the classifier found a request it needs (or was unsure) |
-  | choice | idle, and the classifier found one request: to pick one of the options the agent names |
-  | offers | idle, and every request is optional, or the phrase rules say it offers |
+  | asks | idle, and the classifier found an ask: a decision, a question or a sign-in, required or not (or it was unsure) |
+  | choice | idle, and the turn's one ask is a pick between the options the agent names |
+  | offers | idle, and the classifier found requests but no ask (only steps or waits), or the phrase rules say it offers |
   | failed | idle, and the turn failed |
   | stuck | idle, and a to-do is blocked |
   | long reply | idle, and the final message has 560 or more characters (the feed's whole length, else the card's message) |

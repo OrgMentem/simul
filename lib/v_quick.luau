@@ -20,18 +20,13 @@
 
 local C = require("./contracts")
 local Commands = require("./commands")
+local Palette = require("./palette")
 local Quick = require("./quick")
 local TextEdit = require("./textedit")
 local U = require("./ui")
 local Asks = require("./asks")
 
 local VQuick = {}
-
--- Whether a plain "yes" or "no" would not answer the turn: then they stay off
--- the row, open or closed, marks on or off (lib/quick.luau Quick.no_plain).
-function VQuick.no_plain(agent: C.Agent): boolean
-	return Quick.no_plain(agent, #Asks.items(agent))
-end
 
 local function chip_node(chip: Quick.Chip, mini: boolean?): any
 	local kids: { any } = {}
@@ -56,7 +51,7 @@ end
 function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?, asks: number?): any?
 	local actions = ctx.settings.actions or {}
 	local working = agent.state == "working"
-	local items = Quick.items(actions, agent, VQuick.no_plain(agent))
+	local items = Quick.items(actions, agent, Quick.no_plain(agent))
 	local keys = Quick.keys(agent, items)
 	local buttons: { any } = {}
 	-- A turn that asks one pick between options the agent names (0.128.0;
@@ -65,8 +60,10 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 	-- when every option has one (cards.css), since the reply's list says what
 	-- each is. "which of these" gets "pick some…", which opens its toggles.
 	-- Quick.items leaves "you decide" and "advise me" out when the agent
-	-- recommends an option: the starred option says the same, by name.
-	local asked = Asks.items(agent)
+	-- recommends an option: the starred option says the same, by name. The
+	-- bar answers the turn's one ask, whatever steps stand beside it
+	-- (0.186.0, lib/asks.luau Asks.asks).
+	local asked = Asks.asks(Asks.items(agent))
 	local one = if #asked == 1 and not working and asked[1].options ~= nil and (asked[1].answer == "choice" or asked[1].answer == "several") then asked[1] else nil
 	if one ~= nil then
 		local it = one :: Asks.Item
@@ -114,6 +111,15 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			}, { U.text("ar-quick-l", "Pick some…", "l") }))
 		end
 	end
+	-- One sign-in: "done" says you signed in, sent at once.
+	if #asked == 1 and asked[1].group == "sign_in" and not working then
+		table.insert(buttons, U.el("button", {
+			key = "signed",
+			class = "ar-quick ar-ao-q",
+			title = "Sends: " .. Asks.SIGNED_IN,
+			actions = { click = "quick-done=" .. agent.pane },
+		}, { U.text("ar-quick-l", "done", "l") }))
+	end
 	for _, it in items do
 		local a = it.a
 		local chip = Quick.chip(a, agent)
@@ -150,7 +156,8 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 		local label = if asks == 1 then "1 question open" else asks .. " questions open"
 		table.insert(kids, U.el("button", {
 			key = "asks",
-			class = "ar-quick ar-qa-asks",
+			-- The asks' palette tone, as their marks (lib/v_asks.luau).
+			class = "ar-quick ar-qa-asks is-t-" .. Palette.tone(ctx.settings.palette, "asks", "decide"),
 			title = label,
 			attrs = { ["aria-label"] = label },
 			actions = { click = "ask-tray=" .. agent.pane },
@@ -285,7 +292,7 @@ end
 -- keys and chips; a tap on one edits its line.
 local function mini_row(actions: { C.QuickAction }, when: C.When, ruled: boolean): any
 	local agent = Quick.sample(when, ruled)
-	local items = Quick.items(actions, agent, VQuick.no_plain(agent))
+	local items = Quick.items(actions, agent, Quick.no_plain(agent))
 	local keys = Quick.keys(agent, items)
 	local kids: { any } = {}
 	for _, it in items do

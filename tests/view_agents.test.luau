@@ -786,8 +786,8 @@ do
 	local card = card_of(app_of(ctx), agent)
 	local pill = pill_of(card) :: Fake.Node
 	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "decide" and Fake.find(Fake.by_key(pill, "i"), function(n) return n.k == "icon" and n.p.name == "flow" end) ~= nil, text_of(pill))
-	check("with two more requests the pill has a quiet +2", Fake.by_key(pill, "m") ~= nil and Fake.by_key(pill, "m").p.text == "+2" and Fake.has_class(Fake.by_key(pill, "m"), "ar-hd-rm"))
-	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
+	check("with one more ask the pill has a quiet +1; the step is no part of it", Fake.by_key(pill, "m") ~= nil and Fake.by_key(pill, "m").p.text == "+1" and Fake.has_class(Fake.by_key(pill, "m"), "ar-hd-rm"))
+	check("the tooltip counts the questions", string.find(pill.p.title, "2 questions", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
 	check("the signal palette: a decide request is your answer", Fake.has_class(pill, "is-t-you"))
 	check("the need sentence is the main request's quote", Fake.by_key(card, "need").p.text == "Replace the old rules or keep both?")
 	local reqs = Fake.by_key(card, "reqs")

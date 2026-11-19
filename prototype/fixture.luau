@@ -1632,7 +1632,9 @@ end
 -- The `askshape` scenario (0.128.0): requests of every shape, from a replay
 -- of 100 real turns through the classifier (2026-11-15), with the options
 -- and recommendation it gives. Texts are the agents' own, cut to the part
--- that asks.
+-- that asks. The last seven cards (0.186.0) are the turn shapes of the card
+-- bench (dev/research/card-bench): steps beside asks, a tell, a sign-in and
+-- a wait.
 local function askshape(): { Spec }
 	local specs: { Spec } = {}
 	local function add(pane: number, title: string, project: string, age: number, text: string, need: string, requests: { C.Request })
@@ -1726,6 +1728,93 @@ local function askshape(): { Spec }
 	add(9510, "PLAN: Migration checklist", "ledger-app", 4800, plan, "Approve the cut-over window", {
 		{ quote = "Approve the cut-over window", kind = "decide", need = "Approve the cut-over window", required = true, only_user = true, answer = "yes_no" },
 		{ quote = "Please confirm the new endpoint by Monday.", kind = "contact", need = "Confirm the endpoint to the vendor", required = true, only_user = true, answer = "open" },
+	})
+	-- The card bench's shapes (0.186.0, the ask-shape prototype's fixture):
+	-- each card's sentence is its main request's quote, as the host writes it.
+	local function bench(pane: number, title: string, project: string, age: number, lines: { string }, requests: { C.Request })
+		local main = C.main_request(requests)
+		add(pane, title, project, age, table.concat(lines, "\n"), if main ~= nil then main.quote else "", requests)
+	end
+	bench(9811, "SIMUL: Prototype clearer Simul UI recommendations", "simul", 1500, {
+		"The Tern preview is open on **A**, with the side answer visible. It uses sample agents. Live Simul has not changed.",
+		"",
+		"**I recommend A.** You can read the advice beside the decision without losing sight of either choice.",
+		"",
+		"- Click **Use in reply** to try it. You can edit the draft. Nothing goes to the agent until you press **Send**.",
+		"- Use `[` and `]` to compare A, B, and today's card. In B, click **Side question**, then **Ask**.",
+		"- To try the unread marker, click **Replay**, then **Ask for advice** in A. Open the other card before the answer arrives. The first card shows **Side answer ready** without changing lanes.",
+	}, {
+		{ quote = "Click **Use in reply** to try it.", kind = "check", need = "Try the recommended prototype option A", required = false, only_user = true, answer = "open" },
+		{ quote = "Use `[` and `]` to compare A, B, and today's card.", kind = "check", need = "Compare A, B and today's card", required = false, only_user = true, answer = "open" },
+		{ quote = "In B, click **Side question**, then **Ask**.", kind = "check", need = "Ask a side question in B", required = false, only_user = true, answer = "open" },
+		{ quote = "To try the unread marker, click **Replay**, then **Ask for advice** in A.", kind = "check", need = "Replay and ask for advice in A", required = false, only_user = true, answer = "open" },
+		{ quote = "Open the other card before the answer arrives.", kind = "check", need = "Open the other card before the answer arrives", required = false, only_user = true, answer = "open" },
+	})
+	bench(9813, "RELEASE: Ship Simul 0.184.0", "simul", 1300, {
+		"Simul 0.184.0 is built, and every test passes. The change log and the docs are up to date.",
+		"",
+		"Before it goes live:",
+		"",
+		"- Open the projects page on your phone and check that the logo editor fits the screen.",
+		"- Run `tools/shots.sh` if you want new screenshots for the docs.",
+		"",
+		"Shall I release 0.184.0 now?",
+	}, {
+		{ quote = "Open the projects page on your phone and check that the logo editor fits the screen.", kind = "check", need = "Check the logo editor on your phone", required = false, only_user = true, answer = "open" },
+		{ quote = "Run `tools/shots.sh` if you want new screenshots for the docs.", kind = "run", need = "Run the screenshot script", required = false, only_user = false, answer = "open" },
+		{ quote = "Shall I release 0.184.0 now?", kind = "decide", need = "Approve the 0.184.0 release", required = true, only_user = true, answer = "yes_no", recommended = "yes" },
+	})
+	local flicker = { "1. Keep the old card on screen until the new one has drawn.", "2. Fade the new card in over 120 ms." }
+	bench(9814, "FLICKER: Fix the card flicker", "simul", 1100, {
+		"I found the flicker: the card draws once before its reply has loaded, then again with the reply.",
+		"",
+		"There are two ways to fix it:",
+		"",
+		flicker[1],
+		flicker[2],
+		"",
+		"I recommend 1: nothing moves, and it costs no time. Which fix should I build?",
+		"",
+		"After the fix, watch the needs-you lane while two agents finish at once.",
+	}, {
+		{ quote = "Which fix should I build?", kind = "decide", need = "Choose the flicker fix", required = true, only_user = true, answer = "choice", options = flicker, recommended = flicker[1] },
+		{ quote = "After the fix, watch the needs-you lane while two agents finish at once.", kind = "check", need = "Watch the lane when two agents finish", required = false, only_user = true, answer = "open" },
+	})
+	bench(9815, "LEDGER: Move the store to SQLite", "ledger-app", 900, {
+		"The SQLite store works. The import of the sample records matched every total.",
+		"",
+		"Two questions before I switch the app over:",
+		"",
+		"- Should I keep the JSON files as a backup for a month?",
+		"- Which folder holds the remaining sample exports? I found only the first batch in `samples/`.",
+		"",
+		"When the switch is done, restart the app once so it opens the new store. Please do not edit any records until I say the move has finished.",
+	}, {
+		{ quote = "Should I keep the JSON files as a backup for a month?", kind = "decide", need = "Decide whether to keep the JSON backup", required = false, only_user = true, answer = "yes_no", recommended = "yes" },
+		{ quote = "Which folder holds the remaining sample exports?", kind = "inform", need = "Give the folder for the remaining exports", required = true, only_user = true, answer = "open" },
+		{ quote = "restart the app once so it opens the new store", kind = "use", need = "Restart the app after the switch", required = true, only_user = true, answer = "open" },
+		{ quote = "Please do not edit any records until I say the move has finished.", kind = "wait", need = "Do not edit records during the move", required = true, only_user = true, answer = "open" },
+	})
+	bench(9816, "DOCS: Rebuild the Simul site", "simul", 700, {
+		"The docs site builds without warnings, and every link resolves.",
+		"",
+		"Do you want me to also add the new screenshots to the README?",
+	}, {
+		{ quote = "Do you want me to also add the new screenshots to the README?", kind = "decide", need = "Decide whether to add the screenshots", required = false, only_user = true, answer = "yes_no" },
+	})
+	bench(9817, "MAIL: Set up the mail rules", "homelab", 500, {
+		"The rules are ready: invoices go to Finance, and newsletters skip the inbox.",
+		"",
+		"Which address should the rules send their weekly summary to?",
+	}, {
+		{ quote = "Which address should the rules send their weekly summary to?", kind = "inform", need = "Give the address for the weekly summary", required = true, only_user = true, answer = "open" },
+	})
+	bench(9818, "GH: Push the release tag", "simul", 300, {
+		"The tag is ready, but GitHub refused the push: the token has expired.",
+		"",
+		"Please sign in again with `gh auth login`, then tell me, and I will push the tag.",
+	}, {
+		{ quote = "Please sign in again with `gh auth login`, then tell me, and I will push the tag.", kind = "sign_in", need = "Sign in to GitHub again", required = true, only_user = true, answer = "open" },
 	})
 	return specs
 end

@@ -1248,14 +1248,23 @@ function Model.reason_label(agent: C.Agent): string?
 	return string.format("%s · %d to-do%s open", label, open, if open == 1 then "" else "s")
 end
 
--- How many requests a classified turn has besides its main one (the pill's
--- quiet `+N`), 0 for any other reason.
+-- How many asks (decide, tell, sign in; lib/asks.luau) a classified turn has
+-- besides its main request (the pill's quiet `+N`), 0 for any other reason.
+-- Steps and waits never count, nor an ask with no words to show: the card's
+-- marks and ask button count the same asks (0.186.0).
 function Model.more_requests(agent: C.Agent): number
 	local reason = agent.reason
 	if reason == nil or Palette.group(reason) == nil or reason.requests == nil then
 		return 0
 	end
-	return #reason.requests - 1
+	local asks = 0
+	for _, q in reason.requests do
+		local g = C.request_group(q.kind)
+		if (g == "decide" or g == "tell" or g == "sign_in") and (q.quote ~= "" or (q.need or "") ~= "") then
+			asks += 1
+		end
+	end
+	return math.max(asks - 1, 0)
 end
 
 -- The requests the open card lists under its need sentence: every request but

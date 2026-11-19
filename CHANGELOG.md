@@ -1,5 +1,36 @@
 # Simul changelog
 
+## Changes in 0.186.0
+
+- **The card counts every ask, and a step never takes the bar** (user,
+  2026-11-19: design D of the ask-shape prototype, "yes to 1"). A request
+  that waits on your word or your sign-in (decide, tell, sign in) is an
+  ask, required or not; a check, a command, a change or a thing to use is
+  a step; a wait gets no mark.
+  - One ask gets the quick-reply bar, whatever steps stand beside it: yes
+    and no, its options, **Pick some…**, **done** for a sign-in (it sends
+    "Done, I signed in."), or for an open question the field, whose
+    placeholder says what it asks. Before, one step beside a yes-or-no
+    question took yes and no off the bar.
+  - Two or more asks get the numbers, ← n of N →, the tray and the ask
+    button's count; steps are no part of them, and the header's `+N`
+    counts the other asks only.
+  - A step is a quiet underline with no number; a tap gives **Problem…**
+    and, when the agent could do it, **You do it**. "Looks good", "done",
+    "later" and a wait's "ok" are gone: they told the agent nothing it
+    could use.
+  - A turn with steps and no ask shows **keep going**.
+  - Every mark, the group chips, the tray and the ask button take their
+    group's palette tone, as the header's pill does: in the signal palette
+    asks are orange and steps grey, so a question is no longer blue.
+  - Why: the card bench (`dev/research/card-bench/`) ran 200 of the user's
+    turns through the classifier three times. The group of a request held
+    (97 to 98 % the same); `required` did not (kappa 0.50 to 0.62), and he
+    answered optional asks almost as often as required ones (43 % and
+    55 %). This card was the same in three runs for 72 % of the turns
+    (0.185: 51 %), and its bar held his actual reply as one tap in 18 %
+    (0.185: 6 %).
+
 ## Changes in 0.185.8
 
 - **The card's rows and pills are 0.183.0's again** (user, 2026-11-19:

@@ -216,9 +216,12 @@ in settings, default on (if classifier is on)"): the classifier copies
 out each request of a finished turn with the agent's exact words, what
 you must do in plain words, whether the agent can go on without it and
 whether only you can do it. The open card marks each request where its
-reply says it, with a numbered badge (a decision in the warning colour,
-a question in the accent, an optional one only underlined), and a tap
-on a mark opens a small card over the card's quick replies and field
+reply says it, in its group's palette tone, as the header's pill
+(0.186.0): an **ask** (a decision, a question, a sign-in) is a
+highlight, with a number when the turn asks two or more things; a
+**step** (a check, a command, a change, something to use or send) is a
+quiet underline with no number; a **wait** has no mark. A tap on a mark
+opens a small card over the card's quick replies and field
 (Tern's `overlay` hung from the context line, so it stays put while the
 reply scrolls; the open mark is highlighted) with that request's
 answers, by what answers it (0.128.0): a yes-or-no decision takes yes,
@@ -227,45 +230,52 @@ no or write; a pick between options the agent names takes each option
 the agent recommends, then your call and advise me when it recommends
 none, and write; "which of these" takes toggles and write; an open
 decision write, your call or later; a question answer or later (and
-your call, when the agent could find out itself); a check looks good,
-problem (which writes `problem: ` and gives the field the keys) or
-later; another step done or later (and you do it, when the agent could
-do it itself); a wait ok. ← n of N →
-steps through the marks; × or ⎋ closes it. A pick never sends: it
+your call, when the agent could find out itself); a sign-in done or
+later. A step takes **Problem…** (which writes `problem: ` and gives the
+field the keys) and **You do it**, when the agent could do it itself
+(0.186.0: "looks good", "done" and "later" told the agent nothing it
+could use). ← n of N → steps through the asks; a step's small card has
+none. × or ⎋ closes it. A pick never sends: it
 writes one line into the card's reply field, and the field goes when
 you send it, so you read and can change every word first:
 
 ```
-1. Restart the mail daemon on the Mac: done
-2. Give the account name for the rules: user@example.com
-3. “Should the new rules replace the old ones or sit beside them?”: yes
+Restart the mail daemon on the Mac: problem: it asks for a password
+1. Give the account name for the rules: user@example.com
+2. “Should the new rules replace the old ones or sit beside them?”: yes
 ```
 
 A yes-or-no decision quotes the agent's question, so a yes answers it;
 the rest use the classifier's words, which an option answers
 (`1. Choose which option to build: 2. Keep the toasts`); the options of
-"which of these" go on one line (`smol, vision`). Lines are numbered when the turn asks more
-than one thing; write and answer put the caret at the end of the line
+"which of these" go on one line (`smol, vision`). An ask's line has its
+mark's number when the turn asks two or more things; a step's line has
+none. Write and answer put the caret at the end of the line
 and the field takes the keys (on the phone they are field taps, so the
 keyboard comes up), and a line with no words yet does not count as an
 answer. The field is the answers' only copy: the
 card reads them back from its lines, so an edit there is an edit of
 the answer, a reload loses nothing, and lines of your own stay after
-the answers. After a pick the small card goes on to the next request
-with no answer. An answered mark turns green and its badge says the
-answer (`✓ yes`). The requests leave the top of the open card (the
-need sentence and its list). With one request that the reply marks,
-the mark is all: the quick-reply bar answers it. With more, a round
-orange button over the right end of the quick-reply bar, its face the
-count of requests not answered yet (a check once all are), opens and
-folds the tray on every screen (0.139.0); the quick replies scroll under
-it and fade out before it. The tray is a speech bubble whose tail points
+the answers. After an answer the small card goes on to the next ask
+with no answer; after a step's, it closes. An answered mark turns green
+and its badge says the answer (`✓ yes`). The requests leave the top of
+the open card (the need sentence and its list). With one ask, the
+quick-reply bar answers it, whatever steps stand beside it: yes and no,
+its options, **Pick some…**, **done** for a sign-in (it sends "Done, I
+signed in." at once), or, for an open question, the field, whose
+placeholder then says what it asks. With two or more asks, a round
+button in the asks' tone over the right end of the quick-reply bar, its
+face the count of asks not answered yet (a check once all are), opens
+and folds the tray on every screen (0.139.0); the quick replies scroll
+under it and fade out before it. Steps never count, and a step never
+takes the bar: a turn with steps and no ask shows **keep going**. The
+tray is a speech bubble whose tail points
 at the button: it grows out of the button and the context line rides up
-with it, and the card's text does not move. It holds any request whose
+with it, and the card's text does not move. It holds any ask whose
 words the reply does not have word for word (a quote over a line break
 or with Markdown inside it, or in a code block), each with its answers,
-the first one's kind on the bubble's top edge (with its number when it
-lists several), then next › (the first marked request with no answer)
+the first one's group on the bubble's top edge (with its number when it
+lists several), then next › (the first marked ask with no answer)
 and your call on all at its foot. A tap on a mark opens that mark's own
 pop-out and leaves the tray folded. A
 block that holds a mark draws as Tern's Markdown draws it, the mark on
@@ -280,10 +290,11 @@ marks, its text box takes no tap of its own (the marks take them), so
 a double tap on that text does not jump. The setting **mark what a
 reply asks** turns it off; it needs the classifier, and a turn the
 phrase rules read (the classifier off or failed) has no marks, since
-their question may be the wrong one. With two or more requests, or one
+their question may be the wrong one. With no ask, two or more, or one
 that a plain yes or no does not answer (the classifier's `answer` is
-`choice`, `several` or `open`), the quick actions that show only when it
-asks leave the row; a single pick between options shows **you decide**
+`choice`, `several` or `open`, or a sign-in), the quick actions that
+show only when it asks leave the row; a single pick between options
+shows **you decide**
 and **advise me** in their place (0.96.0). Since 0.128.0 a single pick
 with options puts the options first on the row, each sending its own
 words at once (user, 2026-11-15: "keep send at once"); a phone shows
@@ -307,6 +318,23 @@ The ask bubble (0.139.0): checked in a fixture sandbox (`askshape`, the
 CARD, SPLIT and MIXED cards) on the phone client at 402 × 874, with and
 without a btw answer, and on the Mac at 1280 × 860; not on the iPhone.
 [Mac](../assets/screenshots/ask-bubble.png).
+
+Why the card reads the request's group and not `required` (0.186.0;
+user, 2026-11-19, design D of the ask-shape prototype): on 200 of his
+turns, two runs of the same model put a request in the same group (ask,
+step, wait) 97 to 98 % of the time, but agreed on `required` only at a
+kappa of 0.50 to 0.62, and he answered required asks (55 %) little more
+often than optional ones (43 %). A card that counts every ask and gives
+no step the bar was the same card in three runs for 72 % of the turns,
+against 51 % for the 0.185 card, and its bar held his actual reply as
+one tap in 18 % of the turns, against 6 %
+(`dev/research/card-bench/README.md`). What was not proven: the bench
+judged his replies with two models, not his own labels; in 6 % of the
+turns he answered something no request covered (mostly a yes to an
+offer), and such a turn still shows **keep going**. Checked in a fixture
+sandbox (`askshape`, the seven card-bench cards SIMUL to GH) at
+1280 × 860 dark and light, 760 × 900 and the phone client at 390 × 844;
+not on the iPhone.
 
 ## Receipt states
 

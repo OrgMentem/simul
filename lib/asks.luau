@@ -7,11 +7,12 @@
 --
 -- The classifier copies out each request with the agent's exact words
 -- (`quote`), its kind, what you must do in plain words (`need`), whether the
--- agent can go on without it (`required`) and whether only you can do it
--- (`only_user`). The open card marks each quote where the reply has it; a
--- tap opens the request's answers (lib/v_asks.luau). An answer writes one
--- line into the card's own field, so nothing goes until you send it, and
--- you read and change what goes:
+-- agent can go on without it (`required`, which the card does not read:
+-- Asks.asks) and whether only you can do it (`only_user`). The open card
+-- marks each quote where the reply has it; a tap opens the request's
+-- answers (lib/v_asks.luau). An answer writes one line into the card's own
+-- field, so nothing goes until you send it, and you read and change what
+-- goes:
 --
 --   1. “Should the new rules replace the old ones or sit beside them?”: yes
 --   2. Give the account name for the rules: user@example.com
@@ -33,7 +34,6 @@ export type Item = {
 	group: C.RequestGroup,
 	need: string?, -- the classifier's words for what you must do
 	quote: string, -- the agent's own words ("" when the classifier's were not)
-	required: boolean,
 	agent_can: boolean, -- the agent could do it itself (only_user false)
 	answer: C.RequestAnswer?, -- what answers it (C.Request)
 	-- The request's kind, the options the agent names (C.request_options)
@@ -51,8 +51,47 @@ function Asks.on(settings: C.Settings?): boolean
 	return settings ~= nil and settings.ask_marks ~= false and settings.classify_model ~= "off"
 end
 
+-- The asks (0.186.0; user, 2026-11-19, design D of the ask-shape
+-- prototype, after the card bench in dev/research/card-bench): a request
+-- that waits on your word or your sign-in (decide, tell, sign in) asks,
+-- required or not. One ask gets the bar (lib/v_quick.luau), two or more the
+-- marks' numbers, the pop-out's ← n of N →, the tray and the ask button's
+-- count; a step (use, check) is a quiet mark with no number that never
+-- takes the bar; a wait has no mark. No part of the card reads `required`:
+-- the bench found it unstable (kappa 0.50 to 0.62 between two runs of the
+-- same model), while the request's group held (97 to 98 % the same).
+local ASK: { [string]: boolean } = { decide = true, tell = true, sign_in = true }
+
+-- The asks among `items`, in their order.
+function Asks.asks(items: { Item }): { Item }
+	local out: { Item } = {}
+	for _, it in items do
+		if ASK[it.group] then
+			table.insert(out, it)
+		end
+	end
+	return out
+end
+
+-- Ask `it`'s place among the asks of `items` (nil for a step) and how many
+-- asks there are.
+function Asks.ask_index(items: { Item }, it: Item): (number?, number)
+	local k: number? = nil
+	local count = 0
+	for _, x in items do
+		if ASK[x.group] then
+			count += 1
+			if x.n == it.n then
+				k = count
+			end
+		end
+	end
+	return (if ASK[it.group] then k else nil), count
+end
+
 -- What this agent's finished turn asks, in the agent's order: the
--- classifier's requests. None while it works or for a phrase-rules reason.
+-- classifier's requests but its waits. None while it works or for a
+-- phrase-rules reason.
 function Asks.items(agent: C.Agent): { Item }
 	local out: { Item } = {}
 	local r = agent.reason
@@ -61,7 +100,7 @@ function Asks.items(agent: C.Agent): { Item }
 	end
 	for _, q in r.requests do
 		local group = C.request_group(q.kind)
-		if group ~= nil and (q.quote ~= "" or (q.need or "") ~= "") then
+		if group ~= nil and group ~= "wait" and (q.quote ~= "" or (q.need or "") ~= "") then
 			local rec, rec_yn = nil :: number?, nil :: string?
 			if q.recommended ~= nil and q.options ~= nil then
 				rec = table.find(q.options, q.recommended)
@@ -73,7 +112,6 @@ function Asks.items(agent: C.Agent): { Item }
 				group = group,
 				need = if q.need ~= nil and q.need ~= "" then q.need else nil,
 				quote = q.quote,
-				required = q.required ~= false,
 				agent_can = q.only_user == false,
 				answer = q.answer,
 				kind = q.kind,
@@ -97,11 +135,13 @@ Asks.WORDS = {
 	done = "done",
 	you = "go ahead, you do it",
 	later = "not now",
-	ok = "ok",
 	advise = "which do you recommend, and why?",
-	works = "looks good",
 	fails = "problem: ",
 } :: { [string]: string }
+
+-- What the bar's "done" sends for a turn whose one ask is a sign-in
+-- (lib/v_quick.luau; roster.luau `quick-done`).
+Asks.SIGNED_IN = "Done, I signed in."
 
 -- `rec`: the agent recommends it; `option`: the option's index; `toggle`:
 -- one of several that can all be on.
@@ -112,8 +152,10 @@ export type Choice = { id: string, label: string, rec: boolean?, option: number?
 -- askopts prototype): a pick shows its options, a star on the one the agent
 -- recommends, and "your call" and "advise me" only when it recommends none;
 -- "which of these" shows toggles; a yes-or-no question yes and no; an open
--- question write first; a check looks good or problem. Write is on every
--- decision.
+-- question write first; a sign-in done. Write is on every decision. A step
+-- takes no answer (0.186.0, design D: "looks good", "done" and "later" said
+-- nothing the agent could use): only a problem, or the agent doing it when
+-- it can.
 function Asks.choices(it: Item): { Choice }
 	local opts = it.options
 	local pickable = (it.group == "decide" or it.group == "tell") and opts ~= nil
@@ -141,12 +183,12 @@ function Asks.choices(it: Item): { Choice }
 		end
 		table.insert(list, { id = "later", label = "Later" })
 		return list
-	elseif it.group == "step" and it.kind == "check" then
-		return { { id = "works", label = "Looks good" }, { id = "fails", label = "Problem" }, { id = "later", label = "Later" } }
-	elseif it.group == "step" and it.agent_can then
-		return { { id = "you", label = "You do it" }, { id = "done", label = "Done" }, { id = "later", label = "Later" } }
-	elseif it.group == "wait" then
-		return { { id = "ok", label = "Ok" } }
+	elseif it.group == "step" then
+		local list: { Choice } = { { id = "fails", label = "Problem…" } }
+		if it.agent_can then
+			table.insert(list, { id = "you", label = "You do it" })
+		end
+		return list
 	end
 	return { { id = "done", label = "Done" }, { id = "later", label = "Later" } }
 end
@@ -283,10 +325,12 @@ function Asks.words(it: Item): string
 	return "“" .. U.clip(flat(it.quote), 90) .. "”"
 end
 
--- The start of request `it`'s line, numbered when the turn asks more than
--- one thing.
+-- The start of request `it`'s line: an ask by its place among the asks
+-- when the turn asks more than one thing (its mark's number), a step by its
+-- words alone (its mark has none).
 function Asks.prefix(items: { Item }, it: Item): string
-	return (if #items > 1 then it.n .. ". " else "") .. Asks.words(it) .. ": "
+	local k, count = Asks.ask_index(items, it)
+	return (if k ~= nil and count > 1 then k .. ". " else "") .. Asks.words(it) .. ": "
 end
 
 -- The start of a line written before 0.128.0, when a pick or an open
@@ -429,7 +473,9 @@ export type Layout = {
 	parts: { Part },
 	-- Each marked request's node path after the reply's own node.
 	paths: { [number]: string },
-	-- The marked requests in the reply's order.
+	-- The marked asks in the reply's order, which ← n of N →, "Next ›" and
+	-- an answer's move to the next one step through; a step's mark is in no
+	-- sequence.
 	order: { number },
 }
 -- A block of the reply: its first and last byte, and whether it is a fenced
@@ -571,7 +617,9 @@ end
 function Asks.layout(items: { Item }, text: string): Layout?
 	local blocks = Asks.blocks(text)
 	local found: { { n: number, s: number, e: number } } = {}
+	local asks: { [number]: boolean } = {}
 	for _, it in items do
+		asks[it.n] = ASK[it.group]
 		local s, e = nil :: number?, nil :: number?
 		if it.quote ~= "" then
 			s, e = string.find(text, it.quote, 1, true)
@@ -629,7 +677,9 @@ function Asks.layout(items: { Item }, text: string): Layout?
 				end
 				table.insert(list, { text = (string.gsub(string.sub(text, f.s, f.e), "\n", " ")), mark = f.n })
 				out.paths[f.n] = path .. ".m" .. f.n
-				table.insert(out.order, f.n)
+				if asks[f.n] then
+					table.insert(out.order, f.n)
+				end
 				at = f.e + 1
 			end
 		end
@@ -918,11 +968,14 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		local writes = picks[n] == "answer" or picks[n] == "fails"
 		local text, cursor = Asks.compose(items, picks, typed, extra, if writes then n else nil)
 		local out: Effect = { text = text, cursor = cursor, focus = writes }
-		-- The pop-out goes on to the next marked request with no answer, and
-		-- closes after the last one, or when the field takes the keys.
+		-- The pop-out goes on to the next marked ask with no answer, and
+		-- closes after the last one, after a step (in no sequence), or when
+		-- the field takes the keys.
 		local pop = ui.ask_pop
 		if pop ~= nil and pop.pane == agent.pane then
-			if writes or picks[n] == nil or layout == nil or several then
+			if not ASK[it.group] then
+				ui.ask_pop = nil
+			elseif writes or picks[n] == nil or layout == nil or several then
 				ui.ask_pop = if writes then nil else pop
 			else
 				out.reveal = open(Asks.next_open(layout, Asks.answered(picks, typed), n)).reveal
@@ -930,11 +983,12 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		end
 		return out
 	elseif act == "ask-all" then
+		-- Your call on every ask with no answer: what the agent recommends
+		-- where it says, else "your call" (a sign-in has none).
 		local answered = Asks.answered(picks, typed)
 		for _, it in items do
-			if not answered[it.n] then
-				picks[it.n] = if it.group == "decide" or it.group == "tell" then "call" elseif it.group == "step" and it.agent_can then "you" elseif it.group == "wait" then "ok" else nil
-				-- What the agent recommends, where it says.
+			if ASK[it.group] and not answered[it.n] then
+				picks[it.n] = if it.group == "decide" or it.group == "tell" then "call" else nil
 				if it.rec ~= nil and it.answer == "choice" then
 					picks[it.n] = "o" .. it.rec
 				elseif it.rec_yn ~= nil then

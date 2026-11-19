@@ -13,22 +13,24 @@
    (lib/v_quick.luau; user, 2026-11-14, prototype askpin A/5, and
    2026-11-17, prototype ask-emerge: "the numbered button is the open/close
    fold"): a circle as tall as the quick replies, its face the count of
-   requests not answered yet (optional ones too) in the marks' orange, a
-   check once all are answered. It sits over the row's right end; the
-   replies scroll under it and fade out before they reach it, and the
-   scroller's right padding lets the last one scroll clear. While the tray
-   shows (`is-open`), a ring in the tray's edge colour joins it to the tray's
-   tail. The row draws over the ask bubble's rail (cards.css). min-width
-   beats the phone's 56 px for quick replies (cards.css). */
+   asks not answered yet (0.186.0: decide, tell and sign in, optional ones
+   too; steps never count) in the asks' palette tone (`is-t-<tone>`, as
+   their marks), a check once all are answered. It sits over the row's
+   right end; the replies scroll under it and fade out before they reach
+   it, and the scroller's right padding lets the last one scroll clear.
+   While the tray shows (`is-open`), a ring in the tray's edge colour joins
+   it to the tray's tail. The row draws over the ask bubble's rail
+   (cards.css). min-width beats the phone's 56 px for quick replies
+   (cards.css). */
 .sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-qa-asks {
 	display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
 	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
-	color: var(--warn);
+	color: var(--pt-t, var(--warn));
 	/* The tint has alpha: lay it on the card's colour, so a reply under the
 	   button never shows through it. */
-	background: linear-gradient(rgb(from var(--warn) r g b / 22%), rgb(from var(--warn) r g b / 22%)) var(--ar-surface);
+	background: linear-gradient(rgb(from var(--pt, var(--warn)) r g b / 22%), rgb(from var(--pt, var(--warn)) r g b / 22%)) var(--ar-surface);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--warn) r g b / 45%); }
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
 .ar-qa-asks-c { font: 600 14px/1 var(--mono); }
 .ar-quicks.ar-qa-row.has-asks { position: relative; z-index: 3; }
 .ar-qa-row.has-asks > .ar-qa-scroll {

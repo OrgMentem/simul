@@ -6,6 +6,7 @@
 local Asks = require("./asks")
 local Bubble = require("./ask_bubble")
 local C = require("./contracts")
+local Palette = require("./palette")
 local Reply = require("./reply")
 local U = require("./ui")
 
@@ -45,6 +46,18 @@ end
 -- Whether the tray takes the place of the requests at the card's top.
 function VAsks.active(ctx: C.ViewCtx, agent: C.Agent): boolean
 	return Asks.on(ctx.settings) and C.open_pane(ctx.ui) == agent.pane and #Asks.items(agent) > 0
+end
+
+-- The reply field's placeholder for a turn whose one ask is an open
+-- question (0.186.0): what it asks, since the bar holds no answer to it;
+-- nil otherwise (lib/v_card.luau reply_area).
+function VAsks.placeholder(agent: C.Agent): string?
+	local asks = Asks.asks(Asks.items(agent))
+	local q = asks[1]
+	if #asks == 1 and q.group ~= "sign_in" and q.need ~= nil and (q.answer == "open" or (q.answer == "several" and q.options == nil)) then
+		return (q.need :: string) .. "…"
+	end
+	return nil
 end
 
 -- Inline Markdown in a marked line or cell (0.138.0): code, ***both***,
@@ -142,9 +155,11 @@ local function styled(text: string, tags: { string }): any
 	return node
 end
 
--- The reply with each request marked where the agent wrote it, with a
--- numbered badge (✓ and the answer once the field has one); nil when there
--- is nothing to mark, and the card draws its markdown as before.
+-- The reply with each request marked where the agent wrote it; nil when
+-- there is nothing to mark, and the card draws its markdown as before. Each
+-- mark takes its group's palette tone, as the header's pill does (0.186.0):
+-- an ask is a highlight, numbered when the turn has two or more (✓ and the
+-- answer once the field has one); a step a quiet underline with no number.
 function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 	local layout, items = layout_of(ctx, agent)
 	if layout == nil then
@@ -209,14 +224,19 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 				local it = items[m :: number]
 				local pick = if done[it.n] then picks[it.n] else nil
 				local said = if pick ~= nil then Asks.label(it, pick :: string, typed[it.n]) else nil
-				table.insert(marked, U.el("span", {
-					key = "badge",
-					class = "ar-mk-n" .. (if pick ~= nil then " is-done" else ""),
-					text = if pick ~= nil then nil else tostring(it.n),
-				}, if pick ~= nil then { U.icon("check"), U.text("ar-mk-n-t", said :: string, "t") } else nil))
+				local k, asks = Asks.ask_index(items, it)
+				local number = if k ~= nil and asks > 1 then tostring(k) else nil
+				if pick ~= nil or number ~= nil then
+					table.insert(marked, U.el("span", {
+						key = "badge",
+						class = "ar-mk-n" .. (if pick ~= nil then " is-done" else ""),
+						text = if pick ~= nil then nil else number,
+					}, if pick ~= nil then { U.icon("check"), U.text("ar-mk-n-t", said :: string, "t") } else nil))
+				end
 				table.insert(out, U.el("mark", {
 					key = "m" .. it.n,
-					class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if open_n == it.n then " is-open" else "") .. (if not it.required then " is-optional" else ""),
+					class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if open_n == it.n then " is-open" else "")
+						.. " is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group) .. (if k == nil then " is-quiet" else ""),
 					title = (if it.need ~= nil then (it.need :: string) .. " · " else "")
 						.. (if pick ~= nil then "answered: " .. (said :: string) .. " · a tap changes it" else "a tap answers it"),
 					actions = { click = string.format("ask-open=%d:%d", agent.pane, it.n) },
@@ -324,18 +344,20 @@ local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string },
 	return U.div("ar-mk-picks", kids, "picks")
 end
 
-local function group_chip(it: Asks.Item): any
-	return U.text("ar-mk-g is-" .. it.group, (C.GROUP_LABEL :: { [string]: string })[it.group] or it.group, "g")
+-- A request's group in its palette tone (`is-t-<tone>`, rail.css).
+local function group_chip(ctx: C.ViewCtx, it: Asks.Item): any
+	local tone = Palette.tone(ctx.settings.palette, "asks", it.group)
+	return U.text("ar-mk-g is-" .. it.group .. " is-t-" .. tone, (C.GROUP_LABEL :: { [string]: string })[it.group] or it.group, "g")
 end
 
--- A request's kind, with its number when the tray lists several. The
--- first listed request's chip sits on the bubble's top edge (VAsks.tray);
--- the others' head their own lines.
-local function kind_chip(it: Asks.Item, many: boolean): any
+-- An ask's group, with its number (`num`, its place among the asks) when
+-- the tray lists several. The first listed ask's chip sits on the bubble's
+-- top edge (VAsks.tray); the others' head their own lines.
+local function kind_chip(ctx: C.ViewCtx, it: Asks.Item, many: boolean, num: number?): any
 	if not many then
-		return group_chip(it)
+		return group_chip(ctx, it)
 	end
-	return U.el("span", { key = "g", class = "ar-mk-kind" }, { U.text("ar-mk-kind-n", tostring(it.n), "n"), group_chip(it) })
+	return U.el("span", { key = "g", class = "ar-mk-kind" }, { U.text("ar-mk-kind-n", tostring(num), "n"), group_chip(ctx, it) })
 end
 
 -- A request the reply does not mark, in the tray: its words (a tap shows
@@ -376,20 +398,21 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 	return U.div("ar-mk-item", kids, "i" .. it.n)
 end
 
--- The requests a card's tray lists and how many are answered; no items
--- when the card has no tray (the turn asks nothing, its one request is
--- marked in the reply, or the marks are off).
+-- The asks a card's tray lists and how many are answered; no items when
+-- the card has no tray: the turn asks fewer than two things (one ask gets
+-- the bar, lib/v_quick.luau; a step never counts), or the marks are off.
 local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item }, number, { [number]: boolean }, { [number]: string }, { [number]: string })
 	if not VAsks.active(ctx, agent) then
 		return nil, {}, 0, {}, {}, {}
 	end
-	local layout, items = layout_of(ctx, agent)
-	-- One request marked in the reply: the mark is enough, and the bar's yes
-	-- answers it.
-	if #items == 1 and layout ~= nil and layout.paths[items[1].n] ~= nil then
+	local layout, all = layout_of(ctx, agent)
+	local items = Asks.asks(all)
+	if #items < 2 then
 		return nil, {}, 0, {}, {}, {}
 	end
-	local picks, typed = Asks.read(items, field_of(ctx, agent))
+	-- The field's lines read back against every request: a step's line
+	-- keeps its own prefix.
+	local picks, typed = Asks.read(all, field_of(ctx, agent))
 	local answered = Asks.answered(picks, typed)
 	local done = 0
 	for _, it in items do
@@ -400,7 +423,7 @@ local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item },
 	return layout, items, done, answered, picks, typed
 end
 
--- The requests not answered yet, for the quick row's ask button (on every
+-- The asks not answered yet, for the quick row's ask button (on every
 -- screen the button opens and folds the tray; user, 2026-11-17); nil when
 -- the card has no tray.
 function VAsks.open_count(ctx: C.ViewCtx, agent: C.Agent): number?
@@ -409,20 +432,21 @@ function VAsks.open_count(ctx: C.ViewCtx, agent: C.Agent): number?
 end
 
 -- The tray: a speech bubble over the quick row whose tail points at the ask
--- button (user, 2026-11-17, prototype ask-emerge A): the requests the reply
--- does not mark, then "Next ›" (the first marked request with no answer)
--- and "Your call on all" at its foot. No head row: the ask button folds it.
+-- button (user, 2026-11-17, prototype ask-emerge A): the asks the reply
+-- does not mark, then "Next ›" (the first marked ask with no answer) and
+-- "Your call on all" at its foot. No head row: the ask button folds it.
 -- Folded until the button or a mark opens it; hidden while folded or opened
 -- only by a mark (`is-auto`), when the mark's pop-out answers. While it opens
 -- or closes (lib/ask_bubble.luau) it carries the phase's class, and a
 -- closing bubble draws on until its motion ends. Nil when the card has no
--- tray.
+-- tray. It takes the asks' palette tone, as their marks.
 function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	local layout, items, done, answered, picks, typed = tray_items(ctx, agent)
 	if #items == 0 then
 		return nil
 	end
-	local st = Asks.state(ctx.ui, agent, items)
+	-- The turn's state is keyed by all its requests (Asks.act's).
+	local st = Asks.state(ctx.ui, agent, Asks.items(agent))
 	local phase = Bubble.phase(agent.pane)
 	local hidden = Asks.folded(st) or st.auto == true
 	if hidden and phase ~= "closing" then
@@ -431,9 +455,9 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	local kids: { any } = {}
 	local list: { any } = {}
 	local many = #items > 1
-	for _, it in items do
+	for k, it in items do
 		if layout == nil or layout.paths[it.n] == nil then
-			local chip = kind_chip(it, many)
+			local chip = kind_chip(ctx, it, many, k)
 			if #list == 0 then
 				-- The first one's kind on the bubble's top edge.
 				table.insert(kids, U.div("ar-mk-edge", { chip }, "edge"))
@@ -449,19 +473,21 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	end
 	local links: { any } = {}
 	if layout ~= nil and Asks.next_open(layout, answered, nil) ~= nil then
-		table.insert(links, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked request with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next ›", "t") }))
+		table.insert(links, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked question with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next ›", "t") }))
 	end
 	if many and done < #items then
-		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every request not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
+		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every question not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
 	end
 	if #links > 0 then
 		table.insert(kids, U.div("ar-mk-foot", links, "foot"))
 	end
-	return U.div("ar-mk-tray" .. (if phase ~= nil then " is-" .. phase else ""), kids, "asks")
+	local tone = Palette.tone(ctx.settings.palette, "asks", "decide")
+	return U.div("ar-mk-tray" .. (if phase ~= nil then " is-" .. phase else "") .. " is-t-" .. tone, kids, "asks")
 end
 
 -- The pop-out of the mark that is open, for the roster's layer: the
--- request's kind and words, its answers, ← n of N →; nil when none is open.
+-- request's group and words, its answers, and ← n of N → for an ask of two
+-- or more (a step is in no sequence); nil when none is open.
 -- `path`: the open card's node path. It hangs from the card's context line
 -- (`.ctx`, v_card.luau) over the quick replies and the field, which the
 -- pop-out's own answers stand in for, so the reply and its marks stay in
@@ -481,11 +507,11 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 		return nil
 	end
 	local picks, typed = Asks.read(items, field_of(ctx, agent))
-	local at = table.find(layout.order, pop.n) or 1
-	local top: { any } = { group_chip(it), U.text("ar-mk-pop-need", it.need or "The agent asks this", "need") }
+	local at = table.find(layout.order, pop.n)
+	local top: { any } = { group_chip(ctx, it), U.text("ar-mk-pop-need", it.need or "The agent asks this", "need") }
 	table.insert(top, U.ibutton("x", "x", "Close · esc", "ask-close=" .. agent.pane, "ar-mk-x"))
 	local nav: any? = nil
-	if #layout.order > 1 then
+	if at ~= nil and #layout.order > 1 then
 		local prev, nxt = layout.order[at - 1], layout.order[at + 1]
 		nav = U.div("ar-mk-steps", {
 			U.ibutton("prev", "arrow-left", "The request before", if prev ~= nil then string.format("ask-open=%d:%d", agent.pane, prev) else nil, "ar-mk-step" .. (if prev ~= nil then "" else " is-off")),

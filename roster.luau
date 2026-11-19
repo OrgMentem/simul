@@ -35,7 +35,6 @@ local NewView = require("./lib/v_new")
 local Past = require("./lib/past")
 local Projects = require("./lib/v_projects")
 local Reply = require("./lib/reply")
-local VQuick = require("./lib/v_quick")
 local Route = require("./lib/route")
 local Search = require("./lib/search")
 local Sheets = require("./lib/v_sheets")
@@ -4328,9 +4327,10 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		return
 	end
 	local actions = roster.settings.actions
-	local at = if keyed then require("./lib/quick").at_key(actions, agent, VQuick.no_plain(agent), n) else n
+	local Quick = require("./lib/quick")
+	local at = if keyed then Quick.at_key(actions, agent, Quick.no_plain(agent), n) else n
 	local a = if at ~= nil then actions[at] else nil
-	if at == nil or a == nil or not require("./lib/quick").fits(a, agent) then
+	if at == nil or a == nil or not Quick.fits(a, agent) then
 		return
 	end
 	local text = a.prompt
@@ -5475,17 +5475,28 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- An option of the one pick a turn asks (lib/v_quick.luau,
 		-- `quick-opt=<pane>:<k>:<key>`) sends its words as written, only
 		-- while the card asks the pick the button was drawn for (its
-		-- question and the option's words, Asks.pick_key).
+		-- question and the option's words, Asks.pick_key), whatever steps
+		-- stand beside it.
 		local pane_text, k_text, key_text = string.match(value or "", "^(%d+):(%d+):(%x+)$")
 		local pane = tonumber(pane_text or "")
 		local k = tonumber(k_text or "")
 		local Asks = require("./lib/asks")
 		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
-		local it = if agent ~= nil then Asks.items(agent) else {}
+		local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
 		local same = k ~= nil and #it == 1 and it[1].answer == "choice" and Asks.pick_key(it[1], k) == key_text
 		local text = if same then (it[1].options :: { string })[k :: number] else nil
 		if agent ~= nil and text ~= nil and Model.can_send(agent) then
 			do_send(roster, agent.pane, text, nil, nil, true)
+		end
+	elseif act == "quick-done" then
+		-- The bar's "done" for a turn whose one ask is a sign-in
+		-- (lib/v_quick.luau, `quick-done=<pane>`), sent at once while the
+		-- card still asks it.
+		local Asks = require("./lib/asks")
+		local agent = Route.Crew.agent(Search.current(roster, os.time()), tonumber(value) or -1)
+		local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
+		if agent ~= nil and #it == 1 and it[1].group == "sign_in" and Model.can_send(agent) then
+			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true)
 		end
 	elseif act == "answer" or act == "answer-check" then
 		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.

@@ -450,10 +450,10 @@ if [ "${1:-}" = dialog ]; then
 	t size 1280 860
 	scenario palette
 	open_title MAILROOM
-	t click '.ar-card.is-open .ar-mk.is-optional'
-	t click '.ar-mk-step[title="The request before"]'
+	# Two asks and two steps (0.186.0): yes on the decision (ask 2 of 2) moves
+	# the pop-out to the question (1 of 2); the steps are quiet marks.
+	t click '.ar-card.is-open .ar-mk.is-decide'
 	t click '.ar-mk-pick[title$=": yes"]'
-	t click '.ar-card.is-open .ar-mk.is-optional'
 	shot ask-marks
 	t ctl phone on
 	t size 390 844
@@ -469,7 +469,11 @@ if [ "${1:-}" = dialog ]; then
 	shot ask-options-phone
 	t ctl phone off
 	t size 1280 860
-	open_title SPLIT
+	# One ask beside two steps: the bar answers the ask (yes, no).
+	open_title RELEASE
+	shot ask-steps
+	# Two asks, a step and a wait: the ask button counts the asks.
+	open_title LEDGER
 	t click '.ar-card.is-open .ar-qa-asks'
 	shot ask-bubble
 	scenario actions

@@ -280,11 +280,12 @@ local function reason_marks(ctx: C.ViewCtx, agent: C.Agent, age: string): (any?,
 		U.mark_icon(mark.icon, "ar-hd-ri", "i"),
 		U.text("ar-hd-rl", string.match(label, "^(.-) · ") or label, "l"),
 	}
-	-- A classified turn with more requests than its main one: a quiet `+N`.
+	-- A classified turn that asks more than its main request: a quiet `+N`
+	-- of the other asks (Model.more_requests; steps and waits never count).
 	local more = Model.more_requests(agent)
 	if more > 0 then
 		table.insert(kids, U.text("ar-hd-rm", "+" .. more, "m"))
-		tip ..= " · " .. (more + 1) .. " requests"
+		tip ..= " · " .. (more + 1) .. " questions"
 	end
 	local todo = todos_short(agent)
 	if todo ~= nil then
@@ -1207,8 +1208,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		table.insert(kids, U.div("ar-queue", stack, "queue"))
 	end
 	-- omp's guess, once an edit or the × took it out, waits as the placeholder
-	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text.
-	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else "Reply to this agent…")
+	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text; a turn
+	-- whose one ask is an open question says what it asks (VAsks.placeholder).
+	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
 	table.insert(kids, field_editor(draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then

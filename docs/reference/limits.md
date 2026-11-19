@@ -623,6 +623,16 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, and the order changes only where the
   cache does not decide (see **The queue**).
+- **The card reads a request's group, not `required` (0.186.0).** An ask
+  (decide, tell, sign in) counts and can take the bar whether the
+  classifier calls it required or not; a step never takes the bar. On 200 of
+  the user's turns the group held between runs and `required` did not
+  ([Replying](../guide/replying.md#what-a-reply-asks-marked-on-it)). The
+  queue still reads the classifier's kinds as before (see **The queue**).
+  What was not proven: the bench measured agreement between model runs and
+  two model judges of the user's replies, not his own labels; a turn whose ask
+  the classifier missed (6 % of the bench's turns, mostly a yes to an offer)
+  shows **keep going** and no yes or no.
 - See [Privacy and data](privacy.md) for what the classifier sends.
   The 2026-11-08 study used 400 of 1,397 turns (see
   [What it is for](../concepts/purpose.md)). Measured against the ratings of two

@@ -44,7 +44,12 @@ do
 	local optional = { { quote = "I can also do x.", kind = "change", required = false } }
 	local needed = { { quote = "Which one?", kind = "decide", required = true } }
 	check("asks: a classifier request the agent needs", Quick.holds("asks", agent({ reason = asks("Which one?", needed) })) and not Quick.holds("offers", agent({ reason = asks("Which one?", needed) })))
-	check("offers: every request is optional, so it offers and does not ask", Quick.holds("offers", agent({ reason = asks("I can also do x.", optional) })) and not Quick.holds("asks", agent({ reason = asks("I can also do x.", optional) })))
+	check("offers: a turn that asks nothing (only steps) offers and does not ask", Quick.holds("offers", agent({ reason = asks("I can also do x.", optional) })) and not Quick.holds("asks", agent({ reason = asks("I can also do x.", optional) })))
+	-- 0.186.0: no part of the card reads `required`; a request asks by its group.
+	local optional_ask = { { quote = "Shall I also do x?", kind = "decide", required = false } }
+	local needed_step = { { quote = "Restart the app.", kind = "use", required = true } }
+	check("asks: an optional ask still asks; a required step does not", Quick.holds("asks", agent({ reason = asks("Shall I also do x?", optional_ask) })) and not Quick.holds("offers", agent({ reason = asks("Shall I also do x?", optional_ask) }))
+		and Quick.holds("offers", agent({ reason = asks("Restart the app.", needed_step) })) and not Quick.holds("asks", agent({ reason = asks("Restart the app.", needed_step) })))
 	check("asks: an unsure reason counts", Quick.holds("asks", agent({ reason = { kind = "unsure", source = "classifier" } })))
 	check("a working agent holds no finished-turn state", not Quick.holds("asks", agent({ state = "working", reason = asks("x?") })) and not Quick.holds("turn", agent({ state = "working" })) and Quick.holds("working", agent({ state = "working" })))
 	check("long: the feed's whole length beats the card's cut message", Quick.holds("long", agent({ text = "short", turn_chars = Quick.LONG })) and not Quick.holds("long", agent({ text = string.rep("x", 700), turn_chars = 80 })))
@@ -80,13 +85,19 @@ do
 		{ quote = "Give the name.", kind = "inform", required = true },
 	}) })
 	local one = agent({ reason = asks("Which one?", { { quote = "Which one?", kind = "decide", required = true } }) })
-	check("two requests: yes and no stay off whether or not the card is open or marked", VQuick.no_plain(two) and not VQuick.no_plain(one) and not VQuick.no_plain(agent({ reason = asks("Why?", nil, "rules") })))
+	check("two requests: yes and no stay off whether or not the card is open or marked", Quick.no_plain(two) and not Quick.no_plain(one) and not Quick.no_plain(agent({ reason = asks("Why?", nil, "rules") })))
+	local beside = agent({ reason = asks("Ship it?", {
+		{ quote = "Run the shots.", kind = "run", required = false, only_user = false },
+		{ quote = "Ship it?", kind = "decide", required = true, answer = "yes_no" },
+		{ quote = "Check the phone.", kind = "check", required = true },
+	}) })
+	check("one ask beside steps: yes and no answer it, the steps aside", not Quick.no_plain(beside) and Quick.holds("asks", beside) and not Quick.holds("offers", beside))
 	local function one_of(answer: string?): C.Agent
 		return agent({ reason = asks("Keep it or drop it?", { { quote = "Keep it or drop it?", kind = "decide", required = true, answer = answer } }) })
 	end
 	local list = C.default_actions()
 	local function row(a: C.Agent): string
-		return labels(Quick.items(list, a, VQuick.no_plain(a)))
+		return labels(Quick.items(list, a, Quick.no_plain(a)))
 	end
 	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "yes|no|continue|simplify|recap" and row(one_of(nil)) == "yes|no|continue|simplify|recap", row(one_of("yes_no")))
 	check("one pick between options: you decide and advise me instead of yes and no", row(one_of("choice")) == "you decide|advise me|continue|simplify|recap", row(one_of("choice")))
@@ -96,13 +107,13 @@ do
 		{ quote = "Give the name.", kind = "inform", required = true, answer = "open" },
 	}) })
 	check("a pick among two requests: no pick buttons, they would not say which they answer", not Quick.holds("choice", pick_and_more))
-	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), VQuick.no_plain(Quick.sample("choice", false)))) == "you decide|advise me|continue|simplify|recap")
+	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), Quick.no_plain(Quick.sample("choice", false)))) == "you decide|advise me|continue|simplify|recap")
 	-- 0.128.0: the agent's options lead the row; one it recommends stands
 	-- for you decide and advise me, and ⌃n follows the row as drawn.
 	local starred = agent({ since = 42, reason = asks("Keep it or drop it?", { { quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice",
 		options = { "1. Keep it", "2. Drop it" }, recommended = "1. Keep it" } }) })
 	check("a pick the agent recommends: you decide and advise me leave, ⌃1 goes to the first button left", row(starred) == "continue|simplify|recap"
-		and C.ACTIONS[Quick.at_key(list, starred, VQuick.no_plain(starred), 1) :: number].label == "continue", row(starred))
+		and C.ACTIONS[Quick.at_key(list, starred, Quick.no_plain(starred), 1) :: number].label == "continue", row(starred))
 	local drawn = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, starred)
 	local first = if drawn ~= nil then Fake.by_key(drawn, "o1") else nil
 	local fp = require("../lib/asks").pick_key(require("../lib/asks").items(starred)[1], 1)
@@ -111,6 +122,15 @@ do
 	local several = agent({ reason = asks("Which?", { { quote = "Which?", kind = "decide", required = true, answer = "several", options = { "a", "b" } } }) })
 	check("which of these: neither yes and no nor the pick buttons", row(several) == "continue|simplify|recap", row(several))
 	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
+	local signin = agent({ reason = asks("Sign in again.", { { quote = "Sign in again with `gh auth login`.", kind = "sign_in", required = true, only_user = true, answer = "open" } }) })
+	local signed = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, signin)
+	check("one sign-in: no yes or no; done leads the row and sends that you signed in", Quick.no_plain(signin)
+		and signed ~= nil and Fake.act(Fake.by_key(signed, "signed")) == "quick-done=7" and string.find(Fake.text(signed), "yes", 1, true) == nil, row(signin))
+	local steps = agent({ reason = asks("Try A.", {
+		{ quote = "Try A.", kind = "check", required = false, only_user = true },
+		{ quote = "Compare B.", kind = "check", required = false, only_user = true },
+	}) })
+	check("only steps: keep going, and no yes or no", string.find(row(steps), "keep going", 1, true) ~= nil and string.find(row(steps), "yes", 1, true) == nil, row(steps))
 end
 
 -- Chips ---------------------------------------------------------------------------------

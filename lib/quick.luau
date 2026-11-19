@@ -48,41 +48,49 @@ end
 -- answers asks, awaits or done, never blocked (Reasons.classify_reason).
 Quick.RULED = { asks = true, offers = true } :: { [string]: boolean }
 
--- Whether the classifier's requests are all optional (`required` false): what
--- the agent offers, not what it needs.
-function Quick.only_offers(agent: C.Agent): boolean
+-- The requests of a classified turn that ask (decide, tell, sign in;
+-- lib/asks.luau), required or not (0.186.0: no part of the card reads
+-- `required`); nil for a reason with no requests (the phrase rules, a
+-- signal).
+local function asks_of(agent: C.Agent): { C.Request }?
 	local r = agent.reason
-	if r == nil or r.source ~= "classifier" or r.requests == nil or #r.requests == 0 then
-		return false
-	end
-	for _, q in r.requests do
-		if q.required ~= false then
-			return false
-		end
-	end
-	return true
-end
-
--- The one request of a classified turn that asks one thing, or nil.
-local function single(agent: C.Agent): C.Request?
-	local r = agent.reason
-	if r == nil or r.kind ~= "asks" or r.source ~= "classifier" or r.requests == nil or #r.requests ~= 1 then
+	if r == nil or r.source ~= "classifier" or r.requests == nil then
 		return nil
 	end
-	return r.requests[1]
+	local out: { C.Request } = {}
+	for _, q in r.requests do
+		local g = C.request_group(q.kind)
+		if (g == "decide" or g == "tell" or g == "sign_in") and (q.quote ~= "" or (q.need or "") ~= "") then
+			table.insert(out, q)
+		end
+	end
+	return out
 end
 
--- Whether a plain "yes" or "no" would not answer the turn: it asks two or
--- more things, or one that the classifier says is a pick between options or
--- an open question. A request with no `answer` (the phrase rules, a turn
--- classified before 0.96.0, a model that left it out) counts as yes or no.
--- `count`: how many requests the card answers (Asks.items).
-function Quick.no_plain(agent: C.Agent, count: number): boolean
-	if count >= 2 then
-		return true
+-- The one ask of a classified turn, whatever steps and waits stand beside
+-- it, or nil.
+local function single(agent: C.Agent): C.Request?
+	local r = agent.reason
+	if r == nil or r.kind ~= "asks" then
+		return nil
 	end
-	local q = single(agent)
-	return q ~= nil and (q.answer == "choice" or q.answer == "open" or q.answer == "several")
+	local asks = asks_of(agent)
+	return if asks ~= nil and #asks == 1 then asks[1] else nil
+end
+
+-- Whether a plain "yes" or "no" would not answer a classified turn: it asks
+-- nothing or two or more things, or its one ask is a pick between options,
+-- an open question or a sign-in (which gets "done", lib/v_quick.luau). A
+-- request with no `answer` (a turn classified before 0.96.0, a model that
+-- left it out) counts as yes or no, and so does a reason with no requests
+-- (the phrase rules).
+function Quick.no_plain(agent: C.Agent): boolean
+	local asks = asks_of(agent)
+	if asks == nil then
+		return false
+	end
+	local q = if #asks == 1 then asks[1] else nil
+	return q == nil or q.answer == "choice" or q.answer == "open" or q.answer == "several" or C.request_group(q.kind) == "sign_in"
 end
 
 local function reply_chars(agent: C.Agent): number
@@ -104,16 +112,24 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 	elseif not idle then
 		return false
 	elseif when == "asks" then
-		-- The classifier says asks for every request, offers included; an
-		-- offer is a request with required false. So asks needs one that is
-		-- required (or no word on it), and offers holds when every request
-		-- is optional (the phrase rules still say offers).
-		return k == "unsure" or (k == "asks" and not Quick.only_offers(agent))
+		-- The classifier says asks for every request, offers included: on a
+		-- classified turn asks holds while it asks anything (decide, tell,
+		-- sign in) and offers while it asks nothing (only steps and waits:
+		-- "keep going"). The phrase rules say asks or offers themselves.
+		local asks = if k == "asks" then asks_of(agent) else nil
+		if asks ~= nil then
+			return #asks > 0
+		end
+		return k == "unsure" or k == "asks"
 	elseif when == "choice" then
 		local q = single(agent)
 		return q ~= nil and q.answer == "choice"
 	elseif when == "offers" then
-		return k == "offers" or (k == "asks" and Quick.only_offers(agent))
+		local asks = if k == "asks" then asks_of(agent) else nil
+		if asks ~= nil then
+			return #asks == 0
+		end
+		return k == "offers"
 	elseif when == "failed" then
 		return k == "failed"
 	elseif when == "blocked" then

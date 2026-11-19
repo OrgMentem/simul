@@ -5143,18 +5143,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "code-copy" or act == "code-run" then
-		-- A code block's icons (lib/ui.luau `code_block`): `value` is its id.
-		-- A copy pops a check on the button; a run opens a shell tab in the
-		-- agent's folder and types the code there (the window does it).
+		-- A code block's icons (lib/ui.luau `code_block`): `value` is
+		-- `<pane>:<id>`. A copy pops a check on the button; a run opens a
+		-- shell tab in the agent's folder and pastes the code there (the
+		-- window does it), once while its record waits.
 		local Code = require("./lib/code")
-		local block = Code.find(value or "")
+		local id = string.match(value or "", "^%d+:(%x+)$")
+		local block = if id ~= nil then Code.find(roster, id) else nil
 		if block ~= nil and act == "code-copy" then
 			copy_text(roster, block.code)
-			require("./lib/fx").copied(roster, "c" .. (value :: string))
-		elseif block ~= nil and Code.runs(block.lang, block.code, block.cwd) then
+			require("./lib/fx").copied(roster, "c" .. (id :: string))
+		elseif block ~= nil and Code.runs(block.lang, block.code, block.cwd) and ((roster :: any).code_runs or {})[id] == nil then
 			local record = make_action(roster, "terminal", nil, nil, { cwd = block.cwd, command = block.code })
 			if record ~= nil then
-				Code.ran(roster, value :: string, record.id)
+				Code.ran(roster, id :: string, record.id)
 			end
 		end
 	elseif act == "omp-screen" then

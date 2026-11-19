@@ -2114,7 +2114,9 @@ export type ViewCtx = {
 	-- the new-agent form started a moment ago (their card drops in), by node
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>", "c<code block id>"; panes.
 	copied: { [string]: number }?, -- row key stem -> the copy's stamp (ms)
-	-- Code blocks whose run waits for the window to open its tab (lib/code.luau).
+	-- Code blocks (lib/code.luau): what this render's ids stand for, and the
+	-- runs that wait for the window's ack.
+	code_reg: { [string]: any }?,
 	code_runs: { [string]: boolean }?,
 	started: { [number]: boolean }?,
 	-- The started cards whose drop-in still plays (Fx.DROP_MS): the lanes'

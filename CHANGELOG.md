@@ -12,12 +12,21 @@
   icon buttons that always show: `copy` (the glyph turns into a check) and,
   on a `bash`, `sh`, `shell`, `zsh`, `fish` or `ksh` block of a known folder,
   `play`: the `terminal` action opens a shell tab in the agent's folder and
-  types the code there with Tern's `cx:run` (lib/actions.luau
-  `act_terminal`, `payload.command`). An unclosed fence (a cut text, or one
-  still being written) stays Markdown, so half a command never runs; code
-  with a tab or a control character, or over 8 KiB, has copy only (a typed
-  tab is zsh's completion: probed). Agent text still never runs from Tern's
-  own Run. The styles are 17 bytes under tests/styles.test.sh's margin.
+  pastes the code there with Tern's `cx:run` as one bracketed paste, then
+  Enter (lib/actions.luau `act_terminal`, `payload.command`), so a `read`
+  in the code reads the terminal and a tab stays text. The run's glyph
+  breathes and takes no tap until the window acks it (up to the record's
+  expiry). A fence that never closes keeps itself and the rest of the text
+  Markdown; a closing line more than three spaces deeper than its opener
+  is code (a here-document). No icons on a text known to be cut (past
+  64 KiB, an earlier reply that lost its start, a btw answer still being
+  written) or on a folded earlier reply. Each icon's value leads with the
+  agent's pane, so a double tap that lands on one still jumps. Ids name
+  the code, its language and folder, and each roster keeps its last two
+  renders' ids. Code with a control character other than a tab, or too
+  long for the outbox as JSON, has copy only. Agent text still never runs
+  from Tern's own Run. The styles are 17 bytes under tests/styles.test.sh's
+  margin.
 
 ## Changes in 0.184.1
 

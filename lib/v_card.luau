@@ -898,16 +898,19 @@ local function reply_id(text: string): string
 end
 
 local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key: string): any
-	local md = U.md(if reply.cut then "…" .. reply.text else reply.text, "md", ctx, agent.cwd)
+	local text = if reply.cut then "…" .. reply.text else reply.text
+	-- A reply that lost its start may have lost a fence's opener: its code
+	-- blocks get no icons (U.md `cut`).
 	if Prompt.text_lines(reply.text) <= Prompt.CLAMP_LINES then
-		return U.div("ar-earlier", { md }, key)
+		return U.div("ar-earlier", { U.md(text, "md", ctx, agent, reply.cut) }, key)
 	end
 	local id = reply_id(reply.text)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
 	-- A chevron under the text says it opens (down) or cuts again (up), as
-	-- the `asks` tray's fold does; on the cut reply it sits on the fade.
+	-- the `asks` tray's fold does; on the cut reply it sits on the fade. The
+	-- cut one's preview clips its code, so its blocks get icons once open.
 	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), {
-		md,
+		U.md(text, "md", ctx, agent, reply.cut or not opened),
 		U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }),
 	}, key)
 	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
@@ -941,7 +944,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 			table.insert(out, after_line(detail.after, "after"))
 		end
 		-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
-		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", ctx, agent.cwd))
+		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", ctx, agent, detail.cut))
 		if detail.cut then
 			table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
 		end
@@ -1326,7 +1329,9 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		answer = record.error
 	end
 	if answer ~= "" then
-		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", ctx, agent.cwd) }, "body"))
+		-- An answer omp is still writing may end inside a fence (its last
+		-- line a fence still being typed): no icons until it is whole.
+		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", ctx, agent, Btw.running(record)) }, "body"))
 	end
 	-- A question asked a moment ago grows in; one read later (a reload, a card
 	-- opened again) is just there.

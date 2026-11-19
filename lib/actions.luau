@@ -875,10 +875,11 @@ local function act_open_file(cx: any, record: C.Action, ctx: Ctx): C.Ack
 end
 
 -- A shell tab in a folder (the right-click entry "open a terminal here"), or
--- a code block's run: the same tab with `payload.command` typed and run. The
--- block names a folder it listed: an absolute path on one line. The command is
--- the block's code (lib/code.luau `Code.runs`): text, tabs and line ends only,
--- as a control character would reach the shell as a key.
+-- a code block's run: the same tab with `payload.command` pasted and run. The
+-- block names a folder it listed: an absolute path on one line (a run's
+-- folder also passed the stricter `Code.folder`). The command is the block's
+-- code (lib/code.luau `Code.command`): text, tabs and line ends only, as an
+-- escape would end the bracketed paste early and the rest would run as keys.
 local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local cwd = if payload ~= nil then payload.cwd else nil

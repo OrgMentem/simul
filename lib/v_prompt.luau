@@ -61,11 +61,12 @@ local text_lines = Prompt.text_lines
 
 -- The lines a list of nodes takes at `width` characters a line: their
 -- texts, and two lines for each button (a dialog's row, a quick reply) and
--- field.
+-- field. A code block's head (lib/ui.luau `code_block`) counts nothing: its
+-- fence's own lines, counted with the code, stand for it.
 local function lines_of(nodes: { any }, width: number): number
 	local n = 0
 	for _, node in nodes do
-		if type(node) == "table" and type(node.p) == "table" then
+		if type(node) == "table" and type(node.p) == "table" and node.p.class ~= "ar-code-head" then
 			local p = node.p
 			if type(p.text) == "string" and p.text ~= "" then
 				n += text_lines(p.text, width)
@@ -152,7 +153,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
-			U.div("ar-prompt-b", { U.md(prompt, "md", ctx, agent.cwd) }, "b"),
+			U.div("ar-prompt-b", { U.md(prompt, "md", ctx, agent) }, "b"),
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 	end

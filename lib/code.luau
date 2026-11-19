@@ -7,27 +7,32 @@
 -- lib/ui.luau `U.md` cuts each closed fence out of the text and draws it as its
 -- own block under a head of icon buttons: copy (every block) and run (a shell
 -- block of an agent whose folder is known), which opens a shell tab in that
--- folder and types the code there (lib/actions.luau `act_terminal`).
+-- folder and pastes the code there (lib/actions.luau `act_terminal`).
 --
--- The click carries a short id, not the code: `Code.note` keeps what each id
--- stands for while a render draws it, and `Code.find` gives it back to the
--- click. Two generations keep the ids of the last renders; the block VM draws
--- and handles clicks, so both halves see one table.
+-- The click carries a short id, not the code. Each render of a roster gets a
+-- fresh table (`Code.view`, ctx.code_reg) that `Code.note` fills with what its
+-- ids stand for; the roster keeps that render's table and the one before, and
+-- `Code.find` looks the click's id up in them. So a block on screen always
+-- resolves, whatever another roster in the same VM draws.
+
+local C = require("./contracts")
 
 local Code = {}
 
 -- The info-string words of a block that run in a shell. A `console` block
 -- holds prompts and output, so it is copied only.
 Code.SHELL = { bash = true, sh = true, shell = true, zsh = true, fish = true, ksh = true }
--- The longest code that runs (bytes): the action goes through the outbox.
-Code.RUN_MAX = 8192
+-- The most a run may cost in the outbox (bytes as JSON, folder included):
+-- the whole outbox holds LIMIT.out_bytes, and the record's other fields
+-- take the rest.
+Code.RUN_MAX = C.LIMIT.out_bytes - 1024
 
 export type Part = {
 	md: string?, -- Markdown between code blocks
 	code: string?, -- a closed fence's code, its indent removed, no final newline
 	lang: string?, -- the info string's first word, lower case
 	fence: string?, -- the fence as Markdown again, for Tern to draw
-	hash: string?, -- the code's own hash (the id adds the folder)
+	hash: string?, -- the code's own hash (the id adds language and folder)
 }
 
 -- A hash of `text` as two 31-bit sums in hex: the same text gives the same id
@@ -56,10 +61,24 @@ local function dedent(line: string, n: number): string
 	return string.sub(line, math.min(spaces, n) + 1)
 end
 
+-- Whether `line` closes a fence `run` opened at `indent` spaces: the same
+-- character, at least as long, nothing else on the line, and at most three
+-- spaces deeper than the opener (CommonMark: a line indented further is code,
+-- such as a fence inside a here-document).
+local function closes(line: string, run: string, indent: number): boolean
+	local spaces, closing = string.match(line, "^( *)([`~]+)%s*$")
+	if spaces == nil or closing == nil or #spaces > indent + 3 then
+		return false
+	end
+	local mark = string.sub(run, 1, 1)
+	return #closing >= #run and string.find(closing, if mark == "`" then "^`+$" else "^~+$") ~= nil
+end
+
 -- The text's parts: Markdown, and each closed fence (any indent, so a block
--- under a list item counts too). A fence with no closing line stays in the
--- Markdown: a text cut at LIMIT or still being written must never copy or run
--- half a command.
+-- under a list item counts too). A fence that never closes runs to the end of
+-- the text, as in CommonMark, and stays Markdown with everything after it: a
+-- text still being written, or an outer fence that holds examples, never
+-- copies or runs a block from inside it.
 local function split(text: string): { Part }
 	local lines = string.split(text, "\n")
 	local parts: { Part } = {}
@@ -68,39 +87,40 @@ local function split(text: string): { Part }
 	while i <= #lines do
 		local line = lines[i]
 		local indent, run, info = fence_open(line)
-		local close: number? = nil
-		if run ~= nil then
-			local mark = string.sub(run, 1, 1)
-			for j = i + 1, #lines do
-				local closing = string.match(lines[j], "^ *([`~]+)%s*$")
-				if closing ~= nil and string.sub(closing, 1, 1) == mark and #closing >= #run and not string.find(closing, if mark == "`" then "~" else "`", 1, true) then
-					close = j
-					break
-				end
-			end
-		end
-		if run ~= nil and close ~= nil then
-			if #md > 0 then
-				table.insert(parts, { md = table.concat(md, "\n") })
-				md = {}
-			end
-			local body: { string } = {}
-			for j = i + 1, close - 1 do
-				table.insert(body, dedent(string.gsub(lines[j], "\r$", ""), #(indent :: string)))
-			end
-			local code = table.concat(body, "\n")
-			local word = string.lower(string.match(info :: string, "^%s*(%S+)") or "")
-			table.insert(parts, {
-				code = code,
-				lang = if word ~= "" then word else nil,
-				fence = run .. (info :: string) .. "\n" .. code .. (if code ~= "" then "\n" else "") .. run,
-				hash = hash(code),
-			})
-			i = close + 1
-		else
+		if run == nil then
 			table.insert(md, line)
 			i += 1
+			continue
 		end
+		local depth = #(indent :: string)
+		local close: number? = nil
+		for j = i + 1, #lines do
+			if closes(string.gsub(lines[j], "\r$", ""), run, depth) then
+				close = j
+				break
+			end
+		end
+		if close == nil then
+			table.move(lines, i, #lines, #md + 1, md)
+			break
+		end
+		if #md > 0 then
+			table.insert(parts, { md = table.concat(md, "\n") })
+			md = {}
+		end
+		local body: { string } = {}
+		for j = i + 1, close - 1 do
+			table.insert(body, dedent((string.gsub(lines[j], "\r$", "")), depth))
+		end
+		local code = table.concat(body, "\n")
+		local word = string.lower(string.match(info :: string, "^%s*(%S+)") or "")
+		table.insert(parts, {
+			code = code,
+			lang = if word ~= "" then word else nil,
+			fence = run .. (info :: string) .. "\n" .. code .. (if code ~= "" then "\n" else "") .. run,
+			hash = hash(code),
+		})
+		i = close + 1
 	end
 	if #md > 0 then
 		table.insert(parts, { md = table.concat(md, "\n") })
@@ -136,50 +156,76 @@ function Code.parts(text: string): { Part }?
 	return nil
 end
 
--- A block the roster drew: its code and the folder a run uses.
-export type Block = { code: string, cwd: string?, lang: string? }
+-- A block the roster drew: its code, language and the folder a run uses.
+export type Block = { code: string, lang: string?, cwd: string? }
 
-local current: { [string]: Block } = {}
-local previous: { [string]: Block } = {}
-local count = 0
-
--- The id of `part` drawn for `cwd` (the same code in two folders runs in
--- each), noted for the click that names it.
-function Code.note(part: Part, cwd: string?): string
-	local id = (part.hash :: string) .. (if cwd ~= nil then hash(cwd) else "")
-	if current[id] == nil then
-		if count >= 128 then
-			previous, current, count = current, {}, 0
-		end
-		count += 1
-	end
-	current[id] = { code = part.code :: string, cwd = cwd, lang = part.lang }
+-- The id of `part` drawn for `cwd` in this render (`reg`, ctx.code_reg),
+-- noted for the click that names it. The language and folder are part of
+-- it: the same code as `text`, or in another folder, is another block.
+function Code.note(reg: { [string]: Block }, part: Part, cwd: string?): string
+	local id = (part.hash :: string) .. hash((part.lang or "") .. "\0" .. (cwd or ""))
+	reg[id] = { code = part.code :: string, lang = part.lang, cwd = cwd }
 	return id
 end
 
-function Code.find(id: string): Block?
-	return current[id] or previous[id]
+-- What the roster's last two renders drew under `id`.
+function Code.find(roster: any, id: string): Block?
+	return (roster.code_reg or {})[id] or (roster.code_prev or {})[id]
 end
 
--- Whether `text` may be typed at a shell's prompt and run: not blank, within
--- RUN_MAX, and only text and line ends. A control character would reach the
--- shell as a key; so does a tab (probed on Tern 0.9.28: `cx:run` types it, and
--- zsh completed at it, cutting the line), so a block with tabs is copied only.
+-- `text`'s bytes as JSON at most: a quote, a backslash, a control character
+-- or a non-ASCII byte may take two.
+function Code.size(text: string): number
+	local _, wide = string.gsub(text, "[\"\\%c\128-\255]", "")
+	return #text + wide
+end
+
+-- Whether `text` may be pasted at a shell's prompt and run: not blank, within
+-- RUN_MAX, and no control character but tabs and line ends (an escape would
+-- end the paste early: lib/actions.luau `act_terminal`).
 function Code.command(text: string): boolean
-	return string.find(text, "%S") ~= nil and #text <= Code.RUN_MAX and string.find(text, "[%z\1-\9\11-\31\127]") == nil
+	return string.find(text, "%S") ~= nil and #text <= Code.RUN_MAX and string.find(text, "[%z\1-\8\11-\31\127]") == nil
 end
 
--- Whether the block runs: a shell block of a known folder (a full path, as
--- lib/actions.luau `act_terminal` takes it) whose code is a `Code.command`.
+-- Whether a folder is one `act_terminal` takes: a full path on one line.
+function Code.folder(cwd: string?): boolean
+	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "%c") == nil
+end
+
+-- Whether the block runs: a shell block of a usable folder whose code is a
+-- `Code.command` and fits in the outbox with it.
 function Code.runs(lang: string?, code: string, cwd: string?): boolean
-	return lang ~= nil and Code.SHELL[lang] == true and cwd ~= nil and string.sub(cwd, 1, 1) == "/" and Code.command(code)
+	return lang ~= nil and Code.SHELL[lang] == true and Code.folder(cwd) and Code.command(code)
+		and Code.size(code) + Code.size(cwd :: string) <= Code.RUN_MAX
 end
 
--- Runs ------------------------------------------------------------------------------------
+-- Renders ----------------------------------------------------------------------------------
 
--- How long a run's glyph breathes at most while the window has not opened its
--- tab (the outbox waits for the window's 1 s poll; an ack ends it sooner).
-Code.RUN_WAIT_MS = 8000
+-- A run waits for the window's ack: at most as long as the window would
+-- still act on its record (TIME.action_expiry_s), so a second click never
+-- queues the same code twice.
+Code.RUN_WAIT_MS = (C.TIME.action_expiry_s + 5) * 1000
+
+-- Each render of the roster: a fresh table of the ids it draws (the one
+-- before stays for a click on it), and ctx.code_runs, the runs that still
+-- wait (the old ones go).
+function Code.view(roster: any, ctx: any)
+	roster.code_prev = roster.code_reg
+	roster.code_reg = {}
+	ctx.code_reg = roster.code_reg
+	local out: { [string]: boolean }? = nil
+	for id, run in roster.code_runs or {} do
+		local now = tern.now() :: number
+		if now - run.at > Code.RUN_WAIT_MS then
+			roster.code_runs[id] = nil
+		else
+			local found = out or {}
+			found[id] = true
+			out = found
+		end
+	end
+	ctx.code_runs = out
+end
 
 -- A run of block `id` went out as action `action`: its glyph breathes and
 -- takes no click until the ack.
@@ -190,29 +236,13 @@ function Code.ran(roster: any, id: string, action: string)
 	require("./fx").render_later(roster, Code.RUN_WAIT_MS + 100)
 end
 
--- The window acked `action` (opened its tab, or failed: lib/actions.luau).
+-- The window acked `action` (opened its tab, failed, or expired it).
 function Code.acked(roster: any, action: string)
 	for id, run in roster.code_runs or {} do
 		if run.action == action then
 			roster.code_runs[id] = nil
 		end
 	end
-end
-
--- ctx.code_runs: the runs that still wait; the old ones go.
-function Code.view(roster: any, ctx: any)
-	local now = tern.now() :: number
-	local out: { [string]: boolean }? = nil
-	for id, run in roster.code_runs or {} do
-		if now - run.at > Code.RUN_WAIT_MS then
-			roster.code_runs[id] = nil
-		else
-			local found = out or {}
-			found[id] = true
-			out = found
-		end
-	end
-	ctx.code_runs = out
 end
 
 return Code

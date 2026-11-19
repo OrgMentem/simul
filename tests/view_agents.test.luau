@@ -74,6 +74,7 @@ local function ctx_of(over)
 		settings = over.settings or SETTINGS,
 		now = NOW,
 		detail = over.detail,
+		code_reg = {}, -- lib/code.luau `Code.view` gives every render one
 	}
 end
 
@@ -241,7 +242,7 @@ do
 	local block = Fake.find(card, function(n) return Fake.has_class(n, "ar-code") end)
 	local acts = {}
 	Fake.walk(block, function(n) if n.p.actions ~= nil then table.insert(acts, n.p.actions.click) end end)
-	check("an open card's code block has a copy icon and no run outside a shell", #acts == 1 and string.match(acts[1], "^code%-copy=%x+$") ~= nil)
+	check("an open card's code block has a copy icon and no run outside a shell", #acts == 1 and string.match(acts[1], "^code%-copy=101:%x+$") ~= nil)
 	check("an open card has the class is-open and is the cursor", Fake.has_class(card, "is-open") and Fake.has_class(card, "is-cursor"))
 	check("an open card names its need sentence", string.find(text_of(card), "Which do you want: migrate now", 1, true) ~= nil)
 	local order = {}

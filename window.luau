@@ -3804,14 +3804,18 @@ local real_verbs = {
 		if pane == nil then
 			return nil, "Tern did not open the tab"
 		end
-		-- A code block's run: typed at the new shell's prompt, then run (the
-		-- shell reads what is typed before its prompt shows; probed 2026-11-19).
+		-- A code block's run: pasted at the new shell's prompt as one bracketed
+		-- paste, then Enter. The shell parses every line before any runs, so a
+		-- `read` in the code reads the terminal, not the next line, and a tab
+		-- is text, not completion (zsh, probed 2026-11-19; the shell reads what
+		-- comes before its prompt shows). act_terminal refused any escape in
+		-- the code, so nothing in it ends the paste.
 		if command ~= nil then
 			local typed, err = pcall(function()
-				cx:run(pane, command .. "\r")
+				cx:run(pane, "\27[200~" .. command .. "\27[201~\r")
 			end)
 			if not typed then
-				return nil, "the tab opened, but the code was not typed: " .. plain_error(err)
+				return nil, "the tab opened, but the code was not pasted: " .. plain_error(err)
 			end
 		end
 		return pane, nil

@@ -258,7 +258,8 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 	local kids: { any } = {}
 	for _, part in layout.parts do
 		if part.md ~= nil then
-			table.insert(kids, U.md(part.md, part.key, ctx, agent.cwd))
+			-- A text cut at LIMIT.full_text may end in a fence its cut closed.
+			table.insert(kids, U.md(part.md, part.key, ctx, agent, ctx.detail ~= nil and ctx.detail.cut == true))
 		elseif part.table ~= nil then
 			table.insert(kids, draw_table(part.table :: Asks.Table, part.key))
 		else

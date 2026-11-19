@@ -358,14 +358,23 @@ on the phone (0.185.0):
 
 - **copy** copies the code; the glyph turns into a check for a moment.
 - **run** (a `bash`, `sh`, `shell`, `zsh`, `fish` or `ksh` block only)
-  opens a terminal tab in the agent's folder, types the code at the
-  shell's prompt and runs it, line by line. The new tab takes the focus.
+  opens a terminal tab in the agent's folder, pastes the code at the
+  shell's prompt as one paste and presses Enter, as if you had pasted it.
+  The new tab takes the focus. While the window has not yet acted, the
+  glyph breathes and takes no tap, so one tap runs the code once.
 
-A block whose fence has not closed (a text cut at a limit, or one omp is
-still writing) stays plain Markdown with no buttons, so half a command
-never copies or runs. A shell block that holds a tab or another control
-character, or more than 8 KiB, has copy only: the terminal would read a
-tab as completion.
+Some blocks keep Tern's own look, with no buttons, so half a command never
+copies or runs:
+
+- A fence that never closes, and everything after it (a text omp is still
+  writing, or an outer fence that holds examples).
+- Every block of a text Simul knows is cut: a message past 64 KiB, an
+  earlier reply that lost its start, a btw answer omp is still writing.
+- The blocks of a folded earlier reply, until you open it.
+
+A shell block with a control character other than a tab, or one too long
+for the roster's outbox (about 7 KiB as JSON, with its folder), has copy
+only.
 
 ![A bash block in an open card with copy and run icons](../assets/screenshots/code-block.png)
 

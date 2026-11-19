@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.185.8
+
+- **The card's rows and pills are 0.183.0's again** (user, 2026-11-19:
+  "go back to 0.183 rows and pills"). On the iPhone's Tern 0.9.27 the
+  native radios and checks of 0.184.0–0.185.7 flipped at the tap, flipped
+  back at once, and showed the answer 2–3 s later; the Mac drew each
+  answer within 1 ms of the change (0.185.7's probe, now gone), and no
+  other tap on the phone was slow. A tap on a row or pill picks through
+  its click again, with no flash. A radio pick no longer moves on to the
+  next field. Kept: 0.185.4's clipped-pill match.
+
 ## Changes in 0.185.7
 
 - **Probe: when a pick's change arrives** (user, 2026-11-19: on the

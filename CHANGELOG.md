@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.186.4
+
+- **Probe: what a form's rows draw** (user, 2026-11-20: Stable's radio
+  shows filled before any tap; after a tap no radio does, while the card
+  kept its answers). Logs `simul probe: rows drawn` with each row's key
+  and tone and the list's selection, whenever they change.
+
 ## Changes in 0.186.3
 
 - **Probe: when the card's answers start and go** (user, 2026-11-19, on

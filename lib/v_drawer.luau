@@ -332,6 +332,8 @@ local function kids_of(node: any, m: Ctx, path: string): { any }
 	return out
 end
 
+local probe_seen: { [string]: string } = {}
+
 -- A form field's options (under the field node at `path`): the card's picks,
 -- Other's text and notes over omp's rows, and Other…'s tap field, in the
 -- wrapper `opts`.
@@ -400,6 +402,19 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 		table.insert(rows, U.node("item", ip))
 	end
 	p.selected = selected
+	-- PROBE (0.186.4): what the rows draw, when it changes.
+	pcall(function()
+		local parts: { string } = {}
+		for _, row in rows do
+			table.insert(parts, tostring(row.p.key) .. ":" .. tostring(row.p.tone))
+		end
+		local line = table.concat(parts, " ") .. " sel=" .. tostring(selected) .. " store=" .. tostring(m.store ~= nil)
+		local seen = probe_seen[mine]
+		if seen ~= line then
+			probe_seen[mine] = line;
+			(tern :: any).log.warn("simul probe: rows drawn", tostring(m.pane), tostring(j), line)
+		end
+	end)
 	-- The options take their taps while one of the card's fields is open (or
 	-- the search): base.css `.ar-keep-active` leaves the finger only buttons,
 	-- fields, links and Tern's clickable nodes (`sf-act`: a node with actions),

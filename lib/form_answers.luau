@@ -351,6 +351,15 @@ function FormAnswers.dialog(state: State): C.Dialog
 	return dialog
 end
 
+-- Whether omp 19's pill `shown` is option `label`: omp clips a long pill
+-- itself, to its first characters and "…", shorter than the card's own clip
+-- (2026-11-19: "No, every pick stayed" showed as "No, every pick stay…",
+-- the store was refused and every native pick in the card reverted).
+local function pill_of(label: string, shown: string): boolean
+	local head = string.match(shown, "^(.-)…$")
+	return head ~= nil and head ~= "" and string.sub(label, 1, #head) == head
+end
+
 -- Whether a field of the form matches one the card shows from the pane.
 local function same_field(field: Form.Field, shown: C.FormField): boolean
 	-- omp 19's folded choice shows no sign of checkboxes, only its first
@@ -372,7 +381,8 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 		return false
 	end
 	for i = 1, count do
-		if clip_option(field.options[i].label) ~= shown.options[i] then
+		local label = field.options[i].label
+		if clip_option(label) ~= shown.options[i] and not (folded and pill_of(label, shown.options[i])) then
 			return false
 		end
 	end

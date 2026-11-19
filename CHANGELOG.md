@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.185.4
+
+- **A pick in the card no longer reverts when omp clips a pill** (user,
+  2026-11-19: "all revert immediately"). omp 19 clips a long option in a
+  folded field's pills to its first characters and "…" ("No, every pick
+  stayed" shows "No, every pick stay…"). The card's answers compared the
+  pill with the option clipped at 80 characters, found another form, and
+  refused it: every native pick then drew the old answer again, and the card
+  said "Answer this form in its pane". A pill that ends in "…" now matches
+  the option it starts. The 0.184.1 diagnostic lines (`native change`,
+  `native redraw`) found it and are gone.
+
 ## Changes in 0.185.3
 
 - **Long turns keep their start.** For most agents Simul read the

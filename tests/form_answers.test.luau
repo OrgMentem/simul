@@ -232,6 +232,19 @@ do
 	else
 		check("card: a store starts from a card with a fold note", false)
 	end
+	-- omp clips a long pill itself, shorter than the card's clip: the store
+	-- still starts (2026-11-19: it did not, and every pick reverted).
+	local long_html = string.gsub(html, "> Tests</label>", "> Tests that run on every push to main</label>")
+	local clipped = table.clone(dialog)
+	local clipped_live = table.clone(dialog.live :: C.Live)
+	clipped_live.fields = table.clone(clipped_live.fields or {})
+	local pills = table.clone(clipped_live.fields[2])
+	pills.options = table.clone(pills.options)
+	pills.options[2] = "Tests that run on e…"
+	clipped_live.fields[2] = pills
+	clipped.live = clipped_live
+	check("card: a store starts when omp clips a pill", pills.folded == true and FormAnswers.start(Form.parse(long_html), clipped, clipped_live) ~= nil)
+	check("card: a clipped pill of another option is no match", FormAnswers.start(Form.parse(html), clipped, clipped_live) == nil)
 	-- A tap on Other picks it at once (the radio leaves Stable); its field
 	-- closing blank puts Stable back; typed text keeps Other.
 	local other_state = FormAnswers.start(Form.parse(html), dialog, dialog.live :: C.Live)

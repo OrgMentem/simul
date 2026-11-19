@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.186.6
+
+- **The probes go** (user, 2026-11-20, on 0.186.5: the tapped radio
+  fills "immediate"). Removes the `simul probe:` lines of 0.186.1,
+  0.186.3 and 0.186.4, and 0.186.2's pick in a row's key: that was a
+  guess at a phone that keeps a node's old state, and the cause was the
+  card drawing omp's picks over its own (0.186.5).
+
 ## Changes in 0.186.5
 
 - **A picked row shows its pick** (user, 2026-11-20: on the iPhone the

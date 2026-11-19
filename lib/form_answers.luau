@@ -728,15 +728,6 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			and (live.of == nil or live.of == tab_count(state))
 			and source ~= nil and (source == state.spec or key_of(source) == state.key)
 		if agent == nil or agent.state ~= "waiting_input" or not same then
-			-- PROBE (0.186.3): why a store goes (the user's iPhone: picks taken,
-			-- not shown). Goes once the cause is known.
-			pcall(function()
-				(tern :: any).log.warn("simul probe: store dropped", tostring(pane), "agent=" .. tostring(agent ~= nil),
-					"state=" .. tostring(agent and agent.state), "live=" .. tostring(live ~= nil),
-					"form=" .. tostring(live and live.form), "step=" .. tostring(live and live.step),
-					"of=" .. tostring(live and live.of), "source=" .. tostring(source ~= nil),
-					"key=" .. tostring(source ~= nil and key_of(source) == state.key))
-			end)
 			states[pane] = nil
 			if agent ~= nil and FormAnswers.mine(shown) then
 				agent.dialog = truth

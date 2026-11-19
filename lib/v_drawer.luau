@@ -332,8 +332,6 @@ local function kids_of(node: any, m: Ctx, path: string): { any }
 	return out
 end
 
-local probe_seen: { [string]: string } = {}
-
 -- A form field's options (under the field node at `path`): the card's picks,
 -- Other's text and notes over omp's rows, and Other…'s tap field, in the
 -- wrapper `opts`.
@@ -352,30 +350,20 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 		if type(item) ~= "table" or item.k ~= "item" then
 			continue
 		end
-		-- A row's key carries its pick: a pick draws the row anew rather than
-		-- patching its tone (the user's iPhone, 2026-11-19: a tapped row took the
-		-- highlight but not the pick's mark, while the card's answers took
-		-- the pick; 0.185.4–0.185.5 saw that phone keep a node's old state
-		-- under a patch and draw a new key right).
-		local tail = string.match(item.id, "/([^/]+)$") or ""
-		local at = tonumber(string.match(tail, "^o(%d+)$"))
-		local on = false
-		if lf ~= nil and at ~= nil then
-			on = lf.picked[at + 1] == true
-		elseif lf ~= nil and tail == "other" then
-			on = (lf.own or "") ~= "" or lf.other_on == true
-		end
-		local ikey = V.key(item.id) .. (if on then "_on" else "")
+		local ikey = V.key(item.id)
 		local ipath = mine .. "." .. ikey
 		local ip = table.clone(item.p or {})
 		ip.key = ikey
+		local tail = string.match(item.id, "/([^/]+)$") or ""
+		local at = tonumber(string.match(tail, "^o(%d+)$"))
 		if at ~= nil then
 			local n = at + 1
 			m.s.nodes[ipath] = { kind = "row", field = j, n = n, multi = multi, form = true }
 			if lf ~= nil then
-				ip.tone = if on then "accent" else nil
-				ip.icon = if on and multi then "check" else nil
-				local noted = note_detail(if lf.notes ~= nil then lf.notes[tostring(n)] else nil, on)
+				local picked = lf.picked[n] == true
+				ip.tone = if picked then "accent" else nil
+				ip.icon = if picked and multi then "check" else nil
+				local noted = note_detail(if lf.notes ~= nil then lf.notes[tostring(n)] else nil, picked)
 				if noted ~= nil then
 					ip.detail = noted
 				end
@@ -389,6 +377,7 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 			if lf ~= nil then
 				local own = lf.own or ""
 				-- Picked from the tap that opened its field, before any text.
+				local on = own ~= "" or lf.other_on == true
 				ip.label = if own ~= "" then { span("Other: ", "muted"), span((string.gsub(own, "%s+", " "))) } else { span("Other…") }
 				ip.tone = if on then "accent" else nil
 				ip.icon = if on and multi then "check" else nil
@@ -402,19 +391,6 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 		table.insert(rows, U.node("item", ip))
 	end
 	p.selected = selected
-	-- PROBE (0.186.4): what the rows draw, when it changes.
-	pcall(function()
-		local parts: { string } = {}
-		for _, row in rows do
-			table.insert(parts, tostring(row.p.key) .. ":" .. tostring(row.p.tone))
-		end
-		local line = table.concat(parts, " ") .. " sel=" .. tostring(selected) .. " store=" .. tostring(m.store ~= nil)
-		local seen = probe_seen[mine]
-		if seen ~= line then
-			probe_seen[mine] = line;
-			(tern :: any).log.warn("simul probe: rows drawn", tostring(m.pane), tostring(j), line)
-		end
-	end)
 	-- The options take their taps while one of the card's fields is open (or
 	-- the search): base.css `.ar-keep-active` leaves the finger only buttons,
 	-- fields, links and Tern's clickable nodes (`sf-act`: a node with actions),

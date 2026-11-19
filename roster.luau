@@ -3543,9 +3543,6 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 		return nil
 	end
 	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
-	pcall(function()
-		tern.log.warn("simul probe: store start", tostring(agent.pane), "made=" .. tostring(state ~= nil))
-	end)
 	if state ~= nil then
 		roster.forms[agent.pane] = state
 		roster.ui.form_refused = nil
@@ -3589,26 +3586,16 @@ end
 -- once; a Submit with no error sends them. Returns what `apply` said, or nil
 -- (no store, or the answers are already on their way).
 local function form_change(roster: Roster, agent: C.Agent, change: { [string]: any }): string?
-	-- PROBE (0.186.1, user, 2026-11-19: "none of the picks worked"): what a
-	-- pick in the card did. Goes once the cause is known.
-	local function probe(what: string)
-		pcall(function()
-			tern.log.warn("simul probe: form change", what, tostring(agent.pane), tostring(change.field), tostring(change.pick))
-		end)
-	end
 	if Model.answering(roster.ui, agent) ~= nil then
-		probe("answering")
 		notice(roster, "The answers are on their way")
 		return nil
 	end
 	local state = form_store(roster, agent)
 	if state == nil then
-		probe("no-store")
 		return nil
 	end
 	local FormAnswers = require("./lib/form_answers")
 	local said = FormAnswers.apply(state, change)
-	probe("said=" .. tostring(said))
 	FormAnswers.show(state, agent)
 	if said == "ready" then
 		form_submit(roster, agent, state)
@@ -6396,13 +6383,6 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
-		-- PROBE (0.186.1): every event from the ask card, as it arrives.
-		pcall(function()
-			local id = (ev :: any).id
-			if type(id) == "string" and string.find(id, ".ask.", 1, true) ~= nil then
-				tern.log.warn("simul probe: event", tostring(ev.ev), tostring((ev :: any).act), tostring((ev :: any).item), tostring((ev :: any).value), id)
-			end
-		end)
 		-- The home window stored this roster's list or acks: look now. Not
 		-- input: no double tap, scroll restore or settle changes.
 		if ev.ev == "action" and ev.act == C.WAKE_ACT then
@@ -6495,11 +6475,6 @@ tern.block.define("roster", {
 				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
-			pcall(function()
-				if string.match(ev.act, "^answer") or string.match(ev.act, "^drawer") then
-					tern.log.warn("simul probe: action", ev.act, tostring(ev.value), tostring(ev.id))
-				end
-			end)
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil
 			if value == nil then
 				-- Tern splits `name=value` itself; this covers an unsplit one.

@@ -76,11 +76,13 @@ local function stream_of(detail: C.Detail): string?
 	return if stream ~= nil and started ~= nil then tostring(started) .. ":" .. tostring(stream.answers_at or 0) else nil
 end
 
+-- `after` kinds: a list draws an "After …" line (open_text), even an empty
+-- one; nil draws none.
 local function same_kinds(a: { string }?, b: { string }?): boolean
-	local x, y = a or {}, b or {}
-	if #x ~= #y then return false end
-	for i, kind in x do
-		if kind ~= y[i] then return false end
+	if a == nil or b == nil then return a == b end
+	if #a ~= #b then return false end
+	for i, kind in a do
+		if kind ~= b[i] then return false end
 	end
 	return true
 end

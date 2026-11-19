@@ -3641,11 +3641,18 @@ end
 -- keeps its text in the card's answers until Submit (`form_text`).
 -- A send to a working agent (Model.steers) needs `mode`: without one, its card
 -- shows the modes first (`ui.choosing`), and the pick sends.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?)
+-- `still`: a send drawn for one turn (a quick reply's option or a sign-in's
+-- done) goes only while it holds, also when a cold cache held the send first
+-- (lib/v_cold.luau): the turn may have changed meanwhile.
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?)
 	local ui = roster.ui
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
+		return
+	end
+	if still ~= nil and not still() then
+		notice(roster, "Not sent: the agent asks something else now")
 		return
 	end
 	if prompt == nil and submitted == nil then
@@ -3774,7 +3781,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
-		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal) end,
+		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still) end,
 		function(command) do_send(roster, pane, "/" .. command, nil) end) then
 		save_now(roster)
 		leave_editor(roster)
@@ -5481,12 +5488,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(pane_text or "")
 		local k = tonumber(k_text or "")
 		local Asks = require("./lib/asks")
+		local function option(): string?
+			local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
+			local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
+			local same = k ~= nil and #it == 1 and it[1].answer == "choice" and Asks.pick_key(it[1], k) == key_text
+			return if same then (it[1].options :: { string })[k :: number] else nil
+		end
 		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
-		local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
-		local same = k ~= nil and #it == 1 and it[1].answer == "choice" and Asks.pick_key(it[1], k) == key_text
-		local text = if same then (it[1].options :: { string })[k :: number] else nil
+		local text = option()
 		if agent ~= nil and text ~= nil and Model.can_send(agent) then
-			do_send(roster, agent.pane, text, nil, nil, true)
+			do_send(roster, agent.pane, text, nil, nil, true, function(): boolean
+				return option() == text
+			end)
 		end
 	elseif act == "quick-done" then
 		-- The bar's "done" for a turn whose one ask is a sign-in
@@ -5495,10 +5508,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- (Asks.signin_key).
 		local pane_text, key_text = string.match(value or "", "^(%d+):(%x*)$")
 		local Asks = require("./lib/asks")
+		local function asked(): boolean
+			local agent = if pane_text ~= nil then Route.Crew.agent(Search.current(roster, os.time()), tonumber(pane_text) :: number) else nil
+			local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
+			return agent ~= nil and #it == 1 and it[1].group == "sign_in" and Asks.signin_key(agent, it[1]) == key_text
+		end
 		local agent = if pane_text ~= nil then Route.Crew.agent(Search.current(roster, os.time()), tonumber(pane_text) :: number) else nil
-		local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
-		if agent ~= nil and #it == 1 and it[1].group == "sign_in" and Asks.signin_key(agent, it[1]) == key_text and Model.can_send(agent) then
-			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true)
+		if agent ~= nil and asked() and Model.can_send(agent) then
+			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true, asked)
 		end
 	elseif act == "answer" or act == "answer-check" then
 		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.

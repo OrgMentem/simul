@@ -427,8 +427,9 @@ ask_shots() {
 	scenario palette
 	open_title MAILROOM
 	# Yes on the decision (ask 2 of 2) moves the pop-out to the question
-	# (1 of 2); the steps are quiet marks.
-	t click '.ar-card.is-open .ar-mk.is-decide'
+	# (1 of 2); the steps are quiet marks. The tap goes on the badge: the
+	# decision's mark wraps, and the middle of its box is no mark.
+	t click '.ar-card.is-open .ar-mk.is-decide .ar-mk-n'
 	t click '.ar-mk-pick[title$=": yes"]'
 	shot ask-marks
 	t ctl phone on

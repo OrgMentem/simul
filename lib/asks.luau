@@ -421,8 +421,10 @@ function Asks.prefixes(items: { Item }): { [number]: string }
 		return false
 	end
 	for _, it in order do
-		-- An older start that today's words begin with cannot move: then
-		-- only today's starts count.
+		-- An older start that today's words begin with cannot move (a need
+		-- with a colon that begins another request's need): then only
+		-- today's starts count, and a line saved before 0.186.0 in that
+		-- turn may read as the later request.
 		local function free(with_older: boolean): string?
 			local head = words[it.n] .. ": "
 			local again = 1

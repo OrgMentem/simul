@@ -1387,13 +1387,16 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	local first = true
 	local function slice()
 		if sources()[pane] ~= link or extract_key(link) ~= key or link.read_gen ~= gen then
-			-- A read stopped after some of its lines were folded: its offset
-			-- did not move, so going on from it would fold them twice. It
-			-- starts over instead (a new read_gen already did).
-			if not first and sources()[pane] == link and link.read_gen == gen then
+			-- A read of a feed's detail that stopped after some of its lines
+			-- were folded: its offset did not move, so going on from it would
+			-- fold them twice. It starts over instead (a new read_gen already
+			-- did). A pane with no feed keeps its offset, as before: its facts
+			-- come only from this read, and one that starts over sees only the
+			-- last progress_first_bytes.
+			if not first and link.feed_fresh and sources()[pane] == link and link.read_gen == gen then
 				link.read, link.detail_facts = nil, nil
 				link.read_gen = (link.read_gen or 0) + 1
-				if link.feed_fresh then Transcript.hold(pane, link.feed_value) end
+				Transcript.hold(pane, link.feed_value)
 			end
 			return done()
 		end

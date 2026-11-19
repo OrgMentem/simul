@@ -215,6 +215,11 @@ function U.keep_scroll(class: string, children: { any }, key: string, active: bo
 	return U.div(class .. (if active then " ar-keep-active" else ""), { U.div("ar-keep-inner", inner, "inner") }, key)
 end
 
+function U.initial(label: string): string
+	local start = string.find(label, "[%w\128-\255]") or 1
+	return string.sub(label, start, (utf8.offset(label, 2, start) or (#label + 1)) - 1)
+end
+
 -- A project's mark (user, 2026-11-01: "would be nice if it showed the logo of
 -- each project"): its logo, the PNG whose path the settings give for the
 -- project (`logos` holds the blob ids the roster made, ctx.logos), else the
@@ -222,7 +227,7 @@ end
 -- the parent's `is-c<n>` gives. Never a dot: a dot is an agent's lamp. The
 -- unknown project ("") has none. The projects view's card headers, the
 -- new-agent form's project cards and the agents view's card headers use it.
-function U.tile(name: string, logos: { [string]: string }?): any?
+function U.tile(name: string, logos: { [string]: string }?, label: string?): any?
 	if name == "" then
 		return nil
 	end
@@ -230,7 +235,7 @@ function U.tile(name: string, logos: { [string]: string }?): any?
 	if blob ~= nil then
 		return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
 	end
-	return U.text("ar-ptile", string.match(name, "%w") or string.sub(name, 1, 1), "tile")
+	return U.text("ar-ptile", U.initial(label or name), "tile")
 end
 
 export type Tone = "warn" | "bad" | "ok"

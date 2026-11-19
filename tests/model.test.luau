@@ -961,6 +961,19 @@ do
 	check("logos: at most the limit, the same ones by name", count == C.LIMIT.logos and kept.p001 ~= nil and kept[string.format("p%03d", C.LIMIT.logos + 1)] == nil)
 end
 
+do
+	local names = C.read_display_names({ one = "  First  ", two = "Deux", blank = " ", bad = 42 })
+	local settings: any = { display_names = names }
+	check("display names: valid names survive independently", C.project_label(settings, "one") == "First" and C.project_label(settings, "two") == "Deux")
+	check("display names: missing or invalid labels use the canonical name", C.project_label(nil, "one") == "one" and C.project_label(settings, "blank") == "blank" and names.bad == nil)
+	local full = string.rep("é", C.LIMIT.display_name)
+	check("display names: limit counts Unicode code points", C.display_name(full) == full and C.display_name(full .. "é") == nil)
+	check("display names: reject embedded controls and invalid UTF-8", C.display_name("a\nb") == nil and C.display_name("\255") == nil)
+	names.one = nil
+	settings.display_names = C.read_display_names(names)
+	check("display names: a reset preserves the other project on reload", C.project_label(settings, "one") == "one" and C.project_label(settings, "two") == "Deux")
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

@@ -33,7 +33,7 @@
 --   quick action of the settings sheet is being edited) · sheet:settings-model
 --   (the classifier model row's list has the typing)
 --   · search (the search editor) · not-search (any other editor)
---   · page (a project's page is open) · page-edit (its logo path is edited)
+--   · page (a project's page is open) · page-edit (one of its fields owns the keys)
 
 export type Key = {
 	scope: string,
@@ -93,7 +93,8 @@ local KEYS: { Key } = {
 	-- A project's page (lib/v_page.luau) takes the view's place; `n`, `?` and `,`
 	-- keep their meaning there and the header has their buttons.
 	{ scope = "page", keys = { "esc" }, label = "Back to the projects", act = "page-close", when = "page" },
-	{ scope = "page", keys = { "⏎" }, label = "Save the logo path", act = "page-logo-save", when = "page-edit" },
+	{ scope = "page", keys = { "e" }, label = "Edit display name", act = "page-title", when = "page" },
+	{ scope = "page", keys = { "⏎" }, label = "Save the field", act = "page-edit-save", when = "page-edit" },
 	{ scope = "page", keys = { "esc" }, label = "Stop editing", act = "page-edit-cancel", when = "page-edit" },
 
 	-- The open card, in either view.

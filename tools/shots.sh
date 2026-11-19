@@ -1042,6 +1042,10 @@ if [ "${1:-}" = native ]; then
 	t key 2
 	t click '.ar-pbox .ar-pname'
 	shot page-wide-dark
+	t click '.ar-pg-title-field .sf-editor'
+	t type 'Release desk'
+	shot page-display-name
+	t key escape
 	t ctl phone on
 	t size 390 844
 	shot page-phone

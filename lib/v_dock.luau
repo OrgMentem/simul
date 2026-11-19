@@ -50,7 +50,7 @@ local HIGH: { [string]: boolean } = {
 	["sheet-keys"] = true, -- the header has no keys icon: `?` stays in the dock
 	["search-keep"] = true, ["search-clear"] = true,
 	["new-next"] = true, ["new-back"] = true,
-	["page-close"] = true, ["page-logo-save"] = true, ["page-edit-cancel"] = true,
+	["page-close"] = true, ["page-title"] = true, ["page-edit-save"] = true, ["page-edit-cancel"] = true,
 }
 
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works

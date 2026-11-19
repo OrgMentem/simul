@@ -43,6 +43,7 @@ return {
  read=Cross.read,
  publish=publish_rosters,status=function() return status_segments(lanes) end,
  dismiss=dismiss,restart_outdated=restart_outdated,
+ change_setting=change_setting,
  finished=T.events.agent_finished,
 }
 end

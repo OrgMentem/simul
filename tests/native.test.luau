@@ -245,6 +245,10 @@ do
 	check("the page's logo field is its path", Native.path(r, h) == Page.PATH)
 	check("the logo path takes an edit", Native.event(r, edit(Page.PATH, 2, 2, "", 2, 6), h) and r.ui.page.edit.cursor == 2)
 	check("an edit for another field is ignored", not Native.event(r, edit("main.x", 0, 0, "", 0, 6), h))
+	r.ui.page.edit = { kind = "title", text = "Raven", cursor = 5 }
+	check("the title takes native edits at its own path", Native.path(r, h) == Page.TITLE
+		and Native.event(r, edit(Page.TITLE, 0, 5, "Bird", 4, 5), h) and r.ui.page.edit.text == "Bird")
+	check("a stale logo edit cannot change the title", not Native.event(r, edit(Page.PATH, 0, 4, "", 0, 4), h))
 	r.ui.page = nil
 end
 

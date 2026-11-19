@@ -110,6 +110,7 @@ type Roster = {
 	settings: C.Settings,
 	settings_sig: string,
 	pending: { [string]: { value: any, expires: number } },
+	pending_names: { [string]: { id: string, label: string?, expires: number } },
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
@@ -340,6 +341,7 @@ local function read_settings(raw: any): C.Settings
 		colors = C.read_colors(if type(raw) == "table" then raw.colors else nil),
 		pins = C.read_pins(if type(raw) == "table" then raw.pins else nil),
 		primary = C.read_primary(if type(raw) == "table" then raw.primary else nil),
+		display_names = C.read_display_names(if type(raw) == "table" then raw.display_names else nil),
 	}
 end
 
@@ -370,6 +372,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.project_root),
 		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
+		map_sig(s.display_names),
 	}, "|")
 end
 
@@ -403,14 +406,27 @@ local function sync_settings(roster: Roster, now: number): boolean
 			values[name] = pending.value
 		end
 	end
+	local names = effective.display_names
+	if names then
+		for project, pending in roster.pending_names do
+			if now >= pending.expires then
+				roster.pending_names[project] = nil
+			else
+				names[project] = pending.label
+			end
+		end
+	end
 	local sig = settings_sig(effective)
 	if sig == roster.settings_sig then
 		return false
 	end
+	local refresh_search = Search.active(roster.ui) and map_sig(roster.settings.display_names) ~= map_sig(effective.display_names)
 	roster.settings, roster.settings_sig = effective, sig
 	if effective.domain_focus ~= true and (roster.focus_view ~= nil or roster.focus_override ~= nil) then
 		Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), false);
 		(roster :: any).focus_order = true
+	elseif refresh_search then
+		Search.refresh(roster, Past.view(now), Layers.view(), now, false)
 	end
 	return true
 end
@@ -1558,9 +1574,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		return changed
 	end
 	if final then
-		if record.act == "settings" and status ~= "done" then
-			local name = if record.payload ~= nil then record.payload.name else nil
-			if type(name) == "string" then
+		if record.act == "settings" and record.payload ~= nil then
+			local name, value = record.payload.name, record.payload.value
+			if name == "display_names" and type(value) == "table" and type(value.project) == "string" then
+				local pending = roster.pending_names[value.project]
+				if pending and pending.id == id then roster.pending_names[value.project] = nil end
+			elseif status ~= "done" and type(name) == "string" then
 				roster.pending[name] = nil
 			end
 		end
@@ -3090,14 +3109,25 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 	end
 end
 
--- Saves a settings map a project's page edits (logos, colors, pins or
--- primary: project name -> value, all of them) for every window; it shows at
--- once and stays until the window's value agrees.
+-- Saves a project's settings map for every window. It shows at once and stays
+-- until the window's value agrees.
 local function commit_map(roster: Roster, name: string, value: any)
-	if make_action(roster, "settings", nil, nil, { name = name, value = value }) ~= nil then
-		roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
-		;(roster.settings :: any)[name] = value
-		roster.settings_sig = settings_sig(roster.settings)
+	-- Send only the edited name. A second roster can have an older map.
+	local project = if name == "display_names" and roster.ui.page then roster.ui.page.name else nil
+	if name == "display_names" and (not project or project == "") then return end
+	local change = if project then { project = project, label = value[project] or "" } else value
+	local record = make_action(roster, "settings", nil, nil, { name = name, value = change })
+	if not record then return end
+	local now = os.time()
+	if project then
+		roster.pending_names[project] = { id = record.id, label = value[project], expires = now + PENDING_S }
+	else
+		roster.pending[name] = { value = value, expires = now + PENDING_S }
+	end
+	;(roster.settings :: any)[name] = value
+	roster.settings_sig = settings_sig(roster.settings)
+	if project and Search.active(roster.ui) then
+		Search.refresh(roster, Past.view(now), Layers.view(), now, false)
 	end
 end
 
@@ -4528,7 +4558,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 				local result, payload = (TextEdit.key :: any)(page.edit, key, false)
 				if result == "submit" then
-					perform(roster, "page-logo-save", nil, nil, nil)
+					perform(roster, "page-edit-save", nil, nil, nil)
 				elseif result == "cut" then
 					copy_text(roster, payload)
 				end
@@ -5444,10 +5474,11 @@ local function on_focus(roster: Roster, id: string)
 		open_sheet(roster, "new", nil)
 		return
 	end
-	if id == require("./lib/v_page").PATH and ui.sheet == nil then
-		-- A tap on the open page's logo field edits the path.
-		if ui.page ~= nil and ui.page.edit == nil then
-			perform(roster, "page-logo", nil, nil, nil)
+	local Page = require("./lib/v_page")
+	if ui.sheet == nil and ui.page ~= nil and (id == Page.TITLE or id == Page.PATH) then
+		local title = id == Page.TITLE
+		if ui.page.edit == nil or (ui.page.edit.kind == "title") ~= title then
+			perform(roster, if title then "page-title" else "page-logo", nil, nil, nil)
 		end
 		return
 	end
@@ -5775,6 +5806,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		settings = settings,
 		settings_sig = settings_sig(settings),
 		pending = {},
+		pending_names = {},
 		stamps = {},
 		outbox = {},
 		out_dirty = false,

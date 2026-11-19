@@ -108,7 +108,7 @@ export type State = {
 	domain_focus: boolean?,
 	editing: boolean,
 	page: boolean, -- a project's page is open (lib/v_page.luau)
-	page_edit: boolean, -- its logo path is being edited
+	page_edit: boolean, -- a project page field owns the keys
 	search: boolean?,
 	focus_panel: boolean?,
 	new_step: number?,
@@ -550,8 +550,7 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 				include = include and (row.act == "sheet-cancel" or string.sub(row.act or "", 1, 13) == "settings-page")
 			end
 		elseif state.page then
-			-- An open page takes the view's place: its own keys alone (the
-			-- logo path's field has its own while it is edited).
+			-- An open page takes the view's place, including while a page field owns the keys.
 			include = scope == "page"
 		elseif Route.holds(state, "focus-panel") then
 			include = scope == "focus"
@@ -812,14 +811,14 @@ local function editor_key(state: State, key: any): Command?
 end
 
 -- An open project page: esc goes back, `n` starts an agent in its primary
--- folder, `?` and `,` open their sheets; while the logo path is edited the
--- field takes the keys, ⏎ saves and esc stops.
+-- folder, `?` and `,` open their sheets; while a page field owns the keys,
+-- ⏎ saves and esc stops.
 local function page_key(state: State, key: any): Command?
 	if state.page_edit then
 		if is_escape(key) then
 			return { act = "page-edit-cancel" }
 		elseif key.name == "enter" and plain(key) then
-			return { act = "page-logo-save" }
+			return { act = "page-edit-save" }
 		end
 		return if editor_owns(key) then { act = "page-key", key = key } else nil
 	end
@@ -829,6 +828,8 @@ local function page_key(state: State, key: any): Command?
 	local k = char(key)
 	if is_escape(key) then
 		return { act = "page-close" }
+	elseif k == "e" then
+		return { act = "page-title" }
 	elseif k == "n" then
 		return { act = "page-new" }
 	elseif k == "?" then

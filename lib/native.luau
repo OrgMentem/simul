@@ -49,7 +49,7 @@ function Native.path(roster: any, hooks: Hooks): string?
 	if ui.sheet ~= nil then
 		return Sheets.field_path(ui.sheet)
 	elseif ui.page ~= nil and ui.page.edit ~= nil then
-		return Page.PATH
+		return if ui.page.edit.kind == "title" then Page.TITLE else Page.PATH
 	elseif ui.search_open then
 		return Search.ROW
 	elseif ui.editing ~= nil then
@@ -131,7 +131,7 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		end
 		return true
 	elseif ui.page ~= nil then
-		-- A project page's logo path: one line.
+		-- Both project page fields take one line.
 		return ui.page.edit ~= nil and (TextEdit.native :: any)(ui.page.edit, ev, true) ~= nil
 	elseif ui.search_open then
 		local result = (TextEdit.native :: any)(Search.buffer(ui), ev, true)

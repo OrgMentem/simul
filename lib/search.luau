@@ -71,9 +71,14 @@ function Search.close(ui: C.Ui, clear: boolean)
 	if clear then TextEdit.set(Search.buffer(ui), "") end
 end
 
+local function project_terms(name: string, names: { [string]: string }?): string
+	local label = if names then names[name] else nil
+	return if label then name .. "\n" .. label else name
+end
+
 -- `keep(cwd)`: whether a closed session's folder is in the areas in view (nil:
 -- every folder).
-function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?): Result?
+function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?, names: { [string]: string }?): Result?
 	list = Search.Focus.list(list, view, ui)
 	if list == nil or not Search.active(ui) then
 		-- A cleared search ends a refusal of the closed sessions that came by themselves.
@@ -82,6 +87,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	end
 	local words = Search.words(Search.buffer(ui).text)
 	local cards: { [string]: string } = {}
+	local archive_labels: { [string]: string }? = if names then {} else nil
 	local visible = table.clone(list)
 	visible.agents = {}
 	local projects: { [string]: { C.Agent } } = {}
@@ -90,10 +96,14 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	local crews: { [number]: boolean } = {}
 	for _, project in Model.projects(list, now) do
 		if project.cwd ~= nil then cards[project.cwd] = project.name end
-		local whole = Search.matches(words, project.name, nil, project.cwd)
+		local terms = project_terms(project.name, names)
+		if archive_labels and project.cwd and names and names[project.name] then
+			archive_labels[project.cwd] = string.lower(names[project.name])
+		end
+		local whole = Search.matches(words, terms, nil, project.cwd)
 		local rows: { C.Agent } = {}
 		for _, agent in project.agents do
-			local match = Search.matches(words, agent.title, agent.project, agent.cwd)
+			local match = Search.matches(words, agent.title, terms, agent.cwd)
 			if match then
 				matched[agent.pane] = true
 				if agent.crew then crews[agent.crew] = true end
@@ -102,7 +112,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		end
 		local kept: { C.PastSession } = {}
 		for _, session in (if project.cwd ~= nil then past[project.cwd] or {} else {}) do
-			if whole or Search.matches(words, session.title, project.name, project.cwd) then
+			if whole or Search.matches(words, session.title, terms, project.cwd) then
 				table.insert(kept, session)
 			end
 		end
@@ -125,7 +135,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	local background: { C.Background } = {}
 	for _, row in list.background or {} do
 		local window = "window:" .. (if row.window == "" then "first" else row.window)
-		if Search.matches(words, row.title .. "\n" .. window, row.project, row.cwd) then
+		if Search.matches(words, row.title .. "\n" .. window, project_terms(row.project, names), row.cwd) then
 			table.insert(background, row)
 		end
 	end
@@ -136,7 +146,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		if row.file ~= nil then skip[row.file] = true end
 	end
 	local all: { Archive.Entry } = {}
-	for _, entry in Archive.matches(words, now, keep) do
+	for _, entry in Archive.matches(words, now, keep, archive_labels) do
 		if not skip[entry.file] then table.insert(all, entry) end
 	end
 	local live = #visible.agents + #background
@@ -175,11 +185,12 @@ end
 -- rebuilds the pure projection, keeping Areas.which out of every render.
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
 	local list, ui = roster.list, roster.ui
+	local names = if roster.settings then roster.settings.display_names else nil
 	Search.Focus.resolve(roster)
 	if roster.focus_view == nil then
 		roster.focus_scope, roster.focus_past, roster.focus_layers, roster.focus_folders = nil, nil, nil, nil
 		roster.focus_others = nil
-		roster.filtered = Search.derive(list, past, ui, now)
+		roster.filtered = Search.derive(list, past, ui, now, nil, nil, names)
 		return
 	end
 	-- The closed sessions' folders get their areas too (lib/archive.luau), so
@@ -205,7 +216,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_counts = Search.Counts.build(roster, now)
 	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now, nil, if view == nil then nil else function(cwd: string): boolean
 		return C.in_view(if folders ~= nil then folders[cwd] else nil, view)
-	end)
+	end, names)
 end
 
 function Search.current(roster: any, now: number): C.List?

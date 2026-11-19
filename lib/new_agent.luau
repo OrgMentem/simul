@@ -16,6 +16,7 @@ NewAgent.ROW = "main.app.row.plus.new.field.editor"
 
 export type Project = {
 	name: string, cwd: string, color: number, agents: { C.Agent },
+	label: string?,
 	needs: number, working: number, idle: number, last: number,
 	past: { C.PastSession }, custom: boolean?,
 }
@@ -44,6 +45,7 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 			for _, session in past do last = math.max(last, session.at) end
 			table.insert(out, {
 				name = project.name, cwd = cwd, color = project.color, agents = project.agents,
+				label = if ctx.settings and ctx.settings.display_names then ctx.settings.display_names[project.name] else nil,
 				needs = project.needs, working = project.working, idle = project.idle,
 				last = last, past = past,
 			})
@@ -58,7 +60,9 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 end
 
 local function matches(project: Project, q: string): boolean
-	return q == "" or string.find(string.lower(project.name), q, 1, true) ~= nil or string.find(string.lower(project.cwd), q, 1, true) ~= nil
+	return q == "" or string.find(string.lower(project.name), q, 1, true) ~= nil
+		or (project.label ~= nil and string.find(string.lower(project.label), q, 1, true) ~= nil)
+		or string.find(string.lower(project.cwd), q, 1, true) ~= nil
 end
 
 -- Whether `query` is a message typed too early: text that names no project and

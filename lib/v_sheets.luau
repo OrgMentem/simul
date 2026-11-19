@@ -189,13 +189,13 @@ local function sheet_node(kind: string, parts: { any }): any
 	return U.div("ar-sheet is-" .. kind, parts, "sheet")
 end
 
-local function agent_line(agent: C.Agent?, fallback: string): any
+local function agent_line(ctx: C.ViewCtx, agent: C.Agent?, fallback: string): any
 	if agent == nil then
 		return U.div("ar-sheet-agent", { U.text("ar-sheet-agent-t", fallback, "t") }, "agent")
 	end
 	local children = { U.lamp(agent.state), U.text("ar-sheet-agent-t", agent.title) }
 	if agent.project ~= "" then
-		table.insert(children, U.text("ar-faint", agent.project))
+		table.insert(children, U.text("ar-faint", C.project_label(ctx.settings, agent.project)))
 	end
 	return U.div("ar-sheet-agent", children, "agent")
 end
@@ -468,12 +468,12 @@ local function window_of(key: string): string
 end
 
 -- A background agent's line in its sheets: lamp, title, project and window.
-local function background_line(row: C.Background): any
+local function background_line(ctx: C.ViewCtx, row: C.Background): any
 	local where = window_of(row.window)
 	return U.div("ar-sheet-agent", {
 		U.lamp(if row.working then "working" else "idle"),
 		U.text("ar-sheet-agent-t", row.title),
-		U.text("ar-faint", if row.project ~= "" then row.project .. " · " .. where else where),
+		U.text("ar-faint", if row.project ~= "" then C.project_label(ctx.settings, row.project) .. " · " .. where else where),
 	}, "agent")
 end
 
@@ -486,7 +486,7 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local where = "its window"
 	if row ~= nil then
 		where = window_of(row.window)
-		table.insert(body, background_line(row))
+		table.insert(body, background_line(ctx, row))
 		if row.working then
 			table.insert(body, U.text("ar-sheet-p", "It is working: its turn stops", "working"))
 		end
@@ -502,7 +502,7 @@ end
 local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local row = Route.extra(sheet).background
 	if row ~= nil then
-		local body: { any } = { background_line(row) }
+		local body: { any } = { background_line(ctx, row) }
 		if row.working then
 			table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 		end
@@ -514,7 +514,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane)
 	local title = title_of(ctx.list, sheet)
-	local body: { any } = { agent_line(agent, title) }
+	local body: { any } = { agent_line(ctx, agent, title) }
 	if agent ~= nil and agent.state == "working" then
 		table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 	end
@@ -534,7 +534,7 @@ local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	return sheet_node("interrupt", {
 		Sheets.head("warning", "Interrupt " .. title .. "?", "This sends ctrl-c to its turn."),
 		U.div("ar-sheet-b", {
-			agent_line(Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
+			agent_line(ctx, Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
 			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),
 		}, "body"),
 		confirm_foot(sheet, "Interrupt", true, true),

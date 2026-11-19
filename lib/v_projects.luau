@@ -467,14 +467,14 @@ local function deadline_label(deadline: number, now: number): string?
 end
 
 -- What the project's right-click menus (menus.luau) offer.
-local function facts_of(box: Box): Menus.ProjectFacts
+local function facts_of(box: Box, settings: C.Settings): Menus.ProjectFacts
 	local needs = 0
 	for _, agent in box.rows do
 		if agent.lane == "needs" then
 			needs += 1
 		end
 	end
-	return { name = box.project.name, cwd = box.project.cwd, needs = needs, key = tostring(box.index) }
+	return { name = box.project.name, label = C.project_label(settings, box.project.name), cwd = box.project.cwd, needs = needs, key = tostring(box.index) }
 end
 
 -- What a folded card hides, after its name: how many agents and, in the
@@ -511,7 +511,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	-- A tap on the mark or the name opens the project's page; the rest of the
 	-- header still folds the card.
 	local page = if project.name ~= "" then "page-open=" .. project.name else nil
-	local mark = U.tile(project.name, ctx.logos)
+	local label = C.project_label(ctx.settings, project.name)
+	local mark = U.tile(project.name, ctx.logos, label)
 	if mark ~= nil then
 		if page ~= nil then
 			mark.p.actions = { click = page }
@@ -519,7 +520,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		end
 		table.insert(children, mark)
 	end
-	local name_node = U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name")
+	local name_node = U.text("ar-pname", if project.name == "" then UNKNOWN else label, "name")
 	if page ~= nil then
 		name_node.p.actions = { click = page }
 		name_node.p.title = "Open the project's page"
@@ -541,13 +542,13 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	-- on the project UI"), then the plus, which opens the form in the primary
 	-- folder; the unknown project has no page and no directory.
 	if page ~= nil then
-		table.insert(children, U.ibutton("page", "sliders", "Settings for " .. project.name, page, "is-plus"))
+		table.insert(children, U.ibutton("page", "sliders", "Settings for " .. label, page, "is-plus"))
 	end
 	local primary = Page.primary(ctx, project)
 	if primary ~= nil then
 		table.insert(
 			children,
-			U.ibutton("plus", "plus", "New agent in " .. project.name, "new-here=" .. primary, "is-plus")
+			U.ibutton("plus", "plus", "New agent in " .. label, "new-here=" .. primary, "is-plus")
 		)
 	end
 	local node = U.el("div", {
@@ -724,7 +725,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	else
 		class ..= " is-c" .. tostring(project.color)
 	end
-	local facts = facts_of(box)
+	local facts = facts_of(box, ctx.settings)
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
 	local children: { any } = { header(box, ctx, menu) }
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then

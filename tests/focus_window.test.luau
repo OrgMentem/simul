@@ -168,6 +168,16 @@ function T.run(api)
  api.announce("waiting",{T.agents[4]})
  api.export(164,nil)
  assert(T.notices==before and T.sounds==before_sound and T.writes[#T.writes].elsewhere==2,"new hidden need grows elsewhere without notice or sound")
+ -- Both rosters prepare their edits before either sees the other's write.
+ local first={project="first",label=" One "}
+ local second={project="second",label="Deux"}
+ api.change_setting(cx,"display_names",first)
+ api.change_setting(cx,"display_names",second)
+ api.change_setting(cx,"pins",{second=true})
+ local saved=T.store.settings
+ assert(saved.display_names.first=="One" and saved.display_names.second=="Deux","an unrelated settings write preserves the trimmed names")
+ api.change_setting(cx,"display_names",{project="first",label=""})
+ assert(T.store.settings.display_names.first==nil and T.store.settings.display_names.second=="Deux" and T.store.settings.pins.second,"resetting one name preserves the other project's settings")
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")
  print("focus production window callers passed")
 end

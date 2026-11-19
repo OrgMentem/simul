@@ -159,15 +159,16 @@ end
 -- Every closed session whose title, first prompt or folder holds each word,
 -- newest first; `keep(cwd)` says whether the folder is in view (nil: all).
 -- Live and claimed (being resumed) files are left out.
-function Archive.matches(words: { string }, now: number, keep: ((string) -> boolean)?): { Entry }
+function Archive.matches(words: { string }, now: number, keep: ((string) -> boolean)?, labels: { [string]: string }?): { Entry }
 	local out: { Entry } = {}
 	if #words == 0 then
 		return out
 	end
 	for _, entry in Archive.list() do
 		local hit = true
+		local label = if labels then labels[entry.cwd] else nil
 		for _, word in words do
-			if string.find(entry.hay, word, 1, true) == nil then
+			if not string.find(entry.hay, word, 1, true) and not (label and string.find(label, word, 1, true)) then
 				hit = false
 				break
 			end

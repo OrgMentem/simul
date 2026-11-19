@@ -72,7 +72,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 	local head = { U.div("ar-crew-heading", {
 		U.div("ar-card-title ar-crew-title", {
 			U.icon("tree"),
-			U.text("ar-crew-title-t", root.project .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
+			U.text("ar-crew-title-t", C.project_label(ctx.settings, root.project) .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
 		}, "title"),
 		Crew.lamps(ctx, crew),
 	}, "head") }

@@ -31,7 +31,7 @@ local function derive(query)
 	local result = Search.derive(sample.list, { ["/work/ledger-app"] = {
 		{ file = "past-a", title = "Old migration", at = sample.now - 1 },
 		{ file = "past-b", title = "Release notes", at = sample.now - 2 },
-	} }, ui, sample.now)
+	} }, ui, sample.now, nil, nil, ctx.settings.display_names)
 	ctx.visible, ctx.matched_projects, ctx.past = result.list, result.projects, result.past
 	return result
 end
@@ -45,6 +45,10 @@ check("lane counts are matches", Top.counts(ctx.visible).needs == 1 and Top.coun
 r = derive("ledger-app")
 check("project match keeps all its agents", #r.projects["ledger-app"] == 2)
 check("project match keeps all past sessions", #r.past["/work/ledger-app"] == 2)
+ctx.settings.display_names = { ["ledger-app"] = "Account books" }
+r = derive("books migration")
+check("display name and title find the agent under its original project key", #r.list.agents == 1 and r.list.agents[1].pane == 101 and r.projects["ledger-app"][1].pane == 101)
+ctx.settings.display_names = nil
 r = derive("release notes")
 check("past-only match keeps project without unrelated agents", #r.list.agents == 0 and r.projects["ledger-app"] ~= nil and #r.projects["ledger-app"] == 0)
 check("past-only project retains its plus field", #Fake.by_class(Projects.render(ctx), "ar-pnew") == 1)

@@ -2,6 +2,7 @@
 -- Design D controls. Decisions: focus_ui.luau header and dev/areas-focus-decisions.md.
 -- Rendering reads only the roster projection and counts. The panel owns no view.
 local U = require("./ui")
+local C = require("./contracts")
 local Identity = require("./focus_ui")
 local Search = require("./search")
 local NativeEdit = require("./native_edit")
@@ -91,11 +92,12 @@ local function info(view: any): string
 	return reason .. " Agents in no area always show. With \"Choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Simul reloads. Add an area in Settings › Areas to get area rows."
 end
 
-local function stack(projects: { any }, logos: any): any
+local function stack(projects: { any }, ctx: C.ViewCtx): any
 	local kids = {}
 	for i, project in projects do
 		if i > 3 then break end
-		table.insert(kids, U.el("span", { key = "p" .. tostring(i), class = "ar-fc-tile is-c" .. tostring(project.color), title = project.name }, { U.tile(project.name, logos) }))
+		local label = C.project_label(ctx.settings, project.name)
+		table.insert(kids, U.el("span", { key = "p" .. tostring(i), class = "ar-fc-tile is-c" .. tostring(project.color), title = label }, { U.tile(project.name, ctx.logos, label) }))
 	end
 	if #projects > 3 then table.insert(kids, U.text("ar-fc-more", "+" .. tostring(#projects - 3), "more")) end
 	return U.div("ar-fc-stack", kids, "stack")
@@ -128,7 +130,7 @@ function F.panel(ctx: any): any?
 		table.insert(rows, control("r" .. tostring(index), "ar-fc-row" .. (if data.in_view then " is-on" else "") .. (if none then " is-none" else "") .. (if cur == index then " is-cur" else ""), name,
 			if none then "focus-toggle-all" else "focus-area=" .. name, {
 				U.div("ar-fc-check", if data.in_view then { U.icon("check") } else {}, "check"),
-				U.text("ar-fc-area", name, "name"), stack(data.projects, ctx.logos),
+				U.text("ar-fc-area", name, "name"), stack(data.projects, ctx),
 				U.text("ar-fc-count", if data.once_need > 0 then tostring(data.once_need) else "", "count"),
 			}, data.in_view))
 	end

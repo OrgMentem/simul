@@ -219,11 +219,11 @@ local function dismissed_mark(agent: C.Agent): any?
 	return U.el("span", { class = "ar-card-dismissed", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, { U.icon("check") })
 end
 
-local function project_node(agent: C.Agent): any?
+local function project_node(ctx: C.ViewCtx, agent: C.Agent): any?
 	if agent.project == "" then
 		return nil
 	end
-	return U.text("ar-card-project", agent.project, "project")
+	return U.text("ar-card-project", C.project_label(ctx.settings, agent.project), "project")
 end
 
 -- The header parts (0.53.0; user, 2026-11-05, after the radar-trio
@@ -303,13 +303,14 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	end
 	local lead: { any } = {}
 	local trail: { any } = {}
-	local tile = U.tile(agent.project, ctx.logos)
+	local label = C.project_label(ctx.settings, agent.project)
+	local tile = U.tile(agent.project, ctx.logos, label)
 	local holder: any? = nil
 	if tile ~= nil then
 		holder = U.el("span", {
 			class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)),
 			key = "mark",
-			title = "Project: " .. agent.project,
+			title = "Project: " .. label,
 		}, { tile })
 		table.insert(lead, holder)
 	end
@@ -1445,7 +1446,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			"ar-card-meta",
 			"meta",
 			reason_node(ctx, agent),
-			project_node(agent),
+			project_node(ctx, agent),
 			U.text("ar-card-time", Model.age(math.max(0, ctx.now - agent.since)), "time"),
 			if reason ~= nil and reason.source == "rules" then U.chip("By rules", nil, "rules") else nil
 		))
@@ -1639,7 +1640,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, lead, trail),
 	}
 	if parts == nil then
-		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(ctx, agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
 	end
 	-- The open card's stream ends with the call it runs now, so the header
 	-- keeps no step line above it (user, 2026-11-07: "the current command
@@ -1756,12 +1757,12 @@ end
 
 -- Open (0.83.0), a parked agent's row is followed by what it is, its folder
 -- and its two actions.
-local function parked_open(agent: C.Agent): any
+local function parked_open(ctx: C.ViewCtx, agent: C.Agent): any
 	local lines: { any } = {
 		U.text("ar-fl-what", "Parked: in no tab, still running", "what"),
 	}
 	if agent.project ~= "" or agent.cwd ~= "" then
-		table.insert(lines, U.text("ar-fl-where", agent.project .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
+		table.insert(lines, U.text("ar-fl-where", C.project_label(ctx.settings, agent.project) .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
 	end
 	table.insert(lines, U.div("ar-fl-acts", {
 		U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }),
@@ -1772,15 +1773,15 @@ end
 
 -- A parked agent (no verb reaches its pane): a row with its lamp, title,
 -- window, project and the bring back icon, in the lane of its activity.
-local function parked_card(agent: C.Agent, open: boolean?): { any }
+local function parked_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean?): { any }
 	local trail: { any } = {}
-	local project = project_node(agent)
+	local project = project_node(ctx, agent)
 	if project ~= nil then
 		table.insert(trail, project)
 	end
 	table.insert(trail, unpark_icon(agent))
 	local row = Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "card=" .. agent.pane } }, title_node(agent), agent.window, { U.lamp(agent.state) }, trail, "button")
-	return if open then { row, parked_open(agent) } else { row }
+	return if open then { row, parked_open(ctx, agent) } else { row }
 end
 
 -- Stream folds and its segment picker refine the text beside a reply.
@@ -1831,7 +1832,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	local cache_class = ""
 	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
 	if agent.state == "parked" then
-		kids = parked_card(agent, open)
+		kids = parked_card(ctx, agent, open)
 	elseif agent.lane == "needs" or agent.snoozed then
 		kids, cache_class = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then

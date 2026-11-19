@@ -435,7 +435,7 @@ local function mark_of(ctx: C.ViewCtx, item: any): any?
 		table.insert(kids, fl)
 	end
 	local agent = item.agent
-	local tile = U.tile(agent.project, ctx.logos)
+	local tile = U.tile(agent.project, ctx.logos, C.project_label(ctx.settings, agent.project))
 	if tile ~= nil then
 		table.insert(kids, U.el("span", { class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)), key = "mark" }, { tile }))
 	end

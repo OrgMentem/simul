@@ -4263,7 +4263,7 @@ end
 -- Changes one setting for every window: a boolean one to the given value (or
 -- flipped, without one), `actions`, the quick actions, or `logos`, the
 -- projects' logo paths (project name -> PNG path; all of them, as a project's
--- page edits them), or `colors`, `pins` or `primary`, a project page's maps
+-- page edits them), or `colors`, `pins`, `primary` or `display_names`, a project page's maps
 -- (all of them, by project name).
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	load_shared()
@@ -4272,6 +4272,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		colors = Contracts.read_colors(if kept_ok and type(kept) == "table" then kept.colors else nil),
 		pins = Contracts.read_pins(if kept_ok and type(kept) == "table" then kept.pins else nil),
 		primary = Contracts.read_primary(if kept_ok and type(kept) == "table" then kept.primary else nil),
+		display_names = Contracts.read_display_names(if kept_ok and type(kept) == "table" then kept.display_names else nil),
 	}
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
@@ -4304,6 +4305,20 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		logos = read
+	elseif name == "display_names" then
+		if not kept_ok then error("could not read the saved project display names", 0) end
+		if type(value) ~= "table" or type(value.project) ~= "string" or value.project == "" then
+			error("a display name needs its project name", 0)
+		end
+		local label = Contracts.display_name(value.label)
+		if not label and value.label ~= "" then error("invalid project display name", 0) end
+		local names = marks.display_names
+		if label and not names[value.project] then
+			local count = 0
+			for _ in names do count += 1 end
+			if count >= Contracts.LIMIT.marks then error("too many project display names", 0) end
+		end
+		names[value.project] = label
 	elseif name == "colors" or name == "pins" or name == "primary" then
 		-- A project's page sets these (lib/v_page.luau); they are written back
 		-- below with the other maps, read from kv here (no module local).
@@ -4379,6 +4394,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		colors = marks.colors,
 		pins = marks.pins,
 		primary = marks.primary,
+		display_names = marks.display_names,
 	})
 	refresh_segments()
 end

@@ -302,6 +302,7 @@ end
 
 export type ProjectFacts = {
 	name: string,
+	label: string?,
 	cwd: string?,
 	-- The project card's number in the view: the copy entries name the row
 	-- they came from, so a check pops on that one row (lib/fx.luau).
@@ -322,7 +323,7 @@ end
 -- agents that need you, dismiss them all (the check of each card, one by
 -- one). Nil when only the header would be left.
 function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
-	local out: { Entry } = { { header = Menus.clip(facts.name, "Unknown project") } }
+	local out: { Entry } = { { header = Menus.clip(facts.label or facts.name, "Unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil and mac_window(place) then
 		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))

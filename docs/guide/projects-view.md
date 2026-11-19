@@ -38,7 +38,14 @@ config UI, not in settings", then "i want to avoid reconstructing omp's own
 surfaces"). The sliders icon on a project card, or a tap on its tile or
 name, replaces the view with that project's page; `esc` or the back arrow
 returns, and the plus in its header starts an agent in the primary folder.
-It holds only what omp cannot show, since omp shows its screens inside one
+
+Tap the title beside the pencil, or press `e`, to edit the **display name**. Press Enter or tap the check to save. Escape cancels the edit.
+Choose **Use folder name** to restore the original name. Changing the display name does not rename a folder or a Tern session.
+You can find the project by either name.
+
+![Editing the project title beside the Save and Cancel buttons](../assets/screenshots/page-display-name.png)
+
+The page also shows what omp cannot show, since omp shows its screens inside one
 running session while Simul sees every project with no agent running:
 - **checks**, each failing one with its fixes beside it (under it on the
   phone); the passing ones fold behind `show N passing`. A context file that

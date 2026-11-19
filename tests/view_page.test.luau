@@ -156,7 +156,7 @@ do
 	editing.ui.page.edit = { text = "/x.png", cursor = 6 }
 	local field = Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.f") :: Fake.Node
 	check("in Simul: editing shows the buffer in an active field with save and cancel", Fake.has_class(field, "is-active") and Fake.by_key(field, "editor").p.text == "/x.png"
-		and Fake.act(Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.save") :: Fake.Node) == "page-logo-save")
+		and Fake.act(Fake.path(tree(editing), "main.app.body.pg.scroll.cols.side.look.logo.c.save") :: Fake.Node) == "page-edit-save")
 
 	local folders = Fake.path(root, "main.app.body.pg.scroll.cols.side.folders") :: Fake.Node
 	check("folders: the primary one carries the chip and the hint", string.find(Fake.text(Fake.by_key(folders, "f1") :: Fake.Node), "Primary", 1, true) ~= nil and string.find(Fake.text(folders), "The + on this project's card starts omp here", 1, true) ~= nil)
@@ -214,6 +214,29 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string })
 end
 
 do
+	local ctx = ctx_of("raven-kit", { display_names = { ["raven-kit"] = "🐦 Raven", other = "Other" } })
+	local roster, hooks, log = harness(ctx)
+	local title = Fake.path(tree(ctx), Page.TITLE) :: Fake.Node
+	check("title: a tap reaches an editor with the saved name", title.k == "editor" and title.p.text == "🐦 Raven")
+	Page.act(roster, "page-title", nil, hooks)
+	check("title: opening focuses the title", log[#log] == "focus " .. Page.TITLE)
+	check("title: the caret uses UTF-16", (Fake.path(tree(ctx), Page.TITLE) :: Fake.Node).p.cursor == 8)
+	roster.ui.page.edit.text = string.rep("é", C.LIMIT.display_name + 1)
+	Page.act(roster, "page-edit-save", nil, hooks)
+	check("title: an invalid save keeps the draft and explains the limit", roster.ui.page.edit ~= nil
+		and string.find(log[#log - 1], "notice Use one line", 1, true) ~= nil and log[#log] == "focus " .. Page.TITLE)
+	roster.ui.page.edit.text = "  New name  "
+	Page.act(roster, "page-edit-save", nil, hooks)
+	check("title: save trims and preserves other names", log[#log] == "commit display_names other=Other,raven-kit=New name")
+	Page.act(roster, "page-title", nil, hooks)
+	roster.ui.page.edit.text = " "
+	Page.act(roster, "page-edit-save", nil, hooks)
+	check("title: blank save restores the folder name", log[#log] == "commit display_names other=Other")
+	Page.act(roster, "page-title-reset", nil, hooks)
+	check("title: reset removes only this alias", log[#log] == "commit display_names other=Other")
+end
+
+do
 	store = {}
 	local ctx = ctx_of(nil, { pins = { other = true } })
 	local roster, hooks, log = harness(ctx)
@@ -263,7 +286,7 @@ do
 	Page.act(roster, "page-logo", nil, hooks)
 	check("logo: an edit starts with the buffer and the field's focus", roster.ui.page.edit ~= nil and log[#log] == "focus " .. Page.PATH)
 	roster.ui.page.edit = { text = "  /logos/new.png ", cursor = 4 }
-	Page.act(roster, "page-logo-save", nil, hooks)
+	Page.act(roster, "page-edit-save", nil, hooks)
 	check("logo: save trims the path and keeps the other logos", roster.ui.page.edit == nil and log[#log] == "commit logos raven-kit=/logos/new.png", log[#log])
 	Page.act(roster, "page-logo", nil, hooks)
 	Page.act(roster, "page-edit-cancel", nil, hooks)
@@ -271,7 +294,7 @@ do
 	local with_logo = ctx_of(nil, { logos = { ["raven-kit"] = "/logos/r.png" } })
 	local roster3, hooks3, log3 = harness(with_logo)
 	roster3.ui.page = { name = "raven-kit", edit = { text = "", cursor = 0 } }
-	Page.act(roster3, "page-logo-save", nil, hooks3)
+	Page.act(roster3, "page-edit-save", nil, hooks3)
 	check("logo: an empty path removes the logo", log3[#log3] == "commit logos ", tostring(log3[#log3]))
 	Page.act(roster, "page-pass", nil, hooks)
 	check("passing: the button flips it", roster.ui.page.passing == true)
@@ -350,16 +373,17 @@ do
 	check("keys: the views' keys are not the page's", act_of(true, false, { name = "2", text = "2" }) == "none" and act_of(true, false, { name = "j", text = "j" }) == "none")
 	check("keys: a chord goes back to Tern", act_of(true, false, { name = "p", ctrl = true }) == nil)
 	check("keys: while the logo path is edited typing goes to the field", act_of(true, true, { name = "a", text = "a" }) == "page-key")
-	check("keys: ⏎ saves it and esc stops", act_of(true, true, { name = "enter" }) == "page-logo-save" and act_of(true, true, { name = "escape" }) == "page-edit-cancel")
+	check("keys: ⏎ saves it and esc stops", act_of(true, true, { name = "enter" }) == "page-edit-save" and act_of(true, true, { name = "escape" }) == "page-edit-cancel")
+	check("keys: e edits the title", act_of(true, false, { name = "e", text = "e" }) == "page-title")
 	check("keys: with no page the view's keys stand", act_of(false, false, { name = "2", text = "2" }) == "view-projects")
 	local rows = Route.rows(state(true, false))
 	local acts: { string } = {}
 	for _, row in rows do table.insert(acts, row.act or row.label) end
-	check("dock: an open page shows esc back and nothing else", #rows == 1 and rows[1].act == "page-close", table.concat(acts, ","))
+	check("dock: the page offers back and edit", table.concat(acts, ",") == "page-close,page-title", table.concat(acts, ","))
 	local editing = Route.rows(state(true, true))
 	local edit_acts: { string } = {}
 	for _, row in editing do table.insert(edit_acts, row.act or row.label) end
-	check("dock: the logo field shows save and stop", table.concat(edit_acts, ",") == "page-logo-save,page-edit-cancel", table.concat(edit_acts, ","))
+	check("dock: the field shows save and stop", table.concat(edit_acts, ",") == "page-edit-save,page-edit-cancel", table.concat(edit_acts, ","))
 	local hasPage = false
 	for _, row in Keys do
 		if row.scope == "page" then hasPage = true end

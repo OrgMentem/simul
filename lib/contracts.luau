@@ -341,7 +341,8 @@ Contracts.LIMIT = {
 	action_prompt = 600, -- what a quick action sends
 	actions_bytes = 6144, -- the quick actions encoded: a save goes through the outbox (out_bytes)
 	logos = 64, -- projects with a logo path in the settings
-	marks = 64, -- projects with a colour, a pin or a primary folder in the settings (each map)
+	marks = 64, -- projects in each project settings map
+	display_name = 80, -- Unicode code points in a project display name
 	logo_path = 1024, -- a logo path's characters
 	logo_bytes = 262144, -- a logo PNG read from disk
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
@@ -1279,8 +1280,8 @@ export type AskKeys = { pane: number, question: string, at: number }
 -- the list showed (`base`) and its dialog (`truth`), and when the send went
 -- and was acked done.
 export type Saving = { id: string, question: string, n: number, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
--- A project's open page: its project, the logo path being edited (a text
--- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
+-- A project's open page: its project, the active field (a text buffer with
+-- kind "title" or "logo"), the fix that asks a second tap ("<check>.<fix>"), whether the
 -- passing checks show, and when the page last asked for a probe.
 export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
@@ -1461,6 +1462,7 @@ export type Settings = {
 	colors: { [string]: number }?,
 	pins: { [string]: boolean }?,
 	primary: { [string]: string }?,
+	display_names: { [string]: string }?, -- canonical project name -> display name
 }
 
 -- The settings that pick one of a few values: their values and button
@@ -1807,6 +1809,22 @@ local function read_marks(raw: any, keep: (value: any) -> any?): { [string]: any
 		end
 	end
 	return out
+end
+
+function Contracts.display_name(value: any): string?
+	if type(value) ~= "string" then return nil end
+	local label = string.match(value, "^%s*(.-)%s*$")
+	if not label or label == "" or string.find(label, "%c") then return nil end
+	local length = utf8.len(label)
+	return if length and length <= Contracts.LIMIT.display_name then label else nil
+end
+
+function Contracts.read_display_names(raw: any): { [string]: string }
+	return read_marks(raw, Contracts.display_name)
+end
+
+function Contracts.project_label(settings: Settings?, name: string): string
+	return if settings and settings.display_names then settings.display_names[name] or name else name
 end
 
 -- Colours: a whole number 1..8.

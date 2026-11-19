@@ -38,7 +38,7 @@ function V.app_class(ctx: C.ViewCtx): string
 end
 
 local function mark(ctx: C.ViewCtx, p: New.Project, class: string): any
-	local tile = U.tile(p.name, ctx.logos)
+	local tile = U.tile(p.name, ctx.logos, p.label)
 	return U.div(class .. " is-c" .. p.color, if tile then { tile } else { U.icon("folder") }, "mark")
 end
 
@@ -78,7 +78,7 @@ end
 -- and its age, then what it was last about. The card's own field keeps the
 -- phone's keyboard (and does the pick: roster.luau `on_focus`).
 local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, inert: boolean): any
-	local top: { any } = { U.text("ar-naf-card-name", if p.custom then p.cwd else p.name, "name") }
+	local top: { any } = { U.text("ar-naf-card-name", if p.custom then p.cwd else p.label or p.name, "name") }
 	if not p.custom and #p.agents > 0 then
 		table.insert(top, lamps(p))
 	end
@@ -459,7 +459,7 @@ function V.form(ctx: C.ViewCtx): any
 		local fresh = form.fresh
 		local p = if fresh ~= nil then nil else New.project(ctx, form.cwd)
 		local folder = string.match(form.cwd, "([^/]+)$") or form.cwd
-		local name = if fresh ~= nil and fresh.kind == "temp" then "Temp" elseif fresh ~= nil then folder elseif p ~= nil then p.name else "A project"
+		local name = if fresh ~= nil and fresh.kind == "temp" then "Temp" elseif fresh ~= nil then folder elseif p ~= nil then p.label or p.name else "A project"
 		local mark_node: any
 		if fresh ~= nil then
 			mark_node = U.div("ar-naf-chip-mark ar-naf-made-mark", { U.icon(if fresh.kind == "temp" then "timer" else "folder-plus") }, "mark")

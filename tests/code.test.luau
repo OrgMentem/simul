@@ -39,14 +39,18 @@ check("an unclosed outer fence keeps the complete example inside it inert",
 local heredoc = codes("```bash\ncat <<'EOF'\n    ```\nEOF\necho done\n```")
 check("a fence line four spaces deeper than the opener is code (a here-document), not the close",
 	#heredoc == 1 and heredoc[1].code == "cat <<'EOF'\n    ```\nEOF\necho done")
-local shallow = codes(" ```sh\ncat <<'EOF'\n    ```\nEOF\n```")
-check("the close is measured from the container, not the opener: a top-level line four deep is code",
-	#shallow == 1 and shallow[1].code == "cat <<'EOF'\n   ```\nEOF")
-check("a fence on a list marker's line stays Markdown with the example inside it",
-	Code.parts("- ````text\n  ```sh\n  rm -rf build\n  ```\n  ````\n\nDone.") == nil)
-local refs = Code.parts("See [the guide][guide].\n\n```sh\nls\n```\n\n[guide]: https://example.com\n[^1]: a note")
-check("each Markdown part gets the text's reference definitions, not its footnotes",
-	refs ~= nil and string.find(refs[1].md, "[guide]: https://example.com", 1, true) ~= nil and string.find(refs[1].md, "[^1]", 1, true) == nil)
+local shallow = codes(" ```sh\ncat <<'EOF'\n    ```\nEOF\nprintf 'extra\\n'\n ```")
+check("a top-level line four deep is code (a here-document), and the drawn fence outlasts it",
+	#shallow == 1 and shallow[1].code == "cat <<'EOF'\n   ```\nEOF\nprintf 'extra\\n'"
+		and string.sub(shallow[1].fence, 1, 6) == "````sh" and string.sub(shallow[1].fence, -5) == "\n````")
+check("a close shallower than its opener (it may end a list item): the rest stays Markdown",
+	Code.parts("1. Run:\n   ```sh\n   ls\n```\n```sh\nrm -rf build\n```") == nil)
+check("a fence on a list marker's line keeps the rest Markdown, examples included",
+	Code.parts("- ````text\n  example\n````\n```sh\nrm -rf build\n```\n````") == nil)
+local refs = Code.parts("[guide]: https://first.example\n\n```sh\nls\n```\n\n[guide]: https://second.example\nSee [the guide][guide].\n[^1]: a note")
+check("each Markdown part starts with the text's reference definitions in order, not its footnotes",
+	refs ~= nil and string.find(refs[3].md, "^%[guide%]: https://first%.example\n%[guide%]: https://second%.example\n\n") ~= nil
+		and string.find(refs[3].md, "[^1]", 1, true) ~= nil and string.find(refs[1].md, "[^1]", 1, true) == nil)
 local nested = codes("1. Install:\n   ```bash\n   npm ci\n     --prefer-offline\n   ```\n2. Next")
 check("a fence under a list item counts, its indent taken off each line",
 	#nested == 1 and nested[1].code == "npm ci\n  --prefer-offline" and nested[1].lang == "bash")
@@ -63,15 +67,17 @@ check("a shell block of a known folder runs", Code.runs("bash", "make test", "/r
 check("other languages are copied only", not Code.runs("python", "print(1)", "/repo") and not Code.runs(nil, "ls", "/repo") and not Code.runs("console", "$ ls", "/repo"))
 check("no folder, a relative one or one with a line end: nothing runs",
 	not Code.runs("sh", "ls", nil) and not Code.runs("sh", "ls", "repo") and not Code.runs("sh", "ls", "/a\nb"))
-check("a tab is pasted as text: it runs", Code.command("printf 'a\tb'"))
-check("an escape would end the paste; other control characters and blank code never run",
-	not Code.command("echo \27[201~ rm -rf x") and not Code.command("  \n ") and not Code.command("a\rb"))
+check("a tab would reach the shell as completion: copied only", not Code.command("printf 'a\tb'"))
+check("control characters, blank code and a trailing backslash never run",
+	not Code.command("echo \27[2J") and not Code.command("  \n ") and not Code.command("a\rb") and not Code.command("make \\"))
 check("lines run together", Code.command("cd src\nmake"))
 check("a folder with a backslash never runs (fish would read it as an escape)", not Code.runs("sh", "ls", "/a\\b"))
-check("only zsh and fish take the paste; bash may be 3.2",
-	Code.pastes("zsh") and Code.pastes("-zsh") and Code.pastes("/opt/homebrew/bin/fish") and not Code.pastes("bash") and not Code.pastes(nil))
-check("the paste enters the folder first, then the code, in one bracketed paste and Enter",
-	Code.paste("/it's", "make\nmake test") == "\27[200~cd '/it'\\''s'\nmake\nmake test\27[201~\r")
+check("zsh and bash take a group, fish its own; another shell none",
+	Code.shell("zsh") == "posix" and Code.shell("-zsh") == "posix" and Code.shell("/bin/bash") == "posix"
+		and Code.shell("/opt/homebrew/bin/fish") == "fish" and Code.shell("nu") == nil and Code.shell(nil) == nil)
+check("the run enters the folder with the shell's own cd and runs the code as a group only after it",
+	Code.paste("posix", "/it's", "make\nmake test") == "builtin cd -- '/it'\\''s' && {\nmake\nmake test\n}\r"
+		and Code.paste("fish", "/a", "ls") == "builtin cd '/a'; and begin\nls\nend\r")
 local quotes = string.rep("\"", math.floor(Code.RUN_MAX / 2) + 10)
 check("code whose JSON would not fit the outbox is copied only", Code.command(quotes) and not Code.runs("sh", quotes, "/repo"))
 

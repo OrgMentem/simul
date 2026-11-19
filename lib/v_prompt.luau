@@ -28,6 +28,7 @@
 -- the last thing they said.
 
 local C = require("./contracts")
+local Code = require("./code")
 local U = require("./ui")
 local Model = require("./model")
 local Transcript = require("./transcript")
@@ -48,12 +49,23 @@ local BUBBLE_CHARS = 40
 -- The lines a text takes at `width` characters a line (the phone's
 -- LINE_CHARS when nil): each of its lines wraps, and an empty line (a
 -- paragraph's gap) counts half. lib/v_card.luau counts earlier replies too.
+-- A reference definition draws nothing, nor does the gap after it, so
+-- neither counts (lib/code.luau puts a text's definitions at the top of each
+-- Markdown part).
 function Prompt.text_lines(text: string, width: number?): number
 	local w = width or LINE_CHARS
 	local n = 0
+	local after_definition = false
 	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
 		local len = utf8.len(line) or #line
-		n += if len == 0 then 0.5 else math.ceil(len / w)
+		if Code.definition(line) then
+			after_definition = true
+		elseif len == 0 and after_definition then
+			after_definition = true
+		else
+			after_definition = false
+			n += if len == 0 then 0.5 else math.ceil(len / w)
+		end
 	end
 	return n
 end

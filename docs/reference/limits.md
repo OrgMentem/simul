@@ -180,19 +180,20 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
 
 ## Display and alerts
 
-- **Code blocks (0.185.0):** Simul finds fences in the text itself, a little
-  short of CommonMark: a fence inside a block quote, on a list marker's
-  line or more than three spaces deep stays Tern's own block (its "Copy" on
-  hover, no run), and the text after a block under a list item starts a new
-  list. Run pastes `cd` to the folder and the code into a new shell with
-  Tern's `cx:run` as one bracketed paste, then Enter. A probe plugin saw zsh
-  take it as one paste (Tern 0.9.28, 2026-11-19): the `cd` reached a folder
-  whose name holds a quote and a space, a `read` read the terminal and not
-  the next line, and a tab stayed a tab. Run pastes only into zsh or fish
-  (the new pane's program, which read `zsh` at once in the probe); fish was
-  not tried. bash gets no paste, as macOS's `/bin/bash` 3.2 has no bracketed
-  paste and Simul cannot tell a newer bash from it. The sandbox checked that
-  a click and a phone tap reach the window with the code. No real tab was
+- **Code blocks (0.185.0):** Simul finds fences in the text itself, short of
+  CommonMark: a fence inside a block quote stays Tern's own block (its
+  "Copy" on hover, no run), and where Simul cannot tell list text from
+  code (a fence on a list marker's line, more than three spaces deep, or
+  closed by a shallower line) it keeps the rest of the text Markdown. The
+  text after a block under a list item starts a new list. Run types, with
+  Tern's `cx:run`, `builtin cd -- '<folder>' && {`, the code and `}` (fish:
+  `builtin cd '<folder>'; and begin` … `end`), then Enter. A probe plugin in
+  zsh (Tern 0.9.28, 2026-11-19) saw the `builtin cd` reach a folder whose
+  name holds a quote and a space while `cd` was a function that failed, a
+  `read` in the group read the terminal and not the next line, and a group
+  behind a `cd` to a missing folder did not run. The new pane's program read
+  `zsh` at once. bash and fish were not tried. The sandbox checked that a
+  click and a phone tap reach the window with the code. No real tab was
   opened from the roster itself: the fixture records the call instead.
 - If the rail runs out of height, it cuts off markers at the bottom.
   Use `j` and `k` to reach those cards. Each card has a state glyph.

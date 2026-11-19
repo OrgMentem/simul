@@ -3804,23 +3804,25 @@ local real_verbs = {
 		if pane == nil then
 			return nil, "Tern did not open the tab"
 		end
-		-- A code block's run (lib/code.luau `Code.paste`): one bracketed paste
-		-- that first enters the folder, then Enter. Only a shell that takes a
-		-- bracketed paste gets it; another keeps its tab, with nothing typed.
+		-- A code block's run (lib/code.luau `Code.paste`): typed at the new
+		-- shell's prompt as one group behind the shell's own `cd`, then Enter.
+		-- Only zsh, bash and fish get it; another shell keeps its tab, with
+		-- nothing typed.
 		if command ~= nil then
 			local Code = require("./lib/code")
 			local read_ok, info = pcall(function()
 				return cx.session:pane(pane)
 			end)
 			local program = if read_ok and info ~= nil then info.program else nil
-			if not Code.pastes(program) then
-				return nil, "the tab opened, but run needs zsh or fish (this shell: " .. tostring(program or "unknown") .. "); copy the code instead"
+			local kind = Code.shell(program)
+			if kind == nil then
+				return nil, "the tab opened, but run needs zsh, bash or fish (this shell: " .. tostring(program or "unknown") .. "); copy the code instead"
 			end
 			local typed, err = pcall(function()
-				cx:run(pane, Code.paste(cwd, command))
+				cx:run(pane, Code.paste(kind, cwd, command))
 			end)
 			if not typed then
-				return nil, "the tab opened, but the code was not pasted: " .. plain_error(err)
+				return nil, "the tab opened, but the code was not typed: " .. plain_error(err)
 			end
 		end
 		return pane, nil

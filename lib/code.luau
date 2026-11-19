@@ -7,7 +7,7 @@
 -- lib/ui.luau `U.md` cuts each closed fence out of the text and draws it as its
 -- own block under a head of icon buttons: copy (every block) and run (a shell
 -- block of an agent whose folder is known), which opens a shell tab in that
--- folder and pastes the code there (lib/actions.luau `act_terminal`).
+-- folder and types the code there (lib/actions.luau `act_terminal`).
 --
 -- The click carries a short id, not the code. Each render of a roster gets a
 -- fresh table (`Code.view`, ctx.code_reg) that `Code.note` fills with what its
@@ -76,34 +76,48 @@ local function dedent(line: string, n: number): string
 	return string.sub(line, math.min(spaces, n) + 1)
 end
 
--- Whether `line` closes a fence `run` whose container (the top level, or a
--- list item's text) starts at column `container`: the same character, at
--- least as long, nothing else on the line, and at most three spaces into
--- the container (CommonMark: a line indented further is code, such as a
--- fence inside a here-document).
-local function closes(line: string, run: string, container: number): boolean
+-- Where `line` stands for a fence `run` opened `depth` spaces deep: "close"
+-- (the same character, at least as long, nothing else on the line, from
+-- `depth` to three spaces deep), "code" (any other line, also such a line
+-- four or more deep: a fence inside a here-document) or "unsure" (such a
+-- line shallower than the opener, which would end a list item the fence
+-- may sit in; Simul does not track lists).
+local function fence_line(line: string, run: string, depth: number): string
 	local spaces, closing = string.match(line, "^( *)([`~]+)%s*$")
-	if spaces == nil or closing == nil or #spaces > container + 3 then
-		return false
-	end
 	local mark = string.sub(run, 1, 1)
-	return #closing >= #run and string.find(closing, if mark == "`" then "^`+$" else "^~+$") ~= nil
+	if spaces == nil or closing == nil or #closing < #run or string.find(closing, if mark == "`" then "^`+$" else "^~+$") == nil or #spaces > 3 then
+		return "code"
+	end
+	return if #spaces < depth then "unsure" else "close"
 end
 
 -- A reference definition (`[guide]: https://…`), which Markdown resolves
 -- across the whole text; not a footnote's (`[^1]: …`), which would repeat.
-local function definition(line: string): boolean
+-- lib/v_prompt.luau counts no line for one: it draws nothing.
+function Code.definition(line: string): boolean
 	return string.find(line, "^ ? ? ?%[[^%]%^][^%]]*%]:%s*%S") ~= nil
+end
+local definition = Code.definition
+
+-- The fence that shows `code` whole: `run`'s character, longer than any run
+-- of it in the code, so no line of the code closes it early.
+local function display_fence(run: string, code: string): string
+	local mark = string.sub(run, 1, 1)
+	local longest = 0
+	for found in string.gmatch(code, if mark == "`" then "`+" else "~+") do
+		longest = math.max(longest, #found)
+	end
+	return string.rep(mark, math.max(#run, longest + 1))
 end
 
 -- The text's parts: Markdown, and each closed fence that opens on a line of
 -- its own up to three spaces deep (top level, or the text of a list item).
--- Any other fence (on a list marker's line, or deeper, where Simul cannot
--- tell a list's text from an indented code block) stays Markdown up to its
--- close, so an example inside it never gets icons. A fence that never closes
--- runs to the end of the text, as in CommonMark, and keeps everything after
--- it Markdown: a text still being written, or an outer fence that holds
--- examples, never copies or runs a block from inside it.
+-- Simul does not parse Markdown as Tern does, so wherever it cannot be sure
+-- what Tern draws as code it gives up and keeps the rest of the text
+-- Markdown, with no icons: a fence that never closes (a text still being
+-- written, or an outer fence that holds examples), one on a list marker's
+-- line or deeper than three spaces (a list's text or an indented code
+-- block), or one whose close is shallower than its opener.
 local function split(text: string): { Part }
 	local lines = string.split(text, "\n")
 	local parts: { Part } = {}
@@ -122,24 +136,21 @@ local function split(text: string): { Part }
 			continue
 		end
 		local depth = #(indent :: string)
-		-- The container's column: a list item's text after its marker; a
-		-- fence up to three deep is the top level's or a list item's own.
-		local container = if marker ~= nil then depth + #marker else (if depth <= 3 then 0 else depth)
 		local close: number? = nil
-		for j = i + 1, #lines do
-			if closes((string.gsub(lines[j], "\r$", "")), run, container) then
-				close = j
-				break
+		if marker == nil and depth <= 3 then
+			for j = i + 1, #lines do
+				local kind = fence_line((string.gsub(lines[j], "\r$", "")), run, depth)
+				if kind == "close" then
+					close = j
+				end
+				if kind ~= "code" then
+					break
+				end
 			end
 		end
 		if close == nil then
 			table.move(lines, i, #lines, #md + 1, md)
 			break
-		end
-		if marker ~= nil or depth > 3 then
-			table.move(lines, i, close, #md + 1, md)
-			i = close + 1
-			continue
 		end
 		if #md > 0 then
 			table.insert(parts, { md = table.concat(md, "\n") })
@@ -151,10 +162,11 @@ local function split(text: string): { Part }
 		end
 		local code = table.concat(body, "\n")
 		local word = string.lower(string.match(info :: string, "^%s*(%S+)") or "")
+		local fence = display_fence(run, code)
 		table.insert(parts, {
 			code = code,
 			lang = if word ~= "" then word else nil,
-			fence = run .. (info :: string) .. "\n" .. code .. (if code ~= "" then "\n" else "") .. run,
+			fence = fence .. (info :: string) .. "\n" .. code .. (if code ~= "" then "\n" else "") .. fence,
 			hash = hash(code),
 		})
 		i = close + 1
@@ -162,13 +174,14 @@ local function split(text: string): { Part }
 	if #md > 0 then
 		table.insert(parts, { md = table.concat(md, "\n") })
 	end
-	-- Each Markdown part is its own node: it gets the text's reference
-	-- definitions, so a link before a code block still finds one after it.
+	-- Each Markdown part is its own node: it starts with the text's reference
+	-- definitions, so a link before a code block still finds one after it,
+	-- and the text's first definition of a label still wins.
 	if #defs > 0 then
-		local tail = "\n\n" .. table.concat(defs, "\n")
+		local head = table.concat(defs, "\n") .. "\n\n"
 		for _, part in parts do
 			if part.md ~= nil then
-				part.md ..= tail
+				part.md = head .. part.md
 			end
 		end
 	end
@@ -227,11 +240,13 @@ function Code.size(text: string): number
 	return #text + wide
 end
 
--- Whether `text` may be pasted at a shell's prompt and run: not blank, within
--- RUN_MAX, and no control character but tabs and line ends (an escape would
--- end the paste early: lib/actions.luau `act_terminal`).
+-- Whether `text` may be typed at a shell's prompt and run: not blank, within
+-- RUN_MAX, no control character but line ends (a tab would reach the shell
+-- as completion: probed in zsh; an escape as a key), and no backslash at its
+-- end, which would join the closing line `Code.paste` adds.
 function Code.command(text: string): boolean
-	return string.find(text, "%S") ~= nil and #text <= Code.RUN_MAX and string.find(text, "[%z\1-\8\11-\31\127]") == nil
+	return string.find(text, "%S") ~= nil and #text <= Code.RUN_MAX and string.find(text, "[%z\1-\9\11-\31\127]") == nil
+		and string.find(text, "\\%s*$") == nil
 end
 
 -- Whether a run may use a folder: a full path on one line, with no
@@ -248,26 +263,26 @@ function Code.runs(lang: string?, code: string, cwd: string?): boolean
 		and Code.size(code) + Code.size(cwd :: string) <= Code.RUN_MAX
 end
 
--- The shells that take a bracketed paste as one block of text (zsh since
--- 5.1, fish since 3.0). macOS's /bin/bash 3.2 does not, and Simul cannot tell
--- a newer bash from it, so bash gets no paste. `program` is the pane's
--- (Tern's PaneInfo.program: `zsh`, maybe a path or a login `-zsh`).
-local PASTES = { zsh = true, fish = true }
-function Code.pastes(program: string?): boolean
+-- The shells a run types into, by the pane's program (Tern's
+-- PaneInfo.program: `zsh`, maybe a path or a login `-zsh`); nil for another.
+local SHELLS = { zsh = "posix", bash = "posix", fish = "fish" }
+function Code.shell(program: string?): string?
 	local name = if program ~= nil then string.match(program, "([^/]+)$") else nil
-	return name ~= nil and PASTES[(string.gsub(name, "^%-", ""))] == true
+	return if name ~= nil then SHELLS[(string.gsub(name, "^%-", ""))] else nil
 end
 
--- What a run sends a new shell: one bracketed paste, then Enter. The shell
--- parses every line before any runs, so a `read` in the code reads the
--- terminal, not the next line, and a tab is text, not completion (zsh, probed
--- 2026-11-19). It first enters `cwd` again: a shell's startup files may have
--- left it (the tab opens there). `Code.command` refused any escape, so
--- nothing in the code ends the paste.
--- The folder is a full path (`Code.folder`), so `cd` needs no `--`.
-function Code.paste(cwd: string, command: string): string
+-- What a run types into a new shell (`kind` from `Code.shell`), then Enter:
+-- the folder entered with the shell's own `cd` (a startup file may have left
+-- it, or made `cd` a function), and the code as one group that runs only
+-- when that `cd` worked. The shell reads the whole group before it runs a
+-- line of it, so a `read` in the code reads the terminal, not the next line
+-- (probed in zsh, 2026-11-19). The folder is a full path (`Code.folder`).
+function Code.paste(kind: string, cwd: string, command: string): string
 	local quoted = "'" .. string.gsub(cwd, "'", "'\\''") .. "'"
-	return "\27[200~cd " .. quoted .. "\n" .. command .. "\27[201~\r"
+	if kind == "fish" then
+		return "builtin cd " .. quoted .. "; and begin\n" .. command .. "\nend\r"
+	end
+	return "builtin cd -- " .. quoted .. " && {\n" .. command .. "\n}\r"
 end
 
 -- Renders ----------------------------------------------------------------------------------

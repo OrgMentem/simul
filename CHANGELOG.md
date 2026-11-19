@@ -1,5 +1,50 @@
 # Simul changelog
 
+## Changes in 0.180.0
+
+- **More cards keep your place: the limit is 32 KB of text, not five cards**
+  (user, 2026-11-19: "should i do >5? is a cap necessary?", then "build
+  it" for a text limit). 0.178.0 kept the boxes of the last five cards you
+  opened of any kind (`ui.recent`): working cards and dialogs used places
+  they cannot keep, and one pass down an idle lane of 12 cards lost the
+  first places. Now `lib/scroll_memory.luau` keeps its own order of the
+  cards you left (`left`, set in `M.begin` when a card closes) and keeps the
+  newest places while their text (the replies, the earlier replies and the
+  prompt, or the answers that the bubble shows in its place, and the
+  earlier turn's requests that a needs-you card lists) totals at most 32 KB
+  (`M.BUDGET`), and the newest one whatever its size. Only the cards
+  the lanes draw take part: a card that a search hides or that waits in its
+  close's undo time does not. A short reply keeps its box too, though it
+  still opens at its end: its lines can change within one turn (the marks of
+  a classifier result that comes after you left, or of the setting), and a
+  reply that turns long has no peek, so only its kept box brings it back.
+  Short boxes are small and count toward the 32 KB. `render_main` notes
+  `ui.recent` after the cards again, as before 0.178.0.
+- **Why a text limit.** Tern holds each kept box in the window as hidden
+  elements: `ctl tree` leaves them out, but `ctl stats` counts them. In a
+  fixture sandbox with no limit, 11 kept replies of about 2 KB took the
+  window from 1,771 to 4,702 elements. Each render also builds every kept
+  box again: in the tests' UI, 30 kept boxes took 2.65 ms with 2.8 KB
+  replies and 21.3 ms with 64 KB replies (1.43 ms with none). The user's live
+  roster had 15 cards that can keep a place, 11 of them with replies of 800
+  characters or more, about 27 KB in all.
+- **Checks.** Fixture sandboxes (Tern 0.9.27, 1280 × 860): LEDGER scrolled
+  240 px came back at the same place after `j` `k`. A walk past 11 of the
+  idle lane's short replies and back added 311 elements (1,673 to 1,984),
+  and a short reply still opened at its end. With the idle replies at
+  about 4–5 KB (a fixture copy for this check), the first idle card kept its
+  place after 6 other cards and opened at its top after 11, when the newer
+  places held 32 KB; the window then had 6,372 elements against 1,987
+  before the walk. `tests/scroll_memory.test.luau` covers the order, the
+  limit, the newest place over 32 KB, prompts, answers and earlier requests
+  in the count, a search and a close's undo time, and a short reply's box.
+  Three review rounds of the branch against 0.178.0 and 0.179.0 found the
+  search and undo cases, the answers and the earlier requests in the count,
+  and two ways a short reply turns long in one turn (a first build dropped
+  short boxes); the rules above answer them.
+  `tests/areas_write.test.sh` fails on main too (its two-writer race: both
+  writers wrote); this change does not touch it.
+
 ## Changes in 0.179.0
 
 - **A folded question shows its note** (user, 2026-11-19: "yes build the

@@ -5767,10 +5767,6 @@ end
 
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
-	-- The cards you left, before any card draws: the last few keep their
-	-- text box (lib/scroll_memory.luau).
-	local Row = require("./lib/v_row")
-	ui.recent = Row.note_open(ui.recent, ui.open)
 	Lanes.prepare(ctx)
 	-- The ask's form may come from the transcript after the list that showed
 	-- its card, so each render settles omp 19's folded choices' kinds.
@@ -5790,6 +5786,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
 	end
+	local Row = require("./lib/v_row")
+	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
 	table.insert(children, require("./lib/focus_controls").scrim(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk

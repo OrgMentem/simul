@@ -1,13 +1,13 @@
 --!nonstrict
 -- Run with: luau tests/scroll_memory.test.luau
--- lib/scroll_memory.luau: which cards you left keep their text box, and for
--- which turn; then Card.member drawing a kept box hidden at the open card's
--- path, where Tern keeps its scroll offset.
+-- lib/scroll_memory.luau: which cards you left keep their text box, for
+-- which turn, and how many fit the text limit; then Card.member drawing a
+-- kept box hidden at the open card's path, where Tern keeps its offset.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
 local Memory = require("../lib/scroll_memory")
-local Row = require("../lib/v_row")
+local Prompt = require("../lib/v_prompt")
 local U = require("../lib/ui")
 local sample = require("./samples/model")
 
@@ -27,21 +27,25 @@ end
 
 local roster = {}
 local ui = { view = "agents" }
-local list = { crews = {} }
 local agents = {}
+local list = { crews = {}, agents = agents }
 local function agent_at(pane)
 	return { pane = pane, lane = if pane % 2 == 0 then "idle" else "needs", state = "idle", since = 10, text = "said " .. pane }
 end
-for pane = 1, 7 do agents[pane] = agent_at(pane) end
--- One render with `open` open, as roster.luau orders it (`ui.recent`, then
--- the cards). A detail carries the transcript's date of its prompt
--- (`stream.started`, S1 unless given). Returns the detail each closed card
--- draws its hidden box from, and whether the open card's box took over a
--- kept box without its place.
+for pane = 1, 12 do agents[pane] = agent_at(pane) end
+local function kept(pane)
+	return if roster.scroll_memory ~= nil then roster.scroll_memory.entries[pane] else nil
+end
+-- One render with `open` open, as roster.luau orders it. A detail carries
+-- the transcript's date of its prompt (`stream.started`, S1 unless given);
+-- `extra` adds to the render's context (a search's `visible`, `held`).
+-- Returns the detail each closed card draws its hidden box from, and
+-- whether the open card's box took over a kept box without its place.
 local S1 = { started = 1 }
-local function draw(open, fresh)
-	ui.open, ui.recent = open, Row.note_open(ui.recent, open)
+local function draw(open, fresh, extra)
+	ui.open = open
 	local ctx = { ui = ui, list = list, detail = fresh or { pane = open, text = "text " .. tostring(open), stream = S1 } }
+	for key, value in extra or {} do ctx[key] = value end
 	local frame = Memory.begin(roster, ctx)
 	local hidden = {}
 	if frame then
@@ -51,16 +55,17 @@ local function draw(open, fresh)
 	end
 	return hidden, frame and frame.replaced
 end
-for pane = 1, 7 do draw(pane) end
-local hidden = draw(7)
-check("the sixth card left keeps no box", hidden[1] == nil and roster.scroll_memory[1] == nil)
-for pane = 2, 6 do check("the card left " .. (7 - pane) .. " back keeps its box", hidden[pane] ~= nil and hidden[pane].text == "text " .. pane) end
-check("the open card draws no hidden box", hidden[7] == nil)
+for pane = 1, 9 do draw(pane) end
+local hidden = draw(9)
+local all = true
+for pane = 1, 8 do all = all and hidden[pane] ~= nil and hidden[pane].text == "text " .. pane end
+check("every card you left keeps its box while the text fits", all)
+check("the open card draws no hidden box", hidden[9] == nil)
 local _, back = draw(2)
-check("a card you come back to keeps its place", back == false and roster.scroll_memory[2] ~= nil)
+check("a card you come back to keeps its place", back == false and kept(2) ~= nil)
 draw(7)
 local _, loading = draw(2, { pane = 2, pending = true, stream = S1 })
-check("a read on its way starts the kept box afresh and keeps none", loading and roster.scroll_memory[2] == nil and draw(7)[2] == nil)
+check("a read on its way starts the kept box afresh and keeps none", loading and kept(2) == nil and draw(7)[2] == nil)
 draw(2)
 draw(7)
 local _, other_text = draw(2, { pane = 2, text = "another reply", stream = S1 })
@@ -110,20 +115,20 @@ Memory.forget(roster, 2)
 check("a card whose box scroll had not gone out keeps no box", draw(7)[2] == nil)
 draw(7)
 draw(2, { pane = 2, unavailable = true, stream = S1 })
-check("a card that showed no reply keeps no box", roster.scroll_memory[2] == nil and draw(7)[2] == nil)
+check("a card that showed no reply keeps no box", kept(2) == nil and draw(7)[2] == nil)
 draw(2, { pane = 2, text = "a reply with no transcript" })
-check("a reply the transcript does not date keeps no box", roster.scroll_memory[2] == nil and draw(7)[2] == nil)
+check("a reply the transcript does not date keeps no box", kept(2) == nil and draw(7)[2] == nil)
 draw(2)
 draw(7)
 list.crews = { { root = 2 } }
 local _, crew = draw(2)
-check("a card that became a crew's root keeps no box", not crew and roster.scroll_memory[2] == nil)
+check("a card that became a crew's root keeps no box", not crew and kept(2) == nil)
 list.crews = {}
 draw(2)
 draw(7)
 agents[2].lane, agents[2].state = "working", "working"
 local _, working = draw(2)
-check("a card whose agent now works starts the kept box afresh", working and roster.scroll_memory[2] == nil)
+check("a card whose agent now works starts the kept box afresh", working and kept(2) == nil)
 agents[2] = agent_at(2)
 draw(2)
 draw(7)
@@ -142,7 +147,7 @@ for _, case in others do
 	agents[2] = agent_at(2)
 	for k, v in case[2] do agents[2][k] = v end
 	draw(2)
-	check(case[1] .. " keeps no box", roster.scroll_memory[2] == nil and draw(7)[2] == nil)
+	check(case[1] .. " keeps no box", kept(2) == nil and draw(7)[2] == nil)
 end
 agents[2] = agent_at(2)
 draw(2)
@@ -151,6 +156,67 @@ draw(7)
 check("the projects view keeps no box", roster.scroll_memory == nil)
 ui.view = "agents"
 check("back in the agents view, a card left before keeps none", draw(7)[2] == nil)
+
+-- The text limit ------------------------------------------------------------------
+
+local function sized(pane, kb, prompt_kb)
+	local stream = { started = 1, prompt = if prompt_kb then string.rep("p", prompt_kb * 1024) else nil }
+	return { pane = pane, text = string.rep("x", kb * 1024), stream = stream }
+end
+local function boxes(open, fresh)
+	local out = {}
+	for pane, detail in draw(open, fresh) do out[pane] = detail ~= nil end
+	return out
+end
+roster.scroll_memory = nil
+draw(1, sized(1, 12))
+draw(2, sized(2, 12))
+draw(3, sized(3, 12))
+local fit = boxes(4, sized(4, 1))
+check("the oldest place goes first when the kept text passes 32 KB", fit[3] and fit[2] and not fit[1])
+draw(1, sized(1, 12))
+fit = boxes(4, sized(4, 1))
+check("a card you leave again becomes the newest place", fit[1] and fit[3] and not fit[2])
+draw(5, sized(5, 40))
+fit = boxes(4, sized(4, 1))
+check("the newest place stays whatever its size", fit[5] and not fit[1] and not fit[3])
+roster.scroll_memory = nil
+draw(1, sized(1, 10, 10))
+draw(2, sized(2, 10, 10))
+fit = boxes(3, sized(3, 1))
+check("prompts count toward the 32 KB", fit[2] and not fit[1])
+roster.scroll_memory = nil
+local function answered(pane, kb)
+	local half = string.rep("q", kb * 512)
+	return { pane = pane, text = "x", stream = { started = 1, prompt = "p", answers = { { question = half, answer = half } } } }
+end
+draw(1, answered(1, 20))
+draw(2, answered(2, 20))
+fit = boxes(3, sized(3, 1))
+check("the answers in place of the prompt count toward the 32 KB", fit[2] and not fit[1])
+roster.scroll_memory = nil
+draw(1, sized(1, 8))
+draw(2, sized(2, 28))
+local found = { crews = {}, agents = {} }
+for _, agent in agents do
+	if agent.pane ~= 2 then table.insert(found.agents, agent) end
+end
+local searched = {}
+for pane, detail in draw(nil, nil, { visible = found }) do searched[pane] = detail ~= nil end
+check("a card that a search hides takes no part of the limit", searched[1] and not searched[2])
+roster.scroll_memory = nil
+draw(1, sized(1, 8))
+draw(2, sized(2, 28))
+local undo = {}
+for pane, detail in draw(3, sized(3, 1), { held = { [2] = true } }) do undo[pane] = detail ~= nil end
+check("a card held by its close's undo time takes no part of the limit", undo[1] and not undo[2])
+roster.scroll_memory = nil
+draw(1, sized(1, 12))
+draw(3, sized(3, 12))
+agents[1].reason = { kind = "asks", source = "classifier", earlier = { requests = { { kind = "decide", quote = string.rep("q", 10 * 1024) } } } }
+fit = boxes(5, sized(5, 1))
+check("an earlier turn's requests under a needs-you reply count toward the 32 KB", fit[3] and not fit[1])
+agents[1] = agent_at(1)
 
 -- Card.member through the lanes ---------------------------------------------------
 
@@ -166,13 +232,15 @@ local holder = {}
 local SETTINGS = { sound = true, all_windows = false, quiet = false, actions = C.default_actions() }
 -- The tree roster.luau draws around the lanes, with `open` open.
 local function app(open, detail, keep)
-	cards.open, cards.recent = open, Row.note_open(cards.recent, open)
+	cards.open = open
+	Prompt.begin()
 	local ctx = { list = lanes_list, ui = cards, settings = SETTINGS, now = sample.now, detail = detail }
 	ctx.scroll_memory = if keep == false then nil else Memory.begin(holder, ctx)
 	return U.div("", { U.div(C.root_class(cards, lanes_list), { U.div("ar-body", { Lanes.render(ctx) }, "body") }, "app") }, "main")
 end
 local LEDGER = "The ledger has 412 rows in the old schema.\n\nMigrate now, or keep both readers for a week?"
 local needs_box = C.path_card("needs", 101) .. ".body"
+local other_box = C.path_card("needs", 104) .. ".body"
 local idle_box = C.path_card("idle", 108) .. ".body"
 local open = app(101, { pane = 101, text = LEDGER, stream = S1 })
 local shown = Fake.path(open, needs_box)
@@ -185,6 +253,10 @@ check("the kept box draws the text you read", box ~= nil and string.find(Fake.te
 app(108, { pane = 108, text = "Docs are rebuilt.", stream = S1 })
 local idle_left = Fake.path(app(101, { pane = 101, text = LEDGER, stream = S1 }), idle_box)
 check("an idle card keeps its box too", idle_left ~= nil and idle_left.p.hidden == true and string.find(Fake.text(idle_left), "Docs are rebuilt", 1, true) ~= nil)
+local PROMPTED = { started = 1, prompt = "Check the store review." }
+app(104, { pane = 104, text = "Waiting on the store review.", stream = PROMPTED })
+local short_left = Fake.path(app(101, { pane = 101, text = LEDGER, stream = S1 }), other_box)
+check("a short reply under its prompt keeps its box too", short_left ~= nil and short_left.p.hidden == true)
 check("without the memory a closed card draws no text box", Fake.path(app(104, { pane = 104, text = "x", stream = S1 }, false), needs_box) == nil)
 
 if failures > 0 then

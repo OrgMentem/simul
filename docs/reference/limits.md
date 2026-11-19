@@ -179,19 +179,23 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
 - A reload can lose the scroll offset. It does not save animation progress
   or native text selection outside fields.
 - A card keeps your place in its text only while its text box stays in Tern's
-  view (0.178.0). Simul keeps the box of each of the five cards you left most
-  recently, hidden, and Tern keeps the offset, one per client window. A plugin
-  can neither read a scroll offset nor scroll to one. So the place goes after
-  a reload or a Tern restart, with a filter that hides the card, in the
-  projects view, under a project page, while a close waits for its undo, and
-  when you leave a sixth card. Only a long reply comes back to a place: a
-  short one still opens at its end, as before, because a client that has no
-  offset for its box (a relaunched app, the phone) would show it at its top
-  without that scroll. Working, dialog, crew and parked cards keep no place,
-  nor does a card before it shows a reply, nor an agent that is not omp
-  (Simul tells two turns apart by the time of the prompt in the transcript).
-  Item 37 of the Stencil bug report asks Tern to keep a box's offset by its
-  key after the box leaves the view.
+  view (0.178.0). Simul keeps the box of each card you left, hidden,
+  and Tern keeps the offset, one per client window. A plugin can neither read
+  a scroll offset nor scroll to one. So the place goes after a reload or a
+  Tern restart, with a filter that hides the card, in the projects view,
+  under a project page, while a close waits for its undo, and when newer
+  places hold 32 KB of text (0.180.0; 0.178.0 kept five cards). The limit
+  follows the cost: Tern holds each kept box in the window as hidden
+  elements (in a fixture sandbox, 11 kept replies of about 2 KB took the
+  window from 1,771 to 4,702 elements), and each render builds it again.
+  Only a long reply comes back to a place: a short one still opens at its
+  end, as before, because a client that has no offset for its box (a
+  relaunched app, the phone) would show it at its top without that scroll.
+  Working, dialog, crew and parked cards keep no place, nor does a card
+  before it shows a reply, nor an agent that is not omp (Simul tells two
+  turns apart by the time of the prompt in the transcript). Item 37 of the
+  Stencil bug report asks Tern to keep a box's offset by its key after the
+  box leaves the view.
 
 - The layout follows the window's width, not the pane's: in a split, four
   columns of a 1728 px window still share half its width. When the last

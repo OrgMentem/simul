@@ -11,6 +11,9 @@ local env: { [string]: string } = {
 	SIMUL_FIXTURE = "1",
 	TERN_CONFIG_DIR = "/tmp/tern-sandbox/simul/drawer-test",
 }
+-- tern.now (ms): native controls hold their drawn state for a while after a
+-- change (lib/v_drawer.luau `native_checked`).
+local clock_ms = 0
 local globals = getfenv(0) :: any
 globals.tern = {
 	getenv = function(name: string): string?
@@ -26,8 +29,10 @@ globals.tern = {
 	},
 	plugin = { dir = "/tmp/ar-drawer-test" },
 	now = function(): number
-		return 0
+		return clock_ms
 	end,
+	-- Native controls draw again after their hold (lib/drawer.luau `change`).
+	timer = function(_ms: number, _fn: () -> ()) end,
 }
 
 local Ask = require("../lib/ask")
@@ -42,6 +47,7 @@ local fixture = require("../prototype/fixture")
 local sample = require("./samples/model")
 getfenv(fixture.set).tern = globals.tern
 getfenv(Drawer.after).tern = globals.tern
+getfenv(VDrawer.card).tern = globals.tern
 fixture.enabled = true
 U.use(Fake.ui)
 
@@ -177,33 +183,36 @@ local all = paths(drawn, FORM)
 local root = find(all, function(node) return node.p.role == "omp.editor.ask" end)
 check("omp's root is the drawer, keyed `drawer`", root ~= nil and root.node.p.key == "drawer"
 	and root.path == C.path_card("needs", FORM) .. ".scroll.inner.ask.drawer", if root ~= nil then root.path else "no root")
--- A field's options: the list in its wrapper (omp 18.22's form body is an
--- options list too, holding the form's col).
+-- A field's options: native radios or checks in rows that are their labels,
+-- in a form in the field's `opts` wrapper (lib/v_drawer.luau `form_options`).
 local function options_in(entries: { { node: any, path: string } }): ({ node: any, path: string })?
 	for _, entry in entries do
-		if entry.node.k == "list" and entry.node.p.role == "omp.ask.options" and string.match(entry.path, "%.opts%.[^%.]+$") ~= nil then
+		if entry.node.k == "el" and Fake.has_class(entry.node, "ar-dw-rows") and string.match(entry.path, "%.opts%.[^%.]+$") ~= nil then
 			return entry
 		end
 	end
 	return nil
 end
 local options = options_in(all)
-check("the options sit in their wrapper", options ~= nil, "no list in an `opts` wrapper")
+check("the options sit in their wrapper", options ~= nil, "no rows in an `opts` wrapper")
 local rows = if options ~= nil then options.node.c else {}
-local function label(item: any): string
-	local out = {}
-	for _, span in item.p.label or {} do
-		table.insert(out, span.t)
-	end
-	return table.concat(out)
+local function label(row: any): string
+	local text = Fake.by_class(row, "ar-dw-label")[1]
+	return if text ~= nil then tostring(text.p.text) else ""
+end
+local function input_of(row: any): any
+	return Fake.find(row, function(node) return node.p.tag == "input" end)
 end
 check("the rows are omp's: Beta, Stable, Both at once, Other…", #rows == 4 and label(rows[1]) == "Beta" and label(rows[2]) == "Stable" and label(rows[4]) == "Other…",
 	#rows .. " rows")
-check("the card's pick lights Stable, not omp's Beta", rows[2] ~= nil and rows[2].p.tone == "accent" and rows[1].p.tone == nil)
+local stable_in, beta_in = input_of(rows[2]), input_of(rows[1])
+check("each row is a native radio of the field's group, valued by its option",
+	stable_in ~= nil and stable_in.p.type == "radio" and string.match(stable_in.p.name, "^dw:" .. FORM .. ":%d+:1r$") ~= nil and stable_in.p.value == "2" and input_of(rows[4]).p.value == "other")
+check("the card's pick checks Stable, not omp's Beta", stable_in ~= nil and stable_in.p.checked == true and beta_in ~= nil and beta_in.p.checked ~= true)
 local tap = find(all, function(node) return node.p.key == "keep-drawer-other=" .. FORM .. ":1" end)
 check("Other… has its tap field, so a tap raises the phone's keyboard", tap ~= nil and Fake.has_class(tap.node, "ar-keep-tap"))
 
--- A tap on a row, on Other… and on a tab: the card's acts.
+-- A native control's change, Other… and a tab: the card's acts.
 local calls: { string } = {}
 Drawer.wire({
 	perform = function(_roster, act, value)
@@ -231,15 +240,20 @@ Drawer.wire({
 		table.insert(calls, "drop=" .. pane)
 	end,
 })
-local roster = { ui = ctx.ui, list = list, forms = {} }
+local roster = { ui = ctx.ui, list = list, forms = {}, cx = { render = function() end } }
 do
-	local both = if options ~= nil then options.path .. "." .. rows[3].p.key else ""
+	local group = stable_in.p.name
 	calls = {}
-	check("a tap on a row is the drawer's", Drawer.select(roster, { ev = "select", id = options and options.path, item = both }))
+	check("a native row's change is the drawer's", Drawer.change(roster, { ev = "change", id = options and options.path .. ".x.in", name = group, value = "3", checked = true, values = { [group] = "3" } }))
 	check("it picks the option on the card", calls[1] == "answer-field=" .. FORM .. ":1:3", calls[1])
 	calls = {}
-	Drawer.select(roster, { ev = "select", id = options and options.path, item = options and (options.path .. "." .. rows[4].p.key) })
-	check("a tap on Other… opens its field on the card", calls[1] == "other-field=1", calls[1])
+	Drawer.change(roster, { ev = "change", id = options and options.path .. ".o.in", name = group, value = "other", checked = true, values = { [group] = "other" } })
+	check("Other…'s change opens its field on the card", calls[1] == "other-field=1", calls[1])
+	check("a change of another control is not the drawer's", not Drawer.change(roster, { ev = "change", id = "main.app.x", name = "theme", value = "dark" }))
+	local gen = tonumber(string.match(group, "^dw:%d+:(%d+):")) :: number
+	local stale = string.format("dw:%d:%d:1r", FORM, gen - 1)
+	calls = {}
+	check("a change from a control of another tab or ask changes nothing", Drawer.change(roster, { ev = "change", id = "x.opts.y.in", name = stale, value = "1", checked = true, values = { [stale] = "1" } }) and #calls == 0)
 	local tabs = find(all, function(node) return node.k == "tabs" end)
 	calls = {}
 	local items = if tabs ~= nil then tabs.node.p.items else {}
@@ -263,7 +277,7 @@ do
 end
 
 -- Two rosters (two windows) show the same agent under their own card paths:
--- each keeps its own drawer, rows and fields.
+-- each keeps its own drawer, tabs and fields.
 do
 	local at_a = "main.app.body.lanes.a.needs.body.inner.a" .. FORM
 	local at_b = "main.app.body.projects.inner.p1.body.a" .. FORM
@@ -273,10 +287,13 @@ do
 	ctx_b.card_path = function(_agent: any): string return at_b end
 	local drawn_a = VDrawer.card(ctx_a, agent, stub_field)
 	local drawn_b = VDrawer.card(ctx_b, agent, stub_field)
-	local list_a = options_in(paths_at(drawn_a, at_a .. ".scroll.inner"))
-	local list_b = options_in(paths_at(drawn_b, at_b .. ".scroll.inner"))
-	check("a roster finds its drawer's rows after another roster drew the same agent", list_a ~= nil and VDrawer.target(ctx_a.ui, list_a.path) == FORM)
-	check("a roster does not take another roster's rows", list_a ~= nil and VDrawer.target(ctx_b.ui, list_a.path) == nil)
+	local function tabs_in(entries: { { node: any, path: string } }): ({ node: any, path: string })?
+		return find(entries, function(node) return node.k == "tabs" end)
+	end
+	local list_a = tabs_in(paths_at(drawn_a, at_a .. ".scroll.inner"))
+	local list_b = tabs_in(paths_at(drawn_b, at_b .. ".scroll.inner"))
+	check("a roster finds its drawer's tabs after another roster drew the same agent", list_a ~= nil and VDrawer.target(ctx_a.ui, list_a.path) == FORM)
+	check("a roster does not take another roster's tabs", list_a ~= nil and VDrawer.target(ctx_b.ui, list_a.path) == nil)
 	check("the other roster finds its own", list_b ~= nil and VDrawer.target(ctx_b.ui, list_b.path) == FORM)
 end
 
@@ -288,7 +305,7 @@ do
 	local member_ctx = table.clone(root_ctx)
 	member_ctx.ui = table.clone(root_ctx.ui)
 	local drawn_m = VDrawer.card(member_ctx, agent, stub_field)
-	local list_m = if drawn_m ~= nil then options_in(paths(drawn_m, FORM)) else nil
+	local list_m = if drawn_m ~= nil then find(paths(drawn_m, FORM), function(node) return node.k == "tabs" end) else nil
 	check("a crew member's drawer answers to the roster's own ui", list_m ~= nil and VDrawer.target(root_ctx.ui, list_m.path) == FORM)
 	check("not to the copy the member drew with", list_m ~= nil and VDrawer.target(member_ctx.ui, list_m.path) == nil)
 end
@@ -312,7 +329,8 @@ do
 	local ship_all = if ship_drawn ~= nil then paths(ship_drawn, SHIP) else {}
 	check("a plain ask's drawer draws", ship_drawn ~= nil)
 	check("its Other… has its tap field", find(ship_all, function(node) return node.p.key == "keep-drawer-other=" .. SHIP end) ~= nil)
-	local list_entry = options_in(ship_all)
+	-- A plain ask keeps omp's list (its rows' select is the drawer's).
+	local list_entry = find(ship_all, function(node) return node.k == "list" and node.p.role == "omp.ask.options" end)
 	local parent = if list_entry ~= nil then string.gsub(list_entry.path, "%.opts%.[^%.]+$", "") else ""
 	ship_ctx.ui.editing = SHIP
 	ship_ctx.ui.answer_input = { pane = SHIP, key = "other", question = plain.question }
@@ -496,15 +514,33 @@ do
 		end
 		return out
 	end
+	-- The native inputs drawn (lib/v_drawer.luau: rows and pills).
+	local function inputs(kind: string): { any }
+		local out = {}
+		for _, entry in card_all do
+			if entry.node.p.tag == "input" and entry.node.p.type == kind then
+				table.insert(out, entry.node)
+			end
+		end
+		return out
+	end
 	local opened = in_role("omp.ask.open")
 	local legend = in_role("omp.ask.legend")[1]
-	local radios = in_role("omp.ask.option")
-	check("card: omp's open field is open in the card, with its legend and options",
-		#opened == 1 and legend ~= nil and legend.p.spans[1].t == "Pick one channel" and #radios == 3 and radios[1].p.tone == "accent", tostring(#radios))
-	local pills = in_role("omp.ask.pill")
+	local radios = inputs("radio")
+	check("card: omp's open field is open in the card, with its legend and native radios",
+		#opened == 1 and legend ~= nil and legend.p.spans[1].t == "Pick one channel" and #radios >= 3 and radios[1].p.checked == true
+			and string.match(radios[1].p.name, "^dw:" .. CARD .. ":%d+:1r$") ~= nil, tostring(#radios))
+	local pills = {}
+	for _, entry in card_all do
+		if Fake.has_class(entry.node, "ar-dw-pill") then
+			table.insert(pills, entry.node)
+		end
+	end
 	local tests_pill = pills[2]
-	check("card: a folded choice's pills pick in the card's answers; a checked one is on",
-		#pills == 4 and tests_pill.p.text == "Tests" and tests_pill.p.on == true and tests_pill.p.actions.click == string.format("drawer-pick=%d:2:2", CARD))
+	local tests_in = if tests_pill ~= nil then Fake.find(tests_pill, function(node) return node.p.tag == "input" end) else nil
+	check("card: a folded choice's pills are native checks of its group; a checked one is on",
+		#pills == 4 and Fake.text(tests_pill):find("Tests", 1, true) ~= nil and tests_in ~= nil and tests_in.p.checked == true
+			and string.match(tests_in.p.name, "^dw:" .. CARD .. ":%d+:2p$") ~= nil and tests_in.p.value == "2" and tests_pill.p.actions.click == "drawer-none")
 	local folds = in_role("omp.ask.fold")
 	check("card: a folded field opens in the card", #folds == 3 and folds[1].p.actions.click == string.format("drawer-open=%d:2", CARD))
 	local buttons = in_role("omp.btn")
@@ -512,14 +548,118 @@ do
 	VDrawer.open(card_ctx.ui, CARD, 2, tostring((Ask.dialog(read).tree :: any).id))
 	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
 	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
-	local checks = in_role("omp.ask.check")
+	local checks = inputs("checkbox")
 	check("card: the checks open in full from the form (Other included), Tests checked",
-		#checks == 3 and checks[2].p.icon == "check" and checks[2].p.tone == "accent", tostring(#checks))
+		#checks == 3 and checks[2].p.checked == true and checks[3].p.value == "other", tostring(#checks))
 	check("card: the field it left is folded again", #in_role("omp.ask.open") == 1 and #in_role("omp.ask.fold") == 3)
 	VDrawer.open(card_ctx.ui, CARD, 3, tostring((Ask.dialog(read).tree :: any).id))
 	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
 	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
 	check("card: a text field opens as the card's own field, and Note goes", Fake.by_key(drawn_card, "f3") ~= nil and #in_role("omp.btn") == 2)
+	-- A radio change in the open field moves on to the next field with no
+	-- answer, skipping answered ones (Checks to run holds Tests): Comment.
+	-- The stub takes each pick into the pane's fields, as the card's answers do.
+	local card_live = (card_agent.dialog :: C.Dialog).live :: C.Live
+	local card_roster = { ui = card_ctx.ui, list = card_list, forms = {}, cx = { render = function() end } }
+	calls = {}
+	Drawer.wire({
+		perform = function(_roster, act, value)
+			table.insert(calls, act .. "=" .. tostring(value))
+			local j, n = string.match(tostring(value), "^%d+:(%d+):(%d+)$")
+			local field = if act == "answer-field" and j ~= nil then (card_live.fields or {})[tonumber(j) :: number] else nil
+			if field ~= nil then
+				local at = tonumber(n) :: number
+				-- Checks to run (field 2) reads as radios while folded (omp shows
+				-- no sign of checkboxes there); the form says it takes checks.
+				if field.kind == "many" or tonumber(j) == 2 then
+					field.picked[at] = not field.picked[at]
+				else
+					for k in field.picked do
+						field.picked[k] = k == at
+					end
+				end
+			end
+		end,
+		form_change = function() return "changed" end,
+		send_answer = function() return true end,
+		make_action = function() return nil end,
+		identity = function() return {} end,
+		answer_form_field = function() end,
+		open_field = function() end,
+		commit = function() return false end,
+		find_agent = function(found: any, pane: number?)
+			return Model.by_pane(if found ~= nil then found.agents else nil, pane)
+		end,
+		drop_form = function() end,
+	})
+	local function group_of(kind: string, value: string): string
+		for _, node in inputs(kind) do
+			if node.p.value == value then
+				return node.p.name
+			end
+		end
+		return ""
+	end
+	VDrawer.open(card_ctx.ui, CARD, 1, tostring((Ask.dialog(read).tree :: any).id))
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	local group = group_of("radio", "2")
+	Drawer.change(card_roster, { ev = "change", id = "x.opts.f1.o1.in", name = group, value = "2", checked = true, values = { [group] = "2" } })
+	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
+	check("card: a radio pick picks and opens the next field with no answer", calls[1] == string.format("answer-field=%d:1:2", CARD) and Fake.by_key(drawn_card, "f3") ~= nil, tostring(calls[1]))
+	-- A check, or a pill of a folded field, stays where it is; the check's
+	-- group holds what it drew while taps may still come, then the answers.
+	VDrawer.open(card_ctx.ui, CARD, 2, tostring((Ask.dialog(read).tree :: any).id))
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	local checks_group = group_of("checkbox", "1")
+	clock_ms += 1
+	Drawer.change(card_roster, { ev = "change", id = "x.opts.f2.o1.in", name = checks_group, value = "1", checked = true, values = { [checks_group] = { "1", "2" } } })
+	local tier_group = group_of("radio", "1")
+	Drawer.change(card_roster, { ev = "change", id = "x.sum.p1.in", name = tier_group, value = "1", checked = true, values = { [tier_group] = "1" } })
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	check("card: a check, or a folded field's pill, keeps the open field", #inputs("checkbox") == 3)
+	check("card: within the hold a group draws what it drew (Lint as before the tap)", inputs("checkbox")[1].p.checked ~= true)
+	clock_ms += VDrawer.NATIVE_HOLD_MS + 1
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	check("card: after it, the card's answers (Lint checked)", inputs("checkbox")[1].p.checked == true and inputs("checkbox")[1].p.key == "in")
+	-- A change the card did not take (here refused outright): the control the
+	-- phone shows otherwise is drawn anew, with a new key.
+	Drawer.refuse(card_roster, { ev = "change", id = "x.opts.f2.o2.in", name = checks_group, value = "2", checked = false, values = { [checks_group] = { "1" } } })
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	local tests_box = inputs("checkbox")[2]
+	check("card: a refused change draws the control anew with the answer", tests_box.p.checked == true and tests_box.p.key ~= "in", tostring(tests_box.p.key))
+	-- A check the answers already show as the phone does (the dialog keys set
+	-- it during the hold) takes no toggle.
+	calls = {}
+	Drawer.change(card_roster, { ev = "change", id = "x.opts.f2.o2.in", name = checks_group, value = "2", checked = true, values = { [checks_group] = { "1", "2" } } })
+	check("card: a check already as the phone shows it takes no toggle", #calls == 0 and card_live.fields[2].picked[2] == true, tostring(calls[1]))
+	-- A field moved on to after a radio pick: a change from a row of the field
+	-- that just folded (a quick second tap before the phone drew the fold)
+	-- still counts, and moves nothing.
+	VDrawer.open(card_ctx.ui, CARD, 4, tostring((Ask.dialog(read).tree :: any).id), true)
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	Drawer.change(card_roster, { ev = "change", id = "x.opts.f2.o1.in", name = checks_group, value = "1", checked = false, values = { [checks_group] = { "2" } } })
+	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
+	local still_open = 0
+	for _, node in inputs("checkbox") do
+		if string.match(node.p.name, ":2r$") ~= nil then
+			still_open += 1
+		end
+	end
+	check("card: after a move on, a row of the field that just folded still counts, and moves nothing",
+		calls[1] == string.format("answer-field=%d:2:1", CARD) and card_live.fields[2].picked[1] == false and still_open == 0, tostring(calls[1]))
+	card_live.fields[2].picked[1] = true
+	-- A field opened by a tap: a change from a row of the field that folded,
+	-- on its way, changes nothing (Tier's rows, open until the tap).
+	local tier_rows = ""
+	for _, node in inputs("radio") do
+		if string.match(node.p.name, ":4r$") ~= nil then
+			tier_rows = node.p.name
+		end
+	end
+	calls = {}
+	VDrawer.open(card_ctx.ui, CARD, 1, tostring((Ask.dialog(read).tree :: any).id))
+	Drawer.change(card_roster, { ev = "change", id = "x.opts.f4.o2.in", name = tier_rows, value = "2", checked = true, values = { [tier_rows] = "2" } })
+	check("card: after a tap opened another field, a row of the one that folded changes nothing", tier_rows ~= "" and #calls == 0, tostring(calls[1]))
 	check("card: no note on a folded field omp shows none", #in_role("omp.ask.fold.note") == 0)
 	-- omp's note on a folded field: read as the fold's (it names no option),
 	-- drawn at the end of its pills, whitespace collapsed as omp shows it.

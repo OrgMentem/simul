@@ -1,5 +1,32 @@
 # Simul changelog
 
+## Changes in 0.184.0
+
+- **A form's answers check on the phone at the tap** (user, 2026-11-19:
+  "after a tap it takes some time before the answer is selected"; of
+  design D of branch `prototype/tap-feel`: "C feels much better", "yes
+  ship D"). On the iPhone every tap went to the Mac and the pick showed
+  one round trip later (Simul's own part: 17 to 62 ms; the round trip to
+  the iPhone added 5 to 117 ms of Wi-Fi). The open card's form options
+  (lib/v_drawer.luau `form_options`) and a folded field's pills
+  (`card_fold`) are now `tern.ui.el` radios and checks in rows and pills
+  that are their labels: the phone checks one itself, a radio unchecking
+  the rest of its field, and tints the row or pill while the finger is
+  down. Their `change` goes to the card's answers as a tap on omp's row
+  did (lib/drawer.luau `change`). For 0.6 s after a change the field's
+  controls draw what they drew before (`native_checked`), so Tern sends no
+  patch and a quick second tap keeps its own state; then the card draws
+  its answers. Rows and pills take Tern's look for omp's (drawer.css,
+  askcard.css); a pill's no-op click (`drawer-none`) keeps the tap from
+  the fold behind it.
+- **A radio pick moves on.** In omp 19's card a radio pick in the open
+  field folds it and opens the next field with no answer, after it, else
+  before it; with every field answered it stays open, by Submit. Checks,
+  Other… and pills stay where they are. omp's own card moves on only on ⏎.
+- Other… still takes one round trip (its row keeps the field that raises
+  the iPhone keyboard), and the dialog keys' row now shows with an accent
+  edge. Details and what was proven: `docs/reference/limits.md`.
+
 ## Changes in 0.183.0
 
 - **Project appearance:** The project mark and the title pencil open one editor. Give the project a display name and choose an initial, an icon, or a PNG file. The initial and icon share one colour. PNG files keep their own colours. Save applies the name and mark to Projects and New Agent without changing any folder or session.

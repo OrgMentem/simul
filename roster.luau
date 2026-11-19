@@ -6420,6 +6420,13 @@ tern.block.define("roster", {
 					act, value = name, rest
 				end
 			end
+			-- A folded field's pill clicks only to keep the tap from the fold
+			-- behind it (lib/v_drawer.luau `card_fold`): its change does the
+			-- pill's job, and this click must not end a double tap's window
+			-- before that change comes.
+			if act == "drawer-none" then
+				return
+			end
 			-- A click soon after a tap on a card is the second tap of a double
 			-- tap (Route.second_tap): it jumps to the card the first tap opened
 			-- or closed (a closed one opens again in its place: the double tap
@@ -6440,6 +6447,25 @@ tern.block.define("roster", {
 			else
 				perform(roster, act, value, nil, nil)
 			end
+		elseif ev.ev == "change" and require("./lib/drawer").pill_pane(ev) ~= nil
+			and Route.second_tap(roster.tap, "drawer-pick", tostring(require("./lib/drawer").pill_pane(ev)), tern.now()) ~= nil then
+			-- The second tap of a double tap, landing on a folded field's pill:
+			-- it jumps, as on omp's pill button, and the pill takes the card's
+			-- answer back (lib/drawer.luau `refuse`).
+			local tap = roster.tap :: any
+			roster.tap = nil
+			require("./lib/drawer").refuse(roster, ev)
+			if tap.closed then
+				select_pane(roster, tap.pane, "start")
+			end
+			if not tap.jumped then
+				perform(roster, "jump", tostring(tap.pane), nil, nil)
+			end
+		elseif ev.ev == "change" and require("./lib/drawer").change(roster, ev) then
+			-- A native radio or check of omp's drawer in the open card: the
+			-- phone checked it already (lib/drawer.luau `change`). Like any
+			-- click it ends a double tap's window.
+			roster.tap = nil
 		elseif ev.ev == "change" and type(ev.id) == "string" then
 			-- The switch of a settings row (Tern 0.9.9) sends the state it drew:
 			-- the setting takes it, as ⏎ and a click on the row's text flip it.

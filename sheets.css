@@ -547,29 +547,14 @@
 .ar-app.has-new-form.is-new-step1 > .ar-body {
 	display: none;
 }
-/* Slides up; closed, slides down over C.TIME.leave_ms (user, 2026-11-04). */
+/* Its slide (up when it opens, down over C.TIME.leave_ms when it closes) is
+   new-agent.css `ar-naf-up` and `ar-naf-down` (user, 2026-11-04). */
 .ar-new-panel.is-open {
 	flex: 1 1 auto;
 	max-height: 100%;
-	animation: ar-new-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .ar-new-panel.is-open.is-leaving {
-	animation: ar-new-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
 	pointer-events: none;
-}
-@keyframes ar-new-in {
-	from { transform: translateY(56px); opacity: 0; }
-	to { transform: none; opacity: 1; }
-}
-@keyframes ar-new-out {
-	from { transform: none; opacity: 1; }
-	to { transform: translateY(56px); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-new-panel.is-open,
-	.ar-new-panel.is-open.is-leaving {
-		animation: none;
-	}
 }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */

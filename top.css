@@ -190,7 +190,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.simul.roster'] .ar-row-n.is-up { animation: none; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-row-half .sf-spin .strip { animation: none; transform: translateY(-20%); }
 }
 /* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
 @media (max-width: 520px) and (max-height: 500px) {
@@ -271,8 +270,11 @@
 @keyframes ar-drain { to { transform: scaleX(0); } }
 @keyframes ar-un-turn { to { transform: rotate(360deg); } }
 @keyframes ar-un-half { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
+/* Reduced motion: no countdown, since a still drain or dial would say the
+   whole window is left. The pill or ring and its Undo stay. */
 @media (prefers-reduced-motion: reduce) {
-	.ar-app .ar-row .ar-un-pill, .ar-un-drain, .ar-un-dial > * { animation: none; }
+	.ar-app .ar-row .ar-un-pill { animation: none; }
+	.ar-un-drain, .ar-un-dial > * { display: none; }
 }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */

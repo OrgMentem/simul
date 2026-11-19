@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.174.2
+
+Three motion fixes from the same audit as 0.174.1 (user, 2026-11-19).
+
+- **Reduced motion keeps a working spinner a star.** The roster's
+  reduced-motion rule (base.css) stops every animation, and Tern's starburst
+  then shows its frame 1, a dot: Simul's "nothing to say". The rule now holds
+  frame 3, `✳`, on every starburst in the roster (`.sf-spin.starburst
+  .strip`, `translateY(-20%)`). The lane toggle's own copy of that rule
+  (top.css) is gone. Seen in a fixture sandbox with the rule's body applied
+  without its media query: the working card's lamp is `✳`, and a dot without
+  the new line.
+- **Reduced motion hides the Undo countdown.** Held still, the drain under
+  the Undo pill stayed full and the ring's dial stayed half drawn for the
+  whole window, as if no time had passed. Under reduced motion `.ar-un-drain`
+  and the dial's parts are hidden; the pill, the ring and Undo stay. Not seen
+  in a sandbox: the fixture's close drew no Undo.
+- **One entry motion for the new-agent form.** The form's node carries both
+  `ar-new-panel` and `ar-naf-panel`, and new-agent.css `ar-naf-up` and
+  `ar-naf-down` always won over sheets.css `ar-new-in` and `ar-new-out`,
+  which never played. The dead pair and its reduced-motion rule are gone;
+  `C.TIME.leave_ms` (200) now names `ar-naf-down` (180 ms), which it outlasts.
+
 ## Changes in 0.174.1
 
 - **Only a send rises; every other wait glyph fades in place** (user,

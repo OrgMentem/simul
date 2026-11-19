@@ -319,6 +319,11 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 		animation: none !important;
 		transition: none !important;
 	}
+	/* With no slide, Tern's starburst shows frame 1, a dot: Simul's "nothing
+	   to say". Hold frame 3, `✳`, so a working agent still reads as working. */
+	.sf-region[data-surface='plugin.simul.roster'] .sf-spin.starburst .strip {
+		transform: translateY(-20%);
+	}
 }
 
 /* A state lamp: idle agents show their project dot, a working one Tern's

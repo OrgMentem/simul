@@ -366,6 +366,9 @@ function Drawer.change(roster: any, ev: any): boolean
 	if hooks == nil or pane == nil or gen == nil or j == nil then
 		return false
 	end
+	pcall(function()
+		tern.log.warn("simul probe: change in", string.format("%.0f", tern.now()), tostring(ev.name), tostring(ev.value), tostring(ev.checked))
+	end)
 	local value = tostring(ev.value)
 	local radio = is_radio(ev)
 	local agent = agent_of(roster, pane)

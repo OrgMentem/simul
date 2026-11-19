@@ -6449,6 +6449,8 @@ tern.block.define("roster", {
 			-- pill's job, and this click must not end a double tap's window
 			-- before that change comes.
 			if act == "drawer-none" then
+				-- PROBE (0.185.7): when a pill's click arrives, against its change.
+				tern.log.warn("simul probe: pill click", string.format("%.0f", tern.now()), tostring(ev.id))
 				return
 			end
 			-- A click soon after a tap on a card is the second tap of a double
@@ -6517,6 +6519,9 @@ tern.block.define("roster", {
 			cx:render()
 			cx:save()
 		end)
+		if ev.ev == "change" then
+			tern.log.warn("simul probe: change drawn", string.format("%.0f", tern.now()), tostring(ev.name), tostring(ev.value))
+		end
 	end,
 })
 

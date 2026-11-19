@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.185.7
+
+- **Probe: when a pick's change arrives** (user, 2026-11-19: on the
+  iPhone a pick "flashes on/off and takes 2-3s to return"; nothing else
+  on the phone is that slow). Logs `simul probe:` lines with `tern.now()`
+  for a folded field's pill click (which the same tap sends), the change
+  it sends, and the frame drawn after it. The lines go once the cause is
+  known.
+
 ## Changes in 0.185.6
 
 - **No more 0.6 s hold after a tap in the card** (user, 2026-11-19, on

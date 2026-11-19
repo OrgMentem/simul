@@ -232,6 +232,35 @@ do
 	else
 		check("card: a store starts from a card with a fold note", false)
 	end
+	-- A tap on Other picks it at once (the radio leaves Stable); its field
+	-- closing blank puts Stable back; typed text keeps Other.
+	local other_state = FormAnswers.start(Form.parse(html), dialog, dialog.live :: C.Live)
+	if other_state ~= nil then
+		local function channel(): C.FormField
+			return ((FormAnswers.dialog(other_state).live :: C.Live).fields or {})[1]
+		end
+		check("other: Stable is picked to start", channel().picked[1] == true and channel().other_on == nil)
+		check("other: a tap picks it with no text yet, and Stable goes",
+			FormAnswers.apply(other_state, { field = 1, other = true }) == "changed" and channel().other_on == true and channel().picked[1] ~= true and channel().own == nil)
+		check("other: a second tap changes nothing", FormAnswers.apply(other_state, { field = 1, other = true }) == nil)
+		FormAnswers.apply(other_state, { field = 1, other = false })
+		check("other: its field closing blank puts Stable back", channel().picked[1] == true and channel().other_on == nil)
+		FormAnswers.apply(other_state, { field = 1, other = true })
+		FormAnswers.apply(other_state, { field = 1, text = "  " })
+		check("other: blank text sent puts Stable back too", channel().picked[1] == true and channel().other_on == nil)
+		FormAnswers.apply(other_state, { field = 1, other = true })
+		FormAnswers.apply(other_state, { field = 1, text = "canary" })
+		check("other: typed text keeps Other and its text", channel().own == "canary" and channel().other_on == true and channel().picked[1] ~= true)
+		check("other: closing a field with text keeps it", FormAnswers.apply(other_state, { field = 1, other = false }) == nil and channel().own == "canary")
+		check("other: a check field's Other is checked beside its picks",
+			FormAnswers.apply(other_state, { field = 2, other = true }) == "changed" and ((FormAnswers.dialog(other_state).live :: C.Live).fields or {})[2].picked[2] == true)
+		FormAnswers.apply(other_state, { field = 1, pick = 1 })
+		FormAnswers.apply(other_state, { field = 1, other = true })
+		FormAnswers.apply(other_state, { submit = true })
+		check("other: Submit with Other still blank puts Stable back", channel().picked[1] == true and channel().other_on == nil)
+	else
+		check("other: a store starts", false)
+	end
 end
 
 if failures > 0 then

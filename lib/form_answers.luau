@@ -31,8 +31,10 @@ local LIMIT = C.LIMIT
 
 -- What a field holds: the picked options (by number), Other's typed answer
 -- and whether Other is picked, a text field's text, and the note on each
--- option (by option number as a string, as C.FormField's).
-export type Value = { picks: { [number]: boolean }, other: boolean, own: string, text: string, notes: { [string]: string } }
+-- option (by option number as a string, as C.FormField's). `held`: a radio
+-- field's picks from before a tap picked Other, back if Other's field
+-- closes with no text.
+export type Value = { picks: { [number]: boolean }, other: boolean, own: string, text: string, notes: { [string]: string }, held: { [number]: boolean }? }
 
 export type State = {
 	spec: Form.Spec,
@@ -495,6 +497,18 @@ end
 -- Submit, as omp's: every field is checked; with no error the form may go
 -- ("ready"), else each failing field says why and its tab shows ("errors").
 local function submit(state: State): string
+	-- An Other a tap picked whose field closed some other way (the card
+	-- left, another field opened), still blank: the earlier pick comes
+	-- back, as a blank close does, so no blank Other is sent.
+	for _, value in state.values do
+		if value.other and string.find(value.own, "%S") == nil then
+			value.other = false
+			if value.held ~= nil then
+				value.picks = value.held
+			end
+			value.held = nil
+		end
+	end
 	local errors = submit_errors(state)
 	state.errors = errors
 	for t, tab in state.spec.tabs do
@@ -516,7 +530,10 @@ end
 --     pick = n            option n (a radio's replaces the others and Other;
 --                         a check toggles)
 --     text = s            a text field's text, or Other's (non-blank: Other is
---                         picked, and a radio's options are not)
+--                         picked, and a radio's options are not; blank: a
+--                         radio's picks from before Other come back)
+--     other = true        a tap on Other: picked at once, with no text yet
+--     other = false       Other's field closed: unpicked again if blank
 --     note = n, text = s  the note on option n (blank removes it)
 -- Returns "changed", "ready" (Submit may send), "errors" (Submit found some),
 -- or nil when the change does not apply.
@@ -565,7 +582,29 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			value.other = string.find(change.text, "%S") ~= nil
 			if field.kind == "one" and value.other then
 				value.picks = {}
+			elseif field.kind == "one" and value.held ~= nil then
+				value.picks = value.held
 			end
+			value.held = nil
+		else
+			return nil
+		end
+	elseif type(change.other) == "boolean" and field.kind ~= "text" and field.other then
+		-- A tap on Other picks it at once, before any text (a radio leaves
+		-- its pick, kept in `held`); its field closing with no text
+		-- (`other = false`) puts the pick back.
+		if change.other and not value.other then
+			value.held = if field.kind == "one" then value.picks else nil
+			if field.kind == "one" then
+				value.picks = {}
+			end
+			value.other = true
+		elseif not change.other and string.find(value.own, "%S") == nil then
+			value.other = false
+			if value.held ~= nil then
+				value.picks = value.held
+			end
+			value.held = nil
 		else
 			return nil
 		end
@@ -573,7 +612,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 		local pick = change.pick
 		if field.kind == "one" then
 			value.picks = { [pick] = true }
-			value.other, value.own = false, ""
+			value.other, value.own, value.held = false, "", nil
 		else
 			value.picks[pick] = if value.picks[pick] then nil else true
 		end

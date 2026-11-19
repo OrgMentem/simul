@@ -3960,13 +3960,17 @@ end
 
 -- A tap on a form's text field, or its choice's own answer (field key
 -- f<n>): the card's field opens with what the card's answer holds; its send
--- keeps the text there (`form_text`).
+-- keeps the text there (`form_text`). A tap on Other picks it at once, as
+-- omp does (a radio's pick leaves it); a field that closes blank puts the
+-- pick back (`form_text`, `answer_back`).
 local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	local state = form_store(roster, agent)
 	if state == nil then
 		return
 	end
-	require("./lib/form_answers").show(state, agent)
+	local FormAnswers = require("./lib/form_answers")
+	FormAnswers.apply(state, { field = fi, other = true })
+	FormAnswers.show(state, agent)
 	local dialog, live = Model.live(agent)
 	local field = if live ~= nil and live.step == "question" and live.fields ~= nil then live.fields[fi] else nil
 	if dialog == nil or field == nil or (field.kind ~= "text" and not field.other) then
@@ -4083,10 +4087,18 @@ end
 -- at once and the back goes when the field shows (`cancel`, `adopt`).
 answer_back = function(roster: Roster, value: string?)
 	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
-	-- The card's own field of a form (a note, a text field): it closes, and
-	-- the card's answer stays as it was.
+	-- The card's own field of a form (a note, a text field, Other's): it
+	-- closes, and the card's answer stays as it was (an Other the tap that
+	-- opened its field picked, with no text yet, goes again).
 	local waiting = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if waiting ~= nil and Model.form_field_open(roster.ui, waiting) then
+		local fi = tonumber(string.match(Model.answer_input_key(roster.ui, waiting), "^f(%d+)$"))
+		local store = roster.forms[waiting.pane]
+		if fi ~= nil and store ~= nil then
+			local FormAnswers = require("./lib/form_answers")
+			FormAnswers.apply(store, { field = fi, other = false })
+			FormAnswers.show(store, waiting)
+		end
 		roster.ui.answer_input = nil
 		if roster.ui.editing == waiting.pane then
 			leave_editor(roster)

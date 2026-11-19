@@ -1,8 +1,20 @@
 # Simul changelog
 
-## Changes in 0.183.0
+## Changes in 0.182.1
 
-- **Project appearance:** The project mark and the title pencil open one editor. Give the project a display name and choose an initial, an icon, or a PNG file. The initial and icon share one colour. PNG files keep their own colours. Save applies the name and mark to Projects and New Agent without changing any folder or session.
+- **A tap on Other picks it** (user, 2026-11-19: "selecting Other makes
+  the input field active, but the radio doesn't enable"). In the open
+  card's form, Other's radio or check showed picked only once its text was
+  sent, while the field was already open for typing. The tap now picks it
+  in the card's answers at once: a radio's pick leaves it
+  (`FormAnswers.apply` `other = true`, the pick kept in `held`). If the
+  field closes blank (esc, or an empty send), the earlier pick comes back;
+  typed text keeps Other. The card shows the pick from the read field
+  `other_on` (lib/ask.luau), also for omp's own Other picked with no text.
+  Seen in a sandbox (Tern 0.9.28, a real haiku omp 19.0.0): the tap filled
+  Other's radio and opened its field, esc put Stable back, `canary` and ⏎
+  kept `Other: canary`; in the phone client the tap did the same and raised
+  the keyboard.
 
 ## Changes in 0.182.0
 

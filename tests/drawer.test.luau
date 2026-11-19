@@ -544,6 +544,36 @@ do
 		#drawn_notes == 1 and drawn_note.node.p.spans[2].t == "only CI runs" and drawn_note.node.p.spans[2].s == "em" and drawn_note.node.p.lines == 1
 			and string.find(drawn_note.path, "%.sum%.note$") ~= nil,
 		if drawn_note ~= nil then drawn_note.path else tostring(#drawn_notes))
+	-- A tap the card could not take: the failure line sits in the card,
+	-- right above omp's buttons, for that question only.
+	local refused_ctx = ctx_of(noted_list, NOTED)
+	local noted_agent = Model.by_pane(noted_list.agents, NOTED) :: C.Agent
+	refused_ctx.ui.form_refused = { pane = NOTED, question = (noted_agent.dialog :: C.Dialog).question, id = tostring(((noted_agent.dialog :: C.Dialog).tree :: any).id), at = 0 }
+	local function refusal(drawn: any): (any?, any?)
+		local function go(node: any): (any?, any?)
+			if type(node) ~= "table" or type(node.c) ~= "table" then
+				return nil, nil
+			end
+			for i, kid in node.c do
+				if type(kid) == "table" and type(kid.p) == "table" and type(kid.p.class) == "string" and string.find(kid.p.class, "ar-dw-refused", 1, true) then
+					return kid, node.c[i + 1]
+				end
+			end
+			for _, kid in node.c do
+				local found, next_kid = go(kid)
+				if found ~= nil then
+					return found, next_kid
+				end
+			end
+			return nil, nil
+		end
+		return go(drawn)
+	end
+	local line, after = refusal(VDrawer.card(refused_ctx, noted_agent, stub_field))
+	check("card: a refused tap's line sits right above omp's buttons",
+		line ~= nil and after ~= nil and type(after.p) == "table" and after.p.role == "omp.actions")
+	refused_ctx.ui.form_refused = { pane = NOTED, question = (noted_agent.dialog :: C.Dialog).question, id = "an earlier ask", at = 0 }
+	check("card: no line for another ask with the same question", (refusal(VDrawer.card(refused_ctx, noted_agent, stub_field))) == nil)
 	FormAnswers.source = was
 end
 

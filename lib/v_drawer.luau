@@ -1161,6 +1161,34 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	if node == nil then
 		return nil
 	end
+	-- A tap the card could not take (roster `form_store`): the failure line
+	-- sits above the drawer's buttons, as a send's sits above its field.
+	local refused = ctx.ui.form_refused
+	if refused ~= nil and refused.pane == pane and refused.question == dialog.question and refused.id == tostring(tree.id) and m.store == nil and s.hidden ~= tostring(tree.id) then
+		local line = U.el("div", { class = "ar-draft-state is-bad ar-dw-refused", key = "refused" }, {
+			U.fail_glyph(U.fresh(ctx.now, refused.at), refused.at),
+			U.text("ar-draft-text", "Answer this form in its pane", "t"),
+		})
+		local holder = walk(node, function(n: any): boolean
+			for _, kid in (if type(n.c) == "table" then n.c else {}) :: { any } do
+				if role_of(kid) == "omp.actions" then
+					return true
+				end
+			end
+			return false
+		end)
+		if holder ~= nil then
+			local at = 1
+			for i, kid in holder.c do
+				if role_of(kid) == "omp.actions" then
+					at = i
+				end
+			end
+			table.insert(holder.c, at, line)
+		else
+			return U.div("ar-dw", { node, line }, "ask")
+		end
+	end
 	return U.div("ar-dw", { node }, "ask")
 end
 

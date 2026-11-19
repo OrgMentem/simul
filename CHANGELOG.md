@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.181.0
+
+- **An ask that omp ran again after a restart answers in the card**
+  (user, 2026-11-19, a phone screenshot of a form whose taps said
+  `Answer this form in its pane`). When the omp process exits while an ask
+  waits (here a `sighup` at 03:42), omp writes the call's result as `Ask
+  input was cancelled`, and on restore it runs the same call again (a
+  `tool_execution_start` with the same call id). The transcript reader did
+  not pass that entry on, so the card took the cancelled result as the
+  end: it held no `ask` form for the call, and every tap on the form was
+  refused. The reader now passes an ask call's start as a stub
+  (`tool_start`), and lib/transcript.luau keeps the last call's form and
+  dialog after its result: the same call run again waits with them once
+  more. Checked on the session from the screenshot: its form reads again.
+- **The refusal sits in the card.** A tap the card cannot take now draws
+  `Answer this form in its pane` with the failure glyph above the ask's
+  buttons (`ui.form_refused`, lib/v_drawer.luau), as a send's failure sits
+  above its field since 0.175.0; the dock says it only for a card that is
+  not on screen. Seen in a sandbox (Tern 0.9.28, a real haiku omp 19.0.0
+  with no session file, so no form to start from) at 1280 × 860 and in the
+  phone client at 390 × 844.
+
 ## Changes in 0.180.0
 
 - **More cards keep your place: the limit is 32 KB of text, not five cards**

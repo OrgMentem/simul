@@ -1737,6 +1737,38 @@ do
 	end
 end
 
+-- omp's restore after a process exit (2026-11-19, a real session): the
+-- pending ask ends ("Ask input was cancelled"), an empty aborted message
+-- follows, and omp runs the same call again (the reader's `tool_start`). The
+-- form waits once more, so the card can answer it in place.
+do
+	local pane = 77
+	local html = '<form><fieldset><legend>Update Tern?</legend><label><input type="radio" name="action" value="hold" checked> Hold</label><label><input type="radio" name="action" value="upgrade"> Update</label></fieldset></form>'
+	local id = "call_1|fc_2"
+	local entries = {
+		{ type = "message", message = { role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = id, name = "ask", arguments = { html = html } } } } },
+		{ type = "tool_start", toolName = "ask", toolCallId = id },
+		{ type = "message", message = { role = "toolResult", toolCallId = id, toolName = "ask", isError = true, content = { { type = "text", text = "Ask input was cancelled" } } } },
+		{ type = "message", message = { role = "assistant", content = {}, stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn." } },
+	}
+	local ended = Transcript.parse(pane, entries, nil, 100)
+	check("resume: the cancelled call holds no form until it runs again", Transcript.ask_form(pane) == nil and ended.dialog == nil)
+	local other = Transcript.parse(pane, { { type = "tool_start", toolName = "ask", toolCallId = "another" } }, ended, 101)
+	check("resume: another call's start opens nothing", Transcript.ask_form(pane) == nil and other.dialog == nil)
+	local again = Transcript.parse(pane, { { type = "tool_start", toolName = "ask", toolCallId = id } }, other, 102)
+	check("resume: the same call run again waits with its form", Transcript.ask_form(pane) ~= nil)
+	-- A questions ask (omp before HTML forms) gets its dialog back too.
+	local qid = "call_q"
+	local q = { type = "message", message = { role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = qid, name = "ask", arguments = { questions = { { question = "Ship it?", options = { "Yes", "No" } } } } } } } }
+	local cut = Transcript.parse(pane, { q, { type = "message", message = { role = "toolResult", toolCallId = qid, toolName = "ask", isError = true, content = {} } } }, again, 102)
+	local back = Transcript.parse(pane, { { type = "tool_start", toolName = "ask", toolCallId = qid } }, cut, 102)
+	check("resume: a questions ask run again has its dialog back", cut.dialog == nil and back.dialog ~= nil and back.dialog.question == "Ship it?", show(back.dialog))
+	id = qid
+	Transcript.parse(pane, { { type = "message", message = { role = "toolResult", toolCallId = id, toolName = "ask", details = { answers = {} } } } }, again, 103)
+	check("resume: its answer closes it", Transcript.ask_form(pane) == nil)
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

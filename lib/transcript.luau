@@ -57,11 +57,12 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- identity); `gap` is 1 when bytes of the file or candidate lines were left
 -- out; `next offset` is -1 when no line boundary was seen in a read that began
 -- mid-file. Candidates are the lines the facts need: todo and ask results,
--- assistant entries (tool calls and final text), user prompts, and hidden
--- messages as stubs of their kind. A candidate longer than the line cap is
--- cut to cap + 1 bytes (`advance` stubs it); when the candidates exceed the
--- output cap the oldest are left out, except the last todo result, which is
--- kept whenever the read holds one.
+-- assistant entries (tool calls and final text), user prompts, hidden
+-- messages as stubs of their kind, and an ask call's start as a stub
+-- (`tool_start`: omp's restore runs a pending ask again). A candidate longer
+-- than the line cap is cut to cap + 1 bytes (`advance` stubs it); when the
+-- candidates exceed the output cap the oldest are left out, except the last
+-- todo result, which is kept whenever the read holds one.
 local READER = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
@@ -101,6 +102,10 @@ fi
 first_line=1
 if [ "$skip" = 1 ]; then first_line=2; fi
 head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
+index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 && index($0, "\"toolName\":\"ask\"") && match($0, /"toolCallId":"[^"]*"/) {
+  print "{\"type\":\"tool_start\",\"toolName\":\"ask\"," substr($0, RSTART, RLENGTH) "}"
+  next
+}
 index($0, "{\"type\":\"custom_message\"") == 1 {
   kind = match($0, /"customType":"[^"]*"/) ? substr($0, RSTART, RLENGTH) "," : ""
   if (kind == "\"customType\":\"background-tan-dispatch\"," &&
@@ -677,7 +682,9 @@ local folds: { [number]: Fold } = {}
 -- `turn.answers`; its feed's stream then takes them from here.
 -- `html`, `form`: the newest ask call's form while it waits for its answer
 -- (its call id `call`), and its parse once asked for (`Transcript.ask_form`;
--- false: it does not parse).
+-- false: it does not parse). `last`: that call's id, form and dialog, kept
+-- after its result: a resumed omp ends the call ("Ask input was cancelled")
+-- and then runs the same call again (`tool_start`), which opens it again.
 type Asked = {
 	passwords: { [string]: { [string]: boolean } },
 	answers: { C.Answer }?,
@@ -686,6 +693,7 @@ type Asked = {
 	call: string?,
 	html: string?,
 	form: any?,
+	last: { call: string, html: string?, dialog: C.Dialog? }?,
 }
 local asked: { [number]: Asked } = {}
 
@@ -1475,6 +1483,22 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			continue
 		end
+		if entry.type == "tool_start" then
+			-- omp's restore ran the last ask call again after its process exit
+			-- ended it ("Ask input was cancelled"): the call waits once more,
+			-- with its form and its dialog. A start of a call that still waits,
+			-- or of another call, changes nothing.
+			local seen = asked[pane]
+			local last = if seen ~= nil then seen.last else nil
+			if entry.toolName == "ask" and seen ~= nil and last ~= nil and seen.call == nil and entry.toolCallId == last.call then
+				seen.call, seen.html, seen.form = last.call, last.html, nil
+				if last.dialog ~= nil then
+					facts.dialog = last.dialog
+					memo.ask = last.call
+				end
+			end
+			continue
+		end
 		if entry.type == "custom_message" then
 			if entry.customType == "background-tan-dispatch" and type(entry.details) == "table" then
 				local file = entry.details.sessionFile
@@ -1575,6 +1599,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						elseif name == "task" then
 							subagents_of(memo.subs, part.arguments)
 						elseif name == "ask" then
+							local dialog = dialog_of(part.arguments)
 							if type(part.id) == "string" then
 								asked[pane] = asked[pane] or { passwords = {} }
 								asked[pane].passwords[part.id] = password_names(part.arguments)
@@ -1582,8 +1607,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								asked[pane].call = part.id
 								asked[pane].html = if type(html) == "string" then html else nil
 								asked[pane].form = nil
+								asked[pane].last = { call = part.id, html = asked[pane].html, dialog = dialog }
 							end
-							local dialog = dialog_of(part.arguments)
 							if dialog ~= nil then
 								facts.dialog = dialog
 								memo.ask = if type(part.id) == "string" then part.id else ""

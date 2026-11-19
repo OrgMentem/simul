@@ -1357,6 +1357,11 @@ export type Ui = {
 	-- `group`: a form option's note on the card, the field (in the shown tab)
 	-- it is on (lib/form_answers.luau).
 	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number? }?,
+	-- A tap on a form the card could not take (no `ask` call's form for it,
+	-- or one that does not match what the pane shows): the open card says
+	-- so above the drawer's buttons while that ask (its drawer's root `id`)
+	-- waits.
+	form_refused: { pane: number, question: string, id: string, at: number }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

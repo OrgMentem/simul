@@ -1281,6 +1281,18 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			ui.ask_keys = nil
 		end
 	end
+	-- A refused tap's line goes once its pane shows no longer that ask (it
+	-- was answered, or the agent stopped waiting): a later ask may repeat its
+	-- question and its drawer's root id (a fresh omp starts its ids again).
+	if ui.form_refused ~= nil then
+		local held = ui.form_refused
+		local shown = Model.by_pane(if list ~= nil then list.agents else nil, held.pane)
+		local tree = if shown ~= nil and shown.dialog ~= nil then shown.dialog.tree else nil
+		if shown == nil or shown.state ~= "waiting_input" or shown.dialog == nil or shown.dialog.question ~= held.question
+			or type(tree) ~= "table" or tostring(tree.id) ~= held.id then
+			ui.form_refused = nil
+		end
+	end
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
@@ -3412,7 +3424,10 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 end
 
 -- The card's own answers to its agent's form (lib/form_answers.luau): the
--- store, made at the first change from the form the pane shows.
+-- store, made at the first change from the form the pane shows. Every caller
+-- is a tap on the card: when no store can start, the open card says so above
+-- the drawer's buttons (`ui.form_refused`, lib/v_drawer.luau), and the dock
+-- only for a card that is not on screen.
 local function form_store(roster: Roster, agent: C.Agent): any?
 	local FormAnswers = require("./lib/form_answers")
 	local held = roster.forms[agent.pane]
@@ -3421,11 +3436,24 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 	end
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil or live.form ~= true then
+		notice(roster, "Answer this form in its pane")
 		return nil
 	end
 	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
 	if state ~= nil then
 		roster.forms[agent.pane] = state
+		roster.ui.form_refused = nil
+	else
+		-- The line needs omp's drawer in the open card (a large dialog keeps
+		-- the card's own rows, and Hide folds the drawer); it is bound to
+		-- that ask's root id, new for each ask, so a later ask with the same
+		-- question shows none.
+		local tree = dialog.tree
+		local drawn = type(tree) == "table" and not require("./lib/v_drawer").folded_by_hide(roster.ui, agent.pane)
+		roster.ui.form_refused = if drawn then { pane = agent.pane, question = dialog.question, id = tostring((tree :: any).id), at = os.time() } else nil
+		if not drawn or not C.card_on_screen(roster.ui, agent.pane) then
+			notice(roster, "Answer this form in its pane")
+		end
 	end
 	return state
 end
@@ -3461,7 +3489,6 @@ local function form_change(roster: Roster, agent: C.Agent, change: { [string]: a
 	end
 	local state = form_store(roster, agent)
 	if state == nil then
-		notice(roster, "Answer this form in its pane")
 		return nil
 	end
 	local FormAnswers = require("./lib/form_answers")
@@ -3893,7 +3920,6 @@ end
 local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	local state = form_store(roster, agent)
 	if state == nil then
-		notice(roster, "Answer this form in its pane")
 		return
 	end
 	require("./lib/form_answers").show(state, agent)
@@ -3959,7 +3985,9 @@ local function answer_note(roster: Roster, value: string?)
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(form_pane))
 		local state = if agent ~= nil then form_store(roster, agent) else nil
 		if agent == nil or state == nil then
-			notice(roster, "Answer this form in its pane")
+			if agent == nil then
+				notice(roster, "Answer this form in its pane")
+			end
 			return
 		end
 		require("./lib/form_answers").show(state, agent)

@@ -63,6 +63,15 @@ check "first read: the identity is reported" '[ -n "$id" ]'
 old_id=$id
 old_next=$next
 
+# omp's restore runs a pending ask again: its start is a stub with its call
+# id (lib/transcript.luau `tool_start`); another tool's start is no candidate.
+XA='{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"call_1|fc_2","toolName":"ask","startedAt":"2026-11-19T03:42:32.145Z"},"id":"7c","timestamp":"2026-11-19T03:42:32.145Z"}'
+XB='{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"call_3","toolName":"bash","startedAt":"2026-11-19T03:42:32.145Z"},"id":"7d"}'
+XA_STUB='{"type":"tool_start","toolName":"ask","toolCallId":"call_1|fc_2"}'
+printf '%s\n' "$S" "$XB" "$XA" > "$tmp/start.jsonl"
+reader "$tmp/start.jsonl" -1 - $big 65536 262144
+check "an ask call's start is a stub with its call id; another tool's start is left out" 'body_is "$XA_STUB"'
+
 # A continuing read: only the new bytes.
 printf '%s\n' "$U" "$R" >> "$f"
 reader "$f" "$old_next" "$old_id" $big 65536 262144

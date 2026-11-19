@@ -222,6 +222,7 @@ local function read_live(v: any): C.Live?
 				picked = picks,
 				other = f.other == true,
 				own = str(f.own),
+				other_on = if f.other_on == true then true else nil,
 				value = str(f.value),
 				open = f.open == true,
 				error = str(f.error),

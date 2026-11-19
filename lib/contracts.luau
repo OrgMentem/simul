@@ -747,6 +747,9 @@ export type FormField = {
 	picked: { boolean },
 	other: boolean,
 	own: string?,
+	-- Other is picked though `own` holds no text yet: the card's answers
+	-- pick it on the tap that opens its field, as omp does (lib/form_answers.luau).
+	other_on: boolean?,
 	value: string?,
 	open: boolean,
 	error: string?,

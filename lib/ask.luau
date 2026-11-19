@@ -1007,6 +1007,7 @@ function Ask.dialog(read: Read): C.Dialog
 				for _, item in field.items do
 					if item.kind == "other" then
 						shown.other = true
+						shown.other_on = if item.picked then true else nil
 						-- While its input is open, what is typed there.
 						local typed = if field.editor ~= nil then field.text else item.detail
 						shown.own = if typed ~= nil and typed ~= "" then Progress.clip(typed, LIMIT.question) else nil

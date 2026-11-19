@@ -376,9 +376,11 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 			m.s.nodes[ipath] = { kind = "row", field = j, other = true, multi = multi, form = true }
 			if lf ~= nil then
 				local own = lf.own or ""
+				-- Picked from the tap that opened its field, before any text.
+				local on = own ~= "" or lf.other_on == true
 				ip.label = if own ~= "" then { span("Other: ", "muted"), span((string.gsub(own, "%s+", " "))) } else { span("Other…") }
-				ip.tone = if own ~= "" then "accent" else nil
-				ip.icon = if own ~= "" and multi then "check" else nil
+				ip.tone = if on then "accent" else nil
+				ip.icon = if on and multi then "check" else nil
 			end
 			ip.actions = nil
 			tall = ip.detail ~= nil

@@ -617,6 +617,24 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   Submit gave omp the card's note. Looked at, not tapped, at 760 × 900, 390
   × 844 and 874 × 402 in the phone client. Not tried: the iPhone (its older
   Tern draws the note with `askcard.css`'s copy of Tern 0.9.28's rule).
+  A form's options and a folded field's pills are native radios and checks
+  (0.184.0): the phone checks one on the tap, before the Mac hears of it,
+  and the card takes the change one round trip later. Each frame draws the
+  card's answers, and a control whose `checked` changes gets a new key, so
+  the phone draws it anew. Two taps within one round trip may show the
+  first one's state for that round trip. A radio
+  pick in omp 19's open field folds it and opens the next field with no
+  answer (omp itself moves on only on ⏎); that fold waits one round trip.
+  Other… still waits one round trip: its row keeps the transparent field
+  that raises the iPhone keyboard, so the native radio under it does not
+  get the tap. The dialog keys' row shows as a tinted row, not omp's list
+  highlight. 0.184.0–0.185.7 reverted picks on the user's iPhone and 0.185.8
+  took the native controls out; 0.186.5 found the cause in the plain rows
+  (the card drew and judged picks from an agent copy without its answers),
+  and 0.187.0 brings the native controls back on that fix. Proven in a
+  sandbox (Tern 0.9.28, a real haiku omp 19.0.0, Mac and phone client):
+  radios, checks and pills, the move on (skipping an answered field), and
+  Submit (omp's result held every answer).
 
 ## Classifier and progress
 

@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.187.0
+
+- **Design D is back: a form's answers are native radios and checks**
+  (user, 2026-11-20: "tap-feel design D back"). 0.184.0–0.185.7's native
+  rows and pills return as 0.185.7 left them (a new key on each drawn
+  `checked` change, no hold), now on 0.186.5's fix: the card draws them
+  from its own answers, and a change judges "taken" and the move on from
+  them too (lib/drawer.luau `answers`), whichever copy of the agent the
+  phone's roster holds. A radio pick in omp 19's open field opens the next
+  field with no answer. The 0.185.7 probe stays out; the docs no longer
+  blame the iPhone's Tern version.
+
 ## Changes in 0.186.6
 
 - **The probes go** (user, 2026-11-20, on 0.186.5: the tapped radio

@@ -112,13 +112,77 @@
 	max-height: 36px;
 }
 
-/* The options, and Other…'s tap field over their last row: Tern's option row
-   is 36 px with its padding and its 1 px gap, 55 with omp's hint line. */
+/* The options, and Other…'s tap field over their last row: an option row
+   is 36 px with its padding and its gap, 55 with a note line. */
 .ar-dw-opts {
 	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
+}
+
+/* Each option is a native radio or check in a row that is its label
+   (lib/v_drawer.luau `form_options`): omp's row shape, the mark 12 px in,
+   the text 10 px after it. The phone tints a row itself at touch-down. */
+.ar-dw .ar-dw-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.ar-dw .ar-dw-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	min-height: 36px;
+	padding: 8px 12px;
+	border-radius: 10px;
+	cursor: pointer;
+	transition: background-color 0.3s var(--ease);
+}
+
+.ar-dw .ar-dw-row:hover {
+	background-color: color-mix(in srgb, var(--l1) 60%, transparent);
+}
+
+/* The dialog keys' row: a tint only (user, 2026-11-19, of 0.184.0's
+   accent edge: a left border is an antipattern). */
+.ar-dw .ar-dw-row.is-sel {
+	background-color: var(--l1);
+}
+
+.ar-dw .ar-dw-row:active {
+	background-color: var(--l2);
+	transition-duration: 0s;
+}
+
+.ar-dw .ar-dw-in {
+	flex: none;
+	margin: 2px 0 0;
+}
+
+.ar-dw .ar-dw-text {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
+.ar-dw .ar-dw-label {
+	font: 500 14px/20px var(--sans);
+	letter-spacing: -0.006em;
+	color: var(--t1);
+}
+
+.ar-dw .ar-dw-detail {
+	font: 12.5px/18px var(--sans);
+	color: var(--t3);
+}
+
+/* The rows and pills take taps while one of the card's fields is open
+   (base.css `.ar-keep-active` leaves the finger only Tern's own controls). */
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view :is(.ar-dw-row, .ar-dw-pill) {
+	pointer-events: auto;
 }
 
 .ar-dw-opts > .ar-keep-tap.ar-dw-other {

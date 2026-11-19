@@ -76,6 +76,14 @@ type PaneState = {
 	open: number?,
 	open_for: string?,
 	shown: number?, -- the field omp 19's card last drew open
+	-- Bumped whenever `place` changes (another ask, tab or step) and on Hide
+	-- or Show: native controls carry it in their group, so a change from a
+	-- control drawn before is told apart (lib/drawer.luau `change`).
+	gen: number?,
+	native: { [string]: Native }?,
+	-- The groups of rows that folded under a tap that opened another field
+	-- (`V.open`): a change from them, on its way, changes nothing.
+	stale: { [string]: boolean }?,
 }
 -- By roster (its `ui`, a weak key: a roster that closes takes its state with
 -- it), then by pane: two rosters may show the same agent, each under its own
@@ -101,6 +109,79 @@ local function pane_state(ui: any, pane: number): PaneState
 		return made
 	end
 	return s
+end
+
+-- Native controls (a form's options and a folded field's pills, the user,
+-- 2026-11-19, design D of branch `prototype/tap-feel`): the phone flips a
+-- `tern.ui.el` radio or check itself on the tap, a radio unchecking the rest
+-- of its group, before the Mac hears of it; each frame then draws the card's
+-- answers (`V.card` draws them from the store, whichever agent copy the
+-- render holds). A control gets a new key whenever the `checked` it draws
+-- changes, or its answer differs from what the phone was told it shows (a
+-- refused change), so the phone draws it anew from `checked`. 0.184.0–0.185.7
+-- reverted picks on the user's iPhone; 0.185.5 (rekey) and 0.185.6 (no 0.6 s
+-- hold) were guesses at the phone. The likely cause, not retested on the
+-- native path then, was the one 0.186.5 found: the card drew and judged
+-- picks from an agent copy without the card's answers.
+
+-- A group's state: what each control drew last, what the phone shows by the
+-- changes it sent (a radio group's checked value, or each check's state),
+-- and each control's key bumps.
+export type Native = { drawn: { [string]: boolean }, radio: string?, client: { [string]: boolean }, bump: { [string]: number } }
+
+local function native_of(s: PaneState, name: string): Native
+	s.native = s.native or {}
+	local all = s.native :: { [string]: Native }
+	local found = all[name]
+	if found == nil then
+		found = { drawn = {}, client = {}, bump = {} }
+		all[name] = found
+	end
+	return found
+end
+
+-- The group of a form field's native controls, in the drawer as drawn now:
+-- "dw:<pane>:<gen>:<field><r: its rows | p: its pills>". Rows and pills of
+-- one field are two groups: a folded field's pills and the rows it opens
+-- know nothing of each other.
+local function native_group(s: PaneState, pane: number, j: number, pills: boolean): string
+	return string.format("dw:%d:%d:%d%s", pane, s.gen or 0, j, if pills then "p" else "r")
+end
+
+-- The input's key of the control `value` of group `name`, whose answer
+-- (and `checked`) is `on`.
+local function native_key(s: PaneState, name: string, value: string, on: boolean): string
+	local held = native_of(s, name)
+	local client = held.client[value]
+	if client == nil and held.radio ~= nil then
+		client = value == held.radio
+	end
+	local drawn = held.drawn[value]
+	if (client ~= nil and client ~= on) or (drawn ~= nil and drawn ~= on) then
+		held.bump[value] = (held.bump[value] or 0) + 1
+	end
+	held.client[value] = on
+	held.drawn[value] = on
+	local bump = held.bump[value]
+	return if bump ~= nil then "in" .. bump else "in"
+end
+
+-- A change in group `name` of the drawer drawn now: `value` is now `checked`
+-- on the phone (a radio's checks it and unchecks the rest).
+function V.native_changed(ui: any, pane: number, name: string, value: string, checked: boolean, radio: boolean)
+	local held = native_of(pane_state(ui, pane), name)
+	if radio then
+		held.radio, held.client = value, {}
+	else
+		held.client[value] = checked
+	end
+end
+
+-- Whether group `name` of generation `gen` is one the drawer draws now for
+-- `pane` (not of another place, nor rows that folded under a tap).
+function V.native_current(ui: any, pane: number, gen: number, name: string): boolean
+	local s = pane_state(ui, pane)
+	return (s.gen or 0) == gen and not (s.stale ~= nil and s.stale[name] == true)
 end
 
 -- The state of `pane` in the roster of `ui`, if the drawer drew it there.
@@ -334,75 +415,85 @@ end
 
 -- A form field's options (under the field node at `path`): the card's picks,
 -- Other's text and notes over omp's rows, and Other…'s tap field, in the
--- wrapper `opts`.
+-- wrapper `opts`. Each option is a native radio or check in a row that is
+-- its label: the phone checks it on the tap.
 local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j: number): any
 	local key = V.key(node.id)
-	local mine = path .. ".opts." .. key
-	local p = table.clone(node.p or {})
-	p.key = key
 	local multi = lf ~= nil and lf.kind == "many"
-	m.s.nodes[mine] = { kind = "list", field = j, multi = multi, form = true }
 	local rows: { any } = {}
 	local lit = highlight(m, j)
-	local selected: string? = nil
 	local tall = false
 	for _, item in (if type(node.c) == "table" then node.c else {}) :: { any } do
 		if type(item) ~= "table" or item.k ~= "item" then
 			continue
 		end
 		local ikey = V.key(item.id)
-		local ipath = mine .. "." .. ikey
 		local ip = table.clone(item.p or {})
 		ip.key = ikey
 		local tail = string.match(item.id, "/([^/]+)$") or ""
 		local at = tonumber(string.match(tail, "^o(%d+)$"))
 		if at ~= nil then
 			local n = at + 1
-			m.s.nodes[ipath] = { kind = "row", field = j, n = n, multi = multi, form = true }
 			if lf ~= nil then
 				local picked = lf.picked[n] == true
 				ip.tone = if picked then "accent" else nil
-				ip.icon = if picked and multi then "check" else nil
 				local noted = note_detail(if lf.notes ~= nil then lf.notes[tostring(n)] else nil, picked)
 				if noted ~= nil then
 					ip.detail = noted
 				end
 			end
 			ip.actions = if ip.disabled or m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d:%d", m.pane, j, n), label = "Add a note", icon = "pen" } } }
-			if lit == n then
-				selected = ipath
-			end
+			ip.value, ip.sel = tostring(n), lit == n
 		elseif tail == "other" then
-			m.s.nodes[ipath] = { kind = "row", field = j, other = true, multi = multi, form = true }
 			if lf ~= nil then
 				local own = lf.own or ""
 				-- Picked from the tap that opened its field, before any text.
 				local on = own ~= "" or lf.other_on == true
 				ip.label = if own ~= "" then { span("Other: ", "muted"), span((string.gsub(own, "%s+", " "))) } else { span("Other…") }
 				ip.tone = if on then "accent" else nil
-				ip.icon = if on and multi then "check" else nil
 			end
 			ip.actions = nil
 			tall = ip.detail ~= nil
-			if lit == "other" then
-				selected = ipath
-			end
+			ip.value, ip.sel = "other", lit == "other"
 		end
-		table.insert(rows, U.node("item", ip))
+		if ip.value ~= nil then
+			table.insert(rows, ip)
+		end
 	end
-	p.selected = selected
-	-- The options take their taps while one of the card's fields is open (or
+	-- The rows take their taps while one of the card's fields is open (or
 	-- the search): base.css `.ar-keep-active` leaves the finger only buttons,
-	-- fields, links and Tern's clickable nodes (`sf-act`: a node with actions),
-	-- and the transparent field behind the content takes every other tap
-	-- (user, 2026-11-18: "failing to update radio/checkboxes on tap"). omp's
-	-- question tabs take theirs the same way. A pick puts the open field's text
-	-- into the card's answers first (lib/drawer.luau `select`); a busy drawer
-	-- (an answer on its way, a stale tab) takes none. A drag that starts on a
-	-- row still puts the phone's keyboard away (Tern's list), unlike one that
-	-- starts on text, a tab or a button.
-	p.actions = act(m, "select")
-	local kids: { any } = { U.node("list", p, rows) }
+	-- fields, links and Tern's clickable nodes, so drawer.css gives the rows
+	-- theirs back (user, 2026-11-18: "failing to update radio/checkboxes on
+	-- tap"). A pick puts the open field's text into the card's answers first
+	-- (lib/drawer.luau `change`); a busy drawer (an answer on its way, a stale
+	-- tab) takes none.
+	local name = native_group(m.s, m.pane, j, false)
+	local labels: { any } = {}
+	for _, ip in rows do
+		local value = ip.value
+		local on = ip.tone == "accent"
+		local text: { any } = { U.text("ar-dw-label", spans_text(ip.label), "l") }
+		if ip.detail ~= nil then
+			table.insert(text, U.text("ar-dw-detail", spans_text(ip.detail), "d"))
+		end
+		local sel = ip.sel == true
+		-- `ikey`: a new key when `checked` changes or the phone shows otherwise.
+		local checked = on
+		local ikey = native_key(m.s, name, value, on)
+		table.insert(labels, U.el("label", { key = ip.key, class = "ar-dw-row" .. (if sel then " is-sel" else ""), actions = ip.actions }, {
+			U.el("input", {
+				key = ikey,
+				class = "ar-dw-in",
+				type = if multi then "checkbox" else "radio",
+				name = name,
+				value = value,
+				checked = checked,
+				disabled = if m.busy or ip.disabled then true else nil,
+			}),
+			U.el("span", { key = "t", class = "ar-dw-text" }, text),
+		}))
+	end
+	local kids: { any } = { U.el("form", { key = key, class = "ar-dw-rows" }, labels) }
 	if lf ~= nil and lf.other and not m.busy and editing_key(m) ~= "f" .. j then
 		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j), tall))
 	end
@@ -818,16 +909,25 @@ local function card_fold(m: Ctx, j: number, key: string): any
 		local options = card_options(m, j, lf)
 		local count = #options
 		local shown = if count > MAX_PILLS then MAX_PILLS else count
+		-- Each pill is a native radio or check under a pill face, as the open
+		-- field's rows are (`form_options`): the phone checks it on the tap.
+		-- Its no-op click keeps the tap from the fold behind it, which opens
+		-- the field (roster.luau drops `drawer-none`).
+		local name = native_group(m.s, pane, j, true)
 		for n = 1, shown do
-			local on = lf.picked[n] == true
-			table.insert(pills, U.node("button", {
-				key = "p" .. n,
-				role = "omp.ask.pill",
-				size = "sm",
-				text = options[n],
-				on = if on then true else nil,
-				icon = if on then "check" else nil,
-				actions = act(m, string.format("drawer-pick=%d:%d:%d", pane, j, n)),
+			local value = tostring(n)
+			local checked = lf.picked[n] == true
+			local ikey = native_key(m.s, name, value, checked)
+			table.insert(pills, U.el("label", { key = "p" .. n, class = "ar-dw-pill", actions = if m.busy then nil else { click = "drawer-none" } }, {
+				U.el("input", {
+					key = ikey,
+					type = if lf.kind == "many" then "checkbox" else "radio",
+					name = name,
+					value = value,
+					checked = checked,
+					disabled = if m.busy then true else nil,
+				}),
+				U.el("span", { key = "f", class = "ar-dw-pill-face" }, { U.icon("check"), U.text("", options[n], "t") }),
 			}))
 		end
 		local own = lf.own or ""
@@ -853,7 +953,7 @@ local function card_fold(m: Ctx, j: number, key: string): any
 			local line = string.match((string.gsub(note, "%s+", " ")), "^%s*(.-)%s*$") or ""
 			table.insert(pills, U.node("text", { key = "note", role = "omp.ask.fold.note", spans = { span("✎ ", "dim"), span(line, "em") }, lines = 1, truncate = "end" }))
 		end
-		table.insert(kids, U.node("row", { key = "sum", role = "omp.ask.pills", align = "center", gap = "xs", wrap = true }, pills))
+		table.insert(kids, U.el("form", { key = "sum", class = "ar-dw-pills" }, pills))
 	end
 	if lf.error ~= nil then
 		table.insert(kids, U.node("text", { key = "err", role = "omp.ask.error", spans = { span(lf.error, "error") } }))
@@ -1144,9 +1244,12 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	local drawn, stale = pick_tree(s, tree, live)
 	-- A row touched on one tab, or of another ask, is no row of this one:
 	-- omp's cursor starts again on each tab and each ask.
+	-- The native controls' groups carry `gen`, so a change from a control of
+	-- the last place is told apart (lib/drawer.luau `change`).
 	local place = tostring(tree.id) .. ":" .. live.step .. ":" .. tostring(live.at)
 	if s.place ~= place then
 		s.place, s.touched, s.last = place, {}, nil
+		s.gen, s.native, s.stale = (s.gen or 0) + 1, nil, nil
 	end
 	local at = AskKeys.at(ctx.ui, agent, dialog, live)
 	local card = if ctx.card_path ~= nil then ctx.card_path(agent) else C.path_card(agent.lane, agent.pane)
@@ -1223,8 +1326,12 @@ function V.folded(ctx: C.ViewCtx, agent: C.Agent): any?
 end
 
 -- Hide folds the agent's drawer (the ask whose root id it names); Show opens it.
+-- Either is another place for the native controls (`gen`): a change from a
+-- row drawn before, on its way, changes nothing.
 function V.hide(ui: C.Ui, pane: number, id: string?)
-	pane_state(ui, pane).hidden = id
+	local s = pane_state(ui, pane)
+	s.hidden = id
+	s.gen, s.native, s.stale = (s.gen or 0) + 1, nil, nil
 end
 
 -- Whether a Hide folded the agent's drawer (any ask: one folded for an
@@ -1235,9 +1342,30 @@ function V.folded_by_hide(ui: C.Ui, pane: number): boolean
 end
 
 -- On omp 19's card (the ask whose card id is `id`), field `j` opens in the
--- card and the one open before folds.
-function V.open(ui: C.Ui, pane: number, j: number, id: string)
+-- card and the one open before folds. Rows held from before go: a field
+-- opened again draws its answers, not a snapshot from its last visit. After
+-- a tap that opened it (`moved_on` nil), a change from a row of the field
+-- that folded, on its way, changes nothing (`stale`; other fields' pills
+-- still count). A move on after a radio pick (lib/drawer.luau `go_on`,
+-- `moved_on`) keeps those rows: a quick second tap on the field that folded
+-- still counts.
+function V.open(ui: C.Ui, pane: number, j: number, id: string, moved_on: boolean?)
 	local s = pane_state(ui, pane)
+	if s.shown ~= j or s.open_for ~= id then
+		if s.native ~= nil then
+			for name in table.clone(s.native) do
+				if string.sub(name, -1) == "r" then
+					s.native[name] = nil
+				end
+			end
+		end
+		s.stale = s.stale or {}
+		local stale = s.stale :: { [string]: boolean }
+		if not moved_on and s.shown ~= nil then
+			stale[native_group(s, pane, s.shown, false)] = true
+		end
+		stale[native_group(s, pane, j, false)] = nil
+	end
 	s.open, s.open_for = j, id
 end
 

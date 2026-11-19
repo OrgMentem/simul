@@ -334,7 +334,7 @@ turns he answered something no request covered (mostly a yes to an
 offer), and such a turn still shows **keep going**. Checked in a fixture
 sandbox (`askshape`, the seven card-bench cards SIMUL to GH) at
 1280 × 860 dark and light, 760 × 900 and the phone client at 390 × 844;
-not on the iPhone.
+not on the iPhone. [One ask beside two steps](../assets/screenshots/ask-steps.png).
 
 ## Receipt states
 

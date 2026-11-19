@@ -1,5 +1,51 @@
 # Simul changelog
 
+## Changes in 0.178.0
+
+- **A long reply you come back to opens where you left it** (user,
+  2026-11-18: "build A with the prototype bar, 5 cards, new reply opens as
+  today"; 2026-11-19, after design A of branch `prototype/scroll-memory`:
+  "build it"). Until now a needs-you or idle card opened at the end of a
+  short response (the peek, 0.104.0) or at the top of a long one, however
+  far you had read. Tern keeps a scroller's offset only while its node stays
+  in the view, and a plugin can neither read nor set one (Tern 0.9.27 probe,
+  2026-11-18). So `lib/scroll_memory.luau` keeps the text box of the five
+  cards you left most recently (`ui.recent` after the open card), in the
+  agents view: needs-you and idle cards of omp agents, once the box showed a
+  reply whose prompt the transcript dates (`stream.started`). `Card.member`
+  draws each kept box with `hidden = true` at the open card's path
+  (`…a<pane>.body.inner`), from the reply you last read, and Tern keeps its
+  offset, one per client window. A short reply still opens at its end (the
+  peek runs as before), so only a long reply comes back to a place. Working
+  cards (they follow their stream), dialogs, crews (a crew's root too) and
+  parked agents keep none. A new turn drops the box: a new `since`, lane or
+  list text, or, back on the card, a new prompt or any change in its replies
+  (a continuation can repeat the last text, with the reply before it now
+  above). A kept box that the open card's box takes over without its place
+  (another turn in the same render, no reply yet, an agent that now works)
+  starts as a new box would: the peek, else `scroll … start`, and a working
+  stream `scroll … end`, where it follows the turn again. A card that closes
+  while its box's scroll (the peek or this) still waits for its frame keeps
+  no box. The open cards draw their text with the kept boxes' `needs_text`
+  and `idle_text`, and `ui.recent` is now noted before the cards draw. Five
+  review rounds of the branch against main found fifteen ways it opened a
+  card worse than before. Most came from skipping a short reply's peek (a
+  client with no offset for the box, such as a relaunched app or the phone,
+  then showed it at its top) or from showing the kept text while a read was
+  on its way (marks whose taps found no text), so 0.178.0 does neither; the
+  rules above cover the rest.
+- **Checks.** In fixture sandboxes (Tern 0.9.27): at 1280 × 860, LEDGER
+  scrolled 240 px came back at the same place after `j` `k` and after five
+  other cards across the three lanes, and opened at its top after more than
+  five; at 390 × 844 a 200 px place came back after `j` `k`. A short reply
+  under a 14-paragraph prompt (a fixture edit for this check only), scrolled
+  120 px up from its peek, opened at its end again, as in 0.177.1. With four
+  kept boxes, the cards' rects (16 at 1280 × 860, 12 at 390 × 844) and the
+  pixels matched 0.177.1. With four kept 30 KB replies `Lanes.render` took
+  2.2 ms against 1.0 ms (Luau, tests' fake UI). `tests/scroll_memory.test.luau`
+  covers the rules; not seen in a sandbox: a physical iPhone, a new turn
+  that reaches the reopen, a crew's root and a working takeover.
+
 ## Changes in 0.177.3
 
 - **The ask is an inset card** (user, 2026-11-19, of 0.177.2's band: "I

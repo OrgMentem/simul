@@ -89,7 +89,7 @@ local MODE_SET: { [string]: boolean } = { steer = true, follow_up = true, interr
 
 -- Reveals scroll a node into its scroller: "nearest" (as little as needed) or
 -- "start" (its top to the scroller's top, for a tapped card).
-type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())?, scroll_end: string? }
+type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())?, scroll: { path: string, edge: string, pane: number }? }
 
 type Roster = {
 	cx: BlockCx,
@@ -460,11 +460,13 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 		if reveal ~= nil then
 			table.insert(ops, { "reveal", reveal.path, reveal.align })
 		end
-		-- A text box to open at its end (lib/v_prompt.luau): a `scroll` op
-		-- moves only that scroller, so it rides with the first frame.
-		if roster.frame.scroll_end ~= nil then
-			table.insert(ops, { "scroll", roster.frame.scroll_end, "end" })
-			roster.frame.scroll_end = nil
+		-- A text box to open at its end or top (lib/v_prompt.luau,
+		-- lib/scroll_memory.luau): a `scroll` op moves only that scroller, so
+		-- it rides with the first frame.
+		local scroll = roster.frame.scroll
+		if scroll ~= nil then
+			table.insert(ops, { "scroll", scroll.path, scroll.edge })
+			roster.frame.scroll = nil
 		end
 		local focus = ViewState.frame_focus(roster.frame)
 		if focus ~= nil and roster.ui.editing ~= nil then
@@ -5765,6 +5767,10 @@ end
 
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
+	-- The cards you left, before any card draws: the last few keep their
+	-- text box (lib/scroll_memory.luau).
+	local Row = require("./lib/v_row")
+	ui.recent = Row.note_open(ui.recent, ui.open)
 	Lanes.prepare(ctx)
 	-- The ask's form may come from the transcript after the list that showed
 	-- its card, so each render settles omp 19's folded choices' kinds.
@@ -5784,8 +5790,6 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
 	end
-	local Row = require("./lib/v_row")
-	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
 	table.insert(children, require("./lib/focus_controls").scrim(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
@@ -5944,20 +5948,39 @@ tern.block.define("roster", {
 		ctx.model_roles, ctx.model_cycle = held.roles, held.cycle
 		local now = tern.now()
 		Carousel.decorate(roster.carousel, ctx, now)
+		-- The text boxes of the cards you left (lib/scroll_memory.luau). A box
+		-- whose scroll still waits for its frame when its card closed would
+		-- come back unscrolled: it is forgotten before this render draws it.
+		local pending = roster.frame.scroll
+		if pending ~= nil and (agent == nil or pending.pane ~= agent.pane) then
+			require("./lib/scroll_memory").forget(roster, pending.pane)
+		end
+		extra.scroll_memory = require("./lib/scroll_memory").begin(roster, ctx)
 		-- A card that opened shows its response first, its prompt above it
 		-- (lib/v_prompt.luau): this render's text boxes only.
 		require("./lib/v_prompt").begin()
 		local main = render_main(roster, ctx)
 		roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
 			then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
+		-- A kept box whose node the open card's box takes over without its
+		-- place (another turn, no reply yet, an agent that now works) starts
+		-- as a new box would: at its end by the peek, else at its top; a
+		-- working stream at its end, where it follows the turn again
+		-- (lib/scroll_memory.luau). A long reply you come back to keeps its
+		-- place: it has no peek.
+		local memory = extra.scroll_memory
 		-- The open card's agent, not `ui.open`: a crew card's text box belongs
 		-- to its picked member (`Contracts.open_pane`), whose body drew it.
 		local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
 			return card_path(roster, a)
 		end)
 		if roster.started then roster.view_state.prompt_shown = shown end
+		local box = roster.scroll_box
 		if prompt_at ~= nil then
-			roster.frame.scroll_end = prompt_at
+			roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
+			queue_frame(roster, nil, nil)
+		elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
+			roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if agent.lane == "working" then "end" else "start", pane = agent.pane }
 			queue_frame(roster, nil, nil)
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is

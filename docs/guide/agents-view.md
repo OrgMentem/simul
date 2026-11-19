@@ -211,6 +211,16 @@ working and the selected card.
   prompt another agent sent — shows as the bubble above the member's
   response.
 
+  *Back where you left it* (0.178.0): when you come back to an omp agent's
+  needs-you or idle card with a long reply, which opens at its top, it opens
+  where you left its text. Simul keeps the place of the five cards you left
+  most recently. A short reply still opens at its end. When the agent
+  replied since, or the card moved to another lane, the card opens as
+  above. A working card follows its stream instead, and a dialog, a crew or
+  a parked agent opens as above. The places go with a filter that hides the
+  card, the projects view, a project page and a reload
+  ([Limits](../reference/limits.md#display-and-alerts)).
+
   A pill at the bottom right opens a hovercard above it:
   - **plan N/M** appears only while a to-do remains open. Counts come from
     the agent's progress. The panel groups to-dos by phase. While the

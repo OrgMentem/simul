@@ -61,6 +61,7 @@ local VQuick = require("./v_quick")
 local Steps = require("./steps")
 local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
+local ScrollMemory = require("./scroll_memory")
 local VCold = require("./v_cold")
 local VDrawer = require("./v_drawer")
 
@@ -1377,6 +1378,49 @@ end
 
 -- The forms ------------------------------------------------------------------------
 
+-- A classified turn's requests, each with its group word.
+local function request_rows(list: { { group: string, quote: string } }): { any }
+	local rows: { any } = {}
+	for i, other in list do
+		table.insert(rows, U.div("ar-req", {
+			U.text("ar-req-g", (C.GROUP_LABEL :: { [string]: string })[other.group], "g"),
+			U.text("ar-req-q", other.quote, "q"),
+		}, "r" .. i))
+	end
+	return rows
+end
+
+-- The text box of an open needs-you card without a dialog; a card you left
+-- keeps it, hidden (Card.member).
+local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local said = if agent.text ~= "" then agent.text else nil
+	local body = open_text(ctx, agent)
+	-- An agent Tern no longer draws may be mid-turn, with no final
+	-- message to read: Tern's last message stands in, so its open card
+	-- is not blank (its current to-do is in the header already).
+	if #body == 0 and agent.undrawn == true and said ~= nil then
+		table.insert(body, U.text("ar-card-text", said, "text"))
+	end
+	if agent.state == "waiting_input" and agent.undrawn ~= true then
+		table.insert(body, pane_line(ctx, agent))
+	end
+	-- A reminder ("the decisions in my last message still need your
+	-- answer") lists what it points to after the message, in the
+	-- scroller: the requests of the agent's earlier turn, under a line
+	-- that says how long ago it asked. In the header they pushed the
+	-- reply field off a phone on its side.
+	local earlier = Model.earlier_requests(agent)
+	if #earlier > 0 then
+		local at = if agent.reason ~= nil and agent.reason.earlier ~= nil then agent.reason.earlier.at else nil
+		local age = if at ~= nil then Model.age(math.max(0, ctx.now - at), true) else nil
+		local label = if age == nil then "Asked earlier" else "Asked earlier · " .. age
+		local rows = request_rows(earlier)
+		table.insert(rows, 1, U.text("ar-req-h", label, "h"))
+		table.insert(body, U.div("ar-card-reqs is-earlier", rows, "earlier"))
+	end
+	return body
+end
+
 -- Returns the card's children and its cache-edge class.
 local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any }, string)
 	local reason = agent.reason
@@ -1450,16 +1494,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		end
 		-- A classified turn's other requests, under the main one: the open
 		-- card lists each with its group word.
-		local function request_rows(list: { { group: string, quote: string } }): { any }
-			local rows: { any } = {}
-			for i, other in list do
-				table.insert(rows, U.div("ar-req", {
-					U.text("ar-req-g", (C.GROUP_LABEL :: { [string]: string })[other.group], "g"),
-					U.text("ar-req-q", other.quote, "q"),
-				}, "r" .. i))
-			end
-			return rows
-		end
 		if open and not in_tray then
 			local others = Model.other_requests(agent)
 			if #others > 0 then
@@ -1473,30 +1507,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			table.insert(main_kids, U.text("ar-card-todo", "To-do: " .. current, "todo"))
 		end
 		if open then
-			body = open_text(ctx, agent)
-			-- An agent Tern no longer draws may be mid-turn, with no final
-			-- message to read: Tern's last message stands in, so its open card
-			-- is not blank (its current to-do is in the header already).
-			if #body == 0 and agent.undrawn == true and said ~= nil then
-				table.insert(body, U.text("ar-card-text", said, "text"))
-			end
-			if agent.state == "waiting_input" and agent.undrawn ~= true then
-				table.insert(body, pane_line(ctx, agent))
-			end
-			-- A reminder ("the decisions in my last message still need your
-			-- answer") lists what it points to after the message, in the
-			-- scroller: the requests of the agent's earlier turn, under a line
-			-- that says how long ago it asked. In the header they pushed the
-			-- reply field off a phone on its side.
-			local earlier = Model.earlier_requests(agent)
-			if #earlier > 0 then
-				local at = if agent.reason ~= nil and agent.reason.earlier ~= nil then agent.reason.earlier.at else nil
-				local age = if at ~= nil then Model.age(math.max(0, ctx.now - at), true) else nil
-				local label = if age == nil then "Asked earlier" else "Asked earlier · " .. age
-				local rows = request_rows(earlier)
-				table.insert(rows, 1, U.text("ar-req-h", label, "h"))
-				table.insert(body, U.div("ar-card-reqs is-earlier", rows, "earlier"))
-			end
+			body = needs_text(ctx, agent)
 		elseif need == nil and said ~= nil then
 			table.insert(main_kids, U.text("ar-card-text", said, "text"))
 		end
@@ -1683,6 +1694,20 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	return out
 end
 
+-- The text box of an open idle card: the project and folder line when the
+-- header has none (`where`: the projects view), then the message. A card you
+-- left keeps it, hidden (Card.member).
+local function idle_text(ctx: C.ViewCtx, agent: C.Agent, where: boolean): { any }
+	local body: { any } = {}
+	if where then
+		table.insert(body, joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
+	end
+	for _, node in open_text(ctx, agent) do
+		table.insert(body, node)
+	end
+	return body
+end
+
 local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	-- In the agents view the project's mark leads the header, as on the other
 	-- lanes' cards, and the open card has no project and folder line under it
@@ -1717,13 +1742,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "head=" .. agent.pane } }, title_node(agent), agent.window, lead, trail, "button"),
 	}
 	if open then
-		local body: { any } = {}
-		if parts == nil then
-			table.insert(body, joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
-		end
-		for _, node in open_text(ctx, agent) do
-			table.insert(body, node)
-		end
+		local body = idle_text(ctx, agent, parts == nil)
 		if #body > 0 then
 			table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 		end
@@ -1791,6 +1810,10 @@ end
 -- (lib/carousel.luau).
 function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
 	local open = ctx.ui.open == agent.pane
+	-- A card you left keeps its text box (lib/scroll_memory.luau); the open
+	-- card may show the text it kept while a fresh read is on its way.
+	local memory = (ctx :: any).scroll_memory
+	local kept = if memory ~= nil then ScrollMemory.card(memory, ctx, agent, open) else nil
 	-- Share the rendered scroller with the roster, including a crew member
 	-- drawn through a cloned context. A card with no text has no target.
 	local scroll_box = (ctx :: any).card_scroll_box
@@ -1816,6 +1839,18 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	else
 		kids = idle_card(ctx, agent, open)
 	end
+	-- The kept box: the open card's text box, from the response you last
+	-- read, hidden at the same path, so Tern keeps its offset. The agents
+	-- view, the only one that keeps boxes, draws no `where` line (idle_text).
+	local text_ctx = ctx
+	if kept ~= nil then
+		text_ctx = table.clone(ctx)
+		text_ctx.detail = kept
+		local text = if agent.lane == "needs" or agent.snoozed then needs_text(text_ctx, agent) else idle_text(text_ctx, agent, false)
+		if #text > 0 then
+			table.insert(kids, body_area(agent, text))
+		end
+	end
 	-- Keep scroll drags on a field while a reply or search owns the keyboard.
 	-- The wrappers are permanent, so editor paths do not change on focus.
 	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
@@ -1834,11 +1869,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
 			-- The turn's prompt first, above the response (lib/v_prompt.luau).
-			if open then Prompt.decorate(ctx, agent, child) end
+			if open or kept ~= nil then Prompt.decorate(text_ctx, agent, child) end
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end
 			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
+			if kept ~= nil then wrapped.p.hidden = true end
 			wrapped.p.actions = child.p.actions
 			-- One text box for every card: Tern's scroller, keyed `inner` so its
 			-- children's paths stay stable while Tern owns the scrollbar. The

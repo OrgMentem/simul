@@ -484,8 +484,8 @@ do
 	local dialog = Ask.dialog(start)
 	local live = dialog.live :: C.Live
 	local fields = live.fields or {}
-	check("a card is a form's question step with every field and no tabs",
-		start.card == true and live.form == true and live.all == true and live.at == nil and #fields == 4 and dialog.tree == nil)
+	check("a card is a form's question step with every field and no tabs, with its nodes",
+		start.card == true and live.form == true and live.all == true and live.at == nil and #fields == 4 and dialog.tree ~= nil and dialog.tree.p.role == "omp.ask.card")
 	check("its question is the context, then the first field's name", dialog.question == "Context line before the questions. Pick one channel", dialog.question)
 	check("the open radio group: its options, the checked one and Other",
 		fields[1].kind == "one" and table.concat(fields[1].options, "|") == "Stable|Beta" and fields[1].picked[1] and fields[1].other and not fields[1].folded)

@@ -1026,9 +1026,8 @@ function Ask.dialog(read: Read): C.Dialog
 			live.note_for = simul.clip(read.note_for, LIMIT.option)
 		end
 	end
-	-- omp 19's card has none of the drawer's nodes lib/v_drawer.luau draws:
-	-- the card draws its own rows.
-	local tree = if read.root ~= nil and not read.card then Ask.tree(read.root) else nil
+	-- omp's drawer (omp 19: its card), which the open card draws again.
+	local tree = if read.root ~= nil then Ask.tree(read.root) else nil
 	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree }
 end
 

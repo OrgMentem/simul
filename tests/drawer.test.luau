@@ -465,6 +465,64 @@ do
 	check("the pane's ask is gone after Cancel", fixture.verbs.dialog(FORM) == nil)
 end
 
+-- omp 19's card (tests/samples/cards.luau): drawn as omp draws it, its
+-- fields from the card's answers, one open in the card and the rest folded
+-- with their pills; a tap on a folded field opens it in the card only.
+do
+	local json = require("./helpers/json")
+	local cards = require("./samples/cards")
+	local Form = require("../lib/form")
+	local CARD = 9240
+	local html = '<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
+	local spec = Form.parse(html)
+	local was = FormAnswers.source
+	FormAnswers.source = function(_pane: number): any
+		return spec
+	end
+	local read = Ask.read(json.decode(cards.pills)) :: Ask.Read
+	local card_list = list_with(CARD, Ask.dialog(read))
+	local card_agent = Model.by_pane(card_list.agents, CARD) :: C.Agent
+	local card_ctx = ctx_of(card_list, CARD)
+	local drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
+	local card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
+	local root_card = find(card_all, function(node) return node.p.role == "omp.ask.card" end)
+	check("card: omp 19's card is the drawer", root_card ~= nil and root_card.path == C.path_card("needs", CARD) .. ".scroll.inner.ask.drawer")
+	local function in_role(role: string): { any }
+		local out = {}
+		for _, entry in card_all do
+			if entry.node.p.role == role then
+				table.insert(out, entry.node)
+			end
+		end
+		return out
+	end
+	local opened = in_role("omp.ask.open")
+	local legend = in_role("omp.ask.legend")[1]
+	local radios = in_role("omp.ask.option")
+	check("card: omp's open field is open in the card, with its legend and options",
+		#opened == 1 and legend ~= nil and legend.p.spans[1].t == "Pick one channel" and #radios == 3 and radios[1].p.tone == "accent", tostring(#radios))
+	local pills = in_role("omp.ask.pill")
+	local tests_pill = pills[2]
+	check("card: a folded choice's pills pick in the card's answers; a checked one is on",
+		#pills == 4 and tests_pill.p.text == "Tests" and tests_pill.p.on == true and tests_pill.p.actions.click == string.format("drawer-pick=%d:2:2", CARD))
+	local folds = in_role("omp.ask.fold")
+	check("card: a folded field opens in the card", #folds == 3 and folds[1].p.actions.click == string.format("drawer-open=%d:2", CARD))
+	local buttons = in_role("omp.btn")
+	check("card: Cancel, Note and Submit for a choice", #buttons == 3)
+	VDrawer.open(card_ctx.ui, CARD, 2, tostring((Ask.dialog(read).tree :: any).id))
+	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
+	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
+	local checks = in_role("omp.ask.check")
+	check("card: the checks open in full from the form (Other included), Tests checked",
+		#checks == 3 and checks[2].p.icon == "check" and checks[2].p.tone == "accent", tostring(#checks))
+	check("card: the field it left is folded again", #in_role("omp.ask.open") == 1 and #in_role("omp.ask.fold") == 3)
+	VDrawer.open(card_ctx.ui, CARD, 3, tostring((Ask.dialog(read).tree :: any).id))
+	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
+	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
+	check("card: a text field opens as the card's own field, and Note goes", Fake.by_key(drawn_card, "f3") ~= nil and #in_role("omp.btn") == 2)
+	FormAnswers.source = was
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

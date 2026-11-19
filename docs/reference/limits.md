@@ -519,8 +519,8 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   same code, Other typed, a check with a note, a text field and a select
   (all in omp's result), a textarea and an option past the pills, and a
   required field left empty (refused with omp's `Required`). The drawer
-  (below) is not drawn for omp 19: the card draws its own rows. Not tried:
-  your own agents, a phone tap, a password field.
+  (below) draws omp 19's card from 0.177.0. Not tried: your own agents, a
+  phone tap, a password field.
 - **omp's drawer in the open card (0.153.0)** depends on Tern drawing omp's
   drawer by its roles (`omp.editor.ask`, `omp.ask.questions`,
   `omp.ask.options`, `omp.btn`, …) in any block, not only in a pane's dock:
@@ -548,6 +548,20 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   keyboard (0.154.1). omp draws only the tab it shows: a tab the card moves
   to shows its last copy, or omp's tab dimmed, until omp draws it (under
   0.3 s in the sandbox).
+  omp 19's card (0.177.0) is drawn the same way, from the card's answers in
+  omp's roles (`omp.ask.card`, `omp.ask.open`, `omp.ask.fold`,
+  `omp.ask.pill`, …): Tern styles them in the card as in the pane (sandbox,
+  2026-11-19, Tern 0.9.27, omp 19.0.0). The field the card shows open is
+  the card's own: a tap on a folded field opens it in the card, and omp's
+  card keeps its own open field until Submit. A folded choice shows its
+  first 4 options as pills and `+N` (omp's own rule was seen only at 2 and
+  8 options). Proven with a real omp 19.0.0 (haiku), on the Mac in a
+  sandbox: pills that pick and check, a folded field opened, a radio, Other
+  typed, a check with a note, a text field, an option past the pills, and
+  a required field's error from the card's own Submit check; omp's result
+  held every answer, the note included. Looked at, not tapped, at 390 ×
+  844. Not tried: the iPhone, and omp's own note step (the card then draws
+  its own rows).
 
 ## Classifier and progress
 

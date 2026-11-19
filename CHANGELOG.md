@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.177.0
+
+- **omp 19's ask card in the open card** (user, 2026-11-19: "are you
+  saying I can't get the draw UI for ask that i had before in simul?").
+  0.174.0 answered omp 19's forms with the card's own rows; now the open
+  card draws omp's card again, as 0.153.0 drew omp 18.22's drawer. The
+  window publishes the card's nodes (`dialog.tree`), and lib/v_drawer.luau
+  `card_node` draws omp's head, intro and groups in omp's roles from the
+  card's answers: one field open, with its options or the card's own field,
+  the rest folded with their pills or text. The open field is the card's
+  own (`PaneState.open`): a tap on a folded field opens it there
+  (`drawer-open`), a pill picks or checks without opening it
+  (`drawer-pick`), and nothing goes to omp before Submit, as before. The
+  `ask` call's form gives every option, checkbox and Other, legends,
+  labels, required marks and textareas, since omp's folded fields do not
+  show them. Note shows only for a choice. A one-line field keeps one
+  line's height (drawer.css). Proven with a real omp 19.0.0 in a sandbox;
+  see `docs/reference/limits.md`.
+
 ## Changes in 0.176.0
 
 - **Cache clock:** Simul starts the clock at the send time of a confirmed omp 19

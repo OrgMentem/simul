@@ -99,9 +99,17 @@
 	display: none;
 }
 
-/* A one-line field (omp's well) keeps one line's height, as omp draws it. */
-.sf-col[data-role='omp.editor.ask'] .ar-dw-group.is-line .sf-editor {
+/* A one-line field (omp's well, omp 19's input) keeps one line's height, as
+   omp draws it. */
+.sf-col:is([data-role='omp.editor.ask'], [data-role='omp.ask.card']) .ar-dw-group.is-line .sf-editor {
 	min-height: 36px;
+}
+
+/* omp 19's input is one line: Tern gives the editor in its card a textarea's
+   72 px, which the card's one-line field does not take. */
+.sf-col[data-role='omp.ask.card'] .ar-dw-group.is-line .sf-editor {
+	height: 36px;
+	max-height: 36px;
 }
 
 /* The options, and Other…'s tap field over their last row: Tern's option row
@@ -178,7 +186,7 @@
 		display: block;
 	}
 
-	.ar-dw > .sf-col:is([data-role='omp.editor.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {
+	.ar-dw > .sf-col:is([data-role='omp.editor.ask'], [data-role='omp.overlay.hook-editor'], [data-role='omp.ask.card']) > .sf-row[data-role='omp.actions']:last-child {
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 8px 6px;

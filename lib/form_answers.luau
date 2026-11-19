@@ -335,6 +335,10 @@ function FormAnswers.dialog(state: State): C.Dialog
 	(dialog :: any).answers = true
 	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
 	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
+	-- omp 19's card keeps every field in one tab (`start`), as the card shows.
+	if state.flat and dialog.live ~= nil then
+		dialog.live.all = true
+	end
 	return dialog
 end
 

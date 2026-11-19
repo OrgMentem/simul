@@ -69,6 +69,22 @@ end
 -- dialog keys' cursor is on, else the row a tap touched last (in whichever
 -- field), else the first choice field's pick, else its first row.
 local function note_target(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): (number?, number?)
+	-- omp 19's card: only its open field shows rows, so the note goes there,
+	-- on the row a tap touched in it, else its pick, else its first row.
+	local open = if live.all == true then VDrawer.opened(ui, agent.pane) else nil
+	local shown = if open ~= nil and live.fields ~= nil then live.fields[open] else nil
+	if open ~= nil and shown ~= nil and shown.kind ~= "text" then
+		local row = VDrawer.touched(ui, agent.pane, open)
+		if type(row) == "number" then
+			return open, row
+		end
+		for n, on in shown.picked do
+			if on then
+				return open, n
+			end
+		end
+		return open, 1
+	end
 	local at = AskKeys.at(ui, agent, dialog, live)
 	local stop = if at ~= nil then AskKeys.stops(dialog, live)[at] else nil
 	if stop ~= nil and stop.kind == "option" then
@@ -122,6 +138,20 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		VDrawer.hide(roster.ui, pane, nil)
 	elseif dialog == nil or live == nil then
 		return true
+	elseif act == "drawer-open" then
+		-- omp 19's card: a folded field opens in the card only.
+		local tree = dialog.tree
+		if field ~= nil and tree ~= nil then
+			VDrawer.open(roster.ui, pane, field, tostring(tree.id))
+		end
+	elseif act == "drawer-pick" then
+		-- A folded field's pill: the pick or check goes into the card's
+		-- answers, as a tap on its row does, and the field stays folded.
+		local j, n = string.match(value or "", "^%d+:(%d+):(%d+)$")
+		if j ~= nil and n ~= nil then
+			VDrawer.touch(roster.ui, pane, tonumber(j) :: number, tonumber(n) :: number)
+			h.perform(roster, "answer-field", value)
+		end
 	elseif act == "drawer-cancel" then
 		local d, l = truth(roster, agent)
 		if d ~= nil and l ~= nil and h.send_answer(roster, agent, d, l, { cancel = true }, nil) then

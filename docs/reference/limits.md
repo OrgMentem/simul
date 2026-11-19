@@ -182,7 +182,8 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
 
 - **Code blocks (0.185.0):** Simul finds fences in the text itself, short of
   CommonMark: a fence inside a block quote stays Tern's own block (its
-  "Copy" on hover, no run), and where Simul cannot tell list text from
+  "Copy" on hover; Simul hides Tern's own Run, which would run in Simul's
+  folder, not the agent's), and where Simul cannot tell list text from
   code (a fence on a list marker's line, more than three spaces deep, or
   closed by a shallower line) it keeps the rest of the text Markdown. The
   text after a block under a list item starts a new list. Run types, with

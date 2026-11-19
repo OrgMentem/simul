@@ -38,8 +38,10 @@
 
 - **Code blocks copy and run from icons** (user, 2026-11-19: "code blocks
   in simul cards need first class support - ie, exec and copy by click/tap
-  icons (not text labels)"). Tern's Markdown gave a plugin's code block a
-  "Copy" word on hover only (none on the phone) and no Run. Now every closed
+  icons (not text labels)"). Tern's Markdown gives a plugin's shell block a
+  Run and a Copy, but as text buttons shown on hover only, with Run in the
+  plugin pane's own folder (0.185.0 said there was no Run: its probe ran
+  where base.css hides Tern's Run; corrected 2026-11-19). Now every closed
   fence in agent text (the open card, its earlier replies, the stream, the
   prompt bubble, a btw answer, a past session's outcome) is its own block
   (lib/code.luau, lib/ui.luau `U.md`) under a head with its language and

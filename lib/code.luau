@@ -1,13 +1,16 @@
 --!strict
 -- Fenced code blocks in agent text (user, 2026-11-19: "code blocks in simul
 -- cards need first class support - ie, exec and copy by click/tap icons (not
--- text labels)"). Tern's Markdown node gives a plugin's code block only a
--- "Copy" text button, shown on hover (none on the iPhone), and no Run (probed
--- on Tern 0.9.28: no `.code-run` in a plugin's Markdown, also for `sh`). So
--- lib/ui.luau `U.md` cuts each closed fence out of the text and draws it as its
--- own block under a head of icon buttons: copy (every block) and run (a shell
--- block of an agent whose folder is known), which opens a shell tab in that
--- folder and types the code there (lib/actions.luau `act_terminal`).
+-- text labels)"). Tern's Markdown node does give a plugin's shell block a head
+-- with Run (it runs the block in place, output under it) and Copy, but Run
+-- always uses the plugin pane's own folder (a `cwd` prop is ignored), both
+-- are text buttons, and the head shows only on hover (probed on Tern 0.9.28,
+-- 2026-11-19; base.css hides that Run for agent text). Until Tern lets a
+-- plugin set those (dev/tern-bug-notes.md, item 38), lib/ui.luau `U.md`
+-- cuts each closed fence out of the text and draws it as its own block under
+-- a head of icon buttons: copy (every block) and run (a shell block of an
+-- agent whose folder is known), which opens a shell tab in that folder and
+-- types the code there (lib/actions.luau `act_terminal`).
 --
 -- The click carries a short id, not the code. Each render of a roster gets a
 -- fresh table (`Code.view`, ctx.code_reg) that `Code.note` fills with what its

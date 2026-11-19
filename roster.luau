@@ -5488,17 +5488,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(pane_text or "")
 		local k = tonumber(k_text or "")
 		local Asks = require("./lib/asks")
-		local function option(): string?
-			local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
+		-- The option the card asks now, in `list`: the shown list for the
+		-- tap, the whole one for a send a cold cache held (a focus area that
+		-- hides the card meanwhile changes nothing it asks).
+		local function option(list: any): string?
+			local agent = if pane ~= nil then Route.Crew.agent(list, pane) else nil
 			local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
 			local same = k ~= nil and #it == 1 and it[1].answer == "choice" and Asks.pick_key(it[1], k) == key_text
 			return if same then (it[1].options :: { string })[k :: number] else nil
 		end
-		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
-		local text = option()
+		local shown = Search.current(roster, os.time())
+		local agent = if pane ~= nil then Route.Crew.agent(shown, pane) else nil
+		local text = option(shown)
 		if agent ~= nil and text ~= nil and Model.can_send(agent) then
 			do_send(roster, agent.pane, text, nil, nil, true, function(): boolean
-				return option() == text
+				return option(roster.list) == text
 			end)
 		end
 	elseif act == "quick-done" then
@@ -5507,15 +5511,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- while the card asks the sign-in the button was drawn for
 		-- (Asks.signin_key).
 		local pane_text, key_text = string.match(value or "", "^(%d+):(%x*)$")
+		local pane = tonumber(pane_text or "")
 		local Asks = require("./lib/asks")
-		local function asked(): boolean
-			local agent = if pane_text ~= nil then Route.Crew.agent(Search.current(roster, os.time()), tonumber(pane_text) :: number) else nil
+		-- Whether the card asks that sign-in now, in `list` (as `quick-opt`).
+		local function asked(list: any): boolean
+			local agent = if pane ~= nil then Route.Crew.agent(list, pane) else nil
 			local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
 			return agent ~= nil and #it == 1 and it[1].group == "sign_in" and Asks.signin_key(agent, it[1]) == key_text
 		end
-		local agent = if pane_text ~= nil then Route.Crew.agent(Search.current(roster, os.time()), tonumber(pane_text) :: number) else nil
-		if agent ~= nil and asked() and Model.can_send(agent) then
-			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true, asked)
+		local shown = Search.current(roster, os.time())
+		local agent = if pane ~= nil then Route.Crew.agent(shown, pane) else nil
+		if agent ~= nil and asked(shown) and Model.can_send(agent) then
+			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true, function(): boolean
+				return asked(roster.list)
+			end)
 		end
 	elseif act == "answer" or act == "answer-check" then
 		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.

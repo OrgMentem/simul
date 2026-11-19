@@ -66,7 +66,7 @@ end
 
 -- Repo-only projects exercise the cards without an agent or Tern session.
 function Cases.layers(now: number): any
-	local out: any = { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
+	local out: any = { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = false } }
 	for _, row in { { "dev-archive", "/@dev/" }, { "personal-archive", "/@pim/" } } do
 		local cwd = Cases.HOME .. row[2] .. row[1]
 		out.git[cwd] = { b = "main", def = true, d = 0, a = 0, t = now - 3600 }

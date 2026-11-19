@@ -283,7 +283,7 @@ local function restore(saved: any, ui: C.Ui)
 	if type(saved.layers) == "table" then
 		local on: { [string]: boolean } = {}
 		for _, name in saved.layers do
-			if name == "git" or name == "rumen" or name == "forge" or name == "repos" then
+			if Layers.is_name(name) then
 				on[name] = true
 			end
 		end
@@ -1048,14 +1048,12 @@ end
 
 -- The host polls only the layers and project folders an open roster needs.
 local function want_layers(roster: Roster)
-	local on: { [string]: boolean } = roster.ui.layers or {}
+	local on: { [string]: boolean } = {}
+	for name, v in roster.ui.layers or {} do
+		on[name] = v == true
+	end
 	local list = roster.list
-	Layers.want(roster.pane, {
-		git = on.git == true,
-		rumen = on.rumen == true,
-		forge = on.forge == true,
-		repos = on.repos == true,
-	}, if list ~= nil then project_dirs(list, os.time()) else {})
+	Layers.want(roster.pane, on, if list ~= nil then project_dirs(list, os.time()) else {})
 end
 
 -- A session being resumed gives way to its agent's own line once the list
@@ -5234,7 +5232,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
 	elseif act == "layer" then
-		if value == "git" or value == "rumen" or value == "forge" or value == "repos" then
+		if Layers.is_name(value) then
 			local on = ui.layers or {}
 			ui.layers = on
 			on[value] = if on[value] then nil else true
@@ -5651,11 +5649,28 @@ local function dump(roster: Roster): any
 	for i = 1, math.min(#names, C.LIMIT.folded) do
 		table.insert(folded, names[i])
 	end
-	local layers = tern.json.array()
-	for _, name in Layers.NAMES do
-		if ui.layers ~= nil and ui.layers[name] then
-			table.insert(layers, name)
+	-- The chips that are on: the built-ins and the providers' ids (at most
+	-- 32). A provider that is gone keeps its chip on for when it is back, but
+	-- the chips Simul can show now come first, so the cap drops gone ones.
+	local live_chip: { [string]: boolean } = { git = true, forge = true, repos = true }
+	for _, p in Layers.view().providers do
+		live_chip[p.id] = true
+	end
+	local layer_names: { string } = {}
+	for name, v in ui.layers or {} do
+		if v and Layers.is_name(name) then
+			table.insert(layer_names, name)
 		end
+	end
+	table.sort(layer_names, function(a: string, b: string): boolean
+		if (live_chip[a] == true) ~= (live_chip[b] == true) then
+			return live_chip[a] == true
+		end
+		return a < b
+	end)
+	local layers = tern.json.array()
+	for i = 1, math.min(#layer_names, 32) do
+		table.insert(layers, layer_names[i])
 	end
 	-- The side questions closed on the card (at most 40).
 	local dismissed = tern.json.array()

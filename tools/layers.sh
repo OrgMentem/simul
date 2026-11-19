@@ -1,25 +1,24 @@
 #!/bin/sh
-# Reads git status and commit dates, rumen findings, forge counts, and the
-# repos under ROOTS. Writes nothing to those repositories, rumen or a forge;
-# temporary files only assemble one JSON object on stdout. Git never
-# refreshes the index.
+# Reads git status and commit dates, forge counts, and the repos under
+# ROOTS. Writes nothing to those repositories or a forge; temporary files
+# only assemble one JSON object on stdout. Git never refreshes the index.
+# The layer providers (docs/reference/layer-providers.md) add the rest.
 #
-#   layers.sh GIT RUMEN FORGE REPOS ROOTS [DIR...]
+#   layers.sh GIT FORGE REPOS ROOTS [DIR...]
 #   layers.sh have
 #
-# GIT, RUMEN, FORGE, REPOS are 1 or 0. ROOTS is a colon-separated list of
-# folders whose git repos (one level down) are the `repos` source. DIR... are
-# the folders of the cards on screen. `have` says which sources this machine
-# has: {"rumen":bool,"forge":bool}.
+# GIT, FORGE, REPOS are 1 or 0. ROOTS is a colon-separated list of folders
+# whose git repos (one level down) are the `repos` source. DIR... are the
+# folders of the cards on screen. `have` says whether this machine can read
+# a forge: {"forge":bool}.
 #
 # Forge counts come, per card folder, from the forge its origin names: GitHub
 # through one `gh api graphql` call; any other host through the Forgejo API
 # with the token in $XDG_CONFIG_HOME/simul/forgejo/<host> (one line; the
-# token goes in a header file, never in argv); rumen's forge entities for the
+# token goes in a header file, never in argv). A provider may fill the
 # folders neither answers.
 #
 # Output: {"git":{dir:{"b":branch,"def":default branch,"d":changed,"a":ahead,"t":last commit epoch}},
-#          "rumen":{dir:{"o":open,"p0":n,"p1":n,"n7":opened in 7 days}},
 #          "forge":{dir:{"pr":open PRs,"is":open issues}},
 #          "repos":[{"n":name,"c":dir,"t":last commit epoch}]}
 PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
@@ -28,19 +27,18 @@ umask 077
 tokens=${XDG_CONFIG_HOME:-$HOME/.config}/simul/forgejo
 
 if [ "$1" = have ]; then
-	rumen=false; forge=false
-	command -v rumen >/dev/null 2>&1 && rumen=true
-	if [ "$rumen" = true ] || command -v gh >/dev/null 2>&1; then
+	forge=false
+	if command -v gh >/dev/null 2>&1; then
 		forge=true
 	else
 		for f in "$tokens"/*; do [ -s "$f" ] && forge=true && break; done
 	fi
-	printf '{"rumen":%s,"forge":%s}\n' "$rumen" "$forge"
+	printf '{"forge":%s}\n' "$forge"
 	exit 0
 fi
 
-want_git=$1; want_rumen=$2; want_forge=$3; want_repos=$4; roots=$5
-shift 5
+want_git=$1; want_forge=$2; want_repos=$3; roots=$4
+shift 4
 tmp=$(mktemp -d /tmp/ar-layers.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
@@ -97,26 +95,8 @@ if [ "$want_git" = 1 ]; then
 	done <"$tmp/dirs"
 fi
 
-# Rumen gives open beads per project folder.
-echo '{}' >"$tmp/rumen"
-if [ "$want_rumen" = 1 ] && command -v rumen >/dev/null 2>&1; then
-	rumen config show --json --compact --select projects >"$tmp/cfg" 2>/dev/null || echo '{}' >"$tmp/cfg"
-	rumen findings query --status open --json --compact --limit 0 --select findings >"$tmp/open" 2>/dev/null || echo '[]' >"$tmp/open"
-	now=$(date +%s)
-	jq -c --slurpfile cfg "$tmp/cfg" --argjson now "$now" '
-		($cfg[0] | to_entries | map({key: .key, value: .value.path}) | from_entries) as $path
-		| map(select(.labels != null)
-			| {p: ([.labels[] | select(startswith("project:")) | ltrimstr("project:")][0]), pr: .priority,
-			   new: ((.created_at // "1970-01-01T00:00:00Z") | sub("\\.[0-9]+"; "") | fromdateiso8601 > ($now - 604800))}
-			| select(.p != null and $path[.p] != null) | . + {dir: $path[.p]})
-		| group_by(.dir)
-		| map({key: .[0].dir, value: {o: length, p0: map(select(.pr == "P0")) | length,
-			p1: map(select(.pr == "P1")) | length, n7: map(select(.new)) | length}})
-		| from_entries' "$tmp/open" >"$tmp/rumen" 2>/dev/null || echo '{}' >"$tmp/rumen"
-fi
-
 # Forge gives open PRs and issues of each card folder's origin, as rows
-# "dir pr is" in forge.*; rumen's answers are rows "dir kind n" in fr.*.
+# "dir pr is" in forge.*.
 : >"$tmp/gh.map"
 if [ "$want_forge" = 1 ]; then
 	set -f
@@ -156,40 +136,16 @@ if [ "$want_forge" = 1 ]; then
 	fi
 	wait
 	set +f
-	# Rumen answers for the card folders no forge answered.
-	cat "$tmp"/forge.* 2>/dev/null | cut -f1 | sort -u >"$tmp/answered"
-	if command -v rumen >/dev/null 2>&1 && [ -n "$(comm -23 "$tmp/cards" "$tmp/answered")" ]; then
-		[ -f "$tmp/cfg" ] || rumen config show --json --compact --select projects >"$tmp/cfg" 2>/dev/null || echo '{}' >"$tmp/cfg"
-		comm -23 "$tmp/cards" "$tmp/answered" >"$tmp/rest"
-		jq -r 'to_entries[] | select(.value.forge.kind == "github" or .value.forge.kind == "forgejo") | [.key, .value.path] | @tsv' "$tmp/cfg" 2>/dev/null |
-			{
-				while IFS="$(printf '\t')" read -r id path; do
-					grep -qxF "$path" "$tmp/rest" || continue
-					for kind in pr issue; do
-						( rumen entity list --project "$id" --kind "$kind" --json --compact --select entities 2>/dev/null |
-							jq -r --arg path "$path" --arg kind "$kind" 'if type == "array" then [$path, $kind, length] | @tsv else empty end' \
-							>"$tmp/fr.$id.$kind" ) &
-					done
-				done
-				wait
-			}
-	fi
 fi
 cat "$tmp"/forge.* 2>/dev/null >"$tmp/forge" || : >"$tmp/forge"
-cat "$tmp"/fr.* 2>/dev/null >"$tmp/fr" || : >"$tmp/fr"
 
 jq -n -c \
 	--rawfile git "$tmp/git" \
 	--rawfile repos "$tmp/repos" \
-	--rawfile forge "$tmp/forge" \
-	--rawfile fr "$tmp/fr" \
-	--slurpfile rumen "$tmp/rumen" '
+	--rawfile forge "$tmp/forge" '
 	def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
 	{
 		git: (rows($git) | map({key: .[0], value: {b: .[1], def: (.[2] == "true"), d: (.[3] | tonumber), a: (.[4] | tonumber), t: (.[5] | tonumber)}}) | from_entries),
-		rumen: $rumen[0],
-		forge: (reduce rows($fr)[] as $f ({};
-				.[$f[0]] = ((.[$f[0]] // {pr: 0, is: 0}) + {(if $f[1] == "pr" then "pr" else "is" end): ($f[2] | tonumber)}))
-			+ (rows($forge) | map({key: .[0], value: {pr: (.[1] | tonumber), is: (.[2] | tonumber)}}) | from_entries)),
+		forge: (rows($forge) | map({key: .[0], value: {pr: (.[1] | tonumber), is: (.[2] | tonumber)}}) | from_entries),
 		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber)}) | sort_by(-.t))
 	}' 2>/dev/null

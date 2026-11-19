@@ -1,33 +1,73 @@
 --!strict
 -- The facts the projects view's layer chips add (user, 2026-11-04: "git in
 -- the header, rumen a line under"): git (branch, changed paths, commits to
--- push, last commit), rumen (open beads, P0/P1, opened this week), forge
--- (open PRs and issues, on the same line as rumen) and repos (the git repos
--- under the roots that no card shows). The host fills the store from
--- tools/layers.sh (the fixture from canned facts); each roster says which
--- chips it has on and which folders its cards show. The roster block runs in
--- the host process (host.luau requires roster.luau), so both share this
--- module's one instance, as with lib/past.luau.
+-- push, last commit), forge (open PRs and issues, on a line under the
+-- header), repos (the git repos under the roots that no card shows), and one
+-- chip for each layer provider: a program in the providers folder that
+-- answers a few short facts per card folder for that same line
+-- (docs/reference/layer-providers.md; user, 2026-11-19: rumen leaves Simul
+-- for a provider of its own, "so its not there for anyone else"). The host
+-- fills the store from tools/layers.sh and the providers (the fixture from
+-- canned facts); each roster says which chips it has on and which folders its
+-- cards show. The roster block runs in the host process (host.luau requires
+-- roster.luau), so both share this module's one instance, as with
+-- lib/past.luau.
 
 local C = require("./contracts")
 
 local Layers = {}
 
-Layers.NAMES = { "git", "rumen", "forge", "repos" } :: { C.LayerName }
+-- The chips Simul fills itself; no provider may take these names.
+Layers.BUILTIN = { "git", "forge", "repos" } :: { C.LayerName }
+local BUILTIN_SET: { [string]: boolean } = { git = true, forge = true, repos = true }
 -- The repos card shows the repos with a commit in this many seconds; the
 -- others wait behind its `N more` line.
 Layers.RECENT_S = 30 * 86400
 -- The most repos and card folders one run reads.
 Layers.MAX_REPOS = 64
 Layers.MAX_DIRS = 64
+-- A provider's bounds (docs/reference/layer-providers.md): providers, facts
+-- per folder, characters per fact, label and titles. Longer text is cut.
+Layers.MAX_PROVIDERS = 8
+Layers.MAX_BITS = 4
+Layers.MAX_BIT = 24
+Layers.MAX_LABEL = 16
+Layers.MAX_TITLE = 200
+-- A provider's `every`: seconds between its runs while its chip is on.
+Layers.EVERY_DEFAULT = 180
+Layers.EVERY_MIN = 30
+Layers.EVERY_MAX = 3600
+Layers.API = 1
+local TONES: { [string]: boolean } = { bad = true, warn = true, accent = true, strong = true }
 
 local function empty(): C.Layers
-	return { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
+	return { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = false } }
 end
 
 local store: C.Layers = empty()
 local revision = 0
 local wants: { [number]: { on: C.LayersOn, dirs: { string } } } = {}
+-- The forge facts and source that Simul reads itself (tools/layers.sh). The
+-- store's `forge` and `have.forge` add what the providers fill
+-- (`rebuild_forge`): Simul's own count wins for a folder.
+local own_forge: { [string]: C.LayerForge } = {}
+local own_have_forge = false
+-- The folders Simul's last completed forge read covered (answered or not).
+local own_forge_dirs: { [string]: boolean } = {}
+-- Each provider's forge counts, by provider id, then folder.
+local provider_forge: { [string]: { [string]: C.LayerForge } } = {}
+
+-- Whether `name` can be a provider's id: its file name before the first dot,
+-- lower case, not a built-in chip's name.
+function Layers.valid_id(name: any): boolean
+	return type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name]
+end
+
+-- Whether a roster may save or toggle chip `name`: a built-in, or a provider
+-- id (the provider may not have answered yet; its chip stays on).
+function Layers.is_name(name: any): boolean
+	return type(name) == "string" and (BUILTIN_SET[name] == true or Layers.valid_id(name))
+end
 
 function Layers.view(): C.Layers
 	return store
@@ -63,17 +103,6 @@ local function git_of(raw: any): C.LayerGit?
 	return { b = raw.b, def = raw.def == true, d = d, a = a, t = t }
 end
 
-local function rumen_of(raw: any): C.LayerRumen?
-	if type(raw) ~= "table" then
-		return nil
-	end
-	local o, p0, p1, n7 = count(raw.o), count(raw.p0), count(raw.p1), count(raw.n7)
-	if o == nil or p0 == nil or p1 == nil or n7 == nil then
-		return nil
-	end
-	return { o = o, p0 = p0, p1 = p1, n7 = n7 }
-end
-
 local function forge_of(raw: any): C.LayerForge?
 	if type(raw) ~= "table" then
 		return nil
@@ -96,22 +125,14 @@ local function repo_of(raw: any): C.LayerRepo?
 	return { n = raw.n, c = raw.c, t = t }
 end
 
--- Whether two parts hold the same facts (tables of flat records, by key).
+-- Whether two values hold the same data, nested tables included.
 local function same(a: any, b: any): boolean
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
+	end
 	for k, x in a do
-		local y = b[k]
-		if type(y) ~= "table" then
+		if not same(x, b[k]) then
 			return false
-		end
-		for f, v in x do
-			if y[f] ~= v then
-				return false
-			end
-		end
-		for f in y do
-			if x[f] == nil then
-				return false
-			end
 		end
 	end
 	for k in b do
@@ -122,12 +143,75 @@ local function same(a: any, b: any): boolean
 	return true
 end
 
--- Takes a run's answer (decoded JSON): each part it was asked for replaces
--- the old one, entry by entry checked; a malformed entry is dropped, a
--- malformed part keeps the old one. Parts not asked for stay. The revision
--- moves only when a part's facts changed, so a poll that finds the same
--- facts renders no roster.
-function Layers.merge(raw: any, asked: C.LayersOn)
+-- A provider's text: control characters become spaces, the ends are
+-- trimmed, and text past `max` characters is cut with an ellipsis. Nil for
+-- a non-string, empty text or bytes that are not UTF-8.
+local function text_of(v: any, max: number): string?
+	if type(v) ~= "string" then
+		return nil
+	end
+	local s = string.match((string.gsub(v, "%c", " ")), "^%s*(.-)%s*$") or ""
+	local n = utf8.len(s)
+	if s == "" or n == nil then
+		return nil
+	end
+	if n > max then
+		s = string.sub(s, 1, (utf8.offset(s, max) :: number) - 1) .. "…"
+	end
+	return s
+end
+
+local function facts_of(raw: any): C.LayerFacts?
+	if type(raw) ~= "table" or type(raw.bits) ~= "table" then
+		return nil
+	end
+	local bits: { C.LayerBit } = {}
+	for _, bit in raw.bits do
+		if #bits >= Layers.MAX_BITS then
+			break
+		end
+		local text = if type(bit) == "table" then text_of(bit.text, Layers.MAX_BIT) else nil
+		if text ~= nil then
+			table.insert(bits, { text = text, tone = if TONES[bit.tone] then bit.tone else nil })
+		end
+	end
+	if #bits == 0 then
+		return nil
+	end
+	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE) }
+end
+
+-- Rebuilds the store's forge facts and source from Simul's own and the
+-- providers'; true when either changed.
+local function rebuild_forge(): boolean
+	local merged: { [string]: C.LayerForge } = table.clone(own_forge)
+	local have = own_have_forge
+	for _, p in store.providers do
+		have = have or p.forge
+		for dir, f in provider_forge[p.id] or {} do
+			if merged[dir] == nil then
+				merged[dir] = f
+			end
+		end
+	end
+	local changed = false
+	if not same(merged, store.forge) then
+		store.forge = merged
+		changed = true
+	end
+	if have ~= store.have.forge then
+		store.have = { forge = have }
+		changed = true
+	end
+	return changed
+end
+
+-- Takes a tools/layers.sh answer (decoded JSON): each part it was asked for
+-- replaces the old one, entry by entry checked; a malformed entry is
+-- dropped, a malformed part keeps the old one. Parts not asked for stay. The
+-- revision moves only when a part's facts changed, so a poll that finds the
+-- same facts renders no roster.
+function Layers.merge(raw: any, asked: C.LayersAsk)
 	if type(raw) ~= "table" then
 		return
 	end
@@ -145,19 +229,6 @@ function Layers.merge(raw: any, asked: C.LayersOn)
 			changed = true
 		end
 	end
-	if asked.rumen and type(raw.rumen) == "table" then
-		local rumen: { [string]: C.LayerRumen } = {}
-		for dir, entry in raw.rumen do
-			local r = if type(dir) == "string" then rumen_of(entry) else nil
-			if r ~= nil then
-				rumen[dir] = r
-			end
-		end
-		if not same(rumen, store.rumen) then
-			store.rumen = rumen
-			changed = true
-		end
-	end
 	if asked.forge and type(raw.forge) == "table" then
 		local forge: { [string]: C.LayerForge } = {}
 		for dir, entry in raw.forge do
@@ -166,10 +237,11 @@ function Layers.merge(raw: any, asked: C.LayersOn)
 				forge[dir] = f
 			end
 		end
-		if not same(forge, store.forge) then
-			store.forge = forge
-			changed = true
+		own_forge, own_forge_dirs = forge, {}
+		for _, dir in asked.dirs or {} do
+			own_forge_dirs[dir] = true
 		end
+		changed = rebuild_forge() or changed
 	end
 	if asked.repos and type(raw.repos) == "table" then
 		local repos: { C.LayerRepo } = {}
@@ -199,20 +271,137 @@ function Layers.merge(raw: any, asked: C.LayersOn)
 	end
 end
 
--- Replaces the whole store (the fixture's canned facts, tests).
-function Layers.set(data: C.Layers)
-	store = data
+-- The card folders that Simul's own forge read covered but did not answer:
+-- a provider that fills forge is asked about these only. A folder that read
+-- has not covered yet (at a start, a new card) is not asked, so a provider
+-- never answers a folder that gh or a Forgejo token can.
+function Layers.forge_missing(dirs: { string }): { string }
+	local out: { string } = {}
+	for _, dir in dirs do
+		if own_forge_dirs[dir] and own_forge[dir] == nil then
+			table.insert(out, dir)
+		end
+	end
+	return out
+end
+
+local function provider_index(id: string): number?
+	for i, p in store.providers do
+		if p.id == id then
+			return i
+		end
+	end
+	return nil
+end
+
+function Layers.provider(id: string): C.LayerProvider?
+	local i = provider_index(id)
+	return if i ~= nil then store.providers[i] else nil
+end
+
+-- Takes provider `id`'s answer (decoded JSON). Its label, icon, title,
+-- `every` and whether it fills forge always replace the old ones. With
+-- `full` (a run for folders, not the describe call) its `dirs` facts replace
+-- the old ones, and, when `forge_dirs` was asked, its forge counts for those
+-- folders. Returns nil, or why the answer was refused (the old facts stay).
+function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: { string }?): string?
+	if not Layers.valid_id(id) then
+		return "not a provider id"
+	end
+	if type(raw) ~= "table" or raw.simul_layer ~= Layers.API then
+		return "no simul_layer = " .. tostring(Layers.API)
+	end
+	local label = text_of(raw.label, Layers.MAX_LABEL)
+	if label == nil then
+		return "no label"
+	end
+	local icon = if type(raw.icon) == "string" and #raw.icon <= 40 and string.match(raw.icon, "^[a-z0-9][a-z0-9:-]*$") then raw.icon else "plug"
+	local every = count(raw.every) or Layers.EVERY_DEFAULT
+	local i = provider_index(id)
+	local old = if i ~= nil then store.providers[i] else nil
+	if old == nil and #store.providers >= Layers.MAX_PROVIDERS then
+		return "more than " .. tostring(Layers.MAX_PROVIDERS) .. " providers"
+	end
+	local p: C.LayerProvider = {
+		id = id,
+		label = label,
+		icon = icon,
+		title = text_of(raw.title, Layers.MAX_TITLE) or label,
+		every = math.clamp(every, Layers.EVERY_MIN, Layers.EVERY_MAX),
+		forge = type(raw.forge) == "table",
+		dirs = if old ~= nil then old.dirs else {},
+	}
+	if full and type(raw.dirs) == "table" then
+		local dirs: { [string]: C.LayerFacts } = {}
+		for dir, entry in raw.dirs do
+			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry) else nil
+			if facts ~= nil then
+				dirs[dir] = facts
+			end
+		end
+		p.dirs = dirs
+	end
+	local forge_changed = false
+	if not p.forge then
+		-- A provider that stops answering `forge` takes its counts with it.
+		forge_changed = provider_forge[id] ~= nil and next(provider_forge[id]) ~= nil
+		provider_forge[id] = nil
+	elseif full and forge_dirs ~= nil and type(raw.forge) == "table" then
+		local counts: { [string]: C.LayerForge } = {}
+		for _, dir in forge_dirs do
+			local f = forge_of(raw.forge[dir])
+			if f ~= nil then
+				counts[dir] = f
+			end
+		end
+		forge_changed = not same(counts, provider_forge[id] or {})
+		provider_forge[id] = counts
+	end
+	local changed = not same(p, old)
+	if i ~= nil then
+		store.providers[i] = p
+	else
+		table.insert(store.providers, p)
+		table.sort(store.providers, function(a: C.LayerProvider, b: C.LayerProvider): boolean
+			return a.id < b.id
+		end)
+	end
+	-- The revision moves when the provider's chip or facts changed, or when
+	-- the merged forge counts did (a count Simul's own read shadows does not).
+	local merged_changed = (changed or forge_changed) and rebuild_forge()
+	if changed or merged_changed then
+		revision += 1
+	end
+	return nil
+end
+
+-- Forgets provider `id` (its file went, or it stopped answering).
+function Layers.provider_drop(id: string)
+	local i = provider_index(id)
+	if i == nil then
+		return
+	end
+	table.remove(store.providers, i)
+	provider_forge[id] = nil
+	rebuild_forge()
 	revision += 1
 end
 
--- Takes `layers.sh have`'s answer: which chips this machine can fill.
+-- Replaces the whole store (the fixture's canned facts, tests).
+function Layers.set(data: C.Layers)
+	store = data
+	own_forge, own_have_forge, own_forge_dirs = data.forge, data.have.forge, {}
+	provider_forge = {}
+	revision += 1
+end
+
+-- Takes `layers.sh have`'s answer: whether this machine can read a forge.
 function Layers.set_have(raw: any)
 	if type(raw) ~= "table" then
 		return
 	end
-	local rumen, forge = raw.rumen == true, raw.forge == true
-	if rumen ~= store.have.rumen or forge ~= store.have.forge then
-		store.have = { rumen = rumen, forge = forge }
+	own_have_forge = raw.forge == true
+	if rebuild_forge() then
 		revision += 1
 	end
 end
@@ -227,17 +416,22 @@ function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?)
 end
 
 -- Every roster's chips (on when any roster has it on) and folders, sorted,
--- each once, at most MAX_DIRS. No folder while git, rumen and forge are off.
+-- each once, at most MAX_DIRS. No folder while only repos is on.
 function Layers.wanted(): (C.LayersOn, { string })
-	local on: C.LayersOn = { git = false, rumen = false, forge = false, repos = false }
+	local on: C.LayersOn = {}
 	for _, want in wants do
-		on.git = on.git or want.on.git
-		on.rumen = on.rumen or want.on.rumen
-		on.forge = on.forge or want.on.forge
-		on.repos = on.repos or want.on.repos
+		for name, v in want.on do
+			if v == true then
+				on[name] = true
+			end
+		end
 	end
 	local dirs: { string } = {}
-	if not (on.git or on.rumen or on.forge) then
+	local by_folder = false
+	for name in on do
+		by_folder = by_folder or name ~= "repos"
+	end
+	if not by_folder then
 		return on, dirs
 	end
 	local seen: { [string]: boolean } = {}
@@ -261,6 +455,8 @@ function Layers.reset()
 	store = empty()
 	revision = 0
 	wants = {}
+	own_forge, own_have_forge, own_forge_dirs = {}, false, {}
+	provider_forge = {}
 end
 
 return Layers

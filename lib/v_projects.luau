@@ -138,12 +138,13 @@ end
 Projects.COLUMNS = 3
 local HEIGHT = { head = 41, line = 28, open = 330, gap = 14 }
 
--- A chip counts while it is on and, for rumen and forge, while this machine
--- has the source (Layers `have`), as the bar shows only those chips.
+-- A chip counts while it is on and while this machine has its source: forge
+-- a forge read (Layers `have`), a provider's chip that provider, as the bar
+-- shows only those chips.
 local function layer_on(ctx: C.ViewCtx, name: string): boolean
 	local layers = ctx.layers
 	if layers == nil or ctx.ui.layers == nil or ctx.ui.layers[name] ~= true then return false end
-	if name == "rumen" or name == "forge" then return (layers.have :: any)[name] == true end
+	if name == "forge" then return layers.have.forge end
 	return true
 end
 
@@ -173,31 +174,44 @@ local function header_facts(cwd: string?, working: number, ctx: C.ViewCtx): any?
 	})
 end
 
--- The line under a card's header: rumen's beads, then the forge's PRs and
--- issues, each group with its own icon and only while its chip is on. Nil
--- when neither has anything open.
+-- The line under a card's header: each provider's facts in id order, then
+-- the forge's PRs and issues, each group with its own icon and only while
+-- its chip is on. Nil when none has anything for the folder. A provider's
+-- tone becomes the fact's class (`is-bad`, `is-warn`, `is-accent`,
+-- `is-strong`).
+local function provider_facts(cwd: string, ctx: C.ViewCtx): { { p: C.LayerProvider, facts: C.LayerFacts } }
+	local out = {}
+	for _, p in if ctx.layers ~= nil then ctx.layers.providers else {} do
+		local facts = p.dirs[cwd]
+		if facts ~= nil and layer_on(ctx, p.id) then
+			table.insert(out, { p = p, facts = facts })
+		end
+	end
+	return out
+end
+
 local function has_work(cwd: string?, ctx: C.ViewCtx): boolean
 	if cwd == nil or ctx.layers == nil then return false end
-	local r = if layer_on(ctx, "rumen") then ctx.layers.rumen[cwd] else nil
 	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
-	return (r ~= nil and r.o > 0) or (f ~= nil and (f.pr > 0 or f.is > 0))
+	return (f ~= nil and (f.pr > 0 or f.is > 0)) or #provider_facts(cwd, ctx) > 0
 end
 
 local function work_line(cwd: string?, ctx: C.ViewCtx): any?
 	if cwd == nil or ctx.layers == nil or not has_work(cwd, ctx) then return nil end
 	local groups: { any } = {}
 	local titles: { string } = {}
-	local r = if layer_on(ctx, "rumen") then ctx.layers.rumen[cwd] else nil
-	if r ~= nil and r.o > 0 then
+	for _, item in provider_facts(cwd, ctx) do
 		local bits: { any } = {}
-		if r.p0 > 0 then table.insert(bits, bit("is-p0", "P0 " .. tostring(r.p0), "p0")) end
-		if r.p1 > 0 then table.insert(bits, bit("is-p1", "P1 " .. tostring(r.p1), "p1")) end
-		table.insert(bits, bit("is-open", tostring(r.o) .. " open", "o"))
-		table.insert(groups, U.el("span", { class = "ar-lgroup is-rumen", key = "rumen" }, {
-			U.el("span", { class = "ar-picon" }, { U.icon("list-checks") }),
+		local texts: { string } = {}
+		for i, b in item.facts.bits do
+			table.insert(bits, bit(if b.tone ~= nil then "is-" .. b.tone else "", b.text, tostring(i)))
+			table.insert(texts, b.text)
+		end
+		table.insert(groups, U.el("span", { class = "ar-lgroup is-provider", key = item.p.id }, {
+			U.el("span", { class = "ar-picon" }, { U.icon(item.p.icon) }),
 			U.div("ar-lbits", bits, "bits"),
 		}))
-		table.insert(titles, string.format("%s · %d opened this week", U.plural(r.o, "open bead", "open beads"), r.n7))
+		table.insert(titles, item.facts.title or (item.p.label .. ": " .. table.concat(texts, " · ")))
 	end
 	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
 	if f ~= nil and (f.pr > 0 or f.is > 0) then
@@ -683,7 +697,7 @@ end
 
 -- The card's menu on each part outside its fields and lines, its copy row
 -- named after that part: Tern copies only the held part, the header, one
--- line (the work line of rumen and forge facts, a session being resumed) or
+-- line (the work line of provider and forge facts, a session being resumed) or
 -- an agent's card opened in place when it holds no field.
 local function project_parts(children: { any }, menu: { any }?): { any }
 	U.menu_around_fields(children, menu)

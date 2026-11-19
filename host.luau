@@ -2307,20 +2307,19 @@ end
 
 -- Layer facts run in one read-only process while a roster asks for them.
 -- A chip or folder change gets a fresh look; otherwise git and repos wait
--- 30 seconds, rumen three minutes and forge five (network reads with an API
--- quota). Which chips this machine can fill (`layers.sh have`) is asked once
--- per run (the bar offers the rumen and forge chips only where they can be
--- filled), then every ten minutes while a chip is on. The fixture uses canned
--- facts unless SIMUL_LAYERS=real.
+-- 30 seconds and forge five minutes (network reads with an API quota).
+-- Whether this machine can read a forge (`layers.sh have`) is asked once per
+-- run (the bar offers the forge chip only where it can be filled), then
+-- every ten minutes while a chip is on. The layer providers add their own
+-- chips (`Providers`). The fixture uses canned facts unless
+-- SIMUL_LAYERS=real.
 local LAYERS_S = 30
-local RUMEN_S = 180
 local FORGE_S = 300
 local HAVE_S = 600
 local LAYERS_TIMEOUT_MS = 30000
 local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
 local layers_busy = false
 local layers_at = -math.huge
-local rumen_at = -math.huge
 local forge_at = -math.huge
 local have_at = -math.huge
 local layers_seen = ""
@@ -2374,8 +2373,143 @@ local function spawn_layers(args: { string }, take: (raw: any) -> ())
 	end
 end
 
+-- The layer providers (docs/reference/layer-providers.md): executables in
+-- `$XDG_CONFIG_HOME/simul/layers` (else `~/.config/simul/layers`), one chip
+-- each, named by the file name before its first dot. The folder is listed
+-- every LIST_S. Each provider is described (asked with no folders) when it
+-- appears, again every HAVE_S, and every LIST_S while it has not answered;
+-- while its chip is on it runs for the card folders: at once on a chip or
+-- folder change, then every `every` seconds it asks for. One run per
+-- provider at a time. A provider runs outside Simul, so a slow or broken one
+-- costs only its own facts. User, 2026-11-19: rumen leaves Simul for such a
+-- provider, "so its not there for anyone else".
+type ProviderEntry = { path: string, busy: boolean, described_at: number, at: number, seen: string }
+local Providers = {
+	LIST_S = 30,
+	TIMEOUT_MS = 30000,
+	MAX_OUT = 1024 * 1024,
+	PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:" .. HOME .. "/.local/bin",
+	listed_at = -math.huge,
+	known = {} :: { [string]: ProviderEntry },
+}
+
+function Providers.dir(): string
+	local xdg = tern.getenv("XDG_CONFIG_HOME")
+	return (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/simul/layers"
+end
+
+-- Runs provider `id` with the request; `full`: a run for folders, which
+-- replaces its facts (the describe call only takes its chip). Any failure of
+-- a describe call removes the chip until a describe works again; a failed
+-- run keeps the last facts.
+function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean)
+	local forge_list = forge_dirs or {}
+	local request = {
+		simul_layer = Layers.API,
+		dirs = table.move(dirs, 1, #dirs, 1, tern.json.array()),
+		forge = table.move(forge_list, 1, #forge_list, 1, tern.json.array()),
+	}
+	local function refused(key: string, ...: any)
+		warn_once("provider-" .. key .. ":" .. id, "layer provider", id, ...)
+		if not full then
+			Layers.provider_drop(id)
+		end
+	end
+	entry.busy = true
+	local started, err = pcall(function()
+		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, function(result: ProcessResult, _cx: any)
+			entry.busy = false
+			if Providers.known[id] ~= entry then
+				return
+			end
+			if result.status ~= 0 or result.timed_out then
+				refused("run", "failed", result.status, result.timed_out, string.sub(result.stderr, 1, 400))
+			elseif #result.stdout > Providers.MAX_OUT then
+				refused("size", "answered more than 1 MiB")
+			else
+				local ok, raw = pcall(tern.json.decode, result.stdout)
+				local why = if ok then Layers.provider_take(id, raw, full, forge_dirs) else "no JSON object"
+				if why ~= nil then
+					refused("answer", "refused:", why)
+				end
+			end
+		end)
+	end)
+	if not started then
+		entry.busy = false
+		refused("spawn", "cannot run:", tostring(err))
+	end
+end
+
+-- Lists the providers folder (every LIST_S), then describes or runs each
+-- provider that is due. A provider runs while its chip is on, and also
+-- while only the forge chip is on when it fills forge and Simul's own read
+-- left folders unanswered (then with no folders for facts: the user's rumen
+-- fallback for forge did not need the rumen chip either).
+function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
+	if now - Providers.listed_at >= Providers.LIST_S then
+		Providers.listed_at = now
+		local dir = Providers.dir()
+		local ok, names = pcall(tern.fs.list, dir)
+		local found: { [string]: string } = {}
+		local n = 0
+		for _, name in if ok and type(names) == "table" then names else {} do
+			local id = string.match(name, "^([^.]+)")
+			local path = dir .. "/" .. name
+			-- A folder is no provider (tern.fs.list reads it): it takes no slot.
+			if id ~= nil and Layers.valid_id(id) and found[id] == nil and n < Layers.MAX_PROVIDERS and not pcall(tern.fs.list, path) then
+				found[id] = path
+				n += 1
+			end
+		end
+		for id, entry in Providers.known do
+			if found[id] ~= entry.path then
+				Providers.known[id] = nil
+				Layers.provider_drop(id)
+			end
+		end
+		for id, path in found do
+			if Providers.known[id] == nil then
+				Providers.known[id] = { path = path, busy = false, described_at = -math.huge, at = -math.huge, seen = "" }
+			end
+		end
+	end
+	for id, entry in Providers.known do
+		if entry.busy then
+			continue
+		end
+		local p = Layers.provider(id)
+		local describe_s = if p == nil then Providers.LIST_S else HAVE_S
+		if now - entry.described_at >= describe_s then
+			entry.described_at = now
+			Providers.spawn(id, entry, {}, nil, false)
+			continue
+		end
+		local forge_dirs = if p ~= nil and on.forge and p.forge then Layers.forge_missing(dirs) else nil
+		local facts_dirs = if p ~= nil and on[id] then dirs else nil
+		if facts_dirs == nil and (forge_dirs == nil or #forge_dirs == 0) then
+			-- Nothing asked: the next ask runs at once.
+			entry.seen = ""
+			continue
+		end
+		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n")
+		if key ~= entry.seen or now - entry.at >= (p :: any).every then
+			entry.seen, entry.at = key, now
+			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true)
+		end
+	end
+end
+
 local function run_layers(now: number)
-	if layers_busy or not LAYERS_REAL then
+	if not LAYERS_REAL then
+		return
+	end
+	local on, dirs = Layers.wanted()
+	local ok_providers, failure_providers = pcall(Providers.step, now, on, dirs)
+	if not ok_providers then
+		warn_once("providers-step", "cannot run the layer providers", tostring(failure_providers))
+	end
+	if layers_busy then
 		return
 	end
 	if have_at == -math.huge then
@@ -2383,8 +2517,7 @@ local function run_layers(now: number)
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	local on, dirs = Layers.wanted()
-	if not (on.git or on.rumen or on.forge or on.repos) then
+	if not (on.git or on.forge or on.repos) then
 		layers_seen = ""
 		return
 	end
@@ -2395,26 +2528,20 @@ local function run_layers(now: number)
 	end
 	-- The roots are in the key: a changed new projects folder reads at once.
 	local roots = layer_roots()
-	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.forge) .. tostring(on.repos) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
+	local key = tostring(on.git == true) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
 	local changed = key ~= layers_seen
 	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
-	local view = Layers.view()
-	local rumen = on.rumen and (now - rumen_at >= RUMEN_S or (changed and next(view.rumen) == nil))
-	local forge = on.forge and (now - forge_at >= FORGE_S or changed)
-	if not due and not rumen and not forge then
+	local forge = on.forge == true and (now - forge_at >= FORGE_S or changed)
+	if not due and not forge then
 		return
 	end
 	layers_seen, layers_at = key, now
-	if rumen then
-		rumen_at = now
-	end
 	if forge then
 		forge_at = now
 	end
-	local asked: Contracts.LayersOn = { git = on.git, rumen = rumen, forge = forge, repos = on.repos }
+	local asked: Contracts.LayersAsk = { git = on.git == true, forge = forge, repos = on.repos == true, dirs = dirs }
 	local args = {
 		if asked.git then "1" else "0",
-		if asked.rumen then "1" else "0",
 		if asked.forge then "1" else "0",
 		if asked.repos then "1" else "0",
 		roots,

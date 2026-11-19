@@ -47,25 +47,32 @@ end
 
 local LAYERS = {
 	{ "git", "branch", "Branch, changed files, commits to push", "Git" },
-	{ "rumen", "list-checks", "Open beads and their priorities", "Rumen" },
 	{ "forge", "merge", "Open pull requests and issues", "Forge" },
 	{ "repos", "folder", "Repositories without a project card", "Repos" },
 }
 
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }
 
--- Layers add project facts only; each roster remembers its own choices. A
--- layer whose source this machine lacks (no rumen; no gh, Forgejo token or
--- rumen for forge) is not offered. A wide row shows them as chips, the
--- narrow row's view switch in its hold (lib/v_row.luau).
+-- Layers add project facts only; each roster remembers its own choices.
+-- Forge shows only where this machine can read one (gh, a Forgejo token or
+-- a provider that fills it). Each layer provider that answered adds its own
+-- chip after git, in id order (docs/reference/layer-providers.md). A wide
+-- row shows them as chips, the narrow row's view switch in its hold
+-- (lib/v_row.luau).
 function Top.layer_list(ctx: C.ViewCtx): { Layer }
-	local have: any = if ctx.layers ~= nil then ctx.layers.have else nil
+	local layers = ctx.layers
+	local on = ctx.ui.layers or {}
 	local out: { Layer } = {}
 	for _, spec in LAYERS do
-		if (spec[1] == "rumen" or spec[1] == "forge") and (have == nil or have[spec[1]] ~= true) then
-			continue
+		if spec[1] == "forge" then
+			for _, p in if layers ~= nil then layers.providers else {} do
+				table.insert(out, { name = p.id, icon = p.icon, title = p.title, label = p.label, on = on[p.id] == true })
+			end
+			if layers == nil or not layers.have.forge then
+				continue
+			end
 		end
-		table.insert(out, { name = spec[1], icon = spec[2], title = spec[3], label = spec[4], on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true })
+		table.insert(out, { name = spec[1], icon = spec[2], title = spec[3], label = spec[4], on = on[spec[1]] == true })
 	end
 	return out
 end

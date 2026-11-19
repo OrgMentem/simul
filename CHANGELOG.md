@@ -1,5 +1,39 @@
 # Simul changelog
 
+## Changes in 0.182.0
+
+- **Layer providers: your own facts on the project cards, with no fork**
+  (user, 2026-11-19: rumen "is my project with no other users yet", so it
+  must leave Simul before Simul is published; "A and C in one release. move
+  the forge fallback into the rumen provider"). A provider is a program in
+  `~/.config/simul/layers` (or `$XDG_CONFIG_HOME/simul/layers`). Simul
+  writes the card folders to its stdin as JSON, and it answers up to four
+  short facts per folder, with a tone each. Each provider gets a chip in the
+  projects view's bar after **git**, and its facts sit on the line under the
+  header, before the forge counts. A provider that answers `forge` fills the
+  forge chip for the folders Simul's own forge read did not answer. The
+  contract is `docs/reference/layer-providers.md` (`simul_layer: 1`), with
+  an example that counts TODO lines.
+- **The rumen chip and rumen's forge fallback leave Simul.** `tools/layers.sh`
+  no longer runs `rumen`; its arguments are `GIT FORGE REPOS ROOTS DIR...`
+  and `have` answers only `forge`. The same counts now come from Rumen
+  0.15.0's `tools/simul-layer.sh`, linked as `~/.config/simul/layers/rumen`.
+  The provider's id is `rumen`, so a roster that had the rumen chip on keeps
+  it on. The fixture's provider is a made-up issue tracker (`tracker`;
+  `SIMUL_FIXTURE_HAVE` now lists `tracker,forge`).
+- **How Simul runs a provider** (`host.luau` `Providers`). The host half
+  lists the folder every 30 s. It describes a new provider at once (a call
+  with no folders: the chip's label, icon, title and `every`), again every
+  10 minutes, and every 30 s while the describe fails. While the chip is on,
+  it runs the provider for the card folders at once on a chip or folder
+  change, then every `every` seconds (30 to 3600, default 180). One call per
+  provider at a time, 30 s timeout, at most 8 providers, answers up to
+  1 MiB. A failed describe removes the chip; a failed run keeps the last
+  facts. `Layers.provider_take` checks every answer: text is cut to its
+  bounds, unknown tones and relative folders drop. The CSS gives the tones
+  `is-bad`, `is-warn`, `is-accent` and `is-strong`, which replace the rumen
+  classes `is-p0` and `is-open`.
+
 ## Changes in 0.181.0
 
 - **An ask that omp ran again after a restart answers in the card**

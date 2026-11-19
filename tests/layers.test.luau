@@ -1,7 +1,8 @@
 --!strict
 -- Run with: luau tests/layers.test.luau
 -- The shared layer store: validated facts, partial polls, revisions, the
--- newest repos under the cap and roster wants.
+-- newest repos under the cap, roster wants, and the layer providers'
+-- answers (docs/reference/layer-providers.md).
 local C = require("../lib/contracts")
 local Layers = require("../lib/layers")
 
@@ -15,20 +16,31 @@ local function check(name: string, ok: boolean, detail: string?)
 	end
 end
 
-local ALL: C.LayersOn = { git = true, rumen = true, forge = true, repos = true }
-local OFF: C.LayersOn = { git = false, rumen = false, forge = false, repos = false }
-local GIT: C.LayersOn = { git = true, rumen = false, forge = false, repos = false }
-local RUMEN: C.LayersOn = { git = false, rumen = true, forge = false, repos = false }
-local FORGE: C.LayersOn = { git = false, rumen = false, forge = true, repos = false }
-local REPOS: C.LayersOn = { git = false, rumen = false, forge = false, repos = true }
+local ALL: C.LayersAsk = { git = true, forge = true, repos = true }
+local OFF: C.LayersAsk = { git = false, forge = false, repos = false }
+local GIT: C.LayersAsk = { git = true, forge = false, repos = false }
+local FORGE: C.LayersAsk = { git = false, forge = true, repos = false }
+local REPOS: C.LayersAsk = { git = false, forge = false, repos = true }
 
-local function facts(): C.Layers
+local function facts(): any
 	return {
 		git = { ["/work/a"] = { b = "topic", def = false, d = 3, a = 2, t = 100 } },
-		rumen = { ["/work/a"] = { o = 8, p0 = 1, p1 = 2, n7 = 4 } },
 		forge = { ["/work/a"] = { pr = 3, is = 5 } },
 		repos = { { n = "a", c = "/work/a", t = 100 } },
-		have = { rumen = true, forge = true },
+	}
+end
+
+-- A provider's answer in the documented shape.
+local function answer(): any
+	return {
+		simul_layer = 1,
+		label = "Tracker",
+		icon = "list-checks",
+		title = "Open tickets",
+		every = 120,
+		dirs = {
+			["/work/a"] = { bits = { { text = "P0 1", tone = "bad" }, { text = "8 open", tone = "strong" } }, title = "8 open tickets" },
+		},
 	}
 end
 
@@ -36,15 +48,15 @@ end
 do
 	Layers.reset()
 	Layers.merge(facts(), ALL)
-	local rumen, repos = Layers.view().rumen, Layers.view().repos
-	Layers.merge({ git = { ["/work/b"] = { b = "main", def = true, d = 0, a = 0, t = 200 } }, rumen = {}, repos = {} }, GIT)
+	local forge, repos = Layers.view().forge, Layers.view().repos
+	Layers.merge({ git = { ["/work/b"] = { b = "main", def = true, d = 0, a = 0, t = 200 } }, forge = {}, repos = {} }, GIT)
 	local view = Layers.view()
 	check("merge: asked git replaces the old folders", view.git["/work/a"] == nil and view.git["/work/b"].def)
-	check("merge: parts not asked keep their facts", view.rumen == rumen and view.repos == repos and view.rumen["/work/a"].o == 8 and #view.repos == 1)
+	check("merge: parts not asked keep their facts", view.forge == forge and view.repos == repos and view.forge["/work/a"].pr == 3 and #view.repos == 1)
 	local git = view.git
-	Layers.merge({ git = {}, rumen = {}, repos = {} }, RUMEN)
-	check("merge: an asked empty part clears it, not the other parts", next(Layers.view().rumen) == nil and Layers.view().git == git and Layers.view().repos == repos)
-	Layers.merge({ git = false, rumen = "bad", repos = 10 }, ALL)
+	Layers.merge({ git = {}, forge = {}, repos = {} }, FORGE)
+	check("merge: an asked empty part clears it, not the other parts", next(Layers.view().forge) == nil and Layers.view().git == git and Layers.view().repos == repos)
+	Layers.merge({ git = false, forge = "bad", repos = 10 }, ALL)
 	check("merge: malformed parts keep the stored parts", Layers.view().git == git and Layers.view().repos == repos)
 end
 
@@ -64,16 +76,6 @@ do
 		text[field] = "1"
 		raw.git["/bad/text/" .. field] = text
 	end
-	raw.rumen["/bad/type"] = false
-	raw.rumen[1] = raw.rumen["/work/a"]
-	for _, field in { "o", "p0", "p1", "n7" } do
-		local negative: any = table.clone(raw.rumen["/work/a"])
-		negative[field] = -1
-		raw.rumen["/bad/negative/" .. field] = negative
-		local text: any = table.clone(raw.rumen["/work/a"])
-		text[field] = "1"
-		raw.rumen["/bad/text/" .. field] = text
-	end
 	table.insert(raw.repos, { n = "relative", c = "work/relative", t = 100 })
 	table.insert(raw.repos, { n = "negative", c = "/negative", t = -1 })
 	table.insert(raw.repos, { n = "text time", c = "/text", t = "100" })
@@ -83,15 +85,11 @@ do
 	table.insert(raw.repos, "not a record")
 	Layers.merge(raw, ALL)
 	local view = Layers.view()
-	local git_count, rumen_count = 0, 0
+	local git_count = 0
 	for _ in view.git do
 		git_count += 1
 	end
-	for _ in view.rumen do
-		rumen_count += 1
-	end
 	check("merge: bad git entries drop, valid facts stay", git_count == 1 and view.git["/work/a"].a == 2)
-	check("merge: bad rumen entries drop, valid facts stay", rumen_count == 1 and view.rumen["/work/a"].p0 == 1)
 	check("merge: bad repo entries and relative paths drop", #view.repos == 1 and view.repos[1].c == "/work/a")
 end
 
@@ -100,24 +98,25 @@ do
 	Layers.merge({ forge = { ["/work/a"] = { pr = 0, is = 0 }, ["/bad/pr"] = { pr = -1, is = 0 }, ["/bad/is"] = { pr = 1, is = "2" }, ["/bad/missing"] = { pr = 1 } } }, FORGE)
 	local forge = Layers.view().forge
 	check("merge: zero forge counts stay, bad or missing counts drop the folder", forge["/work/a"] ~= nil and forge["/work/a"].pr == 0 and forge["/bad/pr"] == nil and forge["/bad/is"] == nil and forge["/bad/missing"] == nil)
-	Layers.merge({ rumen = { ["/work/a"] = { o = 1, p0 = 0, p1 = 0, n7 = 0 } }, forge = {} }, RUMEN)
-	check("merge: a rumen poll leaves the forge counts", Layers.view().forge["/work/a"] ~= nil)
-	Layers.merge({ git = { ["/work/a"] = { b = "a1b2c3d", def = false, d = 0, a = 0, t = 0 } } }, GIT)
+	Layers.merge({ git = { ["/work/a"] = { b = "a1b2c3d", def = false, d = 0, a = 0, t = 0 } }, forge = {} }, GIT)
+	check("merge: a git poll leaves the forge counts", Layers.view().forge["/work/a"] ~= nil)
 	check("merge: detached commit names and zero counts stay", Layers.view().git["/work/a"].b == "a1b2c3d" and not Layers.view().git["/work/a"].def)
 end
 
--- Which chips the machine can fill: only true counts, a change bumps the revision.
+-- Whether the machine can read a forge: only true counts, a change bumps the revision.
 do
 	Layers.reset()
-	check("have: nothing before the first answer", not Layers.view().have.rumen and not Layers.view().have.forge)
-	Layers.set_have({ rumen = "yes", forge = true })
-	check("have: only true counts", not Layers.view().have.rumen and Layers.view().have.forge and Layers.rev() == 1)
-	Layers.set_have({ rumen = false, forge = true })
+	check("have: nothing before the first answer", not Layers.view().have.forge)
+	Layers.set_have({ forge = "yes" })
+	check("have: only true counts", not Layers.view().have.forge and Layers.rev() == 0)
+	Layers.set_have({ forge = true })
+	check("have: true turns the forge chip on", Layers.view().have.forge and Layers.rev() == 1)
+	Layers.set_have({ forge = true })
 	check("have: the same answer changes nothing", Layers.rev() == 1)
 	Layers.set_have("garbage")
 	check("have: a malformed answer keeps the last", Layers.view().have.forge and Layers.rev() == 1)
 	Layers.merge(facts(), ALL)
-	check("have: a facts poll keeps it", Layers.view().have.forge and not Layers.view().have.rumen)
+	check("have: a facts poll keeps it", Layers.view().have.forge)
 end
 
 -- Sorting precedes the cap, including repos at the end of the input. ------------
@@ -149,9 +148,9 @@ do
 	Layers.reset()
 	Layers.merge(nil, ALL)
 	Layers.merge("not JSON", ALL)
-	Layers.merge({ git = false, rumen = 1, repos = "bad" }, ALL)
+	Layers.merge({ git = false, forge = 1, repos = "bad" }, ALL)
 	Layers.merge(facts(), OFF)
-	Layers.merge({ git = {}, rumen = {}, repos = {} }, ALL)
+	Layers.merge({ git = {}, forge = {}, repos = {} }, ALL)
 	check("rev: no accepted change leaves the revision alone", Layers.rev() == 0)
 	Layers.merge(facts(), ALL)
 	check("rev: one merge changes several parts once", Layers.rev() == 1)
@@ -167,34 +166,33 @@ do
 	changed.repos[1].t = 200
 	Layers.merge(changed, REPOS)
 	check("rev: a repo commit time change counts", Layers.rev() == 4)
-	Layers.merge({ git = {}, rumen = {}, repos = {} }, ALL)
+	Layers.merge({ git = {}, forge = {}, repos = {} }, ALL)
 	check("rev: clearing existing facts counts once", Layers.rev() == 5)
-	Layers.merge({ git = {}, rumen = {}, repos = {} }, ALL)
+	Layers.merge({ git = {}, forge = {}, repos = {} }, ALL)
 	check("rev: clearing empty facts changes nothing", Layers.rev() == 5)
 end
 
 -- The host reads the union of the open rosters' requests. -----------------------
 do
 	Layers.reset()
-	Layers.want(1, GIT, { "/work/b", "/work/a", "/work/a", "relative", "" })
-	Layers.want(2, RUMEN, { "/work/c", "/work/a" })
-	Layers.want(3, REPOS, { "/work/d" })
-	Layers.want(4, FORGE, { "/work/e" })
+	Layers.want(1, { git = true }, { "/work/b", "/work/a", "/work/a", "relative", "" })
+	Layers.want(2, { tracker = true }, { "/work/c", "/work/a" })
+	Layers.want(3, { repos = true }, { "/work/d" })
+	Layers.want(4, { forge = true }, { "/work/e" })
 	local on, dirs = Layers.wanted()
-	check("wanted: chips union across owners", on.git and on.rumen and on.forge and on.repos)
+	check("wanted: chips union across owners, providers' too", on.git and on.tracker and on.forge and on.repos)
 	check("wanted: folders sort and dedupe, relative folders drop", table.concat(dirs, ",") == "/work/a,/work/b,/work/c,/work/d,/work/e")
 	Layers.want(4, nil)
-	on, dirs = Layers.wanted()
 	Layers.want(1, nil)
 	on, dirs = Layers.wanted()
-	check("wanted: forgetting an owner removes its chips and exclusive folders", not on.git and on.rumen and on.repos and table.concat(dirs, ",") == "/work/a,/work/c,/work/d")
+	check("wanted: a provider's chip alone asks for its folders", not on.git and on.tracker and on.repos and table.concat(dirs, ",") == "/work/a,/work/c,/work/d")
 	Layers.want(2, nil)
 	on, dirs = Layers.wanted()
-	check("wanted: repos alone asks for no card folders", not on.git and not on.rumen and on.repos and #dirs == 0)
-	Layers.want(3, OFF, { "/work/d" })
+	check("wanted: repos alone asks for no card folders", not on.git and not on.tracker and on.repos and #dirs == 0)
+	Layers.want(3, { git = false, repos = false }, { "/work/d" })
 	on, dirs = Layers.wanted()
-	check("wanted: all chips off asks for nothing", not on.git and not on.rumen and not on.repos and #dirs == 0)
-	Layers.want(3, GIT)
+	check("wanted: all chips off asks for nothing", next(on) == nil and #dirs == 0)
+	Layers.want(3, { git = true })
 	on, dirs = Layers.wanted()
 	check("wanted: replacing an owner's request forgets its old folders", on.git and #dirs == 0)
 end
@@ -205,9 +203,90 @@ do
 	for i = Layers.MAX_DIRS + 5, 1, -1 do
 		table.insert(dirs, string.format("/work/%03d", i))
 	end
-	Layers.want(1, GIT, dirs)
+	Layers.want(1, { git = true }, dirs)
 	local _, wanted = Layers.wanted()
 	check("wanted: sorted before the directory cap", #wanted == Layers.MAX_DIRS and wanted[1] == "/work/001" and wanted[#wanted] == string.format("/work/%03d", Layers.MAX_DIRS))
+end
+
+-- Provider ids: a file name part a roster may save, never a built-in. ----------
+do
+	check("ids: lower case, digits, - and _", Layers.valid_id("rumen") and Layers.valid_id("ci-2") and Layers.valid_id("my_tracker"))
+	check("ids: a built-in, upper case, a leading - or a long name is refused",
+		not Layers.valid_id("git") and not Layers.valid_id("forge") and not Layers.valid_id("repos") and not Layers.valid_id("Rumen")
+			and not Layers.valid_id("-x") and not Layers.valid_id(string.rep("a", 33)) and not Layers.valid_id(""))
+	check("ids: a roster saves built-ins and provider ids only", Layers.is_name("git") and Layers.is_name("rumen") and not Layers.is_name("Bad name") and not Layers.is_name(7))
+end
+
+-- A provider's answer: validated, cut to its bounds, its folders replaced. -----
+do
+	Layers.reset()
+	check("provider: no simul_layer = 1 is refused", Layers.provider_take("tracker", { label = "x" }, true) ~= nil and Layers.provider("tracker") == nil)
+	check("provider: no label is refused", Layers.provider_take("tracker", { simul_layer = 1 }, true) ~= nil and Layers.provider("tracker") == nil)
+	check("provider: a built-in name is refused", Layers.provider_take("git", answer(), true) ~= nil and Layers.provider("git") == nil)
+	local raw = answer()
+	raw.dirs["relative/dir"] = { bits = { { text = "1" } } }
+	raw.dirs["/work/empty"] = { bits = {} }
+	raw.dirs["/work/blank"] = { bits = { { text = "   " }, { text = 3 } } }
+	raw.dirs["/work/long"] = { bits = {
+		{ text = "a\nb" }, { text = string.rep("x", 40), tone = "loud" }, { text = "3" }, { text = "4" }, { text = "5" },
+	} }
+	check("provider: a valid answer is taken", Layers.provider_take("tracker", raw, true) == nil)
+	local p = Layers.provider("tracker") :: C.LayerProvider
+	check("provider: label, icon, title and every", p.label == "Tracker" and p.icon == "list-checks" and p.title == "Open tickets" and p.every == 120)
+	check("provider: relative folders and folders with no facts drop",
+		p.dirs["relative/dir"] == nil and p.dirs["/work/empty"] == nil and p.dirs["/work/blank"] == nil and p.dirs["/work/a"] ~= nil)
+	local long = p.dirs["/work/long"]
+	check("provider: at most MAX_BITS facts", long ~= nil and #long.bits == Layers.MAX_BITS)
+	check("provider: control characters become spaces, long text is cut, an unknown tone drops",
+		long.bits[1].text == "a b" and utf8.len(long.bits[2].text) == Layers.MAX_BIT and string.sub(long.bits[2].text, -3) == "…" and long.bits[2].tone == nil)
+	check("provider: a known tone stays", p.dirs["/work/a"].bits[1].tone == "bad")
+	local rev = Layers.rev()
+	Layers.provider_take("tracker", raw, true)
+	check("provider: the same answer changes nothing", Layers.rev() == rev)
+	Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", icon = "list-checks", title = "Open tickets", every = 120 }, false)
+	check("provider: a describe answer keeps the folders' facts", Layers.provider("tracker").dirs["/work/a"] ~= nil and Layers.rev() == rev)
+	Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", dirs = {} }, true)
+	check("provider: a run that answers no folders clears them", next(Layers.provider("tracker").dirs) == nil and Layers.rev() == rev + 1)
+	Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", icon = "Bad Icon!", every = 5 }, false)
+	check("provider: a bad icon falls back, every is clamped", Layers.provider("tracker").icon == "plug" and Layers.provider("tracker").every == Layers.EVERY_MIN)
+	Layers.provider_take("alpha", answer(), false)
+	check("provider: providers sort by id", Layers.view().providers[1].id == "alpha" and Layers.view().providers[2].id == "tracker")
+	Layers.provider_drop("tracker")
+	check("provider: a dropped provider leaves the store", Layers.provider("tracker") == nil and #Layers.view().providers == 1)
+	for i = 1, Layers.MAX_PROVIDERS do
+		Layers.provider_take("p" .. i, answer(), false)
+	end
+	check("provider: no more than MAX_PROVIDERS", #Layers.view().providers == Layers.MAX_PROVIDERS)
+end
+
+-- Forge counts a provider fills: only the folders asked, Simul's own win. -------
+do
+	Layers.reset()
+	check("forge: no folder is missing before Simul's own read", #Layers.forge_missing({ "/work/a", "/work/b" }) == 0)
+	Layers.merge({ forge = { ["/work/a"] = { pr = 1, is = 1 } } }, { git = false, forge = true, repos = false, dirs = { "/work/a", "/work/b", "/work/c" } })
+	local missing = Layers.forge_missing({ "/work/a", "/work/b", "/work/c", "/work/new" })
+	check("forge: the folders Simul's read covered and did not answer are missing; a folder it has not read is not",
+		table.concat(missing, ",") == "/work/b,/work/c")
+	local raw = answer()
+	raw.forge = { ["/work/a"] = { pr = 9, is = 9 }, ["/work/b"] = { pr = 2, is = 0 }, ["/work/x"] = { pr = 5, is = 5 } }
+	Layers.provider_take("tracker", raw, false)
+	check("forge: a provider that answers forge turns the chip on", Layers.view().have.forge and Layers.provider("tracker").forge)
+	check("forge: a describe answer fills no counts", Layers.view().forge["/work/b"] == nil)
+	Layers.provider_take("tracker", raw, true, missing)
+	local forge = Layers.view().forge
+	check("forge: Simul's own count wins", forge["/work/a"].pr == 1)
+	check("forge: the provider fills an asked folder", forge["/work/b"] ~= nil and forge["/work/b"].pr == 2)
+	check("forge: a folder not asked stays empty", forge["/work/x"] == nil)
+	local rev = Layers.rev()
+	Layers.merge({ forge = { ["/work/a"] = { pr = 1, is = 1 } } }, { git = false, forge = true, repos = false, dirs = { "/work/a", "/work/b", "/work/c" } })
+	raw.forge["/work/a"] = { pr = 3, is = 3 }
+	Layers.provider_take("tracker", raw, true, { "/work/a", "/work/b" })
+	check("forge: a provider count that Simul's own count hides renders nothing new", Layers.rev() == rev and Layers.view().forge["/work/a"].pr == 1)
+	Layers.provider_take("tracker", answer(), false)
+	check("forge: a provider that stops answering forge takes its counts and the chip's source with it",
+		Layers.view().forge["/work/b"] == nil and not Layers.view().have.forge and not Layers.provider("tracker").forge)
+	Layers.provider_drop("tracker")
+	check("forge: dropping the provider drops its counts and its source", Layers.view().forge["/work/b"] == nil and not Layers.view().have.forge)
 end
 
 Layers.reset()

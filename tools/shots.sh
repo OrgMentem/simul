@@ -1155,14 +1155,14 @@ t key 1
 shot agents-wide-light
 t theme dark
 
-# --- Layer chips: git in the header, rumen and forge a line under it, repos --
+# --- Layer chips: git in the header, a provider and forge a line under, repos --
 t key 2
-for chip in Branch 'Open beads' 'Open pull' Repositories; do t click "[title^='$chip']"; done
+for chip in Branch 'Open tickets' 'Open pull' Repositories; do t click "[title^='$chip']"; done
 shot projects-layers
 t size 390 844
 shot phone-projects-layers
 t size 1728 1050
-for chip in Branch 'Open beads' 'Open pull' Repositories; do t click "[title^='$chip']"; done
+for chip in Branch 'Open tickets' 'Open pull' Repositories; do t click "[title^='$chip']"; done
 t key 1
 
 # --- Search: the kept filter, the one row's field on the phone, projects ----

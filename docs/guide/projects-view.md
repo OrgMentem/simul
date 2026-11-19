@@ -169,12 +169,14 @@ the folded cards by project name, also after a reload.
 
 ## Layer chips
 
-**git**, **rumen**, **forge** and **repos** follow the view tabs in projects
-only (0.39.0; user, 2026-11-04: "maybe git in the header, rumen a line
-under?"; forge 0.41.0). All start off; the block remembers which are on. A
-chip whose source this machine lacks is not shown: rumen needs `rumen` on
-the PATH; forge needs `gh`, a Forgejo token or rumen. On a narrow screen
-they are rows of the one row's view switch hold (see [Phone](phone.md)).
+**git**, **forge** and **repos** follow the view tabs in projects only
+(0.39.0; user, 2026-11-04: "maybe git in the header, rumen a line
+under?"; forge 0.41.0). Each [layer provider](../reference/layer-providers.md)
+you install adds a chip of its own after **git** (0.182.0). All start off;
+the block remembers which are on. A chip whose source this machine lacks is
+not shown: forge needs `gh`, a Forgejo token or a provider that fills it. On
+a narrow screen they are rows of the one row's view switch hold (see
+[Phone](phone.md)).
 
 - **git** puts facts after the project name in its header: the branch,
   only when it differs from the repo's default branch; `●N` changed files,
@@ -187,19 +189,19 @@ they are rows of the one row's view switch hold (see [Phone](phone.md)).
   count: the reader never fetches, so that count would date from the last
   fetch. A tap on the facts opens the folder in Tern's git block; the free
   space after them still folds the card.
-- **rumen** adds one line under the header: `P0 n`, then `P1 n` when
-  nonzero, and `N open`. The P0 count also stays out when zero. Its
-  tooltip adds the count opened this week.
+- **A provider's chip** adds one line under the header with the facts the
+  provider gives for the folder (one to four, in its order and tones), after
+  its icon. Its tooltip is the provider's text for the folder.
 - **forge** puts nonzero `N PRs` and `N issues` of the folder's `origin` on
-  the same line, after the rumen counts, with its own icon (0.41.0; user,
-  2026-11-04: users without rumen still use git). GitHub counts come from
-  one `gh api graphql` call for all cards. Any other host is read as a
-  Forgejo (or Gitea) API with the token in
+  the same line, after the providers' facts, with its own icon (0.41.0;
+  user, 2026-11-04: users without a tracker still use git). GitHub counts
+  come from one `gh api graphql` call for all cards. Any other host is read
+  as a Forgejo (or Gitea) API with the token in
   `$XDG_CONFIG_HOME/simul/forgejo/<host>` (default
   `~/.config/simul/forgejo/<host>`, one line); the token goes in a
   header file under a private temporary folder, never on a command line.
-  A folder neither answers falls back to rumen's forge entities. On a
-  narrow card the rumen counts are cut first; PRs and issues stay whole.
+  A provider can fill the folders neither answers. On a narrow card the
+  providers' facts are cut first; PRs and issues stay whole.
 - The line shows only the chips that are on and only when something is
   open. Folding a card hides it but keeps its git facts.
 - **repos** adds a card to the masonry for git repos with no project card,

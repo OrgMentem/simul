@@ -129,9 +129,9 @@ do
 	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,sheet-restart,row-thumb=left")
 	calm.list.facts.outdated = 0
 	check("no older omp means no restart row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
-	local projects = ctx_of({ view = "projects", layers = { git = true }, have = { have = { rumen = true } } })
+	local projects = ctx_of({ view = "projects", layers = { git = true }, have = { providers = { { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets" } }, have = { forge = false } } })
 	local rows = Row.view_rows(projects)
-	check("the projects view adds the layers this machine has, each on or off", string.find(ids(rows), "layer=git,layer=rumen,layer=repos", 1, true) ~= nil and rows[#rows - 2].detail == "On" and rows[#rows - 1].detail == "Off", ids(rows))
+	check("the projects view adds the layers this machine has, each on or off", string.find(ids(rows), "layer=git,layer=tracker,layer=repos", 1, true) ~= nil and rows[#rows - 2].detail == "On" and rows[#rows - 1].detail == "Off", ids(rows))
 end
 
 -- A sheet's font may lack omp's title icon (a private-use glyph); other text

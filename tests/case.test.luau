@@ -28,7 +28,7 @@ for _, state in { "decide", "tell", "step", "wait" } do
 		sentence(choice.label)
 	end
 end
-for _, layer in Top.layer_list({ ui = { layers = {} }, layers = { have = { rumen = true, forge = true } } }) do
+for _, layer in Top.layer_list({ ui = { layers = {} }, layers = { providers = { { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities" } }, have = { forge = true } } }) do
 	sentence(layer.label)
 	sentence(layer.title)
 end

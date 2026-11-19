@@ -150,8 +150,14 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
 
 - Projects search does not match repo lines or branch names; a search filter
   hides the repos card. `j` and `k` do not reach its repo lines.
-- The rumen line has no tap action. Git facts reflect local state only;
-  Simul never fetches and shows no behind count.
+- The work line (provider and forge facts) has no tap action. Git facts
+  reflect local state only; Simul never fetches and shows no behind count.
+- **Layer providers (0.182.0).** A provider runs only from the Mac's host
+  half, so the phone shows the facts but cannot run one. A provider has no
+  tap action, no way to add needs-you items, and no live push: Simul polls
+  it every `every` seconds (30 s at least) while its chip is on. Proven:
+  the store's checks and the view in tests, and a real provider run in a
+  fixture sandbox. Not proven: a provider on the iPhone's view.
 
 ## Other windows and agent detection
 

@@ -666,7 +666,10 @@ local LAYER_GIT: { [string]: C.LayerGit } = {
 	["lumen-site"] = { b = "redesign", def = false, d = 11, a = 0, t = 45 * 86400 },
 	["retired-tools"] = { b = "main", def = true, d = 0, a = 0, t = 100 * 86400 },
 }
-local LAYER_RUMEN: { [string]: C.LayerRumen } = {
+-- The fixture's one layer provider: an issue tracker, in the shape of the
+-- example in docs/reference/layer-providers.md (open, P0, P1, opened in 7
+-- days per folder).
+local TRACKER: { [string]: { o: number, p0: number, p1: number, n7: number } } = {
 	["ledger-app"] = { o = 23, p0 = 1, p1 = 4, n7 = 6 },
 	papyrus = { o = 9, p0 = 0, p1 = 1, n7 = 2 },
 	mailroom = { o = 41, p0 = 0, p1 = 7, n7 = 11 },
@@ -677,7 +680,19 @@ local LAYER_RUMEN: { [string]: C.LayerRumen } = {
 	["tide-api"] = { o = 18, p0 = 0, p1 = 2, n7 = 5 },
 	["marlin-sdk"] = { o = 7, p0 = 0, p1 = 1, n7 = 0 },
 }
--- kiln-tools has PRs but no rumen project; atlas-docs a forge with none open.
+
+local function tracker_provider(): C.LayerProvider
+	local dirs: { [string]: C.LayerFacts } = {}
+	for name, t in TRACKER do
+		local bits: { C.LayerBit } = {}
+		if t.p0 > 0 then table.insert(bits, { text = "P0 " .. tostring(t.p0), tone = "bad" }) end
+		if t.p1 > 0 then table.insert(bits, { text = "P1 " .. tostring(t.p1) }) end
+		table.insert(bits, { text = tostring(t.o) .. " open", tone = "strong" })
+		dirs["/work/" .. name] = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7) }
+	end
+	return { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities", every = 180, forge = false, dirs = dirs }
+end
+-- kiln-tools has PRs but no tracker project; atlas-docs a forge with none open.
 local LAYER_FORGE: { [string]: C.LayerForge } = {
 	["ledger-app"] = { pr = 2, is = 3 },
 	papyrus = { pr = 1, is = 0 },
@@ -691,11 +706,12 @@ local LAYER_FORGE: { [string]: C.LayerForge } = {
 	["kiln-tools"] = { pr = 1, is = 2 },
 }
 
--- SIMUL_FIXTURE_HAVE lists the sources the fixture machine has
--- (default "rumen,forge"; "forge" shows a machine without rumen).
-local function fixture_have(): C.LayersHave
-	local list = "," .. (tern.getenv("SIMUL_FIXTURE_HAVE") or "rumen,forge") .. ","
-	return { rumen = string.find(list, ",rumen,", 1, true) ~= nil, forge = string.find(list, ",forge,", 1, true) ~= nil }
+-- SIMUL_FIXTURE_HAVE lists the sources the fixture machine has (default
+-- "tracker,forge": the example provider and a forge; "forge" shows a
+-- machine with no provider).
+local function fixture_have(): { tracker: boolean, forge: boolean }
+	local list = "," .. (tern.getenv("SIMUL_FIXTURE_HAVE") or "tracker,forge") .. ","
+	return { tracker = string.find(list, ",tracker,", 1, true) ~= nil, forge = string.find(list, ",forge,", 1, true) ~= nil }
 end
 
 -- The project page's probe of a fixture folder (host.luau `Probing`): canned,
@@ -746,12 +762,13 @@ function fixture.probe(cwd: string, now: number): any
 end
 
 function fixture.layers(now: number): C.Layers
-	local out: C.Layers = { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
+	local out: C.Layers = { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = false } }
 	if not fixture.enabled then
 		return out
 	end
 	if fixture.scenario() == "focus" then return require("./focus/cases").layers(now) end
-	out.have = fixture_have()
+	local have = fixture_have()
+	out.have = { forge = have.forge }
 	for name, facts in LAYER_GIT do
 		local dir = "/work/" .. name
 		local git = table.clone(facts)
@@ -759,12 +776,10 @@ function fixture.layers(now: number): C.Layers
 		out.git[dir] = git
 		table.insert(out.repos, { n = name, c = dir, t = git.t })
 	end
-	if out.have.rumen then
-		for name, facts in LAYER_RUMEN do
-			out.rumen["/work/" .. name] = table.clone(facts)
-		end
+	if have.tracker then
+		table.insert(out.providers, tracker_provider())
 	end
-	if out.have.forge then
+	if have.forge then
 		for name, facts in LAYER_FORGE do
 			out.forge["/work/" .. name] = table.clone(facts)
 		end

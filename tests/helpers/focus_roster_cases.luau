@@ -185,7 +185,7 @@ function Cases.boundaries(R)
 	local function act(r,name,value) R.perform(r,name,value,nil,nil) end
 	Past.set({["/work/empty-dev"]={{file="visible.jsonl",title="visible history",at=1}},
 		["/personal/empty-pim"]={{file="hidden.jsonl",title="hidden history",at=1}}})
-	Layers.set({git={},rumen={},forge={},have={},repos={
+	Layers.set({git={},forge={},providers={},have={forge=false},repos={
 		{n="visible-repo",c="/work/repo",t=os.time()},{n="hidden-repo",c="/personal/repo",t=os.time()}}})
 	local r,u=fresh()
 	u.editing=102; R.ctx(r)
@@ -559,7 +559,7 @@ function Cases.override_surfaces(R)
 	Store.reset()
 	Past.set({["/work/empty-dev"]={{file="dev.jsonl",title="dev history",at=os.time()}},
 		["/personal/empty-pim"]={{file="pim.jsonl",title="pim history",at=os.time()}}})
-	Layers.set({git={},rumen={},forge={},have={},repos={
+	Layers.set({git={},forge={},providers={},have={forge=false},repos={
 		{n="repo-dev",c="/work/repo",t=os.time()},{n="repo-pim",c="/personal/repo",t=os.time()}}})
 	for _,kind in {"follow","all","choose"} do
 		local r=R.init(H.cx,nil); R.adopt(r,copy(list),os.time())

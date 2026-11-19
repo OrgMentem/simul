@@ -102,6 +102,7 @@ nav:
   - Reference:
       - Roster keys: reference/keys.md
       - Right-click menus: reference/menus.md
+      - Layer providers: reference/layer-providers.md
       - Compatibility: reference/compatibility.md
       - Privacy and data: reference/privacy.md
       - Feature limits: reference/limits.md

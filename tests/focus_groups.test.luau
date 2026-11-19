@@ -67,7 +67,7 @@ local function fixture(view)
 		{ n = "repo-personal", c = "/personal/repo", t = NOW },
 		{ n = "repo-none", c = "/unlisted", t = NOW },
 		{ n = "repo-old", c = "/empty/old", t = NOW - Layers.RECENT_S - 1 },
-	}, git = {}, rumen = {}, forge = {}, have = {} }
+	}, git = {}, forge = {}, providers = {}, have = { forge = false } }
 	local roster = { list = list, ui = ui }
 	local settings = { domain_focus = true,
 		sound = false, all_windows = false, quiet = false, actions = C.default_actions() }

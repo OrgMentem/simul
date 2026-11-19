@@ -1319,7 +1319,8 @@ export type Ui = {
 	-- The projects whose cards are folded to their header (a tap on it), by
 	-- project name ("" for the unknown project). Saved.
 	folded: { [string]: boolean }?,
-	-- The projects view's layer chips that are on (git, rumen, repos). Saved.
+	-- The projects view's layer chips that are on (git, forge, repos and the
+	-- providers' ids). Saved.
 	layers: { [string]: boolean }?,
 	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
 	-- The open working card's stream (lib/v_stream.luau): `folds` holds the
@@ -1875,34 +1876,51 @@ export type Work = {
 }
 
 -- Layers: what the projects view's layer chips add (lib/layers.luau holds
--- them; tools/layers.sh reads them). `git`, `rumen` and `forge` are by folder.
+-- them; tools/layers.sh reads git, forge and repos, the layer providers the
+-- rest: docs/reference/layer-providers.md). `git` and `forge` are by folder.
 -- LayerGit: `b` the branch (a short commit id when detached), `def` whether
 -- it is the repo's default branch, `d` changed paths (untracked too), `a`
 -- commits not yet pushed to the upstream (0 without one), `t` the last
 -- commit's epoch second (0 with no commit). No behind count: the collector
 -- never fetches, so one would be as old as the last fetch.
--- LayerRumen: open beads `o`, open P0 and P1 beads, `n7` opened in the last
--- 7 days.
 -- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
--- GitHub (gh), a Forgejo token, or rumen's forge entities.
+-- GitHub (gh), a Forgejo token, or a provider that fills forge.
 -- LayerRepo: a git repo one level under a root, its name `n`, folder `c`
 -- and last commit `t`; newest first.
--- `have`: which chips this machine can fill (rumen installed; gh, a Forgejo
--- token or rumen); a chip it cannot fill is not shown.
-export type LayerName = "git" | "rumen" | "forge" | "repos"
+-- LayerProvider: one provider's chip (`id` its file name before the first
+-- dot; `label`, `icon`, `title`), its run interval `every` in seconds,
+-- whether it can fill forge counts, and its facts by folder: up to four
+-- short `bits`, each with an optional tone (bad, warn, accent, strong), and
+-- a hover `title`. `providers` is sorted by id.
+-- `have.forge`: whether this machine can fill the forge chip (gh, a Forgejo
+-- token or a provider); without it the chip is not shown.
+export type LayerName = "git" | "forge" | "repos"
 export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
-export type LayerRumen = { o: number, p0: number, p1: number, n7: number }
 export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number }
-export type LayersHave = { rumen: boolean, forge: boolean }
+export type LayerBit = { text: string, tone: string? }
+export type LayerFacts = { bits: { LayerBit }, title: string? }
+export type LayerProvider = {
+	id: string,
+	label: string,
+	icon: string,
+	title: string,
+	every: number,
+	forge: boolean,
+	dirs: { [string]: LayerFacts },
+}
+export type LayersHave = { forge: boolean }
 export type Layers = {
 	git: { [string]: LayerGit },
-	rumen: { [string]: LayerRumen },
 	forge: { [string]: LayerForge },
 	repos: { LayerRepo },
+	providers: { LayerProvider },
 	have: LayersHave,
 }
-export type LayersOn = { git: boolean, rumen: boolean, forge: boolean, repos: boolean }
+-- The chips that are on, by name: built-ins and provider ids.
+export type LayersOn = { [string]: boolean }
+-- What one tools/layers.sh run was asked for, and the card folders it read.
+export type LayersAsk = { git: boolean, forge: boolean, repos: boolean, dirs: { string }? }
 
 -- The carousel's part of a render (lib/carousel.luau `Carousel.decorate`);
 -- never saved. `seen` takes each line's signed distance from the open card

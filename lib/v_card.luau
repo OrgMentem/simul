@@ -1197,6 +1197,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
 			send_class ..= " is-flying"
 			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
+			if glyph == "clock" then send_class ..= " is-held" end
 		end
 		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class))
 	else

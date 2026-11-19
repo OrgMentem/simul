@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.173.1
+
+- **A held send's clock fades in place** (user, 2026-11-19: "steer
+  messages in simul show a bouncing clock", then chose a gentle fade). The
+  `clock` of a steer or follow-up that omp holds no longer rises and falls
+  with `ar-send-wait`: `U.wait_glyph("clock", …)` adds `is-held`, and so
+  does the field's send button when it shows the clock, and cards.css runs
+  `ar-held-wait` on them (opacity 1 to 0.4 and back, 1.6 s, no movement).
+  Glyphs on their way (`send`, `stop`) keep the rise. Reduced motion holds
+  both at 0.45 as before. Seen in a fixture sandbox (`lean`, a steer to the
+  working agent): the queued row's glyph has `ar-wait is-held`. The fade
+  itself was not seen: a background sandbox window draws no animation (its
+  spinner was still too).
+
 ## Changes in 0.173.0
 
 - **Two banner settings: Simul's own and Tern's** (user, 2026-11-19:

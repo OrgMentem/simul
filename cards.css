@@ -1439,6 +1439,9 @@
 	opacity: 1;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
+.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying.is-held {
+	animation: ar-held-wait 1600ms ease-in-out infinite;
+}
 .sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-sent {
 	pointer-events: none;
 	animation: ar-send-off 420ms cubic-bezier(0.4, 0, 1, 1) both;
@@ -1447,12 +1450,17 @@
 	0%, 100% { transform: translateY(0); opacity: 1; }
 	50% { transform: translateY(-3px); opacity: 0.55; }
 }
+@keyframes ar-held-wait {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.4; }
+}
 @keyframes ar-send-off {
 	from { transform: none; opacity: 1; }
 	to { transform: translateY(-18px) scale(0.7); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying.is-held {
 		animation: none;
 		opacity: 0.45;
 	}
@@ -2362,6 +2370,10 @@
 .sf-region[data-surface='plugin.simul.roster'] .ar-wait {
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
+/* A held clock fades in place, no rise (user, 2026-11-19). */
+.sf-region[data-surface='plugin.simul.roster'] .ar-wait.is-held {
+	animation: ar-held-wait 1600ms ease-in-out infinite;
+}
 .sf-region[data-surface='plugin.simul.roster'] .ar-fail.is-shake {
 	animation: ar-shake 80ms ease-in-out 3;
 }
@@ -2445,6 +2457,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.simul.roster'] .ar-wait,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-wait.is-held,
 	.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn.is-flying {
 		animation: none;
 		opacity: 0.45;

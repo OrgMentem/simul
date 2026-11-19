@@ -161,9 +161,11 @@ end
 
 -- Feedback glyphs (user, 2026-11-09, C11: motion and icons, not words). The
 -- words go to the title and accessible name; cards.css animates the classes.
--- A glyph that breathes while its act is on its way.
+-- A glyph that breathes while its act is on its way. A held `clock` only
+-- fades (`is-held`, the user 2026-11-19): it waits in place, it is not going.
 function U.wait_glyph(name: string, label: string, key: string?): any
-	return U.el("span", { key = key or "g", class = "ar-wait", title = label, attrs = { ["aria-label"] = label } }, { U.icon(name) })
+	local class = if name == "clock" then "ar-wait is-held" else "ar-wait"
+	return U.el("span", { key = key or "g", class = class, title = label, attrs = { ["aria-label"] = label } }, { U.icon(name) })
 end
 
 -- The failed glyph beside a failure line; `shake` while the failure is new.

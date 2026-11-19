@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.177.2
+
+- **The ask is a band of the agent's card, not a box in it** (user,
+  2026-11-19: "the ask border sort of has round edges, but the sides are
+  converging on the sides of the agent card … I'll take your advice").
+  omp's card frame (12 px radius, 1 px ring) ran to the card's own sides,
+  so its rounded corners met straight edges. askcard.css drops the radius
+  and the ring: the ask keeps omp's tint, a hairline above it, and the one
+  above its buttons. Seen in a sandbox at 1280 × 860 and in the phone
+  client at 390 × 844.
+
 ## Changes in 0.177.1
 
 - **omp 19's ask card looks the same on the iPhone** (user, 2026-11-19:

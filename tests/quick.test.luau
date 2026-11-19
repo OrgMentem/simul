@@ -122,8 +122,13 @@ do
 	end
 	check("a side question: btw", chip("explain", "/btw why", idle) == "btw:btw")
 	check("another command: its name, unless the label names it", chip("shrink", "/compact", idle) == "cmd:compact" and chip("retry", "/retry", idle) == "-" and chip("hand off", "/handoff", idle) == "-")
-	check("to a working agent: text steers, a refused command and text set for after its turn wait (a clock)", chip("go", "Go on.", working) == "steer:steer" and chip("hand off", "/handoff", working) == "clock" and chip("then", "Then test.", working, "after") == "clock")
+	check("working: text steers; a held command and queued text show a clock", chip("go", "Go on.", working) == "steer:steer" and chip("shrink", "/compact remote", working) == "clock" and chip("then", "Then test.", working, "after") == "clock")
+	check("working: both handoff commands send immediately, even with the after mode set",
+		chip("hand off", "/handoff keep the plan", working, "after") == "-" and chip("save", "/compact handoff", working, "after") == "cmd:compact")
 	check("/btw beside a working turn keeps its chip", chip("status", "/btw where are you", working) == "btw:btw")
+	check("only an omp card shows the side-question chip for the shortcut",
+		chip("status", "?why", agent({ state = "working", program = "omp" }), "after") == "btw:btw"
+		and chip("status", "?why", agent({ state = "working", program = "claude" }), "after") == "clock")
 end
 
 -- omp's notes on what an action sends -------------------------------------------------------
@@ -139,7 +144,12 @@ do
 	check("with no feed listing them, an unknown command is only a note", tones("/rumen", nil) == "info")
 	check("an extension's command a feed lists is known", tones("/rumen", { "rumen", "autoresearch" }) == "")
 	check("a skill command is known", tones("/skill:writing go", {}) == "")
-	check("/handoff: omp refuses it while it works", tones("/handoff", {}) == "info")
+	for _, text in { "/handoff", "/compact handoff keep the plan" } do
+		local note = Quick.notes(text, {})[1]
+		check(text .. ": the settings explain background handoff", note and note.tone == "info" and string.find(note.text, "in the background", 1, true) ~= nil)
+	end
+	local note = Quick.notes("/compact remote", {})[1]
+	check("ordinary compaction still explains the hold", note and note.tone == "info" and string.find(note.text, "when the turn ends", 1, true) ~= nil)
 	check("plain text: no notes", tones("Keep going.", {}) == "")
 end
 

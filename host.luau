@@ -2793,8 +2793,8 @@ function Probing.refusal(result: ProcessResult?, why: string?, what: string): st
 	return nil
 end
 
--- The folder's leftover worktrees: git's prunable entries, and omp's leftover
--- task folders that belong to the folder's repo.
+-- Git's prunable entries and omp's leftovers. An ovnfs mount already has an
+-- owner in omp's list; only Git entries need the separate identity check.
 function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
 	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
 		local refusal = Probing.refusal(result, why, "the worktree look")
@@ -2802,21 +2802,42 @@ function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (lef
 			return done(nil, refusal)
 		end
 		local repo, porcelain_text, omp_text = Probe.read_worktrees(result.stdout)
-		local from_omp = Probe.omp_leftovers(omp_text, tern.json)
-		local porcelain = Probe.porcelain(porcelain_text)
-		if #from_omp == 0 or (repo.common == nil and repo.origin == nil) then
-			return done(Probe.orphans(repo, {}, porcelain, {}), nil)
+		local from_omp = Probe.omp_worktrees(omp_text, tern.json)
+		if from_omp == nil then
+			return done(nil, "omp returned an invalid worktree list")
 		end
+		local porcelain = Probe.porcelain(porcelain_text)
 		local paths: { string } = {}
-		for _, entry in from_omp do
-			table.insert(paths, entry.path)
+		if repo.common ~= nil or repo.origin ~= nil then
+			local seen: { [string]: boolean } = {}
+			for _, entry in from_omp do
+				if entry.kind == "ovnfs" or entry.reason == nil then
+					seen[Probe.canon(entry.path)] = true
+				end
+			end
+			for _, entry in from_omp do
+				local path = Probe.canon(entry.path)
+				if not seen[path] then
+					seen[path] = true
+					table.insert(paths, entry.path)
+				end
+			end
+			-- A stale Git record can point to a folder a backend now owns.
+			for _, entry in porcelain do
+				if entry.prunable ~= nil and not seen[Probe.canon(entry.path)] and tern.fs.exists(entry.path) then
+					table.insert(paths, entry.path)
+				end
+			end
+		end
+		if #paths == 0 then
+			return done(Probe.orphans(cwd, repo, from_omp, porcelain, {}), nil)
 		end
 		Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
 			local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
 			if owners_refusal ~= nil or owners == nil then
 				return done(nil, owners_refusal)
 			end
-			done(Probe.orphans(repo, from_omp, porcelain, Probe.read_owners(owners.stdout)), nil)
+			done(Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout)), nil)
 		end)
 	end)
 end
@@ -2890,13 +2911,18 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 		local projects = Probing.projects()
 		local value = projects[cwd]
 		if type(value) == "table" and type(value.orphans) == "table" then
+			local note = name .. " is not a leftover of this repo any more"
 			local kept: { any } = {}
 			for _, orphan in value.orphans do
-				if orphan.path ~= path then
+				local backend = Probe.managed_by(orphan)
+				if orphan.path ~= path or backend ~= nil then
 					table.insert(kept, orphan)
 				end
+				if orphan.path == path then
+					note = if backend ~= nil then backend .. " manages this worktree; Simul cannot remove it" else "removed " .. name
+				end
 			end
-			value.orphans, value.note = kept, "removed " .. name
+			value.orphans, value.note = kept, note
 			projects[cwd] = value
 			Probing.publish(projects)
 		end
@@ -2921,17 +2947,12 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
 			return done()
 		end
-		local found: Probe.Leftover? = nil
-		for _, entry in leftovers do
-			if entry.path == path then
-				found = entry
-			end
-		end
-		if found == nil then
-			Probing.settle(cwd, leftovers, name .. " is not a leftover of this repo any more")
+		local how, refusal = Probe.removal(leftovers, path)
+		if how == nil then
+			Probing.settle(cwd, leftovers, refusal :: string)
 			return done()
 		end
-		Probing.run("remove", { found.how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
+		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
 			local note = if result ~= nil and not result.timed_out then Probe.read_removal(result.stdout, result.stderr, name) else (run_why or ("removing " .. name .. " took too long"))
 			Probing.scan(cwd, bin, fail, function(after)
 				Probing.settle(cwd, after or leftovers, note)

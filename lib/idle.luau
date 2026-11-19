@@ -73,8 +73,8 @@ export type Subject = {
 -- nil when it will not before `deadline` (or nothing says it will). `facts`
 -- is the agent's cache (`cache.facts`): `last` is when the entry was last
 -- touched, `ttl` its lifetime, `source` "measured" for a lifetime omp wrote.
-function Idle.at(s: Settings?, facts: { last: number, ttl: number, source: string, reset: string? }?, who: Subject): number?
-	if s == nil or not s.enabled or s.threshold <= 0 or facts == nil or facts.reset ~= nil then
+function Idle.at(s: Settings?, facts: { last: number, ttl: number?, source: string, reset: string? }?, who: Subject): number?
+	if s == nil or not s.enabled or s.threshold <= 0 or facts == nil or facts.reset ~= nil or facts.ttl == nil then
 		return nil
 	end
 	if who.program ~= "omp" or who.state ~= "idle" or who.tokens == nil or who.tokens < s.threshold then

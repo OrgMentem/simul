@@ -62,8 +62,8 @@ do
 		ModelRole.current(user, "anthropic/claude-opus-5-5", "slow") == "slow"
 			and ModelRole.current(user, "anthropic/claude-opus-5-5", "default") == "default"
 			and ModelRole.current({ plan = "openai/gpt-y:high" }, "openai/gpt-y", "plan") == "plan")
-	check("the role: after /switch, no role or a stale one, the first role in omp's cycle order naming the model",
-		ModelRole.current(user, "anthropic/claude-opus-5-5", "temporary") == "default"
+	check("a temporary pick has no role; missing or stale roles use the first match",
+		ModelRole.current(user, "anthropic/claude-opus-5-5", "temporary") == nil
 			and ModelRole.current(user, "anthropic/claude-opus-5-5", nil) == "default"
 			and ModelRole.current(user, "mistral/zai-glm-5-3", "slow") == "smol"
 			and ModelRole.current({ slow = "a/b:max" }, "x/y", nil) == "default")

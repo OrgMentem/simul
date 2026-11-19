@@ -18,7 +18,7 @@ export type Part = { id: string, label: string, tokens: number }
 export type Largest = { name: string, kind: string, tokens: number }
 export type Shadowed = { path: string, by: string? }
 export type Change = { at: number, text: string, tokens: number }
-export type Orphan = { path: string, reason: string }
+export type Orphan = { path: string, reason: string, kind: string?, parentRepo: string?, backend: string? }
 export type Files = { loaded: { string }, shadowed: { Shadowed }, tokens: { [string]: number } }
 export type ProbeValue = {
 	at: number,
@@ -507,19 +507,30 @@ end
 
 -- worktrees --------------------------------------------------------------------
 
-export type Leftover = { path: string, reason: string, how: string }
+export type Leftover = Orphan & { how: ("clone" | "worktree" | "prunable")? }
+type OmpWorktree = { path: string, kind: string, parentRepo: string?, reason: string? }
 
--- `omp worktree list --json`: `{ { path, kind, orphanReason } }`. Entries
--- with an `orphanReason` are the ones omp calls leftovers.
-function Probe.omp_leftovers(text: string, json: Json): { { path: string, reason: string } }
-	local out: { { path: string, reason: string } } = {}
+-- Keep live mounts and task folders too: a stale Git record may name one.
+function Probe.omp_worktrees(text: string, json: Json): { OmpWorktree }?
+	if not string.match(text, "^%s*%[") then
+		return nil
+	end
+	local out: { OmpWorktree } = {}
 	local ok, decoded = pcall(json.decode, text)
 	if not ok or type(decoded) ~= "table" then
-		return out
+		return nil
 	end
 	for _, entry in decoded do
-		if type(entry) == "table" and type(entry.path) == "string" and type(entry.orphanReason) == "string" then
-			table.insert(out, { path = entry.path, reason = entry.orphanReason })
+		if type(entry) ~= "table" or type(entry.path) ~= "string" or type(entry.kind) ~= "string" then
+			return nil
+		end
+		if entry.kind == "ovnfs" or entry.kind == "task-isolation" or type(entry.orphanReason) == "string" then
+			table.insert(out, {
+				path = entry.path,
+				kind = entry.kind,
+				parentRepo = if type(entry.parentRepo) == "string" then entry.parentRepo else nil,
+				reason = if type(entry.orphanReason) == "string" then entry.orphanReason else nil,
+			})
 		end
 	end
 	return out
@@ -545,35 +556,60 @@ function Probe.porcelain(text: string): { { path: string, prunable: string? } }
 	return out
 end
 
-export type Identity = { common: string?, origin: string? }
+export type Identity = { common: string?, origin: string?, backend: string? }
 
--- The leftovers that belong to the folder's repo. An omp task folder is a
--- full clone (clone-first isolation: `<path>/m` has its own `.git`, observed
--- 2026-11-09, all 25 leftovers on the user's Mac), so it belongs to the repo when
--- its git common dir is the repo's (a linked worktree) or its `origin` URL is
--- the repo's (a clone). `how` is "worktree", "clone" or "prunable".
-function Probe.orphans(repo: Identity, from_omp: { { path: string, reason: string } }, porcelain: { { path: string, prunable: string? } }, found: { [string]: Identity }): { Leftover }
+-- Git-linked folders share the repo's common dir; full clones share its origin.
+-- An ovnfs checkout belongs to its recorded source, not to the mount's Git origin.
+function Probe.orphans(cwd: string, repo: Identity, from_omp: { OmpWorktree }, porcelain: { { path: string, prunable: string? } }, found: { [string]: Identity }): { Leftover }
 	local out: { Leftover } = {}
 	local seen: { [string]: boolean } = {}
 	local linked: { [string]: boolean } = {}
 	for _, entry in porcelain do
-		linked[entry.path] = true
+		linked[Probe.canon(entry.path)] = true
+	end
+	local project = Probe.canon(cwd)
+	local no_git = repo.common == nil and repo.origin == nil
+	for _, entry in from_omp do
+		if entry.kind == "ovnfs" then
+			local path = Probe.canon(entry.path)
+			local source = if entry.parentRepo ~= nil then Probe.canon(entry.parentRepo) else nil
+			-- The source may have lost its .git while the project's subfolder still exists.
+			local under_source = no_git and source ~= nil and source ~= "" and (source == "/" or string.sub(project, 1, #source + 1) == source .. "/")
+			if not seen[path] and entry.reason ~= nil and source ~= nil and (source == project or linked[source] or under_source) then
+				table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo })
+			end
+			-- Even an unrelated or live mount must never become a Git removal.
+			seen[path] = true
+		elseif entry.reason == nil then
+			seen[Probe.canon(entry.path)] = true
+		end
 	end
 	for _, entry in from_omp do
 		local who = found[entry.path]
-		if who ~= nil and not seen[entry.path] then
+		local path = Probe.canon(entry.path)
+		if entry.reason ~= nil and who ~= nil and not seen[path] then
 			local same_common = repo.common ~= nil and repo.common ~= "" and who.common == repo.common
 			local same_origin = repo.origin ~= nil and repo.origin ~= "" and who.origin == repo.origin
-			if same_common or same_origin then
-				seen[entry.path] = true
-				table.insert(out, { path = entry.path, reason = entry.reason, how = if linked[entry.path] then "worktree" else "clone" })
+			if same_common or same_origin or (who.backend ~= nil and linked[path]) then
+				seen[path] = true
+				local row: Leftover = { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo, backend = who.backend }
+				if who.backend == nil then
+					row.how = if linked[path] then "worktree" else "clone"
+				end
+				table.insert(out, row)
 			end
 		end
 	end
 	for _, entry in porcelain do
-		if entry.prunable ~= nil and not seen[entry.path] then
-			seen[entry.path] = true
-			table.insert(out, { path = entry.path, reason = "git can prune it: " .. entry.prunable, how = "prunable" })
+		local path = Probe.canon(entry.path)
+		if entry.prunable ~= nil and not seen[path] then
+			seen[path] = true
+			local who = found[entry.path]
+			local row: Leftover = { path = entry.path, reason = "git can prune it: " .. entry.prunable, backend = if who ~= nil then who.backend else nil }
+			if row.backend == nil then
+				row.how = "prunable"
+			end
+			table.insert(out, row)
 		end
 	end
 	table.sort(out, function(a: Leftover, b: Leftover): boolean
@@ -582,13 +618,32 @@ function Probe.orphans(repo: Identity, from_omp: { { path: string, reason: strin
 	return out
 end
 
--- The `omp` list for the page: path and reason only.
+-- The page needs the backend, but never chooses the shell removal method.
 function Probe.public_orphans(list: { Leftover }): { Orphan }
 	local out: { Orphan } = {}
 	for _, entry in list do
-		table.insert(out, { path = entry.path, reason = entry.reason })
+		table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo, backend = entry.backend })
 	end
 	return out
+end
+
+-- omp names ovnfs directly for a session checkout and in a sidecar for an isolated task.
+function Probe.managed_by(entry: Orphan): string?
+	return if entry.kind == "ovnfs" then "ovnfs" else entry.backend
+end
+
+-- Resolve the path against the host's fresh scan, not the page's older result.
+function Probe.removal(list: { Leftover }, path: string): (string?, string?)
+	for _, entry in list do
+		if entry.path == path then
+			if entry.how == nil then
+				return nil, (Probe.managed_by(entry) or "omp") .. " manages this worktree; Simul cannot remove it"
+			end
+			return entry.how, nil
+		end
+	end
+	local name = string.match(path, "([^/]+)/*$") or path
+	return nil, name .. " is not a leftover of this repo any more"
 end
 
 local function identity(common: string, origin: string): Identity
@@ -625,13 +680,15 @@ function Probe.read_worktrees(stdout: string): (Identity, string, string)
 	return repo, table.concat(porcelain, "\n"), table.concat(omp, "\n")
 end
 
--- The output of tools/probe.sh owners: "@@ <path>\t<common>\t<origin>" each.
+-- The output of tools/probe.sh owners: "@@ <path>\t<backend>\t<common>\t<origin>" each.
 function Probe.read_owners(stdout: string): { [string]: Identity }
 	local out: { [string]: Identity } = {}
 	for line in string.gmatch(stdout, "[^\n]+") do
-		local path, common, origin = string.match(line, "^@@ ([^\t]+)\t([^\t]*)\t?(.*)$")
+		local path, backend, common, origin = string.match(line, "^@@ ([^\t]+)\t([^\t]*)\t([^\t]*)\t(.*)$")
 		if path ~= nil then
-			out[path] = identity(common :: string, origin :: string)
+			local who = identity(common :: string, origin :: string)
+			who.backend = if backend ~= "" then backend else nil
+			out[path] = who
 		end
 	end
 	return out

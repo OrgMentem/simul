@@ -1,5 +1,6 @@
 -- Run with: luau tests/role_switch.test.luau
 local RoleSwitch = require("../lib/role_switch")
+local ModelRole = require("../lib/model_role")
 local OmpKeys = require("../lib/omp_keys")
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -25,10 +26,20 @@ check("omp's default backward chord cannot be typed: forward the long way",
 	plan(OPUS, "default", "smol", OmpKeys.DEFAULTS).chord == "ctrl+p" and plan(OPUS, "default", "smol", OmpKeys.DEFAULTS).presses == 2)
 check("a role outside omp's cycle is refused with a reason", plan(OPUS, "default", "plan").presses == 0 and plan(OPUS, "default", "plan").why ~= nil)
 check("after a /switch to a model no role names, omp counts from smol", plan("openai/gpt-x", "temporary", "default").presses == 1)
+for _, marker in { "temporary", "fallback", "prewalk" } do
+	check(marker .. " pick on default's model: show the model name", ModelRole.label(user, OPUS, marker) == "claude-opus-5-5")
+end
+check("an assigned role on the same model keeps its name", ModelRole.label(user, OPUS, "slow") == "slow")
+check("a temporary pick on default's model cycles forward to slow", plan(OPUS, "temporary", "slow").chord == "ctrl+p" and plan(OPUS, "temporary", "slow").presses == 1)
+check("assigning default from that pick takes a full cycle", plan(OPUS, "temporary", "default").presses == 3)
+local restored = RoleSwitch.plan(user, keys, OPUS, "slow", "smol", nil, "fallback")
+check("restored slow on default's model cycles back to smol", restored.chord == "alt+p" and restored.presses == 1)
+local one = RoleSwitch.plan({ default = OPUS }, keys, OPUS, "temporary", "default")
+check("a one-role cycle cannot assign default from a temporary pick", one.presses == 0 and one.why ~= nil)
 
 -- The steps: one press, then wait for the feed to show the change.
 do
-	local agent = { current_model = OPUS, model_role = "default" }
+	local agent = { current_model = OPUS, model_role = "slow", cycle_role = "fallback" :: string? }
 	local sent, notes, queue, clock = {}, {}, {}, 0
 	local function deps(): RoleSwitch.Deps
 		return {
@@ -45,8 +56,8 @@ do
 		local fn = table.remove(queue, 1)
 		if fn ~= nil then fn() end
 	end
-	-- default to smol with only Ctrl+P: two presses, the second only after
-	-- omp moved to slow.
+	-- The restored primary shows slow, but omp cycles from default. The first
+	-- press selects slow explicitly: only the raw cycle marker changes.
 	RoleSwitch.start(7, "smol", deps())
 	check("the first press goes at once", #sent == 1)
 	tick(); tick()

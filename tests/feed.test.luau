@@ -38,6 +38,12 @@ local function sample(path: string?, pid: number?)
 end
 
 check("complete schema validates", Feed.validate(sample(), PATH) ~= nil)
+do
+	local value = sample()
+	value.cache.reset = "miss"
+	check("a refresh miss keeps the feed and its last warm request", Feed.validate(value, PATH) ~= nil
+		and Feed.obs(value).at == 990 and Feed.obs(value).reset == "miss")
+end
 check("session suffix", Feed.session_id(PATH) == "alpha")
 check("last underscore wins", Feed.session_id("/sessions/time_with_underscores_alpha.jsonl") == "alpha")
 check("invalid suffix rejects", Feed.session_id("/sessions/time_bad id.jsonl") == nil)

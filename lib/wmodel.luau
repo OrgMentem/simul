@@ -418,6 +418,7 @@ function WModel.build(input: Input): C.List
 			cwd = agent.cwd,
 			home = agent.home,
 			session = agent.session,
+			program = agent.program,
 			model = agent.model,
 			text = d.text,
 			cache = cache_of(agent, now, seen),
@@ -464,6 +465,7 @@ function WModel.build(input: Input): C.List
 			end
 			row.current_model = if type(feed.model) == "string" then feed.model else nil
 			row.model_role = if type(feed.model_role) == "string" then feed.model_role else nil
+			row.cycle_role = feed.cycle_role
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
@@ -612,7 +614,7 @@ function WModel.key(list: C.List): string
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
-			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
+			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
@@ -620,7 +622,7 @@ function WModel.key(list: C.List): string
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.effort), field(agent.session_file), field(agent.context_tokens) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), field(agent.effort), field(agent.session_file), field(agent.context_tokens) }, "\1"))
 		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then

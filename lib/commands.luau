@@ -31,12 +31,13 @@
 -- omp's icons are private-use characters (Nerd Font glyphs), which a card
 -- cannot draw: they are left out.
 
+local C = require("./contracts")
+
 local Commands = {}
 
 -- What Simul knows of a command.
 --   side     answers beside the turn; lib/btw.luau shows its answer
---   context  rewrites the context; omp refuses it while a turn runs, so Simul
---            holds it until the turn ends
+--   context  rewrites the context; only handoff can run beside a turn
 --   other    anything else; its outcome is read like the others
 export type Kind = "side" | "context" | "other"
 
@@ -70,14 +71,28 @@ Commands.TEXT = 240
 -- The command's name (lower case) and the rest of the text: "/handoff focus"
 -- gives "handoff", "focus". Nil for a text that is not a command.
 function Commands.parse(text: string): (string?, string)
-	local name, rest = string.match(text, "^%s*/([%w][%w%-_:]*)(.*)$")
-	if name == nil or rest == nil then
-		return nil, ""
-	end
-	if rest ~= "" and string.match(rest, "^%s") == nil then
-		return nil, ""
-	end
-	return string.lower(name), string.match(rest, "^%s*(.-)%s*$") or ""
+	local first, last = C.slash_bounds(text)
+	if first == nil or last == nil then return nil, "" end
+	return string.lower(string.sub(text, first + 1, last)), C.composer_body(text, last + 1)
+end
+
+-- omp's /compact parser matches a mode only as the first whole token.
+local function handoff_focus(args: string): number?
+	if string.lower(string.sub(args, 1, 7)) ~= "handoff" then return nil end
+	local focus = C.skip_composer_space(args, 8)
+	return if #args == 7 or focus > 8 then focus else nil
+end
+
+function Commands.is_handoff(name: string?, args: string): boolean
+	return name == "handoff" or (name == "compact" and handoff_focus(args) ~= nil)
+end
+
+-- Only omp's /handoff alias detaches the submitted draft before input hooks
+-- run. /compact handoff could clear the pane draft that Simul restored.
+function Commands.handoff_alias(args: string): string?
+	local focus = handoff_focus(args)
+	if focus == nil then return nil end
+	return if focus > #args then "/handoff" else "/handoff " .. string.sub(args, focus)
 end
 
 function Commands.kind(name: string): Kind
@@ -178,7 +193,7 @@ function Commands.check(text: string, working: boolean): (string, string?)
 		-- message (probe, 2026-11-11). /switch takes one.
 		return "refuse", "omp's /model takes no name: use /switch " .. args
 	end
-	if working and Commands.kind(name) == "context" then
+	if working and Commands.kind(name) == "context" and not Commands.is_handoff(name, args) then
 		return "hold", nil
 	end
 	return "send", nil
@@ -388,6 +403,7 @@ export type Look = {
 	-- omp drew the transcript again (Commands.new_rows): the rows may be older
 	-- than the send, so only a compaction among them counts.
 	rebuilt: boolean,
+	previous: string?, -- previous poll's progress, even if omp has since redrawn the transcript
 	-- Sent beside a running turn: that turn's notices (a model fallback, a
 	-- tool's warning) are not the command's, so a notice counts only when it
 	-- names the command ("handing off", "Compaction failed").
@@ -399,11 +415,8 @@ export type Look = {
 	settled: boolean,
 }
 
--- The words by which omp's notices name a command, for a command sent
--- beside a running turn ("…before handing off.", "Handoff failed: …",
--- "Compaction failed: …"). Another command's notices cannot be told from the
--- turn's ("…using another model" is no /model failure), so none counts.
-local NAMED: { [string]: string } = { handoff = "hand", compact = "compact", shell = "bash", python = "python" }
+-- The words by which omp's notices name other commands sent beside a turn.
+local NAMED: { [string]: string } = { compact = "compact", shell = "bash", python = "python" }
 
 -- Code (Contracts.runs_code) goes by these names: omp shows its run as a row
 -- with role `omp.bash` (shell) or `omp.eval` (Python; omp 18.20.3
@@ -421,8 +434,55 @@ local function names(words: string, name: string): boolean
 	return word ~= nil and string.find(string.lower(words), word, 1, true) ~= nil
 end
 
+-- omp 19 starts both handoff commands with a status toast. The turn keeps
+-- drawing its own rows and can even finish before the handoff does.
+local HANDOFF_PROGRESS = "Compacting context in the background…"
+
+local function handoff_outcome(look: Look): Outcome
+	local divider: string? = nil
+	local complete = false
+	local started = look.previous == HANDOFF_PROGRESS
+	for _, row in look.rows do
+		local role = role_of(row)
+		if role == "omp.notice.error" or role == "omp.notice.warning" then
+			if look.rebuilt then
+				continue
+			end
+			local words = text_of(row, Commands.TEXT)
+			if words == "Context compaction is already in progress" or words == "Nothing to compact (no messages yet)"
+				or words == "Compaction cancelled" or string.match(words, "^Compaction failed:") ~= nil
+				or words == "Conversation changed before /handoff ran; returned it to the editor"
+				or words == "/handoff takes text only; remove the images to run it" then
+				return { state = "failed", detail = words }
+			end
+		elseif role == "omp.toast.status" then
+			local words = text_of(row, Commands.TEXT)
+			if words == "Compaction complete" then
+				complete = true
+			elseif not look.rebuilt and string.sub(words, 1, #HANDOFF_PROGRESS) == HANDOFF_PROGRESS then
+				started = true
+				complete, divider = false, nil
+			end
+		elseif role == "omp.compaction" then
+			local head = row.p.head
+			divider = if type(head) == "table" and type(head[1]) == "table" and head[1].t == "Handed-off"
+				then compaction_text(row) else nil
+		end
+	end
+	-- A second handoff may be refused just before the first one finishes.
+	-- Its redraw erases that refusal. Require this send's start, not just
+	-- the first handoff's completion toast or divider in the replay.
+	if started and (complete or (divider ~= nil and not look.rebuilt)) then
+		return { state = "sent", detail = divider or "Compaction complete" }
+	end
+	return { state = "pending", detail = if started then HANDOFF_PROGRESS else RUNNING.handoff }
+end
+
 -- What command `name` (sent as `text`) did, from one look at its pane.
 function Commands.outcome(name: string, text: string, look: Look): Outcome
+	if name == "handoff" or (name == "compact" and Commands.is_handoff(Commands.parse(text))) then
+		return handoff_outcome(look)
+	end
 	local context = Commands.kind(name) == "context"
 	local compaction: any? = nil
 	local notice: string? = nil

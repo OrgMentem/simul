@@ -2354,6 +2354,7 @@ local function look_subs(roster: Roster): boolean
 		started = Transcript.turn_start(pane),
 		working = agent.state == "working",
 		tasks = tasks,
+		tans = Transcript.tan_paths(pane, here),
 		ended = ended,
 		tools = tools,
 	})
@@ -3508,7 +3509,7 @@ end
 -- keeps its text in the card's answers until Submit (`form_text`).
 -- A send to a working agent (Model.steers) needs `mode`: without one, its card
 -- shows the modes first (`ui.choosing`), and the pick sends.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?)
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?)
 	local ui = roster.ui
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
@@ -3547,13 +3548,15 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- card's field says so above it (Reply.arm), naming a quick action's text
 	-- (the field holds other text); a card not on screen has no field to say
 	-- it, so the notice does.
-	local gated = Reply.draft(ui, agent, os.time())
-	local wanted = submitted or prompt or Reply.text(gated)
-	local code = if answer == nil then C.runs_code(wanted) else nil
+	local draft = Reply.draft(ui, agent, os.time())
+	local text = submitted or prompt or Reply.text(draft)
+	local composer = answer == nil and not literal
+	local wanted = if composer then C.reply_text(agent.program, text) else text
+	local code = if composer then C.runs_code(wanted) else nil
 	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
 	local said = if code == "shell" then (if quoted ~= nil then quoted .. " runs as a shell command: send it again to run it" else "This runs as a shell command: send again to run it")
 		else "omp runs " .. (quoted or "this") .. " as Python: send " .. (if quoted ~= nil then "it " else "") .. "again to run it"
-	if code ~= nil and Reply.arm(gated, wanted, said) then
+	if code ~= nil and Reply.arm(draft, wanted, said) then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, said)
 		end
@@ -3562,16 +3565,15 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
-	if answer == nil and C.is_command(wanted) then
+	if composer and C.is_command(wanted) then
 		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent))
 		if verdict == "refuse" then
 			notice(roster, why or "omp would not run this")
 			return
 		elseif verdict == "hold" and prompt == nil then
-			local held = Reply.draft(ui, agent, os.time())
-			held.after_turn = true
-			if held.predicted ~= nil then
-				held.dropped, held.predicted = held.predicted, nil
+			draft.after_turn = true
+			if draft.predicted ~= nil then
+				draft.dropped, draft.predicted = draft.predicted, nil
 			end
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -3591,6 +3593,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if ui.choosing == pane then
 			ui.choosing = nil
 		end
+	elseif literal then
+		notice(roster, "Wait for the turn to end before sending this answer")
+		return
 	elseif mode == nil and C.is_slash(wanted) then
 		-- A slash command runs in omp at once, beside the turn: there is no
 		-- queue to pick (user, 2026-11-04: "sending a /btw message is async
@@ -3603,7 +3608,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		reveal_reply(roster, agent)
 		return
 	end
-	local draft = Reply.draft(ui, agent, os.time())
 	if mode == "interrupt" then
 		-- The turn stops first (act `interrupt`, omp's own esc); the text waits
 		-- in its field and goes as a plain reply once the agent is at its
@@ -3624,10 +3628,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		leave_editor(roster)
 		return
 	end
-	local text = submitted or prompt or draft.buf.text
 	-- A slash command often repeats (/compact again): only a plain text asks
 	-- once more for a resend, as code does.
-	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(text) and draft.last_sent == text))
+	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(wanted) and draft.last_sent == text))
 	if again and Reply.arm(draft, text, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm") then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
@@ -3638,8 +3641,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Busy, try again")
 		return
 	end
-	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, text,
-		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text) end,
+	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
+		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal) end,
 		function(command) do_send(roster, pane, "/" .. command, nil) end) then
 		save_now(roster)
 		leave_editor(roster)
@@ -3653,6 +3656,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
+	if literal and record.payload ~= nil then record.payload.literal = true end
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
@@ -3702,7 +3706,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	-- A plain reply (not an answer, a steer or a slash command, which may
 	-- leave the agent waiting) ends the wait: its card folds out now.
-	if answer == nil and mode == nil and not C.is_command(text) then
+	if answer == nil and mode == nil and (literal or not C.is_command(wanted)) then
 		fold_sent(roster, agent, record.id)
 	end
 end
@@ -4184,16 +4188,17 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		return
 	end
 	local text = a.prompt
+	local wanted = C.reply_text(agent.program, text)
 	local steering = Model.steers(agent)
 	local draft = Reply.draft(roster.ui, agent, os.time())
-	if steering and C.is_command(text) and require("./lib/commands").check(text, true) == "hold" then
+	if steering and C.is_command(wanted) and require("./lib/commands").check(wanted, true) == "hold" then
 		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 			Reply.replace(draft, text)
 			do_send(roster, pane, nil)
 		end
 		return
 	end
-	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_slash(text) then "follow_up" else "steer")
+	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_slash(wanted) then "follow_up" else "steer")
 	-- The send names its action, so its button shows it (lib/v_quick.luau).
 	if Reply.in_flight(draft) and draft.sent_text == text then
 		draft.quick = at
@@ -5303,7 +5308,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local same = k ~= nil and #it == 1 and it[1].answer == "choice" and Asks.pick_key(it[1], k) == key_text
 		local text = if same then (it[1].options :: { string })[k :: number] else nil
 		if agent ~= nil and text ~= nil and Model.can_send(agent) then
-			do_send(roster, agent.pane, text, nil)
+			do_send(roster, agent.pane, text, nil, nil, true)
 		end
 	elseif act == "answer" or act == "answer-check" then
 		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.

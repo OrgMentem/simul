@@ -249,8 +249,9 @@ function Feed.validate(value: any, path: string): Value?
 	value.keys = if type(value.keys) == "table" then require("./omp_keys").read(value.keys) else nil
 	if type(value.models) ~= "table" then value.models = nil end
 	if type(value.model) ~= "string" or string.match(value.model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then value.model = nil end
-	-- The role omp's own reader returns (FEED.md): bad reads as absent.
+	-- The display role and the raw marker after a primary restore (FEED.md).
 	if type(value.model_role) ~= "string" or string.match(value.model_role, "^[%w_%-]+$") == nil or #value.model_role > 40 then value.model_role = nil end
+	if value.cycle_role ~= "fallback" then value.cycle_role = nil end
 	if type(value.effort) ~= "string" or string.match(value.effort, "^[%w_%-]+$") == nil or #value.effort > 20 then value.effort = nil end
 	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
 	local last = turn.last
@@ -294,7 +295,7 @@ function Feed.validate(value: any, path: string): Value?
 		if cache.ttl_measured ~= nil and cache.ttl_measured ~= 300 and cache.ttl_measured ~= 3600 then return nil end
 		if cache.ttl_requested ~= nil and cache.ttl_requested ~= 300 and cache.ttl_requested ~= 3600
 			and cache.ttl_requested ~= 86400 then return nil end
-		if cache.reset ~= nil and cache.reset ~= "compaction" and cache.reset ~= "model" then return nil end
+		if cache.reset ~= nil and cache.reset ~= "compaction" and cache.reset ~= "model" and cache.reset ~= "miss" then return nil end
 	end
 	local context = value.context
 	if context ~= nil and (type(context) ~= "table" or not optional(context.tokens, number)

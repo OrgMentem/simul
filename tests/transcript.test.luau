@@ -1017,6 +1017,32 @@ do
 	check("last_tool: the newest call in a subagent's tail", last ~= nil and last.name == "bash" and last.target == "cd /x && ls", show(last))
 end
 
+do
+	local pane = 98
+	local dir = "/s/parent"
+	Transcript.set_sessions({ [pane] = dir .. ".jsonl" })
+	local function notice(kind: string, file: string): any
+		return { type = "custom_message", customType = kind, details = { sessionFile = file } }
+	end
+	local facts = Transcript.parse(pane, {
+		notice("background-tan-dispatch", "/s/parent/FlakyRetryTest.jsonl"),
+		notice("background-tan-dispatch", "/s/parent-fork/Neighbor.jsonl"),
+		notice("other", "/s/parent/FlakyRetryTask.jsonl"),
+	}, nil, 1)
+	facts = Transcript.parse(pane, { { type = "message", message = { role = "user", content = "next turn" } } }, facts, 2)
+	local later = {}
+	for i = 1, C.LIMIT.subagents + 1 do
+		table.insert(later, notice("background-tan-dispatch", dir .. "/Later" .. i .. ".jsonl"))
+	end
+	Transcript.parse(pane, later, facts, 3)
+	local paths = Transcript.tan_paths(pane, dir) or {}
+	check("history: a tangent remains known after a new turn and more dispatches than the card can show", paths["FlakyRetryTest.jsonl"] == true and paths["Later" .. (C.LIMIT.subagents + 1) .. ".jsonl"] == true)
+	check("history: only a dispatch in the linked parent directory counts", paths["Neighbor.jsonl"] == nil and paths["FlakyRetryTask.jsonl"] == nil and Transcript.tan_paths(pane, "/s/parent-fork") == nil)
+	Transcript.forget(pane)
+	check("history: forgetting a pane drops its tangent paths", Transcript.tan_paths(pane, dir) == nil)
+	Transcript.set_sessions({})
+end
+
 -- Validated feed adoption uses the same memo accessors as transcript folding.
 do
 	local pane = 901

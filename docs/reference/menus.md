@@ -110,9 +110,9 @@ What copies:
 
 omp's commands, for an omp at its prompt or working, while Tern still draws it:
 
-- **Hand off to new session** sends `/handoff` and **Compact context** sends
-  `/compact`. A working agent waits until its turn ends before it runs these
-  commands.
+- **Hand off context** sends `/handoff`. omp prepares the summary in the
+  background without interrupting the response. **Compact context** sends
+  `/compact` after the current turn.
 - **Switch to** _role_ shows in a group of its own, with one entry for each
   role in omp's Ctrl+P cycle: the user's own roles in the order of omp's
   `cycleOrder` setting (0.147.0; omp's default is smol, default, slow; each
@@ -126,8 +126,10 @@ omp's commands, for an omp at its prompt or working, while Tern still draws it:
   with no effort of its own shows alone (0.147.2).
   The role the session runs on now has no entry (0.145.0): omp's recorded
   role while its model is the session's model, else the first role in omp's
-  cycle order with that model, as omp's own Ctrl+P does. When the feed is
-  older or no role names the model, every role shows.
+  cycle order with that model, as omp's own Ctrl+P does. A session-only
+  model pick does not claim a role, even if it matches a configured model.
+  The menu offers every role in a cycle with at least two roles. omp cannot
+  switch roles through a cycle with only one entry.
 
 Last:
 

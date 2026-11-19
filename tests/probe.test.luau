@@ -296,9 +296,9 @@ do
 	local omp_json = '[{"path":"/Users/me/.omp/wt/tAAA","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
 		.. '{"path":"/Users/me/.omp/wt/tBBB","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
 		.. '{"path":"/Users/me/.omp/wt/tLIVE","kind":"pr"}]'
-	local listed = Probe.omp_leftovers(omp_json, json)
-	check("omp's list: only entries with an orphan reason", #listed == 2 and listed[1].path == "/Users/me/.omp/wt/tAAA" and listed[2].reason:find("leftover", 1, true) ~= nil)
-	check("omp's list: junk is an empty list", #Probe.omp_leftovers("not json", json) == 0 and #Probe.omp_leftovers("{}", json) == 0)
+	local listed = assert(Probe.omp_worktrees(omp_json, json))
+	check("omp's Git list: only entries with an orphan reason", #listed == 2 and listed[1].path == "/Users/me/.omp/wt/tAAA" and listed[1].kind == "task-isolation" and (listed[2].reason or ""):find("leftover", 1, true) ~= nil)
+	check("omp's list: junk cannot authorize a removal", Probe.omp_worktrees("[", json) == nil and Probe.omp_worktrees("{}", json) == nil)
 
 	local porcelain = Probe.porcelain("worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /r-wt/gone\nHEAD def\ndetached\nprunable gitdir file points to non-existent location\n\nworktree /r-wt/live\nHEAD 123\nbranch refs/heads/x\n")
 	check("porcelain: three entries, one prunable", #porcelain == 3 and porcelain[2].prunable == "gitdir file points to non-existent location" and porcelain[1].prunable == nil and porcelain[3].prunable == nil)
@@ -309,29 +309,72 @@ do
 	check("read_worktrees: identity and the two sections", repo.common == "/r/.git" and repo.origin == "https://example.com/r.git" and porcelain_text:find("worktree /r", 1, true) ~= nil and omp_text:find("[]", 1, true) ~= nil)
 	local no_repo = Probe.read_worktrees("@@ repo \t\n@@ porcelain\n@@ omp\n[]\n")
 	check("read_worktrees: not a repo", no_repo.common == nil and no_repo.origin == nil)
-	local owners = Probe.read_owners("@@ /Users/me/.omp/wt/tAAA\t/Users/me/.omp/wt/tAAA/m/.git\thttps://example.com/r.git\n@@ /Users/me/.omp/wt/tBBB\t/other/.git\thttps://example.com/other.git\n@@ /gone\t\t\n")
+	local owners = Probe.read_owners("@@ /Users/me/.omp/wt/tAAA\t\t/Users/me/.omp/wt/tAAA/m/.git\thttps://example.com/r.git\n@@ /Users/me/.omp/wt/tBBB\t\t/other/.git\thttps://example.com/other.git\n@@ /gone\t\t\t\n")
 	check("read_owners: identity per path", owners["/Users/me/.omp/wt/tAAA"].origin == "https://example.com/r.git" and owners["/gone"].common == nil and owners["/gone"].origin == nil)
 
-	local leftovers = Probe.orphans({ common = "/r/.git", origin = "https://example.com/r.git" }, listed, porcelain, owners)
+	local leftovers = Probe.orphans("/r", repo, listed, porcelain, owners)
 	local summary: { string } = {}
 	for _, entry in leftovers do
-		table.insert(summary, entry.path .. ":" .. entry.how)
+		table.insert(summary, entry.path .. ":" .. tostring(entry.how))
 	end
 	check("orphans: the clone with the repo's origin and the prunable entry", table.concat(summary, " ") == "/Users/me/.omp/wt/tAAA:clone /r-wt/gone:prunable", table.concat(summary, " "))
-	local by_common = Probe.orphans({ common = "/r/.git" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { common = "/r/.git" } })
+	local by_common = Probe.orphans("/r", { common = "/r/.git" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { common = "/r/.git" } })
 	check("orphans: a linked worktree has the repo's common dir", #by_common == 1 and by_common[1].how == "clone")
-	local linked = Probe.orphans({ common = "/r/.git" }, { { path = "/r-wt/live", reason = "x" } }, porcelain, { ["/r-wt/live"] = { common = "/r/.git" } })
+	local linked = Probe.orphans("/r", { common = "/r/.git" }, { { path = "/r-wt/live", kind = "pr-checkout", reason = "x" } }, porcelain, { ["/r-wt/live"] = { common = "/r/.git" } })
 	check("orphans: omp's leftover that git lists is a worktree; git's prunable entry too", #linked == 2 and linked[1].how == "prunable" and linked[2].how == "worktree" and linked[2].path == "/r-wt/live", tostring(linked[1].how))
-	check("orphans: another repo's folder is not ours", #Probe.orphans({ common = "/z/.git", origin = "https://example.com/z.git" }, listed, {}, owners) == 0)
-	check("orphans: no identity, no match", #Probe.orphans({}, listed, {}, owners) == 0)
-	check("orphans: an empty origin never matches", #Probe.orphans({ origin = "" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { origin = "" } }) == 0)
-	check("orphans: a path with no look is not matched", #Probe.orphans({ origin = "https://example.com/r.git" }, listed, {}, {}) == 0)
+	check("orphans: another repo's folder is not ours", #Probe.orphans("/z", { common = "/z/.git", origin = "https://example.com/z.git" }, listed, {}, owners) == 0)
+	check("orphans: no identity, no match", #Probe.orphans("/r", {}, listed, {}, owners) == 0)
+	check("orphans: an empty origin never matches", #Probe.orphans("/r", { origin = "" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { origin = "" } }) == 0)
+	check("orphans: a path with no look is not matched", #Probe.orphans("/r", { origin = "https://example.com/r.git" }, listed, {}, {}) == 0)
 	local public = Probe.public_orphans(leftovers)
-	check("public orphans carry path and reason only", #public == 2 and public[1].path ~= nil and public[1].reason ~= nil and (public[1] :: any).how == nil)
+	check("public orphans keep the kind but not the shell removal method", #public == 2 and public[1].kind == "task-isolation" and (public[1] :: any).how == nil)
+	check("removal resolves the three Git methods", Probe.removal(leftovers, listed[1].path) == "clone" and Probe.removal(linked, "/r-wt/live") == "worktree" and Probe.removal(linked, "/r-wt/gone") == "prunable")
+	for _, backend in { "ovnfs", "native" } do
+		local path = listed[1].path
+		local marked = Probe.read_owners("@@ " .. path .. "\t" .. backend .. "\t/r/.git\thttps://example.com/r.git\n")
+		local fresh = Probe.orphans("/r", repo, listed, {}, marked)
+		local page = Probe.public_orphans(fresh)
+		check(backend .. ": the project sees the backend of the isolated task", #page == 1 and page[1].kind == "task-isolation" and Probe.managed_by(page[1]) == backend)
+		check(backend .. ": the host rejects the former clone removal", Probe.removal(fresh, path) == nil)
+		local prunable = Probe.orphans("/r", repo, {}, { { path = path, prunable = "stale gitdir" } }, marked)
+		check(backend .. ": a stale Git record cannot bypass the marker", #prunable == 1 and Probe.removal(prunable, path) == nil)
+	end
 
 	check("removal read: ok", Probe.read_removal("@@ ok git removed it\n", "", "t1") == "removed t1 (git removed it)")
 	check("removal read: refused", Probe.read_removal("@@ refused git refused: 'x' contains modified or untracked files\n", "", "t1") == "git refused: 'x' contains modified or untracked files")
 	check("removal read: no verdict", Probe.read_removal("", "boom\nmore", "t1") == "removing t1 failed: boom")
+end
+
+do
+	local entries = assert(Probe.omp_worktrees([=[
+	[
+		{"path":"/mount/old-clone","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},
+		{"path":"/mount/old-clone","kind":"ovnfs","parentRepo":"/tmp/repo","orphanReason":"source repository missing"},
+		{"path":"/mount/other","kind":"ovnfs","parentRepo":"/tmp/repo-copy","orphanReason":"source repository missing"},
+		{"path":"/mount/live","kind":"ovnfs","parentRepo":"/tmp/repo"},
+		{"path":"/mount/no-source","kind":"ovnfs","orphanReason":"source repository missing"}
+	]
+	]=], json))
+	local repo = { common = "/tmp/repo/.git", origin = "https://example.com/r.git" }
+	local porcelain = Probe.porcelain("worktree /private/tmp/repo\n\nworktree /mount/live\nprunable\n\nworktree /mount/other\nprunable\n")
+	-- Even a mount with a Git origin matching ours belongs only to its recorded source.
+	local owners = { ["/mount/old-clone"] = repo, ["/mount/other"] = repo, ["/mount/no-source"] = repo }
+	local fresh = Probe.orphans("/tmp/repo/src", repo, entries, porcelain, owners)
+	check("ovnfs: a project subfolder sees only its source repo's leftover", #fresh == 1 and fresh[1].path == "/mount/old-clone" and fresh[1].kind == "ovnfs")
+	local no_git = Probe.orphans("/private/tmp/repo", {}, entries, {}, {})
+	check("ovnfs: the recorded source still matches a project without Git metadata", #no_git == 1 and no_git[1].path == "/mount/old-clone")
+	local sub = Probe.orphans("/private/tmp/repo/src", {}, entries, {}, {})
+	check("ovnfs: a subfolder of the missing source sees the mount", #sub == 1 and sub[1].path == "/mount/old-clone")
+	check("ovnfs: a shared path prefix is not a subfolder", #Probe.orphans("/tmp/repo-other/src", {}, entries, {}, {}) == 0)
+	check("ovnfs: a nested Git repo is not its parent's project", #Probe.orphans("/tmp/repo/inner", { common = "/tmp/repo/inner/.git" }, entries, {}, {}) == 0)
+	local public = json.decode(encode(Probe.public_orphans(fresh)))
+	check("ovnfs: the published JSON retains the kind and source", #public == 1 and public[1].kind == "ovnfs" and public[1].parentRepo == "/tmp/repo" and public[1].reason == "source repository missing")
+
+	local old = Probe.orphans("/tmp/repo/src", repo, { entries[1] }, porcelain, owners)
+	check("ovnfs: the earlier scan offered clone removal for the same path", Probe.removal(old, "/mount/old-clone") == "clone")
+	local how, why = Probe.removal(fresh, "/mount/old-clone")
+	check("ovnfs: the fresh scan denies the stale clone request before shell removal", how == nil and why ~= nil and why:find("ovnfs", 1, true) ~= nil)
+	check("ovnfs: other and live mounts cannot become prunable removals", Probe.removal(fresh, "/mount/other") == nil and Probe.removal(fresh, "/mount/live") == nil)
 end
 
 -- The published Probe ----------------------------------------------------------

@@ -26,6 +26,16 @@ shift || true
 one_line() { tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 
+# Sets backend for folders that omp must tear down. A broken link still counts.
+read_backend() {
+	backend=
+	if [ -e "$1/.omp-ovnfs-checkout.json" ] || [ -L "$1/.omp-ovnfs-checkout.json" ]; then
+		backend=ovnfs
+	elif [ -e "$1/.omp-retained-backend.json" ] || [ -L "$1/.omp-retained-backend.json" ]; then
+		backend=native
+	fi
+}
+
 case $mode in
 state)
 	bin=$1
@@ -49,11 +59,14 @@ owners)
 		[ -e "$d/.git" ] || d=$p/m
 		common=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
 		origin=$(git -C "$d" remote get-url origin 2>/dev/null) || origin=
-		printf '@@ %s\t%s\t%s\n' "$p" "$common" "$origin"
+		read_backend "$p"
+		printf '@@ %s\t%s\t%s\t%s\n' "$p" "$backend" "$common" "$origin"
 	done
 	;;
 remove)
 	how=$1 bin=$2 folder=$3 target=$4
+	read_backend "$target"
+	[ -z "$backend" ] || refuse "the $backend backend must remove this folder"
 	case $how in
 	prunable)
 		out=$(git -C "$folder" worktree prune 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
@@ -77,9 +90,27 @@ remove)
 		esac
 		[ -d "$target" ] && [ ! -L "$target" ] || refuse "the folder is gone"
 		[ -f "$target/.omp-isolation-owner.json" ] || refuse "no omp owner file in it"
-		"$bin" worktree list --json 2>/dev/null | grep -qF -- "\"$target\"" || refuse "omp no longer lists it as a leftover"
+		list=$("$bin" worktree list --json 2>/dev/null) || refuse "cannot list omp worktrees"
+		python3 -I -c '
+import json, sys
+rows = json.load(sys.stdin)
+if not isinstance(rows, list):
+    sys.exit(1)
+matches = [row for row in rows if row["path"] == sys.argv[1]]
+if len(matches) != 1:
+    sys.exit(1)
+row = matches[0]
+reason = row.get("orphanReason")
+sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) and reason))
+' "$target" <<<"$list" 2>/dev/null || {
+			case $? in
+			126|127) refuse "cannot check the omp worktree list: python3 is not available" ;;
+			*) refuse "could not confirm one leftover task folder at this path in omp's list" ;;
+			esac
+		}
 		m=$target/m
 		[ -d "$m/.git" ] || m=$target
+		[ -d "$m/.git" ] || refuse "not a Git clone"
 		status=$(git -C "$m" status --porcelain 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
 		[ -z "$status" ] || refuse "it has uncommitted changes"
 		ahead=$(git -C "$m" log --branches --not --remotes --oneline -n 1 2>&1) || refuse "git cannot read it: $(printf '%s' "$ahead" | one_line)"

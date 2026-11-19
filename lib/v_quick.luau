@@ -134,7 +134,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			class ..= if state == "sent" then " is-sent" elseif state == "queued" then " is-flying is-held" else " is-flying"
 		end
 		local sends = a.prompt
-		local how = if working and Commands.parse(a.prompt) == nil and not Quick.waits(a) then "Steers: " else "Sends: "
+		local how = if chip ~= nil and chip.tone == "steer" then "Steers: " else "Sends: "
 		table.insert(buttons, U.el("button", {
 			key = "q" .. it.n,
 			class = class,

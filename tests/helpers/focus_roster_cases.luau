@@ -277,11 +277,81 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.side_question} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
 	assert(#failures==0,table.concat(failures,"\n"))
+end
+
+function Cases.side_question(R)
+	local function card(program, state)
+		local list = scene(nil)
+		local a = list.agents[2]
+		a.program, a.state = program, state
+		if state == "working" then a.lane = "working" end
+		a.cache = { tone = "cold", seen = true }
+		a.omp_session, a.session_file = "session", "/work/session.jsonl"
+		a.compaction = { id = "c1", method = "remote", reason = "idle", at = os.time()-600,
+			before = 60000, after = 9000, goals = {}, user_since = 0, undo = "ok" }
+		if state == "waiting_input" then
+			a.dialog = { question = "Choice?", options = {}, live = { step = "custom", multi = false, other = true } }
+		end
+		-- The block reads the window's stored list before any card can submit.
+		list = assert(Model.read(list))
+		a = assert(Model.by_pane(list.agents,a.pane))
+		check("the card receives its program from the window",a.program == program)
+		local r = R.init(H.cx,nil)
+		R.adopt(r,list,os.time())
+		return r, a, Reply.draft(r.ui,a,os.time())
+	end
+	local function submitted(r,d)
+		for _,record in r.outbox do
+			if record.id == d.id then return record end
+		end
+		return nil
+	end
+	local question = " \t?  why now?  "
+	for _,state in {"idle","working","waiting_input"} do
+		local r,a,d = card("omp",state)
+		TextEdit.set(d.buf,question)
+		R.perform(r,"send",tostring(a.pane),nil,nil)
+		local record = submitted(r,d)
+		local mode = if state == "working" then "steer" else nil
+		check(state.." card sends without a cold hold or queue choice",record ~= nil and record.pane == a.pane
+			and record.act == (if state == "waiting_input" then "answer" else "send")
+			and record.payload.mode == mode and not r.ui.choosing and not d.after_turn)
+		check(state.." draft and submitted text stay literal",d.buf.text == question and record.payload.text == question)
+	end
+	local r,a,d = card("claude","working")
+	TextEdit.set(d.buf,question)
+	R.perform(r,"send",tostring(a.pane),nil,nil)
+	check("a non-omp card asks how to send its literal question",r.ui.choosing == a.pane and d.state == "draft")
+	r,a,d = card("omp","working")
+	TextEdit.set(d.buf,"keep my draft")
+	r.settings.actions = {{label="ask",prompt=question,when={"working"},mode="after"}}
+	R.perform(r,"quick",tostring(a.pane)..":1",nil,nil)
+	-- perform also requests the open card's transcript. Use the send's own record.
+	local quick = submitted(r,d)
+	check("the quick question sends its own prompt",quick ~= nil and quick.act == "send"
+		and quick.pane == a.pane and quick.payload.text == question,H.tern.json.encode(r.outbox))
+	check("the quick question overrides after-turn delivery",quick.payload.mode == "steer",tostring(quick.payload.mode))
+	check("the quick question keeps the draft and button",d.quick == 1 and d.buf.text == "keep my draft",H.tern.json.encode(d))
+	r,a,d = card("omp","idle")
+	a.reason = { kind="asks", source="classifier", requests={{ quote="Which token?", kind="decide", answer="choice", options={"?help", "quit"} }} }
+	local Asks = require("../../lib/asks")
+	local key = Asks.pick_key(Asks.items(a)[1],1)
+	local Cold = require("../../lib/v_cold")
+	local hold, delayed = Cold.hold, nil
+	Cold.hold = function(_,_,_,send) delayed=send; return true end
+	TextEdit.set(d.buf,"keep this text")
+	R.perform(r,"quick-opt",a.pane..":1:"..key,nil,nil)
+	Cold.hold = function() return false end
+	if delayed then delayed("?help") end
+	Cold.hold = hold
+	local option = submitted(r,d)
+	check("a proposed option stays literal after a cold hold",
+		delayed ~= nil and option ~= nil and option.payload.literal == true and option.payload.text == "?help" and d.buf.text == "keep this text")
 end
 
 function Cases.crew_regression(R)

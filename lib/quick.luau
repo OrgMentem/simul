@@ -7,9 +7,9 @@
 --
 -- A chip flags what is special about a send: a slash command's name (`btw`,
 -- unless the label names the command already), `steer` for text to a
--- working agent, a clock for a send that waits for the turn's end (a command
--- omp refuses while it works, lib/commands.luau `check`, or an action set to
--- go after the turn). An action sends its text as written (0.91.1; user,
+-- working agent, a clock for a send that waits for the turn's end (a held
+-- context command, lib/commands.luau `check`, or an action set to go after
+-- the turn). An action sends its text as written (0.91.1; user,
 -- 2026-11-12: "have yes quick reply always just be \"yes\"").
 
 
@@ -197,15 +197,6 @@ function Quick.at_key(actions: { C.QuickAction }, agent: C.Agent, no_plain: bool
 	return nil
 end
 
--- Whether action `a` waits for the turn's end on a working agent: a command
--- omp refuses while it works, or text set to go after the turn.
-function Quick.waits(a: C.QuickAction): boolean
-	if Commands.parse(a.prompt) ~= nil then
-		return Commands.check(a.prompt, true) == "hold"
-	end
-	return a.mode == "after"
-end
-
 -- A command's chip, unless the label already names it ("hand off" for
 -- /handoff, "retry" for /retry).
 local function command_chip(name: string?, label: string): string?
@@ -221,11 +212,12 @@ export type Chip = { text: string, tone: string, held: boolean, title: string? }
 -- The chip of action `a` on this card (nil: none).
 function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 	local working = agent.state == "working"
-	local name = Commands.parse(a.prompt)
-	if working and Quick.waits(a) then
+	local text = C.reply_text(agent.program, a.prompt)
+	local name = Commands.parse(text)
+	if working and (if name ~= nil then Commands.check(text, true) == "hold" else a.mode == "after") then
 		return {
 			text = "", tone = "held", held = true,
-			title = if name ~= nil then "omp refuses this while it works: it goes when the turn ends" else "Goes when this turn ends (omp's queue)",
+			title = if name ~= nil then "Simul sends this command when the turn ends" else "Goes when this turn ends (omp's queue)",
 		}
 	end
 	local cmd = command_chip(name, a.label)
@@ -246,7 +238,7 @@ export type Note = { tone: string, text: string }
 -- (list.facts.commands; nil when no feed lists them).
 function Quick.notes(prompt: string, known: { string }?): { Note }
 	local out: { Note } = {}
-	local name = Commands.parse(prompt)
+	local name, args = Commands.parse(prompt)
 	if name == nil then
 		return out
 	end
@@ -266,7 +258,9 @@ function Quick.notes(prompt: string, known: { string }?): { Note }
 	if verdict == "refuse" then
 		table.insert(out, { tone = "warn", text = why or "omp would not run this" })
 	elseif Commands.check(prompt, true) == "hold" then
-		table.insert(out, { tone = "info", text = "omp refuses /" .. name .. " while it works: on a working card it waits for the turn's end" })
+		table.insert(out, { tone = "info", text = "On a working card, Simul sends this command when the turn ends" })
+	elseif Commands.is_handoff(name, args) then
+		table.insert(out, { tone = "info", text = "omp prepares the handoff in the background without stopping the turn" })
 	elseif name == "btw" then
 		table.insert(out, { tone = "info", text = "omp answers /btw beside the turn, also while it works" })
 	end

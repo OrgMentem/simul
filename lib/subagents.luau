@@ -6,9 +6,9 @@
 --                                    started (`agent()`, `workpool`); the .md
 --                                    is its result, written when it is done
 --   <parent>/<parent>.<name>.jsonl   a subagent's own subagent
---   Tan-<id>.jsonl                   a `/tan` background agent (a hex id) (a fork of the
---                                    session; it writes no .md, its turn's end
---                                    in the file says it is done)
+--   <name>.jsonl                     a named `/tan` clone (no .md); its
+--                                    parent records the path at dispatch.
+--                                    Older clones used Tan-<hex id>.jsonl.
 -- So the folder, not the `task` calls, says which agents there are. The
 -- roster lists the folder with one `stat` process (`Subagents.ARGV`) and
 -- reads the tail of a running one's file for its last tool call and whether
@@ -73,11 +73,14 @@ function Subagents.parse_stat(stdout: string, dir: string?): { [string]: number 
 	return out
 end
 
--- An agent file's kind and the name the card shows: a `/tan` agent as
--- `tan` and the last four of its id, a nested one as `Parent › Child`.
-function Subagents.label(path: string): (string, string)
+-- A named tangent keeps the allocated name. Only old rows with no explicit
+-- kind use the abbreviated hex id from the legacy filename.
+function Subagents.label(path: string, agent: string?): (string, string)
 	local base = string.match(path, "([^/]+)%.jsonl$") or path
-	local id = string.match(base, "^Tan%-(%w+)$")
+	if agent == "tan" then
+		return "tan", base
+	end
+	local id = if agent == nil then string.match(base, "^Tan%-(%x+)$") else nil
 	if id ~= nil then
 		return "tan", "tan " .. string.sub(id, -4)
 	end
@@ -92,7 +95,8 @@ end
 function Subagents.feed_rows(value: any): { C.Subagent }
 	local rows: { C.Subagent } = {}
 	for _, sub in value.subagents do
-		local kind, name = Subagents.label(sub.path or sub.name or sub.id or sub.agent or "starting")
+		local agent = if sub.invocation ~= nil or (sub.depth or 0) > 0 then "agent" else sub.agent
+		local kind, name = Subagents.label(sub.path or sub.id or sub.name or sub.agent or "starting", agent)
 		table.insert(rows, {
 			name = name,
 			kind = kind,
@@ -145,6 +149,7 @@ export type Look = {
 	started: number?, -- the parent's current turn began (Transcript.turn_start)
 	working: boolean, -- the parent works now
 	tasks: { [string]: string }?, -- name -> what a `task` call asked of it
+	tans: { [string]: boolean }?, -- listed paths confirmed by the parent's dispatch
 	ended: { [string]: boolean }?, -- path -> its turn ended (from its tail)
 	tools: { [string]: C.Tool }?, -- path -> its last tool call (from its tail)
 }
@@ -160,14 +165,17 @@ function Subagents.rows(look: Look): { C.Subagent }
 		if string.sub(path, -6) ~= ".jsonl" then
 			continue
 		end
-		local md = look.files[string.sub(path, 1, -7) .. ".md"]
+		local stem = string.sub(path, 1, -7)
+		local md = look.files[stem .. ".md"]
 		local done = (md ~= nil and md >= mtime - 5) or (look.ended ~= nil and look.ended[path] == true)
 		local recent = look.now - mtime <= Subagents.RECENT_S
 		local this_turn = look.working and look.started ~= nil and mtime >= look.started
 		if not (this_turn or (recent and not done)) then
 			continue
 		end
-		local kind, name = Subagents.label(path)
+		local agent = if look.tans and look.tans[path] then "tan"
+			elseif look.tasks and look.tasks[stem] ~= nil then "agent" else nil
+		local kind, name = Subagents.label(path, agent)
 		local row: C.Subagent = {
 			name = name,
 			kind = kind,

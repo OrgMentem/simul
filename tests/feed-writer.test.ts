@@ -16,6 +16,8 @@ const timers = new Map<number, { callback: () => void; ms: number }>();
 type Entry = { type: string; id?: string; parentId?: string; timestamp?: string; customType?: string; message?: Record<string, unknown>; [key: string]: unknown };
 let serial = 0;
 let branch: Entry[] = [];
+let physical: Entry[] | undefined; // includes off-leaf usage when a test forks the tree
+let branchReads = 0;
 let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
 const intervals = new Map<number, { callback: () => void; ms: number }>();
 let usage: { tokens: number; contextWindow: number; percent: number; thresholds?: unknown } | undefined;
@@ -39,22 +41,11 @@ const ctx = {
 	sessionManager: {
 		getSessionId: () => "fixture",
 		getSessionFile: () => "/fixture/time_fixture.jsonl",
-		getBranch: () => branch,
+		getBranch: () => { branchReads++; return branch; },
+		getEntriesView: () => physical ?? branch,
 		getLeafEntry: () => branch.at(-1),
 		getLeafId: () => branch.at(-1)?.id ?? null,
 		getEntry: (id: string) => branch.find(entry => entry.id === id),
-		// omp 18.22.0's reader: the newest model_change role, "default" when it
-		// names none; skipEphemeral passes over retry ("fallback") and
-		// "prewalk" entries, not /switch ("temporary").
-		getLastModelChangeRole: (options?: { skipEphemeral?: boolean }) => {
-			for (const entry of [...branch].reverse()) {
-				if (entry.type !== "model_change") continue;
-				const role = typeof entry.role === "string" ? entry.role : "default";
-				if (options?.skipEphemeral && (role === "fallback" || role === "prewalk")) continue;
-				return role;
-			}
-			return undefined;
-		},
 	},
 };
 const emit = (name: string, event: Record<string, unknown> = {}) => {
@@ -94,6 +85,7 @@ const document = (raw: string) => {
 		work = { kinds, calls: tally.calls as number, failed: tally.failed as number, thoughts: tally.thoughts as number };
 	}
 	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
+		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
@@ -394,6 +386,92 @@ try {
 	// The existing watcher sees a switch without a message or a heartbeat.
 	const modelSocket = process.env.TERN_PANE_SOCKET;
 	delete process.env.TERN_PANE_SOCKET;
+	{
+		const start = 1_000_000_000_000;
+		const reply: Entry = { type: "message", id: "reply", timestamp: new Date(start).toISOString(),
+			message: { role: "assistant", content: "Cached", stopReason: "stop", timestamp: start, model: "old-model", provider: "anthropic",
+				usage: { cacheRead: 10, cacheWrite: 10, totalTokens: 20, cttl: { ephemeral5m: 10 } } } };
+		const tip: Entry = { type: "custom", id: "tip", parentId: "reply" };
+		const other: Entry = { ...reply, id: "other", message: { ...reply.message, timestamp: start + 5000 } };
+		branch = [reply, tip];
+		physical = [other, ...branch];
+		emit("session_tree"); flush();
+		const feed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+		const original = feed();
+		const refresh = (seconds: number, hit: boolean, write: number, parent = "reply"): Entry => ({
+			type: "model_usage", id: `warm${seconds}`, parentId: parent, activeLeafId: "tip", provider: "anthropic", model: "old-model",
+			usage: { cacheRead: hit ? 10 : 0, cacheWrite: write }, cacheRefresh: { sentAt: start + seconds * 1000, hit },
+		});
+		const readsBefore = branchReads;
+		physical.push(refresh(270, true, 0));
+		for (const poll of intervals.values()) if (poll.ms === 2000) poll.callback();
+		flush(); // no message, model switch or leaf change
+		let clock = record(feed().cache);
+		assert.equal(Number(clock.at) + Number(clock.ttl_measured) - (start / 1000 + 310), 260);
+		assert.deepEqual(feed().usage, original.usage, "a background refresh is not a conversational request");
+		assert.equal(feed().written_at, original.written_at);
+		physical.push(refresh(280, false, 10)); beats[0].callback();
+		assert.equal(record(feed().cache).at, start / 1000 + 280, "a refresh write leaves the cache warm");
+		physical.push(refresh(290, false, 0)); beats[0].callback();
+		clock = record(feed().cache);
+		assert.equal(clock.reset, "miss");
+		assert.equal(clock.at, start / 1000 + 280);
+		physical.push({ ...refresh(300, true, 10), cacheRefresh: undefined }, refresh(301, true, 0, "other"),
+			{ ...refresh(302, true, 10), model: "other-model" }, refresh(285, true, 0));
+		beats[0].callback();
+		assert.deepEqual(feed().cache, clock, "missing outcome, unrelated branch, model mismatch and stale result keep the miss");
+		assert.equal(branchReads, readsBefore, "quiet polls do not request the complete branch");
+		emit("session_tree"); flush();
+		assert.deepEqual(feed().cache, clock, "replay reconstructs the same off-leaf facts");
+		branch = [other];
+		emit("session_tree"); flush();
+		assert.equal(record(feed().cache).at, start / 1000 + 301, "the +301 refresh belongs to the other branch");
+		assert.equal(record(feed().cache).reset, null, "a tree switch rebuilds from the newly selected branch");
+		const onLeaf: Entry = { ...refresh(310, true, 0, "other"), activeLeafId: undefined };
+		const compacted: Entry = { type: "compaction", id: "summary", parentId: onLeaf.id };
+		branch.push(onLeaf, compacted);
+		physical.push(onLeaf, compacted, { ...refresh(315, true, 0, "other"), activeLeafId: "summary" });
+		beats[0].callback();
+		assert.equal(record(feed().cache).at, start / 1000 + 310, "undo cannot live longer than the actual cache before compaction");
+		assert.equal(record(feed().cache).reset, "compaction");
+		const cleared: Entry = { type: "reset_boundary", id: "clear", parentId: "summary" };
+		branch.push(cleared);
+		physical.push(cleared, { ...refresh(320, true, 0, "other"), activeLeafId: "clear" });
+		beats[0].callback();
+		assert.equal(feed().cache, null, "a late refresh cannot bring back the cache after /clear");
+		emit("session_tree"); flush();
+		assert.equal(feed().cache, null, "replay also stops at /clear");
+		const prompt: Entry = { type: "message", id: "input", message: { role: "user", content: "Long request" } };
+		for (const hit of [true, false]) {
+			branch = [prompt]; physical = [...branch];
+			emit("session_tree"); flush();
+			const early = { ...refresh(270, hit, 0, "input"), activeLeafId: undefined };
+			branch.push(early); physical.push(early);
+			beats[0].callback();
+			if (hit) assert.equal(record(feed().cache).at, start / 1000 + 270, "the refresh itself confirms the first cache");
+			const answer = { ...reply, parentId: early.id, timestamp: new Date(start + 310_000).toISOString() };
+			branch.push(answer); physical.push(answer);
+			emit("message_end", { message: answer.message }); flush();
+			const result = record(feed().cache);
+			assert.equal(result.at, start / 1000 + (hit ? 270 : 0));
+			assert.equal(result.reset, hit ? null : "miss", "the older request cannot overwrite its refresh");
+			assert.equal(result.ttl_measured, 300);
+			emit("session_tree"); flush();
+			assert.deepEqual(feed().cache, result, "reload preserves a refresh written before message_end");
+		}
+		const normal = { ...refresh(270, true, 0), activeLeafId: undefined };
+		const sibling: Entry = { type: "message", id: "sibling-input", parentId: "reply", message: { role: "user", content: "Different prompt" } };
+		const siblingWarm = { ...refresh(300, true, 10, "sibling-input"), activeLeafId: undefined };
+		branch = [reply]; physical = [reply, normal, sibling, siblingWarm];
+		emit("session_tree"); flush();
+		assert.equal(record(feed().cache).at, start / 1000 + 270, "/tree to the owner keeps its normal refresh, not its sibling's");
+		branch = [reply, sibling]; physical = [reply, sibling, normal, siblingWarm];
+		emit("session_tree"); flush();
+		assert.equal(record(feed().cache).at, start / 1000 + 300, "selecting the sibling reads its own outcome");
+		physical = undefined;
+		branch = [];
+		emit("session_tree"); flush();
+	}
 	message("assistant", [{ type: "text", text: "Cached reply." }], {
 		stopReason: "stop", provider: "anthropic", model: "old-model",
 		usage: { input: 100, cacheRead: 900, totalTokens: 1000 },
@@ -420,9 +498,7 @@ try {
 	else process.env.TERN_PANE_SOCKET = modelSocket;
 	console.log("ok   writer: current model at bind and switch, unchanged request models, context refresh and unknown provider");
 
-	// The role is omp's own reader's answer, read again when the leaf moves.
-	// A write reads it too; the 2 s watcher (not ticked here: it also sends
-	// crew notices) reads it between writes.
+	// A retry hop and primary restore share one cycle marker but not one label.
 	persist({ type: "model_change", model: "anthropic/claude-opus-5-5" });
 	message("user", "go on");
 	let picked = flush() && currentDocument();
@@ -430,20 +506,32 @@ try {
 	assert.equal("thinking" in picked, false, "no thinking selector: the role does not come from it");
 	assert.equal(picked.effort, "high", "the level the session runs at now, for display");
 	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "slow" });
-	persist({ type: "model_change", model: "openai/gpt-x", role: "fallback" });
+	message("user", "use slow");
+	assert.equal(flush() && currentDocument().model_role, "slow", "a configured role survives on the same model");
+	persist({ type: "model_change", model: "openai/gpt-x", role: "fallback", resolvedModelIsFallback: true });
 	effortNow = "max";
 	message("user", "and then");
 	picked = flush() && currentDocument();
-	assert.equal(picked.model_role, "slow", "a retry fallback keeps the role before it");
+	assert.equal(picked.model_role, "fallback", "a retry fallback does not inherit the configured role");
 	assert.equal(picked.effort, "max", "a new level shows at the next write");
-	persist({ type: "model_change", model: "openai/gpt-x", role: "temporary" });
+	persist({ type: "model_change", model: "anthropic/claude-opus-5-5@primary", role: "fallback", resolvedModelIsFallback: false });
+	message("user", "cooldown ended");
+	picked = flush() && currentDocument();
+	assert.equal(picked.model_role, "slow", "restoring the primary restores the assigned role");
+	assert.equal(picked.cycle_role, "fallback", "Ctrl+P still reads the newest raw marker");
+	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "prewalk" });
+	message("user", "prewalk");
+	picked = flush() && currentDocument();
+	assert.equal(picked.model_role, "prewalk", "a prewalk does not inherit the configured role");
+	assert.equal(picked.cycle_role, undefined, "a fresh pick needs no override");
+	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "temporary" });
 	message("user", "switched");
 	picked = flush() && currentDocument();
 	assert.equal(picked.model_role, "temporary", "a /switch is the role omp reads");
 	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
 	picked = flush() && currentDocument();
 	assert.equal(picked.model_role, "temporary", "later messages keep the role");
-	console.log("ok   writer: model role from omp's own reader, read again when the leaf moves");
+	console.log("ok   writer: model labels and cycle markers follow the active branch");
 
 	// A turn of several replies: a rule check made omp go on after its reply.
 	const turnOf = () => {
@@ -882,6 +970,37 @@ try {
 		childHandlers.get("tool_execution_end")!({ toolName: "handoff", isError: true,
 			result: { details: { id: "child-failed", to: 9, expects_reply: false } } }, childCtx);
 		assert.deepEqual(flush().turn.hands.map(h => h.id), ["child-end", "child-message"]);
+	});
+	await regression("named tangents bind through their parent job, not the child definition or filename", async () => {
+		function bindChild(id: string, name: string, depth: number) {
+			const child = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+			install({ on(event, handler) { child.set(event, handler); } });
+			const context = { ...ctx, agent: { kind: "sub", id, name, depth, parentId: "Main" },
+				sessionManager: { ...ctx.sessionManager, getSessionFile: () => `/fixture/time_fixture/${id}.jsonl` } };
+			child.get("session_start")!({}, context);
+			return () => child.get("session_shutdown")!({}, context);
+		}
+		snapshot.running = [
+			{ id: "bg_2", type: "task", label: "/tan investigate retries", agentId: "FlakyRetryTest" },
+			{ id: "FlakyRetryTask", type: "task", label: "FlakyRetryTask", agentId: "FlakyRetryTask" },
+		];
+		// Only agentId identifies the worker; a job's own id does not.
+		const finishOther = bindChild("bg_2", "sub", 0);
+		const finish = bindChild("FlakyRetryTest", "sub", 0);
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "task" });
+		const finishTask = bindChild("FlakyRetryTask", "task", 1);
+		const rows = flush().subagents;
+		const tan = rows.find(row => row.id === "FlakyRetryTest");
+		assert.ok(tan);
+		assert.deepEqual([tan.agent, tan.name, tan.path, tan.invocation], ["tan", "FlakyRetryTest", "FlakyRetryTest.jsonl", null]);
+		assert.equal(rows.find(row => row.id === "FlakyRetryTask")?.agent, "task");
+		assert.equal(rows.find(row => row.id === "bg_2")?.agent, "sub");
+		snapshot.running = [];
+		finish();
+		finishTask();
+		finishOther();
+		const done = flush().subagents.find(row => row.id === "FlakyRetryTest");
+		assert.deepEqual([done?.agent, done?.state], ["tan", "done"]);
 	});
 	await regression("parsed envelope titles stay bounded", async () => {
 		message("user", `[handoff id: huge; from: 9; title: ${"界".repeat(100000)}; reply: no; re: -]\nTask`);

@@ -68,25 +68,38 @@ local function shadowed_check(entry: Probe.Shadowed, probe: Probe.ProbeValue, cw
 	}
 end
 
-local function worktree_check(orphans: { Probe.Orphan }, cwd: string): Check
-	local sub = Probe.short(orphans[1].path, cwd)
-	if #orphans > 1 then
-		sub ..= " and " .. tostring(#orphans - 1) .. " more"
-	end
+local function worktree_checks(out: { Check }, orphans: { Probe.Orphan }, cwd: string)
+	local count, sub = 0, ""
 	local fixes: { Fix } = {}
-	for i, orphan in orphans do
-		if i > Checks.REMOVE_FIXES then
-			break
+	for _, orphan in orphans do
+		local backend = Probe.managed_by(orphan)
+		if backend ~= nil then
+			table.insert(out, {
+				id = backend .. ":" .. orphan.path,
+				ok = false,
+				text = "Leftover " .. backend .. " worktree: " .. Probe.short(orphan.path, cwd),
+				sub = orphan.reason,
+				fixes = {},
+			})
+		else
+			count += 1
+			if count == 1 then
+				sub = Probe.short(orphan.path, cwd)
+			end
+			if count <= Checks.REMOVE_FIXES then
+				table.insert(fixes, { kind = "remove-worktree", label = "Remove " .. basename(orphan.path), path = orphan.path })
+			end
 		end
-		table.insert(fixes, { kind = "remove-worktree", label = "Remove " .. basename(orphan.path), path = orphan.path })
 	end
-	return {
-		id = "worktrees",
-		ok = false,
-		text = U.plural(#orphans, "leftover worktree", "leftover worktrees") .. " of this repo",
-		sub = sub,
-		fixes = fixes,
-	}
+	if count > 0 then
+		table.insert(out, {
+			id = "worktrees",
+			ok = false,
+			text = U.plural(count, "leftover worktree", "leftover worktrees") .. " of this repo",
+			sub = if count == 1 then sub else sub .. " and " .. tostring(count - 1) .. " more",
+			fixes = fixes,
+		})
+	end
 end
 
 local function big_file_check(path: string, tokens: number, total: number?, cwd: string): Check
@@ -145,7 +158,7 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 		if #orphans == 0 then
 			table.insert(passing, { id = "worktrees", ok = true, text = "No leftover worktrees", fixes = {} })
 		else
-			table.insert(out, worktree_check(orphans, cwd))
+			worktree_checks(out, orphans, cwd)
 		end
 	end
 

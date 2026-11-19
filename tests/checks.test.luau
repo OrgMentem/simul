@@ -154,6 +154,24 @@ do
 	check("five leftovers: text and sub", five.text == "5 leftover worktrees of this repo" and five.sub == "/w/t1 and 4 more", tostring(five.sub))
 	check("five leftovers: remove fixes stop at three", #five.fixes == 3 and five.fixes[3].label == "Remove t3" and five.fixes[3].path == "/w/t3")
 	check("a worktree check is single: no passing twin", ids(many) == "worktrees- shadowed+ big-file+", ids(many))
+
+	local mixed = Checks.of(probe(function(value: Probe.ProbeValue)
+		value.orphans = {
+			{ path = "/w/t1", reason = "leftover", kind = "task-isolation" },
+			{ path = "/w/mount", kind = "ovnfs", parentRepo = CWD, reason = "source repository missing" },
+			{ path = "/w/retained", kind = "task-isolation", backend = "native", reason = "leftover" },
+			{ path = "/w/record", kind = "task-isolation", backend = "ovnfs", reason = "leftover" },
+		}
+	end), CWD)
+	local mount = find(mixed, "ovnfs:/w/mount") :: Checks.Check
+	check("ovnfs: the check names the mount and shows why omp listed it", not mount.ok and mount.text:find("/w/mount", 1, true) ~= nil and mount.sub == "source repository missing")
+	check("ovnfs: the mount has no Remove control", #mount.fixes == 0)
+	for _, id in { "native:/w/retained", "ovnfs:/w/record" } do
+		local retained = find(mixed, id) :: Checks.Check
+		check(id .. ": a backend-owned task appears without a Remove control", not retained.ok and #retained.fixes == 0)
+	end
+	local git = find(mixed, "worktrees") :: Checks.Check
+	check("ovnfs: the Git leftover keeps its own Remove control", #git.fixes == 1 and git.fixes[1].path == "/w/t1" and git.text == "1 leftover worktree of this repo")
 end
 
 -- Big files -----------------------------------------------------------------------

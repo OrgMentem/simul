@@ -26,6 +26,7 @@ check("under the threshold: no compaction", Idle.at(s, hour, { program = "omp", 
 check("an agent waiting on a question is not idle", Idle.at(s, hour, { program = "omp", state = "waiting_input", since = 1200, tokens = 300000 }) == nil)
 check("a Codex cache never expires: no compaction", Idle.at(s, hour, { program = "omp", state = "idle", since = 1200, tokens = 300000, model_key = "openai-codex/gpt-6.1-terra" }) == nil)
 check("a reset cache has compacted already", Idle.at(s, { last = 1000, ttl = 3600, source = "measured", reset = "compaction" }, who) == nil)
+check("a miss with no known lifetime gives no compaction deadline", Idle.at(s, { last = 1000, source = "unknown", reset = "miss" }, who) == nil)
 check("unknown context: no guess", Idle.at(s, hour, { program = "omp", state = "idle", since = 1200 }) == nil)
 check("another program: no guess", Idle.at(s, hour, { program = "claude", state = "idle", since = 1200, tokens = 300000 }) == nil)
 check("a 5 min cache compacts after it is cold (300 s delay): nothing on its line", Idle.at(s, { last = 1000, ttl = 300, source = "measured" }, { program = "omp", state = "idle", since = 1020, tokens = 300000 }) == nil)

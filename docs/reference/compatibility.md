@@ -12,6 +12,13 @@ which features depend on specific Tern releases.
 | 0.9.17 | Tern moves status counts to the **Plugin segments** widget. |
 | 0.9.27 | Cards can glide between lanes. The queue widget uses a hover card; older clients get the tooltip. |
 
+## omp
+
+Simul targets omp 19 for background handoff, `?` side questions, named
+`/tan` workers and cache refresh records. Restart existing omp sessions when
+convenient to load the updated feed extension. Updating Simul does not
+interrupt a running turn.
+
 ## Platforms
 
 - **macOS:** The install and first-use checks cover this platform.

@@ -278,16 +278,17 @@ turn's plan, not this turn's progress.
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
 | `usage` | object? | The last assistant message with tokens: `{ at: T (request start), provider: S?, model: S?, input: N?, output: N?, cache_read: N?, cache_write: N?, total: N, cost: N? (USD), stop: S? }`. | — (new) |
-| `cache` | object? | `null` when no request used the prompt cache. Else the last request with `cache_read + cache_write > 0`: | `Link.obs` (`cache.Obs`) |
-| `cache.at` | T | When that request began (the message's own timestamp). | `Obs.at` |
+| `cache` | object? | The last observed prompt cache for the active branch and model. A background refresh changes this record without changing `usage`. | `Link.obs` (`cache.Obs`) |
+| `cache.at` | T | Start of the last request that hit or wrote the cache. For a background refresh, use `model_usage.cacheRefresh.sentAt`, not the time omp wrote the entry. | `Obs.at` |
 | `cache.provider` | S? | | `Obs.provider` |
 | `cache.model` | S? | | `Obs.model` |
 | `model` | S? | The **current** model from `ctx.model`, as `provider/id`; `null` when either part is unknown. Written at bind and refreshed by the existing watcher (every 2 s, then the 250 ms write debounce), or by any earlier write. Unlike `usage.provider/model` and `cache.provider/model`, this field does not describe a previous request. | — (new) |
-| `model_role` | S? | What omp's own reader returns, `sessionManager.getLastModelChangeRole({ skipEphemeral: true })`: the `role` of the branch's newest `model_change` entry, `"default"` when that entry names none (a start on the default role), a role name after Ctrl+P or a start on a role (`omp --model smol`), `"temporary"` after `/switch`; `"fallback"` (retry) and `"prewalk"` entries are passed over. A thinking change (Shift+Tab) writes no `model_change` and leaves it as it is. Read when the leaf moved, at each write and each 2 s watch (omp has no event for a switch). `null` on an omp without that reader. Read from omp 18.22.0's code and probed with `omp --model smol`. Simul keeps the role while its selector names `model`, else takes the first role in omp's cycle order that names it, as omp's Ctrl+P cycle does (`lib/model_role.luau`). | — (new) |
+| `model_role` | S? | Role or model-change marker on the active branch. A session-only pick (`temporary`) displays the model name even when a configured role names that model. Ctrl+P still uses the matching model as its cycle position. Thinking changes leave the role unchanged. | — |
+| `cycle_role` | S? | `"fallback"` when omp restores the primary model after a retry. In that case `model_role` identifies the restored role, but Ctrl+P still uses the raw fallback marker to find its position. Absent when both agree. | — |
 | `effort` | S? | The thinking level the session runs at now, `pi.getThinkingLevel()`: under `auto`, the level auto resolved to. Read at each write and 2 s watch. For display only (the cold popup's tab shows `model:effort`); the role never comes from it. `null` on an omp without the call. | — (new) |
 | `cache.ttl_measured` | N? | The newest lifetime that provider's answers measured (`usage.cttl`): 300 or 3600 s; `null` when none did. Same rule as `cache.observe`. | `Obs.ttl` |
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
-| `cache.reset` | S? | `"compaction"` or `"model"` when one happened after that request (`session_compact`, `auto_compaction_end`, a model change seen on `ctx.model`, or `compaction` / `model_change` entries at bind time). | `Obs.reset` |
+| `cache.reset` | S? | `"compaction"` or `"model"` after a compaction or model change; `"miss"` after a confirmed refresh miss without a cache write. | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
 | `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. | the window's context meter |
 
@@ -385,9 +386,9 @@ recently changed. A finished row stays 600 s; a spawn with no session after
 | --- | --- | --- | --- |
 | `id` | S? | omp agent registry id (`ctx.agent.id`, e.g. `"0-Explore"`); `null` while `starting`. | — |
 | `name` | S? | The file's base name without `.jsonl` (`OmpFeed`, `Parent.Child`, `Tan-1a2b3c`); the agent definition name while `starting`. | — |
-| `path` | S? | The subagent's session file relative to the session folder (`session_file` without `.jsonl`), e.g. `OmpFeed.jsonl` or `Parent/Parent.Child.jsonl`; its base name when it lies elsewhere; `null` while `starting`. `Subagents.label(path)` gives the card's kind and name unchanged. | `Subagent.path` and the `find` listing |
+| `path` | S? | The subagent's session file relative to the session folder, e.g. `OmpFeed.jsonl` or `Parent/Parent.Child.jsonl`. Paths outside the folder use the base name. `null` while `starting`. | `Subagent.path` and the `find` listing |
 | `file` | S? | Absolute path of that file. | — |
-| `agent` | S? | Agent definition (`"task"`, `"explore"`, `"sub"` for `/tan` clones). | — |
+| `agent` | S? | Agent definition (`"task"`, `"explore"`, `"tan"`). A named `/tan` worker keeps its own name; the definition identifies its kind. | — |
 | `invocation` | S? | `"task"` or `"eval"` (from `before_subagent_spawn`); `null` for `/tan` clones. | — |
 | `parent_id` | S? | Registry id of the agent that spawned it. | — |
 | `depth` | N? | `task` nesting depth. | — |
@@ -571,9 +572,9 @@ for their fields.
    Rows cover the subagents this process started.
 5. **Streaming text**: `message_update` is not observed on purpose; `turn.say`
    comes at each `message_end`. The transcript has no streaming text either.
-6. **Prompt-cache warming refreshes**: omp's cache warmer replays requests
-   that write no message; neither this file nor the transcript counts them, so
-   `cache.at` is the last real request.
+6. **Cache refresh attempts without an outcome**: omp may decide to warm a
+   cache without recording a hit, a write, or a miss. Simul leaves the clock
+   unchanged until omp records an outcome.
 7. **Past sessions** (`lib/past.luau`): the file exists only while the session
    is live.
 8. **Tool call times of replayed history**: `tools[].started_at` /

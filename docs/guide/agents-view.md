@@ -264,8 +264,8 @@ working and the selected card.
   A chip on a button's corner says what is special about the send: `btw`
   (omp answers it beside the turn), another command's name unless the
   label names it, `steer` (text to a working agent), or a clock (it waits
-  for the turn's end: a command omp refuses while it works, such as
-  `/handoff`, or text set to go **After its turn**, which goes to omp's
+  for the turn's end: a compaction such as `/compact remote`,
+  or text set to go **After its turn**, which goes to omp's
   follow-up queue). When the classifier finds two or more requests in the
   turn, the actions that show only when it asks (**yes**, **no**) leave the
   row, so a plain `yes` never answers an unnamed request: the marks

@@ -96,10 +96,10 @@ interface FeedCtx {
 		getSessionFile?(): unknown;
 		getLeafEntry?(): unknown;
 		getLeafId?(): unknown;
-		getLastModelChangeRole?(options?: { skipEphemeral?: boolean }): unknown;
 		getEntry?(id: string): unknown;
 		getBranch?(): unknown;
 		getEntries?(): unknown;
+		getEntriesView?(): readonly unknown[];
 	};
 	isIdle?(): boolean;
 	hasPendingMessages?(): boolean;
@@ -1160,9 +1160,8 @@ class Feed {
 	#modelKey: string | null | undefined = undefined;
 	// FEED.md `models`, and the model and roles it was resolved for.
 	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
-	// The role omp counts the session on, and the leaf it was read at (FEED.md
-	// `model_role`).
-	#role: { leaf: string | null; role: string | null } = { leaf: null, role: null };
+	// The display role and, only after a primary restore, omp's distinct cycle marker.
+	#role: { leaf: string | null; role: string | null; cycleRole?: "fallback" } = { leaf: null, role: null };
 	#effort: string | null = null;
 	#compactionDirty = true;
 	compacted: CompactionInfo | null = null;
@@ -1219,6 +1218,11 @@ class Feed {
 	todo: { at: number; progress: Progress; phases: TodoPhase[] | null; blocked: string[] } | null = null;
 	usage: Usage | null = null;
 	cache: CacheFacts | null = null;
+	#entriesScanned = 0;
+	#lastOutcome = 0;
+	// The response for a long request can arrive after its own warm refresh.
+	#refresh: { provider: string; model: string; sent: number; touched: number | null; missed: boolean; ttl: number | null } | null = null;
+	#cleared = false;
 	ttls = new Map<string, number>();
 	requested = new Map<string, number | null>();
 	writtenAt: number | null = null;
@@ -1259,7 +1263,8 @@ class Feed {
 		this.#watchTimer = this.ctx.setInterval?.(() => {
 			const modelChanged = this.#watchModel();
 			const contextChanged = this.#watchContextMetadata();
-			if (modelChanged || contextChanged) this.dirty();
+			const cacheChanged = this.#watchCacheRefresh();
+			if (modelChanged || contextChanged || cacheChanged) this.dirty();
 			callback();
 		}, ms);
 	}
@@ -1324,6 +1329,9 @@ class Feed {
 		this.todo = null;
 		this.usage = null;
 		this.cache = null;
+		this.#lastOutcome = 0;
+		this.#refresh = null;
+		this.#cleared = false;
 		this.ttls.clear();
 		this.writtenAt = null;
 	}
@@ -1373,6 +1381,7 @@ class Feed {
 	// Fold (Transcript.parse, one message at a time) ---------------------------
 
 	foldMessage(message: Obj, at: number, entryId: string | null): void {
+		if (message.role !== "assistant") this.#refresh = null;
 		if (message.role === "user") this.#foldUser(message, at);
 		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
@@ -1734,20 +1743,106 @@ class Feed {
 			};
 		}
 		const used = (num(usage.cacheRead) ?? 0) + (num(usage.cacheWrite) ?? 0);
-		if (used <= 0) return;
+		if (used <= 0 || message.stopReason === "error") return;
+		this.#watchCacheRefresh();
+		const latest = this.#refresh;
+		const refresh = latest && latest.provider === provider && latest.model === model && latest.sent >= requestAt ? latest : null;
+		this.#refresh = refresh;
+		this.#lastOutcome = refresh?.sent ?? requestAt;
+		this.#cleared = false;
 		this.cache = {
-			at: requestAt,
+			at: Math.max(requestAt, refresh?.touched ?? 0),
 			provider,
 			model,
 			ttl_requested: this.requested.get(provider ?? "") ?? null,
-			reset: null,
+			reset: refresh?.missed ? "miss" : null,
 		};
-		const ttl = measuredTtl(usage.cttl);
+		const ttl = refresh?.ttl ?? measuredTtl(usage.cttl);
 		if (ttl !== null) this.ttls.set(provider ?? "", ttl);
 	}
 
+	#applyRefresh(entry: Obj): boolean {
+		const last = this.cache;
+		const refresh = obj(entry.cacheRefresh), usage = obj(entry.usage);
+		const sentAt = num(refresh?.sentAt);
+		const provider = str(entry.provider), model = str(entry.model);
+		if (!usage || sentAt === null || sentAt <= 0 || typeof refresh?.hit !== "boolean" || provider === null || model === null
+			|| (last && last.reset !== "model" && (provider !== last.provider || model !== last.model))
+			|| sentAt / 1000 < this.#lastOutcome) return false;
+		const sent = sentAt / 1000, cached = refresh.hit || (num(usage.cacheWrite) ?? 0) > 0;
+		const before = this.#refresh;
+		const prior = before?.provider === provider && before.model === model ? before : null;
+		if (prior && sent < prior.sent) return false;
+		const ttl = (cached ? measuredTtl(usage.cttl) : null) ?? prior?.ttl ?? null;
+		const touched = cached ? sent : prior?.touched ?? null;
+		this.#refresh = { sent, touched, provider, model, missed: !cached, ttl };
+		if (this.#cleared || (last?.reset && last.reset !== "miss")) return false;
+		if (last) {
+			if (cached) last.at = sent;
+			last.reset = cached ? null : "miss";
+		} else if (cached) {
+			this.cache = { at: sent, provider, model, ttl_requested: this.requested.get(provider) ?? null, reset: null };
+		} else {
+			// There is no last warm timestamp yet. Keep the miss for its reply.
+			return false;
+		}
+		this.#lastOutcome = sent;
+		if (ttl !== null) this.ttls.set(provider, ttl);
+		return true;
+	}
+
+	// The concrete v19 SessionManager backs the extension context. Its entries
+	// view costs O(1), even when an off-leaf append leaves getLeafId() unchanged.
+	#watchCacheRefresh(): boolean {
+		if (this.#needsReplay) return false;
+		const sm = this.ctx.sessionManager;
+		const entries = sm?.getEntriesView?.();
+		if (!entries) return false;
+		let changed = false;
+		for (; this.#entriesScanned < entries.length; this.#entriesScanned++) {
+			const entry = obj(entries[this.#entriesScanned]);
+			if (entry?.type === "reset_boundary") {
+				changed ||= this.cache !== null;
+				this.cache = null;
+				this.#lastOutcome = 0;
+				this.#refresh = null;
+				this.#cleared = true;
+				this.ttls.clear();
+				continue;
+			}
+			if (entry?.type === "compaction") {
+				this.#refresh = null;
+				this.#cleared = true;
+				if (this.cache?.reset === null) { this.cache.reset = "compaction"; changed = true; }
+			} else if (entry?.type === "model_change") {
+				changed = this.#resetCacheModel(str(entry.model)) || changed;
+			}
+			if (entry?.type !== "model_usage" || !entry.cacheRefresh) continue;
+			// A normal append moves the leaf. An off-leaf append names the leaf
+			// at append time: a later message or /clear can already be the tip now.
+			if (entry.activeLeafId === undefined) {
+				changed = this.#applyRefresh(entry) || changed;
+				continue;
+			}
+			const owner = str(entry.parentId), active = str(entry.activeLeafId);
+			if (!owner || !active) continue;
+			let cursor = obj(sm?.getEntry?.(active));
+			for (let hops = 0; cursor && hops < REPLAY_ENTRIES; hops++) {
+				if (cursor.id === owner) { changed = this.#applyRefresh(entry) || changed; break; }
+				if (cursor.type === "message" || cursor.type === "custom_message" || cursor.type === "model_change"
+					|| cursor.type === "reset_boundary" || cursor.type === "compaction") break;
+				const parent = str(cursor.parentId);
+				cursor = parent === null ? undefined : obj(sm?.getEntry?.(parent));
+			}
+		}
+		return changed;
+	}
+
 	compaction(at: number): void {
-		if (this.cache !== null) this.cache.reset = "compaction";
+		this.#watchCacheRefresh();
+		this.#refresh = null;
+		this.#cleared = true;
+		if (this.cache !== null && this.cache.reset === null) this.cache.reset = "compaction";
 		this.writtenAt = at;
 		this.#contextDirty = true;
 	}
@@ -1822,13 +1917,21 @@ class Feed {
 	// A `model_change` to `model` ("provider/id"): the cache of the last
 	// request is cold unless it names that request's own model.
 	modelChange(model: string | null, at: number): void {
+		this.#watchCacheRefresh();
 		this.writtenAt = at;
 		this.#contextDirty = true;
+		this.#resetCacheModel(model);
+	}
+
+	#resetCacheModel(model: string | null): boolean {
 		const last = this.cache;
-		if (last === null || model === null) return;
+		if (last === null || model === null || last.reset === "model") return false;
 		const lm = last.model ?? "";
 		const full = last.provider !== null ? `${last.provider}/${lm}` : lm;
-		if (model !== full && model !== lm) last.reset = "model";
+		if (model === full || model === lm) return false;
+		last.reset = "model";
+		this.#refresh = null;
+		return true;
 	}
 
 	// Tools ----------------------------------------------------------------
@@ -1879,7 +1982,17 @@ class Feed {
 			return id;
 		}
 		const name = str(agent?.name);
-		const index = this.spawns.findIndex(s => s.agent !== null && s.agent.toLowerCase() === name);
+		let tan = false;
+		// A /tan clone binds as "sub", not its registry display name. Its
+		// parent's task job links the /tan command to the exact clone id.
+		if (name === "sub" && agent?.depth === 0) {
+			try {
+				const jobs = obj(this.ctx.getAsyncJobSnapshot?.())?.running;
+				tan = Array.isArray(jobs) && jobs.some(job => job?.type === "task" && job.agentId === id
+					&& typeof job.label === "string" && job.label.startsWith("/tan "));
+			} catch {}
+		}
+		const index = tan ? -1 : this.spawns.findIndex(s => s.agent !== null && s.agent.toLowerCase() === name);
 		const spawn = index >= 0 ? this.spawns.splice(index, 1)[0] : undefined;
 		let file: string | null = null;
 		try {
@@ -1887,7 +2000,7 @@ class Feed {
 		} catch {}
 		this.subs.set(id, {
 			id,
-			agent: spawn?.agent ?? name,
+			agent: tan ? "tan" : spawn?.agent ?? name,
 			invocation: spawn?.invocation ?? null,
 			file,
 			parent_id: str(agent?.parentId),
@@ -1922,6 +2035,7 @@ class Feed {
 			this.#needsReplay = false;
 			this.#replay();
 		}
+		this.#watchCacheRefresh();
 		if (this.#compactionDirty) this.#refreshCompaction();
 		this.#watchModel();
 		this.#watchContextMetadata();
@@ -2051,26 +2165,47 @@ class Feed {
 		return true;
 	}
 
-	// The role omp counts the session on, from omp's own reader
-	// (`getLastModelChangeRole({ skipEphemeral: true })`, omp 18.22.0): the
-	// newest `model_change` role, `default` when that entry names none,
-	// "temporary" after /switch; retry ("fallback") and "prewalk" entries are
-	// passed over. omp has no event for a switch, so this runs at each write
-	// and 2 s watch, and reads again only when the leaf moved. Null on an omp
-	// without the reader.
+	// Follow only the active branch. Most leaf changes append no model change.
+	// A retry hop and a cooldown restore both record "fallback", but only the
+	// hop sets resolvedModelIsFallback. On restore, recover the primary pick
+	// for display without changing the marker omp uses to cycle.
 	#watchRole(): boolean {
 		const sm = this.ctx.sessionManager;
 		let leaf: string | null = null;
 		let role: string | null = null;
+		let restored: string | null = null;
 		try {
 			leaf = str(sm?.getLeafId?.());
 			if (leaf === this.#role.leaf) return false;
-			role = str(sm?.getLastModelChangeRole?.({ skipEphemeral: true }));
+			let entry = obj(sm?.getLeafEntry?.());
+			while (entry) {
+				if (restored === null && entry.id === this.#role.leaf) {
+					this.#role.leaf = leaf;
+					return false;
+				}
+				if (entry.type === "model_change") {
+					const marker = str(entry.role) ?? "default";
+					if (restored === null) {
+						role = marker;
+						if (marker !== "fallback" || entry.resolvedModelIsFallback !== false) break;
+						restored = str(entry.model);
+						if (restored === null) break;
+					} else if (marker !== "fallback") {
+						// A routed restore can append @upstream to the original selector.
+						const model = str(entry.model);
+						if (model !== null && (restored === model || restored.startsWith(`${model}@`))) role = marker;
+						break;
+					}
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
 		} catch {
 			return false;
 		}
-		const changed = role !== this.#role.role;
-		this.#role = { leaf, role };
+		const cycleRole = restored !== null && role !== "fallback" ? "fallback" : undefined;
+		const changed = role !== this.#role.role || cycleRole !== this.#role.cycleRole;
+		this.#role = { leaf, role, cycleRole };
 		return changed;
 	}
 
@@ -2132,15 +2267,50 @@ class Feed {
 				break;
 			}
 		}
-		for (let i = from; i < branch.length; i += 1) {
-			const entry = obj(branch[i]);
+		// Only the physical entries include off-leaf refreshes. Replay in append
+		// order, keeping the selected branch and refreshes for its current prefix.
+		const all = this.ctx.sessionManager?.getEntriesView?.();
+		const entries = all ?? branch;
+		this.#entriesScanned = entries.length;
+		let next = from;
+		const owners = new Set<string>();
+		const start = all && branch.length > 0 ? all.indexOf(branch[from]) : from;
+		for (let i = branch.length === 0 ? entries.length : Math.max(0, start); i < entries.length; i += 1) {
+			const entry = obj(entries[i]);
 			if (!entry) continue;
+			if (entry !== branch[next]) {
+				if (entry.type === "model_usage" && typeof entry.parentId === "string" && owners.has(entry.parentId)) {
+					this.#applyRefresh(entry);
+					if (typeof entry.id === "string") owners.add(entry.id);
+				}
+				continue;
+			}
+			next++;
 			const message = obj(entry.message);
 			const at = isoToS(entry.timestamp) ?? msToS(message?.timestamp) ?? nowS();
-			if (entry.type === "message" && message) this.foldMessage(message, at, str(entry.id));
-			else if (entry.type === "custom_message") this.#wentOn(entry.customType);
-			else if (entry.type === "compaction") this.compaction(at);
-			else if (entry.type === "model_change") this.modelChange(str(entry.model), at);
+			if (entry.type === "message" && message) {
+				owners.clear();
+				this.foldMessage(message, at, str(entry.id));
+			} else if (entry.type === "custom_message") {
+				owners.clear();
+				this.#refresh = null;
+				this.#wentOn(entry.customType);
+			} else if (entry.type === "compaction") {
+				owners.clear();
+				this.compaction(at);
+			} else if (entry.type === "model_change") {
+				owners.clear();
+				this.modelChange(str(entry.model), at);
+			} else if (entry.type === "model_usage") this.#applyRefresh(entry);
+			else if (entry.type === "reset_boundary") {
+				this.cache = null;
+				this.#lastOutcome = 0;
+				this.#refresh = null;
+				this.#cleared = true;
+				this.ttls.clear();
+				owners.clear();
+			}
+			if (typeof entry.id === "string") owners.add(entry.id);
 		}
 		if (this.last !== null) this.last.ended_local = 0;
 		this.#contextDirty = true;
@@ -2278,6 +2448,7 @@ class Feed {
 			usage: this.usage,
 			model: this.#modelKey ?? null,
 			model_role: this.#role.role,
+			cycle_role: this.#role.cycleRole,
 			effort: this.#effort,
 			cache: cache
 				? {

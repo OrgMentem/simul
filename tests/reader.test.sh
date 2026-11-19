@@ -179,5 +179,18 @@ AC='{"type":"message","id":"a2","message":{"role":"assistant","content":[{"type"
 printf '%s\n' "$HD" "$AC" > "$f"
 reader "$f" -1 - $big 65536 262144
 check "hidden messages: a role inside details or arguments does not decide the kind" 'body_is "{\"customType\":\"async-result\",\"type\":\"custom_message\"}" "$AC"'
+
+# Dispatches keep the JSON-escaped path, never the work copied into both
+# content and details. Two long requests cannot crowd out the user prompt.
+work=$(head -c 70000 /dev/zero | tr '\0' x)
+child='/s/par\"ent\\dir/FlakyRetryTest.jsonl'
+TAN='{"type":"custom_message","customType":"background-tan-dispatch","content":"'"$work"'","details":{"jobId":"bg_1","work":"'"$work"' \"sessionFile\":\"/wrong.jsonl\"","sessionFile":"'"$child"'"}}'
+TAN_STUB='{"customType":"background-tan-dispatch","type":"custom_message","details":{"sessionFile":"'"$child"'"}}'
+printf '%s\n' "$U" "$TAN" "$TAN" "$A" > "$f"
+reader "$f" -1 - $big 65536 1024
+check "named tangent: long work keeps only the escaped path without losing prior facts" 'body_is "$U" "$TAN_STUB" "$TAN_STUB" "$A" && [ "$gap" = 0 ]'
+printf '%s\n' "$TAN" > "$f"
+reader "$f" -1 - $big 100 262144
+check "named tangent: a path stub over the line cap keeps only the kind" 'body_is "{\"customType\":\"background-tan-dispatch\",\"type\":\"custom_message\"}"'
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

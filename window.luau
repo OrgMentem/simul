@@ -3512,8 +3512,8 @@ local real_verbs = {
 	-- that text back after the submit (`through_composer`). Not when that text
 	-- holds an attachment (`simul.attached`): the composer path would refuse,
 	-- and `ask` keeps all of it in omp's recall.
-	ask = function(cx: any, pane: number, text: string): (boolean, string?)
-		local field = read_composer(cx, pane)
+	ask = function(cx: any, pane: number, text: string, literal: boolean?): (boolean, string?)
+		local field = if literal then nil else read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
 		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
 			return through_composer(cx, pane, text, function(composer: simul.Composer)
@@ -4123,10 +4123,9 @@ local fixture_verbs = {
 	keys = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.keys(pane, text)
 	end,
-	-- The fixture's panes draw no omp surface: a command there shows nothing
-	-- and counts as run once it settles.
-	surface = function(_cx: any, _pane: number, _opts: { [string]: any }): any?
-		return nil
+	-- The fixture models native side notes and their refusals, not other command outcomes.
+	surface = function(_cx: any, pane: number, opts: { [string]: any }): any?
+		return fixture.btw_surface(pane, opts.root)
 	end,
 }
 

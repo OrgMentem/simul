@@ -68,6 +68,20 @@ assert(R.lease_merged_fresh(held,101) and not R.lease_merged_fresh(held,121),"me
 Areas.which=which
 function T.run(api)
  api.setup(T.agents,F)
+ do
+  local actions, prompts = {}, {}
+  local editor={id="input",k="editor",p={text="existing pane draft"}}
+  local line={k="row",p={role="omp.composer.line"},c={editor}}
+  local dock={main={k="col",c={{k="col",p={role="omp.editor"},c={line}}}}}
+  local host={session={surface=function(_,_,opts) return if opts.root=="dock" then dock else nil end,
+   event=function(_,_,ev) table.insert(actions,ev) end},
+   agents={ask=function(_,_,text) table.insert(prompts,text) end}}
+  assert(api.steer(host,5,"/btw scope"))
+  assert(#actions==3 and actions[1].text=="/btw scope" and actions[2].act=="submit" and actions[3].text=="existing pane draft" and #prompts==0,
+   "side questions submit in the actual composer and restore its draft")
+  assert(api.ask(host,5,"?help",true))
+  assert(#actions==3 and #prompts==1 and prompts[1]=="?help","a literal option reaches the main prompt even with a composer draft")
+ end
  local focus = F.current.focus
  local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end,window_key=function() return "main" end}
  local Search=require("../lib/search")

@@ -103,6 +103,14 @@ if [ "$skip" = 1 ]; then first_line=2; fi
 head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
 index($0, "{\"type\":\"custom_message\"") == 1 {
   kind = match($0, /"customType":"[^"]*"/) ? substr($0, RSTART, RLENGTH) "," : ""
+  if (kind == "\"customType\":\"background-tan-dispatch\"," &&
+      match($0, /,"details":\{("(jobId|work)":"([^"\\]|\\.)*",)*"sessionFile":/)) {
+    tail = substr($0, RSTART + RLENGTH)
+    if (match(tail, /^"([^"\\]|\\.)*"/)) {
+      stub = "{" kind "\"type\":\"custom_message\",\"details\":{\"sessionFile\":" substr(tail, 1, RLENGTH) "}}"
+      if (length(stub) <= cap) { print stub; next }
+    }
+  }
   print "{" kind "\"type\":\"custom_message\"}"
   next
 }
@@ -610,6 +618,7 @@ type Memo = {
 	pending_hands: { [string]: { C.Hand } },
 	say: string?, -- omp's newest text of the current turn, while it works
 	subs: { C.Subagent }, -- the `task` subagents of the current turn
+	tan_files: { dir: string, paths: { [string]: boolean } }?, -- this session's /tan dispatches across turns
 	started: number?, -- epoch s of the current turn's prompt, when its line was read
 	feed: any?, -- the last validated host payload; never evidence after it expires
 	full: boolean?, -- false when final contains only the judge's tail
@@ -949,6 +958,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		end
 	end
 	memo.subs = Subagents.feed_rows(value)
+	if old ~= nil then memo.tan_files = old.tan_files end
 	memos[pane] = memo
 end
 
@@ -1278,6 +1288,14 @@ function Transcript.subagents(pane: number): { C.Subagent }?
 	return table.clone(memo.subs)
 end
 
+-- A fork inherits transcript entries. Match the full dispatch path so an
+-- inherited notice cannot label a different child with the same name.
+function Transcript.tan_paths(pane: number, dir: string): { [string]: boolean }?
+	local memo = memos[pane]
+	local files = if memo then memo.tan_files else nil
+	return if files and files.dir == dir then files.paths else nil
+end
+
 -- The folder omp keeps a session's subagents in: the session file's path
 -- without `.jsonl`. Each subagent writes `<name>.jsonl` there, and
 -- `<name>.md` (its result) once it is done (omp 18.16, seen 2026-11-05).
@@ -1458,6 +1476,19 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			continue
 		end
 		if entry.type == "custom_message" then
+			if entry.customType == "background-tan-dispatch" and type(entry.details) == "table" then
+				local file = entry.details.sessionFile
+				local dir = Transcript.sub_dir(sessions[pane])
+				local child = if type(file) == "string" then string.match(file, "([^/]+%.jsonl)$") else nil
+				if dir and child and file == dir .. "/" .. child then
+					local files = memo.tan_files
+					if not files or files.dir ~= dir then
+						files = { dir = dir, paths = {} }
+						memo.tan_files = files
+					end
+					files.paths[child] = true
+				end
+			end
 			went_on(fold, entry.customType)
 			continue
 		end

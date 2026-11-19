@@ -21,6 +21,7 @@
 -- nothing here survives it: the dispatch records in the acks do.
 
 local Ask = require("./ask")
+local Btw = require("./btw")
 local C = require("./contracts")
 local Commands = require("./commands")
 local Feed = require("./feed")
@@ -43,7 +44,7 @@ local DOCK_READ = { as = "table", root = "dock", depth = 12, nodes = 300 }
 -- `delivery_error`), or from fixture.verbs in the fixture. A call that raises
 -- returns false and the error.
 export type Verbs = {
-	ask: (cx: any, pane: number, text: string) -> (boolean, string?),
+	ask: (cx: any, pane: number, text: string, literal: boolean?) -> (boolean, string?),
 	-- omp's own paths for text while it works, through its composer (whatever
 	-- is typed there stays): `steer` is its ⏎, which omp takes at its next
 	-- step; `follow_up` its ⌃Q, which waits in omp's queue until the turn
@@ -426,6 +427,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		gen = d.gen,
 		state = d.state,
 		mode = d.mode,
+		literal = d.literal,
 		command = d.command,
 	}
 end
@@ -623,6 +625,8 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	-- transcript's newest node (the receipt reads the user rows after it),
 	-- and whether the transcript already holds the text (a failed read is
 	-- nil), since a transcript omp draws again proves only a new text.
+	local literal = payload ~= nil and payload.literal == true
+	if not literal then text = C.reply_text(agent.program, text) end
 	local text_fp = Actions.fingerprint(text)
 	local before = ctx.verbs.transcript(cx, record.pane, C.TIME.receipt_last)
 	local dispatch: C.Dispatch = {
@@ -636,6 +640,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		gen = ctx.gen,
 		state = "sending",
 		mode = mode,
+		literal = if literal then true else nil,
 	}
 	pending_text[draft] = text
 	dispatched[draft] = true
@@ -1466,8 +1471,10 @@ end
 -- A slash command or code goes through omp's composer as typed there, idle
 -- or working (Tern's `ask` would send a command as a prompt, and hold code
 -- as a pending prompt that refuses every later `ask`).
-local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?): (boolean, string?)
-	if omp_runs(ctx, pane, text, mode) then
+local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?): (boolean, string?)
+	if literal then
+		return ctx.verbs.ask(cx, pane, text, true)
+	elseif omp_runs(ctx, pane, text, mode) then
 		return ctx.verbs.steer(cx, pane, text)
 	elseif mode == "follow_up" then
 		return ctx.verbs.follow_up(cx, pane, text)
@@ -1479,6 +1486,31 @@ end
 
 -- Whether omp runs a text at once: a slash command or code (Contracts.is_command).
 Actions.command = C.is_command
+
+-- Native omp adds the note after it persists the topic. A successful submit
+-- alone proves nothing: omp can return a second question to its composer.
+local function side_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
+	local command = assert(d.command)
+	local rows, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
+	if not rebuilt or command.after == "" then
+		for _, row in rows do
+			local role = if row.p then row.p.role else nil
+			local note = role == "omp.btw.note" or role == "omp.btw.note.active"
+			if not note and role ~= "omp.toast.status" and role ~= "omp.notice.error" then continue end
+			local whole = ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 4, nodes = 50 })
+			local node = if whole and whole.main then whole.main else row
+			if note then
+				local question = Btw.note_question(node)
+				if question ~= nil and Actions.fingerprint(question) == command.question_fp then return "sent", nil end
+			else
+				local words = Commands.text_of(node, Commands.TEXT)
+				if Btw.refusal(words) and command.prior_toast ~= row.id .. ":" .. words then return "failed", words end
+			end
+		end
+	end
+	if ctx.now >= d.deadline then return "unconfirmed", "omp did not confirm the side question" end
+	return "confirming", "Waiting for omp to accept the side question"
+end
 
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
 -- (run it after the window wrote handle's acks), after a fresh read of its agent,
@@ -1574,7 +1606,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			-- card shows the agent idle, and its plain reply goes through omp's
 			-- composer, which takes it as a prompt.
 			local unstarted = d.mode == nil and Feed.unstarted(d.pane)
-			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, d.mode ~= nil or unstarted)
+			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted))
 			local busy = now_state == "working" and not unstarted
 			if not fresh then
 				state, detail = "not_sent", why
@@ -1583,20 +1615,42 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				-- comes after the transcript's newest node now
 				-- (lib/commands.luau), read before the send.
 				local how: C.Mode? = if busy then d.mode elseif now_state == "working" then "steer" else nil
-				local runs = omp_runs(ctx, d.pane, text, how)
-				local name = if runs then (Commands.parse(text) or C.runs_code(text) or (if C.continues(text) then "continue" else nil)) else nil
-				if name ~= nil and Commands.kind(name) ~= "side" then
+				local runs = not d.literal and omp_runs(ctx, d.pane, text, how)
+				local slash, args = Commands.parse(text)
+				local name = if runs then (slash or C.runs_code(text) or (if C.continues(text) then "continue" else nil)) else nil
+				local side = name == "btw" and args ~= ""
+				local alias = if name == "compact" and not not_omp(ctx, d.pane) then Commands.handoff_alias(args) else nil
+				if name ~= nil and (name ~= "btw" or side) then
+					local tree = ctx.verbs.surface(cx, d.pane, MAIN_ROWS)
+					local after = Commands.baseline(tree)
+					local prior_toast: string? = nil
+					if side and tree and tree.main and tree.main.k == "col" then
+						local rows = tree.main.c or {}
+						local tail = rows[#rows]
+						if not tail then
+							after = "" -- A readable empty transcript, not a failed read.
+						elseif tail.p and tail.p.role == "omp.toast.status" then
+							-- omp updates or replaces its last toast instead of appending one.
+							prior_toast = tail.id .. ":" .. Commands.text_of(tail, Commands.TEXT)
+							after = if #rows == 1 then "" else rows[#rows-1].id
+						end
+					end
 					d.command = {
-						name = name,
+						name = if alias ~= nil then "handoff" else name,
 						text = string.sub(text, 1, 600),
-						after = Commands.baseline(ctx.verbs.surface(cx, d.pane, MAIN_ROWS)),
+						after = after,
+						question_fp = if side then Actions.fingerprint(args) else nil,
+						prior_toast = prior_toast,
 						at = ctx.now,
 						beside = busy,
 					}
 				end
 				-- An agent that stopped working takes a plain prompt.
-				local ok, err = deliver(cx, ctx, d.pane, text, how)
-				if ok and d.command ~= nil then
+				local ok, err = deliver(cx, ctx, d.pane, alias or text, how, d.literal)
+				if ok and side then
+					d.deadline = ctx.now + Commands.wait_s("btw")
+					state, detail = side_step(cx, ctx, d)
+				elseif ok and d.command ~= nil then
 					-- What it did shows in omp's surface: `tick` reads it until
 					-- omp shows an outcome (user, 2026-11-11: "if i use
 					-- /handoff the card shows a message about something in the
@@ -1605,11 +1659,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					state, detail = "confirming", Commands.running(d.command.name)
 					d.deadline = ctx.now + Commands.wait_s(d.command.name)
 				elseif ok and runs then
-					-- A side question (`/btw …`) runs in omp at once and never
-					-- shows as a message: its delivery is the receipt (user,
-					-- 2026-11-04: "the steering message remains in the compose,
-					-- even though /btw has popped in the agent pane"); its
-					-- answer shows on the card (lib/btw.luau).
+					-- Bare /btw opens the history; it does not submit a question.
 					state = "sent"
 				elseif ok and not_omp(ctx, d.pane) then
 					-- Tern keeps no transcript of another agent (Claude Code,
@@ -1647,8 +1697,9 @@ end
 -- surface: the transcript nodes after the send, each read whole, the dock's
 -- loader or working label, and what is open over the composer. A command
 -- that shows nothing has run once the agent stopped working SETTLE_S after
--- the send; past the deadline it counts as run too, with nothing to say.
-local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
+-- the send. A background handoff needs evidence even at its deadline.
+local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?): (C.Status, string?)
+	if d.command and d.command.question_fp then return side_step(cx, ctx, d) end
 	local command = d.command :: { name: string, text: string, after: string?, at: number, beside: boolean? }
 	local found, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
 	local rows: { any } = {}
@@ -1662,6 +1713,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string
 	local outcome = Commands.outcome(command.name, command.text, {
 		rows = rows,
 		rebuilt = rebuilt,
+		previous = previous,
 		beside = command.beside == true,
 		working = Commands.working(dock),
 		opened = Commands.opened(layer),
@@ -1669,6 +1721,9 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string
 	})
 	if outcome.state == "pending" then
 		if ctx.now >= d.deadline then
+			if command.name == "handoff" then
+				return "unconfirmed", "omp did not confirm the handoff"
+			end
 			return "sent", "ran in omp"
 		end
 		return "confirming", outcome.detail
@@ -1882,7 +1937,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local ack = out.acks[pick]
 	local d = copy_dispatch(ack.dispatch :: C.Dispatch)
 	if d.command ~= nil then
-		local status, said = command_step(cx, ctx, d)
+		local status, said = command_step(cx, ctx, d, ack.detail)
 		d.state = status
 		local updated: C.Ack = { status = status, gen = ctx.gen, at = ctx.now, detail = said, dispatch = d }
 		out.acks[pick] = updated

@@ -109,4 +109,30 @@ function Btw.pick(records: { Record }, dismissed: { [string]: boolean }?, now: n
 	return best
 end
 
+-- omp 19 adds a native note only after it persists the new topic.
+-- Inspect the heading, never the answer: an answer can quote another question.
+function Btw.note_question(row: any): string?
+	local role = if type(row.p) == "table" then row.p.role else nil
+	if role == "omp.btw.note" or role == "omp.btw.note.active" then
+		for _, head in row.c or {} do
+			if head.p and head.p.role == "omp.btw.note.head" then
+				for _, child in head.c or {} do
+					if child.p and child.p.role == "omp.btw.note.question" and type(child.p.text) == "string" then
+						return child.p.text
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+function Btw.refusal(words: string): boolean
+	return words == "A /btw action is in progress. Please wait."
+		or string.find(words, "A /btw question is still running", 1, true) == 1
+		or words == "No active model available for /btw."
+		or string.find(words, "Cannot open /btw history:", 1, true) == 1
+		or string.find(words, "Could not save /btw history:", 1, true) == 1
+end
+
 return Btw

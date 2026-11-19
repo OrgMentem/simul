@@ -3,13 +3,11 @@
 -- Simul names a role. omp records the role: each model change appends a
 -- `model_change` entry that names it after Ctrl+P or a start on a role
 -- (`omp --model slow`), names none for `default`, and says "temporary" after
--- /switch. The feed writer passes on what omp's own reader returns
--- (`getLastModelChangeRole`; FEED.md `model_role`). omp's Ctrl+P cycle then
--- keeps that role while its selector names the session's model, and
--- otherwise takes the first role in its cycle order that does
--- (`getRoleModelCycle`). The thinking level plays no part: Shift+Tab leaves
--- the role as it is. Read from omp 18.22.0 and probed with `omp --model smol`
--- (2026-11-17).
+-- /switch. The feed distinguishes the displayed pick (`model_role`) from
+-- the raw marker after a primary restore (`cycle_role`). omp's Ctrl+P cycle
+-- keeps the raw role while its selector names the session's model, otherwise
+-- the first matching role in cycle order (`getRoleModelCycle`). Shift+Tab
+-- changes thinking, not the role.
 --
 -- The roles and the cycle order are the user's own (omp's `modelRoles` and
 -- `cycleOrder` settings, which the window keeps in kv `model_roles` and
@@ -94,13 +92,12 @@ function ModelRole.cycle(roles: { [string]: string }, model: string?, role: stri
 	return list, 1
 end
 
--- The role omp counts this session on: the recorded `role` (the feed's
--- `model_role`) while it names the session's model, else the first role in
--- omp's cycle order that names it. Nil when Simul has not read the roles,
--- the model is unknown, or no role names the model (a /switch to another
--- model).
+-- A fallback, prewalk or temporary change assigns no role (omp's modelRoleOf),
+-- even when a role names the same model. Its Ctrl+P position is separate.
+-- Otherwise prefer the recorded role while it names the model, then the
+-- first matching role in the cycle.
 function ModelRole.current(roles: { [string]: string }?, model: string?, role: string?, order: { string }?): string?
-	if roles == nil or model == nil then
+	if roles == nil or model == nil or role == "fallback" or role == "prewalk" or role == "temporary" then
 		return nil
 	end
 	if role ~= nil and model_of(roles, role, model) == model then

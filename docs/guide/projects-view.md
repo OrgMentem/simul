@@ -43,9 +43,10 @@ running session while Simul sees every project with no agent running:
 - **checks**, each failing one with its fixes beside it (under it on the
   phone); the passing ones fold behind `show N passing`. A context file that
   exists but does not load (`CLAUDE.md does not load: .omp/AGENTS.md wins`:
-  fix with agent, open); leftover worktrees of this repo, omp's task folders
-  included (remove, after a second tap); a loaded context file over 4k
-  tokens or 20% of the start (tighten with agent); a probe that failed. *Fix
+  fix with agent, open); leftover Git worktrees and confirmed task clones
+  (remove, after a second tap). Simul lists ovnfs checkouts and task folders
+  that another storage backend owns without a Remove action. Other checks cover a
+  loaded context file over 4k tokens or 20% of the start and a failed probe. *Fix
   with agent* opens the new-agent form in the folder with a brief in its
   message; nothing is sent until you send it.
 - **The start of a new agent**: the tokens omp puts in front of a new

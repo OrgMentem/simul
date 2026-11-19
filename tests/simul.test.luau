@@ -958,6 +958,93 @@ do
 	check("a turn after the reset starts a cache again", after_next ~= nil and after_next.reset == nil and after_next.at == 1e9 + 60)
 end
 
+do
+	local start = 1e12
+	local base = turn(start, "anthropic", "m", 20, 10, { ephemeral5m = 10 }, "2001-09-09T01:46:40Z")
+	base.id = "a"
+	local function refresh(seconds: number, hit: boolean, write: number): any
+		return { type = "model_usage", model = "m", provider = "anthropic",
+			cacheRefresh = { sentAt = start + 1000 * seconds, hit = hit }, usage = { cacheWrite = write } }
+	end
+	local hit = refresh(270, true, 0)
+	hit.timestamp = "2001-09-09T01:51:39Z"
+	local obs = cache.observe({ base, hit })
+	local function state(o: any): cache.State
+		return cache.state({ last = o.at, ttl = o.ttl, reset = o.reset, source = "measured" }, start / 1000 + 310)
+	end
+	check("a +270s refresh of a five-minute cache leaves 260s at +310s", obs ~= nil and state(obs).left == 260)
+	local live = cache.observe({ hit })
+	check("a confirmed hit is usable before the first reply", live ~= nil and live.at == start / 1000 + 270)
+	local answered = cache.observe({ hit, base })
+	check("a reply that started before its refresh keeps the newer clock", answered ~= nil and state(answered).left == 260)
+	local next_request = cache.observe({ hit, turn(start + 320000, "anthropic", "m", 20, 10, nil) })
+	check("a new request does not inherit an earlier refresh clock", next_request ~= nil and next_request.at == start / 1000 + 320)
+	check("refresh completion is not the end of a turn", cache.written({ base, hit }) == start / 1000)
+	check("a refresh cannot revive the prompt from before /clear", cache.observe({ base, { type = "reset_boundary" }, hit }) == nil)
+	local miss = refresh(280, false, 0)
+	local late = cache.observe({ miss, base })
+	check("a refresh miss before the first reply stays cold after that reply", late ~= nil and late.at == start / 1000 and late.reset == "miss")
+	local another_model = cache.observe({ miss, turn(start, "anthropic", "other", 20, 10, nil) })
+	check("a late reply from another model does not inherit the miss", another_model ~= nil and another_model.reset == nil)
+	local empty = refresh(290, true, 200)
+	empty.cacheRefresh = nil
+	local wrong = refresh(295, true, 0)
+	wrong.model = "other"
+	local cold = cache.observe({ base, hit, miss, empty, wrong, hit, { type = "compaction" } })
+	check("a no-write miss stays cold without a false undo deadline", cold ~= nil and cold.at == start / 1000 + 270
+		and state(cold).state == "cold" and state(cold).reason == "miss" and state(cold).undo_until == nil)
+	local wrote = cache.observe({ base, hit, miss, refresh(300, false, 20) })
+	check("a miss that writes the cache starts a warm clock", wrote ~= nil and wrote.reset == nil and state(wrote).left == 290)
+	local compact = cache.observe({ base, hit, { type = "compaction" }, refresh(300, false, 20) })
+	check("a refresh cannot revive compacted context or extend its undo deadline", compact ~= nil and state(compact).state == "cold"
+		and state(compact).undo_until == start / 1000 + 570)
+	local switched = cache.observe({ base, { type = "model_change", model = "anthropic/other" }, hit })
+	check("a refresh cannot undo a model switch", switched ~= nil and state(switched).reason == "model")
+
+	-- Drive the host's real line filter. The decoder returns the matching
+	-- fixture entry, as elsewhere in this suite. The tip is an off-leaf append.
+	local sibling = turn(start, "anthropic", "m", 30, 10, { ephemeral1h = 10 })
+	sibling.id = "sibling"
+	hit.id, hit.parentId, hit.activeLeafId = "hit", "link", "tip"
+	miss.id, miss.parentId, miss.activeLeafId = "miss", "sibling", "tip"
+	local lines = {
+		'{"type":"message","id":"a","parentId":null,"message":{"role":"assistant"}}',
+		'{"type":"message","id":"link","parentId":"a","message":{"role":"toolResult"}}',
+		'{"type":"message","id":"sibling","parentId":"a","message":{"role":"assistant"}}',
+		'{"type":"custom","id":"tip","parentId":"link"}',
+		'{"type":"model_usage","id":"hit","parentId":"link","cacheRefresh":{"hit":true},"activeLeafId":"tip"}',
+		'{"type":"model_usage","id":"miss","parentId":"sibling","cacheRefresh":{"hit":false},"activeLeafId":"tip"}',
+	}
+	local by_line: { [string]: any } = { [lines[1]] = base, [lines[3]] = sibling, [lines[5]] = hit, [lines[6]] = miss }
+	local records = cache.entries(table.concat(lines, "\n"), false, function(line) return by_line[line] end, 1)
+	local selected = cache.observe(records)
+	check("the transcript tail keeps off-leaf outcomes only for the selected prefix", #records == 2
+		and selected ~= nil and state(selected).left == 260)
+	-- The normal refresh was the leaf when written. Later navigation selects
+	-- its parent; another append records that selected tip in the file.
+	hit.activeLeafId = nil
+	lines[5] = '{"type":"model_usage","id":"hit","parentId":"link","cacheRefresh":{"hit":true}}'
+	by_line[lines[5]] = hit
+	selected = cache.observe(cache.entries(table.concat(lines, "\n"), false, function(line) return by_line[line] end, 1))
+	check("a normal refresh still belongs to its parent prefix after navigation", selected ~= nil and state(selected).left == 260)
+	-- A different prompt now descends from link. The later sibling hit did
+	-- not refresh that prompt, even though it shares an older ancestor.
+	lines[4] = '{"type":"message","id":"tip","parentId":"link","message":{"role":"user"}}'
+	selected = cache.observe(cache.entries(table.concat(lines, "\n"), false, function(line) return by_line[line] end, 1))
+	check("a normal refresh from a different prompt does not warm the selected branch", selected ~= nil and selected.at == start / 1000)
+
+	local early = refresh(270, true, 0)
+	early.id, early.parentId = "early", "input"
+	local finished = table.clone(base)
+	finished.parentId = "early"
+	local input = '{"type":"message","id":"input","parentId":null,"message":{"role":"user"}}'
+	local warmed = '{"type":"model_usage","id":"early","parentId":"input","cacheRefresh":{"hit":true}}'
+	local answer = '{"type":"message","id":"a","parentId":"early","message":{"role":"assistant"}}'
+	local row: { [string]: any } = { [input] = { type = "message", id = "input", message = { role = "user" } }, [warmed] = early, [answer] = finished }
+	local overlapping = cache.observe(cache.entries(table.concat({ input, warmed, answer }, "\n"), false, function(line) return row[line] end, 1))
+	check("the bounded tail keeps a refresh that completed before its one retained reply", overlapping ~= nil and state(overlapping).left == 260)
+end
+
 -- cache.rule: sourced lifetimes by provider and model.
 do
 	local anthropic = cache.rule("anthropic", "claude-opus-5-5")
@@ -989,6 +1076,10 @@ do
 	check("a measured lifetime beats the rule", measured ~= nil and measured.ttl == 3600 and measured.source == "measured")
 	local unmeasured_odd = cache.facts(omp, link({ provider = "muse-code", model = "muse-spark-1.3" }), nil)
 	check("no measurement and no rule is unknown", unmeasured_odd == nil)
+	local missed = cache.facts(omp, link({ provider = "muse-code", model = "muse-spark-1.3", reset = "miss" }), nil)
+	local cold = cache.state(missed, 5000)
+	check("a confirmed miss needs no lifetime and promises no deadline", missed ~= nil and cold.state == "cold" and cold.reason == "miss"
+		and cold.ttl == nil and cold.deadline == nil and cold.undo_until == nil and cache.basis(missed) == "lifetime unknown")
 	local measured_odd = cache.facts(omp, link({ provider = "muse-code", model = "muse-spark-1.3", ttl = 1800 }), nil)
 	check("a measurement needs no rule", measured_odd ~= nil and measured_odd.ttl == 1800 and measured_odd.source == "measured")
 	local codex = cache.facts(omp, link({ provider = "openai-codex", model = "gpt-6-astra" }), nil)

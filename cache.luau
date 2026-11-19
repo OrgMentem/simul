@@ -202,8 +202,7 @@ export type Obs = {
 	ttl: number?,
 	provider: string?,
 	model: string?,
-	-- "compaction" or "model" when one happened after that request: the next
-	-- request starts from a cold cache.
+	-- "compaction", "model", or "miss" when the next request starts cold.
 	reset: string?,
 }
 
@@ -226,6 +225,12 @@ local function request_time(entry: any, message: any): number?
 	return cache.iso(entry.timestamp)
 end
 
+local function cache_reply(message: any): boolean
+	if type(message) ~= "table" or message.role ~= "assistant" or message.stopReason == "error" then return false end
+	local usage = message.usage
+	return type(usage) == "table" and ((number_or_nil(usage.cacheRead) or 0) + (number_or_nil(usage.cacheWrite) or 0)) > 0
+end
+
 -- The cache facts of a session from its decoded entries, oldest first:
 --   * the last assistant turn that used the cache (cache tokens read or written)
 --     gives the request time, provider and model;
@@ -237,27 +242,56 @@ function cache.observe(entries: { any }): Obs?
 	local last: { at: number, provider: string?, model: string? }? = nil
 	local reset: string? = nil
 	local ttls: { [string]: number } = {}
+	local last_outcome = 0
+	local latest: { provider: string, model: string, sent: number, touched: number?, missed: boolean, ttl: number? }? = nil
+	local cleared = false
 	for _, entry in entries do
 		if type(entry) == "table" then
 			local kind = entry.type
-			if kind == "message" and type(entry.message) == "table" and entry.message.role == "assistant" then
+			if kind == "message" and cache_reply(entry.message) then
 				local message = entry.message
-				local usage = message.usage
-				if type(usage) == "table" then
-					local used = (number_or_nil(usage.cacheRead) or 0) + (number_or_nil(usage.cacheWrite) or 0)
-					local at = request_time(entry, message)
-					if used > 0 and at ~= nil then
-						local provider = text_or_nil(message.provider)
-						last = { at = at, provider = provider, model = text_or_nil(message.model) }
-						reset = nil
-						local ttl = cache.measured(usage.cttl)
-						if ttl ~= nil then
-							ttls[provider or ""] = ttl
-						end
+				local at = request_time(entry, message)
+				if at ~= nil then
+					local provider = text_or_nil(message.provider)
+					local model = text_or_nil(message.model)
+					local refresh = if latest and latest.provider == provider and latest.model == model and latest.sent >= at then latest else nil
+					latest = refresh
+					last = { at = math.max(at, if refresh then refresh.touched or 0 else 0), provider = provider, model = model }
+					last_outcome = if refresh then refresh.sent else at
+					reset = if refresh and refresh.missed then "miss" else nil
+					cleared = false
+					local ttl = (if refresh then refresh.ttl else nil) or cache.measured(message.usage.cttl)
+					if ttl ~= nil then ttls[provider or ""] = ttl end
+				end
+			elseif kind == "model_usage" and type(entry.usage) == "table"
+				and (not last or reset == "model" or (entry.provider == last.provider and entry.model == last.model)) then
+				local outcome = entry.cacheRefresh
+				local ms = if type(outcome) == "table" then number_or_nil(outcome.sentAt) else nil
+				local provider, model = text_or_nil(entry.provider), text_or_nil(entry.model)
+				if ms and ms > 0 and ms < math.huge and ms / 1000 >= last_outcome and type(outcome.hit) == "boolean" and provider and model then
+					local sent = ms / 1000
+					local prior = if latest and latest.provider == provider and latest.model == model then latest else nil
+					if prior and prior.sent > sent then continue end
+					local cached = outcome.hit or (number_or_nil(entry.usage.cacheWrite) or 0) > 0
+					local touched = if cached then sent elseif prior then prior.touched else nil
+					local ttl = (if cached then cache.measured(entry.usage.cttl) else nil) or (if prior then prior.ttl else nil)
+					latest = { provider = provider, model = model, sent = sent, touched = touched, ttl = ttl, missed = not cached }
+					if not cleared and (reset == nil or reset == "miss") and (last or cached) then
+						if cached then last = { at = sent, provider = provider, model = model } end
+						last_outcome = sent
+						reset = if cached then nil else "miss"
+						if ttl then ttls[provider] = ttl end
 					end
 				end
+			elseif kind == "message" and type(entry.message) == "table" and entry.message.role ~= "assistant" then
+				latest = nil
+			elseif kind == "reset_boundary" then
+				last, reset, latest, cleared = nil, nil, nil, true
+				last_outcome = 0
+				table.clear(ttls)
 			elseif kind == "compaction" then
-				if last ~= nil then
+				latest, cleared = nil, true
+				if last ~= nil and reset == nil then
 					reset = "compaction"
 				end
 			elseif kind == "model_change" then
@@ -266,6 +300,7 @@ function cache.observe(entries: { any }): Obs?
 					local lm = last.model or ""
 					local full = if last.provider ~= nil then last.provider .. "/" .. lm else lm
 					if model ~= full and model ~= lm then
+						latest = nil
 						reset = "model"
 					end
 				end
@@ -282,34 +317,82 @@ function cache.observe(entries: { any }): Obs?
 	return { at = last.at, ttl = ttls[key], provider = last.provider, model = last.model, reset = reset }
 end
 
--- The entries `observe` needs from the tail of a transcript, oldest first:
--- assistant turns, compactions and model changes only, the newest `keep` of
--- them. `truncated` says the text starts inside a line (it was cut from a
--- longer file), so that first line is dropped. `decode` returns nil for a line
--- that is not JSON (one being written right now).
+-- Bounded transcript tail, newest `keep` ordinary cache records plus their
+-- refreshes. A refresh can arrive off-leaf, so use the physical record's
+-- parent (not its activeLeafId) to check ownership on the selected branch.
 function cache.entries(text: string, truncated: boolean, decode: (string) -> any, keep: number): { any }
 	local lines = string.split(text, "\n")
 	if truncated then
 		table.remove(lines, 1)
 	end
+	local leaf: string? = nil
+	local have_leaf = false
+	-- For a child on a sibling path, the owner's prefix holds only until
+	-- the next selected message or structural change, not across a new prompt.
+	local valid_until: { [string]: number } = {}
+	local next_context = math.huge
+	local side: { [any]: number } = {}
+	local function selected(id: string, parent: string?, kind: string, index: number)
+		valid_until[id], leaf = next_context, parent
+		if kind == "message" or kind == "custom_message" or kind == "model_change" or kind == "reset_boundary" or kind == "compaction" then
+			next_context = index
+		end
+	end
 	local found: { any } = {}
+	local ordinary = 0
 	for i = #lines, 1, -1 do
 		local line = lines[i]
-		if
-			string.find(line, '"role"%s*:%s*"assistant"')
-			or string.find(line, '"type"%s*:%s*"compaction"')
-			or string.find(line, '"type"%s*:%s*"model_change"')
-		then
-			local entry = decode(line)
-			if type(entry) == "table" then
-				table.insert(found, 1, entry)
-				if #found >= keep then
-					break
+		if line == "" then continue end
+		local outcome = string.find(line, '"type"%s*:%s*"model_usage"') and string.find(line, '"cacheRefresh"%s*:')
+		local candidate = outcome or string.find(line, '"role"%s*:%s*"assistant"')
+			or string.find(line, '"type"%s*:%s*"compaction"') or string.find(line, '"type"%s*:%s*"model_change"')
+			or string.find(line, '"type"%s*:%s*"reset_boundary"')
+		if not candidate then
+			if not have_leaf and not string.find(line, '"id"%s*:') then continue end
+			-- The ordinary v19 wire header is enough to walk past a large tool
+			-- result. Decode the tip (to validate it) or an unfamiliar layout.
+			if have_leaf then
+				local kind, id, parent = string.match(line, '^{"type":"([^"]+)","id":"([^"]+)","parentId":"([^"]+)"')
+				if id ~= nil then
+					if id == leaf then selected(id, parent, kind, i) end
+					continue
 				end
 			end
 		end
+		local entry = decode(line)
+		if type(entry) ~= "table" then continue end
+		if type(entry.id) == "string" then
+			if not have_leaf then
+				have_leaf = true
+				leaf = entry.activeLeafId or entry.id
+				if entry.activeLeafId == nil and string.match(line, '"activeLeafId"%s*:%s*null%s*}%s*$') then leaf = nil end
+			end
+			if entry.id == leaf then
+				selected(entry.id, entry.parentId, entry.type, i)
+			elseif outcome then
+				side[entry] = i
+			else
+				continue
+			end
+		end
+		if candidate then
+			if entry.type ~= "model_usage" then
+				if ordinary >= keep then break end
+				ordinary += 1
+			end
+			table.insert(found, entry)
+		end
 	end
-	return found
+	local out: { any } = table.create(#found)
+	for i = #found, 1, -1 do
+		local entry = found[i]
+		local index = side[entry]
+		if not index or index < (valid_until[entry.parentId] or 0) then
+			table.insert(out, entry)
+			if index then valid_until[entry.id] = valid_until[entry.parentId] end
+		end
+	end
+	return out
 end
 
 -- The newest omp build stamp (`runtime.version`, which omp writes on every
@@ -335,7 +418,7 @@ function cache.written(entries: { any }): number?
 	for i = #entries, 1, -1 do
 		local entry = entries[i]
 		if type(entry) == "table" then
-			local at = cache.iso(entry.timestamp)
+			local at = if entry.type == "model_usage" or entry.type == "reset_boundary" then nil else cache.iso(entry.timestamp)
 			if at ~= nil then
 				return at
 			end
@@ -348,9 +431,9 @@ end
 export type Facts = {
 	-- Epoch seconds when the cache's clock last started.
 	last: number,
-	-- Lifetime in seconds.
-	ttl: number,
-	-- "compaction" or "model" when an action since `last` dropped the cache.
+	-- Lifetime in seconds; a known reset does not need a known lifetime.
+	ttl: number?,
+	-- "compaction", "model", or "miss" when the next request starts cold.
 	reset: string?,
 	-- Where the lifetime came from: "measured" (the transcript), "rule" (a
 	-- sourced rule) or "estimate" (a rule, with the clock taken from when the
@@ -390,20 +473,19 @@ function cache.state(facts: Facts?, now: number): State
 	if facts == nil then
 		return { state = "unknown" }
 	end
-	local deadline = facts.last + facts.ttl
-	local left = deadline - now
-	local out: State = { state = "warm", deadline = deadline, ttl = facts.ttl, left = left, source = facts.source }
+	local ttl = facts.ttl
 	if facts.reset ~= nil then
-		out.state = "cold"
-		out.reason = facts.reset
-		out.deadline, out.left = nil, nil
-		if facts.reset == "compaction" and left > 0 then
-			out.undo_until = deadline
-		end
-	elseif left <= 0 then
+		local undo = if facts.reset == "compaction" and ttl ~= nil and facts.last + ttl > now then facts.last + ttl else nil
+		return { state = "cold", reason = facts.reset, ttl = ttl, source = facts.source, undo_until = undo }
+	end
+	if ttl == nil then return { state = "unknown" } end
+	local deadline = facts.last + ttl
+	local left = deadline - now
+	local out: State = { state = "warm", deadline = deadline, ttl = ttl, left = left, source = facts.source }
+	if left <= 0 then
 		out.state = "cold"
 		out.reason = "expired"
-	elseif left <= facts.ttl * cache.LAST then
+	elseif left <= ttl * cache.LAST then
 		out.state = "expiring"
 	end
 	return out
@@ -511,10 +593,10 @@ function cache.facts(subject: Subject, link: Link?, override: number?): Facts?
 	if override ~= nil and override > 0 then
 		ttl, source = override, "override"
 	end
-	if ttl == nil then
+	if ttl == nil and reset == nil then
 		return nil
 	end
-	return { last = last, ttl = ttl, reset = reset, source = source, rule = rule }
+	return { last = last, ttl = ttl, reset = reset, source = if ttl == nil then "unknown" else source, rule = rule }
 end
 
 -- Whole minutes left, rounded up, at least 1: "3" for 2 minutes 10 seconds.
@@ -539,6 +621,8 @@ end
 function cache.basis(facts: Facts?): string
 	if facts == nil then
 		return "nothing is known about its cache"
+	elseif facts.ttl == nil then
+		return "lifetime unknown"
 	elseif facts.source == "measured" then
 		return "lifetime measured in its transcript"
 	elseif facts.source == "override" then

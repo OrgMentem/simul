@@ -132,8 +132,8 @@ local function make_verbs(world)
 		table.insert(world.calls, entry)
 	end
 	return {
-		ask = function(_cx, pane, text)
-			log("ask", pane, { text = text })
+		ask = function(_cx, pane, text, literal)
+			log("ask", pane, { text = text, literal = literal })
 			if world.ask_error ~= nil then
 				return false, world.ask_error
 			end
@@ -141,6 +141,8 @@ local function make_verbs(world)
 		end,
 		steer = function(_cx, pane, text)
 			log("steer", pane, { text = text })
+			local question = string.match(text, "^/btw (.+)$")
+			if question and not world.delay_side then table.insert(world.messages[pane], { role = "side", text = question }) end
 			return true, nil
 		end,
 		follow_up = function(_cx, pane, text)
@@ -315,6 +317,13 @@ local function make_verbs(world)
 			local function node(i: number, whole: boolean)
 				local m = all[i]
 				local id = m.id or tostring(i)
+				if m.role == "side" then
+					return { id = id, k = "col", p = { role = "omp.btw.note.active" }, c = if whole then {
+						{ k = "row", p = { role = "omp.btw.note.head" }, c = { { k = "md", p = { role = "omp.btw.note.question", text = m.text } } } },
+					} else nil }
+				elseif m.role == "toast" then
+					return { id = id, k = "text", p = { role = "omp.toast.status", text = m.text } }
+				end
 				if m.role == "error" or m.role == "warning" or m.role == "bash" then
 					local role = if m.role == "bash" then "omp.bash" else "omp.notice." .. m.role
 					return { id = id, k = "row", p = { role = role }, c = if whole then { { id = id .. ".1", k = "text", p = { text = m.text } } } else nil }
@@ -453,9 +462,8 @@ local function final_count(acks): number
 	return n
 end
 
--- A slash command (`/btw …`) runs in omp at once and never shows as a
--- message: its delivery is its receipt. A recall takes the newest queued
--- send back out of omp and stops that send's receipt.
+-- A side question starts beside the turn. Its new note is the receipt.
+-- A recall takes the newest queued send out of omp and stops its receipt.
 do
 	Actions.reset()
 	local world = new_world()
@@ -503,9 +511,22 @@ do
 	local hand_acks = cycle(box({ rec("900.b1.9", "send", { pane = 6, identity = identity(6, "idle"), payload = { text = "/handoff", draft = "900.b1.9" } }) }), nil, hand_ctx)
 	local waiting = ack_of(hand_acks, "900.b1.9")
 	check("handoff: waits, saying what omp does", waiting.status == "confirming" and waiting.detail == "omp is handing off the context" and waiting.dispatch.command.after == "a", show(waiting))
-	table.insert(rows, { id = "b", k = "row", p = { role = "omp.notice.error" }, c = { { id = "b.1", k = "text", p = { spans = { { t = "Handoff failed: Nothing to hand off (already compacted)" } } } } } })
+	table.insert(rows, { id = "b", k = "row", p = { role = "omp.notice.error" }, c = { { id = "b.1", k = "text", p = { spans = { { t = "Compaction failed: Nothing to compact (session too small)" } } } } } })
 	local failed = tick(hand_acks, hand_ctx).acks["900.b1.9"]
-	check("handoff: omp's error is the outcome", failed.status == "failed" and failed.detail == "Handoff failed: Nothing to hand off (already compacted)", show(failed))
+	check("handoff: omp's error is the outcome", failed.status == "failed" and failed.detail == "Compaction failed: Nothing to compact (session too small)", show(failed))
+	-- A native handoff and a card handoff overlap. Only the send whose
+	-- progress we saw before the redraw can claim the completion.
+	local first = send_rec("900.b1.10", 6, "/handoff first", identity(6, "idle"))
+	local first_acks = cycle(box({ first }), nil, hand_ctx)
+	table.insert(rows, { id = "start", k = "toast", p = { role = "omp.toast.status", text = "Compacting context in the background… (esc to cancel)" } })
+	first_acks = tick(first_acks, hand_ctx)
+	local second = send_rec("900.b1.11", 6, "/handoff second", identity(6, "idle"))
+	local second_acks = cycle(box({ second }), nil, hand_ctx)
+	rows = { { id = "end", k = "toast", p = { role = "omp.toast.status", text = "Compaction complete" } } }
+	check("handoff: the confirmed start survives a dispatch round trip and redraw", ack_of(tick(first_acks, hand_ctx), first.id).status == "sent")
+	hand_ctx.now = ack_of(second_acks, second.id).dispatch.deadline
+	check("handoff: a redraw can erase the second refusal; do not credit it with the first completion",
+		ack_of(tick(second_acks, hand_ctx), second.id).status == "unconfirmed")
 	check("slash: plain text waits in omp's queue", ack_of(acks, "900.b1.2").status == "queued")
 	check("slash: only a word after the slash is a command", Actions.command("/btw x") and Actions.command("  /compact") and not Actions.command("/tmp/a.png is broken") and not Actions.command("see /btw"))
 	local recall = rec("900.b1.3", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.2", text = "use the cache" } })
@@ -519,6 +540,106 @@ do
 	world.recall_fails = true
 	local refused = cycle(box({ rec("900.b1.4", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.9", text = "x" } }) }), acks, ctx)
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
+end
+
+-- Background handoff has no user turn to watch. Silence at its deadline is not success.
+for _, pair in { { "/handoff", "/handoff" }, { "/compact handoff", "/handoff" },
+	{ "/compact handoff\u{A0}focus on tests", "/handoff focus on tests" },
+	{ "/compact" .. string.rep(" ", 601) .. "handoff late mode", "/handoff late mode" } } do
+	local text, wire = pair[1], pair[2]
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "working", nil, { program = "omp" }) })
+	local record = send_rec("900.b1.1", 5, text, identity(5, "working"))
+	record.payload.mode = "steer"
+	local acks = cycle(box({ record }), nil, ctx)
+	local ack = ack_of(acks, record.id)
+	check(wire .. " uses the draft-safe command and keeps the original card text in the receipt",
+		ack.status == "confirming" and last_call(world, "steer").text == wire
+			and ack.dispatch.command.name == "handoff" and ack.dispatch.command.text == string.sub(text, 1, 600))
+	ctx.now = ack.dispatch.deadline
+	local expired = ack_of(tick(acks, ctx), record.id)
+	check(wire .. " stays unconfirmed without evidence", expired.status == "unconfirmed" and expired.detail == "omp did not confirm the handoff", show(expired))
+end
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "working", nil, { program = "claude" }) })
+	local record = send_rec("900.b1.1", 5, "/compact handoff", identity(5, "working"))
+	record.payload.mode = "steer"
+	cycle(box({ record }), nil, ctx)
+	check("a non-omp pane keeps the original command", last_call(world, "steer").text == "/compact handoff")
+end
+
+-- The `?` shortcut uses omp's submit action, not Tern's ask or omp's follow-up queue.
+for _, case in {
+	{ "omp", "idle", "?what changed", "steer", "/btw what changed", "sent" },
+	{ "omp", "idle", "\u{FEFF}?\u{A0}café\u{2009}now\u{3000}", "steer", "/btw café\u{2009}now", "sent" },
+	{ "omp", "working", " \t?  why\nnow? \n", "steer", "/btw why\nnow?", "sent" },
+	{ "omp", "idle", " ? \t", "ask", " ? \t", "queued" },
+	{ "omp", "working", "why? now", "follow_up", "why? now", "queued" },
+	{ "claude", "idle", " ?why ", "ask", " ?why ", "sent" },
+	{ "claude", "working", "?why", "follow_up", "?why", "sent" },
+} do
+	Actions.reset()
+	local program, state, input, verb, wire, status = unpack(case)
+	local world = new_world()
+	world.messages[5] = {}
+	local ctx = make_ctx(world, { row(5, state, nil, { program = program }) })
+	local record = send_rec("900.b1.1", 5, input, identity(5, state))
+	if state == "working" then record.payload.mode = "follow_up" end
+	local ack = ack_of(cycle(box({ record }), nil, ctx), record.id)
+	local call = last_call(world, verb)
+	check(program .. " " .. state .. " delivers " .. input, call ~= nil and call.text == wire
+		and count(world, "ask") + count(world, "steer") + count(world, "follow_up") == 1, show(world.calls))
+	check("receipt for " .. input, ack.status == status and (ack.dispatch.command ~= nil) == (string.sub(wire, 1, 5) == "/btw "), show(ack))
+end
+
+-- Old or unrelated notes cannot confirm the question. A refusal keeps the draft;
+-- a new matching note confirms it without waiting for an assistant turn.
+for _, outcome in {"refused", "accepted", "silent"} do
+	Actions.reset()
+	local world = new_world()
+	local refusal = "A /btw question is still running. Open /btw to view it or cancel it first."
+	world.messages[5] = {{role="side", text="again"}, {role="toast", text=if outcome == "refused" then "Ready" else refusal}}
+	world.delay_side = true
+	local ctx = make_ctx(world, {row(5, "working", nil, {program="omp"})})
+	local record = send_rec("900.b1.1", 5, "?again", identity(5, "working"))
+	record.payload.mode = "steer"
+	local acks = cycle(box({record}), nil, ctx)
+	local waiting = ack_of(acks, record.id)
+	check("submit alone does not confirm a side question", waiting.status == "confirming", show(waiting))
+	local draft = { id=record.id, pane=5, mode="steer", state="sending", buf={text="?again"}, sent_text="?again" }
+	local Reply = require("../lib/reply")
+	Reply.on_ack(draft, waiting)
+	check("a pending side question does not leave the field for the queue", draft.buf.text == "?again" and draft.flights == nil)
+	table.insert(world.messages[5], {role="side", text="unrelated"})
+	table.insert(world.messages[5], user("?again"))
+	local expected = if outcome == "accepted" then "sent" elseif outcome == "refused" then "failed" else "unconfirmed"
+	if outcome == "refused" then
+		world.messages[5][2].text = refusal -- omp updates the last status notice in place.
+	elseif outcome == "accepted" then
+		table.insert(world.messages[5], {role="side", text="again"})
+	else
+		ctx.now = waiting.dispatch.deadline
+	end
+	local final = ack_of(tick(acks, ctx), record.id)
+	Reply.on_ack(draft, final)
+	check(outcome .. " side question has the right receipt and draft", final.status == expected
+		and draft.buf.text == (if outcome == "accepted" then "" else "?again"), show(final))
+end
+
+for _, text in {"?help", "/compact", "!ls"} do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, {row(5, "idle", nil, {program="omp"})})
+	local record = send_rec("900.b1.1", 5, text)
+	record.payload.literal = true
+	local ack = ack_of(cycle(box({record}), nil, ctx), record.id)
+	local call = last_call(world, "ask")
+	check("a literal choice reaches only the plain prompt path: " .. text, call and call.literal == true and call.text == text
+		and count(world, "steer") == 0 and ack.status == "queued" and ack.dispatch.command == nil, show(ack))
 end
 
 -- A send to a working agent goes the way the block picked (omp's steer or

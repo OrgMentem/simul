@@ -881,6 +881,7 @@ export type Agent = {
 	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
 	areas: { string }?, -- enabled window poll only; deepest first
 	session: number?,
+	program: string?, -- the pane's program; only omp expands its reply shortcuts
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
@@ -896,7 +897,8 @@ export type Agent = {
 	-- Fresh feed detail for cold-return prices and safe compaction undo.
 	model_key: string?, -- current model, else the last request's provider/model
 	current_model: string?, -- fresh feed.model; nil for older feed writers
-	model_role: string?, -- fresh feed.model_role: omp's own reading of the session's role ("default" when the entry names none, "temporary" after /switch)
+	model_role: string?, -- display role or the marker for an unassigned pick
+	cycle_role: string?, -- raw marker when the Ctrl+P position differs from the display role
 	effort: string?, -- fresh feed.effort: the thinking level it runs at now, for display only
 	session_file: string?,
 	context_tokens: number?,
@@ -1119,12 +1121,13 @@ export type Dispatch = {
 	-- omp shows a steered message after the running tool and a follow-up
 	-- after the turn, so the deadline runs from when the agent stops working.
 	mode: Mode?,
+	literal: boolean?, -- a picked answer for the main agent, not composer input
 	-- A slash command's outcome is read in the pane's surface, not the
 	-- transcript (lib/commands.luau): its name, its text, the newest
 	-- transcript node before the send (nil when that read failed), when it
 	-- went (epoch s), and whether a turn ran then (its notices are not the
 	-- command's).
-	command: { name: string, text: string, after: string?, at: number, beside: boolean? }?,
+	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string? }?,
 }
 
 -- `check`: an answer that went to omp's dialog, while the window waits to see
@@ -1195,9 +1198,8 @@ export type Draft = {
 	-- When this roster first saw the agent still working after the stop, so
 	-- a turn that does not stop gives up after TIME.stop_wait_s (not saved).
 	stop_at: number?,
-	-- A slash command omp refuses while it works (/handoff, /compact;
-	-- lib/commands.luau `check`) sent to a working agent: the text waits in
-	-- its field and goes once the agent is at its prompt.
+	-- A command such as /compact remote waits in the field until the turn ends
+	-- when lib/commands.luau `check` returns "hold".
 	after_turn: boolean?,
 	-- Sends omp took into its queue (a steer or follow-up to a working agent),
 	-- oldest first, pinned over the field until the transcript shows them; the
@@ -2183,10 +2185,64 @@ function Contracts.runs_code(text: string): ("shell" | "python")?
 	return nil
 end
 
+local function composer_space(c: number): boolean
+	-- ECMAScript trim() also strips Unicode spaces and the byte order mark.
+	return (c >= 9 and c <= 13) or c == 32 or c == 0xA0 or c == 0x1680 or (c >= 0x2000 and c <= 0x200A)
+		or c == 0x2028 or c == 0x2029 or c == 0x202F or c == 0x205F or c == 0x3000 or c == 0xFEFF
+end
+
+-- Skip the same separators that omp accepts between a command, mode and focus.
+function Contracts.skip_composer_space(text: string, at: number): number
+	while at <= #text do
+		local c = string.byte(text, at)
+		local next_at = at + 1
+		if c >= 128 then
+			next_at = utf8.offset(text, 2, at) or (#text + 1)
+			-- Dispatch receipts keep only a prefix of the original text.
+			if utf8.len(text, at, next_at - 1) ~= 1 then break end
+			c = utf8.codepoint(text, at)
+		end
+		if not composer_space(c) then break end
+		at = next_at
+	end
+	return at
+end
+
+-- omp trims the argument, but keeps whitespace inside it.
+function Contracts.composer_body(text: string, at: number): string
+	local first = Contracts.skip_composer_space(text, at)
+	local last = #text
+	while last >= first do
+		local start = if string.byte(text, last) < 128 then last else utf8.offset(text, -1, last + 1)
+		if not start or utf8.len(text, start, last) ~= 1 or not composer_space(utf8.codepoint(text, start)) then break end
+		last = start - 1
+	end
+	return string.sub(text, first, last)
+end
+
+-- omp's composer expands `?question` at submit. A bare `?` stays ordinary text.
+function Contracts.reply_text(program: string?, text: string): string
+	if program ~= "omp" then return text end
+	local start = Contracts.skip_composer_space(text, 1)
+	if string.byte(text, start) ~= 63 then return text end
+	local question = Contracts.composer_body(text, start + 1)
+	return if question ~= "" then "/btw " .. question else text
+end
+
+-- The slash and last byte of the command name, before the arguments.
+function Contracts.slash_bounds(text: string): (number?, number?)
+	local at = Contracts.skip_composer_space(text, 1)
+	local first, last = string.find(text, "^/[%w][%w%-_:]*", at)
+	if first and last and (last == #text or Contracts.skip_composer_space(text, last + 1) > last + 1) then
+		return first, last
+	end
+	return nil, nil
+end
+
 -- Whether a text is an omp slash command: `/name`, then a space or the end
 -- (`/btw` answers beside the turn, `/model` opens its picker in the pane).
 function Contracts.is_slash(text: string): boolean
-	return string.match(text, "^%s*/[%w][%w%-_:]*%s") ~= nil or string.match(text, "^%s*/[%w][%w%-_:]*$") ~= nil
+	return Contracts.slash_bounds(text) ~= nil
 end
 
 -- Whether omp takes a text as its continue shortcut: `.` or `c` alone (the

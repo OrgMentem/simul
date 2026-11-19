@@ -37,10 +37,11 @@ In this order, and the shorter one when unsure:
 
 ## The clock
 
-For an omp agent, the start of its last request that used the
-cache (`message.timestamp` of the last assistant turn that read or wrote cache
-tokens; Anthropic counts the lifetime from the start of the request). A compaction
-or a switch to a different model after that turn marks the cache cold at once:
+Simul starts the clock at the last request that read or wrote cache tokens.
+When omp 19 records a background refresh that hit or rewrote the cache,
+Simul restarts the clock at the refresh's send time. A confirmed miss with
+no write makes the cache cold. A failed refresh supplies no new deadline.
+A compaction or a switch to another model also marks the cache cold:
 in 118 compactions in a sample of omp transcripts, 110 were followed by a cold
 turn; model switches, 7 of 10. Other changes (thinking level, mode) are not
 counted: they were followed by a cold turn in 18% of cases or fewer. For an agent

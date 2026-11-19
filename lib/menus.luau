@@ -252,11 +252,10 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	end
 	table.insert(out, COPY)
 	-- omp's own commands, sent as typed in the card's field: what they did
-	-- shows under it (lib/commands.luau). A handoff or a compaction to a
-	-- working agent waits for its turn to end.
+	-- shows under it (lib/commands.luau).
 	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
 		table.insert(out, "-")
-		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off to new session"))
+		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
 		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
@@ -264,10 +263,11 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- Ctrl+P cycle (the user's own roles and order), role first, then
 		-- what changes (ModelRole.target). The role the session runs on now
 		-- (lib/model_role.luau, omp's own rule) has no entry.
-		if roles ~= nil then
+		local cycle = if roles ~= nil then ModelRole.cycle(roles, nil, nil, order) else nil
+		if roles ~= nil and cycle ~= nil and #cycle > 1 then
 			table.insert(out, "-")
 			local now_on = ModelRole.current(roles, agent.current_model, agent.model_role, order)
-			for _, role in (ModelRole.cycle(roles, nil, nil, order)) do
+			for _, role in cycle do
 				local model = roles[role]
 				if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
 					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(roles, role, agent.current_model), "Role")))

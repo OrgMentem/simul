@@ -75,6 +75,26 @@ local under = Subagents.parse_stat("1000 /s/x/A.jsonl\n1001 /s/x/A/A.B.jsonl\n",
 check("parse_stat: find's paths become relative to the folder", under["A.jsonl"] == 1000 and under["A/A.B.jsonl"] == 1001)
 
 do
+	local feed = { subagents = {
+		{ path = "FlakyRetryTest.jsonl", agent = "tan", state = "done" },
+		{ path = "FlakyRetryTask.jsonl", agent = "task", invocation = "task", state = "running" },
+		{ path = "Tan-abcdef.jsonl", agent = "tan", invocation = "task", state = "running" },
+		{ path = "RetryAgain.jsonl", agent = "tan", depth = 1, state = "running" },
+	} }
+	local rows = Subagents.feed_rows(feed)
+	check("feed: a named tangent keeps its name and kind after it finishes", rows[1].name == "FlakyRetryTest" and rows[1].kind == "tan" and rows[1].state == "done")
+	check("feed: a similar task name or a task definition named tan does not make a tangent", rows[2].kind == "agent" and rows[3].kind == "agent" and rows[3].name == "Tan-abcdef" and rows[4].kind == "agent")
+
+	local history = Subagents.rows({
+		files = { ["FlakyRetryTest.jsonl"] = 1001, ["FlakyRetryTask.jsonl"] = 1000, ["Tan-abc.jsonl"] = 999 },
+		tasks = { ["Tan-abc"] = "An ordinary task" },
+		tans = { ["FlakyRetryTest.jsonl"] = true }, working = false, now = 1002,
+	})
+	check("history: only the file named in a dispatch is a tangent", history[1].kind == "tan" and history[1].name == "FlakyRetryTest" and history[2].kind == "agent")
+	check("history: a task call outweighs an old-looking filename", history[3].kind == "agent" and history[3].name == "Tan-abc")
+end
+
+do
 	local feed = {
 		bound_at = 900,
 		turn = { started_at = 1000 },

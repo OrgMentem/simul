@@ -20,6 +20,7 @@
 --   fixture_delivered  { pane, text, at } of every text `ask` took
 
 local C = require("../lib/contracts")
+local Commands = require("../lib/commands")
 local Form = require("../lib/form")
 local Places = require("../lib/places")
 local cache = require("../cache")
@@ -297,6 +298,7 @@ type Mut = {
 	asks: { [string]: AskState },
 	-- The HTML forms the events left as they are now, by pane.
 	forms: { [string]: FormState },
+	sides: { [string]: { serial: number, active_until: number, rows: { any } } },
 	-- The background agents brought here or closed, by pane.
 	gone: { [string]: boolean },
 	cold: { [string]: any },
@@ -304,7 +306,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -313,7 +315,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "gone", "cold" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "sides", "gone", "cold" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -3938,8 +3940,51 @@ local function queue_up(pane: number, text: string): (boolean, string?)
 	return true, nil
 end
 
+-- The native transcript evidence for a side question. Keep the note long
+-- enough to submit a second question while the first still runs.
+function fixture.btw_surface(pane: number, root: string): any?
+	local state = mutations().sides[tostring(pane)]
+	local rows = if state then state.rows else {}
+	if root == "main" then return { main = { id = "main", k = "col", c = rows } } end
+	for _, row in rows do
+		if row.id == root then return { main = row } end
+	end
+	return nil
+end
+
+local function side_note(pane: number, question: string, now: number)
+	local m = mutations()
+	local state = m.sides[tostring(pane)] or { serial = 0, active_until = 0, rows = {} }
+	m.sides[tostring(pane)] = state
+	state.serial += 1
+	local id = "btw." .. state.serial
+	local row
+	if state.active_until > now then
+		row = { id = id, k = "text", p = { role = "omp.toast.status",
+			text = "A /btw question is still running. Open /btw to view it or cancel it first." } }
+	else
+		state.active_until = now + HELD_S
+		row = { id = id, k = "col", p = { role = "omp.btw.note.active" }, c = {
+			{ k = "row", p = { role = "omp.btw.note.head" }, c = {
+				{ k = "md", p = { role = "omp.btw.note.question", text = question } },
+			} },
+		} }
+	end
+	table.insert(state.rows, row)
+	if #state.rows > 12 then table.remove(state.rows, 1) end
+	put(K.mut, m)
+end
+
 function verbs.steer(pane: number, text: string): (boolean, string?)
 	record("steer", pane)
+	local name, question = Commands.parse(text)
+	if name == "btw" and question ~= "" and fixture.enabled then
+		local now = os.time()
+		local view = find(pane, now)
+		if view == nil or (view.state ~= "working" and view.state ~= "idle") then return false, "the agent is not ready" end
+		if fixture.send_outcome() == "sent" then side_note(pane, question, now) end
+		return true, nil
+	end
 	return queue_up(pane, text)
 end
 

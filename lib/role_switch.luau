@@ -23,8 +23,8 @@ export type Plan = { chord: string?, presses: number, why: string? }
 
 -- The next press toward `target`: its chord and how many presses remain.
 -- `presses` 0 with no `why`: the session is on the role.
-function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, model: string?, role: string?, target: string, order: { string }?): Plan
-	local list, at = ModelRole.cycle(roles, model, role, order)
+function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, model: string?, role: string?, target: string, order: { string }?, cycle_role: string?): Plan
+	local list, at = ModelRole.cycle(roles, model, cycle_role or role, order)
 	local to = table.find(list, target)
 	if to == nil then
 		return { presses = 0, why = "omp's Ctrl+P cycle has no " .. target .. " role" }
@@ -33,10 +33,13 @@ function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, mo
 		return { presses = 0 }
 	end
 	local n = #list
+	if n == 1 then
+		return { presses = 0, why = "omp needs at least two roles to cycle" }
+	end
 	local forward, backward = (to - at) % n, (at - to) % n
 	if forward == 0 then
-		-- omp stands on the role's place in its cycle but on another model
-		-- (a /switch): a full turn round brings it back to the role.
+		-- A temporary pick can share the target's cycle position without
+		-- assigning that role. Return to this position through the cycle.
 		forward, backward = n, n
 	end
 	local next_chord = OmpKeys.typeable(keys.model_next)
@@ -66,7 +69,7 @@ export type Deps = {
 local running: { [number]: boolean } = {}
 
 local function seen(agent: any): string
-	return tostring(agent.current_model) .. "\1" .. tostring(agent.model_role)
+	return tostring(agent.current_model) .. "\1" .. tostring(agent.model_role) .. "\1" .. tostring(agent.cycle_role)
 end
 
 -- Starts a switch of `pane` to role `target`; a second switch of the same
@@ -80,7 +83,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			running[pane] = nil
 			return
 		end
-		local plan = RoleSwitch.plan(deps.roles, deps.keys, agent.current_model, agent.model_role, target, deps.order)
+		local plan = RoleSwitch.plan(deps.roles, deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
 		if plan.presses == 0 then
 			running[pane] = nil
 			if plan.why ~= nil then deps.notice("Role not switched: " .. plan.why) end

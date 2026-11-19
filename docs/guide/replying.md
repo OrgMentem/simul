@@ -111,44 +111,44 @@ the agent pane"). So it skips **How should omp take it?** (the user: "sending
 a /btw message is async so the queueing options shouldn't apply") and goes
 through omp's composer for an idle agent too (never as a prompt).
 
+On an omp card, `?question` asks the same side question as `/btw question`.
+The card waits for omp to show the question before it clears the draft.
+If omp refuses the question, the draft stays. A bare `?`, a selected reply
+option, and a message for another agent keep their literal text.
+
 *What it did* (0.88.0; the user: "if i use /handoff the card shows a message
 about something in the agents pane"). The card says what omp showed, in
-omp's own words, under the field (`lib/commands.luau`). Right before the
+omp's own words, above the field (`lib/commands.luau`). Right before the
 send the window notes the newest node of omp's transcript in the pane's
 surface (`cx.session:surface`); then, about once a second, it reads the
 nodes omp added after it, omp's dock and what opened over its composer:
 
 | omp shows | The card says |
 | --- | --- |
-| a warning or an error notice | omp's words in red, and the text stays in the field (`Handoff failed: Nothing to hand off (already compacted)`, `Wait for the current response to finish or abort it before handing off.`) |
+| a warning or an error notice | omp's words in red; the text stays in the field |
 | a compaction (`/handoff`, `/compact`) | `context handed off · 66K → 10K tokens` |
 | a status toast | its first sentence (`/switch`: `Session-only model: openai-codex/gpt-6.1-terra.`) |
 | a picker or a screen over its composer | `omp opened Models in its pane` (bare `/model`) |
 | the text as your message (omp has no such command) | `omp has no /name command: it sent the text to the model` |
-| its loader | the loader's words (`Generating handoff…`) beside the breathing arrow; Simul's own (`omp is handing off the context`) until it shows |
-| nothing, 3 s after the send, with the agent at its prompt | `ran in omp` |
+| a handoff starts | `Compacting context in the background…`; the card keeps waiting for completion |
+| nothing, 3 s after an ordinary command, with the agent at its prompt | `ran in omp` |
 
-A handoff or a compaction is read for up to 5 minutes (omp asks the model
-for a summary first), any other command for 30 s; then it is `ran in omp`.
-A side question (`/btw`) keeps its own box (below). An automatic
-compaction's warnings (`compaction: …`) are omp's own, never a command's
-failure, and so are a running turn's notices: for a command sent beside
-a turn only a notice that names `/handoff` or `/compact` (`handing off`,
-`Compaction failed`) counts, so a model fallback is no `/switch` failure. When
-the noted node could not be read, no node counts as new; when omp drew
-the transcript again, only a compaction among its newest nodes counts,
-and only for `/handoff` or `/compact`.
+Simul waits up to five minutes for a context command and 30 seconds for
+other commands. It reports a handoff as unconfirmed if omp shows no result.
+The card uses omp's handoff progress and completion notices. An old divider,
+another handoff's completion, or the end of the current turn does not confirm
+this handoff. A side question (`/btw` or `?question`) keeps its own box below.
 
-*Held and refused.* omp refuses `/handoff` and `/compact` while a turn
-runs, so a working agent's card holds them: the field keeps the text, a
-clock and `After this turn` show under it, its × drops it, and it goes
-once the agent is at its prompt. `/model NAME` never goes: omp's `/model`
+*Held and refused.* `/handoff` and `/compact handoff` prepare a summary in
+the background, in the same session. The current response continues. For other
+compaction modes the card keeps the text with a clock and `After this turn`;
+its × cancels the held command. `/model NAME` never goes: omp's `/model`
 takes no name, and omp sent `/model haiku` to the model as a message; the
 notice names `/switch NAME`, which sets this session's model.
 
 *From the menu* (0.88.0): an omp card's menu (right-click, or touch and
-hold), for an agent at its prompt or working, has **Hand off to new
-session** (`/handoff`), **Compact context** (`/compact`) and, in a group of
+hold), for an agent at its prompt or working, has **Hand off context**
+(`/handoff`), **Compact context** (`/compact`) and, in a group of
 their own, **Switch to MODEL (ROLE)** for omp's default, smol and slow roles
 (`/switch MODEL`; read from omp's config at most every 30 s).
 A closed card marks context at 85 % or more with a red percentage;

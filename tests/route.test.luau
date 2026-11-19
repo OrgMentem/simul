@@ -84,6 +84,7 @@ do
 	check("⇥ in the editor goes to the editor", act_of(Route.key(state, { name = "tab" })) == "edit")
 	check("⌃n in the editor goes to the editor", act_of(Route.key(state, { name = "2", ctrl = true })) == "edit")
 	check("a letter types", act_of(Route.key(state, { name = "x", text = "x" })) == "edit")
+	check("the editor takes a question mark as draft text", act_of(Route.key(state, { name = "?", text = "?" })) == "edit")
 
 	local empty = make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "   ") } })
 	check("⌘⏎ on a blank draft sends nothing", act_of(route(empty, { name = "enter", meta = true })) ~= "send")

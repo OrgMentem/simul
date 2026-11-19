@@ -1,7 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/commands.test.luau
--- The surfaces come from a real omp 18.18.8 in a Tern 0.9.14 sandbox
--- (tests/samples/commands.luau, 2026-11-11).
+-- The captured surfaces come from tests/samples/commands.luau. The handoff
+-- cases use omp 19's command-controller notices and native compaction label.
 local Commands = require("../lib/commands")
 local json = require("./helpers/json")
 local samples = require("./samples/commands")
@@ -21,11 +21,12 @@ local function tree(name: string): any
 end
 
 -- What the window does: the rows after the send, then the outcome.
-local function outcome(name: string, text: string, main: any, after: string?, dock: any?, layer: any?, settled: boolean?, beside: boolean?)
+local function outcome(name: string, text: string, main: any, after: string?, dock: any?, layer: any?, settled: boolean?, beside: boolean?, previous: string?)
 	local rows, rebuilt = Commands.new_rows(main, after)
 	return Commands.outcome(name, text, {
 		rows = rows,
 		rebuilt = rebuilt,
+		previous = previous,
 		beside = beside == true,
 		working = Commands.working(dock),
 		opened = Commands.opened(layer),
@@ -41,10 +42,14 @@ check("parse: a path or a word is no command", Commands.parse("/tmp/x is a path"
 check("parse: a name runs into other text", Commands.parse("/btw?") == nil)
 
 -- What the roster does before a send.
-check("check: a handoff to a working agent waits for its turn to end", Commands.check("/handoff", true) == "hold")
-check("check: a compaction too", Commands.check("/compact soft", true) == "hold")
-check("check: restoring context waits for the turn to end", Commands.check("/simul-uncompact full", true) == "hold")
-check("check: an idle agent takes them now", Commands.check("/handoff", false) == "send")
+for _, text in { "/handoff", "/handoff focus on tests", "/compact handoff", "/compact HANDOFF\tfocus on tests",
+	"/compact handoff\u{A0}focus", "\u{FEFF}/compact\u{2009}handoff\u{3000}focus" } do
+	check("check: send now, working or idle: " .. text, Commands.check(text, true) == "send" and Commands.check(text, false) == "send")
+end
+for _, text in { "/compact", "/compact soft", "/compact remote", "/compact snapcompact", "/compact handoffs",
+	"/compact handoff\u{200B}focus", "/compact focus on handoff", "/shake", "/simul-uncompact full" } do
+	check("check: hold only while working: " .. text, Commands.check(text, true) == "hold" and Commands.check(text, false) == "send")
+end
 check("check: a side question goes beside the turn", Commands.check("/btw what now?", true) == "send")
 local verdict, why = Commands.check("/model haiku", false)
 check("check: /model with a name is refused, with /switch named", verdict == "refuse" and why ~= nil and string.find(why, "/switch haiku", 1, true) ~= nil)
@@ -56,24 +61,58 @@ check("baseline: the newest row", Commands.baseline(tree("typed_before")) == "1u
 check("baseline: a read of every region", Commands.baseline({ main = tree("typed_before") }) == "1u")
 check("baseline: no transcript, none", Commands.baseline(nil) == nil and Commands.baseline({ id = "main", k = "col" }) == nil)
 
--- A handoff to a working agent: omp refuses it with a warning.
-local refused = outcome("handoff", "/handoff", tree("refused"), "x", nil, nil, false, true)
-check("refused: failed, in omp's words, also beside a turn", refused.state == "failed" and refused.detail == "Wait for the current response to finish or abort it before handing off.", refused.detail)
-
--- A handoff with nothing to hand off: omp's error.
-local failed = outcome("handoff", "/handoff", tree("failed"), "z")
-check("failed: omp's error", failed.state == "failed" and failed.detail == "Handoff failed: Nothing to hand off (already compacted)", failed.detail)
-
--- A handoff on its way: nothing new in the transcript, the loader in the dock.
-local running = outcome("handoff", "/handoff", tree("running_main"), "2n", tree("running_dock"))
-check("running: pending, the loader's words without the key hint", running.state == "pending" and running.detail == "Generating handoff…", running.detail)
-local quiet = outcome("handoff", "/handoff", tree("running_main"), "2n", nil, nil, false)
-check("running: no loader yet, Simul's own words", quiet.state == "pending" and quiet.detail == Commands.running("handoff"))
-
--- The handoff done: omp drew the transcript again, so the send's row is gone,
--- and the compaction is among the newest rows.
-local done = outcome("handoff", "/handoff", tree("handed_off"), "2n")
-check("handed off: sent, with the tokens", done.state == "sent" and done.detail == "context handed off · 66K → 10K tokens", done.detail)
+-- Unlike foreground compaction, handoff starts with a toast, not a dock
+-- loader. Both spellings use omp's compaction errors and completion toast.
+local function status(id, words)
+	return { id = id, k = "toast", p = { role = "omp.toast.status", text = words } }
+end
+local function notice(role, words)
+	return { id = "error", k = "row", p = { role = role }, c = { { k = "text", p = { spans = { { t = words } } } } } }
+end
+local function divider(label)
+	return { id = "cut", k = "section", p = { role = "omp.compaction", head = {
+		{ t = label }, { t = " · 66K" }, { t = " → " }, { t = "10K tokens" },
+	} } }
+end
+for _, text in { "/handoff keep the plan", "/compact handoff keep the plan" } do
+	local command = Commands.parse(text)
+	local function receipt(rows, after, previous)
+		return outcome(command, text, { k = "col", c = rows }, after or "base", tree("turn_dock"), tree("picker_layer"), true, true, previous)
+	end
+	local base = { id = "base", k = "card" }
+	local started = status("start", "Compacting context in the background… (esc to cancel)")
+	local complete = status("end", "Compaction complete")
+	local handed = divider("Handed-off")
+	local noise = { base, status("switch", "Session-only model: x/y."),
+		notice("omp.notice.warning", "The tool could not handle compact input"), divider("Soft-compacted"),
+		{ id = "note", k = "text", p = { text = "Compaction complete" } },
+		{ id = "reply", k = "col", p = { role = "omp.assistant" } } }
+	local quiet = receipt(noise)
+	check(text .. ": the turn, picker, other toasts and end of the turn prove nothing",
+		quiet.state == "pending" and quiet.detail == Commands.running("handoff"), quiet.detail)
+	table.insert(noise, started)
+	local running = receipt(noise)
+	check(text .. ": the start toast is progress, even after the turn settles",
+		running.state == "pending" and running.detail == "Compacting context in the background…", running.detail)
+	for _, refusal in {
+		notice("omp.notice.warning", "Context compaction is already in progress"),
+		notice("omp.notice.warning", "Nothing to compact (no messages yet)"),
+		notice("omp.notice.error", "Compaction failed: Nothing to compact (session too small)"),
+		notice("omp.notice.error", "Compaction cancelled"),
+	} do
+		local refused = receipt({ base, started, refusal, handed, complete })
+		check(text .. ": a refusal wins over another handoff's completion",
+			refused.state == "failed" and refused.detail == Commands.text_of(refusal, Commands.TEXT), refused.detail)
+	end
+	check(text .. ": completion toast", receipt({ base, started, complete }).detail == "Compaction complete")
+	check(text .. ": an earlier completion is not the new handoff's", receipt({ base, complete, started }).state == "pending")
+	local cut = receipt({ base, started, handed })
+	check(text .. ": a fresh handoff divider shows its token counts", cut.state == "sent" and cut.detail == "context handed off · 66K → 10K tokens")
+	check(text .. ": a rebuild can erase this command's refusal and show the first handoff's result",
+		receipt({ handed, complete }, "gone").state == "pending" and receipt({ started, handed, complete }, "gone").state == "pending")
+	local rebuilt = receipt({ handed, complete }, "gone", running.detail)
+	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == cut.detail)
+end
 
 -- /switch: a toast, its first sentence.
 local switched = outcome("switch", "/switch openai-codex/gpt-6.1-terra", tree("switched"), "2k")
@@ -120,7 +159,7 @@ check("no baseline: old rows are not the outcome", outcome("switch", "/switch x"
 -- context command.
 local redrawn = outcome("switch", "/switch x", tree("handed_off"), "gone", nil, nil, true)
 check("drawn again: another command's look ignores the old rows", redrawn.detail == "ran in omp", redrawn.detail)
-check("drawn again: an old notice is no failure", outcome("handoff", "/handoff", tree("failed"), "gone", nil, nil, true).state == "sent")
+check("drawn again: an old notice does not resolve a handoff", outcome("handoff", "/handoff", tree("failed"), "gone", nil, nil, true).state == "pending")
 
 -- A text with runs of space matches its message as drawn.
 local spaced = { id = "main", k = "col", c = {
@@ -188,5 +227,5 @@ check("continue: a lone c as your message went to the model", Commands.outcome("
 check("continue: another message with a c in it is not it", Commands.outcome("continue", "c", look({ user_row("u", "check the cache") })).state == "pending")
 
 if failures > 0 then
-	print(failures .. " check(s) failed")
+	error(failures .. " check(s) failed")
 end

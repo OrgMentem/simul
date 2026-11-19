@@ -195,12 +195,10 @@ do
 	check("a modified role set: its own roles in its own order, none outside the cycle", table.concat(seen, " ") == "deep fast", table.concat(seen, " "))
 end
 do
-	-- The role the session runs on has no switch entry: omp's recorded role
-	-- while it names the model, else the first role in omp's cycle order that
-	-- does (lib/model_role.luau). The thinking level plays no part.
+	-- Hide the active role's entry, but no entry for a temporary pick.
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
-	local function switches(model: string, role: string?): string
-		local m = Menus.agent(agent(24, "working", "working", { omp = current, current_model = model, model_role = role }), "agents", NOW, user) or {}
+	local function switches(model: string, role: string?, roles: { [string]: string }?): string
+		local m = Menus.agent(agent(24, "working", "working", { omp = current, current_model = model, model_role = role }), "agents", NOW, roles or user) or {}
 		local out = {}
 		for _, e in m do
 			if type(e) == "table" and e.id ~= nil and string.find(e.id, "role-switch=", 1, true) ~= nil then
@@ -210,8 +208,9 @@ do
 		return table.concat(out, " ")
 	end
 	check("on slow (recorded): no slow entry", switches("anthropic/claude-opus-5-5", "slow") == "smol default", switches("anthropic/claude-opus-5-5", "slow"))
-	check("after a /switch on opus: omp counts it default", switches("anthropic/claude-opus-5-5", "temporary") == "smol slow", switches("anthropic/claude-opus-5-5", "temporary"))
+	check("a temporary pick on default's model hides no role", switches("anthropic/claude-opus-5-5", "temporary") == "smol default slow", switches("anthropic/claude-opus-5-5", "temporary"))
 	check("a model no role names hides nothing", switches("openai/gpt-x", "temporary") == "smol default slow", switches("openai/gpt-x", "temporary"))
+	check("a single-role cycle offers no switch from a temporary pick", switches("a/b", "temporary", { default = "a/b" }) == "")
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))

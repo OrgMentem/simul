@@ -97,7 +97,9 @@ function V.cancel(roster: any, pane: number)
 	local pending = s.held[pane]
 	if pending ~= nil and pending.offer ~= nil and not pending.chosen then log(roster, pending.offer, "choice", "cancel") end
 	if pending ~= nil then
-		restore_text(roster, pane, pending.text)
+		-- A send drawn for a turn the card no longer asks (`still`: a quick
+		-- reply's option or a sign-in's done) leaves no text behind.
+		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		-- The drawer that held the message closes with it.
@@ -113,6 +115,7 @@ end
 
 local function valid(roster: any, pane: number, pending: any): boolean
 	if state(roster.ui).held[pane] ~= pending then return false end
+	if pending.still ~= nil and not pending.still() then return false end
 	local agent = agent_of(roster, pane)
 	local summary = if agent ~= nil then Cold.summary(agent.compaction) else nil
 	local draft = roster.ui.drafts[tostring(pane)]
@@ -130,6 +133,13 @@ end
 local function deliver(roster: any, pane: number, pending: any)
 	local s = state(roster.ui)
 	if s.held[pane] ~= pending then return end
+	-- The card asks something else now (`still`): the send goes nowhere and
+	-- leaves neither its text nor a bypass behind.
+	if pending.still ~= nil and not pending.still() then
+		V.cancel(roster, pane)
+		redraw(roster)
+		return
+	end
 	s.held[pane], s.bypass[pane] = nil, pending.text
 	restore_text(roster, pane, pending.text)
 	pending.send(pending.text)
@@ -278,7 +288,9 @@ V.calls = function(_pane: number): number? return nil end
 
 -- Called before Reply.action creates a send record. The recommender runs in
 -- the window, not the block that the phone shares with the Mac.
-function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> ()): boolean
+-- `still`: the send was drawn for one turn (roster.luau do_send); it is
+-- checked again before the held message goes or comes back to the field.
+function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?): boolean
 	local s, pane = state(roster.ui), agent.pane
 	if s.bypass[pane] == text then s.bypass[pane] = nil; return false end
 	if C.is_command(text) or string.find(text, "%S") == nil or agent.state ~= "idle" then return false end
@@ -296,7 +308,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	if plan ~= nil then
 		s.plan[pane], s.pop[pane] = nil, nil
 		pending = { text = text, session = agent.omp_session, compaction = (f.summary :: Cold.Compaction).id, send = send, command = run,
-			draft_text = draft_text(roster.ui, pane) }
+			draft_text = draft_text(roster.ui, pane), still = still }
 		pending.offer = Cold.offer(f, agent, Cold.decide(f.summary :: Cold.Compaction, text, nil))
 		s.held[pane] = pending
 		log(roster, pending.offer, "choice", plan.way)
@@ -313,7 +325,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	if warm ~= nil then
 		local summary = f.summary :: Cold.Compaction
 		pending = { text = text, session = agent.omp_session, compaction = summary.id, send = send, command = run,
-			draft_text = draft_text(roster.ui, pane) }
+			draft_text = draft_text(roster.ui, pane), still = still }
 		pending.offer = Cold.offer(f, agent, warm)
 		s.held[pane] = pending
 		local follow = data(context(roster)).settings.ask == "follow"
@@ -350,7 +362,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	local id = tostring(roster.pane) .. ":" .. tostring(tern.now()) .. ":" .. tostring(s.sequence)
 	pending = { id = id, text = text, session = agent.omp_session, compaction = f.summary.id,
 		stage = "waiting", send = send, command = run, draft_text = draft_text(roster.ui, pane),
-		model = agent.current_model, role = agent.model_role }
+		model = agent.current_model, role = agent.model_role, still = still }
 	s.held[pane], s.pop[pane] = pending, nil
 	Kv.set(tern, Bridge.request_key(roster.pane), { id = id, at = os.time(), pane = pane,
 		window = agent.window or (if roster.list ~= nil then roster.list.window else "main"),

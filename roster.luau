@@ -3782,7 +3782,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
 		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still) end,
-		function(command) do_send(roster, pane, "/" .. command, nil) end) then
+		function(command) do_send(roster, pane, "/" .. command, nil) end, still) then
 		save_now(roster)
 		leave_editor(roster)
 		return

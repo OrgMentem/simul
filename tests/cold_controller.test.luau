@@ -277,6 +277,23 @@ do
 end
 
 do
+	-- A send drawn for one turn (a sign-in's done, roster.luau `still`) held
+	-- by the cold cache: when the card asks something else, nothing goes, no
+	-- text comes back to the field and no bypass stays.
+	local roster, agent, calls = make()
+	agent.cache.undo_until = os.time() + 3000
+	local draft = Reply.draft(roster.ui, agent, 1)
+	local sent, asks = {}, true
+	check("a send drawn for one turn is held like any other",
+		V.hold(roster, agent, "Done, I signed in.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls), function() return asks end) == true)
+	asks = false
+	V.sync(roster)
+	check("the card asks something else: the held send is dropped, its text not restored", #sent == 0 and draft.buf.text == "")
+	check("and no bypass stays: the same text is held again",
+		V.hold(roster, agent, "Done, I signed in.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls), function() return true end) == true and #sent == 0)
+end
+
+do
 	-- The full context still cached: a send with no plan asks at once, with
 	-- no judge, on the Context step, the keys on the recommended row
 	-- (Cold.decide_warm); "Never" follows it.

@@ -169,6 +169,10 @@ local function native_checked(s: PaneState, name: string, value: string, on: boo
 		end
 		if client ~= nil and client ~= on then
 			held.bump[value] = (held.bump[value] or 0) + 1
+			-- DIAGNOSTIC (0.184.1, lib/drawer.luau `trace`): a control drawn anew.
+			pcall(function()
+				(tern :: any).log.warn("simul roster: native redraw", name, value, "answer=" .. tostring(on), "phone=" .. tostring(client))
+			end)
 		end
 		held.client[value] = on
 		held.drawn[value] = on

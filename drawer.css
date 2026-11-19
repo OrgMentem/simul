@@ -145,10 +145,10 @@
 	background-color: color-mix(in srgb, var(--l1) 60%, transparent);
 }
 
-/* The dialog keys' row, as omp's selected row. */
+/* The dialog keys' row: a tint only (user, 2026-11-19, of 0.184.0's
+   accent edge: a left border is an antipattern). */
 .ar-dw .ar-dw-row.is-sel {
 	background-color: var(--l1);
-	box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .ar-dw .ar-dw-row:active {

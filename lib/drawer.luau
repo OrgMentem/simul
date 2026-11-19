@@ -362,9 +362,25 @@ end
 -- the card draws again; one they did not take draws the answers at once. A
 -- radio in omp 19's open field that the answers took also moves on
 -- (`go_on`). True when the event was the drawer's.
+-- DIAGNOSTIC (0.184.1, user, 2026-11-19: "I tap a toggle and it instant
+-- switches, then reverts", not seen in a sandbox): one log line per native
+-- change from the drawer, with what the client sent and what the card made
+-- of it. Goes once the cause is known.
+local function trace(ev: any, outcome: string)
+	local values = if type(ev.values) == "table" and type(ev.name) == "string" then ev.values[ev.name] else nil
+	local vtext = if type(values) == "table" then "[" .. table.concat(values :: any, ",") .. "]" else tostring(values)
+	pcall(function()
+		tern.log.warn("simul roster: native change", outcome, "name=" .. tostring(ev.name), "value=" .. tostring(ev.value),
+			"checked=" .. tostring(ev.checked), "values=" .. vtext, "id=" .. tostring(ev.id))
+	end)
+end
+
 function Drawer.change(roster: any, ev: any): boolean
 	local pane, gen, j, pills = group_of(ev)
 	if hooks == nil or pane == nil or gen == nil or j == nil then
+		if type(ev.id) == "string" and string.find(ev.id, ".ask.drawer", 1, true) ~= nil then
+			trace(ev, "not-ours")
+		end
 		return false
 	end
 	local value = tostring(ev.value)
@@ -372,6 +388,7 @@ function Drawer.change(roster: any, ev: any): boolean
 	local agent = agent_of(roster, pane)
 	local n = tonumber(value)
 	if agent == nil or not VDrawer.native_current(roster.ui, pane, gen, ev.name) or (value ~= "other" and n == nil) then
+		trace(ev, if agent == nil then "no-agent" elseif n == nil and value ~= "other" then "no-value" else "stale")
 		Drawer.refuse(roster, ev)
 		return true
 	end
@@ -391,6 +408,7 @@ function Drawer.change(roster: any, ev: any): boolean
 	local taken = field ~= nil
 		and (if value == "other" then field.other_on == true or (field.own or "") ~= "" else (field.picked[n :: number] == true) == (ev.checked ~= false))
 	VDrawer.native_changed(roster.ui, pane, ev.name, value, ev.checked ~= false, radio, not taken)
+	trace(ev, if taken then "taken" else "not-taken")
 	tern.timer(VDrawer.NATIVE_HOLD_MS + 30, function()
 		pcall(function()
 			roster.cx:render()

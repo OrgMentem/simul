@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.184.1
+
+- **The dialog keys' row is a tint only** (user, 2026-11-19: "you changed
+  the style - added a left border (antipattern)"). 0.184.0 drew it with a
+  2 px accent edge; drawer.css now gives it the row tint alone.
+- **Diagnostic for a pick that reverts** (the user: "I tap a toggle and it
+  instant switches, then reverts", on the ask that waited from before the
+  release; not seen in a sandbox, also not after an omp restore there).
+  Each native change in the drawer logs one `simul roster: native change`
+  line (what the client sent, and taken, not-taken, stale, no-value,
+  no-agent or not-ours), and a control drawn anew logs `native redraw`.
+  The lines go once the cause is known.
+
 ## Changes in 0.184.0
 
 - **A form's answers check on the phone at the tap** (user, 2026-11-19:

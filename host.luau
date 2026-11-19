@@ -180,6 +180,7 @@ type Link = {
 	feed_seq: number?,
 	feed_value: any?,
 	detail_facts: Contracts.TurnFacts?,
+	read_gen: number?, -- grows when the transcript read must start over; a read in its slices stops
 }
 
 local links: { [number]: Link } = {}
@@ -1380,12 +1381,12 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
 		return done()
 	end
-	local feed_key = link.feed_key
+	local gen = link.read_gen
 	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
 	local at = 1
 	local first = true
 	local function slice()
-		if sources()[pane] ~= link or extract_key(link) ~= key or link.feed_key ~= feed_key then
+		if sources()[pane] ~= link or extract_key(link) ~= key or link.read_gen ~= gen then
 			return done()
 		end
 		local began = tern.now()
@@ -2665,15 +2666,22 @@ local function poll_feeds(now: number)
 					local prev = link.feed_value
 					local same = prev ~= nil and prev.pid == value.pid and prev.bound_at == value.bound_at and link.read ~= nil
 					if link.feed_detail then
-						link.size, link.mtime, link.xseen = nil, nil, nil
+						-- The open card keeps its stream until the read is done, and
+						-- a new turn's card does not show the last one's (Transcript.hold).
+						Transcript.hold(pane, value)
 					end
-					if not same then
+					if same then
+						-- Read again soon, from the kept offset; the file's stat key
+						-- stays, so a read that is in its slices goes on.
+						link.xseen = nil
+					else
 						link.detail_facts = nil
 						if link.feed_detail then
-							-- The read starts over: the open card keeps its stream
-							-- until it is done (Transcript.hold).
-							Transcript.hold(pane, value)
+							-- The read starts over; one in its slices stops
+							-- (`read_gen`).
+							link.size, link.mtime, link.xseen = nil, nil, nil
 							link.read = nil
+							link.read_gen = (link.read_gen or 0) + 1
 						end
 					end
 					preserve = same
@@ -2697,6 +2705,7 @@ local function poll_feeds(now: number)
 			link.feed_fresh, link.feed_detail = false, false
 			link.feed_key, link.feed_seq, link.feed_value = nil, nil, nil
 			link.size, link.mtime, link.xseen, link.read = nil, nil, nil, nil
+			link.read_gen = (link.read_gen or 0) + 1
 			Transcript.hold(pane, nil)
 			Transcript.clear_feed(pane)
 			if link.facts ~= nil then

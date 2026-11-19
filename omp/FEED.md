@@ -529,7 +529,7 @@ is larger, it sheds these fields in order and stops when the document fits:
 4. Oldest stream items, one at a time, increasing `turn.items_omitted`.
 5. Every job's `caption`.
 6. Every `tools[].full` (`null`, with `tools_full_omitted = true`).
-7. Every `turn.replies[].tail` cut to its last 1 500 code points.
+7. Every later reply's `turn.replies[].tail` (all but the first) cut to its last 1 500 code points.
 8. Every `turn.replies[].tail` (`null`).
 9. `turn.last.final_tail` (`null`).
 10. `todo.phases` (`null`, with `phases_omitted = true`).

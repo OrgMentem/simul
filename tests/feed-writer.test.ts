@@ -599,16 +599,17 @@ try {
 	console.log("ok   writer: the size guard drops the earlier replies' tails, never their lengths");
 	assert.equal(currentDocument().tools_full_omitted, true, "the size guard marks the tool rows it cut");
 
-	// Four long replies over the size guard: their tails are cut to the last
-	// 1500 code points before the guard drops any of them.
+	// Four long replies over the size guard: the later ones' tails are cut to
+	// the last 1500 code points before the guard drops any of them; the
+	// first keeps the end the phrase rules read.
 	branch = [{ type: "message", id: "u2", message: { role: "user", content: "Long replies" } },
 		...[1, 2, 3, 4, 5].map(i => ({ type: "message", id: `r${i}`, message: { role: "assistant", content: [{ type: "text", text: `${i}` + "界".repeat(5000) }], stopReason: "stop" } }) as Entry)];
 	emit("session_switch");
 	turn = turnOf();
 	assert.ok(fs.statSync(path.join(dir, "fixture.json")).size <= 61440);
 	assert.deepEqual((turn.replies as unknown[]).map(r => [record(r).tail, record(r).chars]),
-		Array.from({ length: 4 }, () => ["界".repeat(1500), 5001]));
-	console.log("ok   writer: the size guard cuts the earlier replies' tails to 1500 code points before it drops them");
+		[["1" + "界".repeat(5000), 5001], ...Array.from({ length: 3 }, () => ["界".repeat(1500), 5001])]);
+	console.log("ok   writer: the size guard cuts the later replies' tails to 1500 code points before it drops them");
 
 	message("user", "Large stream");
 	message("assistant", [

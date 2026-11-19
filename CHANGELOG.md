@@ -17,12 +17,12 @@
   this. The feed now says so (`tools_full_omitted`), and Simul reads the
   transcript only when the guard cut the tool rows. An omp started before
   0.185.3 sends no marker and keeps the old behaviour until it restarts.
-- **The size guard shortens long earlier replies before it drops them.**
-  When the feed is too large, each earlier reply now keeps its last 1 500
-  characters before the guard removes the text. A removed reply kept the
-  classifier from judging the turn. Since 0.185.2 sends up to 6 000
-  characters of each reply, text with many non-Latin characters could reach
-  that point.
+- **The size guard shortens long later replies before it drops them.**
+  When the feed is too large, each reply after the turn's first now keeps
+  its last 1 500 characters (all that the phrase rules read of it) before
+  the guard removes the text. A removed reply kept the classifier from
+  judging the turn. Since 0.185.2 sends up to 6 000 characters of each
+  reply, text with many non-Latin characters could reach that point.
 
 ## Changes in 0.185.2
 

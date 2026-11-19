@@ -1090,6 +1090,9 @@ do
 	local unmarked = table.clone(evalRow)
 	unmarked.tools_full_omitted = nil
 	check("feed: a writer with no marker reads a missing full argument as cut", Transcript.feed_needs_detail(unmarked))
+	local asking = table.clone(evalRow)
+	asking.tools = { { id = "a1", name = "ask", failed = false } }
+	check("feed: an ask call needs the transcript for its form even when the size guard cut nothing", Transcript.feed_needs_detail(asking))
 	check("feed: freshness uses writer time and expires at 90 seconds", Transcript.feed(pane, 189) == value and Transcript.feed(pane, 190) == nil)
 
 	local running = table.clone(value)
@@ -1130,7 +1133,12 @@ do
 	local changed = table.clone(beat)
 	changed.rev = 4
 	Transcript.adopt_feed(pane, changed)
-	check("feed: new revision discards old transcript detail", Transcript.full_final_text(pane) == nil)
+	check("feed: a new revision keeps the whole text the transcript read of the same message", Transcript.full_final_text(pane) == text)
+	local other = table.clone(changed)
+	other.rev = 41
+	other.turn = { working = false, last = { id = "other", stop = "stop", final_chars = 7004, final_tail = "tail" } }
+	Transcript.adopt_feed(pane, other)
+	check("feed: a new revision of another message discards the old whole text", Transcript.full_final_text(pane) == nil)
 
 	local omitted = table.clone(value)
 	omitted.rev = 5
@@ -1247,6 +1255,44 @@ do
 	local read_whole = Transcript.earlier(905) or {}
 	check("feed replies: once the sliced read reaches it, the whole first reply stands in", #read_whole == 1 and read_whole[1].text == long_reply and read_whole[1].cut == nil)
 	Transcript.forget(905)
+end
+
+-- A read that goes on from its kept offset across feed revisions (host,
+-- Simul 0.185.3) never reads a line twice: a to-do result or a long final
+-- message it read while the host still held the older revision must outlast
+-- the adoption of that revision and stand in once a later one omits them.
+do
+	local pane = 906
+	local long = string.rep("z", 7000) .. " Done."
+	local function rev(n: number, last: any, todo: any): any
+		return {
+			pid = 11, bound_at = 10, rev = n, updated_at = 100, heartbeat_s = 60,
+			turn = { started_at = 90, working = last == nil, hands = {}, answers = {}, items = {}, last = last },
+			tools = {}, tools_full_omitted = false, subagents = {}, todo = todo,
+		}
+	end
+	local phases = { { name = "Work", tasks = { { content = "Old step", status = "in_progress" } } } }
+	local older = rev(1, nil, { at = 95, progress = { done = 0, total = 1 }, phases = phases, phases_omitted = false, blocked = {} })
+	Transcript.adopt_feed(pane, older)
+	local facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", content = "Go.", attribution = "user" } },
+	}, nil, 100)
+	Transcript.adopt_feed(pane, older, true)
+	-- The next slice reads a newer to-do result and the long final message
+	-- before the feed's next revision names them.
+	Transcript.parse(pane, {
+		{ type = "message", message = { role = "toolResult", toolName = "todo", toolCallId = "t2",
+			details = { phases = { { name = "Work", tasks = { { content = "New step", status = "in_progress" } } } } } } },
+		{ type = "message", id = "end", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = long } } } },
+	}, facts, 101)
+	Transcript.adopt_feed(pane, older, true)
+	local newer = rev(2, { id = "end", at = 99, stop = "stop", final_chars = utf8.len(long), final_tail = string.sub(long, -6000) },
+		{ at = 98, progress = { done = 0, total = 1 }, phases = nil, phases_omitted = true, blocked = {} })
+	Transcript.adopt_feed(pane, newer, true)
+	local tasks = Transcript.tasks(pane) or {}
+	check("kept offset: a to-do list read before the feed omitted it stands in", #tasks == 1 and tasks[1].text == "New step", tasks[1] and tasks[1].text)
+	check("kept offset: a long final message read before the feed named it stays whole", Transcript.full_final_text(pane) == long)
+	Transcript.forget(pane)
 end
 
 do

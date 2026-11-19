@@ -699,6 +699,25 @@ local asked: { [number]: Asked } = {}
 
 local memos: { [number]: Memo } = {}
 
+-- What the transcript read itself saw last, apart from the memo that each
+-- feed adoption rebuilds: the newest to-do list (`tasks_seen` once a todo
+-- result was read; `tasks` nil then means no list) and the newest ended
+-- message's whole text. A read that goes on from its kept offset across feed
+-- revisions never reads those lines again, so a feed revision that still
+-- names the older list or message must not erase them. A read that starts
+-- over, a gap and a new binding drop it.
+type Read = { tasks: { C.Task }?, tasks_seen: boolean, final_id: string?, final: string? }
+local reads: { [number]: Read } = {}
+
+local function read_of(pane: number): Read
+	local r = reads[pane]
+	if r == nil then
+		r = { tasks_seen = false }
+		reads[pane] = r
+	end
+	return r
+end
+
 -- The writer and turn of the last feed adopted for a pane. A lost feed
 -- (`clear_feed`) and a transcript read that starts over both drop `memo.feed`;
 -- `hold` still tells the same turn from a new one when the feed comes back.
@@ -833,7 +852,12 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	local detail = if preserve_detail or same then old else nil
 	local memo = fresh()
 	local turn = value.turn
+	local prior = adopted[pane]
+	if prior ~= nil and (prior.pid ~= value.pid or prior.bound_at ~= value.bound_at) then
+		reads[pane] = nil
+	end
 	adopted[pane] = { pid = value.pid, bound_at = value.bound_at, started = turn.started_at }
+	local known = reads[pane]
 	local last = turn.last
 	memo.feed = value
 	memo.working = turn.working
@@ -873,7 +897,13 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.final_id = if last ~= nil then last.id else nil
 	memo.final = if last ~= nil then last.final_tail else nil
 	memo.full = last == nil or last.final_chars == 0 or (last.final_chars <= 6000 and last.final_tail ~= nil)
-	if not memo.full and detail ~= nil and detail.full ~= false and detail.final_id == memo.final_id and memo.final_id ~= nil then
+	if not memo.full and memo.final_id ~= nil and known ~= nil and known.final_id == memo.final_id and known.final ~= nil then
+		memo.full_text = known.final
+		memo.full = true
+		if memo.final == nil then
+			memo.final = memo.full_text
+		end
+	elseif not memo.full and detail ~= nil and detail.full ~= false and detail.final_id == memo.final_id and memo.final_id ~= nil then
 		memo.full_text = detail.full_text or detail.final
 		memo.full = memo.full_text ~= nil
 		if memo.final == nil then
@@ -920,6 +950,8 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		if value.todo.phases ~= nil then
 			local progress = Progress.from_details({ phases = value.todo.phases }, true)
 			memo.tasks = if progress ~= nil then progress.tasks else nil
+		elseif value.todo.phases_omitted and known ~= nil and known.tasks_seen then
+			memo.tasks = known.tasks
 		elseif value.todo.phases_omitted and detail ~= nil then
 			memo.tasks = detail.tasks
 		end
@@ -992,7 +1024,13 @@ function Transcript.feed_needs_detail(value: any): boolean
 		return true
 	end
 	if value.tools_full_omitted ~= nil then
-		return value.tools_full_omitted == true
+		if value.tools_full_omitted == true then return true end
+		-- An `ask` call's form (its HTML) and the answers it masks come only
+		-- from the transcript (`asked`).
+		for _, tool in value.tools do
+			if string.lower(tool.name) == "ask" then return true end
+		end
+		return false
 	end
 	if #value.tools == 0 and value.tool ~= nil then
 		return true
@@ -1361,6 +1399,7 @@ end
 function Transcript.forget(pane: number)
 	memos[pane] = nil
 	folds[pane] = nil
+	reads[pane] = nil
 	asked[pane] = nil
 	adopted[pane] = nil
 	Transcript.release(pane)
@@ -1396,6 +1435,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.text = prev.text
 		memo = memos[pane] or memo
 		fold = folds[pane] or fold
+	else
+		reads[pane] = nil
 	end
 	memo.feed = nil
 	memo.jobs = nil
@@ -1437,6 +1478,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			facts.progress = nil
 			memo.tasks = nil
 			memo.blocked = {}
+			local r = read_of(pane)
+			r.tasks, r.tasks_seen = nil, false
 		end
 	end
 
@@ -1475,11 +1518,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.stop = nil
 				memo.working = true
 				fold = new_fold()
+				reads[pane] = nil
 			end
 			if gap == "todo" or gap == "read" then
 				facts.progress = { done = 0, total = 0, unavailable = true }
 				memo.tasks = nil
 				memo.blocked = {}
+				local r = read_of(pane)
+				r.tasks, r.tasks_seen = nil, true
 			elseif gap == "user" then
 				prompted(nil)
 			elseif gap == "line" then
@@ -1641,6 +1687,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.full = true
 				memo.full_text = nil
 				memo.final_id = facts.turn
+				local r = read_of(pane)
+				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
 				memo.working = false
@@ -1717,6 +1765,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local full = Progress.from_details(message.details, true)
 				if full ~= nil then
 					memo.tasks = full.tasks
+					local r = read_of(pane)
+					r.tasks, r.tasks_seen = full.tasks, true
 					memo.blocked = Progress.blocked(message.details)
 					full.tasks = nil
 					facts.progress = full

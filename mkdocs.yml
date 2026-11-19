@@ -50,6 +50,11 @@ theme:
     - search.highlight
     - search.share
 
+# The diagrams of docs/decides/ take the site's light or dark palette
+# (tools/diagrams.py writes the SVGs and this file).
+extra_css:
+  - stylesheets/diagrams.css
+
 extra:
   # Suppress the "Made with Zensical/Material for MkDocs" footer notice.
   generator: false
@@ -99,6 +104,13 @@ nav:
       - Why the name: concepts/name.md
       - Why an agent needs you: concepts/needs-you.md
       - The prompt cache: concepts/prompt-cache.md
+  - How it decides:
+      - Overview: decides/index.md
+      - The classifier: decides/classifier.md
+      - The queue: decides/queue.md
+      - Marks on the reply: decides/marks.md
+      - Quick replies: decides/quick-replies.md
+      - Coherence: decides/coherence.md
   - Reference:
       - Roster keys: reference/keys.md
       - Right-click menus: reference/menus.md

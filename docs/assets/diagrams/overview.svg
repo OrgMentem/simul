@@ -1,0 +1,162 @@
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720" role="img" aria-labelledby="overview-title overview-desc">
+  <title id="overview-title">From a finished turn to the card</title>
+  <desc id="overview-desc">The inputs (pane state, turn facts, the turn&#x27;s text) feed signals, the classifier or the phrase rules, which give one reason; the queue, the marks on the reply and the quick-reply bar read that reason.</desc>
+  <defs>
+    <style>
+      .simul-diagram {
+        --canvas: #fbfcfe;
+        --surface: #ffffff;
+        --border: #d7dee9;
+        --text-strong: #1e2a44;
+        --text-body: #33415c;
+        --text-muted: #64748b;
+        --arrow: #56637a;
+        --arrow-muted: #a3adbd;
+        --in-bg: #ffffff;
+        --in-line: #b8c2d3;
+        --in-text: #1e2a44;
+        --sig-bg: #eef2f7;
+        --sig-line: #7b8798;
+        --sig-text: #334155;
+        --cls-bg: #eef0ff;
+        --cls-line: #5b55e0;
+        --cls-text: #312e81;
+        --rule-bg: #fdecef;
+        --rule-line: #c2546a;
+        --rule-text: #7f1d2d;
+        --ask-bg: #fdf3d8;
+        --ask-line: #c08a0b;
+        --ask-text: #6b4e0a;
+        --step-bg: #e3f4f2;
+        --step-line: #13917f;
+        --step-text: #0b4f49;
+        --wait-bg: #f1f3f6;
+        --wait-line: #98a2b3;
+        --wait-text: #4b5563;
+        --queue-bg: #f3ecfd;
+        --queue-line: #8150e6;
+        --queue-text: #4c1d95;
+        --card-bg: #e7f6ed;
+        --card-line: #1f8a4c;
+        --card-text: #14532d;
+      }
+      @media (prefers-color-scheme: dark) {
+        .simul-diagram {
+          --canvas: #12161f;
+          --surface: #1b2230;
+          --border: #2c3647;
+          --text-strong: #eaeef6;
+          --text-body: #c6cfdd;
+          --text-muted: #8b98ac;
+          --arrow: #a3afc4;
+          --arrow-muted: #566177;
+          --in-bg: #1b2230;
+          --in-line: #3f4b61;
+          --in-text: #eaeef6;
+          --sig-bg: #1d2431;
+          --sig-line: #8b98ac;
+          --sig-text: #d5dce8;
+          --cls-bg: #1d2036;
+          --cls-line: #8b8cf8;
+          --cls-text: #c7d2fe;
+          --rule-bg: #351a21;
+          --rule-line: #e27a8c;
+          --rule-text: #f6c9d1;
+          --ask-bg: #322b12;
+          --ask-line: #d9ab35;
+          --ask-text: #f0e0ad;
+          --step-bg: #102e2b;
+          --step-line: #3cc2b3;
+          --step-text: #b6efe8;
+          --wait-bg: #1f2531;
+          --wait-line: #7d889b;
+          --wait-text: #c6cfdd;
+          --queue-bg: #251d39;
+          --queue-line: #a78bfa;
+          --queue-text: #ddd0fe;
+          --card-bg: #15301f;
+          --card-line: #4ade80;
+          --card-text: #bbf7d0;
+        }
+      }
+      .simul-diagram .canvas { fill: var(--canvas); stroke: var(--border); }
+      .simul-diagram text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; fill: var(--text-body); font-size: 12.5px; }
+      .simul-diagram .title { font-size: 20px; font-weight: 700; fill: var(--text-strong); }
+      .simul-diagram .sub { font-size: 13px; fill: var(--text-muted); }
+      .simul-diagram .h { font-size: 14px; font-weight: 650; }
+      .simul-diagram .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+      .simul-diagram .muted { fill: var(--text-muted); }
+      .simul-diagram .strong { fill: var(--text-strong); font-weight: 600; }
+      .simul-diagram .q > rect { fill: var(--surface); stroke: var(--arrow); stroke-dasharray: 4 3; }
+      .simul-diagram .q > text { fill: var(--text-strong); font-weight: 600; }
+      .simul-diagram .flow { fill: none; stroke: var(--arrow); stroke-width: 1.6; stroke-linejoin: round; }
+      .simul-diagram .flow.dim { stroke: var(--arrow-muted); stroke-dasharray: 5 4; }
+      .simul-diagram .tag > rect { fill: var(--canvas); stroke: var(--border); }
+      .simul-diagram .tag > text { font-size: 11.5px; fill: var(--text-muted); }
+      .simul-diagram .head { fill: var(--arrow); }
+      .simul-diagram .head.dim { fill: var(--arrow-muted); }
+      .simul-diagram .rule { stroke: var(--border); stroke-width: 1; }
+      .simul-diagram .n-in > rect { fill: var(--in-bg); stroke: var(--in-line); }
+      .simul-diagram .n-in > .h { fill: var(--in-text); }
+      .simul-diagram .n-sig > rect { fill: var(--sig-bg); stroke: var(--sig-line); }
+      .simul-diagram .n-sig > .h { fill: var(--sig-text); }
+      .simul-diagram .n-cls > rect { fill: var(--cls-bg); stroke: var(--cls-line); }
+      .simul-diagram .n-cls > .h { fill: var(--cls-text); }
+      .simul-diagram .n-rule > rect { fill: var(--rule-bg); stroke: var(--rule-line); }
+      .simul-diagram .n-rule > .h { fill: var(--rule-text); }
+      .simul-diagram .n-ask > rect { fill: var(--ask-bg); stroke: var(--ask-line); }
+      .simul-diagram .n-ask > .h { fill: var(--ask-text); }
+      .simul-diagram .n-step > rect { fill: var(--step-bg); stroke: var(--step-line); }
+      .simul-diagram .n-step > .h { fill: var(--step-text); }
+      .simul-diagram .n-wait > rect { fill: var(--wait-bg); stroke: var(--wait-line); }
+      .simul-diagram .n-wait > .h { fill: var(--wait-text); }
+      .simul-diagram .n-queue > rect { fill: var(--queue-bg); stroke: var(--queue-line); }
+      .simul-diagram .n-queue > .h { fill: var(--queue-text); }
+      .simul-diagram .n-card > rect { fill: var(--card-bg); stroke: var(--card-line); }
+      .simul-diagram .n-card > .h { fill: var(--card-text); }
+    </style>
+  </defs>
+  <rect class="canvas" x="1" y="1" width="958" height="718" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">From a finished turn to the card</text>
+  <text class="sub" x="32" y="66">Simul reads each turn once and keeps one reason. The queue, the marks and the quick bar all read it.</text>
+  <g>
+    <g class="n-in"><rect x="32" y="96" width="196" height="78" rx="10" stroke-width="1.5"/><text class="h" x="46" y="118">Pane state</text><text x="46" y="138"><tspan class="m">waiting_input</tspan>, not drawn</text><text x="46" y="155" class="muted">Tern&#x27;s list, every 3 s</text></g>
+    <g class="n-in"><rect x="32" y="186" width="196" height="78" rx="10" stroke-width="1.5"/><text class="h" x="46" y="208">Turn facts</text><text x="46" y="228">a blocked to-do, a dialog</text><text x="46" y="245" class="muted">the transcript or the feed</text></g>
+    <g class="n-in"><rect x="32" y="276" width="196" height="78" rx="10" stroke-width="1.5"/><text class="h" x="46" y="298">The turn&#x27;s text</text><text x="46" y="318">the opening, the agent&#x27;s text</text><text x="46" y="335" class="muted">at most 20 000 characters</text></g>
+    <g class="n-sig"><rect x="268" y="96" width="206" height="78" rx="10" stroke-width="1.5"/><text class="h" x="282" y="118">Signals</text><text x="282" y="138">not drawn, dialog, waiting,</text><text x="282" y="155">failed, handoff, blocked</text></g>
+    <g class="n-cls"><rect x="268" y="186" width="206" height="78" rx="10" stroke-width="1.5"/><text class="h" x="282" y="208">Classifier</text><text x="282" y="228">one model call per turn</text><text x="282" y="245" class="muted"><tspan class="m">@smol</tspan> unless you choose</text></g>
+    <g class="n-rule"><rect x="268" y="276" width="206" height="78" rx="10" stroke-width="1.5"/><text class="h" x="282" y="298">Phrase rules</text><text x="282" y="318">classifier off, or no answer</text><text x="282" y="335" class="muted">asks, awaits, offers, done</text></g>
+    <path class="flow" d="M 228 135 L 268 135"/>
+    <path class="head" d="M 268.0 135.0 L 259.0 139.5 L 259.0 130.5 Z"/>
+    <path class="flow" d="M 228 216 L 248 216 L 248 150 L 268 150"/>
+    <path class="head" d="M 268.0 150.0 L 259.0 154.5 L 259.0 145.5 Z"/>
+    <path class="flow" d="M 228 315 L 248 315 L 248 225 L 268 225"/>
+    <path class="head" d="M 268.0 225.0 L 259.0 229.5 L 259.0 220.5 Z"/>
+    <path class="flow dim" d="M 371 264 L 371 276"/>
+    <path class="head dim" d="M 371.0 276.0 L 366.5 267.0 L 375.5 267.0 Z"/>
+    <g class="tag"><rect x="379.538" y="261" width="70.925" height="18" rx="9"/><text x="415" y="274" text-anchor="middle">no answer</text></g>
+    <g class="n-in"><rect x="514" y="96" width="414" height="258" rx="10" stroke-width="1.5"/><text class="h" x="528" y="118">The reason (one per turn)</text><text x="528" y="138" class="strong"><tspan class="m">kind</tspan>  asks · awaits · done · offers · dialog · failed · …</text><text x="528" y="155" class="strong"><tspan class="m">source</tspan>  signal · classifier · rules</text><text x="528" y="172" class="strong"><tspan class="m">need</tspan>  the main request&#x27;s words (the card&#x27;s sentence)</text><text x="528" y="189" class="strong"><tspan class="m">requests</tspan>  from the classifier only, at most 6, each:</text><text x="528" y="206">   <tspan class="m">kind</tspan> → group: ask · step · wait</text><text x="528" y="223">   <tspan class="m">quote</tspan> the agent&#x27;s words · <tspan class="m">need</tspan> yours to do</text><text x="528" y="240">   <tspan class="m">answer</tspan> yes_no · choice · several · open</text><text x="528" y="257">   <tspan class="m">options</tspan> · <tspan class="m">recommended</tspan> · <tspan class="m">only_user</tspan></text><text x="528" y="274" class="muted">   <tspan class="m">required</tspan>: asked for, read by nothing (0.186.0)</text><text x="528" y="291" class="muted">   the kinds&#x27; <tspan class="m">blocks</tspan> shares: read by nothing</text></g>
+    <path class="flow" d="M 474 135 L 514 135"/>
+    <path class="head" d="M 514.0 135.0 L 505.0 139.5 L 505.0 130.5 Z"/>
+    <path class="flow" d="M 474 225 L 514 225"/>
+    <path class="head" d="M 514.0 225.0 L 505.0 229.5 L 505.0 220.5 Z"/>
+    <path class="flow" d="M 474 315 L 514 315"/>
+    <path class="head" d="M 514.0 315.0 L 505.0 319.5 L 505.0 310.5 Z"/>
+    <path class="flow" d="M 721 354 L 721 386"/>
+    <path class="flow" d="M 174 386 L 778 386"/>
+    <path class="flow" d="M 174 386 L 174 412"/>
+    <path class="head" d="M 174.0 412.0 L 169.5 403.0 L 178.5 403.0 Z"/>
+    <path class="flow" d="M 476 386 L 476 412"/>
+    <path class="head" d="M 476.0 412.0 L 471.5 403.0 L 480.5 403.0 Z"/>
+    <path class="flow" d="M 778 386 L 778 412"/>
+    <path class="head" d="M 778.0 412.0 L 773.5 403.0 L 782.5 403.0 Z"/>
+    <g class="n-queue"><rect x="32" y="412" width="284" height="150" rx="10" stroke-width="1.5"/><text class="h" x="46" y="434">Lane and queue order</text><text x="46" y="454">needs you · working · idle</text><text x="46" y="471">order: the cache clock first, then</text><text x="46" y="488">the reason&#x27;s weight, then the wait</text><text x="46" y="505" class="muted">reads: <tspan class="m">kind</tspan>, the main request&#x27;s group</text><text x="46" y="522" class="muted">(an ask weighs 2, a step or wait 3)</text></g>
+    <g class="n-card"><rect x="334" y="412" width="284" height="150" rx="10" stroke-width="1.5"/><text class="h" x="348" y="434">Marks on the reply</text><text x="348" y="454">an ask: a highlight, numbered (2+)</text><text x="348" y="471">a step: a quiet underline</text><text x="348" y="488">a wait: no mark</text><text x="348" y="505" class="muted">reads: group, <tspan class="m">quote</tspan>, <tspan class="m">need</tspan>,</text><text x="348" y="522" class="muted"><tspan class="m">answer</tspan>, <tspan class="m">options</tspan>, <tspan class="m">only_user</tspan></text></g>
+    <g class="n-card"><rect x="636" y="412" width="292" height="150" rx="10" stroke-width="1.5"/><text class="h" x="650" y="434">Quick-reply bar</text><text x="650" y="454">one ask: yes, no, its options, done</text><text x="650" y="471">two or more: the ask button&#x27;s count</text><text x="650" y="488">no ask: keep going</text><text x="650" y="505" class="muted">reads: group, <tspan class="m">answer</tspan>, <tspan class="m">options</tspan>,</text><text x="650" y="522" class="muted"><tspan class="m">recommended</tspan></text></g>
+    <line class="rule" x1="32" y1="596" x2="928" y2="596"/>
+    <text x="32" y="624" class="strong">The request groups</text>
+    <g class="n-ask"><rect x="32" y="640" width="280" height="56" rx="10" stroke-width="1.5"/><text class="h" x="46" y="662">Ask</text><text x="46" y="682">decide · tell · sign in</text></g>
+    <g class="n-step"><rect x="328" y="640" width="330" height="56" rx="10" stroke-width="1.5"/><text class="h" x="342" y="662">Step</text><text x="342" y="682">check · run · change · use · contact</text></g>
+    <g class="n-wait"><rect x="674" y="640" width="254" height="56" rx="10" stroke-width="1.5"/><text class="h" x="688" y="662">Wait</text><text x="688" y="682">wait or refrain</text></g>
+  </g>
+</svg>

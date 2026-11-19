@@ -1,0 +1,180 @@
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="960" height="800" viewBox="0 0 960 800" role="img" aria-labelledby="queue-title queue-desc">
+  <title id="queue-title">Lanes and the needs-you order</title>
+  <desc id="queue-desc">Lane: crew placement, dismissed, needs you (waiting for input, not drawn, a finished turn), working, idle. The needs-you order: cache clock rank, then the cache deadline (ranks 1 and 2) or the reason&#x27;s weight (ranks 3 and 4), then the longest wait, then the pane.</desc>
+  <defs>
+    <style>
+      .simul-diagram {
+        --canvas: #fbfcfe;
+        --surface: #ffffff;
+        --border: #d7dee9;
+        --text-strong: #1e2a44;
+        --text-body: #33415c;
+        --text-muted: #64748b;
+        --arrow: #56637a;
+        --arrow-muted: #a3adbd;
+        --in-bg: #ffffff;
+        --in-line: #b8c2d3;
+        --in-text: #1e2a44;
+        --sig-bg: #eef2f7;
+        --sig-line: #7b8798;
+        --sig-text: #334155;
+        --cls-bg: #eef0ff;
+        --cls-line: #5b55e0;
+        --cls-text: #312e81;
+        --rule-bg: #fdecef;
+        --rule-line: #c2546a;
+        --rule-text: #7f1d2d;
+        --ask-bg: #fdf3d8;
+        --ask-line: #c08a0b;
+        --ask-text: #6b4e0a;
+        --step-bg: #e3f4f2;
+        --step-line: #13917f;
+        --step-text: #0b4f49;
+        --wait-bg: #f1f3f6;
+        --wait-line: #98a2b3;
+        --wait-text: #4b5563;
+        --queue-bg: #f3ecfd;
+        --queue-line: #8150e6;
+        --queue-text: #4c1d95;
+        --card-bg: #e7f6ed;
+        --card-line: #1f8a4c;
+        --card-text: #14532d;
+      }
+      @media (prefers-color-scheme: dark) {
+        .simul-diagram {
+          --canvas: #12161f;
+          --surface: #1b2230;
+          --border: #2c3647;
+          --text-strong: #eaeef6;
+          --text-body: #c6cfdd;
+          --text-muted: #8b98ac;
+          --arrow: #a3afc4;
+          --arrow-muted: #566177;
+          --in-bg: #1b2230;
+          --in-line: #3f4b61;
+          --in-text: #eaeef6;
+          --sig-bg: #1d2431;
+          --sig-line: #8b98ac;
+          --sig-text: #d5dce8;
+          --cls-bg: #1d2036;
+          --cls-line: #8b8cf8;
+          --cls-text: #c7d2fe;
+          --rule-bg: #351a21;
+          --rule-line: #e27a8c;
+          --rule-text: #f6c9d1;
+          --ask-bg: #322b12;
+          --ask-line: #d9ab35;
+          --ask-text: #f0e0ad;
+          --step-bg: #102e2b;
+          --step-line: #3cc2b3;
+          --step-text: #b6efe8;
+          --wait-bg: #1f2531;
+          --wait-line: #7d889b;
+          --wait-text: #c6cfdd;
+          --queue-bg: #251d39;
+          --queue-line: #a78bfa;
+          --queue-text: #ddd0fe;
+          --card-bg: #15301f;
+          --card-line: #4ade80;
+          --card-text: #bbf7d0;
+        }
+      }
+      .simul-diagram .canvas { fill: var(--canvas); stroke: var(--border); }
+      .simul-diagram text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; fill: var(--text-body); font-size: 12.5px; }
+      .simul-diagram .title { font-size: 20px; font-weight: 700; fill: var(--text-strong); }
+      .simul-diagram .sub { font-size: 13px; fill: var(--text-muted); }
+      .simul-diagram .h { font-size: 14px; font-weight: 650; }
+      .simul-diagram .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+      .simul-diagram .muted { fill: var(--text-muted); }
+      .simul-diagram .strong { fill: var(--text-strong); font-weight: 600; }
+      .simul-diagram .q > rect { fill: var(--surface); stroke: var(--arrow); stroke-dasharray: 4 3; }
+      .simul-diagram .q > text { fill: var(--text-strong); font-weight: 600; }
+      .simul-diagram .flow { fill: none; stroke: var(--arrow); stroke-width: 1.6; stroke-linejoin: round; }
+      .simul-diagram .flow.dim { stroke: var(--arrow-muted); stroke-dasharray: 5 4; }
+      .simul-diagram .tag > rect { fill: var(--canvas); stroke: var(--border); }
+      .simul-diagram .tag > text { font-size: 11.5px; fill: var(--text-muted); }
+      .simul-diagram .head { fill: var(--arrow); }
+      .simul-diagram .head.dim { fill: var(--arrow-muted); }
+      .simul-diagram .rule { stroke: var(--border); stroke-width: 1; }
+      .simul-diagram .n-in > rect { fill: var(--in-bg); stroke: var(--in-line); }
+      .simul-diagram .n-in > .h { fill: var(--in-text); }
+      .simul-diagram .n-sig > rect { fill: var(--sig-bg); stroke: var(--sig-line); }
+      .simul-diagram .n-sig > .h { fill: var(--sig-text); }
+      .simul-diagram .n-cls > rect { fill: var(--cls-bg); stroke: var(--cls-line); }
+      .simul-diagram .n-cls > .h { fill: var(--cls-text); }
+      .simul-diagram .n-rule > rect { fill: var(--rule-bg); stroke: var(--rule-line); }
+      .simul-diagram .n-rule > .h { fill: var(--rule-text); }
+      .simul-diagram .n-ask > rect { fill: var(--ask-bg); stroke: var(--ask-line); }
+      .simul-diagram .n-ask > .h { fill: var(--ask-text); }
+      .simul-diagram .n-step > rect { fill: var(--step-bg); stroke: var(--step-line); }
+      .simul-diagram .n-step > .h { fill: var(--step-text); }
+      .simul-diagram .n-wait > rect { fill: var(--wait-bg); stroke: var(--wait-line); }
+      .simul-diagram .n-wait > .h { fill: var(--wait-text); }
+      .simul-diagram .n-queue > rect { fill: var(--queue-bg); stroke: var(--queue-line); }
+      .simul-diagram .n-queue > .h { fill: var(--queue-text); }
+      .simul-diagram .n-card > rect { fill: var(--card-bg); stroke: var(--card-line); }
+      .simul-diagram .n-card > .h { fill: var(--card-text); }
+    </style>
+  </defs>
+  <rect class="canvas" x="1" y="1" width="958" height="798" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">Lanes and the needs-you order</text>
+  <text class="sub" x="32" y="66">Every 3 s the window places each agent in one lane, then orders the needs-you lane by what waiting costs.</text>
+  <g>
+    <text x="32" y="104" class="strong">Which lane</text>
+    <g class="n-in"><rect x="32" y="116" width="400" height="50" rx="10" stroke-width="1.5"/><text class="h" x="46" y="146">Each poll (every 3 s)</text></g>
+    <path class="flow" d="M 232 166 L 232 184"/>
+    <path class="head" d="M 232.0 184.0 L 227.5 175.0 L 236.5 175.0 Z"/>
+    <g class="q"><rect x="32" y="184" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="205.5" text-anchor="middle">Placed by a crew link?</text></g>
+    <path class="flow" d="M 232 218 L 232 236"/>
+    <path class="head" d="M 232.0 236.0 L 227.5 227.0 L 236.5 227.0 Z"/>
+    <g class="tag"><rect x="236.675" y="218" width="26.65" height="18" rx="9"/><text x="250" y="231" text-anchor="middle">no</text></g>
+    <g class="q"><rect x="32" y="236" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="257.5" text-anchor="middle">Dismissed (or snoozed)?</text></g>
+    <path class="flow" d="M 232 270 L 232 288"/>
+    <path class="head" d="M 232.0 288.0 L 227.5 279.0 L 236.5 279.0 Z"/>
+    <g class="tag"><rect x="236.675" y="270" width="26.65" height="18" rx="9"/><text x="250" y="283" text-anchor="middle">no</text></g>
+    <g class="q"><rect x="32" y="288" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="309.5" text-anchor="middle">Waiting for input, not drawn, or a turn ended?</text></g>
+    <path class="flow" d="M 232 322 L 232 340"/>
+    <path class="head" d="M 232.0 340.0 L 227.5 331.0 L 236.5 331.0 Z"/>
+    <g class="tag"><rect x="236.675" y="322" width="26.65" height="18" rx="9"/><text x="250" y="335" text-anchor="middle">no</text></g>
+    <g class="q"><rect x="32" y="340" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="361.5" text-anchor="middle">Working?</text></g>
+    <path class="flow" d="M 132 374 L 132 400"/>
+    <path class="head" d="M 132.0 400.0 L 127.5 391.0 L 136.5 391.0 Z"/>
+    <g class="tag"><rect x="133.512" y="378" width="32.975" height="18" rx="9"/><text x="150" y="391" text-anchor="middle">yes</text></g>
+    <path class="flow" d="M 332 374 L 332 400"/>
+    <path class="head" d="M 332.0 400.0 L 327.5 391.0 L 336.5 391.0 Z"/>
+    <g class="tag"><rect x="336.675" y="378" width="26.65" height="18" rx="9"/><text x="350" y="391" text-anchor="middle">no</text></g>
+    <g class="n-in"><rect x="32" y="400" width="190" height="92" rx="10" stroke-width="1.5"/><text class="h" x="46" y="422">Working</text><text x="46" y="442">the longest working</text><text x="46" y="459">first</text></g>
+    <g class="n-wait"><rect x="242" y="400" width="190" height="92" rx="10" stroke-width="1.5"/><text class="h" x="256" y="422">Idle</text><text x="256" y="442">warm caches by deadline,</text><text x="256" y="459">then cold ones, newest</text><text x="256" y="476">first</text></g>
+    <g class="n-sig"><rect x="32" y="512" width="400" height="96" rx="10" stroke-width="1.5"/><text class="h" x="46" y="534">A crew link places it</text><text x="46" y="554">an awaits edge: working, under the agent it waits on</text><text x="46" y="571">a handoff nobody took: needs you, “not started”</text><text x="46" y="588">a reply that never came: needs you, “unanswered”</text></g>
+    <path class="flow" d="M 32 201 L 16 201 L 16 560 L 32 560"/>
+    <path class="head" d="M 32.0 560.0 L 23.0 564.5 L 23.0 555.5 Z"/>
+    <g class="tag"><rect x="-0.4875" y="371" width="32.975" height="18" rx="9"/><text x="16" y="384" text-anchor="middle">yes</text></g>
+    <g class="n-wait"><rect x="32" y="628" width="400" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="650">Idle lane, with its needs-you header</text><text x="46" y="670">a snooze or a dismissal keeps the card&#x27;s reason</text></g>
+    <path class="flow" d="M 432 253 L 452 253 L 452 659 L 432 659"/>
+    <path class="head" d="M 432.0 659.0 L 441.0 654.5 L 441.0 663.5 Z"/>
+    <g class="tag"><rect x="435.512" y="441" width="32.975" height="18" rx="9"/><text x="452" y="454" text-anchor="middle">yes</text></g>
+    <text x="492" y="104" class="strong">The needs-you order (<tspan class="m">simul.queue_before</tspan>)</text>
+    <path class="flow" d="M 432 305 L 472 305 L 472 141 L 492 141"/>
+    <path class="head" d="M 492.0 141.0 L 483.0 145.5 L 483.0 136.5 Z"/>
+    <g class="tag"><rect x="455.512" y="216" width="32.975" height="18" rx="9"/><text x="472" y="229" text-anchor="middle">yes</text></g>
+    <g class="n-queue"><rect x="492" y="116" width="436" height="50" rx="10" stroke-width="1.5"/><text class="h" x="506" y="146">Needs you: sorted by these keys, in turn</text></g>
+    <path class="flow" d="M 710 166 L 710 184"/>
+    <path class="head" d="M 710.0 184.0 L 705.5 175.0 L 714.5 175.0 Z"/>
+    <g class="n-queue"><rect x="492" y="184" width="436" height="96" rx="10" stroke-width="1.5"/><text class="h" x="506" y="206">1. The cache clock&#x27;s rank</text><text x="506" y="226">expiring (its last quarter) 1 · warm 2</text><text x="506" y="243">unknown 3 · cold 4</text><text x="506" y="260" class="muted">the prompt cache&#x27;s time to live by vendor, or measured</text></g>
+    <path class="flow" d="M 595 280 L 595 298"/>
+    <path class="head" d="M 595.0 298.0 L 590.5 289.0 L 599.5 289.0 Z"/>
+    <path class="flow" d="M 825 280 L 825 298"/>
+    <path class="head" d="M 825.0 298.0 L 820.5 289.0 L 829.5 289.0 Z"/>
+    <g class="n-queue"><rect x="492" y="298" width="206" height="76" rx="10" stroke-width="1.5"/><text class="h" x="506" y="320">2a. Ranks 1–2</text><text x="506" y="340">the earliest deadline</text><text x="506" y="357">first</text></g>
+    <g class="n-queue"><rect x="722" y="298" width="206" height="76" rx="10" stroke-width="1.5"/><text class="h" x="736" y="320">2b. Ranks 3–4</text><text x="736" y="340">the reason&#x27;s weight,</text><text x="736" y="357">lowest first (below)</text></g>
+    <path class="flow" d="M 595 374 L 595 392"/>
+    <path class="head" d="M 595.0 392.0 L 590.5 383.0 L 599.5 383.0 Z"/>
+    <path class="flow" d="M 825 374 L 825 392"/>
+    <path class="head" d="M 825.0 392.0 L 820.5 383.0 L 829.5 383.0 Z"/>
+    <g class="n-queue"><rect x="492" y="392" width="436" height="50" rx="10" stroke-width="1.5"/><text class="h" x="506" y="422">3. The longest wait, then 4. the lowest pane</text></g>
+    <g class="n-in"><rect x="492" y="462" width="436" height="160" rx="10" stroke-width="1.5"/><text class="h" x="506" y="484">The reason&#x27;s weight (<tspan class="m">IMPORTANCE</tspan>)</text><text x="506" y="504" class="strong">1  not drawn · dialog · waiting</text><text x="506" y="521" class="strong">2  asks</text><text x="506" y="538" class="strong">3  offers</text><text x="506" y="555" class="strong">4  blocked · failed</text><text x="506" y="572" class="strong">5  not started · unanswered · awaits</text><text x="506" y="589" class="strong">6  done · finished</text></g>
+    <path class="flow dim" d="M 928 336 L 944 336 L 944 542 L 928 542"/>
+    <path class="head dim" d="M 928.0 542.0 L 937.0 537.5 L 937.0 546.5 Z"/>
+    <g class="n-ask"><rect x="492" y="642" width="436" height="116" rx="10" stroke-width="1.5"/><text class="h" x="506" y="664">A classified turn weighs by its main request</text><text x="506" y="684">the first request of the earliest group:</text><text x="506" y="701">decide › tell › sign in › step › wait</text><text x="506" y="718">an ask → asks (2); a step or a wait → offers (3)</text><text x="506" y="735" class="muted"><tspan class="m">required</tspan> plays no part, here or on the card</text></g>
+  </g>
+</svg>

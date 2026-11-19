@@ -9,6 +9,7 @@ they need, then reply there or jump to the agent's pane.
 - [Jump to an agent](guide/basics.md#jump-to-an-agent) after it finishes a turn.
 - [Reply](guide/replying.md) or [answer a dialog](guide/dialogs.md) from the roster.
 - [Find and resume a past omp session](guide/find-sessions.md).
+- See [how Simul decides](decides/index.md) which agent comes first, what it marks on a reply and which reply buttons it shows.
 
 ## Set up your workspace
 

@@ -1354,7 +1354,7 @@ export type Ui = {
 	-- The new-agent form that just closed, drawn as it slides down for
 	-- C.TIME.leave_ms (`is-leaving`); then nil. Not saved.
 	leaving: Sheet?,
-	full: { pane: number, id: string, text: string? }?, -- a pending or answered full-text request
+	full: { pane: number, id: string, text: string?, cut: boolean? }?, -- a pending or answered full-text request; cut: the window cut the text at LIMIT.full_text
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,

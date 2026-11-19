@@ -1329,9 +1329,10 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		answer = record.error
 	end
 	if answer ~= "" then
-		-- An answer omp is still writing may end inside a fence (its last
-		-- line a fence still being typed): no icons until it is whole.
-		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", ctx, agent, Btw.running(record)) }, "body"))
+		-- Only a complete answer is whole: one omp is still writing, or one
+		-- that stopped, failed or was cancelled part way, may end inside a
+		-- fence (its last line a fence still being typed), so no icons.
+		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", ctx, agent, record.status ~= "complete") }, "body"))
 	end
 	-- A question asked a moment ago grows in; one read later (a reload, a card
 	-- opened again) is just there.

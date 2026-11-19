@@ -887,13 +887,13 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "failed", "needs a directory")
 	end
 	local command = if payload ~= nil then payload.command else nil
-	if command ~= nil and (type(command) ~= "string" or not Code.command(command)) then
+	if command ~= nil and (type(command) ~= "string" or not Code.command(command) or not Code.folder(cwd)) then
 		return make_ack(ctx, "failed", "needs a command")
 	end
 	local pane, err = ctx.verbs.shell(cx, cwd, command)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Simul could not open a terminal", err or "could not start")
+			ctx.toast(cx, if command ~= nil then "Simul could not run the code" else "Simul could not open a terminal", err or "could not start")
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end

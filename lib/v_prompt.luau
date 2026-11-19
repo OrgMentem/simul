@@ -132,6 +132,8 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local kids = child.c or {}
 	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
 	local bubble: any
+	-- The prompt's Markdown, drawn again without code icons while it is cut.
+	local prompt_md: string? = nil
 	if answers ~= nil and #answers > 0 then
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
 	else
@@ -152,6 +154,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		elseif from ~= nil then
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end
+		prompt_md = prompt
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 			U.div("ar-prompt-b", { U.md(prompt, "md", ctx, agent) }, "b"),
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
@@ -163,6 +166,10 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		local id = "p" .. tostring(stream.answers_at or stream.started or 0)
 		local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
 		bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
+		-- The cut bubble clips its code: its blocks get icons once open.
+		if not opened and prompt_md ~= nil then
+			bubble.c[1] = U.div("ar-prompt-b", { U.md(prompt_md, "md", ctx, agent, true) }, "b")
+		end
 		bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
 		local meta = bubble.c[2]
 		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, {

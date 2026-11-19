@@ -12,21 +12,27 @@
   icon buttons that always show: `copy` (the glyph turns into a check) and,
   on a `bash`, `sh`, `shell`, `zsh`, `fish` or `ksh` block of a known folder,
   `play`: the `terminal` action opens a shell tab in the agent's folder and
-  pastes the code there with Tern's `cx:run` as one bracketed paste, then
-  Enter (lib/actions.luau `act_terminal`, `payload.command`), so a `read`
-  in the code reads the terminal and a tab stays text. The run's glyph
-  breathes and takes no tap until the window acks it (up to the record's
-  expiry). A fence that never closes keeps itself and the rest of the text
-  Markdown; a closing line more than three spaces deeper than its opener
-  is code (a here-document). No icons on a text known to be cut (past
-  64 KiB, an earlier reply that lost its start, a btw answer still being
-  written) or on a folded earlier reply. Each icon's value leads with the
-  agent's pane, so a double tap that lands on one still jumps. Ids name
-  the code, its language and folder, and each roster keeps its last two
-  renders' ids. Code with a control character other than a tab, or too
-  long for the outbox as JSON, has copy only. Agent text still never runs
-  from Tern's own Run. The styles are 17 bytes under tests/styles.test.sh's
-  margin.
+  pastes `cd` to it and the code there with Tern's `cx:run` as one
+  bracketed paste, then Enter (lib/actions.luau `act_terminal`,
+  `payload.command`; lib/code.luau `Code.paste`), so a startup file that
+  changes folder does not move the run, a `read` in the code reads the
+  terminal and a tab stays text. Only zsh and fish get the paste (the new
+  pane's program); another shell keeps its tab with nothing typed and a
+  toast. The run's glyph breathes and takes no tap until the window acks
+  it (up to the record's expiry). A fence that never closes keeps itself
+  and the rest of the text Markdown; a close more than three spaces into
+  its container is code (a here-document); a fence on a list marker's line
+  or deeper than three spaces stays Markdown with what it holds. Each
+  Markdown part gets the text's reference definitions. No icons on a text
+  known to be cut (past 64 KiB, the window's cut flag kept with the full
+  text; an earlier reply that lost its start; a btw answer that is not
+  complete) or on a folded earlier reply or prompt. Each icon's value leads
+  with the agent's pane, so a double tap that lands on one still jumps. Ids
+  name the code, its language and folder, and each roster keeps its last
+  two renders' ids. Code with a control character other than a tab, too
+  long for the outbox as JSON, or of a folder with a backslash has copy
+  only. Agent text still never runs from Tern's own Run. The styles are 17
+  bytes under tests/styles.test.sh's margin.
 
 ## Changes in 0.184.1
 

@@ -1571,7 +1571,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		local full = ui.full
 		if type(ack.text) == "string" then
 			if full ~= nil and full.id == id then
-				full.text = ack.text
+				-- The window's own cut (detail "cut") goes with the text: it
+				-- may back up past a character and leave the text under the
+				-- limit, so cut_text alone would call it whole.
+				full.text, full.cut = ack.text, detail == "cut"
 			end
 			remove_record(roster, id)
 			return true
@@ -1771,7 +1774,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- block's run glyph stops breathing either way.
 			require("./lib/code").acked(roster, id)
 			if status ~= "done" then
-				notice(roster, "No terminal: " .. (detail or status))
+				notice(roster, (if record.payload ~= nil and record.payload.command ~= nil then "Not run: " else "No terminal: ") .. (detail or status))
 			end
 		elseif record.act == "git" then
 			if status ~= "done" then
@@ -1954,7 +1957,7 @@ local function build_detail(roster: Roster): C.Detail?
 	local pane = agent.pane
 	local text: string? = nil
 	local earlier: { C.Reply }?, after: { string }? = nil, nil
-	local pending, unavailable = false, false
+	local pending, unavailable, window_cut = false, false, false
 	if shows_full(agent) then
 		text = local_text(pane)
 		if fixture.enabled then
@@ -1965,7 +1968,7 @@ local function build_detail(roster: Roster): C.Detail?
 		if text == nil and not fixture.enabled then
 			local full = ui.full
 			if full ~= nil and full.pane == pane and full.text ~= nil then
-				text = full.text
+				text, window_cut = full.text, full.cut == true
 			elseif roster.failed_full ~= nil and roster.failed_full.pane == pane and roster.failed_full.since == agent.since then
 				unavailable = true
 			else
@@ -1978,6 +1981,7 @@ local function build_detail(roster: Roster): C.Detail?
 	local cut = false
 	if text ~= nil then
 		text, cut = cut_text(text)
+		cut = cut or window_cut
 	end
 	local tools = if fixture.enabled then fixture.tools(pane) else Transcript.tools(pane)
 	if tools == nil and fixture.enabled and agent.tool ~= nil then

@@ -39,6 +39,14 @@ check("an unclosed outer fence keeps the complete example inside it inert",
 local heredoc = codes("```bash\ncat <<'EOF'\n    ```\nEOF\necho done\n```")
 check("a fence line four spaces deeper than the opener is code (a here-document), not the close",
 	#heredoc == 1 and heredoc[1].code == "cat <<'EOF'\n    ```\nEOF\necho done")
+local shallow = codes(" ```sh\ncat <<'EOF'\n    ```\nEOF\n```")
+check("the close is measured from the container, not the opener: a top-level line four deep is code",
+	#shallow == 1 and shallow[1].code == "cat <<'EOF'\n   ```\nEOF")
+check("a fence on a list marker's line stays Markdown with the example inside it",
+	Code.parts("- ````text\n  ```sh\n  rm -rf build\n  ```\n  ````\n\nDone.") == nil)
+local refs = Code.parts("See [the guide][guide].\n\n```sh\nls\n```\n\n[guide]: https://example.com\n[^1]: a note")
+check("each Markdown part gets the text's reference definitions, not its footnotes",
+	refs ~= nil and string.find(refs[1].md, "[guide]: https://example.com", 1, true) ~= nil and string.find(refs[1].md, "[^1]", 1, true) == nil)
 local nested = codes("1. Install:\n   ```bash\n   npm ci\n     --prefer-offline\n   ```\n2. Next")
 check("a fence under a list item counts, its indent taken off each line",
 	#nested == 1 and nested[1].code == "npm ci\n  --prefer-offline" and nested[1].lang == "bash")
@@ -59,6 +67,11 @@ check("a tab is pasted as text: it runs", Code.command("printf 'a\tb'"))
 check("an escape would end the paste; other control characters and blank code never run",
 	not Code.command("echo \27[201~ rm -rf x") and not Code.command("  \n ") and not Code.command("a\rb"))
 check("lines run together", Code.command("cd src\nmake"))
+check("a folder with a backslash never runs (fish would read it as an escape)", not Code.runs("sh", "ls", "/a\\b"))
+check("only zsh and fish take the paste; bash may be 3.2",
+	Code.pastes("zsh") and Code.pastes("-zsh") and Code.pastes("/opt/homebrew/bin/fish") and not Code.pastes("bash") and not Code.pastes(nil))
+check("the paste enters the folder first, then the code, in one bracketed paste and Enter",
+	Code.paste("/it's", "make\nmake test") == "\27[200~cd '/it'\\''s'\nmake\nmake test\27[201~\r")
 local quotes = string.rep("\"", math.floor(Code.RUN_MAX / 2) + 10)
 check("code whose JSON would not fit the outbox is copied only", Code.command(quotes) and not Code.runs("sh", quotes, "/repo"))
 

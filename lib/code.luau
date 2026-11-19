@@ -91,13 +91,33 @@ local function fence_line(line: string, run: string, depth: number): string
 	return if #spaces < depth then "unsure" else "close"
 end
 
--- A reference definition (`[guide]: https://…`), which Markdown resolves
--- across the whole text; not a footnote's (`[^1]: …`), which would repeat.
--- lib/v_prompt.luau counts no line for one: it draws nothing.
-function Code.definition(line: string): boolean
+-- A line shaped as a reference definition (`[guide]: https://…`), which
+-- Markdown resolves across the whole text; not a footnote's (`[^1]: …`),
+-- which would repeat. It is one only where a definition may stand: at the
+-- top, after a blank line, a fence or another definition, never inside a
+-- paragraph; `Code.definitions` tracks that.
+local function definition_shape(line: string): boolean
 	return string.find(line, "^ ? ? ?%[[^%]%^][^%]]*%]:%s*%S") ~= nil
 end
-local definition = Code.definition
+
+-- Walks Markdown lines in order: call the result with each line (and
+-- `fence = true` for a fence's opening or closing line, whose inside the
+-- caller skips); it answers whether that line is a reference definition.
+-- lib/v_prompt.luau counts no line for one: it draws nothing.
+function Code.definitions(): (line: string, fence: boolean?) -> boolean
+	local open = true
+	return function(line: string, fence: boolean?): boolean
+		if fence then
+			open = true
+			return false
+		end
+		if open and definition_shape(line) then
+			return true
+		end
+		open = string.find(line, "%S") == nil
+		return false
+	end
+end
 
 -- The fence that shows `code` whole: `run`'s character, longer than any run
 -- of it in the code, so no line of the code closes it early.
@@ -123,6 +143,7 @@ local function split(text: string): { Part }
 	local parts: { Part } = {}
 	local md: { string } = {}
 	local defs: { string } = {}
+	local definition = Code.definitions()
 	local i = 1
 	while i <= #lines do
 		local line = lines[i]
@@ -169,6 +190,7 @@ local function split(text: string): { Part }
 			fence = fence .. (info :: string) .. "\n" .. code .. (if code ~= "" then "\n" else "") .. fence,
 			hash = hash(code),
 		})
+		definition("", true)
 		i = close + 1
 	end
 	if #md > 0 then
@@ -265,7 +287,7 @@ end
 
 -- The shells a run types into, by the pane's program (Tern's
 -- PaneInfo.program: `zsh`, maybe a path or a login `-zsh`); nil for another.
-local SHELLS = { zsh = "posix", bash = "posix", fish = "fish" }
+local SHELLS = { zsh = "zsh", bash = "bash", fish = "fish" }
 function Code.shell(program: string?): string?
 	local name = if program ~= nil then string.match(program, "([^/]+)$") else nil
 	return if name ~= nil then SHELLS[(string.gsub(name, "^%-", ""))] else nil
@@ -273,16 +295,17 @@ end
 
 -- What a run types into a new shell (`kind` from `Code.shell`), then Enter:
 -- the folder entered with the shell's own `cd` (a startup file may have left
--- it, or made `cd` a function), and the code as one group that runs only
--- when that `cd` worked. The shell reads the whole group before it runs a
--- line of it, so a `read` in the code reads the terminal, not the next line
--- (probed in zsh, 2026-11-19). The folder is a full path (`Code.folder`).
+-- it, or made `cd` a function; zsh's `-q` also skips its `chpwd` hooks), and
+-- the code as one group that runs only when that `cd` worked. The shell
+-- reads the whole group before it runs a line of it, so a `read` in the code
+-- reads the terminal, not the next line (probed in zsh, 2026-11-19). The
+-- folder is a full path (`Code.folder`).
 function Code.paste(kind: string, cwd: string, command: string): string
 	local quoted = "'" .. string.gsub(cwd, "'", "'\\''") .. "'"
 	if kind == "fish" then
 		return "builtin cd " .. quoted .. "; and begin\n" .. command .. "\nend\r"
 	end
-	return "builtin cd -- " .. quoted .. " && {\n" .. command .. "\n}\r"
+	return "builtin cd " .. (if kind == "zsh" then "-q " else "") .. "-- " .. quoted .. " && {\n" .. command .. "\n}\r"
 end
 
 -- Renders ----------------------------------------------------------------------------------

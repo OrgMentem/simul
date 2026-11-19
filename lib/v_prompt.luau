@@ -51,16 +51,24 @@ local BUBBLE_CHARS = 40
 -- paragraph's gap) counts half. lib/v_card.luau counts earlier replies too.
 -- A reference definition draws nothing, nor does the gap after it, so
 -- neither counts (lib/code.luau puts a text's definitions at the top of each
--- Markdown part).
+-- Markdown part). A fence's lines are code, never definitions: a line that
+-- starts with three backticks or tildes opens or closes one (near enough
+-- for a count).
 function Prompt.text_lines(text: string, width: number?): number
 	local w = width or LINE_CHARS
 	local n = 0
-	local after_definition = false
+	local definition = Code.definitions()
+	local after_definition, in_fence = false, false
 	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
 		local len = utf8.len(line) or #line
-		if Code.definition(line) then
+		local fence = string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil
+		if fence then
+			in_fence = not in_fence
+			definition(line, true)
+		end
+		if not fence and not in_fence and definition(line) then
 			after_definition = true
-		elseif len == 0 and after_definition then
+		elseif len == 0 and after_definition and not in_fence then
 			after_definition = true
 		else
 			after_definition = false

@@ -14,10 +14,11 @@
   `play`: the `terminal` action opens a shell tab in the agent's folder and
   types there, with Tern's `cx:run`, the shell's own `cd` to the folder and
   the code as one group that runs only when that `cd` worked
-  (`builtin cd -- '<folder>' && {` … `}`; fish `; and begin` … `end`), then
-  Enter (lib/actions.luau `act_terminal`, `payload.command`; lib/code.luau
-  `Code.paste`). So a startup file that changes folder or redefines `cd`
-  does not move the run, and a `read` in the code reads the terminal. Only
+  (`builtin cd -- '<folder>' && {` … `}`, zsh with `-q` so no `chpwd` hook
+  moves it; fish `; and begin` … `end`), then Enter (lib/actions.luau
+  `act_terminal`, `payload.command`; lib/code.luau `Code.paste`). So a
+  startup file that changes folder or redefines `cd` does not move the run,
+  and a `read` in the code reads the terminal. Only
   zsh, bash and fish get it (the new pane's program); another shell keeps
   its tab with nothing typed and a toast. The run's glyph breathes and
   takes no tap until the window acks it (up to the record's expiry).
@@ -26,7 +27,8 @@
   closed by a shallower line) it keeps the rest of the text Markdown; a
   fence line four or more spaces deep is code (a here-document), and the
   drawn fence is longer than any run in the code. Each Markdown part starts
-  with the text's reference definitions. No icons on a text known to be
+  with the text's reference definitions (only lines where Markdown takes
+  one, not inside a paragraph or a fence). No icons on a text known to be
   cut (past 64 KiB, the window's cut flag kept with the full text; an
   earlier reply that lost its start; a btw answer that is not complete) or
   on a folded earlier reply or prompt. Each icon's value leads with the

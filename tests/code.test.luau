@@ -51,6 +51,12 @@ local refs = Code.parts("[guide]: https://first.example\n\n```sh\nls\n```\n\n[gu
 check("each Markdown part starts with the text's reference definitions in order, not its footnotes",
 	refs ~= nil and string.find(refs[3].md, "^%[guide%]: https://first%.example\n%[guide%]: https://second%.example\n\n") ~= nil
 		and string.find(refs[3].md, "[^1]", 1, true) ~= nil and string.find(refs[1].md, "[^1]", 1, true) == nil)
+local para = Code.parts("Notes:\n[guide]: https://wrong.example\n\n[guide]: https://right.example\n\n```sh\nls\n```\n\nSee [guide].")
+check("a definition-shaped line inside a paragraph is text, not a definition",
+	para ~= nil and string.find(para[3].md, "wrong.example", 1, true) == nil and string.find(para[3].md, "^%[guide%]: https://right%.example\n\n") ~= nil)
+local Prompt = require("../lib/v_prompt")
+check("the prompt's line count skips definitions but not code lines shaped like them",
+	Prompt.text_lines("[a]: one\n\nText") == 1 and Prompt.text_lines("```text\n[a]: one\n[b]: two\n```") == 4)
 local nested = codes("1. Install:\n   ```bash\n   npm ci\n     --prefer-offline\n   ```\n2. Next")
 check("a fence under a list item counts, its indent taken off each line",
 	#nested == 1 and nested[1].code == "npm ci\n  --prefer-offline" and nested[1].lang == "bash")
@@ -72,11 +78,12 @@ check("control characters, blank code and a trailing backslash never run",
 	not Code.command("echo \27[2J") and not Code.command("  \n ") and not Code.command("a\rb") and not Code.command("make \\"))
 check("lines run together", Code.command("cd src\nmake"))
 check("a folder with a backslash never runs (fish would read it as an escape)", not Code.runs("sh", "ls", "/a\\b"))
-check("zsh and bash take a group, fish its own; another shell none",
-	Code.shell("zsh") == "posix" and Code.shell("-zsh") == "posix" and Code.shell("/bin/bash") == "posix"
+check("zsh, bash and fish take a run; another shell none",
+	Code.shell("zsh") == "zsh" and Code.shell("-zsh") == "zsh" and Code.shell("/bin/bash") == "bash"
 		and Code.shell("/opt/homebrew/bin/fish") == "fish" and Code.shell("nu") == nil and Code.shell(nil) == nil)
-check("the run enters the folder with the shell's own cd and runs the code as a group only after it",
-	Code.paste("posix", "/it's", "make\nmake test") == "builtin cd -- '/it'\\''s' && {\nmake\nmake test\n}\r"
+check("the run enters the folder with the shell's own cd (zsh: no chpwd hooks) and runs the code as a group only after it",
+	Code.paste("zsh", "/it's", "make\nmake test") == "builtin cd -q -- '/it'\\''s' && {\nmake\nmake test\n}\r"
+		and Code.paste("bash", "/a", "ls") == "builtin cd -- '/a' && {\nls\n}\r"
 		and Code.paste("fish", "/a", "ls") == "builtin cd '/a'; and begin\nls\nend\r")
 local quotes = string.rep("\"", math.floor(Code.RUN_MAX / 2) + 10)
 check("code whose JSON would not fit the outbox is copied only", Code.command(quotes) and not Code.runs("sh", quotes, "/repo"))

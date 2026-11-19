@@ -186,15 +186,18 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   code (a fence on a list marker's line, more than three spaces deep, or
   closed by a shallower line) it keeps the rest of the text Markdown. The
   text after a block under a list item starts a new list. Run types, with
-  Tern's `cx:run`, `builtin cd -- '<folder>' && {`, the code and `}` (fish:
-  `builtin cd '<folder>'; and begin` … `end`), then Enter. A probe plugin in
-  zsh (Tern 0.9.28, 2026-11-19) saw the `builtin cd` reach a folder whose
-  name holds a quote and a space while `cd` was a function that failed, a
-  `read` in the group read the terminal and not the next line, and a group
-  behind a `cd` to a missing folder did not run. The new pane's program read
-  `zsh` at once. bash and fish were not tried. The sandbox checked that a
-  click and a phone tap reach the window with the code. No real tab was
-  opened from the roster itself: the fixture records the call instead.
+  Tern's `cx:run`, `builtin cd -- '<folder>' && {` (zsh: `builtin cd -q`,
+  which skips `chpwd` hooks), the code and `}` (fish: `builtin cd
+  '<folder>'; and begin` … `end`), then Enter. A probe plugin in zsh (Tern
+  0.9.28, 2026-11-19) saw the `builtin cd` reach a folder whose name holds
+  a quote and a space while `cd` was a function that failed, and while a
+  `chpwd` hook moved elsewhere; a `read` in the group read the terminal and
+  not the next line, and a group behind a `cd` to a missing folder did not
+  run. The new pane's program read `zsh` at once. bash and fish were not
+  tried, and fish's handlers on `PWD` still run on its `cd`. The sandbox
+  checked that a click and a phone tap reach the window with the code. No
+  real tab was opened from the roster itself: the fixture records the call
+  instead.
 - If the rail runs out of height, it cuts off markers at the bottom.
   Use `j` and `k` to reach those cards. Each card has a state glyph.
 - A reload can lose the scroll offset. It does not save animation progress

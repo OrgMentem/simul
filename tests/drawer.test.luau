@@ -501,6 +501,31 @@ do
 	local radios = in_role("omp.ask.option")
 	check("card: omp's open field is open in the card, with its legend and options",
 		#opened == 1 and legend ~= nil and legend.p.spans[1].t == "Pick one channel" and #radios == 3 and radios[1].p.tone == "accent", tostring(#radios))
+	-- The card's answers draw over omp's even when the agent this render
+	-- holds carries omp's dialog (the user's iPhone: the store held Beta, the
+	-- rows drew omp's Stable).
+	do
+		local STORED = 9242
+		local stored_list = list_with(STORED, Ask.dialog(read))
+		local stored_agent = Model.by_pane(stored_list.agents, STORED) :: C.Agent
+		local truth = stored_agent.dialog :: C.Dialog
+		local state = FormAnswers.start(spec, truth, truth.live :: C.Live)
+		check("card: a store starts from the sample", state ~= nil)
+		if state ~= nil then
+			FormAnswers.apply(state, { field = 1, pick = 2 })
+			local stored_ctx = ctx_of(stored_list, STORED)
+			stored_ctx.forms = { [STORED] = state }
+			local drawn = VDrawer.card(stored_ctx, stored_agent, stub_field)
+			local stored_radios = {}
+			for _, entry in (if drawn ~= nil then paths(drawn, STORED) else {}) do
+				if entry.node.p.role == "omp.ask.option" then
+					table.insert(stored_radios, entry.node)
+				end
+			end
+			check("card: the rows draw the card's answers, not the agent's copy of omp's",
+				#stored_radios == 3 and stored_radios[1].p.tone == nil and stored_radios[2].p.tone == "accent", tostring(#stored_radios))
+		end
+	end
 	local pills = in_role("omp.ask.pill")
 	local tests_pill = pills[2]
 	check("card: a folded choice's pills pick in the card's answers; a checked one is on",

@@ -1138,6 +1138,19 @@ end
 -- goes by the roster's own `ui` (a crew member draws with a copy of it).
 function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	local dialog, live = Model.live(agent)
+	-- The card's own answers (roster.forms) draw over omp's whenever they
+	-- exist, not only when the agent this render holds carries them
+	-- (lib/form_answers.luau `show`): on the user's iPhone (2026-11-20, 0.186.4
+	-- probe) the store held Beta, omp got Beta on Submit, and the rows drew
+	-- omp's Stable.
+	local store = if ctx.forms ~= nil then ctx.forms[agent.pane] else nil
+	if store ~= nil and dialog ~= nil and live ~= nil then
+		local FormAnswers = require("./form_answers")
+		if not FormAnswers.mine(dialog) then
+			dialog = FormAnswers.dialog(store)
+			live = dialog.live
+		end
+	end
 	local tree = if dialog ~= nil then dialog.tree else nil
 	local owner = ctx.ui_root or ctx.ui
 	if dialog == nil or live == nil or type(tree) ~= "table" then

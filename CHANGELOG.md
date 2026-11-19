@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.186.5
+
+- **A picked row shows its pick** (user, 2026-11-20: on the iPhone the
+  2nd and 3rd radios took the highlight but no filled radio). 0.186.4's
+  probe: the card's answers held Beta and omp got Beta on Submit, but the
+  rows drew omp's own pick (Stable) with `store=true`. The drawer read the
+  agent this render held, which did not carry the card's answers. It now
+  draws from the card's answers whenever they exist. The probes stay
+  until the phone shows it right.
+
 ## Changes in 0.186.4
 
 - **Probe: what a form's rows draw** (user, 2026-11-20: Stable's radio

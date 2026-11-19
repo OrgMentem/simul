@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.187.1
+
+- **Back to 0.186.6's plain rows and pills** (user, 2026-11-20, on
+  0.187.0: "the aesthetic is worse, some are unpicksble, others revert").
+  Design D's native radios and checks go again, with their CSS; the card's
+  rows and pills are 0.186.6's, which drew a tapped radio at once on that
+  phone. Work on design D stops.
+
 ## Changes in 0.187.0
 
 - **Design D is back: a form's answers are native radios and checks**

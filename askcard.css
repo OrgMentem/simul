@@ -87,9 +87,7 @@
 	box-shadow: none;
 }
 
-/* The option rows (lib/v_drawer.luau `form_options`) reach 12 px past the
-   field on each side, as Tern's list did. */
-.ar-dw .ar-dw-rows {
+.ar-dw .sf-col[data-role='omp.ask.card'] .sf-col[data-role='omp.ask.open'] .sf-list[data-role='omp.ask.options'] {
 	margin: 0 -12px;
 }
 
@@ -172,86 +170,40 @@
 	font: 13px/20px var(--sans);
 }
 
-/* A folded field's pills (lib/v_drawer.luau `card_fold`): native radios or
-   checks under a pill face (the input fills the pill, unseen; the face after
-   it shows its state), then Other's answer and "+N" as buttons. Tern's look
-   for omp's pills, which no longer sit in its `omp.ask.pills` row. */
-.ar-dw .ar-dw-pills {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
+.ar-dw .sf-row[data-role='omp.ask.pills'] {
 	gap: 6px;
 	padding: 2px 0;
 }
 
-.ar-dw .ar-dw-pill {
-	position: relative;
-	display: inline-flex;
-	cursor: pointer;
-}
-
-.ar-dw .ar-dw-pill > :first-child {
-	position: absolute;
-	inset: 0;
-	width: auto;
-	height: auto;
-	margin: 0;
-	opacity: 0;
-}
-
-.ar-dw .ar-dw-pill-face,
-.ar-dw .ar-dw-pills > .sf-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button:is([data-role='omp.ask.pill'], [data-role='omp.ask.pill.more']) {
 	height: 24px;
 	padding: 0 10px;
 	border-radius: 999px;
 	font: 500 12.5px/1 var(--sans);
-	white-space: nowrap;
 	color: var(--t2);
 	background: transparent;
 	box-shadow: inset 0 0 0 1px var(--l2);
-	transition: background-color 0.3s var(--ease);
 }
 
-.ar-dw .ar-dw-pill-face > .sf-icon {
-	display: none;
-	width: 12px;
-	height: 12px;
-}
-
-.ar-dw .ar-dw-pill:hover > .ar-dw-pill-face,
-.ar-dw .ar-dw-pills > .sf-button[data-role='omp.ask.pill']:hover {
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill']:hover {
 	color: var(--t1);
 	background: var(--l1);
 	box-shadow: inset 0 0 0 1px var(--l3);
 }
 
-.ar-dw .ar-dw-pill > [aria-checked='true'] + .ar-dw-pill-face,
-.ar-dw .ar-dw-pills > .sf-button[data-role='omp.ask.pill'].on {
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill'].on {
 	color: var(--accent-ink, var(--accent));
 	background: rgb(from var(--accent) r g b/12%);
 	box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b/36%);
 }
 
-.ar-dw .ar-dw-pill > [aria-checked='true'] + .ar-dw-pill-face > .sf-icon {
-	display: inline-flex;
-}
-
-/* Pressed: the phone tints the pill itself at touch-down. */
-.ar-dw .ar-dw-pill:active > .ar-dw-pill-face {
-	background-color: var(--l2);
-	transition-duration: 0s;
-}
-
-.ar-dw .ar-dw-pills > .sf-button[data-role='omp.ask.pill.more'] {
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill.more'] {
 	color: var(--t3);
 	background: var(--l1);
 	box-shadow: none;
 }
 
-.ar-dw .ar-dw-pills > .sf-button[data-role='omp.ask.pill.more']:hover {
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill.more']:hover {
 	color: var(--t1);
 	background: var(--l2);
 }
@@ -282,13 +234,12 @@
 }
 
 /* Tern's phone sizes for the pills (its `html.tn-phone` rules). */
-html.tn-phone .ar-dw .ar-dw-pill-face,
-html.tn-phone .ar-dw .ar-dw-pills > .sf-button {
+html.tn-phone .ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button:is([data-role='omp.ask.pill'], [data-role='omp.ask.pill.more']) {
 	height: 36px;
 	padding: 0 14px;
 	font-size: 14px;
 }
 
-html.tn-phone .ar-dw .ar-dw-pills {
+html.tn-phone .ar-dw .sf-row[data-role='omp.ask.pills'] {
 	gap: 8px;
 }

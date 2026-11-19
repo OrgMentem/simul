@@ -23,6 +23,7 @@
 local Ask = require("./ask")
 local Btw = require("./btw")
 local C = require("./contracts")
+local Code = require("./code")
 local Commands = require("./commands")
 local Feed = require("./feed")
 local Model = require("./model")
@@ -92,8 +93,9 @@ export type Verbs = {
 	-- not start.
 	init_repo: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
 	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
-	-- it. Fails when `cwd` is not a folder.
-	shell: (cx: any, cwd: string) -> (number?, string?),
+	-- it. With `command` (a code block's run), that text is typed at the
+	-- shell's prompt and run. Fails when `cwd` is not a folder.
+	shell: (cx: any, cwd: string, command: string?) -> (number?, string?),
 	-- Settings › Areas' "continue in a pane": omp resumes the agent button's
 	-- session `session` (its `mode`, the omp at `omp`) in a new tab, shown.
 	areas_pane: (cx: any, session: string, mode: string, omp: string) -> (number?, string?),
@@ -872,15 +874,22 @@ local function act_open_file(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", nil)
 end
 
--- A shell tab in a folder (the right-click entry "open a terminal here"). The
--- block names a folder it listed: an absolute path on one line.
+-- A shell tab in a folder (the right-click entry "open a terminal here"), or
+-- a code block's run: the same tab with `payload.command` typed and run. The
+-- block names a folder it listed: an absolute path on one line. The command is
+-- the block's code (lib/code.luau `Code.runs`): text, tabs and line ends only,
+-- as a control character would reach the shell as a key.
 local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local cwd = if payload ~= nil then payload.cwd else nil
 	if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" or string.find(cwd, "[\r\n]") ~= nil then
 		return make_ack(ctx, "failed", "needs a directory")
 	end
-	local pane, err = ctx.verbs.shell(cx, cwd)
+	local command = if payload ~= nil then payload.command else nil
+	if command ~= nil and (type(command) ~= "string" or not Code.command(command)) then
+		return make_ack(ctx, "failed", "needs a command")
+	end
+	local pane, err = ctx.verbs.shell(cx, cwd, command)
 	if pane == nil then
 		if ctx.toast ~= nil then
 			ctx.toast(cx, "Simul could not open a terminal", err or "could not start")

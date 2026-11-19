@@ -152,7 +152,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
-			U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
+			U.div("ar-prompt-b", { U.md(prompt, "md", ctx, agent.cwd) }, "b"),
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 	end

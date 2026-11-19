@@ -10,6 +10,7 @@ local Keys = require("./keys")
 local Model = require("./model")
 local Palette = require("./palette")
 local Mark = require("./project_mark")
+local Code = require("./code")
 
 local U = {}
 
@@ -116,10 +117,57 @@ function U.menu_around_fields(children: { any }, menu: any): { any }
 	return children
 end
 
--- Agent text as Markdown. base.css hides the Run button of its code blocks:
--- agent text must never run a command with one click.
-function U.md(text: string, key: string?): any
-	return U.el("div", { class = "ar-md", key = key }, { ui().md(text) })
+-- One closed fence as its own block (lib/code.luau): Tern draws the code, and
+-- a head over it holds the language and the icon buttons. Copy is on every
+-- block; run on a shell block of a known folder. A copy pops a check in place
+-- of its glyph (C11); a run's glyph breathes until the window opened its tab.
+local function code_block(part: any, key: string, ctx: C.ViewCtx?, cwd: string?): any
+	local id = Code.note(part, cwd)
+	local head: { any } = {}
+	if part.lang ~= nil then
+		table.insert(head, U.text("ar-code-lang", part.lang, "lang"))
+	end
+	local stamp = if ctx ~= nil and ctx.copied ~= nil then ctx.copied["c" .. id] else nil
+	local copy = U.ibutton("copy", "copy", "Copy the code", "code-copy=" .. id)
+	if stamp ~= nil then
+		-- Keyed by the stamp: a second copy pops again.
+		copy.c = { U.el("span", { key = "ok" .. tostring(math.floor(stamp)), class = "ar-code-ok" }, { U.icon("check") }) }
+		copy.p.title, copy.p.attrs = "Copied", { ["aria-label"] = "Copied" }
+	end
+	table.insert(head, copy)
+	if Code.runs(part.lang, part.code, cwd) then
+		local label = "Run in a new terminal tab in " .. (cwd :: string)
+		local run = U.ibutton("run", "play", label, "code-run=" .. id)
+		if ctx ~= nil and ctx.code_runs ~= nil and ctx.code_runs[id] == true then
+			-- On its way to the window: no click, the glyph breathes.
+			run.p.actions = nil
+			run.c = { U.wait_glyph("play", label) }
+		end
+		table.insert(head, run)
+	end
+	return U.el("div", { key = key, class = "ar-code" }, {
+		U.el("div", { key = "h", class = "ar-code-head" }, head),
+		U.el("div", { key = "b" }, { ui().md(part.fence) }),
+	})
+end
+
+-- Agent text as Markdown. Each closed code fence is drawn by `code_block`
+-- with copy and run icons; `ctx` gives their feedback and `cwd` (the agent's
+-- folder) lets a shell block run. Without a fence the text is one Markdown node.
+function U.md(text: string, key: string?, ctx: C.ViewCtx?, cwd: string?): any
+	local parts = Code.parts(text)
+	if parts == nil then
+		return U.el("div", { class = "ar-md", key = key }, { ui().md(text) })
+	end
+	local kids: { any } = {}
+	for i, part in parts do
+		if part.code ~= nil then
+			table.insert(kids, code_block(part, "c" .. i, ctx, cwd))
+		elseif string.find(part.md :: string, "%S") then
+			table.insert(kids, U.el("div", { key = "m" .. i, class = "ar-md-part" }, { ui().md(part.md :: string) }))
+		end
+	end
+	return U.el("div", { class = "ar-md", key = key }, kids)
 end
 
 -- The caps of one KEYS row: one cap per key; a shift+letter row keeps its one

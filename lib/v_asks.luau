@@ -258,7 +258,7 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 	local kids: { any } = {}
 	for _, part in layout.parts do
 		if part.md ~= nil then
-			table.insert(kids, U.md(part.md, part.key))
+			table.insert(kids, U.md(part.md, part.key, ctx, agent.cwd))
 		elseif part.table ~= nil then
 			table.insert(kids, draw_table(part.table :: Asks.Table, part.key))
 		else

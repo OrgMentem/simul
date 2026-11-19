@@ -233,8 +233,8 @@ local function make_verbs(world)
 		current_session = function(_cx)
 			return world.session
 		end,
-		shell = function(_cx, cwd)
-			log("shell", nil, { cwd = cwd })
+		shell = function(_cx, cwd, command)
+			log("shell", nil, { cwd = cwd, command = command })
 			return world.start_pane, nil
 		end,
 		git = function(_cx, cwd, beside)
@@ -2269,6 +2269,15 @@ do
 		local id = "900.b1." .. tostring(10 + i)
 		sacks = cycle(box({ rec(id, "terminal", { payload = payload }) }), sacks, shell_ctx)
 		check("terminal: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(sacks, id).status == "failed" and count(shells, "shell") == 1 and #shell_toasts == 0, show(ack_of(sacks, id)))
+	end
+	-- A code block's run: the same tab, the code typed there; code that would
+	-- reach the shell as keys (a tab, an escape) or blank fails with no call.
+	sacks = cycle(box({ rec("900.b1.60", "terminal", { payload = { cwd = CWD, command = "make test\nmake lint" } }) }), sacks, shell_ctx)
+	check("terminal: a code block's run types its code in the new shell", ack_of(sacks, "900.b1.60").status == "done" and count(shells, "shell") == 2 and last_call(shells, "shell").command == "make test\nmake lint", show(ack_of(sacks, "900.b1.60")))
+	for i, command in { "a\tb", "echo \27[2J", "  ", 42 } do
+		local id = "900.b1." .. tostring(60 + i)
+		sacks = cycle(box({ rec(id, "terminal", { payload = { cwd = CWD, command = command } }) }), sacks, shell_ctx)
+		check("terminal: a bad command (" .. tostring(i) .. ") fails with no call", ack_of(sacks, id).status == "failed" and count(shells, "shell") == 2, show(ack_of(sacks, id)))
 	end
 	-- git: Tern's git block for a folder, beside the agent's pane when named.
 	local gacks = cycle(box({ rec("900.b1.20", "git", { payload = { cwd = CWD } }), rec("900.b1.21", "git", { payload = { cwd = CWD, pane = 7 } }) }), nil, shell_ctx)

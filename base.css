@@ -9,7 +9,8 @@
 	text-transform: none;
 }
 
-/* Agent text is untrusted: no one-click Run on its code blocks (Copy stays). */
+/* Agent text is untrusted: Tern's own one-click Run stays hidden. Simul runs
+   only a closed shell fence, through its own icon (lib/code.luau). */
 [data-surface^='plugin.simul.'] .sf-md .code-run {
 	display: none;
 }

@@ -350,8 +350,24 @@ and grows as you type, up to four lines; past that it scrolls inside
 itself with the caret in view (0.66.1). Other needs you cards show three
 lines. A
 message that cannot be read shows `question
-unavailable · open the pane`. Code blocks in agent text have no **Run**
-button: agent text must not run commands with one click.
+unavailable · open the pane`.
+
+A code block in agent text (a closed fence, also one under a list item)
+has a head with its language and icon buttons, shown at all times, also
+on the phone (0.185.0):
+
+- **copy** copies the code; the glyph turns into a check for a moment.
+- **run** (a `bash`, `sh`, `shell`, `zsh`, `fish` or `ksh` block only)
+  opens a terminal tab in the agent's folder, types the code at the
+  shell's prompt and runs it, line by line. The new tab takes the focus.
+
+A block whose fence has not closed (a text cut at a limit, or one omp is
+still writing) stays plain Markdown with no buttons, so half a command
+never copies or runs. A shell block that holds a tab or another control
+character, or more than 8 KiB, has copy only: the terminal would read a
+tab as completion.
+
+![A bash block in an open card with copy and run icons](../assets/screenshots/code-block.png)
 
 With the card active and no text field focused, `⌥↑` / `⌥↓` scroll one
 page inside it. `⌃y` / `⌃e` scroll one line, `⌃u` / `⌃d` scroll six

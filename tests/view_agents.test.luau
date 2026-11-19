@@ -223,7 +223,9 @@ do
 	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
 end
 
--- The open card shows the whole text exactly, as Markdown.
+-- The open card shows the whole text exactly, as Markdown: its code block as
+-- its own block (lib/code.luau) with a copy icon and, as `lua` runs in no
+-- shell, no run icon.
 do
 	local ctx = ctx_of({ open = 101, cursor = { needs = 101 }, detail = { pane = 101, text = LONG, cut = false, unavailable = false, pending = false } })
 	local root = app_of(ctx)
@@ -231,7 +233,15 @@ do
 	local md = Fake.all(card, function(n)
 		return n.k == "md"
 	end)
-	check("an open card shows detail.text exactly as Markdown", #md == 1 and md[1].p.text == LONG)
+	local texts = {}
+	for _, n in md do
+		table.insert(texts, n.p.text)
+	end
+	check("an open card shows detail.text exactly as Markdown", #md == 3 and table.concat(texts, "\n") == LONG and md[2].p.text == "```lua\nlocal x = 1\n```")
+	local block = Fake.find(card, function(n) return Fake.has_class(n, "ar-code") end)
+	local acts = {}
+	Fake.walk(block, function(n) if n.p.actions ~= nil then table.insert(acts, n.p.actions.click) end end)
+	check("an open card's code block has a copy icon and no run outside a shell", #acts == 1 and string.match(acts[1], "^code%-copy=%x+$") ~= nil)
 	check("an open card has the class is-open and is the cursor", Fake.has_class(card, "is-open") and Fake.has_class(card, "is-cursor"))
 	check("an open card names its need sentence", string.find(text_of(card), "Which do you want: migrate now", 1, true) ~= nil)
 	local order = {}
@@ -1023,7 +1033,11 @@ do
 	local open_card = open_card_of(c)
 	local body = Fake.by_key(open_card, "body")
 	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
-	check("stream: messages stay whole", Fake.find(Fake.by_key(body, "i2"), function(n) return n.k == "md" and n.p.text == LONG end) ~= nil)
+	local parts = {}
+	for _, n in Fake.all(Fake.by_key(body, "i2"), function(n) return n.k == "md" end) do
+		table.insert(parts, n.p.text)
+	end
+	check("stream: messages stay whole", table.concat(parts, "\n") == LONG)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)
@@ -2099,6 +2113,10 @@ do
 				return
 			end
 			if n.k == "md" then
+				return
+			end
+			-- A code block's language is the agent's own info string (lib/code.luau).
+			if Fake.has_class(n, "ar-code-lang") then
 				return
 			end
 			for _, field in { p.text or false, p.title or false, p.placeholder or false, (p.attrs and p.attrs["aria-label"]) or false } do

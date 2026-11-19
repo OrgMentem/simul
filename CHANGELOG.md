@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.185.0
+
+- **Code blocks copy and run from icons** (user, 2026-11-19: "code blocks
+  in simul cards need first class support - ie, exec and copy by click/tap
+  icons (not text labels)"). Tern's Markdown gave a plugin's code block a
+  "Copy" word on hover only (none on the phone) and no Run. Now every closed
+  fence in agent text (the open card, its earlier replies, the stream, the
+  prompt bubble, a btw answer, a past session's outcome) is its own block
+  (lib/code.luau, lib/ui.luau `U.md`) under a head with its language and
+  icon buttons that always show: `copy` (the glyph turns into a check) and,
+  on a `bash`, `sh`, `shell`, `zsh`, `fish` or `ksh` block of a known folder,
+  `play`: the `terminal` action opens a shell tab in the agent's folder and
+  types the code there with Tern's `cx:run` (lib/actions.luau
+  `act_terminal`, `payload.command`). An unclosed fence (a cut text, or one
+  still being written) stays Markdown, so half a command never runs; code
+  with a tab or a control character, or over 8 KiB, has copy only (a typed
+  tab is zsh's completion: probed). Agent text still never runs from Tern's
+  own Run. The styles are 17 bytes under tests/styles.test.sh's margin.
+
 ## Changes in 0.184.1
 
 - **The dialog keys' row is a tint only** (user, 2026-11-19: "you changed

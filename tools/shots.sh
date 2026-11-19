@@ -1293,6 +1293,19 @@ open_title LEDGER
 shot no-question
 scenario otherwindow
 shot other-window
+# A code block's head (0.185.0): the baseline's LEDGER card, its text scrolled
+# until the bash block (copy and run icons) sits in the top half of the box.
+scenario baseline
+open_title LEDGER
+box=$(t ctl tree "[data-role='ar-card-text']" | jq -c '.nodes[0].rect')
+t ctl move "$(jq -n "$box | .[0] + 200")" "$(jq -n "$box | .[1] + 100")" >/dev/null
+for _ in $(seq 1 30); do
+	jq -e -n "$(t ctl tree '.ar-card.is-open .ar-code' | jq '.nodes[-1].rect[1]') < ($box | .[1] + .[3] / 2)" >/dev/null && break
+	t ctl wheel 0 120 >/dev/null
+	sleep 0.3
+done
+t ctl move 1700 1000 >/dev/null
+shot code-block
 
 # --- Lane layouts (dark) --------------------------------------------------------
 # Lean has no parked agents; quiet is all clear with nothing working.

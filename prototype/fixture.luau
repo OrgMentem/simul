@@ -918,6 +918,12 @@ CREATE UNIQUE INDEX ledger_rows_entry_idx ON ledger_rows (entry_id);
 COMMIT;
 ```
 
+To check the row count on the staging copy yourself:
+
+```bash
+psql "$STAGING_URL" -c 'SELECT count(*) FROM ledger_rows_v1;'
+```
+
 The rollback drops the new column and the index. It needs no data from a backup, and I tested it on the staging copy twice. The full plan, with the timing of each step and the rollback script, is at https://example.com/ledger-app/docs/migrations/2026/10/ledger-schema-v3-rollout-plan-with-timings-and-rollback-steps?utm_source=agent-report&utm_medium=card&utm_campaign=ledger-migration&ref=0123456789abcdef0123456789abcdef
 
 Sam Lee reviewed the staging run and has no objection. Which do you want: migrate now, keep both readers for a week, or migrate tonight?]=]
@@ -4191,9 +4197,10 @@ function verbs.close_background(pane: number): (boolean, string?)
 	return true, nil
 end
 
--- `cx.layout:new_tab({ cwd })`: a shell tab, shown; the fixture only records it.
-function verbs.shell(cwd: string): (number?, string?)
-	record("shell", 0)
+-- `cx.layout:new_tab({ cwd })`: a shell tab, shown; with `command`, a code
+-- block's run typed there. The fixture only records it.
+function verbs.shell(cwd: string, command: string?): (number?, string?)
+	record("shell", 0, nil, command)
 	if not fixture.enabled then
 		return nil, "the fixture is off"
 	end

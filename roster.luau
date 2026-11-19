@@ -1219,6 +1219,7 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	end
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
 	require("./lib/fx").view(roster, ctx)
+	require("./lib/code").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
 	-- A card folded at its send stays folded while the record waits for the
 	-- window's ack (a form's Submit takes up to Actions.FORM_S); 30 s at most.
@@ -1766,7 +1767,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "The file did not open: ") .. (detail or status))
 			end
 		elseif record.act == "terminal" then
-			-- The new tab is the feedback of a shell that opened.
+			-- The new tab is the feedback of a shell that opened; a code
+			-- block's run glyph stops breathing either way.
+			require("./lib/code").acked(roster, id)
 			if status ~= "done" then
 				notice(roster, "No terminal: " .. (detail or status))
 			end
@@ -5137,6 +5140,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			copy_text(roster, "cd -- " .. simul.shell_quote(cwd) .. " && omp --resume " .. simul.shell_quote(session.file))
 			if origin ~= nil then
 				Fx.copied(roster, origin)
+			end
+		end
+	elseif act == "code-copy" or act == "code-run" then
+		-- A code block's icons (lib/ui.luau `code_block`): `value` is its id.
+		-- A copy pops a check on the button; a run opens a shell tab in the
+		-- agent's folder and types the code there (the window does it).
+		local Code = require("./lib/code")
+		local block = Code.find(value or "")
+		if block ~= nil and act == "code-copy" then
+			copy_text(roster, block.code)
+			require("./lib/fx").copied(roster, "c" .. (value :: string))
+		elseif block ~= nil and Code.runs(block.lang, block.code, block.cwd) then
+			local record = make_action(roster, "terminal", nil, nil, { cwd = block.cwd, command = block.code })
+			if record ~= nil then
+				Code.ran(roster, value :: string, record.id)
 			end
 		end
 	elseif act == "omp-screen" then

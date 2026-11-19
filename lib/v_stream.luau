@@ -259,14 +259,14 @@ local function think_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem)
 	return U.div("ar-s-thinkw", { row }, "i" .. tostring(i))
 end
 
--- omp's message, whole.
-local function text_node(i: number, item: C.StreamItem): any
-	return U.el("div", { key = "i" .. tostring(i), class = "ar-s-msg" }, { U.md(item.text or "", "md") })
+-- omp's message, whole; its code blocks run in the agent's folder `cwd`.
+local function text_node(ctx: C.ViewCtx, cwd: string, i: number, item: C.StreamItem): any
+	return U.el("div", { key = "i" .. tostring(i), class = "ar-s-msg" }, { U.md(item.text or "", "md", ctx, cwd) })
 end
 
 -- The stream -------------------------------------------------------------------------
 
-local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit: Kit, working: boolean): { any }
+local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C.Stream, kit: Kit, working: boolean): { any }
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
 	local groups = group(items, offset)
 	local kids: { any } = {}
@@ -278,7 +278,7 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit:
 			heads[pane] = nil
 		end
 		if g.kind == "text" then
-			table.insert(kids, text_node(g.first, g.items[1]))
+			table.insert(kids, text_node(ctx, cwd, g.first, g.items[1]))
 		elseif g.kind == "thoughts" then
 			for k, item in g.items do
 				table.insert(kids, think_node(ui, pane, g.idx[k], item))
@@ -574,7 +574,7 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): 
 		return false
 	end
 	local stream = detail.stream
-	local kids = stream_nodes(ctx, agent.pane, stream, kit, agent.state == "working")
+	local kids = stream_nodes(ctx, agent.pane, agent.cwd, stream, kit, agent.state == "working")
 	if stream.omitted > 0 then
 		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
 	end

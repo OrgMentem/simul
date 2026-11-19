@@ -180,6 +180,16 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
 
 ## Display and alerts
 
+- **Code blocks (0.185.0):** Simul finds fences in the text itself, a little
+  short of CommonMark: a fence inside a block quote stays Tern's own block
+  (its "Copy" on hover, no run), and the text after a block under a list
+  item starts a new list. Run types the code with Tern's `cx:run` into a new
+  shell; a probe plugin saw a two-line command run there at once (Tern
+  0.9.28, 2026-11-19), and the sandbox checked that a click and a phone tap
+  reach the window with the code. No real tab was opened from the roster
+  itself: the fixture records the call instead. Typed text is not a
+  bracketed paste, so a line the shell cannot finish (an open quote) waits
+  for more lines, as it would if you typed it.
 - If the rail runs out of height, it cuts off markers at the bottom.
   Use `j` and `k` to reach those cards. Each card has a state glyph.
 - A reload can lose the scroll offset. It does not save animation progress

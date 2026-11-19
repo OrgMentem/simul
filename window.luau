@@ -3790,7 +3790,7 @@ local real_verbs = {
 		end
 		return pane, if pane == nil then "Tern did not open the tab" else nil
 	end,
-	shell = function(cx: any, cwd: string): (number?, string?)
+	shell = function(cx: any, cwd: string, command: string?): (number?, string?)
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 			return nil, "no such directory: " .. cwd
@@ -3803,6 +3803,16 @@ local real_verbs = {
 		end
 		if pane == nil then
 			return nil, "Tern did not open the tab"
+		end
+		-- A code block's run: typed at the new shell's prompt, then run (the
+		-- shell reads what is typed before its prompt shows; probed 2026-11-19).
+		if command ~= nil then
+			local typed, err = pcall(function()
+				cx:run(pane, command .. "\r")
+			end)
+			if not typed then
+				return nil, "the tab opened, but the code was not typed: " .. plain_error(err)
+			end
 		end
 		return pane, nil
 	end,
@@ -4084,8 +4094,8 @@ local fixture_verbs = {
 	areas_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
 		return real_verbs.areas_pane(cx, session, mode, omp) -- the real session: the agent button runs the user's omp in a sandbox too
 	end,
-	shell = function(_cx: any, cwd: string): (number?, string?)
-		return fixture.verbs.shell(cwd)
+	shell = function(_cx: any, cwd: string, command: string?): (number?, string?)
+		return fixture.verbs.shell(cwd, command)
 	end,
 	-- The fixture's folders are not on disk; a real one (a repos line with
 	-- SIMUL_LAYERS=real) opens Tern's real git block.

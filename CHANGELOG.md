@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.185.1
+
+- **A long btw answer scrolls on the phone again** on a card with an ask
+  button. Since 0.139.1 such a card keeps the context line, the btw answer
+  and the ask bubble in one wrapper (`.ar-mk-lift`), and on the phone that
+  wrapper grew to the answer's full length: on a 390 × 844 sandbox a long
+  answer was 1963 px tall, pushed the quick row and the field out of the
+  card, and did not scroll. Now the wrapper takes the room left in the card
+  and the answer scrolls in its own box (401 px there, 210 px with the
+  bubble open; a finger drag scrolled it). While the bubble opens or closes
+  on the phone, the line and the answer now move to their new places at
+  once: the overlay motion drew the answer at full length over the card.
+  The Mac, which caps the answer at 260 px, is unchanged: element rects of
+  open cards (rest, bubble open, closed again, a pick) matched 0.185.0 in
+  two sandboxes. To keep the styles under the test's margin, two groups of
+  roster rules there now share one nested prefix.
+- Not fixed: on a phone on its side the open card is about 260 px high,
+  and the btw answer gets almost no room (2 px in the plain layout, under
+  the field with an ask button).
+
 ## Changes in 0.185.0
 
 - **Code blocks copy and run from icons** (user, 2026-11-19: "code blocks

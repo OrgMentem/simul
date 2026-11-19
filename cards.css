@@ -2737,25 +2737,48 @@
    the line on its top edge (head) and slides up by its own height while the
    bubble grows out of the button. Below the bubble's foot the quick row and
    the field draw over the rail. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
 .ar-mk-spacer{display:flex;flex-direction:column;visibility:hidden;pointer-events:none}
 .ar-mk-holder,.ar-mk-rail{display:flex;flex-direction:column;min-width:0}
 .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-holder{position:absolute;left:0;right:0;bottom:0}
 .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-rail{position:absolute;left:0;right:0;top:0;bottom:0;background:var(--ar-surface)}
-/* The head is the card's colour below the line, so a btw answer's margins
-   hide the reply too; the line brings its own fade. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-head{position:absolute;left:0;right:0;bottom:100%}
 .ar-mk-holder>.ar-mk-tray{z-index:1}
 .ar-card.is-open>.ar-reply{z-index:3}
+/* One prefix for the roster's rules here (nested, as in "Tern's icons" below:
+   the styles sit at the test's margin under Tern's 256 KiB). */
+.sf-region[data-surface='plugin.simul.roster']{
+& .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
+/* The head is the card's colour below the line, so a btw answer's margins
+   hide the reply too; the line brings its own fade. */
+& .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
+& .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-head{position:absolute;left:0;right:0;bottom:100%}
 /* The line as the card draws it over the reply's foot (end of this file):
    18 px, its own fade, lift's -18 px. */
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role^='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--ar-surface) 0%,transparent),var(--ar-surface) 80%)}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-head>.sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total){top:4px}
-/* A btw answer as the card draws it: a phone gives it 96 px (the phone
-   block above); its hidden copy does not grow in. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-spacer>.ar-btw{animation:none}
-@media (max-width:520px){:is(.ar-mk-spacer,.ar-mk-head)>.ar-btw{max-height:none;min-height:96px}}
+& :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role^='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--ar-surface) 0%,transparent),var(--ar-surface) 80%)}
+& .ar-mk-head>.sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total){top:4px}
+/* A btw answer as the card draws it; its hidden copy does not grow in. */
+& .ar-mk-spacer>.ar-btw{animation:none}
+}
+/* On the phone the card has a fixed height, so the wrapper gives way as the
+   plain layout's answer does (at least 96 px, the phone block above): lift
+   takes the room left, and each box down to the answer shrinks with it, so
+   the answer scrolls in its own box. Lift was as tall as its content: a long
+   answer grew past the card, pushed the quick row and the field out, and did
+   not scroll (0.139.1 to 0.185.0). The line and the bubble keep their
+   heights. The overlay motion needs the answer's height in the closed
+   layout, which no rule knows here (its overlay copy drew at full length,
+   over the card), so with an answer the phone keeps the wrapper in the flow
+   while the bubble moves: the bubble still grows and shrinks, the line and
+   the answer take their places at once. Ties with the motion rules above:
+   these come later. */
+@media (max-width:520px){
+.ar-mk-head>.ar-btw{max-height:none;min-height:96px}
+.ar-card.is-open.has-btw{
+&>.ar-mk-lift{flex:0 1 auto;min-height:114px}
+& .ar-mk-lift :is(.ar-mk-holder,.ar-mk-rail,.ar-mk-head){position:relative;inset:auto;flex:0 1 auto;min-height:0;animation:none}
+& .ar-mk-lift :is(.ar-mk-tray,.sf-meter){flex:none}
+& .ar-mk-spacer{display:none}
+}
+}
 /* Opening: the bubble grows out of the button (its centre 26 px under the
    foot, 17 px in from the right) with a soft spring, the tail pops in after
    it, and the rail carries the line up on the same timing. */
@@ -2775,10 +2798,12 @@
    its words with … (its title holds them all); the one the agent recommends
    carries a star in the decisions' orange. Beside options, "your call",
    "advise me" and "write" are no options: muted, with a dashed edge. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
 .ar-ao-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--warn) r g b/55%)}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
+.sf-region[data-surface='plugin.simul.roster']{
+& .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
+& :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--warn) r g b/55%)}
+& .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
+}
 .ar-ao-star{display:inline-flex;flex:none;color:var(--warn)}
 .ar-ao-star .sf-icon{width:11px;height:11px}
 

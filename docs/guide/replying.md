@@ -186,7 +186,12 @@ save). A question asked in the pane shows too, and a follow-up (omp 18.19's
 `followUps`) shows as its topic's latest turn; one unchanged for an hour
 goes. On the phone the answer takes the height it needs and the message gives
 way to a few lines (0.46.2), each scrolling on its own under a finger;
-on the Mac the answer scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
+on the Mac the answer scrolls past 260 px. On the phone this holds on a
+card with an ask button too (0.185.1); while its bubble opens or closes,
+the line and the answer move to their new places at once instead of
+riding up with it. A phone on its side leaves the answer almost no room
+beside the message, the quick row and the field (0.185.1, not fixed).
+omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
 `/model`'s picker was open joined omp's queue. A word omp does not know as
 a command is sent like any text by omp itself.
 Under Tern, omp 18.19 draws that panel as a modal sheet ("BTW history"),

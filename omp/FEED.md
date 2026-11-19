@@ -187,6 +187,7 @@ part of the work, not a kind.
 | `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
+| `tools_full_omitted` | B? | `true` when the size guard set every `tools[].full` to `null` (or emptied `tools`); `false` otherwise, so a `null` `full` means the call has no full argument. Writers before 0.185.3 omit it. | `Transcript.feed_needs_detail` |
 
 `turn.hands` resets at the next user prompt and stays after the turn finishes.
 Legacy entries record calls, not delivery receipts. Tool entries appear only after
@@ -527,12 +528,13 @@ is larger, it sheds these fields in order and stops when the document fits:
 3. Every `turn.items[].full`.
 4. Oldest stream items, one at a time, increasing `turn.items_omitted`.
 5. Every job's `caption`.
-6. Every `tools[].full` (`null`).
-7. Every `turn.replies[].tail` (`null`).
-8. `turn.last.final_tail` (`null`).
-9. `todo.phases` (`null`, with `phases_omitted = true`).
-10. `subagents` beyond the first eight.
-11. `tools` (`[]`) and the dialog's options (question cut to 120).
+6. Every `tools[].full` (`null`, with `tools_full_omitted = true`).
+7. Every `turn.replies[].tail` cut to its last 1 500 code points.
+8. Every `turn.replies[].tail` (`null`).
+9. `turn.last.final_tail` (`null`).
+10. `todo.phases` (`null`, with `phases_omitted = true`).
+11. `subagents` beyond the first eight.
+12. `tools` (`[]`) and the dialog's options (question cut to 120).
 
 A reader treats each dropped value as unknown. The size guard never drops
 `turn.work`, even when it removes all stream items. It never drops `commands`
@@ -540,13 +542,16 @@ either: it holds at most 200 short rows (one name, one source), and a warning
 about a slash command needs the whole catalog; it is not a stream of detail
 like the items.
 
-Schema 1 has no truncation marker for `subagents`, `tools`, `tools[].full`
-or `dialog.options`. Empty arrays therefore do not prove that the writer
-observed no items. The reader uses conservative detail fallback where the
-remaining fields show an omission. It cannot detect every dropped subagent
-row or dialog option from this schema alone. `todo.phases_omitted`,
-`turn.last.final_chars` and `turn.replies[].chars` provide explicit evidence
-for their fields.
+Schema 1 has no truncation marker for `subagents` or `dialog.options`.
+Empty arrays therefore do not prove that the writer observed no items. The
+reader uses conservative detail fallback where the remaining fields show an
+omission. It cannot detect every dropped subagent row or dialog option from
+this schema alone. `tools_full_omitted` (it also covers step 12),
+`todo.phases_omitted`, `turn.last.final_chars` and `turn.replies[].chars`
+provide explicit evidence for their fields: a tool with `full: null` and
+`tools_full_omitted = false` has no full argument (`eval`, `wait`). A writer
+before 0.185.3 sends no `tools_full_omitted`; the reader then reads every
+`full: null`, and an empty `tools` with a `tool`, as a possible omission.
 
 ## 7. Example
 

@@ -1,5 +1,29 @@
 # Simul changelog
 
+## Changes in 0.185.3
+
+- **Long turns keep their start.** For most agents Simul read the
+  transcript next to the feed, and each change of the feed started that read
+  again from the last 4 MB of the file. A turn longer than that lost what
+  only the transcript gives: whole earlier replies, a to-do list or the
+  handoffs that the feed's size guard left out. 4 of 19 live turns were
+  longer (17, 13, 6 and 6 MB). Now a new feed revision of the same omp goes
+  on reading from where the last read stopped, so a Simul that ran since
+  the turn began sees all of it. A new omp process or binding still starts
+  over.
+- **Fewer transcript reads.** A tool call with no full argument (`eval`,
+  `wait`, `task`) made Simul read the transcript, because the feed could not
+  say whether its size guard had removed that text: 13 of 19 live feeds did
+  this. The feed now says so (`tools_full_omitted`), and Simul reads the
+  transcript only when the guard cut the tool rows. An omp started before
+  0.185.3 sends no marker and keeps the old behaviour until it restarts.
+- **The size guard shortens long earlier replies before it drops them.**
+  When the feed is too large, each earlier reply now keeps its last 1 500
+  characters before the guard removes the text. A removed reply kept the
+  classifier from judging the turn. Since 0.185.2 sends up to 6 000
+  characters of each reply, text with many non-Latin characters could reach
+  that point.
+
 ## Changes in 0.185.2
 
 - **An earlier reply of a turn no longer starts with "…" and half a word.**

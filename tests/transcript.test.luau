@@ -1078,6 +1078,18 @@ do
 	noAnswers.turn = table.clone(value.turn)
 	noAnswers.turn.answers = nil
 	check("feed: a writer before answers (no turn.answers) requests transcript fallback", Transcript.feed_needs_detail(noAnswers))
+	-- `eval` has no full argument: the writer's marker tells it from the
+	-- size guard's cut; a writer with no marker reads as cut.
+	local evalRow = table.clone(value)
+	evalRow.tools = { { id = "e1", name = "eval", failed = false } }
+	evalRow.tools_full_omitted = false
+	check("feed: a tool with no full argument needs no detail read when the size guard cut nothing", not Transcript.feed_needs_detail(evalRow))
+	local guarded = table.clone(evalRow)
+	guarded.tools_full_omitted = true
+	check("feed: tool rows the size guard cut request transcript fallback", Transcript.feed_needs_detail(guarded))
+	local unmarked = table.clone(evalRow)
+	unmarked.tools_full_omitted = nil
+	check("feed: a writer with no marker reads a missing full argument as cut", Transcript.feed_needs_detail(unmarked))
 	check("feed: freshness uses writer time and expires at 90 seconds", Transcript.feed(pane, 189) == value and Transcript.feed(pane, 190) == nil)
 
 	local running = table.clone(value)

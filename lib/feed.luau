@@ -266,7 +266,7 @@ function Feed.validate(value: any, path: string): Value?
 	local dialog = value.dialog
 	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
 		or not array(dialog.options, 8, text)) then return nil end
-	if not optional(value.tool, tool) or not array(value.tools, 8, tool) then return nil end
+	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not optional(value.tools_full_omitted, boolean) then return nil end
 	local todo = value.todo
 	if todo ~= nil then
 		if type(todo) ~= "table" or not number(todo.at) or not boolean(todo.phases_omitted)

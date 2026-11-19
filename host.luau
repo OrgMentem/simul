@@ -2654,16 +2654,29 @@ local function poll_feeds(now: number)
 			end
 			link.checked = now
 			if refresh then
+				local preserve = false
 				if changed then
-					link.detail_facts = nil
 					link.changed = now
+					-- A new revision of the same omp binding goes on reading from
+					-- the kept offset with the fold and detail read so far: a read
+					-- that started over saw only the last progress_first_bytes,
+					-- and a long turn lost its start (Simul 0.185.3). A new
+					-- binding (another omp, a rebind) starts over.
+					local prev = link.feed_value
+					local same = prev ~= nil and prev.pid == value.pid and prev.bound_at == value.bound_at and link.read ~= nil
 					if link.feed_detail then
-						-- The read starts over: the open card keeps its stream
-						-- until it is done (Transcript.hold).
-						Transcript.hold(pane, value)
 						link.size, link.mtime, link.xseen = nil, nil, nil
-						link.read = nil
 					end
+					if not same then
+						link.detail_facts = nil
+						if link.feed_detail then
+							-- The read starts over: the open card keeps its stream
+							-- until it is done (Transcript.hold).
+							Transcript.hold(pane, value)
+							link.read = nil
+						end
+					end
+					preserve = same
 				end
 				link.feed_value, link.feed_key, link.feed_seq = value, key, value.seq
 				link.obs, link.written = Feed.obs(value), value.written_at
@@ -2672,7 +2685,7 @@ local function poll_feeds(now: number)
 					Proc.dirty = true
 				end
 				link.facts = Feed.facts(value, now, link.facts or carried_turns[pane])
-				Transcript.adopt_feed(pane, value, not changed)
+				Transcript.adopt_feed(pane, value, not changed or preserve)
 				carried_cache[pane], carried_turns[pane] = nil, nil
 				settle(pane, link.facts :: Contracts.TurnFacts)
 				turns_dirty = true

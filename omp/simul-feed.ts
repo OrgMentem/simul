@@ -44,6 +44,7 @@ const LIMIT = {
 	text: 600, // turn.last.text
 	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
 	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of each earlier reply
+	guard_tail: 1500, // an earlier reply's tail when the size guard needs room (LIMIT.reply_later)
 	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
 	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
 	after_kind: 40, // one such kind (LIMIT.after_kind)
@@ -2435,6 +2436,7 @@ class Feed {
 				started_at: round3(t.started_at),
 				ended_at: round3(t.ended_at),
 			})),
+			tools_full_omitted: false,
 			todo: this.todo
 				? {
 						at: round3(this.todo.at),
@@ -2496,6 +2498,14 @@ class Feed {
 			() => { for (const job of doc.jobs ?? []) delete job.caption; },
 			() => {
 				for (const t of doc.tools) t.full = null;
+				doc.tools_full_omitted = true;
+			},
+			() => {
+				for (const reply of doc.turn.replies ?? []) {
+					if (reply.tail === null) continue;
+					const chars = Array.from(reply.tail);
+					if (chars.length > LIMIT.guard_tail) reply.tail = chars.slice(-LIMIT.guard_tail).join("");
+				}
 			},
 			() => {
 				for (const reply of doc.turn.replies ?? []) reply.tail = null;
@@ -2535,6 +2545,7 @@ type FeedDoc = {
 	rev: number;
 	changed_at: number | null;
 	tools: Array<{ full: string | null }>;
+	tools_full_omitted: boolean;
 	turn: {
 		last: { final_tail: string | null } | null;
 		replies?: Array<{ tail: string | null }>;

@@ -970,10 +970,12 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memos[pane] = memo
 end
 
--- Size guards have no explicit marker for tools: a missing full argument or
--- an empty trail with a last tool is conservatively unknown. A writer before
--- 0.81.0 (an omp started before it) sends no `turn.answers`: the transcript
--- gives the turn's `ask` answers.
+-- A writer since 0.185.3 marks the size guard's cut of the tool rows
+-- (`tools_full_omitted`): a tool with no full argument (`eval`, `wait`) or a
+-- turn with no calls yet is then whole. An older writer has no marker: a
+-- missing full argument or an empty trail with a last tool is conservatively
+-- unknown. A writer before 0.81.0 (an omp started before it) sends no
+-- `turn.answers`: the transcript gives the turn's `ask` answers.
 function Transcript.feed_needs_detail(value: any): boolean
 	if value.turn.hands == nil or value.turn.answers == nil then return true end
 	if value.turn.working and value.turn.items == nil then return true end
@@ -988,6 +990,9 @@ function Transcript.feed_needs_detail(value: any): boolean
 	end
 	if value.todo ~= nil and value.todo.phases_omitted and not Feed.stale_todo(value) then
 		return true
+	end
+	if value.tools_full_omitted ~= nil then
+		return value.tools_full_omitted == true
 	end
 	if #value.tools == 0 and value.tool ~= nil then
 		return true

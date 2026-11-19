@@ -619,12 +619,14 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   Tern draws the note with `askcard.css`'s copy of Tern 0.9.28's rule).
   A form's options and a folded field's pills are native radios and checks
   (0.184.0): the phone checks one on the tap, before the Mac hears of it,
-  and the card takes the change one round trip later. For 0.6 s after a
-  change in a field, the card draws that field's controls as it drew them
-  before, so a second tap within one round trip does not flash the first
-  one's state; then each control whose `checked` changes gets a new key, so
+  and the card takes the change one round trip later. Each frame draws the
+  card's answers, and a control whose `checked` changes gets a new key, so
   the phone draws it anew (0.185.5: on the iPhone's Tern 0.9.27, quick
-  picks reached omp while the phone kept the old answers drawn). A radio
+  picks reached omp while the phone kept the old answers drawn). Two taps
+  within one round trip may show the first one's state for that round trip.
+  0.184.0–0.185.5 held a field's drawn state for 0.6 s after a change
+  against that flash; on the iPhone the hold drew the old answers back for
+  its 0.6 s under quick taps, and 0.185.6 dropped it. A radio
   pick in omp 19's open field folds it and opens the next field with no
   answer (omp itself moves on only on ⏎); that fold waits one round trip.
   Other… still waits one round trip: its row keeps the transparent field
@@ -633,11 +635,8 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   highlight. Proven in a sandbox
   (Tern 0.9.28, a real haiku omp 19.0.0, Mac and phone client): radios,
   checks and pills, the move on (skipping an answered field), and Submit
-  (omp's result held every answer); in the `prototype/tap-feel` sandbox
-  with a simulated 400 ms round trip, a radio checked 108 ms after
-  touch-down and two taps 50 ms apart showed only the second. Not tried:
-  the iPhone (its Tern 0.9.27), which draws native inputs and `:active`
-  itself only by the shared engine's rules, not by a test.
+  (omp's result held every answer). On the user's iPhone (Tern 0.9.27,
+  2026-11-19): single picks stay; quick picks reverted under the hold.
 
 ## Classifier and progress
 

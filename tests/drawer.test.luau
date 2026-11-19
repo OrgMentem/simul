@@ -606,21 +606,21 @@ do
 	Drawer.change(card_roster, { ev = "change", id = "x.opts.f1.o1.in", name = group, value = "2", checked = true, values = { [group] = "2" } })
 	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
 	check("card: a radio pick picks and opens the next field with no answer", calls[1] == string.format("answer-field=%d:1:2", CARD) and Fake.by_key(drawn_card, "f3") ~= nil, tostring(calls[1]))
-	-- A check, or a pill of a folded field, stays where it is; the check's
-	-- group holds what it drew while taps may still come, then the answers.
+	-- A check, or a pill of a folded field, stays where it is; the next frame
+	-- draws the answers, each control whose `checked` changed anew.
 	VDrawer.open(card_ctx.ui, CARD, 2, tostring((Ask.dialog(read).tree :: any).id))
 	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
 	local checks_group = group_of("checkbox", "1")
-	clock_ms += 1
+	local lint_key = inputs("checkbox")[1].p.key
 	Drawer.change(card_roster, { ev = "change", id = "x.opts.f2.o1.in", name = checks_group, value = "1", checked = true, values = { [checks_group] = { "1", "2" } } })
 	local tier_group = group_of("radio", "1")
 	Drawer.change(card_roster, { ev = "change", id = "x.sum.p1.in", name = tier_group, value = "1", checked = true, values = { [tier_group] = "1" } })
 	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
 	check("card: a check, or a folded field's pill, keeps the open field", #inputs("checkbox") == 3)
-	check("card: within the hold a group draws what it drew (Lint as before the tap)", inputs("checkbox")[1].p.checked ~= true)
-	clock_ms += VDrawer.NATIVE_HOLD_MS + 1
+	check("card: the next frame draws the answers (Lint checked), drawn anew", inputs("checkbox")[1].p.checked == true and inputs("checkbox")[1].p.key ~= lint_key, tostring(inputs("checkbox")[1].p.key))
+	local tests_key = inputs("checkbox")[2].p.key
 	card_all = paths(VDrawer.card(card_ctx, card_agent, stub_field), CARD)
-	check("card: after it, the card's answers (Lint checked), drawn anew", inputs("checkbox")[1].p.checked == true and inputs("checkbox")[1].p.key ~= "in", tostring(inputs("checkbox")[1].p.key))
+	check("card: a frame that changes nothing keeps each key", inputs("checkbox")[2].p.key == tests_key and inputs("checkbox")[1].p.key ~= lint_key)
 	-- A change the card did not take (here refused outright): the control the
 	-- phone shows otherwise is drawn anew, with a new key.
 	Drawer.refuse(card_roster, { ev = "change", id = "x.opts.f2.o2.in", name = checks_group, value = "2", checked = false, values = { [checks_group] = { "1" } } })
@@ -628,7 +628,7 @@ do
 	local tests_box = inputs("checkbox")[2]
 	check("card: a refused change draws the control anew with the answer", tests_box.p.checked == true and tests_box.p.key ~= "in", tostring(tests_box.p.key))
 	-- A check the answers already show as the phone does (the dialog keys set
-	-- it during the hold) takes no toggle.
+	-- it within the round trip) takes no toggle.
 	calls = {}
 	Drawer.change(card_roster, { ev = "change", id = "x.opts.f2.o2.in", name = checks_group, value = "2", checked = true, values = { [checks_group] = { "1", "2" } } })
 	check("card: a check already as the phone shows it takes no toggle", #calls == 0 and card_live.fields[2].picked[2] == true, tostring(calls[1]))

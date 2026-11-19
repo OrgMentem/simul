@@ -114,36 +114,27 @@ end
 -- Native controls (a form's options and a folded field's pills, the user,
 -- 2026-11-19, design D of branch `prototype/tap-feel`): the phone flips a
 -- `tern.ui.el` radio or check itself on the tap, a radio unchecking the rest
--- of its group, before the Mac hears of it, and Tern sends no patch while the
--- block draws the same `checked` as before. For NATIVE_HOLD_MS after the card
--- took a change in a group, its controls draw what they drew before it, so a
--- second tap within one round trip of the first does not flash the first
--- one's frame; then the card's answers (roster.luau draws again then). A
--- control gets a new key whenever the `checked` it draws changes, or its
--- answer differs from what the phone was told it shows (a refused change,
--- the dialog keys during the hold): the phone draws it anew from `checked`.
--- A `checked` patch alone left a control as the phone had drawn it on
--- the user's iPhone (Tern 0.9.27, 2026-11-19: quick picks reached omp, but the
--- phone drew the old answers until the next tap).
-V.NATIVE_HOLD_MS = 600
+-- of its group, before the Mac hears of it; each frame then draws the card's
+-- answers. A control gets a new key whenever the `checked` it draws
+-- changes, or its answer differs from what the phone was told it shows (a
+-- refused change): the phone draws it anew from `checked`, as a `checked`
+-- patch alone did not on the user's iPhone (Tern 0.9.27: quick picks reached
+-- omp while the phone kept the old answers). 0.184.0–0.185.5 held a group's
+-- drawn state for 0.6 s after a tap, against a flash of the first tap's
+-- frame under a quick second one; on that iPhone the hold itself drew the
+-- old answers back under quick taps for its 0.6 s, so it went (0.185.6).
 
--- A group's state: when the card last took a change in it (ms), what each
--- control drew before it, what the phone shows by the changes it sent (a
--- radio group's checked value, or each check's state), and each control's
--- key bumps.
-export type Native = { at: number, drawn: { [string]: boolean }, radio: string?, client: { [string]: boolean }, bump: { [string]: number } }
-
-local function now_ms(): number
-	local api: any = tern
-	return if api ~= nil and type(api.now) == "function" then api.now() else 0
-end
+-- A group's state: what each control drew last, what the phone shows by the
+-- changes it sent (a radio group's checked value, or each check's state),
+-- and each control's key bumps.
+export type Native = { drawn: { [string]: boolean }, radio: string?, client: { [string]: boolean }, bump: { [string]: number } }
 
 local function native_of(s: PaneState, name: string): Native
 	s.native = s.native or {}
 	local all = s.native :: { [string]: Native }
 	local found = all[name]
 	if found == nil then
-		found = { at = -math.huge, drawn = {}, client = {}, bump = {} }
+		found = { drawn = {}, client = {}, bump = {} }
 		all[name] = found
 	end
 	return found
@@ -152,42 +143,33 @@ end
 -- The group of a form field's native controls, in the drawer as drawn now:
 -- "dw:<pane>:<gen>:<field><r: its rows | p: its pills>". Rows and pills of
 -- one field are two groups: a folded field's pills and the rows it opens
--- with hold nothing of each other.
+-- know nothing of each other.
 local function native_group(s: PaneState, pane: number, j: number, pills: boolean): string
 	return string.format("dw:%d:%d:%d%s", pane, s.gen or 0, j, if pills then "p" else "r")
 end
 
--- `checked` and the input's key of the control `value` of group `name`,
--- whose answer is `on`.
-local function native_checked(s: PaneState, name: string, value: string, on: boolean): (boolean, string)
+-- The input's key of the control `value` of group `name`, whose answer
+-- (and `checked`) is `on`.
+local function native_key(s: PaneState, name: string, value: string, on: boolean): string
 	local held = native_of(s, name)
-	local checked = on
-	if now_ms() - held.at < V.NATIVE_HOLD_MS then
-		local drawn = held.drawn[value]
-		checked = if drawn ~= nil then drawn else on
-	else
-		local client = held.client[value]
-		if client == nil and held.radio ~= nil then
-			client = value == held.radio
-		end
-		local drawn = held.drawn[value]
-		if (client ~= nil and client ~= on) or (drawn ~= nil and drawn ~= on) then
-			held.bump[value] = (held.bump[value] or 0) + 1
-		end
-		held.client[value] = on
-		held.drawn[value] = on
+	local client = held.client[value]
+	if client == nil and held.radio ~= nil then
+		client = value == held.radio
 	end
+	local drawn = held.drawn[value]
+	if (client ~= nil and client ~= on) or (drawn ~= nil and drawn ~= on) then
+		held.bump[value] = (held.bump[value] or 0) + 1
+	end
+	held.client[value] = on
+	held.drawn[value] = on
 	local bump = held.bump[value]
-	return checked, if bump ~= nil then "in" .. bump else "in"
+	return if bump ~= nil then "in" .. bump else "in"
 end
 
--- The card took a change in group `name` of the drawer drawn now: `value`
--- is now `checked` on the phone (a radio's checks it and unchecks the rest).
--- `refused`: the card did not take it, so the group draws the card's answer
--- at once.
-function V.native_changed(ui: any, pane: number, name: string, value: string, checked: boolean, radio: boolean, refused: boolean?)
+-- A change in group `name` of the drawer drawn now: `value` is now `checked`
+-- on the phone (a radio's checks it and unchecks the rest).
+function V.native_changed(ui: any, pane: number, name: string, value: string, checked: boolean, radio: boolean)
 	local held = native_of(pane_state(ui, pane), name)
-	held.at = if refused then -math.huge else now_ms()
 	if radio then
 		held.radio, held.client = value, {}
 	else
@@ -495,8 +477,9 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 			table.insert(text, U.text("ar-dw-detail", spans_text(ip.detail), "d"))
 		end
 		local sel = ip.sel == true
-		-- `ikey`: a new key when the phone shows otherwise than the answer.
-		local checked, ikey = native_checked(m.s, name, value, on)
+		-- `ikey`: a new key when `checked` changes or the phone shows otherwise.
+		local checked = on
+		local ikey = native_key(m.s, name, value, on)
 		table.insert(labels, U.el("label", { key = ip.key, class = "ar-dw-row" .. (if sel then " is-sel" else ""), actions = ip.actions }, {
 			U.el("input", {
 				key = ikey,
@@ -933,7 +916,8 @@ local function card_fold(m: Ctx, j: number, key: string): any
 		local name = native_group(m.s, pane, j, true)
 		for n = 1, shown do
 			local value = tostring(n)
-			local checked, ikey = native_checked(m.s, name, value, lf.picked[n] == true)
+			local checked = lf.picked[n] == true
+			local ikey = native_key(m.s, name, value, checked)
 			table.insert(pills, U.el("label", { key = "p" .. n, class = "ar-dw-pill", actions = if m.busy then nil else { click = "drawer-none" } }, {
 				U.el("input", {
 					key = ikey,

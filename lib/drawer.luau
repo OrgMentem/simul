@@ -344,12 +344,12 @@ local function is_radio(ev: any): boolean
 end
 
 -- The card does not take a change (a stale control, a double tap's second
--- tap): the group draws the card's answers at once, a control the phone
--- shows otherwise anew (lib/v_drawer.luau `native_checked`).
+-- tap): the group draws the card's answers, a control the phone shows
+-- otherwise anew (lib/v_drawer.luau `native_key`).
 function Drawer.refuse(roster: any, ev: any)
 	local pane = group_of(ev)
 	if pane ~= nil then
-		VDrawer.native_changed(roster.ui, pane, ev.name, tostring(ev.value), ev.checked == true, is_radio(ev), true)
+		VDrawer.native_changed(roster.ui, pane, ev.name, tostring(ev.value), ev.checked == true, is_radio(ev))
 	end
 end
 
@@ -357,11 +357,10 @@ end
 -- form field's option rows or a folded field's pills): the act a tap on
 -- omp's row or pill does (a pick or a check in the card's answers; Other
 -- opens its field and picks it). A control of a place the drawer no longer
--- draws (another tab, ask or step) changes nothing. A change the card's
--- answers took holds the group's drawn state for VDrawer.NATIVE_HOLD_MS, then
--- the card draws again; one they did not take draws the answers at once. A
--- radio in omp 19's open field that the answers took also moves on
--- (`go_on`). True when the event was the drawer's.
+-- draws (another tab, ask or step) changes nothing; the next frame draws
+-- the card's answers either way. A radio in omp 19's open field that the
+-- answers took also moves on (`go_on`). True when the event was the
+-- drawer's.
 function Drawer.change(roster: any, ev: any): boolean
 	local pane, gen, j, pills = group_of(ev)
 	if hooks == nil or pane == nil or gen == nil or j == nil then
@@ -382,7 +381,7 @@ function Drawer.change(roster: any, ev: any): boolean
 	elseif radio or was == nil or (was.picked[n :: number] == true) ~= (ev.checked ~= false) then
 		-- A check toggles in the card's answers: only when they show it
 		-- otherwise than the phone does now (the dialog keys may have set it
-		-- during the hold).
+		-- within the round trip).
 		Drawer.act(roster, "drawer-pick", string.format("%d:%d:%d", pane, j, n :: number))
 	end
 	-- Taken: the answers now show what the phone does.
@@ -390,12 +389,7 @@ function Drawer.change(roster: any, ev: any): boolean
 	local field = if live ~= nil and live.fields ~= nil then live.fields[j] else nil
 	local taken = field ~= nil
 		and (if value == "other" then field.other_on == true or (field.own or "") ~= "" else (field.picked[n :: number] == true) == (ev.checked ~= false))
-	VDrawer.native_changed(roster.ui, pane, ev.name, value, ev.checked ~= false, radio, not taken)
-	tern.timer(VDrawer.NATIVE_HOLD_MS + 30, function()
-		pcall(function()
-			roster.cx:render()
-		end)
-	end)
+	VDrawer.native_changed(roster.ui, pane, ev.name, value, ev.checked ~= false, radio)
 	-- Only from the field the card shows open: a row of the field that just
 	-- folded (a quick second tap) counts, and moves nothing.
 	if taken and radio and not pills and value ~= "other" and VDrawer.opened(roster.ui, pane) == j then

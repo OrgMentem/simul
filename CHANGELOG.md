@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.185.6
+
+- **No more 0.6 s hold after a tap in the card** (user, 2026-11-19, on
+  0.185.5: quick picks reverted, then came back by themselves). For 0.6 s
+  after a change the card drew a field's controls as before the tap, so a
+  quick second tap would not flash the first one's state. On the iPhone's
+  Tern 0.9.27 that hold drew the old answers back under quick taps. Each
+  frame now draws the card's answers (each changed control with a new key,
+  as in 0.185.5); two taps within one round trip may show the first one's
+  state for that round trip.
+
 ## Changes in 0.185.5
 
 - **Quick picks in a row stay drawn on the iPhone** (user, 2026-11-19:

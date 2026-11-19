@@ -3543,6 +3543,9 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 		return nil
 	end
 	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
+	pcall(function()
+		tern.log.warn("simul probe: store start", tostring(agent.pane), "made=" .. tostring(state ~= nil))
+	end)
 	if state ~= nil then
 		roster.forms[agent.pane] = state
 		roster.ui.form_refused = nil

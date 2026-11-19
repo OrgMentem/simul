@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.186.3
+
+- **Probe: when the card's answers start and go** (user, 2026-11-19, on
+  0.186.2: a tapped row still showed the highlight and no filled radio,
+  while omp got the pick on Submit). Logs `simul probe: store start` and
+  `store dropped` with the reason, to see whether each list drops the
+  card's answers and the card draws omp's own picks between taps.
+
 ## Changes in 0.186.2
 
 - **A picked row is drawn anew** (user, 2026-11-19: on the iPhone "the

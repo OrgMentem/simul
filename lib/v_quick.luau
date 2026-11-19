@@ -131,7 +131,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 		end
 		local class = "ar-quick" .. (if chip ~= nil then " has-corner" else "")
 		if sending == it.n then
-			class ..= if state == "sent" then " is-sent" else " is-flying"
+			class ..= if state == "sent" then " is-sent" elseif state == "queued" then " is-flying is-held" else " is-flying"
 		end
 		local sends = a.prompt
 		local how = if working and Commands.parse(a.prompt) == nil and not Quick.waits(a) then "Steers: " else "Sends: "

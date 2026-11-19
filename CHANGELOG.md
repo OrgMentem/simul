@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.174.1
+
+- **Only a send rises; every other wait glyph fades in place** (user,
+  2026-11-19, after a scout found more waits that bounced like 0.173.1's
+  clock). A rise (`ar-send-wait`) says "on its way", so only `send` keeps
+  it; the rest fade with `ar-held-wait`. `U.wait_glyph` adds `is-held` to
+  any glyph but `send`: a `stop` while the turn stops before the send, and
+  the cold path's `revert` and `shrink` while the context changes. The
+  field's send button adds it for `stop` as well as `clock`. A quick reply
+  omp holds (the clock in its chip) gets `is-flying is-held`
+  (lib/v_quick.luau). The pencil that takes a held message back
+  (`.ar-qbtn.is-flying`) fades too, as its comment always said: the text
+  comes back to the field, not away. Reduced motion holds them still as
+  before. Tests pass; the fade was not seen in a sandbox (a background
+  window draws no animation), and the fixture never showed a quick chip in
+  its queued state.
+
 ## Changes in 0.174.0
 
 - **The card answers omp 19's ask forms** (user, 2026-11-19: "why am i

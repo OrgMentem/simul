@@ -2272,6 +2272,10 @@
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
+/* A quick reply omp holds waits in place: it fades, no rise (user, 2026-11-19). */
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying.is-held {
+	animation: ar-held-wait 1600ms ease-in-out infinite;
+}
 .sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-sent {
 	animation: ar-chip-sent 700ms ease-out;
 }
@@ -2337,6 +2341,7 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying,
+	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying.is-held,
 	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-sent,
 	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-arrived,
 	.sf-region[data-surface='plugin.simul.roster'] .ar-qitem.is-new,
@@ -2405,12 +2410,13 @@
 	width: 13px;
 	height: 13px;
 }
-/* Held sends: pencil breathes while taken back. */
+/* Held sends: pencil breathes while taken back. The text comes back to the
+   field, not away, so it fades in place (user, 2026-11-19). */
 .ar-qitem > .ar-wait,
 .ar-qitem > .ar-fail { margin-right: -2px; }
 .sf-region[data-surface='plugin.simul.roster'] .ar-qbtn.is-flying {
 	pointer-events: none;
-	animation: ar-send-wait 900ms ease-in-out infinite;
+	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
 .sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
 	pointer-events: none;

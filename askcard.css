@@ -1,0 +1,224 @@
+/* omp 19's ask card in the open card (lib/v_drawer.luau `card_node`). Tern
+   0.9.27 on the Mac styles these roles itself; the iPhone app (an older
+   Tern: "client=7 ours=8" in tern-remote.log, 2026-11-19) has none of them,
+   so the card drew there with no frame, no padding and plain folds and pills
+   (user, 2026-11-19: "looks ok on mac, but issues on ios"). These are
+   Tern 0.9.27's own rules for the card (its built-in stylesheet, flattened
+   and kept to the card in the drawer), so both draw the same; on the Mac
+   they repeat what Tern already sets. Its arrival animation is left out. */
+
+.ar-dw .sf-col[data-role='omp.ask.card'] {
+	--ask-x: 16px;
+	gap: 14px;
+	padding: 12px var(--ask-x) 0;
+	border-radius: 12px;
+	background: rgb(from var(--accent) r g b/5%);
+	box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b/16%);
+	font: 13px/19px var(--sans);
+	color: var(--t1);
+}
+
+.ar-dw .sf-row[data-role='omp.ask.card.head'] {
+	gap: 8px;
+}
+
+.ar-dw .sf-text[data-role='omp.ask.card.tag'] {
+	font: 600 11px/20px var(--tv-font, var(--mono));
+	letter-spacing: 0.02em;
+}
+
+.ar-dw .sf-text[data-role='omp.ask.card.progress'] {
+	font: 12px/20px var(--sans);
+	font-variant-numeric: tabular-nums;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card.body'] {
+	gap: 6px;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.intro'] {
+	gap: 10px;
+	padding: 0 0 6px;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] [data-role='omp.ask.text'] {
+	font: 13.5px/20px var(--sans);
+	letter-spacing: -0.003em;
+	color: var(--t2);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] [data-role='omp.ask.heading'] {
+	font: 550 13.5px/20px var(--sans);
+	letter-spacing: -0.006em;
+	color: var(--t1);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] .sf-t-strong {
+	font-weight: 550;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] .sf-t-code {
+	font: 12.5px var(--tv-font, var(--mono));
+	padding: 1px 4px;
+	border-radius: 4px;
+	background: var(--l1);
+	box-shadow: none;
+}
+
+/* The open field's group: omp raises it as a panel inside its card. In the
+   agent's card that made a third frame, the answers nested in the ask's
+   (user, 2026-11-19: "an odd effect where the responses are nested within
+   the outer `ask`"), so it sits flat in the ask's frame, as 18.22's drawer
+   drew its fields; its rows reach to the frame's padding, as a form's do. */
+.ar-dw .sf-col[data-role='omp.ask.open'] {
+	gap: 12px;
+	margin: 4px 0;
+	padding: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] .sf-col[data-role='omp.ask.open'] .sf-list[data-role='omp.ask.options'] {
+	margin: 0 -12px;
+}
+
+.ar-dw .sf-text[data-role='omp.ask.legend'] {
+	font: 550 15px/20px var(--sans);
+	letter-spacing: -0.012em;
+	color: var(--t1);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] [data-role='omp.ask.field'] {
+	gap: 6px;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] [data-role='omp.ask.label'] {
+	font: 500 13px/18px var(--sans);
+	color: var(--t1);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] [data-role='omp.ask.error'] {
+	font: 12.5px/17px var(--sans);
+	color: var(--bad);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.fold'] {
+	gap: 4px;
+	margin: 0 -8px;
+	padding: 7px 8px 8px;
+	border-radius: 8px;
+	cursor: pointer;
+	transition: background-color 0.15s var(--ease);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.fold'] > :not(.sf-row[data-role='omp.ask.fold.head']) {
+	margin-left: 22px;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.fold']:hover {
+	background-color: rgb(from var(--accent) r g b/6%);
+	transition-duration: 0s;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.group'] {
+	gap: 2px;
+}
+
+.ar-dw .sf-row[data-role='omp.ask.fold.head'] {
+	gap: 8px;
+}
+
+.ar-dw .sf-row[data-role='omp.ask.fold.head'] > .sf-text[data-role='omp.ask.fold.mark'] {
+	flex: none;
+	width: 14px;
+	font: 600 12px/20px var(--sans);
+	text-align: center;
+}
+
+.ar-dw .sf-text[data-role='omp.ask.fold.question'] {
+	flex: 1 1 auto;
+	min-width: 0;
+	font: 500 13.5px/20px var(--sans);
+	letter-spacing: -0.003em;
+	color: var(--t2);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.fold']:hover .sf-text[data-role='omp.ask.fold.question'] {
+	color: var(--t1);
+}
+
+.ar-dw .sf-text[data-role='omp.ask.fold.answer'] {
+	min-width: 0;
+	font: 13px/20px var(--sans);
+}
+
+.ar-dw .sf-text[data-role='omp.ask.fold.well'] {
+	display: block;
+	height: 30px;
+	padding: 5px 10px;
+	border-radius: 8px;
+	background: var(--l1);
+	font: 13px/20px var(--sans);
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] {
+	gap: 6px;
+	padding: 2px 0;
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button:is([data-role='omp.ask.pill'], [data-role='omp.ask.pill.more']) {
+	height: 24px;
+	padding: 0 10px;
+	border-radius: 999px;
+	font: 500 12.5px/1 var(--sans);
+	color: var(--t2);
+	background: transparent;
+	box-shadow: inset 0 0 0 1px var(--l2);
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill']:hover {
+	color: var(--t1);
+	background: var(--l1);
+	box-shadow: inset 0 0 0 1px var(--l3);
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill'].on {
+	color: var(--accent-ink, var(--accent));
+	background: rgb(from var(--accent) r g b/12%);
+	box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b/36%);
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill.more'] {
+	color: var(--t3);
+	background: var(--l1);
+	box-shadow: none;
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill.more']:hover {
+	color: var(--t1);
+	background: var(--l2);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.fold'] > .sf-text[data-role='omp.ask.error'] {
+	font: 12.5px/17px var(--sans);
+	color: var(--bad);
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] > .sf-row[data-role='omp.actions'] {
+	gap: 8px;
+	margin: 0 calc(0px - var(--ask-x));
+	padding: 10px var(--ask-x) 12px;
+	box-shadow: inset 0 1px 0 rgb(from var(--accent) r g b/14%);
+}
+
+/* Tern's phone sizes for the pills (its `html.tn-phone` rules). */
+html.tn-phone .ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button:is([data-role='omp.ask.pill'], [data-role='omp.ask.pill.more']) {
+	height: 36px;
+	padding: 0 14px;
+	font-size: 14px;
+}
+
+html.tn-phone .ar-dw .sf-row[data-role='omp.ask.pills'] {
+	gap: 8px;
+}

@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.177.1
+
+- **omp 19's ask card looks the same on the iPhone** (user, 2026-11-19:
+  "looks ok on mac, but issues on ios"). The iPhone app runs an older Tern
+  (tern-remote.log: `client=7 ours=8`), whose stylesheet has none of omp
+  19's card roles: the card in the open card drew there with no frame or
+  padding, text against the card's edges, and bare folds and pills. The new
+  askcard.css carries Tern 0.9.27's own rules for those roles (from its
+  built-in stylesheet, flattened and kept to `.ar-dw`), its phone pill
+  sizes included; on the Mac they repeat what Tern sets.
+- **The open field sits flat in the ask's frame** (user, 2026-11-19: "an
+  odd effect where the responses are nested within the outer `ask`"). omp
+  raises its open field as a panel inside its card; in the agent's card
+  that made three frames. askcard.css draws the group with no panel, its
+  rows to the frame's padding, as 18.22's drawer drew its fields. Seen in a
+  sandbox at 1280 × 860 and in the phone client at 390 × 844 (both run the
+  Mac's Tern, so the iPhone app's own look is not proven).
+
 ## Changes in 0.177.0
 
 - **omp 19's ask card in the open card** (user, 2026-11-19: "are you

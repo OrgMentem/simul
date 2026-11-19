@@ -285,7 +285,7 @@ local function reason_marks(ctx: C.ViewCtx, agent: C.Agent, age: string): (any?,
 	local more = Model.more_requests(agent)
 	if more > 0 then
 		table.insert(kids, U.text("ar-hd-rm", "+" .. more, "m"))
-		tip ..= " · " .. (more + 1) .. " questions"
+		tip ..= " · " .. more .. " more " .. (if more == 1 then "question" else "questions")
 	end
 	local todo = todos_short(agent)
 	if todo ~= nil then

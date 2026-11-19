@@ -42,6 +42,10 @@ export type Item = {
 	options: { string }?,
 	rec: number?,
 	rec_yn: string?,
+	-- Its number before 0.186.0 and the turn's count then, waits included,
+	-- so a field saved then reads back (base_prefix).
+	was: number?,
+	was_of: number?,
 }
 
 -- Whether marks are on: the setting, and the classifier (with it off the
@@ -98,8 +102,12 @@ function Asks.items(agent: C.Agent): { Item }
 	if r == nil or agent.state ~= "idle" or r.source ~= "classifier" or r.requests == nil then
 		return out
 	end
+	local was = 0
 	for _, q in r.requests do
 		local group = C.request_group(q.kind)
+		if group ~= nil and (q.quote ~= "" or (q.need or "") ~= "") then
+			was += 1
+		end
 		if group ~= nil and group ~= "wait" and (q.quote ~= "" or (q.need or "") ~= "") then
 			local rec, rec_yn = nil :: number?, nil :: string?
 			if q.recommended ~= nil and q.options ~= nil then
@@ -118,8 +126,12 @@ function Asks.items(agent: C.Agent): { Item }
 				options = q.options,
 				rec = rec,
 				rec_yn = rec_yn,
+				was = was,
 			})
 		end
+	end
+	for _, it in out do
+		it.was_of = was
 	end
 	return out
 end
@@ -269,9 +281,17 @@ function Asks.pick_key(it: Item, k: number): string?
 end
 
 -- What the bar's "done" for a sign-in names, so a tap that comes after the
--- card asks another sign-in sends nothing: its words, in hex.
-function Asks.ask_key(it: Item): string
-	return hex(it.quote .. "\0" .. (it.need or ""))
+-- card asks another sign-in sends nothing: the sign-in's words, and a sum of
+-- the reply's text, which tells two turns that ask in the same words apart
+-- (the state time alone does not: a turn that ends between two polls keeps
+-- it); in hex.
+function Asks.signin_key(agent: C.Agent, it: Item): string
+	local sum = 0
+	local text = agent.text or ""
+	for i = 1, #text do
+		sum = (sum * 31 + string.byte(text, i)) % 4294967296
+	end
+	return hex(it.quote .. "\0" .. (it.need or "") .. "\0" .. string.format("%08x", sum))
 end
 
 -- The words an answer puts in the reply; nil for an id the request does
@@ -336,33 +356,39 @@ function Asks.words(it: Item): string
 	return "“" .. U.clip(flat(it.quote), 90) .. "”"
 end
 
--- The start of request `it`'s line: an ask by its place among the asks
--- when the turn asks more than one thing (its mark's number), a step by its
--- words alone (its mark has none). Two requests in the same words (two
--- steps the classifier gave one need) keep apart by their place among
--- those, "(2)", so each line reads back as its own.
-function Asks.prefix(items: { Item }, it: Item): string
-	local k, count = Asks.ask_index(items, it)
-	local words = Asks.words(it)
-	local same, place = 0, 0
-	for _, x in items do
-		if Asks.words(x) == words then
-			same += 1
-			if x.n == it.n then
-				place = same
-			end
+-- The start of each request's line, by `n`: an ask by its place among the
+-- asks when the turn asks more than one thing (its mark's number), a step by
+-- its words alone (its mark has none). Every start is the turn's own: a
+-- request whose start another already has (two steps the classifier gave
+-- one need) takes " (2)", " (3)", … until it is, so each line reads back as
+-- its own.
+function Asks.prefixes(items: { Item }): { [number]: string }
+	local out: { [number]: string } = {}
+	local used: { [string]: boolean } = {}
+	for _, it in items do
+		local k, count = Asks.ask_index(items, it)
+		local num = if k ~= nil and count > 1 then k .. ". " else ""
+		local words = Asks.words(it)
+		local head = num .. words .. ": "
+		local again = 1
+		while used[head] do
+			again += 1
+			head = num .. words .. " (" .. again .. "): "
 		end
+		used[head] = true
+		out[it.n] = head
 	end
-	return (if k ~= nil and count > 1 then k .. ". " else "") .. words .. (if place > 1 then " (" .. place .. ")" else "") .. ": "
+	return out
 end
 
 -- The start of a line written from 0.128.0 to 0.185, when every request of
--- a turn of two or more had its place in the turn as its number (a wait
--- counted then); nil when it is the same. A field saved then still reads
--- back, and the next pick rewrites the line.
-local function base_prefix(items: { Item }, it: Item): string?
-	local head = (if #items > 1 then it.n .. ". " else "") .. Asks.words(it) .. ": "
-	return if head ~= Asks.prefix(items, it) then head else nil
+-- a turn of two or more had its place in the turn as its number, waits
+-- included (Item.was); nil when it is today's. A field saved then still
+-- reads back, and the next pick rewrites the line.
+local function base_prefix(heads: { [number]: string }, items: { Item }, it: Item): string?
+	local n, of = it.was or it.n, it.was_of or #items
+	local head = (if of > 1 then n .. ". " else "") .. Asks.words(it) .. ": "
+	return if head ~= heads[it.n] then head else nil
 end
 
 -- The start of a line written before 0.128.0, when a pick or an open
@@ -372,7 +398,8 @@ local function old_prefix(items: { Item }, it: Item): string?
 	if it.group ~= "decide" or it.quote == "" or not (it.answer == "choice" or it.answer == "several" or it.answer == "open") then
 		return nil
 	end
-	return (if #items > 1 then it.n .. ". " else "") .. "“" .. U.clip(flat(it.quote), 90) .. "”: "
+	local n, of = it.was or it.n, it.was_of or #items
+	return (if of > 1 then n .. ". " else "") .. "“" .. U.clip(flat(it.quote), 90) .. "”: "
 end
 
 -- The field read back: the pick of each request whose line is there (words
@@ -383,17 +410,23 @@ function Asks.read(items: { Item }, field: string): ({ [number]: string }, { [nu
 	local picks: { [number]: string } = {}
 	local typed: { [number]: string } = {}
 	local extra: { string } = {}
-	-- The request a line answers and the start it has: today's lines first,
-	-- then a line written before 0.186.0 or 0.128.0.
+	local heads = Asks.prefixes(items)
+	-- The request a line answers and the start it has: the longest of
+	-- today's starts that the line has, else a start written before 0.186.0
+	-- or 0.128.0.
 	local function line_of(line: string): (Item?, string?)
+		local best: Item?, best_head: string? = nil, nil
 		for _, it in items do
-			local head = Asks.prefix(items, it)
-			if string.sub(line, 1, #head) == head then
-				return it, head
+			local head = heads[it.n]
+			if string.sub(line, 1, #head) == head and (best_head == nil or #head > #(best_head :: string)) then
+				best, best_head = it, head
 			end
 		end
+		if best ~= nil then
+			return best, best_head
+		end
 		for _, it in items do
-			local base, old = base_prefix(items, it), old_prefix(items, it)
+			local base, old = base_prefix(heads, items, it), old_prefix(items, it)
 			if base ~= nil and string.sub(line, 1, #base) == base then
 				return it, base
 			elseif old ~= nil and string.sub(line, 1, #old) == old then
@@ -463,6 +496,7 @@ function Asks.compose(items: { Item }, picks: { [number]: string }, typed: { [nu
 	local lines: { string } = {}
 	local cursor: number? = nil
 	local size = 0
+	local heads = Asks.prefixes(items)
 	for _, it in items do
 		local pick = picks[it.n]
 		if pick ~= nil then
@@ -470,7 +504,7 @@ function Asks.compose(items: { Item }, picks: { [number]: string }, typed: { [nu
 			-- back or set by the act (`typed`).
 			local own = pick == "answer" or pick == "set" or pick == "fails"
 			local rest: string = if own then ((typed or {} :: { [number]: string })[it.n] or Asks.WORDS[pick] or "") else Asks.word(it, pick) or ""
-			local line = Asks.prefix(items, it) .. rest
+			local line = heads[it.n] .. rest
 			if #lines > 0 then
 				size += 1
 			end

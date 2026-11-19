@@ -118,6 +118,25 @@ do
 	local tp, tt = Asks.read(twins, twin_text)
 	check("prefix: two requests in the same words keep apart, and each line reads back as its own",
 		twin_text == "Check that the app opens (2): problem: it fails on the phone" and tp[2] == "fails" and tp[1] == nil and tt[2] == "problem: it fails on the phone", twin_text)
+	-- Words that already end in " (2)" take the next free start.
+	local triplets = Asks.items(agent_of({ reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "a", kind = "check", need = "check the app", only_user = true },
+		{ quote = "b", kind = "check", need = "check the app", only_user = true },
+		{ quote = "c", kind = "check", need = "check the app (2)", only_user = true },
+	} } }))
+	local heads = Asks.prefixes(triplets)
+	local trip_text = Asks.compose(triplets, { [3] = "fails" }, { [3] = "problem: no" })
+	check("prefixes: every start is the turn's own, even against words that end in (2)",
+		heads[1] ~= heads[2] and heads[2] ~= heads[3] and heads[1] ~= heads[3] and (Asks.read(triplets, trip_text))[3] == "fails" and (Asks.read(triplets, trip_text))[2] == nil, trip_text)
+	-- A draft saved by 0.185 counted a wait before the request.
+	local waited = agent_of({ reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "Do not touch the inbox.", kind = "wait", need = "leave the inbox alone" },
+		{ quote = REPLACE, kind = "decide" },
+	} } })
+	local old_line = "2. “" .. REPLACE .. "”: yes"
+	check("read: a line saved before 0.186.0 counts the waits it counted then", (Asks.read(Asks.items(waited), old_line))[1] == "yes")
+	local redo = Asks.act({ drafts = {} } :: any, waited, "ask-pick", "7:1:no", old_line, TEXT)
+	check("ask-pick: and a pick rewrites it, unnumbered now", redo.text == "“" .. REPLACE .. "”: no", redo.text)
 end
 
 -- The marks ---------------------------------------------------------------------------

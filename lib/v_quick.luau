@@ -112,13 +112,13 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 		end
 	end
 	-- One sign-in: "done" says you signed in, sent at once, only while the
-	-- card asks the sign-in it was drawn for (Asks.ask_key).
+	-- card asks the sign-in it was drawn for (Asks.signin_key).
 	if #asked == 1 and asked[1].group == "sign_in" and not working then
 		table.insert(buttons, U.el("button", {
 			key = "signed",
 			class = "ar-quick ar-ao-q",
 			title = "Sends: " .. Asks.SIGNED_IN,
-			actions = { click = string.format("quick-done=%d:%s", agent.pane, Asks.ask_key(asked[1])) },
+			actions = { click = string.format("quick-done=%d:%s", agent.pane, Asks.signin_key(agent, asked[1])) },
 		}, { U.text("ar-quick-l", "done", "l") }))
 	end
 	for _, it in items do

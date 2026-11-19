@@ -419,6 +419,48 @@ if [ "${1:-}" = context ]; then
 	t log
 	exit
 fi
+# The ask shots (lib/v_asks.luau, lib/v_quick.luau; 0.186.0): MAILROOM's two
+# asks and two steps, a pick's options, one ask beside steps, and the ask
+# button's tray; Mac and phone.
+ask_shots() {
+	t size 1280 860
+	scenario palette
+	open_title MAILROOM
+	# Yes on the decision (ask 2 of 2) moves the pop-out to the question
+	# (1 of 2); the steps are quiet marks.
+	t click '.ar-card.is-open .ar-mk.is-decide'
+	t click '.ar-mk-pick[title$=": yes"]'
+	shot ask-marks
+	t ctl phone on
+	t size 390 844
+	shot ask-marks-phone
+	t ctl phone off
+	t size 1280 860
+	scenario askshape
+	open_title TOASTS
+	t click '.ar-card.is-open .ar-mk'
+	shot ask-options
+	t ctl phone on
+	t size 390 844
+	shot ask-options-phone
+	t ctl phone off
+	t size 1280 860
+	# One ask beside two steps: the bar answers the ask (yes, no).
+	open_title RELEASE
+	shot ask-steps
+	# Two asks, a step and a wait: the ask button counts the asks.
+	open_title LEDGER
+	t click '.ar-card.is-open .ar-qa-asks'
+	shot ask-bubble
+}
+# `tools/shots.sh asks`: the ask shots alone.
+if [ "${1:-}" = asks ]; then
+	start
+	t theme dark
+	ask_shots
+	t log
+	exit
+fi
 # `tools/shots.sh dialog`: the dialog shots alone, then omp 18.22's HTML form
 # (the askdrawer scenario's COMPCT, first in its queue) in the open card:
 # context with bold, code and a numbered list, its long options in full, Other…
@@ -447,35 +489,7 @@ if [ "${1:-}" = dialog ]; then
 	shot phone-dialog-buttons
 	check_buttons
 	t ctl phone off
-	t size 1280 860
-	scenario palette
-	open_title MAILROOM
-	# Two asks and two steps (0.186.0): yes on the decision (ask 2 of 2) moves
-	# the pop-out to the question (1 of 2); the steps are quiet marks.
-	t click '.ar-card.is-open .ar-mk.is-decide'
-	t click '.ar-mk-pick[title$=": yes"]'
-	shot ask-marks
-	t ctl phone on
-	t size 390 844
-	shot ask-marks-phone
-	t ctl phone off
-	t size 1280 860
-	scenario askshape
-	open_title TOASTS
-	t click '.ar-card.is-open .ar-mk'
-	shot ask-options
-	t ctl phone on
-	t size 390 844
-	shot ask-options-phone
-	t ctl phone off
-	t size 1280 860
-	# One ask beside two steps: the bar answers the ask (yes, no).
-	open_title RELEASE
-	shot ask-steps
-	# Two asks, a step and a wait: the ask button counts the asks.
-	open_title LEDGER
-	t click '.ar-card.is-open .ar-qa-asks'
-	shot ask-bubble
+	ask_shots
 	scenario actions
 	open_title AUDIT
 	# Only one card opens at a time. Pair the actual card crops for the

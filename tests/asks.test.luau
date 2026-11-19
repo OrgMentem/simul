@@ -137,6 +137,26 @@ do
 	check("read: a line saved before 0.186.0 counts the waits it counted then", (Asks.read(Asks.items(waited), old_line))[1] == "yes")
 	local redo = Asks.act({ drafts = {} } :: any, waited, "ask-pick", "7:1:no", old_line, TEXT)
 	check("ask-pick: and a pick rewrites it, unnumbered now", redo.text == "“" .. REPLACE .. "”: no", redo.text)
+	-- An older line that today's start of another ask would match: today's
+	-- start moves, so the older line stays its own request's.
+	local folders = agent_of({ reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "Leave the photos alone.", kind = "wait", need = "leave the photos alone" },
+		{ quote = "Which folder holds the photos?", kind = "inform", need = "give the folder name" },
+		{ quote = "Which folder gets the backup?", kind = "inform", need = "give the folder name" },
+	} } })
+	local fitems = Asks.items(folders)
+	local fold = Asks.read(fitems, "2. Give the folder name: photos")
+	local fheads = Asks.prefixes(fitems)
+	check("read: an older line goes to its own request, not to the ask whose start it once was",
+		fold[1] == "answer" and fold[2] == nil and fheads[2] ~= "2. Give the folder name: ", fheads[2])
+	-- A start that another begins with moves, whatever the answer says.
+	local nested = Asks.items(agent_of({ reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "a", kind = "check", need = "check the app", only_user = true },
+		{ quote = "b", kind = "check", need = "check the app: problem: the screen", only_user = true },
+	} } }))
+	local nested_text = Asks.compose(nested, { [1] = "fails" }, { [1] = "problem: the screen: it turns black" })
+	local np = Asks.read(nested, nested_text)
+	check("prefixes: no start begins another, so a problem's words cannot move its line", np[1] == "fails" and np[2] == nil, nested_text)
 end
 
 -- The marks ---------------------------------------------------------------------------

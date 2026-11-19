@@ -130,6 +130,10 @@ do
 	local npm = agent({ text = "npm refused the publish: the token has expired.", reason = signin.reason })
 	check("done: another turn that asks a sign-in in the same words has another key",
 		require("../lib/asks").signin_key(npm, require("../lib/asks").items(npm)[1]) ~= signin_key)
+	local aa = agent({ text = "The target is Aa. Sign in again.", reason = signin.reason })
+	local bb = agent({ text = "The target is BB. Sign in again.", reason = signin.reason })
+	check("done: two replies whose one sum is the same still differ",
+		require("../lib/asks").signin_key(aa, require("../lib/asks").items(aa)[1]) ~= require("../lib/asks").signin_key(bb, require("../lib/asks").items(bb)[1]))
 	local steps = agent({ reason = asks("Try A.", {
 		{ quote = "Try A.", kind = "check", required = false, only_user = true },
 		{ quote = "Compare B.", kind = "check", required = false, only_user = true },

@@ -210,6 +210,12 @@ function Drawer.select(roster: any, ev: any): boolean
 	end
 	local h = hooks :: Hooks
 	local pane, node, row = VDrawer.target(roster.ui, ev.id, if type(ev.item) == "string" then ev.item else nil)
+	-- PROBE (0.186.1): a drawer list's select and what it found.
+	pcall(function()
+		if string.find(ev.id, ".ask.drawer", 1, true) ~= nil then
+			tern.log.warn("simul probe: select", ev.id, tostring(ev.item), tostring(pane), tostring(node and node.kind), tostring(row and row.n), tostring(row and row.field))
+		end
+	end)
 	if pane == nil or node == nil then
 		return false
 	end

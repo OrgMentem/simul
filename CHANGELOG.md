@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.186.1
+
+- **Probe: what a pick in the ask card does** (user, 2026-11-19, on
+  0.185.8: "none of the picks worked"; in a sandbox's phone client the
+  same form's picks work). Logs `simul probe:` lines: every event from the
+  card as it arrives, what a drawer list's select finds, the drawer and
+  answer actions, and what the card's answers made of a pick. The lines
+  go once the cause is known.
+
 ## Changes in 0.186.0
 
 - **The card counts every ask, and a step never takes the bar** (user,

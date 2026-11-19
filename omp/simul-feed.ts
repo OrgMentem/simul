@@ -43,8 +43,7 @@ const AFTER_WALK = 2000;
 const LIMIT = {
 	text: 600, // turn.last.text
 	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
-	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of the turn's first earlier reply
-	later_tail: 1500, // the tail of a later earlier reply (LIMIT.reply_later)
+	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of each earlier reply
 	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
 	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
 	after_kind: 40, // one such kind (LIMIT.after_kind)
@@ -383,13 +382,14 @@ function lastView(text: string): { text: string | null; final_tail: string | nul
 	};
 }
 
-// An earlier complete reply of the turn as the file shows it: the end the
-// classifier reads (the first reply's last LIMIT.final_tail code points, a later
-// one's last LIMIT.later_tail) and its whole length.
-function replyView(text: string, first: boolean): { tail: string | null; chars: number } {
+// An earlier complete reply of the turn as the file shows it: its last
+// LIMIT.final_tail code points (the open card shows a reply whole, so a later
+// reply keeps as much as the first; the classifier cuts its own) and its
+// whole length.
+function replyView(text: string): { tail: string | null; chars: number } {
 	if (text === "") return { tail: null, chars: 0 };
 	const chars = Array.from(text);
-	const keep = first ? LIMIT.final_tail : LIMIT.later_tail;
+	const keep = LIMIT.final_tail;
 	return { tail: chars.length <= keep ? text : chars.slice(-keep).join(""), chars: chars.length };
 }
 
@@ -1579,8 +1579,7 @@ class Feed {
 		const stopped = typeof stop === "string" ? stop : "stop";
 		const complete = stopped === "stop" || stopped === "length";
 		if (this.lastInTurn && this.last !== null && this.last.raw !== "") {
-			const first = this.last.after === null;
-			this.replies.push({ after: this.last.after, ...replyView(this.last.raw, first) });
+			this.replies.push({ after: this.last.after, ...replyView(this.last.raw) });
 			if (this.replies.length > LIMIT.replies) this.replies.splice(1, 1);
 		}
 		// Live, omp appends many hidden messages with no message event (its

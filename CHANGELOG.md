@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.185.2
+
+- **An earlier reply of a turn no longer starts with "…" and half a word.**
+  The feed sent only the last 1 500 characters of each later reply, so a
+  reply of 2 152 characters showed as "…re-document is code." The card can
+  fill in the whole reply from the transcript only when its read reaches
+  the start of the turn. This turn was 55 MB of transcript, and the read
+  takes the last 4 MB. Now the feed sends up to 6 000 characters of every
+  reply, as it already did for the first one, so a normal reply shows whole.
+  The classifier still reads only the end of a later reply. A reply that is
+  still cut (longer than 6 000 characters, or from an omp that runs the old
+  feed until it restarts) now starts at its first whole line, under a note:
+  "Its start is in the pane".
+
 ## Changes in 0.185.1
 
 - **A long btw answer scrolls on the phone again** on a card with an ask

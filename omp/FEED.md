@@ -183,7 +183,7 @@ part of the work, not a kind.
 | `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.reply_tail)`. | the last reply of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) |
 | `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |
 | `turn.last.after` | S[]? | Present when it is a **later** reply of its turn: the kinds seen since the reply before it (above); `[]` when omp went on with no entry. Absent for a turn's first reply, an error or an abort, and from writers before 0.69.0. | `Transcript.earlier(pane)` (its second value) |
-| `turn.replies` | object[]? | The turn's complete replies before `turn.last`, oldest first: the first and the newest three after it. Each is `{ after: S[] \| null, tail: S \| null, chars: N }`: `after` as `turn.last.after` (`null` for the first), `tail` the last 6 000 code points of the first reply or the last 1 500 of a later one (`null` when it wrote none or the size guard dropped it), `chars` its whole length. Absent when there are none, and from older writers. | the earlier replies of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) and `Transcript.earlier(pane)` (the open card, once the transcript read them whole) |
+| `turn.replies` | object[]? | The turn's complete replies before `turn.last`, oldest first: the first and the newest three after it. Each is `{ after: S[] \| null, tail: S \| null, chars: N }`: `after` as `turn.last.after` (`null` for the first), `tail` the last 6 000 code points of the reply (`null` when it wrote none or the size guard dropped it), `chars` its whole length. Absent when there are none, and from older writers. | the earlier replies of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) and `Transcript.earlier(pane)` (the open card, once the transcript read them whole) |
 | `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
@@ -563,7 +563,8 @@ for their fields.
    full text (`LIMIT.full_text`, 65 536) needs the transcript then
    (`turn.last.final_chars > 6000`). The classifier needs only the end. The
    same holds for the earlier replies of a turn (`turn.replies`): the file
-   carries the end the classifier and the phrase rules read, the open card shows them whole.
+   carries the last 6 000 code points of each, so the open card shows a reply
+   of up to that length whole without the transcript.
 3. **BTW side questions** (`/btw`): omp keeps them in
    `<session>/btw-history/entry-*.json`; the roster keeps reading those files
    (lib/btw.luau). Extensions get no BTW event.

@@ -268,6 +268,17 @@ do
 	local cut_card = card_of(app_of(cut), by_pane(cut.list, 101))
 	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "The rest is in the pane", 1, true) ~= nil)
 
+	-- An earlier reply the feed holds only the end of starts at its first
+	-- whole line under a note, never with "…" before a half word.
+	local tail = "re-document is code.\n- A fence that opens on a list marker stays Markdown."
+	local part = ctx_of({ open = 101, detail = { pane = 101, text = "Done.", cut = false, unavailable = false, pending = false,
+		earlier = { { text = tail, cut = true }, { text = "Whole reply.", after = { "async-result" } } } } })
+	local part_text = text_of(card_of(app_of(part), by_pane(part.list, 101)))
+	check("a cut earlier reply starts at a whole line under a note that its start is in the pane",
+		string.find(part_text, "Its start is in the pane", 1, true) ~= nil and string.find(part_text, "re-document", 1, true) == nil
+		and string.find(part_text, "A fence that opens", 1, true) ~= nil and string.find(part_text, "…", 1, true) == nil
+		and select(2, string.gsub(part_text, "Its start is in the pane", "")) == 1, part_text)
+
 	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
 	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
 	check("an unavailable question says so", string.find(text_of(gone_card), "Question unavailable · open the pane", 1, true) ~= nil)

@@ -317,16 +317,16 @@ Contracts.LIMIT = {
 	ack_bytes = 32768, -- plus one full text while it waits to be consumed
 	turns_bytes = 4194304, -- includes bounded schema-1 feed payloads
 	store_bytes = 8388608, -- envelope cap, also for the merged window lists
-	-- What a finished turn's replies keep for the phrase rules and what the
-	-- feed sends of them: the end of a turn's first reply, the end of each
-	-- later one; at most `rule_sentences` sentences of them.
+	-- What a finished turn's replies keep for the phrase rules: the end of a
+	-- turn's first reply, the end of each later one; at most `rule_sentences`
+	-- sentences of them. The feed sends `reply_tail` of every reply, so the
+	-- open card can show a later reply whole.
 	reply_tail = 6000,
 	reply_later = 1500,
 	rule_sentences = 60,
 	-- A turn's complete replies before the one that ended it (a rule check, an
 	-- advisor or a background job made omp go on): the first one and the
-	-- newest after it. The feed sends the end of each (reply_tail of the
-	-- first, reply_later of the others).
+	-- newest after it. The feed sends the end of each (reply_tail).
 	replies = 4,
 	after_kinds = 4, -- what came between two replies, as omp's kinds of hidden message
 	-- The classifier (Contracts.CLASSIFY): the turn's visible text it reads,

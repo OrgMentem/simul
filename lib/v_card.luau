@@ -897,22 +897,34 @@ local function reply_id(text: string): string
 	return "r" .. tostring(h)
 end
 
+-- A reply the card holds only the end of (a feed cuts one past 6 000 code
+-- points) starts at its first whole line, under a note that its start is in
+-- the pane: an ellipsis before a half word read as a fault (user, 2026-11-19:
+-- "why did this segment start with an elipsis?").
 local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key: string): any
-	local text = if reply.cut then "…" .. reply.text else reply.text
+	local text = reply.text
+	local kids: { any } = {}
+	if reply.cut then
+		local nl = string.find(text, "\n", 1, true)
+		if nl ~= nil and nl < #text then
+			text = string.sub(text, nl + 1)
+		end
+		table.insert(kids, U.text("ar-card-note", if agent.undrawn == true then "Its start shows in its pane after a restart" else "Its start is in the pane", "start"))
+	end
 	-- A reply that lost its start may have lost a fence's opener: its code
 	-- blocks get no icons (U.md `cut`).
-	if Prompt.text_lines(reply.text) <= Prompt.CLAMP_LINES then
-		return U.div("ar-earlier", { U.md(text, "md", ctx, agent, reply.cut) }, key)
+	if Prompt.text_lines(text) <= Prompt.CLAMP_LINES then
+		table.insert(kids, U.md(text, "md", ctx, agent, reply.cut))
+		return U.div("ar-earlier", kids, key)
 	end
 	local id = reply_id(reply.text)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
 	-- A chevron under the text says it opens (down) or cuts again (up), as
 	-- the `asks` tray's fold does; on the cut reply it sits on the fade. The
 	-- cut one's preview clips its code, so its blocks get icons once open.
-	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), {
-		U.md(text, "md", ctx, agent, reply.cut or not opened),
-		U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }),
-	}, key)
+	table.insert(kids, U.md(text, "md", ctx, agent, reply.cut or not opened))
+	table.insert(kids, U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }))
+	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), kids, key)
 	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
 	return node
 end

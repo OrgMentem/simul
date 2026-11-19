@@ -124,8 +124,9 @@ do
 	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
 	local signin = agent({ reason = asks("Sign in again.", { { quote = "Sign in again with `gh auth login`.", kind = "sign_in", required = true, only_user = true, answer = "open" } }) })
 	local signed = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, signin)
-	check("one sign-in: no yes or no; done leads the row and sends that you signed in", Quick.no_plain(signin)
-		and signed ~= nil and Fake.act(Fake.by_key(signed, "signed")) == "quick-done=7" and string.find(Fake.text(signed), "yes", 1, true) == nil, row(signin))
+	local signin_key = require("../lib/asks").ask_key(require("../lib/asks").items(signin)[1])
+	check("one sign-in: no yes or no; done leads the row and sends that you signed in, for the sign-in it was drawn for", Quick.no_plain(signin)
+		and signed ~= nil and Fake.act(Fake.by_key(signed, "signed")) == "quick-done=7:" .. signin_key and string.find(Fake.text(signed), "yes", 1, true) == nil, row(signin))
 	local steps = agent({ reason = asks("Try A.", {
 		{ quote = "Try A.", kind = "check", required = false, only_user = true },
 		{ quote = "Compare B.", kind = "check", required = false, only_user = true },

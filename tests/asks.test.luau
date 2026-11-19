@@ -102,6 +102,23 @@ one[1] = table.clone(items[3])
 one[1].n = 1
 check("compose: one request needs no number", (Asks.compose(one, { [1] = "no" })) == "“" .. REPLACE .. "”: no")
 check("compose: one ask beside steps needs no number either", (Asks.compose({ items[1], items[3] }, { [3] = "no" })) == "“" .. REPLACE .. "”: no")
+do
+	-- A draft saved by 0.185 numbered every request by its place in the turn;
+	-- it reads back, and the next pick rewrites its line, not a second one.
+	local saved = "3. “" .. REPLACE .. "”: yes"
+	check("read: a line saved before 0.186.0 (every request numbered) still reads back", (Asks.read(items, saved))[3] == "yes")
+	local again = Asks.act({ drafts = {} } :: any, agent_of(), "ask-pick", "7:3:no", saved, TEXT)
+	check("ask-pick: a pick rewrites a line saved before 0.186.0", again.text == "2. “" .. REPLACE .. "”: no", again.text)
+	-- Two steps the classifier gave the same words keep apart.
+	local twins = Asks.items(agent_of({ reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "Open the app on the Mac.", kind = "check", need = "check that the app opens", only_user = true },
+		{ quote = "Open the app on the phone.", kind = "check", need = "check that the app opens", only_user = true },
+	} } }))
+	local twin_text = Asks.compose(twins, { [2] = "fails" }, { [2] = "problem: it fails on the phone" })
+	local tp, tt = Asks.read(twins, twin_text)
+	check("prefix: two requests in the same words keep apart, and each line reads back as its own",
+		twin_text == "Check that the app opens (2): problem: it fails on the phone" and tp[2] == "fails" and tp[1] == nil and tt[2] == "problem: it fails on the phone", twin_text)
+end
 
 -- The marks ---------------------------------------------------------------------------
 
@@ -202,6 +219,18 @@ beside.reason = table.clone(agent.reason)
 beside.reason.requests = { agent.reason.requests[1], agent.reason.requests[3], agent.reason.requests[4] }
 check("tray: none for one ask beside steps, and no ask button: the bar answers it", VAsks.tray(ctx, beside) == nil and VAsks.open_count(ctx, beside) == nil)
 check("open_count: the asks not answered, never the steps", VAsks.open_count(ctx, agent) == 1)
+do
+	-- One "which of these" the reply does not mark: its Pick some… opens the
+	-- tray, its only home.
+	local unmarked = table.clone(agent)
+	unmarked.reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "Not in the reply.", kind = "decide", need = "choose the items", only_user = true, answer = "several", options = { "A", "B" } },
+	} }
+	Asks.act(ctx.ui, unmarked, "ask-show", "7", "", TEXT)
+	local shown = VAsks.tray(ctx, unmarked)
+	check("tray: one ask the reply does not mark keeps the tray, with its toggles", shown ~= nil and not Fake.has_class(shown, "is-folded")
+		and Fake.by_key(shown, "o1") ~= nil and VAsks.open_count(ctx, unmarked) == 1)
+end
 ctx.ui.ask_pop = { pane = 7, n = 2, turn = "an older turn" }
 check("popover: none for another turn's request", VAsks.popover(ctx, agent, "main.app.a7") == nil)
 Asks.act(ctx.ui, agent, "ask-open", "7:2", "", TEXT)

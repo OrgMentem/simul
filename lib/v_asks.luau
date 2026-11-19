@@ -399,15 +399,17 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 end
 
 -- The asks a card's tray lists and how many are answered; no items when
--- the card has no tray: the turn asks fewer than two things (one ask gets
--- the bar, lib/v_quick.luau; a step never counts), or the marks are off.
+-- the card has no tray: the turn asks nothing, its one ask is marked in the
+-- reply (the bar answers it, lib/v_quick.luau; a step never counts), or the
+-- marks are off. One ask the reply does not mark keeps the tray, the home
+-- of its answers (its "Pick some…").
 local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item }, number, { [number]: boolean }, { [number]: string }, { [number]: string })
 	if not VAsks.active(ctx, agent) then
 		return nil, {}, 0, {}, {}, {}
 	end
 	local layout, all = layout_of(ctx, agent)
 	local items = Asks.asks(all)
-	if #items < 2 then
+	if #items == 0 or (#items == 1 and layout ~= nil and layout.paths[items[1].n] ~= nil) then
 		return nil, {}, 0, {}, {}, {}
 	end
 	-- The field's lines read back against every request: a step's line

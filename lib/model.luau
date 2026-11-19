@@ -1257,14 +1257,15 @@ function Model.more_requests(agent: C.Agent): number
 	if reason == nil or Palette.group(reason) == nil or reason.requests == nil then
 		return 0
 	end
+	local main = Palette.main(reason)
 	local asks = 0
 	for _, q in reason.requests do
 		local g = C.request_group(q.kind)
-		if (g == "decide" or g == "tell" or g == "sign_in") and (q.quote ~= "" or (q.need or "") ~= "") then
+		if q ~= main and (g == "decide" or g == "tell" or g == "sign_in") and (q.quote ~= "" or (q.need or "") ~= "") then
 			asks += 1
 		end
 	end
-	return math.max(asks - 1, 0)
+	return asks
 end
 
 -- The requests the open card lists under its need sentence: every request but

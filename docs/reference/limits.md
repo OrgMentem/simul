@@ -632,7 +632,9 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   What was not proven: the bench measured agreement between model runs and
   two model judges of the user's replies, not his own labels; a turn whose ask
   the classifier missed (6 % of the bench's turns, mostly a yes to an offer)
-  shows **keep going** and no yes or no.
+  shows **keep going** and no yes or no. A step whose words the reply does
+  not have word for word has no mark and no control on the card (the tray
+  holds asks only): answer it in the field.
 - See [Privacy and data](privacy.md) for what the classifier sends.
   The 2026-11-08 study used 400 of 1,397 turns (see
   [What it is for](../concepts/purpose.md)). Measured against the ratings of two

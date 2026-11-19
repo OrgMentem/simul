@@ -905,6 +905,9 @@ do
 	check("read: a classified reason keeps its requests in the agent's order", agent ~= nil and agent.reason ~= nil and agent.reason.source == "classifier" and #agent.reason.requests == 3 and agent.reason.requests[1].quote == "Run it." and agent.reason.requests[2].kind == "decide")
 	check("label: the main request's group, not asks", Model.reason_label(agent) == "decide")
 	check("more: the other asks besides the main request; a step never counts", Model.more_requests(agent) == 1)
+	check("more: an ask with no words is no other ask, and the main request never counts, whatever its words",
+		Model.more_requests(reason_of({ { quote = "", kind = "decide" }, { quote = "Name it.", kind = "inform" } })) == 1
+			and Model.more_requests(reason_of({ { quote = "Which?", kind = "decide" }, { quote = "", kind = "inform" } })) == 0)
 	local others = Model.other_requests(agent)
 	check("other requests: all but the main one, with their group", #others == 2 and others[1].group == "step" and others[1].quote == "Run it." and others[2].group == "tell")
 	agent = reason_of({ { quote = "Run it.", kind = "run" } })

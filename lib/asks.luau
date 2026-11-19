@@ -249,18 +249,29 @@ function Asks.members(it: Item, rest: string): { [number]: boolean }?
 	return set
 end
 
+-- Text in hex, so an act's value holds no separator of its own.
+local function hex(text: string): string
+	return (string.gsub(text, ".", function(c: string): string
+		return string.format("%02x", string.byte(c))
+	end))
+end
+
 -- What a quick reply's option button names, so a tap that comes after the
 -- card asks another pick sends nothing (the agent's state time stays the
 -- same when a turn ends between two polls): the question and the option's
--- words, in hex, so the act's value holds no separator of its own.
+-- words, in hex.
 function Asks.pick_key(it: Item, k: number): string?
 	local o = if it.options ~= nil then (it.options :: { string })[k] else nil
 	if o == nil then
 		return nil
 	end
-	return (string.gsub(it.quote .. "\0" .. o, ".", function(c: string): string
-		return string.format("%02x", string.byte(c))
-	end))
+	return hex(it.quote .. "\0" .. o)
+end
+
+-- What the bar's "done" for a sign-in names, so a tap that comes after the
+-- card asks another sign-in sends nothing: its words, in hex.
+function Asks.ask_key(it: Item): string
+	return hex(it.quote .. "\0" .. (it.need or ""))
 end
 
 -- The words an answer puts in the reply; nil for an id the request does
@@ -327,10 +338,31 @@ end
 
 -- The start of request `it`'s line: an ask by its place among the asks
 -- when the turn asks more than one thing (its mark's number), a step by its
--- words alone (its mark has none).
+-- words alone (its mark has none). Two requests in the same words (two
+-- steps the classifier gave one need) keep apart by their place among
+-- those, "(2)", so each line reads back as its own.
 function Asks.prefix(items: { Item }, it: Item): string
 	local k, count = Asks.ask_index(items, it)
-	return (if k ~= nil and count > 1 then k .. ". " else "") .. Asks.words(it) .. ": "
+	local words = Asks.words(it)
+	local same, place = 0, 0
+	for _, x in items do
+		if Asks.words(x) == words then
+			same += 1
+			if x.n == it.n then
+				place = same
+			end
+		end
+	end
+	return (if k ~= nil and count > 1 then k .. ". " else "") .. words .. (if place > 1 then " (" .. place .. ")" else "") .. ": "
+end
+
+-- The start of a line written from 0.128.0 to 0.185, when every request of
+-- a turn of two or more had its place in the turn as its number (a wait
+-- counted then); nil when it is the same. A field saved then still reads
+-- back, and the next pick rewrites the line.
+local function base_prefix(items: { Item }, it: Item): string?
+	local head = (if #items > 1 then it.n .. ". " else "") .. Asks.words(it) .. ": "
+	return if head ~= Asks.prefix(items, it) then head else nil
 end
 
 -- The start of a line written before 0.128.0, when a pick or an open
@@ -351,43 +383,51 @@ function Asks.read(items: { Item }, field: string): ({ [number]: string }, { [nu
 	local picks: { [number]: string } = {}
 	local typed: { [number]: string } = {}
 	local extra: { string } = {}
+	-- The request a line answers and the start it has: today's lines first,
+	-- then a line written before 0.186.0 or 0.128.0.
+	local function line_of(line: string): (Item?, string?)
+		for _, it in items do
+			local head = Asks.prefix(items, it)
+			if string.sub(line, 1, #head) == head then
+				return it, head
+			end
+		end
+		for _, it in items do
+			local base, old = base_prefix(items, it), old_prefix(items, it)
+			if base ~= nil and string.sub(line, 1, #base) == base then
+				return it, base
+			elseif old ~= nil and string.sub(line, 1, #old) == old then
+				return it, old
+			end
+		end
+		return nil, nil
+	end
 	for raw in string.gmatch(field .. "\n", "([^\n]*)\n") do
 		local line = string.gsub(raw :: string, "\r$", "")
-		do
-			local hit = false
-			for _, it in items do
-				local head = Asks.prefix(items, it)
-				local old = old_prefix(items, it)
-				if string.sub(line, 1, #head) ~= head and old ~= nil and string.sub(line, 1, #old) == old then
-					head = old
-				end
-				if string.sub(line, 1, #head) == head then
-					local rest = string.sub(line, #head + 1)
-					local id = "answer"
-					for key, words in Asks.WORDS do
-						if rest ~= "" and words == rest then
-							id = key
-						end
-					end
-					-- An option, the options of a several-answer line, or a
-					-- problem you describe.
-					if rest ~= "" then
-						local k = if it.options ~= nil then table.find(it.options :: { string }, rest) else nil
-						if it.answer == "several" and Asks.members(it, rest) ~= nil then
-							id = "set"
-						elseif k ~= nil then
-							id = "o" .. k
-						elseif string.sub(rest, 1, #Asks.WORDS.fails) == Asks.WORDS.fails then
-							id = "fails"
-						end
-					end
-					picks[it.n], typed[it.n], hit = id, rest, true
-					break
+		local it, head = line_of(line)
+		if it ~= nil and head ~= nil then
+			local rest = string.sub(line, #head + 1)
+			local id = "answer"
+			for key, words in Asks.WORDS do
+				if rest ~= "" and words == rest then
+					id = key
 				end
 			end
-			if not hit then
-				table.insert(extra, line)
+			-- An option, the options of a several-answer line, or a problem
+			-- you describe.
+			if rest ~= "" then
+				local k = if it.options ~= nil then table.find(it.options :: { string }, rest) else nil
+				if it.answer == "several" and Asks.members(it, rest) ~= nil then
+					id = "set"
+				elseif k ~= nil then
+					id = "o" .. k
+				elseif string.sub(rest, 1, #Asks.WORDS.fails) == Asks.WORDS.fails then
+					id = "fails"
+				end
 			end
+			picks[it.n], typed[it.n] = id, rest
+		else
+			table.insert(extra, line)
 		end
 	end
 	-- Blank lines at the end (and the one the last answer line ends with)

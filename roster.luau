@@ -5490,12 +5490,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "quick-done" then
 		-- The bar's "done" for a turn whose one ask is a sign-in
-		-- (lib/v_quick.luau, `quick-done=<pane>`), sent at once while the
-		-- card still asks it.
+		-- (lib/v_quick.luau, `quick-done=<pane>:<key>`), sent at once, only
+		-- while the card asks the sign-in the button was drawn for
+		-- (Asks.ask_key).
+		local pane_text, key_text = string.match(value or "", "^(%d+):(%x*)$")
 		local Asks = require("./lib/asks")
-		local agent = Route.Crew.agent(Search.current(roster, os.time()), tonumber(value) or -1)
+		local agent = if pane_text ~= nil then Route.Crew.agent(Search.current(roster, os.time()), tonumber(pane_text) :: number) else nil
 		local it = if agent ~= nil then Asks.asks(Asks.items(agent)) else {}
-		if agent ~= nil and #it == 1 and it[1].group == "sign_in" and Model.can_send(agent) then
+		if agent ~= nil and #it == 1 and it[1].group == "sign_in" and Asks.ask_key(it[1]) == key_text and Model.can_send(agent) then
 			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true)
 		end
 	elseif act == "answer" or act == "answer-check" then

@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.177.3
+
+- **The ask is an inset card** (user, 2026-11-19, of 0.177.2's band: "I
+  think it may even be worse"; then, of five sketches: "deploy B. if it
+  needs tuning we'll revert to A on small screens"). omp's frame (12 px
+  radius, 1 px ring, its tint) is back, 12 px in from the agent card's
+  sides, as the message bubbles are, so its corners no longer meet the
+  card's edges. Seen in a sandbox at 1280 × 860 and in the phone client at
+  390 × 844.
+
 ## Changes in 0.177.2
 
 - **The ask is a band of the agent's card, not a box in it** (user,

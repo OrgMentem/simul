@@ -503,6 +503,22 @@ See [Compatibility](compatibility.md) for platforms and Tern versions,
   was read only from a probe capture. Not tried: your own agents, a phone
   tap on a real form, a `<select>` field, and a form with more than 8 fields
   on one tab (the card says how many it left out).
+  omp 19 draws the form as one card in the transcript instead (0.174.0):
+  the window finds it as the last node of the pane's `main` region and
+  reads every field, the open one with its options and the folded ones
+  with their pills or text (`omp.ask.card`, `omp.ask.fold`,
+  `omp.ask.pill`, …). The card shows every field at once, with no tabs and
+  no Review, and takes its checkbox fields' kind from the `ask` call (a
+  folded field does not show it). Submit brings omp's card to the card's
+  answers: a pill picks without opening its field, and a field opens for
+  Other's text, a note, a text field or an option past its pills. Proven in
+  a sandbox with a real haiku omp (19.0.0): from the roster, a radio pick,
+  a check and Submit (omp's result held them); from a probe that ran the
+  same code, Other typed, a check with a note, a text field and a select
+  (all in omp's result), a textarea and an option past the pills, and a
+  required field left empty (refused with omp's `Required`). The drawer
+  (below) is not drawn for omp 19: the card draws its own rows. Not tried:
+  your own agents, a phone tap, a password field.
 - **omp's drawer in the open card (0.153.0)** depends on Tern drawing omp's
   drawer by its roles (`omp.editor.ask`, `omp.ask.questions`,
   `omp.ask.options`, `omp.btn`, …) in any block, not only in a pane's dock:

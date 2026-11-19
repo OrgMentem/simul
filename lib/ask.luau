@@ -78,6 +78,38 @@
 -- "edit:<i>" } on a well focuses it, edit on the live editor sets the text,
 -- action next / submit. Nothing is sent before Submit: the card mirrors the
 -- form and each tap changes it in the pane.
+--
+-- omp 19 draws the form as one card in the transcript, not the dock (read and
+-- answered from a probe plugin in a Tern 0.9.27 sandbox with a real omp
+-- 19.0.0, 2026-11-19; tests/samples/cards.luau). The window finds it as the
+-- last child of the `main` region and reads it alone. No tabs and no Review:
+--   col role omp.ask.card                its id is new for each ask
+--     col role omp.ask.card.body
+--       col role omp.ask.intro > text role omp.ask.text|heading   context
+--       one node per top-level fieldset, and per field outside them (`g<i>`):
+--         omp.ask.open    the group that holds the open field: text role
+--             omp.ask.legend, then its fields, one open and the rest folded
+--         omp.ask.group   a fieldset of several fields, all folded
+--         omp.ask.fold    one folded field (a fieldset of one, or a field)
+--       col role omp.ask.field  the open field, motionKey q<i> (`i` its place
+--           in the whole form, from 0): text role omp.ask.label (a required
+--           field's " *" in an error span), list role omp.ask.options with
+--           items <list>/o<i> and <list>/other as in 18.18, the live input
+--           or editor (a text field's, Other's typed answer), and text role
+--           omp.ask.error after a refused Submit
+--       col role omp.ask.fold   a folded field, `actions.click` "open:<i>":
+--           text role omp.ask.fold.question, then a choice's row role
+--           omp.ask.pills (buttons role omp.ask.pill, `actions.click`
+--           "pick:<i>:<option>" from 0, `on` for a pick; Other's typed
+--           answer as a picked pill "Other: <text>" that opens the field;
+--           omp.ask.pill.more "+N" when it shows only the first options),
+--           or a text field's text role omp.ask.fold.well (empty) or
+--           omp.ask.fold.answer (its text, whitespace collapsed)
+--     row role omp.actions > buttons cancel, note and submit
+-- Events: a pill's action picks (a check toggles) without opening the field;
+-- `open:<i>` on a fold opens that field and folds the open one, keeping its
+-- value; select and edit on an open field as in 18.18; a note as in 18.20
+-- (text role omp.ask.note "Note for <label>", editor, Keep and Save).
 
 local C = require("./contracts")
 local simul = require("../simul")
@@ -100,6 +132,7 @@ export type Item = {
 	recommended: boolean,
 	detail: string?, -- the description, or the answer of your own given
 	note: string?, -- the question's note, on this row
+	act: string?, -- omp 19's pill: the action that picks it ("pick:<i>:<o>")
 }
 
 -- One field of an omp 18.18 form (see the header): a choice (`list`,
@@ -119,6 +152,12 @@ export type Field = {
 	editor: string?,
 	text: string?,
 	error: string?,
+	-- omp 19's folded field (see the header): the fold's id and its
+	-- "open:<i>"; `partial` when its pills leave options out. A folded
+	-- choice's `multi` is unknown (false).
+	fold: string?,
+	open_act: string?,
+	partial: boolean?,
 }
 
 -- One read of the dialog, with the node ids an answer needs. `question` is the
@@ -143,6 +182,8 @@ export type Read = {
 	note_for: string?,
 	form: boolean?,
 	fields: { Field }?,
+	-- omp 19's ask card: `fields` holds every field of the form, in order.
+	card: boolean?,
 	-- The questions' tabs node and its item ids in order, the Review's last
 	-- (plain asks: "0".."n-1", "submit"; forms: "t0".."tn-1", "review").
 	tabs_id: string?,
@@ -185,6 +226,7 @@ local ROOTS: { [string]: C.AskStep } = {
 	["omp.editor.ask"] = "question",
 	["omp.editor.ask.hidden"] = "hidden",
 	["omp.overlay.hook-editor"] = "custom",
+	["omp.ask.card"] = "question",
 }
 
 local function children(node: any): { any }
@@ -538,6 +580,204 @@ local function read_form(root: any, budget: { n: number }): Read?
 	return read
 end
 
+-- An omp 19 pill's option: its number (1-based) from "pick:<i>:<o>", or
+-- Other's typed answer from its text "Other: <text>".
+local function pill_item(node: any): Item?
+	local p = node.p
+	local actions = p.actions
+	local act = if type(actions) == "table" then str(actions.click) else nil
+	if type(node.id) ~= "string" or act == nil then
+		return nil
+	end
+	local label = trim(str(p.text) or "")
+	local o = tonumber(string.match(act, "^pick:%d+:(%d+)$"))
+	if o ~= nil then
+		return { id = node.id, kind = "option", n = o + 1, label = label, picked = p.on == true, recommended = false, act = act }
+	end
+	local typed = string.match(label, "^Other: (.*)$")
+	if typed ~= nil then
+		return { id = node.id, kind = "other", label = label, picked = true, recommended = false, detail = trim(typed) }
+	end
+	return nil
+end
+
+-- omp 19's ask card (the header): every field of the form, the open one with
+-- its node ids and the folded ones with their pills or text. nil when it is
+-- not one, or a field cannot be read.
+local function read_card(root: any, budget: { n: number }): Read?
+	local read = new_read("question")
+	read.form, read.card = true, true
+	local fields: { [number]: Field } = {}
+	local count = 0
+	local intro: { string } = {}
+	local noting = false
+	local broken = false
+	local function add(q: number?, field: Field)
+		if q == nil or fields[q + 1] ~= nil then
+			broken = true
+			return
+		end
+		fields[q + 1] = field
+		count += 1
+	end
+	-- The open field: as one of omp 18.18's (`read_form`).
+	local function open_field(node: any, legend: string?)
+		local made: Field = { label = legend or "", kind = "text", items = {}, multi = false }
+		local q = tonumber(string.match(str(node.p.motionKey) or "", "^q(%d+)$"))
+		local function walk(kid: any)
+			if type(kid) ~= "table" or budget.n <= 0 then
+				return
+			end
+			budget.n -= 1
+			local p = if type(kid.p) == "table" then kid.p else {}
+			local role = str(p.role) or ""
+			local kind = kid.k
+			if role == "omp.ask.label" then
+				-- A required field's " *" is an error span.
+				made.label = trim(spans_text(p.spans, "error"))
+			elseif kind == "list" and role == "omp.ask.options" then
+				made.kind, made.list = "choice", str(kid.id)
+				for _, row in children(kid) do
+					local item = form_item(row)
+					if item ~= nil then
+						table.insert(made.items, item)
+						made.multi = made.multi or row.p.role == "omp.ask.check"
+					end
+				end
+				return
+			elseif role == "omp.ask.note" then
+				local label = string.match(str(p.text) or trim(spans_text(p.spans)), "^Note for (.+)$")
+				if label ~= nil then
+					noting, read.note_for = true, label
+				end
+			elseif (kind == "editor" or kind == "input") and noting and read.field == nil then
+				read.field, read.text = str(kid.id), str(p.text) or ""
+			elseif kind == "editor" or kind == "input" then
+				made.editor, made.text = str(kid.id), str(p.text) or ""
+				if made.kind == "text" then
+					made.value = made.text
+				end
+			elseif role == "omp.ask.error" then
+				local said = trim(spans_text(p.spans))
+				made.error = if said ~= "" then said else nil
+			end
+			for _, sub in children(kid) do
+				walk(sub)
+			end
+		end
+		for _, kid in children(node) do
+			walk(kid)
+		end
+		if (made.kind == "choice" and #made.items == 0) or (made.kind == "text" and made.editor == nil) then
+			broken = true
+		end
+		add(q, made)
+	end
+	local function folded_field(node: any)
+		local actions = node.p.actions
+		local act = if type(actions) == "table" then str(actions.click) else nil
+		local q = tonumber(string.match(act or "", "^open:(%d+)$"))
+		local made: Field = { label = "", kind = "text", items = {}, multi = false, fold = str(node.id), open_act = act }
+		local seen = false
+		each(node, budget, function(kid: any): boolean?
+			local p = kid.p
+			if type(p) ~= "table" then
+				return nil
+			end
+			local role = str(p.role) or ""
+			if role == "omp.ask.fold.question" then
+				made.label = trim(spans_text(p.spans))
+			elseif role == "omp.ask.pill" then
+				local item = pill_item(kid)
+				if item ~= nil then
+					made.kind, seen = "choice", true
+					table.insert(made.items, item)
+				end
+			elseif role == "omp.ask.pill.more" then
+				made.kind, made.partial, seen = "choice", true, true
+			elseif role == "omp.ask.fold.well" then
+				made.value, seen = "", true
+			elseif role == "omp.ask.fold.answer" then
+				made.value, seen = trim(spans_text(p.spans)), true
+			elseif role == "omp.ask.error" then
+				local said = trim(spans_text(p.spans))
+				made.error = if said ~= "" then said else nil
+			end
+			return nil
+		end)
+		if not seen or made.fold == nil or act == nil then
+			broken = true
+		end
+		if made.kind == "text" then
+			-- Opening it is how a text field takes its text (`field_steps`).
+			made.well, made.act = made.fold, act
+		end
+		add(q, made)
+	end
+	local function walk(node: any, legend: string?)
+		if type(node) ~= "table" or budget.n <= 0 then
+			return
+		end
+		budget.n -= 1
+		local p = if type(node.p) == "table" then node.p else {}
+		local role = str(p.role) or ""
+		if role == "omp.ask.field" then
+			open_field(node, legend)
+			return
+		elseif role == "omp.ask.fold" then
+			folded_field(node)
+			return
+		elseif role == "omp.ask.open" or role == "omp.ask.group" then
+			legend = nil
+			for _, kid in children(node) do
+				local kp = if type(kid) == "table" and type(kid.p) == "table" then kid.p else {}
+				if kp.role == "omp.ask.legend" then
+					legend = trim(spans_text(kp.spans))
+				end
+			end
+		elseif role == "omp.ask.intro" then
+			each(node, budget, function(kid: any): boolean?
+				local kp = kid.p
+				local kr = if type(kp) == "table" then kp.role else nil
+				if kr == "omp.ask.text" or kr == "omp.ask.heading" then
+					local line = trim(spans_text(kp.spans))
+					if line ~= "" then
+						table.insert(intro, line)
+					end
+				end
+				return nil
+			end)
+			return
+		elseif node.k == "button" and role == "omp.btn" then
+			button(read, node)
+		end
+		for _, kid in children(node) do
+			walk(kid, legend)
+		end
+	end
+	walk(root, nil)
+	if broken or count == 0 then
+		return nil
+	end
+	for i = 1, count do
+		if fields[i] == nil then
+			return nil
+		end
+	end
+	read.fields = fields
+	table.insert(intro, fields[1].label)
+	read.question = table.concat(intro, "\n")
+	if noting then
+		-- The note's own step, as omp 18.20's (`read_form`).
+		if read.field == nil or read.buttons["save-note"] == nil then
+			return nil
+		end
+		read.step, read.form, read.fields = "note", nil, nil
+		return read
+	end
+	return if read.buttons.submit ~= nil then read else nil
+end
+
 local function read_hidden(root: any, budget: { n: number }): Read?
 	local read = new_read("hidden")
 	each(root, budget, function(node: any): boolean?
@@ -605,7 +845,9 @@ function Ask.read(tree: any): Read?
 	end
 	local step = ROOTS[root.p.role]
 	local read: Read?
-	if step == "hidden" then
+	if root.p.role == "omp.ask.card" then
+		read = read_card(root, { n = Ask.MAX_NODES })
+	elseif step == "hidden" then
 		read = read_hidden(root, budget)
 	elseif step == "custom" then
 		read = read_custom(root, budget)
@@ -616,6 +858,36 @@ function Ask.read(tree: any): Read?
 		read.root = root
 	end
 	return read
+end
+
+-- The id of omp 19's ask card in a read of a pane's `main` region one level
+-- deep (the window then reads that node alone): its last child, while that is
+-- the card. omp keeps the transcript's tail in `main` (65 children in a long
+-- session, 2026-11-19), and the open ask's card is the newest node.
+function Ask.card_id(tree: any): string?
+	local main = if type(tree) == "table" then tree.main else nil
+	local kids = if type(main) == "table" and type(main.c) == "table" then main.c else nil
+	local last = if kids ~= nil then kids[#kids] else nil
+	if type(last) ~= "table" or type(last.p) ~= "table" or last.p.role ~= "omp.ask.card" then
+		return nil
+	end
+	return str(last.id)
+end
+
+-- omp 19's open ask card in a pane, through `surface` (the window's
+-- `cx.session:surface` for that pane): one shallow read of `main` to find it,
+-- then a read of the card alone. Nil when there is none or a read failed.
+function Ask.read_card(surface: (opts: { [string]: any }) -> any): Read?
+	local ok, top = pcall(surface, { root = "main", depth = 1, nodes = Ask.MAX_NODES })
+	local id = if ok then Ask.card_id(top) else nil
+	if id == nil then
+		return nil
+	end
+	local got, tree = pcall(surface, { root = id, nodes = Ask.MAX_NODES })
+	if not got or type(tree) ~= "table" then
+		return nil
+	end
+	return Ask.read(tree)
 end
 
 -- The nodes of omp's drawer as the pane drew them, which the open card draws
@@ -694,6 +966,7 @@ function Ask.dialog(read: Read): C.Dialog
 		end
 		if read.form then
 			live.form = true
+			live.all = if read.card then true else nil
 			live.submit = read.labels.next or read.labels.submit
 			local fields: { C.FormField } = {}
 			for i, field in read.fields or {} do
@@ -709,6 +982,7 @@ function Ask.dialog(read: Read): C.Dialog
 					other = false,
 					open = field.editor ~= nil,
 					error = if field.error ~= nil then simul.clip(field.error, LIMIT.option) else nil,
+					folded = if field.fold ~= nil then true else nil,
 				}
 				if field.kind == "text" then
 					-- A textarea's lines stay: the card's field shows them.
@@ -752,7 +1026,10 @@ function Ask.dialog(read: Read): C.Dialog
 			live.note_for = simul.clip(read.note_for, LIMIT.option)
 		end
 	end
-	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = if read.root ~= nil then Ask.tree(read.root) else nil }
+	-- omp 19's card has none of the drawer's nodes lib/v_drawer.luau draws:
+	-- the card draws its own rows.
+	local tree = if read.root ~= nil and not read.card then Ask.tree(read.root) else nil
+	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree }
 end
 
 -- The steps that show the same question: an answer made on one may find the
@@ -851,7 +1128,63 @@ end
 -- How far one form answer (lib/form_answers.luau `target`) got in the pane
 -- (lib/actions.luau keeps one per record): the tabs whose fields omp shows as
 -- the card has them, whether Submit went, and what omp said is wrong.
-export type Progress = { done: { [number]: boolean }, submitted: boolean }
+-- `settled`: omp 19's fields that were open once in this answer, by place,
+-- whose notes and hidden options it brought to the card's then.
+export type Progress = { done: { [number]: boolean }, submitted: boolean, settled: { [number]: boolean }? }
+
+-- Whitespace collapsed and trimmed, as omp 19 shows a folded text field.
+local function collapsed(text: string): string
+	return trim((string.gsub(text, "%s+", " ")))
+end
+
+-- Whether a folded text field (omp 19) shows `text`: its text collapsed, or
+-- as many dots as a password has characters.
+local function fold_shows(value: string, text: string): boolean
+	if value == collapsed(text) then
+		return true
+	end
+	local _, dots = string.gsub(value, "•", "")
+	return dots > 0 and value == string.rep("•", dots) and dots == (utf8.len(text) or #text)
+end
+
+-- omp 19's folded choice (see the header): its pills pick and check without
+-- opening it. What they cannot show opens it: Other's text, notes, and options
+-- past the pills (`settled`: it was open once, so only what they show counts).
+local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
+	local picks: { [number]: boolean } = {}
+	for _, n in want.picks or {} do
+		picks[n] = true
+	end
+	local own = if type(want.own) == "string" then want.own else ""
+	local typed = ""
+	for _, item in have.items do
+		if item.kind == "other" then
+			typed = item.detail or ""
+		end
+	end
+	local open = typed ~= own
+	if not settled then
+		open = open or have.partial == true
+		for _, note in (if type(want.notes) == "table" then want.notes else {}) :: { [string]: any } do
+			if type(note) == "string" and string.find(note, "%S") ~= nil then
+				open = true
+			end
+		end
+	end
+	if open then
+		if out.open == nil and have.fold ~= nil and have.open_act ~= nil then
+			out.open = { ev = "action", id = have.fold, act = have.open_act }
+		end
+		return
+	end
+	for _, item in have.items do
+		if item.kind == "option" and item.n ~= nil and item.act ~= nil and (picks[item.n] == true) ~= item.picked then
+			if want.multi or picks[item.n] then
+				table.insert(out.picks, { ev = "action", id = item.id, act = item.act } :: Event)
+			end
+		end
+	end
+end
 
 -- The events that bring field `want` of the shown tab (`have`, as read) one
 -- step closer to the card's answer, added to `out`: an edit of the editor omp
@@ -860,16 +1193,21 @@ export type Progress = { done: { [number]: boolean }, submitted: boolean }
 -- well, Other's input, a note), which the next read sees (an edit in the
 -- same batch as the opening did nothing in omp 18.20). Returns whether it
 -- added an opening.
-local function field_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? })
+local function field_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
 	if want.kind == "text" then
 		local text = if type(want.text) == "string" then want.text else ""
-		if (have.value or "") ~= text then
+		local same = if have.fold ~= nil then fold_shows(have.value or "", text) else (have.value or "") == text
+		if not same then
 			if have.editor ~= nil then
 				table.insert(out.edits, edit(have.editor, have.text or "", text))
 			elseif out.open == nil and have.well ~= nil and have.act ~= nil then
 				out.open = { ev = "action", id = have.well, act = have.act }
 			end
 		end
+		return
+	end
+	if have.fold ~= nil then
+		fold_steps(have, want, out, settled)
 		return
 	end
 	local picks: { [number]: boolean } = {}
@@ -977,12 +1315,33 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 	end
 	if read.step == "question" and #mine > 0 and not progress.done[at] then
 		local out: { edits: { Event }, picks: { Event }, open: Event? } = { edits = {}, picks = {}, open = nil }
-		for _, want in mine do
+		-- omp 19's open field first: what it still needs opened (Other's
+		-- input, a note) goes before another field's opening folds it.
+		local order = table.clone(mine)
+		if read.card then
+			table.sort(order, function(a: any, b: any): boolean
+				local fa = read.fields ~= nil and read.fields[a.j] ~= nil and read.fields[a.j].fold == nil
+				local fb = read.fields ~= nil and read.fields[b.j] ~= nil and read.fields[b.j].fold == nil
+				if fa ~= fb then
+					return fa
+				end
+				return a.j < b.j
+			end)
+		end
+		local settled = progress.settled or {}
+		progress.settled = settled
+		for _, want in order do
 			local have = if read.fields ~= nil then read.fields[want.j] else nil
 			if have == nil or (have.kind == "text") ~= (want.kind == "text") then
 				return {}, "refused", "the form changed"
 			end
-			field_steps(have, want, out)
+			local opened = out.open
+			field_steps(have, want, out, settled[want.j] == true)
+			-- An open field that needs nothing opened has the card's notes and
+			-- options; folded again, its pills are enough.
+			if read.card and have.fold == nil and out.open == opened then
+				settled[want.j] = true
+			end
 		end
 		local events: { Event } = table.clone(out.edits)
 		table.move(out.picks, 1, #out.picks, #events + 1, events)

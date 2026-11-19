@@ -51,6 +51,8 @@ export type State = {
 	review: { answers: { { k: string, v: string } }, notice: string? }?,
 	truth: C.Dialog?, -- the dialog the list read from the pane
 	key: string, -- the form's key (`key_of`): a new ask's form has another
+	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
+	flat: boolean?,
 }
 
 -- The fields of the Submit record (`FormAnswers.target`), one per field the
@@ -304,7 +306,10 @@ local function read_of(state: State): Ask.Read
 	end
 	read.fields = fields
 	local title = if read.active ~= nil then tab.label else nil
-	if title == nil or title == "" then
+	if state.flat and tab.fields[1] ~= nil then
+		-- As omp 19's card names its first field (lib/ask.luau `read_card`).
+		title = spec.fields[tab.fields[1]].question
+	elseif title == nil or title == "" then
 		title = if fields[1] ~= nil then fields[1].label else ""
 	end
 	local lines = table.clone(tab.texts)
@@ -335,14 +340,22 @@ end
 
 -- Whether a field of the form matches one the card shows from the pane.
 local function same_field(field: Form.Field, shown: C.FormField): boolean
-	if field.kind ~= shown.kind then
+	-- omp 19's folded choice shows no sign of checkboxes, only its first
+	-- options, and Other only once it holds an answer.
+	local folded = shown.folded == true and shown.kind ~= "text"
+	if field.kind ~= shown.kind and not (folded and field.kind ~= "text") then
 		return false
 	end
 	if field.kind == "text" then
 		return true
 	end
 	local count = math.min(#field.options, LIMIT.options)
-	if #shown.options ~= count or shown.other ~= field.other then
+	if folded then
+		if #shown.options > count or (shown.other and not field.other) then
+			return false
+		end
+		count = #shown.options
+	elseif #shown.options ~= count or shown.other ~= field.other then
 		return false
 	end
 	for i = 1, count do
@@ -451,8 +464,18 @@ function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): St
 	if spec == nil or #spec.tabs == 0 then
 		return nil
 	end
-	local state: State = { spec = spec, key = key_of(spec), tab = 1, values = {}, known = {}, changed = {}, errors = {}, truth = dialog }
-	for fi, field in spec.fields do
+	local key = key_of(spec)
+	if live.all == true then
+		-- omp 19's card has no tabs: every field in one, which the card
+		-- shows as omp does (its first tab's text, then the fields).
+		local all: { number } = {}
+		for fi in spec.fields do
+			table.insert(all, fi)
+		end
+		spec = { tabs = { { label = "", fields = all, texts = spec.tabs[1].texts } }, fields = spec.fields }
+	end
+	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, values = {}, known = {}, changed = {}, errors = {}, truth = dialog }
+	for fi, field in (spec :: Form.Spec).fields do
 		state.values[fi] = new_value(field)
 	end
 	return if seed(state, dialog, live) then state else nil
@@ -605,6 +628,26 @@ function FormAnswers.drop(states: { [number]: State }, pane: number, agent: C.Ag
 	states[pane] = nil
 	if state ~= nil and agent ~= nil and FormAnswers.mine(agent.dialog) then
 		agent.dialog = state.truth
+	end
+end
+
+-- After each list: omp 19's folded choices show no sign of checkboxes, so
+-- each takes its kind from the ask's form, while the form's fields match the
+-- card's (lib/ask.luau `read_card`).
+function FormAnswers.kinds(list: C.List)
+	for _, agent in list.agents do
+		local dialog = agent.dialog
+		local live = if dialog ~= nil then dialog.live else nil
+		local fields = if live ~= nil and live.all == true then live.fields else nil
+		local spec = if fields ~= nil then FormAnswers.source(agent.pane) else nil
+		if fields ~= nil and spec ~= nil and #spec.fields == #fields then
+			for i, shown in fields do
+				local kind = spec.fields[i].kind
+				if shown.folded and shown.kind ~= "text" and kind ~= "text" then
+					shown.kind = kind
+				end
+			end
+		end
 	end
 end
 

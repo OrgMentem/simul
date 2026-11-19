@@ -5730,6 +5730,11 @@ end
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
 	Lanes.prepare(ctx)
+	-- The ask's form may come from the transcript after the list that showed
+	-- its card, so each render settles omp 19's folded choices' kinds.
+	if roster.list ~= nil then
+		require("./lib/form_answers").kinds(roster.list)
+	end
 	-- The one row is the header on a wide window and the foot row on a
 	-- narrow one (lib/v_row.luau, 0.93.0); the CSS moves it.
 	local children: { any } = {}

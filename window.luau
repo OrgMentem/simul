@@ -1499,36 +1499,36 @@ local function fixture_turns(now: number): Contracts.Turns
 	return { schema = Contracts.SCHEMA, at = now, panes = panes }
 end
 
--- The ask dialog open in a pane, from its dock, where omp draws an open ask
--- (the read leaves the transcript out). Nil when there is none or the read
--- failed. A fixture pane's dock is the fixture's own (`fixture.verbs.dialog`).
-local function read_dialog(cx: WindowCx, pane: number): Ask.Read?
+-- The ask dialog open in a pane: from its dock (`tree`, a read the caller
+-- took, else one of its own), where omp before 19 draws an open ask (the read
+-- leaves the transcript out), else omp 19's card (lib/ask.luau
+-- `Ask.read_card`). Nil when there is none or the read failed. A fixture
+-- pane's dock is the fixture's own (`fixture.verbs.dialog`).
+local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	if fixture.enabled then
-		return Ask.read(fixture.verbs.dialog(pane))
+		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
 	end
-	local ok, tree = pcall(function()
-		return cx.session:surface(pane, { root = "dock", nodes = Ask.MAX_NODES })
+	if tree == nil then
+		local ok, got = pcall(function()
+			return cx.session:surface(pane, { root = "dock", nodes = Ask.MAX_NODES })
+		end)
+		tree = if ok then got else nil
+	end
+	local read = if type(tree) == "table" then Ask.read(tree) else nil
+	return read or Ask.read_card(function(opts: { [string]: any }): any
+		return cx.session:surface(pane, opts)
 	end)
-	if not ok or type(tree) ~= "table" then
-		return nil
-	end
-	return Ask.read(tree)
 end
 
 -- One read for each agent that waits for input, at each poll: the dock tree
 -- the context read took for it (`refresh_contexts`; false: that read found
--- none), else a read of its own.
+-- none), else a read of its own; omp 19's card when the dock has no dialog.
 local function read_dialogs(cx: WindowCx, list: { Agent }, docks: { [number]: any }?): { [number]: Contracts.Dialog }
 	local out: { [number]: Contracts.Dialog } = {}
 	for _, agent in list do
 		if agent.state == "waiting_input" then
 			local tree = if docks ~= nil then docks[agent.pane] else nil
-			local read: Ask.Read?
-			if tree == nil then
-				read = read_dialog(cx, agent.pane)
-			elseif tree ~= false then
-				read = Ask.read(tree)
-			end
+			local read = if tree ~= false then read_dialog(cx, agent.pane, tree) else nil
 			if read ~= nil then
 				out[agent.pane] = Ask.dialog(read)
 			end

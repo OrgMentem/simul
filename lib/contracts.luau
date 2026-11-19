@@ -710,7 +710,8 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- left out (LIMIT.options). `form`: an omp 18.18 HTML form (lib/ask.luau),
 -- whose question step shows `fields` (the shown tab's, at most
 -- LIMIT.options) in place of `options`; its taps change the form in the
--- pane, and `submit` (Next or Submit) moves on.
+-- pane, and `submit` (Next or Submit) moves on. `all`: omp 19's ask card,
+-- which has no tabs: `fields` holds every field of the form, in order.
 export type AskStep = "question" | "custom" | "note" | "review" | "hidden"
 export type Live = {
 	step: AskStep,
@@ -731,6 +732,7 @@ export type Live = {
 	more: number?,
 	form: boolean?,
 	fields: { FormField }?,
+	all: boolean?,
 }
 
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a
@@ -751,6 +753,10 @@ export type FormField = {
 	-- omp 18.20's note on each option that has one, by option number as a
 	-- string (the list goes through JSON, where a sparse array loses keys).
 	notes: { [string]: string }?,
+	-- omp 19 folds every field but the one it shows open: a folded choice
+	-- shows its options as pills (only the first few, and no sign of
+	-- checkboxes against radios) and no notes.
+	folded: boolean?,
 }
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.

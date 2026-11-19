@@ -226,6 +226,7 @@ local function read_live(v: any): C.Live?
 				open = f.open == true,
 				error = str(f.error),
 				notes = notes,
+				folded = if f.folded == true then true else nil,
 			})
 		end
 		fields = out
@@ -249,6 +250,7 @@ local function read_live(v: any): C.Live?
 		more = num(t.more),
 		form = if t.form == true then true else nil,
 		fields = fields,
+		all = if t.all == true then true else nil,
 	}
 end
 

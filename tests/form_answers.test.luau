@@ -193,6 +193,31 @@ do
 	check("drop: the card shows the pane's dialog again", states[5] == nil and not FormAnswers.mine(agent.dialog))
 end
 
+-- omp 19's card (tests/samples/cards.luau): no tabs, so the store holds every
+-- field in one, seeded from the open field and the folded ones' pills, and
+-- Submit sends each changed field by its place in the whole form.
+do
+	local Form = require("../lib/form")
+	local cards = require("./samples/cards")
+	local html = '<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
+	local read = Ask.read(json.decode(cards.pills))
+	assert(read ~= nil, "no card")
+	local dialog = Ask.dialog(read)
+	local state = FormAnswers.start(Form.parse(html), dialog, dialog.live :: C.Live)
+	check("card: a store starts from a card whose folded checks look like radios", state ~= nil)
+	if state ~= nil then
+		local shown = FormAnswers.dialog(state)
+		local fields = (shown.live :: C.Live).fields or {}
+		check("card: one tab of every field, the pills' picks seeded", #fields == 4 and (shown.live :: C.Live).at == nil
+			and fields[2].kind == "many" and fields[2].picked[2] and fields[4].picked[2], tostring(#fields))
+		check("card: the store's question is the card's", shown.question == dialog.question, shown.question)
+		FormAnswers.apply(state, { field = 3, text = "hi" })
+		local target = FormAnswers.target(state)
+		check("card: Submit sends a changed field by its place in the whole form",
+			#target.fields == 1 and target.fields[1].t == 1 and target.fields[1].j == 3 and target.fields[1].f == 2)
+	end
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

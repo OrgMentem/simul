@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.174.0
+
+- **The card answers omp 19's ask forms** (user, 2026-11-19: "why am i
+  getting 'answer in its pane'?"). omp 19.0.0 no longer draws an ask in the
+  dock (`omp.editor.ask` is gone): it draws one card in the transcript, every
+  field folded but one, with pills for a folded choice. The window found no
+  dialog, so the card showed `Answer in its pane` and no question. Now
+  `read_dialog` (window.luau) falls back to `Ask.read_card`, which finds the
+  card as the last node of the pane's `main` region and reads it alone;
+  `read_card` (lib/ask.luau) gives every field in order (`live.all`), and
+  `FormAnswers.start` keeps them in one tab. At Submit, `Ask.converge`
+  picks through a folded field's pills and opens a field only for what
+  pills cannot show (Other's text, a note, a text field, an option past
+  the pills); a field it has opened once needs only its pills after that
+  (`progress.settled`). A folded checkbox field takes its kind from the
+  `ask` call (`FormAnswers.kinds`). omp before 19 reads as before. Probed
+  in a sandbox with real omp 19.0.0 (`tests/samples/cards.luau`); see
+  `docs/reference/limits.md`.
+
 ## Changes in 0.173.1
 
 - **A held send's clock fades in place** (user, 2026-11-19: "steer

@@ -470,6 +470,78 @@ do
 	check("UTF-16 lengths count astral characters twice", Ask.utf16_len("a😀") == 3 and Ask.utf16_len("✓") == 1 and Ask.utf16_len("") == 0)
 end
 
+-- omp 19's ask card (tests/samples/cards.luau): every field of the form, the
+-- open one with its ids and the folded ones with their pills, and the steps
+-- that bring it to the card's answers.
+do
+	local cards = require("./samples/cards")
+	local function card(name: string): Ask.Read
+		local found = Ask.read(json.decode((cards :: any)[name]))
+		assert(found ~= nil, "no card in " .. name)
+		return found
+	end
+	local start = card("start")
+	local dialog = Ask.dialog(start)
+	local live = dialog.live :: C.Live
+	local fields = live.fields or {}
+	check("a card is a form's question step with every field and no tabs",
+		start.card == true and live.form == true and live.all == true and live.at == nil and #fields == 4 and dialog.tree == nil)
+	check("its question is the context, then the first field's name", dialog.question == "Context line before the questions. Pick one channel", dialog.question)
+	check("the open radio group: its options, the checked one and Other",
+		fields[1].kind == "one" and table.concat(fields[1].options, "|") == "Stable|Beta" and fields[1].picked[1] and fields[1].other and not fields[1].folded)
+	check("folded fields: pills and the select's pick, a text field's empty well",
+		fields[2].folded and table.concat(fields[2].options, "|") == "Lint|Tests" and fields[4].picked[1]
+			and fields[3].kind == "text" and fields[3].folded and fields[3].value == "")
+	local more = (Ask.dialog(card("more")).live :: C.Live).fields or {}
+	check("a required label loses its star; a long choice folds to its first pills", more[1].label == "First" and more[3].folded and #more[3].options == 4)
+	local err = (Ask.dialog(card("error")).live :: C.Live).fields or {}
+	check("omp's error after Submit is on its field", err[1].error == "Required", tostring(err[1].error))
+	local long = (Ask.dialog(card("long")).live :: C.Live).fields or {}
+	check("a folded text field shows its text with whitespace collapsed; folded, the error stays", long[2].value == "line one line two" and long[1].error == "Required")
+	local checks = (Ask.dialog(card("checks")).live :: C.Live).fields or {}
+	check("a folded Other answer is the group's own text", checks[1].own == "mine" and checks[2].kind == "many" and not checks[2].folded, tostring(checks[1].own))
+	local note = card("note")
+	check("omp's note on an option is the note step on the same question",
+		note.step == "note" and note.note_for == "Lint" and note.field == "y.input" and note.buttons["save-note"] ~= nil
+			and Ask.dialog(note).question == dialog.question)
+	local main = { main = { id = "main", k = "col", c = { { id = "r", k = "card", p = { role = "omp.user" } }, { id = "v", k = "col", p = { role = "omp.ask.card" } } } } }
+	check("the card is found as the last node of `main`", Ask.card_id(main) == "v")
+	table.insert(main.main.c, { id = "w", k = "col", p = { role = "omp.assistant" } })
+	check("a node after it is not an open ask", Ask.card_id(main) == nil)
+
+	local function want(j: number, extra: any): any
+		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, own = "", text = "", notes = {}, labels = {} }
+		for k, v in extra do
+			f[k] = v
+		end
+		return f
+	end
+	local function step(read: Ask.Read?, fields: { any }, progress: Ask.Progress?): (string, string, string?, Ask.Progress)
+		local p = progress or { done = {}, submitted = false }
+		local ev, status, why = Ask.converge(read, { tabs = { "" }, fields = fields }, p)
+		return show(ev), status, why, p
+	end
+	local ev, status = step(start, { want(4, { picks = { 2 } }), want(2, { kind = "many", multi = true, picks = { 1, 2 } }) })
+	check("folded choices pick through their pills, the open field stays",
+		ev == "action v.body/g1/g1.summary/p0 pick:1:0 | action v.body/g1/g1.summary/p1 pick:1:1 | action v.body/g2/q3/q3.summary/p1 pick:3:1" and status == "wait", ev)
+	ev = step(start, { want(3, { kind = "text", text = "hi" }), want(1, { own = "mine" }) })
+	check("the open field's Other goes before another field opens", ev == "select v.body/g0/q0/f0 v.body/g0/q0/f0/other", ev)
+	ev = step(card("text"), { want(3, { kind = "text", text = "hi" }), want(1, { own = "mine" }) })
+	check("the open text field's edit, then the folded Other's field opens", ev == "edit w 0-0/0 2 hi | action v.body/g0 open:0", ev)
+	ev = step(card("pills"), { want(2, { kind = "many", multi = true, picks = { 2 }, notes = { ["2"] = "only CI" } }) })
+	check("a folded field opens for a note its pills cannot show", ev == "action v.body/g1 open:1", ev)
+	local settled: Ask.Progress = { done = {}, submitted = false, settled = { [2] = true } }
+	ev = step(card("pills"), { want(2, { kind = "many", multi = true, picks = { 2 }, notes = { ["2"] = "only CI" } }) }, settled)
+	check("once it was open, its pills are enough: Submit", ev == "action v.actions/submit submit", ev)
+	ev = step(card("long"), { want(2, { kind = "text", text = "line one\nline two" }), want(3, { picks = { 6 } }) })
+	check("a folded text field that shows the text collapsed needs nothing; the open choice picks past the pills",
+		ev == "select v.body/g2/q2/f2 v.body/g2/q2/f2/o5", ev)
+	ev = step(card("more"), { want(3, { picks = { 6 } }) })
+	check("an option past a folded field's pills opens it", ev == "action v.body/g2 open:2", ev)
+	local _, status2, why = step(card("error"), { want(2, { kind = "text", text = "x" }) }, { done = {}, submitted = true })
+	check("omp's error after Submit refuses the answer", status2 == "refused" and why == "First: Required", why)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

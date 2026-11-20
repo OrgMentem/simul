@@ -5402,8 +5402,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			ui.pivot = value
 			set_view(roster, "projects")
 		end
-	elseif act == "repos-more" then
-		ui.repos_all = not ui.repos_all
 	elseif act == "send" then
 		-- `send=7:steer` is a mode's button on a working agent's card.
 		local pane_text, mode_text = string.match(value or "", "^(%d+):([%a_]+)$")

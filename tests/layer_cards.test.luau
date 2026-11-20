@@ -1,0 +1,78 @@
+--!strict
+-- Run with: luau tests/layer_cards.test.luau
+-- Cards by layer (lib/v_layer_cards.luau): a card per column with facts,
+-- lines heaviest first, the folders the layer calls quiet on one line, the
+-- repos layer like any other.
+local C = require("../lib/contracts")
+local Fake = require("./helpers/fake_ui")
+local Facts = require("../lib/facts")
+local LayerCards = require("../lib/v_layer_cards")
+local U = require("../lib/ui")
+
+U.use(Fake.ui)
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local NOW = 1000000000
+local ctx = { settings = {}, logos = {} } :: any
+local layers: C.Layers = {
+	git = {},
+	forge = { ["/w/a"] = { pr = 0, is = 2 }, ["/w/b"] = { pr = 3, is = 0 } },
+	repos = {
+		{ n = "a", c = "/w/a", t = NOW },
+		{ n = "fresh", c = "/r/fresh", t = NOW - 60 },
+		{ n = "stale", c = "/r/stale", t = NOW - 90 * 86400 },
+	},
+	providers = {},
+	have = { forge = true },
+}
+local cols = Facts.columns({
+	layers = layers,
+	on = { forge = true, repos = true },
+	working = function() return 0 end,
+	age = function(t: number): string return tostring(t) end,
+	short_age = function(t: number): string return tostring(NOW - t) .. "s" end,
+	carded = function(cwd: string): boolean return cwd == "/w/a" or cwd == "/w/b" end,
+	now = NOW,
+	recent_s = 30 * 86400,
+})
+local rows: { LayerCards.Row } = {
+	{ cwd = "/w/a", name = "a", act = "page-open=a" },
+	{ cwd = "/w/b", name = "b", act = "page-open=b" },
+	{ cwd = "/r/fresh", name = "fresh", act = "git=/r/fresh" },
+	{ cwd = "/r/stale", name = "stale", act = "git=/r/stale" },
+}
+local function bits(cell: Facts.Cell): { any }
+	local out = {}
+	for i, b in cell.bits do table.insert(out, U.text("ar-lb", b.text, tostring(i))) end
+	return out
+end
+
+local root = U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any }, "projects")
+local forge = Fake.by_key(root, "l-forge") :: Fake.Node
+local repos = Fake.by_key(root, "l-repos") :: Fake.Node
+check("a card per layer with facts", forge ~= nil and repos ~= nil)
+local function lines(card: Fake.Node): { string }
+	local out = {}
+	for _, n in Fake.by_class(card, "ar-lline") do table.insert(out, Fake.act(n) or "") end
+	return out
+end
+check("forge: the PR folder is a line; issues alone are quiet", table.concat(lines(forge), ",") == "page-open=b" and Fake.text(Fake.by_key(forge, "quiet") :: Fake.Node):find("1 quiet", 1, true) ~= nil)
+check("repos: a repo with a card is no line; a recent repo is a line; an old one is quiet",
+	table.concat(lines(repos), ",") == "git=/r/fresh" and Fake.text(Fake.by_key(repos, "quiet") :: Fake.Node):find("stale", 1, true) ~= nil)
+check("the head counts every folder with facts", Fake.text(Fake.by_key(repos, "head") :: Fake.Node):find("2", 1, true) ~= nil)
+check("no layer on: nothing to draw", LayerCards.render(ctx, {}, rows, 3, bits) == nil)
+
+if failures > 0 then
+	print(tostring(failures) .. " failed")
+	error("layer cards tests failed")
+end
+print("all layer cards tests passed")

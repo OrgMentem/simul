@@ -18,13 +18,15 @@ export type Bit = { text: string, tone: string?, kind: string? }
 -- facts need no look now; cards by layer fold the quiet folders into one
 -- line. The layer decides, not Simul.
 export type Cell = { bits: { Bit }, title: string, act: string?, weight: number, quiet: boolean }
--- `place`: where a project card shows the column: `head` beside the name
--- (git), `line` on the line under the header (the providers, forge).
+-- `place`: how cards by project show the column: `head` beside the name
+-- (git), `line` on the line under the header (the providers, forge),
+-- `cards` a card of its own for each folder (repos).
 export type Column = { id: string, label: string, icon: string, title: string, place: string, cells: { [string]: Cell } }
 
--- The built-in columns' chips (lib/v_top.luau draws them with repos).
+-- The built-in columns' chips (lib/v_top.luau draws them).
 Facts.GIT = { id = "git", label = "Git", icon = "branch", title = "Branch, changed files, commits to push" }
 Facts.FORGE = { id = "forge", label = "Forge", icon = "merge", title = "Open pull requests and issues" }
+Facts.REPOS = { id = "repos", label = "Repos", icon = "folder", title = "Repositories without a project card" }
 
 local TONE_WEIGHT: { [string]: number } = { bad = 3, warn = 2, accent = 1 }
 
@@ -87,14 +89,35 @@ export type Inputs = {
 	on: C.LayersOn?,
 	-- Agents working in a folder (git's warning tone).
 	working: (cwd: string) -> number,
-	-- A last-commit epoch second as an age text.
+	-- A last-commit epoch second as an age text: long (git's title) and short
+	-- (a repo's fact, `3d`).
 	age: (t: number) -> string,
+	short_age: (t: number) -> string,
+	-- Whether a folder has a project card (the repos layer leaves it out).
+	carded: (cwd: string) -> boolean,
+	-- Now, and how recent a repo's last commit must be not to be quiet.
+	now: number,
+	recent_s: number,
 }
 
+-- Repos: a repository with no project card, its last commit's age; quiet
+-- when that commit is older than `recent_s` (cards by project then give it
+-- no card of its own).
+function Facts.repo_cell(repo: C.LayerRepo, age: string?, recent: boolean): Cell
+	return {
+		bits = { { text = age or "no commit", kind = "age" } },
+		title = repo.n .. (if age ~= nil then " · last commit " .. age else " · no commit") .. " · open in the git block",
+		act = "git=" .. repo.c,
+		weight = 0,
+		quiet = not recent,
+	}
+end
+
 -- The columns that are on, in the order the views show them: git, the
--- providers by id, forge. A chip counts while it is on and this machine has
--- its source (forge: `have.forge`). Repos is not a column: it lists folders
--- without a card, not facts about them.
+-- providers by id, forge, repos. A chip counts while it is on and this
+-- machine has its source (forge: `have.forge`). Repos is a layer like the
+-- others; its place `cards` says that cards by project give each of its
+-- folders a card of its own rather than a line on one.
 function Facts.columns(input: Inputs): { Column }
 	local layers, on = input.layers, input.on or {}
 	local out: { Column } = {}
@@ -122,6 +145,15 @@ function Facts.columns(input: Inputs): { Column }
 			if cell ~= nil then cells[cwd] = cell end
 		end
 		table.insert(out, { id = "forge", label = Facts.FORGE.label, icon = Facts.FORGE.icon, title = Facts.FORGE.title, place = "line", cells = cells })
+	end
+	if on.repos == true then
+		local cells: { [string]: Cell } = {}
+		for _, repo in layers.repos do
+			if not input.carded(repo.c) and cells[repo.c] == nil then
+				cells[repo.c] = Facts.repo_cell(repo, if repo.t > 0 then input.short_age(repo.t) else nil, repo.t >= input.now - input.recent_s)
+			end
+		end
+		table.insert(out, { id = "repos", label = Facts.REPOS.label, icon = Facts.REPOS.icon, title = Facts.REPOS.title, place = "cards", cells = cells })
 	end
 	return out
 end

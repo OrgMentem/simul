@@ -23,7 +23,7 @@ do
 	source.picks, source.crew_pick = { [7] = "tool" }, { [99] = 103 }
 	source.checks = { ["7"] = { question = "Which?", picked = { false, true } } }
 	source.answer_input = { pane = 7, question = "Which?", key = "note2" }
-	source.cursor_file, source.repos_all = "/a/session.jsonl", true
+	source.cursor_file, source.pivot = "/a/session.jsonl", "layer"
 	local saved = V.dump(source)
 	check("pane maps serialize by id, not sparse array position", saved.choices.crew_pick["99"] == 103 and saved.choices.picks["7"] == "tool")
 	local target = ui()
@@ -32,7 +32,7 @@ do
 	check("filter text, caret and selection survive", target.search_open and target.search.text == "café" and target.search.cursor == 2 and target.search.anchor == 1)
 	check("crew choice, stream expansion and pill survive", target.crew_pick[99] == 103 and target.folds["7:call1"] and target.picks[7] == "tool")
 	check("dialog choices and active note survive", target.checks["7"].picked[2] and target.answer_input.key == "note2")
-	check("past session cursor and repos expansion survive", target.cursor_file == source.cursor_file and target.repos_all)
+	check("past session cursor and the projects pivot survive", target.cursor_file == source.cursor_file and target.pivot == "layer")
 	target.search.text = "changed"
 	target.checks["7"].picked[2] = false
 	check("restored state never mutates the save", saved.choices.search.text == "café" and saved.choices.checks["7"].picked[2])

@@ -95,7 +95,7 @@ end
 local function placement(root, project)
 	for _, group in Fake.by_class(root, "ar-pgroup") do
 		for _, card in Fake.by_class(group, "ar-pbox") do
-			if not Fake.has_class(card, "is-repos") and Fake.by_key(card, "head").c ~= nil then
+			if not Fake.has_class(card, "is-repos") and not Fake.has_class(card, "is-repo") and Fake.by_key(card, "head").c ~= nil then
 				local name = Fake.by_key(Fake.by_key(card, "head"), "name")
 				if name and name.p.text == project then return Fake.by_key(group, "head").c[1].p.text end
 			end
@@ -123,7 +123,7 @@ local function inspect(label, ctx)
 		check(label .. ": no empty header " .. group.p.key, #cards > 0)
 		local count = 0
 		for _, card in cards do
-			if not Fake.has_class(card, "is-repos") then
+			if not Fake.has_class(card, "is-repos") and not Fake.has_class(card, "is-repo") then
 				check(label .. ": unique card " .. card.p.key, not seen[card.p.key])
 				seen[card.p.key], count, n = true, count + 1, n + 1
 				local editor = Fake.by_key(Fake.by_key(card, "new"), "editor")
@@ -134,9 +134,14 @@ local function inspect(label, ctx)
 			end
 		end
 		check(label .. ": project count", Fake.by_key(Fake.by_key(group, "head"), "count").p.text == tostring(count) .. (if count == 1 then " project" else " projects"))
-		local body = Fake.by_key(group, "body")
-		local repo = Fake.find(body, function(node) return Fake.has_class(node, "is-repos") end)
-		if repo then check(label .. ": repos follow projects", body.c[#body.c] == repo) end
+		-- In each column a repo's card never comes before a project card.
+		for _, column in Fake.by_class(group, "ar-pcol") do
+			local repo_seen = false
+			for _, card in column.c or {} do
+				if Fake.has_class(card, "is-repo") then repo_seen = true
+				else check(label .. ": repos follow projects", not repo_seen) end
+			end
+		end
 		for _, row in Fake.by_class(group, "ar-rline") do
 			local path = node_path(root, Fake.by_key(row, "editor"))
 			local cwd = Projects.repo_cwd_of_path(ctx, path)
@@ -167,7 +172,7 @@ check("All group restores no-area project",placement(all_tree,"scratch")=="No ar
 local all = fixture(nil)
 local ctx = all.context()
 local root, repos = inspect("no focus", ctx)
-check("areas file order then no area", names(root) == "dev,oss,pim,empty,No area")
+check("areas file order then no area", names(root) == "dev,oss,pim,No area")
 check("area header rejects old public text", string.find(names(root), "no domain", 1, true) == nil)
 check("two areas choose areas file not deepest order", placement(root, "shared") == "dev")
 check("union of agent memberships", placement(root, "union") == "dev")
@@ -187,14 +192,7 @@ end
 check("repo shared membership follows areas file order", repo_group(root, "/work/shared/repo") == "dev")
 check("repo own area", repo_group(root, "/oss/repo") == "oss")
 check("repo no area", repo_group(root, "/unlisted") == "No area")
-local empty = Fake.by_key(root, "g-empty")
-check("old-only repo group has a real more card", Fake.by_key(empty, "more").p.text == "1 more")
-all.ui.repos_all = true
-local expanded, expanded_repos = inspect("older repos", all.context())
-check("older repo becomes visible", expanded_repos["/empty/old"])
-check("older repo uses fewer", Fake.by_key(Fake.by_key(expanded, "g-empty"), "more").p.text == "fewer")
-local original_path = node_path(root, Fake.by_key(Fake.by_class(Fake.by_key(root, "g-dev"), "ar-rline")[1], "editor"))
-check("expansion keeps repo path", Projects.repo_cwd_of_path(all.context(), original_path) ~= nil)
+check("an old repo is quiet: no card and no area header of its own", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
 
 for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 	local f = fixture(view)
@@ -236,7 +234,7 @@ check("engaged unknown stays in no area", placement(inspect("engaged no area", e
 local filtered = fixture(nil)
 filtered.ui.search = { text = "past-only", cursor = 9 }
 local searched = inspect("search", filtered.context())
-check("search omits empty area headers and repo cards", names(searched) == "dev" and #Fake.by_class(searched, "is-repos") == 0)
+check("search omits empty area headers and repo cards", names(searched) == "dev" and #Fake.by_class(searched, "is-repo") == 0)
 filtered.ui.search.text = "nothing-matches"
 local no_match = inspect("empty search", filtered.context())
 check("empty search retains existing empty state", string.find(Fake.text(no_match), "The filter hides projects", 1, true) ~= nil)
@@ -245,7 +243,7 @@ local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }
 pinned.ui.folded = { shared = true }
 local pinned_root = inspect("pinned and folded", pinned.context())
-check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,empty,No area")
+check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,No area")
 check("fold keeps same grouping", placement(pinned_root, "shared") == "dev")
 for _, entry in Projects.order(pinned.context()) do check("fold removes navigation line", entry.pane ~= 1) end
 
@@ -370,15 +368,15 @@ for _, entry in flat_order do
 end
 for _, pane in { 1, 2, 3, 4, 5, 6, 8 } do check("flat focus keeps member or no-area " .. pane, shown[pane] == true) end
 check("flat focus hides nonmember 7", shown[7] == nil)
-check("flat repos share one ordinary card", #Fake.all(flat_tree, function(node)
-	return Fake.has_class(node, "ar-pbox") and Fake.has_class(node, "is-repos")
-end) == 1)
+check("flat repos each get their own card", #Fake.all(flat_tree, function(node)
+	return Fake.has_class(node, "ar-pbox") and Fake.has_class(node, "is-repo")
+end) == 4)
 local flat_repos = {}
 for _, row in Fake.by_class(flat_tree, "ar-rline") do
 	local path = node_path(flat_tree, Fake.by_key(row, "editor"))
 	local cwd = string.sub(Fake.act(Fake.by_key(row, "row")), 5)
 	flat_repos[cwd] = true
-	check("flat repo uses ordinary column path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.repos%.") ~= nil)
+	check("flat repo uses ordinary column path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.g%x+%.new%.editor$") ~= nil)
 	check("flat repo editor resolves exact folder", Projects.repo_cwd_of_path(flat_ctx, path) == cwd)
 	check("flat repo rejects extended path", Projects.repo_cwd_of_path(flat_ctx, path .. ".other") == nil)
 end

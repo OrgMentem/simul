@@ -35,12 +35,19 @@ local function layers(): C.Layers
 	}
 end
 
-local function input(on: C.LayersOn, working: { [string]: number }?): Facts.Inputs
+local NOW = 1000000000
+local CARDED = { ["/w/a"] = true, ["/w/b"] = true, ["/w/c"] = true }
+
+local function input(on: C.LayersOn, working: { [string]: number }?, l: C.Layers?): Facts.Inputs
 	return {
-		layers = layers(),
+		layers = l or layers(),
 		on = on,
 		working = function(cwd: string): number return (working or {})[cwd] or 0 end,
 		age = function(t: number): string return tostring(t) .. "s" end,
+		short_age = function(t: number): string return tostring(NOW - t) .. "s ago" end,
+		carded = function(cwd: string): boolean return CARDED[cwd] == true end,
+		now = NOW,
+		recent_s = 86400,
 	}
 end
 
@@ -52,13 +59,33 @@ end
 
 do
 	check("nothing on: no columns", #Facts.columns(input({})) == 0)
-	check("no layers yet: no columns", #Facts.columns({ layers = nil, on = { git = true }, working = function() return 0 end, age = tostring :: any }) == 0)
+	local none = input({ git = true })
+	none.layers = nil
+	check("no layers yet: no columns", #Facts.columns(none) == 0)
 	local all = Facts.columns(input({ git = true, forge = true, alpha = true, zeta = true, repos = true }))
-	check("order: git, providers as listed, forge; repos is no column", ids(all) == "git,zeta,alpha,forge", ids(all))
+	check("order: git, providers as listed, forge, repos", ids(all) == "git,zeta,alpha,forge,repos", ids(all))
 	local l = layers()
 	l.have.forge = false
-	check("forge needs a source", ids(Facts.columns({ layers = l, on = { forge = true }, working = function() return 0 end, age = tostring :: any })) == "")
-	check("places: git head, others line", all[1].place == "head" and all[2].place == "line" and all[4].place == "line")
+	check("forge needs a source", ids(Facts.columns(input({ forge = true }, nil, l))) == "")
+	check("places: git head, providers and forge line, repos cards", all[1].place == "head" and all[2].place == "line" and all[4].place == "line" and all[5].place == "cards")
+end
+
+do
+	local l = layers()
+	l.repos = {
+		{ n = "a", c = "/w/a", t = NOW - 60 },
+		{ n = "new", c = "/r/new", t = NOW - 60 },
+		{ n = "new again", c = "/r/new", t = NOW - 30 },
+		{ n = "old", c = "/r/old", t = NOW - 2 * 86400 },
+		{ n = "empty", c = "/r/empty", t = 0 },
+	}
+	local repos = Facts.columns(input({ repos = true }, nil, l))[1]
+	check("repos: a folder with a project card is left out", repos.cells["/w/a"] == nil)
+	local new = repos.cells["/r/new"] :: Facts.Cell
+	check("repos: a recent repo shows its age, opens the git block and is not quiet", new.bits[1].text == "60s ago" and new.act == "git=/r/new" and not new.quiet)
+	check("repos: the first entry for a folder wins", string.find(new.title, "^new ") ~= nil)
+	check("repos: an old repo is quiet", (repos.cells["/r/old"] :: Facts.Cell).quiet)
+	check("repos: a repo with no commit says so and is quiet", (repos.cells["/r/empty"] :: Facts.Cell).bits[1].text == "no commit" and (repos.cells["/r/empty"] :: Facts.Cell).quiet)
 end
 
 do
@@ -71,10 +98,10 @@ do
 	check("git: changes with an agent working do not warn and are quiet", c ~= nil and c.bits[1].tone == nil and c.weight == 1 and c.quiet)
 	local g = layers()
 	g.git["/w/a"].d = 0
-	local branch = Facts.columns({ layers = g, on = { git = true }, working = function() return 0 end, age = tostring :: any })[1].cells["/w/a"] :: Facts.Cell
+	local branch = Facts.columns(input({ git = true }, nil, g))[1].cells["/w/a"] :: Facts.Cell
 	check("git: commits to push are not quiet", not branch.quiet)
 	g.git["/w/a"].a = 0
-	local alone = Facts.columns({ layers = g, on = { git = true }, working = function() return 0 end, age = tostring :: any })[1].cells["/w/a"] :: Facts.Cell
+	local alone = Facts.columns(input({ git = true }, nil, g))[1].cells["/w/a"] :: Facts.Cell
 	check("git: a branch alone is quiet", alone.quiet and #alone.bits == 1)
 	check("git: tap opens the git block", a ~= nil and a.act == "git=/w/a")
 	check("git: title names the last commit only with one", a ~= nil and string.find(a.title, "last commit 100s", 1, true) ~= nil and c ~= nil and string.find(c.title, "last commit", 1, true) == nil)

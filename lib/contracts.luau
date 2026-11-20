@@ -1337,9 +1337,6 @@ export type Ui = {
 	-- `picks` the pill segment whose hovercard is open, by pane. Saved.
 	folds: { [string]: boolean }?,
 	picks: { [number]: string }?,
-	-- Whether the repos card shows its repos with no commit in
-	-- Layers.RECENT_S too (its `N more` line). Saved.
-	repos_all: boolean?,
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
 	-- Find's closed sessions (0.134.0, lib/archive.luau): `closed_on` the

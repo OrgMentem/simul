@@ -1119,13 +1119,15 @@ do
 		end
 		return visit(tree(ctx), "")
 	end
-	local repos = Fake.by_key(tree(ctx), "repos") :: Fake.Node
+	local function repo_cards(): number
+		return #Fake.all(tree(ctx), function(n) return Fake.has_class(n, "is-repo") end)
+	end
 	check("repos: card folders stay out", repo_editor_path("/work/alpha") == nil)
-	check("repos: old repos hide behind the count", Fake.by_key(repos, "more").p.text == "1 more" and repo_editor_path("/work/old") == nil)
+	check("repos: each recent repo is a card of its own; an old one is quiet and has none", repo_cards() == 1 and repo_editor_path("/work/old") == nil and Fake.by_key(tree(ctx), "repos") == nil)
 	local path = repo_editor_path("/work/fresh") :: string
 	local overlay = Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node
 	check("repos: the closed plus contains only an empty editor", Fake.has_class(overlay, "is-closed") and overlay.c ~= nil and #overlay.c == 1 and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "")
-	local fresh_row = Fake.find(repos, function(n) return Fake.act(n) == "git=/work/fresh" end)
+	local fresh_row = Fake.find(tree(ctx), function(n) return Fake.act(n) == "git=/work/fresh" end)
 	check("repos: a tap on a repo's line opens it in the git block; its plus opens the form", fresh_row ~= nil and Fake.act(Fake.by_key(fresh_row :: Fake.Node, "plus")) == "new-here=/work/fresh")
 	ctx.ui.sheet = Route.sheet("new")
 	local extra = Route.extra(ctx.ui.sheet :: C.Sheet) :: any
@@ -1133,18 +1135,15 @@ do
 	extra.form = { cwd = "/work/fresh", prompt = { text = "go", cursor = 2 } }
 	check("repos: the form leaves its plus editor closed at the same path", repo_editor_path("/work/fresh") == path and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "" and Fake.has_class(Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node, "is-closed"))
 	ctx.ui.sheet = nil
-	ctx.ui.repos_all = true
-	check("repos: expanding shows old repos and fewer", repo_editor_path("/work/old") ~= nil and Fake.by_key(Fake.by_key(tree(ctx), "repos"), "more").p.text == "fewer")
-	check("repos: expanding keeps existing repo keys", repo_editor_path("/work/fresh") == path)
 	check("repos: only an exact editor path resolves", Projects.repo_cwd_of_path(ctx, path .. ".other") == nil)
 	ctx.ui.search = { text = "alpha", cursor = 5 }
-	check("repos: an active search hides the card and its paths", Fake.by_key(tree(ctx), "repos") == nil and Projects.repo_cwd_of_path(ctx, path) == nil)
+	check("repos: an active search hides the cards and their paths", repo_cards() == 0 and Projects.repo_cwd_of_path(ctx, path) == nil)
 	ctx.ui.search = nil
 	ctx.ui.layers = {}
-	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and repo_cards() == 0)
 	ctx.ui.layers = { git = true, tracker = true, forge = true, repos = true }
 	ctx.layers = nil
-	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and repo_cards() == 0)
 end
 
 -- An agent of another Tern window (`all_windows`) has its window's tag on its

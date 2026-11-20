@@ -578,6 +578,9 @@
 	width: 100%;
 	min-width: 0;
 }
+/* A repo's own card (the repos layer by project): one line, no top rule; it
+   keeps its place in the card order (`ar-ord-<i>`), not the repos order. */
+.sf-region[data-surface='plugin.simul.roster'] .ar-pbox.is-repo > .ar-prepo { border-top: 0; min-height: 40px; }
 .sf-region[data-surface='plugin.simul.roster'] .ar-prepo {
 	padding-right: 8px;
 	font-size: 12.5px;

@@ -84,8 +84,10 @@ local UNKNOWN = "Unknown project"
 
 
 type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
-type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
-type Group = { name: string, boxes: { Box }, repos: RepoCard?, other: { C.ClosedSession }? }
+-- The repos layer in cards by project: a card per repository with no project
+-- card (dev/composable-projects-view.md: repos is a layer like the others).
+type RepoBox = { repo: C.LayerRepo, ord: number, col: number, group: string? }
+type Group = { name: string, boxes: { Box }, repos: { RepoBox }, other: { C.ClosedSession }? }
 
 -- Areas file order belongs to the poll snapshot, not the order of Areas.which's
 -- deepest-first membership. Reuse the roster cache when it is available.
@@ -159,9 +161,13 @@ local columns_of: { Facts.Column } = {}
 local function columns(ctx: C.ViewCtx): { Facts.Column }
 	if columns_ctx == ctx then return columns_of end
 	local working: { [string]: number } = {}
+	local carded: { [string]: boolean } = {}
 	if ctx.list ~= nil then
 		for _, project in Model.projects(ctx.list, ctx.now) do
-			if project.cwd ~= nil then working[project.cwd] = (working[project.cwd] or 0) + project.working end
+			if project.cwd ~= nil then
+				working[project.cwd] = (working[project.cwd] or 0) + project.working
+				carded[project.cwd] = true
+			end
 		end
 	end
 	columns_ctx = ctx
@@ -170,6 +176,10 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		on = ctx.ui.layers,
 		working = function(cwd: string): number return working[cwd] or 0 end,
 		age = function(t: number): string return Model.age(ctx.now - t, true) end,
+		short_age = function(t: number): string return Model.age(math.max(ctx.now - t, 0)) end,
+		carded = function(cwd: string): boolean return carded[cwd] == true end,
+		now = ctx.now,
+		recent_s = Layers.RECENT_S,
 	})
 	return columns_of
 end
@@ -299,13 +309,17 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	return h
 end
 
--- The boxes with their lines, in reading order. Lines follow the lane order of
--- the agents view (needs in queue order, working, idle), so one
--- project's agents read the same in both views.
-local function layout(ctx: C.ViewCtx): ({ Box }, { number })
+-- The boxes with their lines, in reading order, then the repos layer's
+-- cards. Lines follow the lane order of the agents view (needs in queue
+-- order, working, idle), so one project's agents read the same in both
+-- views. A repository gets a card while the repos chip is on, no project
+-- card has its folder, no search is active and its last commit is within
+-- Layers.RECENT_S; older ones are quiet (the repos layer's card in cards by
+-- layer folds them).
+local function layout(ctx: C.ViewCtx): ({ Box }, { number }, { RepoBox })
 	local list = ctx.list
 	if list == nil then
-		return {}, table.create(Projects.COLUMNS, 0)
+		return {}, table.create(Projects.COLUMNS, 0), {}
 	end
 	local rank: { [C.Agent]: number } = {}
 	local n = 0
@@ -344,29 +358,57 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 			boxes = first
 		end
 	end
+	local repos: { RepoBox } = {}
+	if layer_on(ctx, "repos") and ctx.layers ~= nil and not Search.active(ctx.ui) then
+		local shown: { [string]: boolean } = {}
+		for _, box in boxes do
+			if box.project.cwd ~= nil then shown[box.project.cwd] = true end
+		end
+		for _, repo in ctx.layers.repos do
+			if not shown[repo.c] and repo.t >= ctx.now - Layers.RECENT_S then
+				shown[repo.c] = true
+				table.insert(repos, { repo = repo, ord = 0, col = 1 })
+			end
+		end
+	end
+	-- Reading order: each area's project cards, then its repos' cards.
+	local items: { { box: Box?, repo: RepoBox?, group: string? } } = {}
 	if grouped(ctx) then
 		local reg = group_areas_file(ctx)
 		local by: { [string]: { Box } } = {}
+		local repos_by: { [string]: { RepoBox } } = {}
 		for _, box in boxes do
 			local name = project_group(ctx, reg, box)
 			box.group = name
 			if by[name] == nil then by[name] = {} end
 			table.insert(by[name], box)
 		end
-		boxes = {}
-		for _, area in reg.areas do
-			for _, box in by[area.name] or {} do table.insert(boxes, box) end
+		for _, r in repos do
+			local name = folder_group(ctx, reg, r.repo.c)
+			r.group = name
+			if repos_by[name] == nil then repos_by[name] = {} end
+			table.insert(repos_by[name], r)
 		end
-		for _, box in by[""] or {} do table.insert(boxes, box) end
-	end
-	for i, box in boxes do
-		box.ord = i
+		boxes = {}
+		local names: { string } = {}
+		for _, area in reg.areas do table.insert(names, area.name) end
+		table.insert(names, "")
+		for _, name in names do
+			for _, box in by[name] or {} do
+				table.insert(boxes, box)
+				table.insert(items, { box = box, group = name })
+			end
+			for _, r in repos_by[name] or {} do table.insert(items, { repo = r, group = name }) end
+		end
+	else
+		for _, box in boxes do table.insert(items, { box = box }) end
+		for _, r in repos do table.insert(items, { repo = r }) end
 	end
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
 	local previous: string? = nil
-	for _, box in boxes do
-		if box.group ~= previous then
-			previous = box.group
+	for i, item in items do
+		if item.group ~= previous then
+			previous = item.group
 			heights = table.create(Projects.COLUMNS, 0)
 		end
 		local col = 1
@@ -375,77 +417,43 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 				col = k
 			end
 		end
-		box.col = col
-		heights[col] += height_of(box, ctx)
+		local box, r = item.box, item.repo
+		if box ~= nil then
+			box.ord, box.col = i, col
+			heights[col] += height_of(box, ctx)
+		elseif r ~= nil then
+			r.ord, r.col = i, col
+			heights[col] += HEIGHT.line + HEIGHT.gap
+		end
 	end
-	return boxes, heights
+	return boxes, heights, repos
 end
 
-
--- Encode the folder, not its array position: refreshing or expanding the
--- list must not give an existing editor another repo's identity.
+-- Encode the folder, not its array position: refreshing the list must not
+-- give an existing editor another repo's identity.
 local function repo_key(cwd: string): string
 	return "g" .. (string.gsub(cwd, ".", function(char: string): string
 		return string.format("%02x", string.byte(char))
 	end))
 end
 
-local function repos_of(ctx: C.ViewCtx, boxes: { Box }, heights: { number }): RepoCard?
-	if ctx.list == nil or not layer_on(ctx, "repos") or ctx.layers == nil or Search.active(ctx.ui) then return nil end
-	local shown: { [string]: boolean } = {}
-	for _, box in boxes do
-		if box.project.cwd ~= nil then shown[box.project.cwd] = true end
-	end
-	local repos: { C.LayerRepo } = {}
-	local hidden = 0
-	local height = HEIGHT.head + HEIGHT.gap
-	for _, repo in ctx.layers.repos do
-		if shown[repo.c] then continue end
-		local recent = repo.t >= ctx.now - Layers.RECENT_S
-		if not recent then hidden += 1 end
-		if recent or ctx.ui.repos_all then
-			table.insert(repos, repo)
-			height += HEIGHT.line
-		end
-	end
-	if #repos == 0 and hidden == 0 then return nil end
-	if hidden > 0 then height += HEIGHT.line end
-	local col = 1
-	for k = 2, Projects.COLUMNS do
-		if heights[k] < heights[col] then col = k end
-	end
-	heights[col] += height
-	return { repos = repos, hidden = hidden, col = col, height = height }
-end
-
--- Split the already-projected repo list once. Keep the existing recent/fewer
--- behavior per group, and put the repos card after that group's project grid.
-local function groups_of(ctx: C.ViewCtx, boxes: { Box }): { Group }
+-- The area groups: each area's project cards and repo cards (layout put them
+-- in order and in columns), and Find's closed sessions in folders with no
+-- project card, while on (lib/search.luau), on their area's "Other folders"
+-- card.
+local function groups_of(ctx: C.ViewCtx, boxes: { Box }, repos: { RepoBox }): { Group }
 	local reg = group_areas_file(ctx)
 	local by: { [string]: Group } = {}
 	local function group(name: string): Group
-		if by[name] == nil then by[name] = { name = name, boxes = {} } end
+		if by[name] == nil then by[name] = { name = name, boxes = {}, repos = {} } end
 		return by[name]
 	end
-	local shown: { [string]: boolean } = {}
 	for _, box in boxes do
 		table.insert(group(box.group :: string).boxes, box)
-		if box.project.cwd ~= nil then shown[box.project.cwd] = true end
 	end
-	if ctx.list ~= nil and layer_on(ctx, "repos") and ctx.layers ~= nil and not Search.active(ctx.ui) then
-		for _, repo in ctx.layers.repos do
-			if shown[repo.c] then continue end
-			shown[repo.c] = true
-			local g = group(folder_group(ctx, reg, repo.c))
-			if g.repos == nil then g.repos = { repos = {}, hidden = 0, col = 1, height = 0 } end
-			local extra = g.repos :: RepoCard
-			local recent = repo.t >= ctx.now - Layers.RECENT_S
-			if not recent then extra.hidden += 1 end
-			if recent or ctx.ui.repos_all then table.insert(extra.repos, repo) end
-		end
+	for _, r in repos do
+		table.insert(group(r.group :: string).repos, r)
 	end
-	-- Find's closed sessions in folders with no project card, while on
-	-- (lib/search.luau): on their area's "Other folders" card.
 	for _, entry in if ctx.closed ~= nil and ctx.closed.on then ctx.closed.orphans else {} do
 		local g = group(folder_group(ctx, reg, entry.cwd))
 		if g.other == nil then g.other = {} end
@@ -792,41 +800,28 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	return U.el("div", { class = class, key = "p" .. tostring(box.index) }, project_parts(children, menu))
 end
 
-local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
-	local lines: { any } = {
-		U.div("ar-phead is-static", {
-			U.el("span", { class = "ar-ptile is-repos" }, { U.icon("folder") }),
-			U.text("ar-pname", "Repos", "name"),
-		}, "head"),
+-- A repo's card (the repos layer in cards by project): one line, the repo's
+-- mark and name, its git facts, the last commit's age and the plus. A tap on
+-- the line opens the repo in Tern's git block; its plus keeps its own act.
+local function repo_card(r: RepoBox, ctx: C.ViewCtx): any
+	local repo = r.repo
+	local label = C.project_label(ctx.settings, repo.n)
+	local kids: { any } = {
+		U.tile(repo.n, ctx.logos, label, ctx.settings),
+		U.text("ar-pname", label, "name"),
 	}
-	for _, repo in extra.repos do
-		local label = C.project_label(ctx.settings, repo.n)
-		local kids: { any } = {
-			U.tile(repo.n, ctx.logos, label, ctx.settings),
-			U.text("ar-pname", label, "name"),
-		}
-		local git = header_facts(repo.c, ctx)
-		if git ~= nil then table.insert(kids, git) end
-		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
-		table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. label, "new-here=" .. repo.c, "is-plus"))
-		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
-		local wrap: { any } = { U.el("div", {
-			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
-			key = "row",
-			title = "Open " .. label .. " in the git block",
-			actions = { click = "git=" .. repo.c },
-		}, kids) }
-		table.insert(wrap, plus_overlay())
-		table.insert(lines, U.div("ar-rline is-c" .. tostring(U.tile_color(repo.n, ctx.settings)), wrap, repo_key(repo.c)))
-	end
-	if extra.hidden > 0 then
-		table.insert(lines, U.el("button", {
-			key = "more", class = "ar-prow ar-repos-more",
-			text = if ctx.ui.repos_all then "fewer" else tostring(extra.hidden) .. " more",
-			actions = { click = "repos-more" },
-		}))
-	end
-	return U.div("ar-pbox is-repos", lines, "repos")
+	local git = header_facts(repo.c, ctx)
+	if git ~= nil then table.insert(kids, git) end
+	table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
+	table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. label, "new-here=" .. repo.c, "is-plus"))
+	local row = U.el("div", {
+		class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
+		key = "row",
+		title = "Open " .. label .. " in the git block",
+		actions = { click = "git=" .. repo.c },
+	}, kids)
+	local class = "ar-pbox ar-rline is-repo ar-ord-" .. tostring(r.ord) .. " is-c" .. tostring(U.tile_color(repo.n, ctx.settings))
+	return U.div(class, { row, plus_overlay() }, repo_key(repo.c))
 end
 
 -- Find's closed sessions in folders with no project card (0.134.0): one card,
@@ -876,11 +871,11 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 		local columns: { { any } } = {}
 		for k = 1, Projects.COLUMNS do columns[k] = {} end
 		for _, box in group.boxes do table.insert(columns[box.col], box_node(box, ctx)) end
+		for _, r in group.repos do table.insert(columns[r.col], repo_card(r, ctx)) end
 		local cols: { any } = {}
 		for k, cards in columns do table.insert(cols, U.div("ar-pcol", cards, "c" .. tostring(k))) end
 		local body: { any } = {}
-		if #group.boxes > 0 then table.insert(body, U.div("ar-pgcols", cols, "cols")) end
-		if group.repos ~= nil then table.insert(body, repos_card(group.repos, ctx)) end
+		if #group.boxes > 0 or #group.repos > 0 then table.insert(body, U.div("ar-pgcols", cols, "cols")) end
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
@@ -937,19 +932,16 @@ function Projects.render(ctx: C.ViewCtx): any
 	columns_ctx = nil
 	if Projects.pivot(ctx) == "layer" then return layer_render(ctx) end
 	local list = ctx.list
-	local boxes, heights = layout(ctx)
-	local repos: RepoCard? = nil
+	local boxes, heights, repos = layout(ctx)
 	if grouped(ctx) and list ~= nil then
-		local groups = groups_of(ctx, boxes)
+		local groups = groups_of(ctx, boxes, repos)
 		if #groups > 0 then return grouped_render(ctx, groups) end
-	else
-		repos = repos_of(ctx, boxes, heights)
 	end
 	local other = if ctx.closed ~= nil and ctx.closed.on and #ctx.closed.orphans > 0 then ctx.closed.orphans else nil
-	if list == nil or (#boxes == 0 and repos == nil and not Search.active(ctx.ui)) then
+	if list == nil or (#boxes == 0 and #repos == 0 and not Search.active(ctx.ui)) then
 		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
 	end
-	if #boxes == 0 and repos == nil and other == nil then
+	if #boxes == 0 and #repos == 0 and other == nil then
 		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "The filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	local columns: { { any } } = {}
@@ -959,7 +951,9 @@ function Projects.render(ctx: C.ViewCtx): any
 	for _, box in boxes do
 		table.insert(columns[box.col], box_node(box, ctx))
 	end
-	if repos ~= nil then table.insert(columns[repos.col], repos_card(repos, ctx)) end
+	for _, r in repos do
+		table.insert(columns[r.col], repo_card(r, ctx))
+	end
 	if other ~= nil then
 		local col = 1
 		for k = 2, Projects.COLUMNS do
@@ -1000,25 +994,13 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 	return out
 end
 
--- Resolve a repo's hidden plus editor from its rendered placement.
+-- Resolve a repo card's hidden plus editor from its rendered placement.
 function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
-	local boxes, heights = layout(ctx)
-	if grouped(ctx) then
-		for _, group in groups_of(ctx, boxes) do
-			local extra = group.repos
-			if extra == nil then continue end
-			local prefix = "main.app.body.projects.inner." .. group_key(group.name) .. ".body.repos."
-			for _, repo in extra.repos do
-				if id == prefix .. repo_key(repo.c) .. ".new.editor" then return repo.c end
-			end
-		end
-		return nil
-	end
-	local repos = repos_of(ctx, boxes, heights)
-	if repos == nil then return nil end
-	local prefix = "main.app.body.projects.inner.c" .. tostring(repos.col) .. ".repos."
-	for _, repo in repos.repos do
-		if id == prefix .. repo_key(repo.c) .. ".new.editor" then return repo.c end
+	local _, _, repos = layout(ctx)
+	for _, r in repos do
+		local column = ".c" .. tostring(r.col) .. "." .. repo_key(r.repo.c) .. ".new.editor"
+		local prefix = if r.group ~= nil then "main.app.body.projects.inner." .. group_key(r.group) .. ".body.cols" else "main.app.body.projects.inner"
+		if id == prefix .. column then return r.repo.c end
 	end
 	return nil
 end

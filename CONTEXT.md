@@ -123,10 +123,12 @@ _Avoid_: ownership, responsibility (alone)
 ## The projects view
 
 **Layer**:
-One source of facts about folders that Projects shows while its chip is on:
-Git, Forge, or a layer provider. Repos is a chip too, but it adds folders,
-not facts about them.
-_Avoid_: integration, source (alone), plugin
+One kind of fact about every project, with two sides: a source supplies it
+(Git, Forge, or a layer provider that you install), and you turn it on with
+its chip to see it, as a line on each project card or as its own card. As
+in a map, you add layers from sources and choose which ones show. Repos is a
+chip too, but it adds folders, not facts about them.
+_Avoid_: lens (Tern's command lenses), integration, source (alone), plugin
 
 **Fact**:
 One short thing a layer says about one folder, such as `●3`, `2 PRs` or

@@ -283,26 +283,30 @@ end
 
 -- The projects toggle (dev/composable-projects-view.md; user, 2026-11-20:
 -- "the projects and agents toggles stick to their respective sides"): on the
--- view switch's side, as the lane toggle is on the other, two halves that
--- each open Projects in their pivot, cards by project and cards by layer.
--- One level: from Agents a tap on a half opens Projects that way; in
--- Projects the shown pivot is lit. Each half holds the view switch's hold.
+-- view switch's side, as the lane toggle is on the other, and it works as
+-- the lane toggle does ("so it doesn't matter which side you click it will
+-- always toggle"): one button with two halves, cards by project and cards by
+-- layer. In Projects the shown pivot is lit and a tap anywhere switches to
+-- the other; from Agents nothing is lit and a tap opens Projects as it was
+-- left. It holds the view switch's hold.
 local function projects_toggle(ctx: C.ViewCtx): any
 	local projects = ctx.ui.view == "projects"
 	local current = require("./v_projects").pivot(ctx)
-	local hold = Row.view_rows(ctx)
+	local other = if current == "layer" then "project" else "layer"
 	local kids: { any } = {}
 	for _, p in Top.PIVOTS do
 		local on = projects and current == p.id
-		table.insert(kids, U.el("button", {
-			key = p.id,
-			class = "ar-row-half is-pivot" .. (if on then " is-on" else ""),
-			title = p.title .. " · touch and hold for settings and the thumb side",
-			attrs = { ["aria-label"] = p.title },
-			actions = { click = "pivot=" .. p.id, hold = hold },
-		}, { U.icon(p.icon) }))
+		table.insert(kids, U.div("ar-row-half is-pivot" .. (if on then " is-on" else ""), { U.icon(p.icon) }, p.id))
 	end
-	return U.div("ar-row-lane ar-row-lt ar-row-pt" .. (if Top.note(ctx) ~= nil then " has-dot" else ""), kids, "views")
+	local act = if projects then "pivot=" .. other else "pivot=" .. current
+	local title = if projects then (if other == "layer" then "Cards by layer" else "Cards by project") else "Projects"
+	return U.el("button", {
+		key = "views",
+		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil then " has-dot" else ""),
+		title = title .. " · touch and hold for settings and the thumb side",
+		attrs = { ["aria-label"] = title },
+		actions = { click = act, hold = Row.view_rows(ctx) },
+	}, kids)
 end
 
 -- Find ---------------------------------------------------------------------------------

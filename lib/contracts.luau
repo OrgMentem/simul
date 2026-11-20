@@ -1328,6 +1328,9 @@ export type Ui = {
 	-- The projects view's layer chips that are on (git, forge, repos and the
 	-- providers' ids). Saved.
 	layers: { [string]: boolean }?,
+	-- What a projects card stands for: "project" (default) or "layer"
+	-- (lib/v_projects.luau Projects.pivot). Saved.
+	pivot: string?,
 	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
 	-- The open working card's stream (lib/v_stream.luau): `folds` holds the
 	-- folds, calls, thoughts and hub rows that are open, as `<pane>:<id>`;

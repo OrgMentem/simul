@@ -5,11 +5,12 @@ cd "$(dirname "$0")/.."
 root=$PWD
 copy=$(mktemp -d /tmp/focus-roster-test.XXXXXX)
 trap 'rm -rf "$copy"' EXIT
-mkdir -p "$copy/lib" "$copy/tests/helpers" "$copy/tests/samples"
+mkdir -p "$copy/lib" "$copy/tests/helpers" "$copy/tests/samples" "$copy/prototype/layer-cards"
 cp tests/helpers/*.luau "$copy/tests/helpers/"
 cp tests/samples/*.luau "$copy/tests/samples/"
-for file in lib/*.luau simul.luau cache.luau roster.luau; do
-  case "$file" in lib/*) runtime='../tests/helpers/focus_runtime';; *) runtime='./tests/helpers/focus_runtime';; esac
+# PROTOTYPE (layer cards): the prototype's modules, which lib/ requires.
+for file in lib/*.luau prototype/layer-cards/*.luau simul.luau cache.luau roster.luau; do
+  case "$file" in lib/*) runtime='../tests/helpers/focus_runtime';; prototype/*) runtime='../../tests/helpers/focus_runtime';; *) runtime='./tests/helpers/focus_runtime';; esac
   { printf 'setfenv(1, setmetatable({tern = require("%s").tern}, {__index = getfenv()}))\n' "$runtime"; cat "$file"; } > "$copy/$file"
 done
 cat >> "$copy/roster.luau" <<'LUA'

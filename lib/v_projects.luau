@@ -66,6 +66,9 @@ local Model = require("./model")
 local Menus = require("./menus")
 local U = require("./ui")
 local Layers = require("./layers")
+local Facts = require("./facts")
+local LayerCards = require("./v_layer_cards")
+local Proto = require("../prototype/layer-cards/proto") -- PROTOTYPE (layer cards): the pivot's gate and the designs
 local Page = require("./v_page")
 local Search = require("./search")
 local Areas = require("./areas")
@@ -148,83 +151,95 @@ local function layer_on(ctx: C.ViewCtx, name: string): boolean
 	return true
 end
 
-local function bit(class: string, text: string, key: string): any
-	return U.text("ar-lb " .. class, text, key)
+-- The fact table's columns that are on (lib/facts.luau), once per render:
+-- both pivots and every card read the same cells. Projects.render starts a
+-- new table, as a context can change in place between renders.
+local columns_ctx: C.ViewCtx? = nil
+local columns_of: { Facts.Column } = {}
+local function columns(ctx: C.ViewCtx): { Facts.Column }
+	if columns_ctx == ctx then return columns_of end
+	local working: { [string]: number } = {}
+	if ctx.list ~= nil then
+		for _, project in Model.projects(ctx.list, ctx.now) do
+			if project.cwd ~= nil then working[project.cwd] = (working[project.cwd] or 0) + project.working end
+		end
+	end
+	columns_ctx = ctx
+	columns_of = Facts.columns({
+		layers = ctx.layers,
+		on = ctx.ui.layers,
+		working = function(cwd: string): number return working[cwd] or 0 end,
+		age = function(t: number): string return Model.age(ctx.now - t, true) end,
+	})
+	return columns_of
+end
+Projects.columns = columns
+
+local function column(ctx: C.ViewCtx, id: string): Facts.Column?
+	for _, col in columns(ctx) do
+		if col.id == id then return col end
+	end
+	return nil
 end
 
--- A clean default branch adds no visual noise. Counts never shrink before
--- the branch, and changed files need attention only when nobody works here.
-local function header_facts(cwd: string?, working: number, ctx: C.ViewCtx): any?
-	if cwd == nil or not layer_on(ctx, "git") or ctx.layers == nil then return nil end
-	local g = ctx.layers.git[cwd]
-	if g == nil then return nil end
-	local kids: { any } = {}
-	if not g.def then table.insert(kids, bit("is-branch", g.b, "br")) end
-	if g.d > 0 then
-		table.insert(kids, bit("is-dirty" .. (if working == 0 then " is-warn" else ""), "●" .. tostring(g.d), "d"))
+-- A cell's facts: each bit's class names its kind (`is-branch`, `is-dirty`,
+-- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
+-- `is-accent`, `is-strong`). The built-ins keep their node keys.
+local BIT_KEY: { [string]: string } = { branch = "br", dirty = "d", push = "a", pr = "pr", issue = "is" }
+local function bit_nodes(cell: Facts.Cell): { any }
+	local out: { any } = {}
+	for i, b in cell.bits do
+		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "")
+		table.insert(out, U.text(class, b.text, BIT_KEY[b.kind or ""] or tostring(i)))
 	end
-	if g.a > 0 then table.insert(kids, bit("is-push", "↑" .. tostring(g.a), "a")) end
-	if #kids == 0 then return nil end
-	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
-	if g.t > 0 then title ..= " · last commit " .. Model.age(ctx.now - g.t, true) end
-	-- A tap on the facts (not the free space after them, which folds the
-	-- card) opens the folder in Tern's git block.
-	return U.el("span", { class = "ar-pfacts", key = "git", title = title }, {
-		U.el("span", { class = "ar-pfacts-go", key = "go", title = title .. " · open in the git block", actions = { click = "git=" .. cwd } }, kids),
+	return out
+end
+Projects.bit_nodes = bit_nodes
+
+-- The git cell beside the name: a clean default branch adds no visual
+-- noise; changed files need attention only when nobody works here. A tap on
+-- the facts (not the free space after them, which folds the card) opens the
+-- folder in Tern's git block.
+local function header_facts(cwd: string?, ctx: C.ViewCtx): any?
+	if cwd == nil then return nil end
+	local git = column(ctx, "git")
+	local cell = if git ~= nil then git.cells[cwd] else nil
+	if cell == nil then return nil end
+	return U.el("span", { class = "ar-pfacts", key = "git", title = cell.title }, {
+		U.el("span", { class = "ar-pfacts-go", key = "go", title = cell.title .. " · open in the git block", actions = { click = cell.act } }, bit_nodes(cell)),
 	})
 end
 
--- The line under a card's header: each provider's facts in id order, then
--- the forge's PRs and issues, each group with its own icon and only while
--- its chip is on. Nil when none has anything for the folder. A provider's
--- tone becomes the fact's class (`is-bad`, `is-warn`, `is-accent`,
--- `is-strong`).
-local function provider_facts(cwd: string, ctx: C.ViewCtx): { { p: C.LayerProvider, facts: C.LayerFacts } }
+-- The line under a card's header: each line column's cell (the providers in
+-- id order, then forge), each group with its column's icon. Nil when no
+-- column has a cell for the folder.
+local function line_cells(cwd: string?, ctx: C.ViewCtx): { { col: Facts.Column, cell: Facts.Cell } }
 	local out = {}
-	for _, p in if ctx.layers ~= nil then ctx.layers.providers else {} do
-		local facts = p.dirs[cwd]
-		if facts ~= nil and layer_on(ctx, p.id) then
-			table.insert(out, { p = p, facts = facts })
-		end
+	if cwd == nil then return out end
+	for _, col in columns(ctx) do
+		local cell = col.cells[cwd]
+		if col.place == "line" and cell ~= nil then table.insert(out, { col = col, cell = cell }) end
 	end
 	return out
 end
 
 local function has_work(cwd: string?, ctx: C.ViewCtx): boolean
-	if cwd == nil or ctx.layers == nil then return false end
-	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
-	return (f ~= nil and (f.pr > 0 or f.is > 0)) or #provider_facts(cwd, ctx) > 0
+	return #line_cells(cwd, ctx) > 0
 end
 
 local function work_line(cwd: string?, ctx: C.ViewCtx): any?
-	if cwd == nil or ctx.layers == nil or not has_work(cwd, ctx) then return nil end
+	local cells = line_cells(cwd, ctx)
+	if #cells == 0 then return nil end
 	local groups: { any } = {}
 	local titles: { string } = {}
-	for _, item in provider_facts(cwd, ctx) do
-		local bits: { any } = {}
-		local texts: { string } = {}
-		for i, b in item.facts.bits do
-			table.insert(bits, bit(if b.tone ~= nil then "is-" .. b.tone else "", b.text, tostring(i)))
-			table.insert(texts, b.text)
-		end
-		table.insert(groups, U.el("span", { class = "ar-lgroup is-provider", key = item.p.id }, {
-			U.el("span", { class = "ar-picon" }, { U.icon(item.p.icon) }),
-			U.div("ar-lbits", bits, "bits"),
+	for _, item in cells do
+		local kind = if item.col.id == "forge" then "is-forge" else "is-provider"
+		table.insert(groups, U.el("span", { class = "ar-lgroup " .. kind, key = item.col.id }, {
+			U.el("span", { class = "ar-picon" }, { U.icon(item.col.icon) }),
+			U.div("ar-lbits", bit_nodes(item.cell), "bits"),
 		}))
-		table.insert(titles, item.facts.title or (item.p.label .. ": " .. table.concat(texts, " · ")))
+		table.insert(titles, item.cell.title)
 	end
-	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
-	if f ~= nil and (f.pr > 0 or f.is > 0) then
-		local bits: { any } = {}
-		if f.pr > 0 then table.insert(bits, bit("is-pr", U.plural(f.pr, "PR", "PRs"), "pr")) end
-		if f.is > 0 then table.insert(bits, bit("is-issue", U.plural(f.is, "issue", "issues"), "is")) end
-		table.insert(groups, U.el("span", { class = "ar-lgroup is-forge", key = "forge" }, {
-			U.el("span", { class = "ar-picon" }, { U.icon("merge") }),
-			U.div("ar-lbits", bits, "bits"),
-		}))
-		table.insert(titles, U.plural(f.pr, "open PR", "open PRs") .. " · " .. U.plural(f.is, "open issue", "open issues"))
-	end
-	if #groups == 0 then return nil end
 	return U.el("div", { class = "ar-player is-work", key = "work", title = table.concat(titles, " · ") }, groups)
 end
 
@@ -526,7 +541,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		name_node.p.title = "Open the project's page"
 	end
 	table.insert(children, name_node)
-	local git = header_facts(project.cwd, project.working, ctx)
+	local git = header_facts(project.cwd, ctx)
 	if git ~= nil then table.insert(children, git) end
 	if fold then
 		local summary = Projects.summary(box.rows)
@@ -790,7 +805,7 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 			U.tile(repo.n, ctx.logos, label, ctx.settings),
 			U.text("ar-pname", label, "name"),
 		}
-		local git = header_facts(repo.c, 0, ctx)
+		local git = header_facts(repo.c, ctx)
 		if git ~= nil then table.insert(kids, git) end
 		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
 		table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. label, "new-here=" .. repo.c, "is-plus"))
@@ -878,7 +893,49 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 	return U.keep_scroll("ar-projects is-grouped", children, "projects", ctx.ui.search_open == true)
 end
 
+-- What one card stands for (dev/composable-projects-view.md): `project`
+-- (today's cards) or `layer` (lib/v_layer_cards.luau), `ui.pivot`, saved.
+function Projects.pivot(ctx: C.ViewCtx): string
+	return Proto.pivot(ctx)
+end
+
+-- The cards by layer: the rows are the project cards' folders in their
+-- order (find, pins and areas applied), then, with the repos chip on and no
+-- search, the repositories without a card.
+local function layer_render(ctx: C.ViewCtx): any
+	local list = ctx.list
+	if list == nil then
+		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
+	end
+	local rows: { LayerCards.Row } = {}
+	local shown: { [string]: boolean } = {}
+	for _, box in layout(ctx) do
+		local cwd = box.project.cwd
+		if cwd ~= nil and box.project.name ~= "" and not shown[cwd] then
+			shown[cwd] = true
+			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name })
+		end
+	end
+	if layer_on(ctx, "repos") and ctx.layers ~= nil and not Search.active(ctx.ui) then
+		for _, repo in ctx.layers.repos do
+			if not shown[repo.c] then
+				shown[repo.c] = true
+				table.insert(rows, { cwd = repo.c, name = repo.n, act = "git=" .. repo.c })
+			end
+		end
+	end
+	local cols = columns(ctx)
+	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, Proto.design(), bit_nodes)
+	if children == nil then
+		local text = if #cols == 0 then "No layer is on" elseif Search.active(ctx.ui) then "The filter hides projects" else "No layer has facts about these projects"
+		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true)
+	end
+	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true)
+end
+
 function Projects.render(ctx: C.ViewCtx): any
+	columns_ctx = nil
+	if Projects.pivot(ctx) == "layer" then return layer_render(ctx) end
 	local list = ctx.list
 	local boxes, heights = layout(ctx)
 	local repos: RepoCard? = nil
@@ -925,6 +982,8 @@ export type Entry = { pane: number?, file: string?, path: string, box: number }
 -- last closed session). A folded card has none.
 function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
+	-- Cards by layer have no agent or session lines yet.
+	if Projects.pivot(ctx) == "layer" then return out end
 	local boxes = layout(ctx)
 	for _, box in boxes do
 		if folded(box.project, ctx) then

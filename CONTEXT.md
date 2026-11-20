@@ -119,3 +119,28 @@ _Avoid_: kill, dismiss, remove
 The responsibility to land or close a child. It lies with whoever the child
 reports to: its parent for a worker, you for any other child.
 _Avoid_: ownership, responsibility (alone)
+
+## The projects view
+
+**Layer**:
+One source of facts about folders that Projects shows while its chip is on:
+Git, Forge, or a layer provider. Repos is a chip too, but it adds folders,
+not facts about them.
+_Avoid_: integration, source (alone), plugin
+
+**Fact**:
+One short thing a layer says about one folder, such as `●3`, `2 PRs` or
+`P0 1`. A layer's facts about one folder are read together.
+_Avoid_: bit, badge, chip (a chip turns a layer on)
+
+**Pivot**:
+What one card in Projects stands for: a project (cards by project, each
+with its agents and the layers' facts about its folder) or a layer (cards
+by layer, each with a line for each folder the layer has facts about). The
+chips, find and the areas apply to both.
+_Avoid_: mode, view (Agents and Projects are the views), layout
+
+**Weight**:
+How much a layer's facts about one folder call for you. Cards by layer list
+the heaviest first.
+_Avoid_: priority (a tracker's own word), rank, score

@@ -1,0 +1,43 @@
+#!/bin/bash
+# PROTOTYPE (layer cards): Simul on the fixture in the sandbox `layercards`,
+# in the projects view with the Git, Tracker and Forge chips on, cards by layer.
+# [ ] switch designs, { } devices.
+#   run [start|sync|stop]
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+export SIMUL_FIXTURE=1 SIMUL_FIXTURE_SCENARIO=baseline
+sb=$HOME/@dev/tern-plugins/tools/tern-sandbox
+t() { "$sb" --front --plugin "$root" layercards "$@"; }
+case ${1:-start} in
+start)
+  t start
+  # New sandbox configs open Tern's sign-in welcome (Esc closes it), then its
+  # permission guide (Done closes it without asking for a permission).
+  sleep 1
+  t key escape
+  for ((i=0; i<10; i++)); do
+    if t ctl tree 'button.mdl-cancel' | jq -e '.nodes[]? | select(.text == "Done")' >/dev/null; then
+      t click 'button.mdl-cancel'; break
+    fi
+    sleep .3
+  done
+  for ((i=0; i<30; i++)); do
+    if t ctl tree '[title="Projects"]' | jq -e '.count > 0' >/dev/null; then break; fi
+    sleep .2
+  done
+  t key 2
+  for ((i=0; i<30; i++)); do
+    if t ctl tree '.ar-lchip[title^="Open tickets"]' | jq -e '.count > 0' >/dev/null; then break; fi
+    sleep .2
+  done
+  for chip in 'Branch, changed' 'Open tickets' 'Open pull'; do
+    if t ctl tree ".ar-lchip[title^=\"$chip\"]" | jq -e '.count > 0' >/dev/null &&
+      ! t ctl tree ".ar-lchip.is-on[title^=\"$chip\"]" | jq -e '.count > 0' >/dev/null; then
+      t click ".ar-lchip[title^=\"$chip\"]"; sleep .5
+    fi
+  done
+  t click '.ar-lchip.is-pivot[title="Cards by layer"]' || true
+  ;;
+sync|stop) t "$1" ;;
+*) echo 'Usage: run [start|sync|stop]' >&2; exit 2 ;;
+esac

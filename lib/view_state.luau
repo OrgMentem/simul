@@ -10,6 +10,8 @@ local FIELDS: { [string]: string } = {
 	open = "number", open_in_projects = "boolean", cursor_file = "string",
 	editing = "number", choosing = "number", search_open = "boolean",
 	repos_all = "boolean", crew_active = "number", answer_input = "table",
+	-- The projects view's pivot, `project` or `layer` (lib/v_projects.luau).
+	pivot = "string",
 	folds = "table", checks = "table",
 	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
 	-- the lane toggle's hold lists.

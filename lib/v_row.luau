@@ -185,6 +185,28 @@ local function lane_mark(lane: string, n: number): any
 	return U.text("ar-row-still", "✳", "i")
 end
 
+-- On Projects the lane toggle is the pivot (dev/composable-projects-view.md):
+-- two halves, cards by project and cards by layer, the current one lit; a
+-- tap switches. Its hold stays the lane toggle's.
+local function pivot_toggle(ctx: C.ViewCtx, hold: { any }, held_title: string): any
+	local current = require("./v_projects").pivot(ctx)
+	local kids: { any } = {}
+	local next_id = "project"
+	for _, p in Top.PIVOTS do
+		local on = current == p.id
+		if not on then next_id = p.id end
+		table.insert(kids, U.div("ar-row-half is-pivot" .. (if on then " is-on" else ""), { U.icon(p.icon) }, p.id))
+	end
+	local title = if next_id == "layer" then "Cards by layer" else "Cards by project"
+	return U.el("button", {
+		key = "lane",
+		class = "ar-row-lane ar-row-lt is-pivot",
+		title = title .. (if #hold > 0 then " · touch and hold for " .. held_title else ""),
+		attrs = { ["aria-label"] = title },
+		actions = { click = "pivot=" .. next_id, hold = if #hold > 0 then hold else nil },
+	}, kids)
+end
+
 -- Two halves: the lane shown, lit, with its word and the open card's place
 -- (`2/6`, ticking as the carousel rolls), and the lane a tap goes to, its
 -- glyph and count. A count that went up pops (keyed by the count).
@@ -230,6 +252,10 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	end
 	for _, row in lanes do
 		table.insert(hold, row)
+	end
+	local held_title = if #left > 0 then "the agents you left and idle" else "idle"
+	if not agents and require("../prototype/layer-cards/proto").toggle() then -- PROTOTYPE (layer cards)
+		return pivot_toggle(ctx, hold, held_title)
 	end
 	return U.el("button", {
 		key = "lane",

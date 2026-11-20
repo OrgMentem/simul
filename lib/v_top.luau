@@ -77,8 +77,31 @@ function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	return out
 end
 
+-- The pivot (dev/composable-projects-view.md): what a projects card stands
+-- for, cards by project or cards by layer (`pivot=project|layer`). Each is
+-- an icon chip, the current one lit; the narrow row's lane toggle has the
+-- same pair (lib/v_row.luau).
+Top.PIVOTS = {
+	{ id = "project", icon = "folder", title = "Cards by project" },
+	{ id = "layer", icon = "columns", title = "Cards by layer" },
+}
+
 function Top.layers(ctx: C.ViewCtx): any
 	local chips: { any } = {}
+	if require("../prototype/layer-cards/proto").toggle() then -- PROTOTYPE (layer cards)
+		local current = require("./v_projects").pivot(ctx)
+		for _, p in Top.PIVOTS do
+			local act = "pivot=" .. p.id
+			local node = U.el("button", {
+				key = "pivot-" .. p.id,
+				class = "ar-lchip is-pivot" .. (if current == p.id then " is-on" else ""),
+				title = p.title,
+				attrs = { ["aria-label"] = p.title },
+				actions = { click = act },
+			}, { U.icon(p.icon) })
+			table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, act) else node)
+		end
+	end
 	for _, layer in Top.layer_list(ctx) do
 		local node = U.el("button", {
 			key = layer.name,

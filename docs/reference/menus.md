@@ -14,7 +14,7 @@ card menu while a field is open, use the card's header instead.
 | **Snooze** | Return to a needs-you agent later, before its cache expires or omp compacts it. |
 | **Mark as done** | Move a needs-you agent to idle without closing its pane. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
-| **Review the restart** | Review an idle agent that runs an older omp. |
+| **Restart on omp** *version*… | Restart an idle agent that runs an older omp on the newest omp. A sheet asks you to confirm first. The entry reads **Restart on newer omp…** when Simul does not know the version. |
 | **Restart it (Tern stopped drawing it)** | Restart an undrawn omp after it leaves the needs-you lane. In that lane, use the card's restart button. |
 | **Join parent's crew** | Make a spawned omp session report to its parent instead of to you. |
 | **Leave crew (reports to you)** | Make a spawned crew member report to you. |

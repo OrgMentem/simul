@@ -111,7 +111,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "K" }, label = "This tier's first card, or the tier before", act = "tier-prev", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "i" }, label = "Interrupt", act = "sheet-interrupt", when = "working" },
 	{ scope = "cards", keys = { "g" }, label = "Its folder in the git block", act = "git-agent", when = "card" },
-	{ scope = "cards", keys = { "r" }, label = "Restart review", act = "sheet-restart", when = "outdated" },
+	{ scope = "cards", keys = { "r" }, label = "Restart older omp", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "r" }, label = "Restart it (Tern stopped drawing it)", act = "sheet-restart", when = "undrawn" },
 	{ scope = "cards", keys = { "esc" }, label = "Close the card", act = "close-card", when = "open" },
 	-- A dialog read from the agent's pane: the card answers it (lib/ask.luau).

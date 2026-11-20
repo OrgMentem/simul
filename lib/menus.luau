@@ -212,7 +212,13 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
 		table.insert(out, item("sheet-restart=" .. pane, "Restart it (Tern stopped drawing it)"))
 	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
-		table.insert(out, item("sheet-restart=" .. pane, "Review the restart"))
+		-- Names the action and its target (user, 2026-11-20: "Review the
+		-- restart" meant nothing to most users); the sheet still confirms.
+		if omp.latest ~= nil then
+			table.insert(out, item("sheet-restart=" .. pane, "Restart on omp " .. omp.latest .. "…"))
+		else
+			table.insert(out, item("sheet-restart=" .. pane, "Restart on newer omp…"))
+		end
 	end
 	-- Leave crew and join crew (CONTEXT.md): only for an agent that something
 	-- spawned. One that reports to you joins its parent's crew; one that

@@ -98,7 +98,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `K` | This tier's first card, or the tier before |
 | `i` | Interrupt |
 | `g` | Its folder in the git block |
-| `r` | Restart review |
+| `r` | Restart older omp |
 | `r` | Restart it (Tern stopped drawing it) |
 | `esc` | Close the card |
 | `⌃1–8` | Answer with that option |

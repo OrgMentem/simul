@@ -896,7 +896,7 @@ do
 	for _, row in Route.rows(Route.state(lost)) do
 		labels[row.label] = true
 	end
-	check("the dock offers its restart, not the review, on that card", labels["Restart it (Tern stopped drawing it)"] == true and labels["Restart review"] == nil)
+	check("the dock offers its restart, not the review, on that card", labels["Restart it (Tern stopped drawing it)"] == true and labels["Restart older omp"] == nil)
 end
 
 -- A start in flight is asked once (S6) ------------------------------------------------------------------

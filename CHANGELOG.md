@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.187.2
+
+- **The restart entries say what they do** (user, 2026-11-20: "Review
+  the restart" meant nothing to most users). The card menu's entry reads
+  **Restart on omp** *version*… (**Restart on newer omp…** when the
+  version is not known); the Mac dock's `r Restart review` reads
+  `r Restart older omp`, as the phone's view switch does. Both still open
+  the confirm sheet.
+
 ## Changes in 0.187.1
 
 - **Back to 0.186.6's plain rows and pills** (user, 2026-11-20, on

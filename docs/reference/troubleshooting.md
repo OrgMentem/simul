@@ -4,8 +4,8 @@
 
 Updating omp does not change a running session. To restart idle agents:
 
-1. On the Mac, choose **Restart review** (`r`) in the dock. On the phone, hold the view switch and choose **Restart older omp · N**.
-2. Check the listed agents and their current and target versions. To review just one agent, use **Review the restart** in its card menu.
+1. On the Mac, choose **Restart older omp** (`r`) in the dock. On the phone, hold the view switch and choose **Restart older omp · N**.
+2. Check the listed agents and their current and target versions. To restart just one agent, use **Restart on omp** *version* in its card menu.
 3. Use Tab or the arrow keys to move from **Cancel** to the restart button. Press Enter to confirm. Escape or a click outside cancels.
 4. Read the result in the notice. The restart resumes the same session with the same flags.
 

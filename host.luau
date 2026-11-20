@@ -1120,6 +1120,41 @@ local function classify_model(): string?
 	return if model == "off" then nil else model
 end
 
+-- The turns the classifier did not answer (a timeout, omp skipped after a
+-- recent failure, an answer of the wrong shape), by pane. Each keeps the
+-- phrase rules' reason until a later read answers: a reason that stayed final
+-- let one omp timeout cost every turn that finished in classify.sh's ten
+-- minutes of skipping its classifier marks for good, as the stored reason was
+-- reused on each reload (user, daemon restart, 2026-11-20). `due` is when the
+-- turn is read again (math.huge while it waits in `pending`); `tries` counts
+-- the reads that got no answer.
+local missed_turns: { [number]: { turn: string, tries: number, due: number } } = {}
+
+-- Notes a read of `turn` that got no answer: it is read again after
+-- TIME.classify_retry_s, at most LIMIT.classify_tries reads in all.
+local function missed(pane: number, turn: string)
+	local before = missed_turns[pane]
+	local tries = (if before ~= nil and before.turn == turn then before.tries else 0) + 1
+	missed_turns[pane] = if tries < Contracts.LIMIT.classify_tries
+		then { turn = turn, tries = tries, due = tern.now() + Contracts.TIME.classify_retry_s * 1000 }
+		else nil
+end
+
+-- Notes an answer for `turn`. omp answers again, so the other missed turns
+-- need not wait out their delay.
+local function answered(pane: number, turn: string)
+	local before = missed_turns[pane]
+	if before ~= nil and before.turn == turn then
+		missed_turns[pane] = nil
+	end
+	local now = tern.now()
+	for _, entry in missed_turns do
+		if entry.due ~= math.huge then
+			entry.due = math.min(entry.due, now)
+		end
+	end
+end
+
 -- Starts the classifier for one finished turn. `input` is what it reads
 -- (Transcript.classify_input); `replies` (the turn's complete replies, oldest
 -- first) are for the phrase rules, which answer when it gives none. Returns
@@ -1134,10 +1169,13 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
 	local function answer(reason: Contracts.Reason?, via: string)
 		if not primary.owns() then return end
-		-- No usable answer (nil): the phrase rules decide.
+		-- No usable answer (nil): the phrase rules decide, until a later read.
 		local final: Contracts.Reason = reason or Reasons.rules(replies, reasons_facts)
 		if reason == nil then
 			via = "rules"
+			missed(pane, turn)
+		else
+			answered(pane, turn)
 		end
 		warn_once("classify-" .. via, "reasons answered via", via)
 		record(pane, turn, final, facts)
@@ -1285,6 +1323,9 @@ kick_classify = function()
 					return
 				end
 			else
+				-- Nothing for the classifier to read, or the setting is off: the
+				-- phrase rules are this turn's reason, not a miss.
+				missed_turns[best_pane] = nil
 				record(best_pane, best.turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
 				publish_turns()
 			end
@@ -1310,6 +1351,12 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		if seed.turn == turn and settled[pane] == nil then
 			settled[pane] = seed
 			attempted[pane] = turn
+			-- A stored phrase-rules reason may be a turn the classifier missed
+			-- before the reload: it is read again (retry_missed drops it while
+			-- the classifier is off).
+			if seed.reason.source == "rules" then
+				missed_turns[pane] = { turn = turn, tries = 0, due = tern.now() }
+			end
 		end
 	end
 	local known = settled[pane]
@@ -1343,6 +1390,28 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		kick_classify()
 	else
 		record(pane, turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
+	end
+end
+
+-- Queues each missed turn again once it is due, while it is still its pane's
+-- finished turn with the phrase rules' reason and the classifier is on. The
+-- card keeps that reason until the answer comes.
+local function retry_missed(current: { [number]: Link })
+	if next(missed_turns) == nil then
+		return
+	end
+	local on = CLASSIFY and classify_model() ~= nil
+	local now = tern.now()
+	for pane, entry in missed_turns do
+		local link = current[pane]
+		local facts = if link ~= nil then link.facts else nil
+		local known = settled[pane]
+		if not on or facts == nil or facts.turn ~= entry.turn or known == nil or known.turn ~= entry.turn or known.reason.source ~= "rules" then
+			missed_turns[pane] = nil
+		elseif entry.due <= now and pending[pane] == nil then
+			entry.due = math.huge
+			pending[pane] = { turn = entry.turn, at = facts.turn_at or 0 }
+		end
 	end
 end
 
@@ -1534,6 +1603,7 @@ local function drop_pane(pane: number)
 	settled[pane] = nil
 	attempted[pane] = nil
 	pending[pane] = nil
+	missed_turns[pane] = nil
 	logged_turn[pane] = nil
 	carried_cache[pane] = nil
 	carried_turns[pane] = nil
@@ -1556,6 +1626,7 @@ local function step_turns()
 		for pane, link in current do
 			if link.facts ~= nil then settle(pane, link.facts) end
 		end
+		retry_missed(current)
 		kick_classify()
 	end
 	publish_turns()
@@ -3208,7 +3279,7 @@ local function elect_primary()
 		Proc.restore_at = -math.huge
 		published, turns_published, parked_published, versions_published, background_published, cli_published = "", "", "", "", "", ""
 		turns_dirty, Proc.dirty = true, true
-		stored, settled, attempted, pending = {}, {}, {}, {}
+		stored, settled, attempted, pending, missed_turns = {}, {}, {}, {}, {}
 		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
 	end
 	was_primary = owns

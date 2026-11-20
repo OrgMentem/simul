@@ -332,6 +332,7 @@ Contracts.LIMIT = {
 	-- The classifier (Contracts.CLASSIFY): the turn's visible text it reads,
 	-- the end kept when longer, and the requests a reason keeps.
 	classify_text = 20000,
+	classify_tries = 3, -- reads of one turn the classifier did not answer (TIME.classify_retry_s apart)
 	requests = 6,
 	request_options = 8, -- the options a request keeps (Contracts.request_options)
 	request_option = 120, -- one such option's words
@@ -382,6 +383,10 @@ Contracts.TIME = {
 	receipt_last = 12, -- transcript messages read per receipt check
 	classify_total_s = 20, -- the host's call to the classifier (omp itself gets classify_omp_s there)
 	classify_omp_s = 14, -- GLM 5.3: median 1.9 s, p90 4.7 s (2026-11-08), plus omp's start (0.5 to 3.5 s)
+	-- A turn the classifier did not answer keeps the phrase rules' reason and is
+	-- read again after this, past tools/classify.sh's OMP_SKIP_S (600 s) of no
+	-- omp after a transport failure; sooner once another turn gets an answer.
+	classify_retry_s = 660,
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,

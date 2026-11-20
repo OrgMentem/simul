@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.188.1
+
+- **A turn the classifier missed is read again** (user, 2026-11-20:
+  "after restarting tern daemon, my cards are missing their annotations
+  from the classifier"). After the daemon restart, one omp call timed out
+  at 21:20:51. `tools/classify.sh` then skipped omp for ten minutes, so
+  every turn that finished in that time got the phrase rules: no request
+  marks, no **decide** or **+N**. The host stored that reason and used it
+  again on each reload, so the marks never came back. Now a turn that gets
+  the phrase rules because the classifier gave no answer is read again
+  after 11 minutes (`TIME.classify_retry_s`), or at once when another
+  turn gets an answer. A turn gets at most 3 reads (`LIMIT.classify_tries`).
+  The card keeps the phrase rules' reason until the answer comes. After a
+  reload, a stored phrase-rules reason is read again once while the
+  classifier is on, so the cards from the restart get their marks back.
+  A turn with no text for the classifier, or with the classifier off,
+  keeps the phrase rules and is not read again.
+
 ## Changes in 0.188.0
 
 - **Projects pivots: cards by project or cards by layer** (user,

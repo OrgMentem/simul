@@ -866,7 +866,17 @@ do
 	local wctx = ctx_of({ lane = "working", cursor = { working = 105 } })
 	local working = card_of(app_of(wctx), by_pane(wctx.list, 105))
 	local whead = Fake.by_key(Fake.by_key(working, "main"), "head")
-	check("a working card: spinner, mark, title; no reason pill and no meta line", whead.c[1].k == "spinner" and whead.c[2].p.key == "mark" and whead.c[3].p.key == "title" and pill_of(working) == nil and Fake.by_key(working, "meta") == nil)
+	local wmark = Fake.by_key(whead, "mark")
+	local spin = if wmark ~= nil then Fake.by_key(wmark, "spin") else nil
+	check("a working card: the mark with the spinner on its corner, then the title; no reason pill and no meta line", whead.c[1].p.key == "mark" and whead.c[2].p.key == "title" and spin ~= nil and spin.c[1].k == "spinner" and spin.p.title == "Working 12m" and Fake.has_class(wmark, "has-badge") and pill_of(working) == nil and Fake.by_key(working, "meta") == nil)
+	local bare = ctx_of({ lane = "working", cursor = { working = 105 } })
+	by_pane(bare.list, 105).project = ""
+	local bhead = Fake.by_key(Fake.by_key(card_of(app_of(bare), by_pane(bare.list, 105)), "main"), "head")
+	check("a working card with no project leads its row with the spinner", bhead.c[1].k == "spinner" and Fake.by_key(bhead, "mark") == nil)
+	local still = ctx_of({ lane = "working", cursor = { working = 105 } })
+	by_pane(still.list, 105).state = "idle"
+	local shead = Fake.by_key(Fake.by_key(card_of(app_of(still), by_pane(still.list, 105)), "main"), "head")
+	check("a working-lane card that is not working has no spinner and no lamp; its age says its state", Fake.find(shead, function(n) return n.k == "spinner" end) == nil and #Fake.by_class(shead, "ar-lamp") == 0 and string.sub(Fake.by_key(shead, "age").p.text, 1, 4) == "Idle")
 	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "Working 12m")
 	local fresh = ctx_of({ lane = "working", cursor = { working = 105 } })
 	by_pane(fresh.list, 105).since = fresh.now - 20

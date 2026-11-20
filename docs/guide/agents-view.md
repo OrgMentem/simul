@@ -54,7 +54,8 @@ Click a lane name to move the cursor there. The highlighted card receives your k
 
 The project mark comes before the session title. Hover over the mark for the project name.
 The title includes the agent's icon and tag. Open the card to read a long title in full.
-Ages use minutes, hours, or days. A spinner beside the mark means the agent is working.
+Ages use minutes, hours, or days. A spinner on the corner of the mark means the agent is working.
+Without a mark, the spinner comes before the title.
 A **↳** names the parent or the agent that started this turn. Click it to open that agent.
 
 On a Needs you card, a badge on the mark gives the reason. Without a mark, the badge sits beside the title.

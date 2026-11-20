@@ -231,8 +231,8 @@ end
 -- the column"). In the agents view a needs-you or working card has no meta
 -- line under its title: its facts move into the header row.
 --   lead   the project's mark (U.tile, in the project's colour as on the
---          projects view), after a working card's lamp; the project's name in
---          its tooltip. The unknown project has none.
+--          projects view); the project's name in its tooltip. The unknown
+--          project has none.
 --   trail  the age as small text (a working-lane card that is not working
 --          says its state: `idle 2m`), its state and age in its tooltip. A
 --          needs-you card has no age (its cache bar says how long).
@@ -244,8 +244,14 @@ end
 --          has the whole label, the age and `by rules` when the rules gave
 --          the reason. `words` are the glyph and label with open to-dos as
 --          `4/6`, which lead the card's need line (needs_card); a card with
---          no need line shows the badge alone. A working card has neither:
---          its lane says working.
+--          no need line shows the badge alone.
+--   spin   a working agent's spinner (0.189.0; user, 2026-11-20, prototype
+--          work-badge design D: "what if they aren't within a pill - just the
+--          spinner overlay?"). It sits bare on the tile's top right corner,
+--          where a needs-you card has its badge, at 110 %, in the accent
+--          colour; it leads the row when the agent has no project. A
+--          working-lane card that is not working has none: its age says
+--          `idle 2m`.
 -- nil in the projects view: its card keeps the meta line (the project card
 -- around it already names the project).
 export type HeadParts = { lead: { any }, trail: { any }, words: any? }
@@ -322,6 +328,13 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local badge, words = nil, nil
 	if needs then
 		badge, words = reason_marks(ctx, agent, said)
+	elseif agent.state == "working" then
+		if holder ~= nil then
+			holder.p.class ..= " has-badge"
+			table.insert(holder.c, U.el("span", { class = "ar-hd-badge is-spin", key = "spin", title = said }, { U.lamp("working") }))
+		else
+			table.insert(lead, 1, U.lamp("working"))
+		end
 	end
 	if badge ~= nil then
 		if holder ~= nil then
@@ -1643,10 +1656,10 @@ end
 -- `fill`: the card is open in a lane, where the carousel gives it the lane's
 -- room (fill_box).
 local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean): { any }
-	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
+	-- The agents view draws the spinner on the tile (Card.head_parts); the
+	-- projects view, which mixes states, keeps the lamp before the title.
 	local parts = Card.head_parts(ctx, agent)
-	local lead = if parts ~= nil then parts.lead else {}
-	table.insert(lead, 1, lamp)
+	local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" then "working" else "idle") }
 	local trail = if parts ~= nil then parts.trail else {}
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then

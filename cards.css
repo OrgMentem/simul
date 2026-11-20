@@ -179,6 +179,24 @@
 .sf-region[data-surface='plugin.simul.roster'] .ar-hd-tile.has-badge > .ar-hd-badge .ar-hd-ri.is-dot {
 	margin: 0;
 }
+/* A working agent's spinner on the same corner (0.189.0; user, 2026-11-20,
+   prototype work-badge design D): bare, in the accent colour in both
+   themes, at 110 % of Tern's starburst (about 16px), which keeps its own
+   frame strip. A disc made the glyph too small to read. */
+.ar-hd-tile.has-badge > .ar-hd-badge.is-spin {
+	top: -7px;
+	right: -7px;
+	width: 16px;
+	height: 16px;
+	background: none;
+	box-shadow: none;
+	color: var(--sf-c-accent);
+}
+.sf-region[data-surface='plugin.simul.roster'] .ar-hd-badge.is-spin .sf-spinner {
+	flex: none;
+	color: inherit;
+	transform: scale(1.1);
+}
 /* The reason's words lead the need line, in its tone: they float at its
    start, and the need's rule moves to the wrapper so it spans both. The
    float is under one need line (1.45 x 13px) tall, so the second line runs

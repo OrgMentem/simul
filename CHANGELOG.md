@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.189.0
+
+- **A working card's spinner sits on the project mark** (user,
+  2026-11-20: "for consistency between the needs you and working lanes …
+  move the tern loading animation … to a badge overlay on the project
+  icon"; of the prototype's discs: "they're too small. what if they aren't
+  within a pill - just the spinner overlay?"; then "build D"). In the
+  agents view, Tern's starburst no longer leads a working card's header:
+  it sits bare on the top right corner of the project mark, where a
+  needs-you card has its reason badge, at 110 % and in the accent colour,
+  with no disc. The title gets the spinner's room. A working card with no
+  project keeps the spinner at the start of the row. A working-lane card
+  that is not working has no lamp: its age already says `Idle 2m`. The
+  projects view, which mixes states, keeps the spinner before the title.
+  The spinner's tooltip gives the time in its state (`Working 12m`).
+
 ## Changes in 0.188.1
 
 - **A turn the classifier missed is read again** (user, 2026-11-20:

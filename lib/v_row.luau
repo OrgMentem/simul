@@ -294,9 +294,10 @@ local function projects_toggle(ctx: C.ViewCtx): any
 	local current = require("./v_projects").pivot(ctx)
 	local other = if current == "layer" then "project" else "layer"
 	local kids: { any } = {}
+	-- The lit half shows its word, the other its icon, as the lane toggle does.
 	for _, p in Top.PIVOTS do
 		local on = projects and current == p.id
-		table.insert(kids, U.div("ar-row-half is-pivot" .. (if on then " is-on" else ""), { U.icon(p.icon) }, p.id))
+		table.insert(kids, U.div("ar-row-half is-pivot" .. (if on then " is-on" else ""), { if on then U.text("ar-row-l", p.label, "l") else U.icon(p.icon) }, p.id))
 	end
 	local act = if projects then "pivot=" .. other else "pivot=" .. current
 	local title = if projects then (if other == "layer" then "Cards by layer" else "Cards by project") else "Projects"

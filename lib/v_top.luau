@@ -82,8 +82,8 @@ end
 -- an icon chip, the current one lit; the narrow row's lane toggle has the
 -- same pair (lib/v_row.luau).
 Top.PIVOTS = {
-	{ id = "project", icon = "folder", title = "Cards by project" },
-	{ id = "layer", icon = "columns", title = "Cards by layer" },
+	{ id = "project", icon = "folder", title = "Cards by project", label = "Projects" },
+	{ id = "layer", icon = "columns", title = "Cards by layer", label = "Layers" },
 }
 
 function Top.layers(ctx: C.ViewCtx): any

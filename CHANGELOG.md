@@ -4,9 +4,12 @@
 
 - **A pick in omp 19's ask card opens the next question** (user,
   2026-11-20: "why do i get radios for the first question and pills
-  thereafter?"). omp's own card does this (its `#Q`, omp 19.0.1); the
-  card's copy kept the first question open until a tap on another, so
-  every later question showed only as pills. Now a pick on a one-answer
+  thereafter?"). omp's own card does this on ⏎ (its `#Q`, omp 19.0.1), not
+  on a click: a probe on 2026-11-20 saw 6 of 6 click picks leave the
+  question open (`dev/research/ask-open-latency`). Simul advances on a tap,
+  as 0.184.0 did, because a phone has no ⏎. The card's copy kept the first
+  question open until a tap on another, so every later question showed
+  only as pills. Now a pick on a one-answer
   question folds it and opens the next; after the last question, the first
   one with no answer opens; with every question answered, the last pick's
   question stays open for Submit. A check on a many-answer question does

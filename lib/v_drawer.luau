@@ -1242,7 +1242,8 @@ function V.open(ui: C.Ui, pane: number, j: number, id: string)
 end
 
 -- On omp 19's card, a pick in field `j`'s one-answer choice opens the next
--- field and folds `j`, as omp's card does (its `#Q`, omp 19.0.1): after the
+-- field and folds `j`, as omp's card does on ⏎ (its `#Q`, omp 19.0.1; a click
+-- pick there does not advance: dev/research/ask-open-latency): after the
 -- last field, the first one with no answer; with every field answered, `j`
 -- stays open for Submit. A note on the pick: a hold on its row ("Add a
 -- note") before the tap, or a tap on its fold, which opens it again.

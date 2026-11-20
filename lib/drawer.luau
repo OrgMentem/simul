@@ -180,6 +180,7 @@ function Drawer.select(roster: any, ev: any): boolean
 	end
 	local h = hooks :: Hooks
 	local pane, node, row = VDrawer.target(roster.ui, ev.id, if type(ev.item) == "string" then ev.item else nil)
+	tern.log.warn("simul probe: select target", tostring(pane), if node ~= nil then tostring(node.kind) else "no node", if row ~= nil then string.format("field %s n %s other %s", tostring(row.field), tostring(row.n), tostring(row.other)) else "no row")
 	if pane == nil or node == nil then
 		return false
 	end

@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.190.1
+
+- **Probe: a tap after Other in the ask card** (user, 2026-11-20, on
+  0.190.0: "on q3 i tapped other, but then couldnt change back. and all
+  answers were then fixed - tapping highlighted the row but didnt
+  change"). A sandbox with a real omp 19.0.1, also at the keyboard's short
+  height, took a pick after Other every time, so the iPhone's path differs.
+  Temporary `simul probe:` log lines: each roster event (with the open
+  field), what a row's select resolves to (lib/drawer.luau), and each
+  change to the card's answers and its result (roster.luau
+  `form_change`). They go once the cause is known.
+
 ## Changes in 0.190.0
 
 - **Every question in omp 19's ask card is open** (user, 2026-11-20: "i

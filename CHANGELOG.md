@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.187.4
+
+- **A turn whose only requests are to wait or hold off is not asks**
+  (user, 2026-11-20, on the DISK card: "fix that too"). The classifier
+  read the report's tip "Do not point omp's archive folder at the NAS." as
+  a Wait or refrain request in 5 to 8 of 10 runs, and with no other
+  request the card asked. Now such requests do not make the turn `asks`;
+  the reason is `awaits` for an open wait, else `done`. A wait request
+  beside any other request stays, and the card still marks none. With
+  0.187.3, all 10 stored answers for that turn read as `done`. On the card
+  bench (200 turns, three runs on 2026-11-19 and three on 2026-11-20), no
+  turn had only wait requests, so nothing else changes. A prompt rule that
+  called advice no request was measured and dropped: it removed the tip in
+  10 of 10 runs, but every run lost a required decision (`t020`, "Do you
+  want me to do items 1 and 2 now", answered yes) and `t037`'s steps.
+
 ## Changes in 0.187.3
 
 - **A wait that the turn already answered no longer reads as awaits**

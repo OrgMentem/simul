@@ -255,10 +255,19 @@ do
 		{ quote = "x", category = 3 }, { quote = "y", category = 4 }, { quote = "Or keep SQLite?", category = 2 }, { quote = "Which database should we use?", category = 1 },
 	})
 	check("main request: decide, tell, sign in, do, wait in that order", group_of_each ~= nil and group_of_each.need == "Which database should we use?")
-	for category, kind in { "decide", "inform", "check", "sign_in", "run", "change", "use", "contact", "wait" } do
+	for category, kind in { "decide", "inform", "check", "sign_in", "run", "change", "use", "contact" } do
 		local reason = ask({ { quote = "The build is done.", category = category } })
 		check("category " .. category .. " is " .. kind, reason ~= nil and (reason.requests :: { C.Request })[1].kind == kind)
 	end
+	-- A refrain alone asks for no action (2026-11-20: a report's tip, "Do
+	-- not point omp's archive folder at the NAS.", came back as category 9).
+	local refrain = ask({ { quote = "The build is done.", category = 9 } })
+	check("requests that are all Wait or refrain are no asks: done", refrain ~= nil and refrain.kind == "done" and refrain.requests == nil and refrain.need == nil)
+	local refrain_wait = ask({ { quote = "The build is done.", category = 9 } }, { { quote = "I am waiting for the ledger agent to reply.", on = "ledger agent" } })
+	check("requests that are all Wait or refrain leave an open wait its awaits", refrain_wait ~= nil and refrain_wait.kind == "awaits")
+	local mixed_wait = ask({ { quote = "The build is done.", category = 9 }, { quote = "Or keep SQLite?", category = 2 } })
+	check("a wait request beside another request is kept", mixed_wait ~= nil and mixed_wait.kind == "asks" and #(mixed_wait.requests :: { C.Request }) == 2
+		and (mixed_wait.requests :: { C.Request })[1].kind == "wait")
 	-- Whitespace collapsed on both sides.
 	local spaced = ask({ { quote = "Which database should we use? Or keep SQLite?", category = 1 }, { quote = "Which   database\nshould we use?", category = 1 } })
 	check("a quote matches with its white space collapsed", spaced ~= nil and (spaced.requests :: { C.Request })[1].quote ~= "" and (spaced.requests :: { C.Request })[2].quote ~= "")

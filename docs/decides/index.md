@@ -44,6 +44,8 @@ Tap the chevron below a shortened reply to expand it; tap again to fold it.
 A classified turn with a request has the reason **asks**. The card can
 show up to six requests in the agent's order. An offer to do something
 with your permission counts as a request, even if you can skip it.
+A request only to wait or to hold off, such as "Do not click Restart
+again.", asks for no action: alone, it does not make the reason **asks**.
 
 The header shows the main request. See [Marks on a reply](../guide/replying.md#marks-on-a-reply)
 to find and answer individual requests.

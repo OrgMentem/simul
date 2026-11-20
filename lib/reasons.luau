@@ -339,10 +339,17 @@ end
 -- space collapsed) is not copied text: the request keeps its kind with `quote = ""`, and its
 -- quote is never a `need`. Entries that are not valid requests are dropped;
 -- when the model wrote some and none is valid, the answer is no answer.
---   requests: `asks`, `requests`, `need` = the main request's quote
---             (Contracts.main_request);
---   none, a wait on someone else (`waits`): `awaits`, `need` = its quote;
+--   a request to do something: `asks`, `requests`, `need` = the main
+--             request's quote (Contracts.main_request);
+--   else a wait on someone else (`waits`): `awaits`, `need` = its quote;
 --   neither: `done`.
+-- Requests that are all Wait or refrain ask for no action, so they do not
+-- make the turn `asks`; the card marks no wait request anyway. Seen
+-- 2026-11-20: a report's tip "Do not point omp's archive folder at the
+-- NAS." came back as the turn's only request, a refrain, in 5 to 8 runs of
+-- 10, and the card asked. A prompt rule that called advice no request
+-- removed it but lost requests the user answered on the card bench, which
+-- had no turn whose only requests were waits in six runs.
 -- A wait counts only when it is still open at the end of the turn: its quote
 -- is in a block after the last message that answers a wait (`Block.woke`).
 -- In a turn with no such message, a wait whose quote is not in the text is
@@ -399,11 +406,18 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 			})
 		end
 	end
-	if #requests > 0 then
+	local acts = false
+	for _, request in requests do
+		if request.kind ~= "wait" then
+			acts = true
+			break
+		end
+	end
+	if acts then
 		local main = C.main_request(requests) :: C.Request
 		return { kind = "asks", source = "classifier", need = if main.quote ~= "" then main.quote else nil, requests = requests }
 	end
-	if next(raw) ~= nil then
+	if #requests == 0 and next(raw) ~= nil then
 		return nil
 	end
 	-- The first block a wait can still be open in.

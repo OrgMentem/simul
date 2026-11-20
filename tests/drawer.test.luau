@@ -648,6 +648,61 @@ do
 		legend = open_legend()
 		check("card advance: a check keeps its field open", legend == "Checks to run", tostring(legend))
 	end
+	-- A folded field's summary is omp 19.0.1's (`#se`, `YLe`): picked pills
+	-- always show, in the options' order, and the first others fill to 4;
+	-- "+N" counts what is left, Other's pill included; an empty text field
+	-- shows its placeholder; a password shows dots.
+	do
+		local FOLD = 9244
+		local fold_spec = Form.parse('<form><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable"> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label><label><input type="radio" name="channel" value="gamma"> Gamma</label><label><input type="radio" name="channel" value="delta"> Delta</label><label><input type="radio" name="channel" value="epsilon"> Epsilon</label><label><input type="radio" name="channel" value="zeta"> Zeta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment" placeholder="Say  why"></label><label>Tier <input type="password" name="tier"></label></fieldset></form>')
+		FormAnswers.source = function(_pane: number): any
+			return fold_spec
+		end
+		local dialog = Ask.dialog(read)
+		local fields = (dialog.live :: C.Live).fields :: { C.FormField }
+		-- As the card's answers hold them (FormAnswers.dialog): every option.
+		fields[1].options = { "Stable", "Beta", "Gamma", "Delta", "Epsilon", "Zeta" }
+		fields[1].picked = { false, false, false, false, true, false }
+		fields[2].picked = { true, true }
+		fields[2].own = "lint  fix"
+		fields[4] = table.clone(fields[3])
+		fields[4].value = "pässwd"
+		local fold_ui = {}
+		-- Field `q`'s folded summary with field `open` open: each pill's or
+		-- line's text, "*" before an on pill.
+		local function summary(open: number, q: number): string
+			VDrawer.open(fold_ui, FOLD, open, tostring((dialog.tree :: any).id))
+			local fold_list = list_with(FOLD, dialog)
+			local drawn = VDrawer.card(ctx_of(fold_list, FOLD, fold_ui), Model.by_pane(fold_list.agents, FOLD) :: C.Agent, stub_field)
+			local out = {}
+			for _, entry in (if drawn ~= nil then paths(drawn, FOLD) else {}) do
+				local p = entry.node.p
+				if p.role == "omp.ask.fold" and p.actions.click == string.format("drawer-open=%d:%d", FOLD, q) then
+					local sum = Fake.by_key(entry.node, "sum")
+					local kids = if sum == nil then {} elseif sum.p.role == "omp.ask.pills" then sum.c else { sum }
+					for _, kid in kids do
+						table.insert(out, (if kid.p.on then "*" else "") .. tostring(kid.p.text or kid.p.spans[1].t))
+					end
+				end
+			end
+			return table.concat(out, "|")
+		end
+		local channel = summary(3, 1)
+		check("card fold: a pick past the fourth option shows, in order, and +N counts the rest",
+			channel == "Stable|Beta|Gamma|*Epsilon|+2", channel)
+		local checks = summary(3, 2)
+		check("card fold: Other's text is a pill on a many-answer field", checks == "*Lint|*Tests|*Other: lint fix", checks)
+		fields[1].own = "my own"
+		channel = summary(3, 1)
+		check("card fold: a radio field with a pick shows no Other pill", channel == "Stable|Beta|Gamma|*Epsilon|+2", channel)
+		fields[1].picked = {}
+		channel = summary(3, 1)
+		check("card fold: a radio field's Other text with no pick is its pill", channel == "Stable|Beta|Gamma|*Other: my own|+3", channel)
+		local comment = summary(1, 3)
+		check("card fold: an empty text field shows its placeholder", comment == "Say why", comment)
+		local tier = summary(1, 4)
+		check("card fold: a password shows dots", tier == "••••••", tier)
+	end
 	FormAnswers.source = was
 end
 

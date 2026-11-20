@@ -55,6 +55,9 @@ export type Field = {
 	value: string,
 	multiline: boolean,
 	password: boolean,
+	-- A text field's `placeholder` ("" for none): omp 19's card shows it in
+	-- the field's fold while it is empty.
+	placeholder: string,
 	required: boolean,
 	-- A text field's checks, as omp reads them (`type` lower case, "textarea"
 	-- for a textarea; the numbers from `min`, `max`, `minlength`,
@@ -892,6 +895,7 @@ local function new_field(kind: "one" | "many" | "text"): Field
 		value = "",
 		multiline = false,
 		password = false,
+		placeholder = "",
 		required = false,
 		type = "",
 	}
@@ -995,6 +999,7 @@ local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
 		field.label = spans_text(if #label > 0 then label else name_label(name))
 		field.value = value
 		field.multiline = true
+		field.placeholder = node.attrs["placeholder"] or ""
 		field.required = required
 		field.type = "textarea"
 		field.minlength = number_attr(node, "minlength")
@@ -1044,6 +1049,7 @@ local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
 	field.label = spans_text(if #label > 0 then label else name_label(name))
 	field.value = raw_value or ""
 	field.password = input_type == "password"
+	field.placeholder = node.attrs["placeholder"] or ""
 	field.required = required
 	field.type = input_type
 	field.min = number_attr(node, "min")

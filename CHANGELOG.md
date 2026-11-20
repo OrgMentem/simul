@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.189.1
+
+- **A folded question in omp 19's ask card is omp's own summary** (user,
+  2026-11-20: "build per your recommendations", after "how have we
+  deviated from the omp version?"). The card's fold was Simul's own and
+  had drifted from omp's; it is now a port of omp 19.0.1's (`#se` and
+  `#Ct` in `html-form/dialog.ts`, `YLe` in `native/ask-card.ts`, read
+  from its binary). A picked option always shows as a pill, in the
+  options' order, and the first others fill to 4: a pick on option 5 or
+  later showed no pill before, so the question looked unanswered but for
+  its ✓. "+N" counts every pill left out, Other's included. On a
+  one-answer question, Other's pill shows only while no option is picked;
+  a disabled option that is not picked shows no pill; labels, Other's
+  text and notes show on one line. An empty text field shows its
+  placeholder (lib/form.luau now reads `placeholder`), a password shows
+  dots, and a field is answered (✓, and in "N of M answered") only when
+  its text passes its checks; the count leaves out unnamed fields and
+  shows from two fields on. The card keeps the user's two differences: a
+  pill's whole label, wrapped (omp cuts it at 20 characters), and a pick
+  that opens the next question (omp moves on only on ⏎). Tests in
+  `tests/drawer.test.luau` (they fail before the change); a sandbox with
+  a real omp 19.0.1 showed a pick on the fifth of six options fold to
+  "Stable, Beta, Nightly, ✓ Long-term support, +2" and the placeholder in
+  the empty field.
+
 ## Changes in 0.189.0
 
 - **A working card's spinner sits on the project mark** (user,

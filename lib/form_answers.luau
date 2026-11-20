@@ -193,6 +193,14 @@ local function check(field: Form.Field, value: Value): (string?, boolean)
 	return nil, true
 end
 
+-- What omp says is wrong with text field `field` holding `text`; nil when
+-- nothing is, or when the store cannot tell (a `pattern`). omp 19's card
+-- marks a field answered only when its answer passes (lib/v_drawer.luau
+-- `answered`).
+function FormAnswers.text_error(field: Form.Field, text: string): string?
+	return (check(field, { picks = {}, other = false, own = "", text = text, notes = {} }))
+end
+
 -- omp's Submit: every field's check, by spec field index. A field the store
 -- cannot judge (a required one it does not know the value of, from a tab the
 -- pane never showed, or a pattern) is left to omp's own Submit.

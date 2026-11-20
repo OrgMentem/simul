@@ -75,6 +75,8 @@ local Route = require("../lib/route")
 check("cards by layer select no agent, so no agent shortcut acts on a hidden card; the cursor is kept",
 	Route.selected_pane({ view = "projects", pivot = "layer", cursor = { projects = 7 } } :: any) == nil
 		and Route.selected_pane({ view = "projects", cursor = { projects = 7 } } :: any) == 7)
+check("cards by layer give no session row a directory, so Enter resumes no hidden session",
+	Route.cursor_cwd({ ui = { view = "projects", pivot = "layer", cursor_file = "/s/a.jsonl", cursor = {} }, past = { ["/w"] = { { file = "/s/a.jsonl" } } } } :: any) == nil)
 
 if failures > 0 then
 	print(tostring(failures) .. " failed")

@@ -5403,10 +5403,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- toggle).
 		if value == "project" or value == "layer" then
 			ui.pivot = value
-			-- Cards by layer draw no agent card: an agent card open in the
-			-- projects view closes; the cursor stays for the way back.
+			-- Cards by layer draw no agent card: the card open in Projects
+			-- leaves Projects (Agents keeps it open); the cursor stays.
 			if value == "layer" and ui.open_in_projects == true then
-				ui.open, ui.open_in_projects = nil, nil
+				ui.open_in_projects = nil
 			end
 			set_view(roster, "projects")
 			if value == "project" then

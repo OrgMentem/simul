@@ -197,6 +197,8 @@ end
 -- The directory of the project card that holds the projects cursor: the card
 -- of its past session's line, or of its agent's line. nil outside a card.
 function Route.cursor_cwd(ctx: C.ViewCtx): string?
+	-- Cards by layer show no session line: no shortcut acts on a hidden one.
+	if ctx.ui.view == "projects" and ctx.ui.pivot == "layer" then return nil end
 	local file = ctx.ui.cursor_file
 	if file ~= nil then
 		for cwd, sessions in ctx.past or {} do

@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.187.6
+
+- **A long answer pill in the ask card wraps onto more lines** (user,
+  2026-11-20, of 0.187.5's pills: "see the problem?"). The "…" kept the
+  pill inside the card but hid the end of the option. Now the label wraps,
+  as the open field's radio rows do. The radius is half the one-line
+  height, so a one-line pill keeps its round ends. In a 390 px phone
+  sandbox, two long pills drew on two lines each (56 px high) inside the
+  358 px row; at 1280 px they stayed on one line.
+
 ## Changes in 0.187.5
 
 - **A long answer pill in the ask card stays inside the card** (user,

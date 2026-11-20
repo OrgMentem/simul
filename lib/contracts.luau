@@ -766,11 +766,8 @@ export type FormField = {
 	notes: { [string]: string }?,
 	-- omp 19 folds every field but the one it shows open: a folded choice
 	-- shows its options as pills (only the first few, and no sign of
-	-- checkboxes against radios), and while one is picked, the note of the
-	-- first picked option that has one (`fold_note`), with no option named,
-	-- so it never counts as one of `notes`.
+	-- checkboxes against radios).
 	folded: boolean?,
-	fold_note: string?,
 }
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.

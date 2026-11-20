@@ -497,10 +497,16 @@ do
 		return out
 	end
 	local opened = in_role("omp.ask.open")
-	local legend = in_role("omp.ask.legend")[1]
+	local legends = {}
+	for _, node in in_role("omp.ask.legend") do
+		table.insert(legends, node.p.spans[1].t)
+	end
 	local radios = in_role("omp.ask.option")
-	check("card: omp's open field is open in the card, with its legend and options",
-		#opened == 1 and legend ~= nil and legend.p.spans[1].t == "Pick one channel" and #radios == 3 and radios[1].p.tone == "accent", tostring(#radios))
+	check("card: every field is open in the card, each fieldset with its legend, and nothing folds",
+		#opened == 3 and table.concat(legends, "|") == "Pick one channel|Checks to run|Text" and #in_role("omp.ask.fold") == 0 and #in_role("omp.ask.pill") == 0,
+		table.concat(legends, "|"))
+	check("card: the channel's radios (Other included) and the tier's, Stable picked",
+		#radios == 5 and radios[1].p.tone == "accent", tostring(#radios))
 	-- The card's answers draw over omp's even when the agent this render
 	-- holds carries omp's dialog (the user's iPhone: the store held Beta, the
 	-- rows drew omp's Stable).
@@ -523,52 +529,18 @@ do
 				end
 			end
 			check("card: the rows draw the card's answers, not the agent's copy of omp's",
-				#stored_radios == 3 and stored_radios[1].p.tone == nil and stored_radios[2].p.tone == "accent", tostring(#stored_radios))
+				#stored_radios == 5 and stored_radios[1].p.tone == nil and stored_radios[2].p.tone == "accent", tostring(#stored_radios))
 		end
 	end
-	local pills = in_role("omp.ask.pill")
-	local tests_pill = pills[2]
-	check("card: a folded choice's pills pick in the card's answers; a checked one is on",
-		#pills == 4 and tests_pill.p.text == "Tests" and tests_pill.p.on == true and tests_pill.p.actions.click == string.format("drawer-pick=%d:2:2", CARD))
-	local folds = in_role("omp.ask.fold")
-	check("card: a folded field opens in the card", #folds == 3 and folds[1].p.actions.click == string.format("drawer-open=%d:2", CARD))
-	local buttons = in_role("omp.btn")
-	check("card: Cancel, Note and Submit for a choice", #buttons == 3)
-	VDrawer.open(card_ctx.ui, CARD, 2, tostring((Ask.dialog(read).tree :: any).id))
-	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
-	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
 	local checks = in_role("omp.ask.check")
-	check("card: the checks open in full from the form (Other included), Tests checked",
+	check("card: the checks show in full from the form (Other included), Tests checked",
 		#checks == 3 and checks[2].p.icon == "check" and checks[2].p.tone == "accent", tostring(#checks))
-	check("card: the field it left is folded again", #in_role("omp.ask.open") == 1 and #in_role("omp.ask.fold") == 3)
-	VDrawer.open(card_ctx.ui, CARD, 3, tostring((Ask.dialog(read).tree :: any).id))
-	drawn_card = VDrawer.card(card_ctx, card_agent, stub_field)
-	card_all = if drawn_card ~= nil then paths(drawn_card, CARD) else {}
-	check("card: a text field opens as the card's own field, and Note goes", Fake.by_key(drawn_card, "f3") ~= nil and #in_role("omp.btn") == 2)
-	check("card: no note on a folded field omp shows none", #in_role("omp.ask.fold.note") == 0)
-	-- omp's note on a folded field: read as the fold's (it names no option),
-	-- drawn at the end of its pills, whitespace collapsed as omp shows it.
+	local comment = Fake.by_key(drawn_card, "f3")
+	check("card: the text field is the card's own field, its hint the form's question",
+		comment ~= nil and Fake.by_key(comment, "ph") ~= nil and Fake.by_key(comment, "ph").p.text == "Comment…")
+	check("card: Cancel, Note and Submit while a field is a choice", #in_role("omp.btn") == 3)
 	local NOTED = 9241
-	local noted_tree = json.decode(cards.pills)
-	check("card: the pills sample has Tests checked in a folded row", require("./helpers/fold_note")(noted_tree, "Tests", "only\n  CI runs"))
-	local noted_read = Ask.read(noted_tree) :: Ask.Read
-	local noted_field = ((Ask.dialog(noted_read).live :: C.Live).fields or {})[2]
-	check("card: omp's fold note is the field's, not an option's",
-		noted_field ~= nil and noted_field.fold_note == "only CI runs" and noted_field.notes == nil, if noted_field ~= nil then tostring(noted_field.fold_note) else "no field")
-	local noted_list = list_with(NOTED, Ask.dialog(noted_read))
-	local noted_drawn = VDrawer.card(ctx_of(noted_list, NOTED), Model.by_pane(noted_list.agents, NOTED) :: C.Agent, stub_field)
-	local noted_all = if noted_drawn ~= nil then paths(noted_drawn, NOTED) else {}
-	local drawn_notes = {}
-	for _, entry in noted_all do
-		if entry.node.p.role == "omp.ask.fold.note" then
-			table.insert(drawn_notes, entry)
-		end
-	end
-	local drawn_note = drawn_notes[1]
-	check("card: the note ends the folded field's pills, on one line",
-		#drawn_notes == 1 and drawn_note.node.p.spans[2].t == "only CI runs" and drawn_note.node.p.spans[2].s == "em" and drawn_note.node.p.lines == 1
-			and string.find(drawn_note.path, "%.sum%.note$") ~= nil,
-		if drawn_note ~= nil then drawn_note.path else tostring(#drawn_notes))
+	local noted_list = list_with(NOTED, Ask.dialog(read))
 	-- A tap the card could not take: the failure line sits in the card,
 	-- right above omp's buttons, for that question only.
 	local refused_ctx = ctx_of(noted_list, NOTED)
@@ -599,8 +571,8 @@ do
 		line ~= nil and after ~= nil and type(after.p) == "table" and after.p.role == "omp.actions")
 	refused_ctx.ui.form_refused = { pane = NOTED, question = (noted_agent.dialog :: C.Dialog).question, id = "an earlier ask", at = 0 }
 	check("card: no line for another ask with the same question", (refusal(VDrawer.card(refused_ctx, noted_agent, stub_field))) == nil)
-	-- A pick in the open one-answer field opens the next field, as omp 19's
-	-- card does after a pick; a check in a many-answer field stays open.
+	-- A pick changes its row only: every field stays open, and the next
+	-- field does not take its place (user, 2026-11-20: "no auto advance").
 	do
 		local PICK = 9243
 		local pick_list = list_with(PICK, Ask.dialog(read))
@@ -624,84 +596,43 @@ do
 			end,
 		} :: any)
 		local pick_roster = { ui = pick_ctx.ui, list = pick_list, forms = pick_ctx.forms }
-		local function open_legend(): (string?, any?, { any })
+		-- The open groups, the channel's list and its rows.
+		local function drawn_card(): (number, any?, { any })
 			local drawn = VDrawer.card(pick_ctx, pick_agent, stub_field)
-			local legend, list, rows = nil, nil, {}
+			local groups, list, rows = 0, nil, {}
 			for _, entry in (if drawn ~= nil then paths(drawn, PICK) else {}) do
 				local role = entry.node.p.role
-				if role == "omp.ask.legend" then
-					legend = entry.node.p.spans[1].t
-				elseif role == "omp.ask.options" then
+				if role == "omp.ask.open" then
+					groups += 1
+				elseif role == "omp.ask.options" and list == nil then
 					list = entry
-				elseif role == "omp.ask.option" or role == "omp.ask.check" then
+				elseif role == "omp.ask.option" and list ~= nil and #rows < 3 and string.sub(entry.path, 1, #list.path) == list.path then
 					table.insert(rows, entry.node)
 				end
 			end
-			return legend, list, rows
+			return groups, list, rows
 		end
-		local legend, list, rows = open_legend()
-		check("card advance: the channel field is open first", legend == "Pick one channel" and list ~= nil and #rows == 3, tostring(legend))
+		local _, list, rows = drawn_card()
+		check("card pick: the channel's rows draw", list ~= nil and #rows == 3, tostring(#rows))
 		Drawer.select(pick_roster, { ev = "select", id = list and list.path, item = list and (list.path .. "." .. rows[2].p.key) })
-		legend, list, rows = open_legend()
-		check("card advance: a pick opens the next field", legend == "Checks to run", tostring(legend))
-		Drawer.select(pick_roster, { ev = "select", id = list and list.path, item = list and (list.path .. "." .. rows[1].p.key) })
-		legend = open_legend()
-		check("card advance: a check keeps its field open", legend == "Checks to run", tostring(legend))
+		local groups
+		groups, list, rows = drawn_card()
+		check("card pick: Beta is picked and every field stays open",
+			groups == 3 and #rows == 3 and rows[2].p.tone == "accent" and rows[1].p.tone == nil, tostring(groups))
 	end
-	-- A folded field's summary is omp 19.0.1's (`#se`, `YLe`): picked pills
-	-- always show, in the options' order, and the first others fill to 4;
-	-- "+N" counts what is left, Other's pill included; an empty text field
-	-- shows its placeholder; a password shows dots.
+	-- An empty text field's hint is the form's placeholder.
 	do
-		local FOLD = 9244
-		local fold_spec = Form.parse('<form><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable"> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label><label><input type="radio" name="channel" value="gamma"> Gamma</label><label><input type="radio" name="channel" value="delta"> Delta</label><label><input type="radio" name="channel" value="epsilon"> Epsilon</label><label><input type="radio" name="channel" value="zeta"> Zeta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment" placeholder="Say  why"></label><label>Tier <input type="password" name="tier"></label></fieldset></form>')
+		local HINT = 9244
+		local hinted = string.gsub(html, 'name="comment">', 'name="comment" placeholder="Say why">')
+		local hint_spec = Form.parse(hinted)
 		FormAnswers.source = function(_pane: number): any
-			return fold_spec
+			return hint_spec
 		end
-		local dialog = Ask.dialog(read)
-		local fields = (dialog.live :: C.Live).fields :: { C.FormField }
-		-- As the card's answers hold them (FormAnswers.dialog): every option.
-		fields[1].options = { "Stable", "Beta", "Gamma", "Delta", "Epsilon", "Zeta" }
-		fields[1].picked = { false, false, false, false, true, false }
-		fields[2].picked = { true, true }
-		fields[2].own = "lint  fix"
-		fields[4] = table.clone(fields[3])
-		fields[4].value = "pässwd"
-		local fold_ui = {}
-		-- Field `q`'s folded summary with field `open` open: each pill's or
-		-- line's text, "*" before an on pill.
-		local function summary(open: number, q: number): string
-			VDrawer.open(fold_ui, FOLD, open, tostring((dialog.tree :: any).id))
-			local fold_list = list_with(FOLD, dialog)
-			local drawn = VDrawer.card(ctx_of(fold_list, FOLD, fold_ui), Model.by_pane(fold_list.agents, FOLD) :: C.Agent, stub_field)
-			local out = {}
-			for _, entry in (if drawn ~= nil then paths(drawn, FOLD) else {}) do
-				local p = entry.node.p
-				if p.role == "omp.ask.fold" and p.actions.click == string.format("drawer-open=%d:%d", FOLD, q) then
-					local sum = Fake.by_key(entry.node, "sum")
-					local kids = if sum == nil then {} elseif sum.p.role == "omp.ask.pills" then sum.c else { sum }
-					for _, kid in kids do
-						table.insert(out, (if kid.p.on then "*" else "") .. tostring(kid.p.text or kid.p.spans[1].t))
-					end
-				end
-			end
-			return table.concat(out, "|")
-		end
-		local channel = summary(3, 1)
-		check("card fold: a pick past the fourth option shows, in order, and +N counts the rest",
-			channel == "Stable|Beta|Gamma|*Epsilon|+2", channel)
-		local checks = summary(3, 2)
-		check("card fold: Other's text is a pill on a many-answer field", checks == "*Lint|*Tests|*Other: lint fix", checks)
-		fields[1].own = "my own"
-		channel = summary(3, 1)
-		check("card fold: a radio field with a pick shows no Other pill", channel == "Stable|Beta|Gamma|*Epsilon|+2", channel)
-		fields[1].picked = {}
-		channel = summary(3, 1)
-		check("card fold: a radio field's Other text with no pick is its pill", channel == "Stable|Beta|Gamma|*Other: my own|+3", channel)
-		local comment = summary(1, 3)
-		check("card fold: an empty text field shows its placeholder", comment == "Say why", comment)
-		local tier = summary(1, 4)
-		check("card fold: a password shows dots", tier == "••••••", tier)
+		local hint_list = list_with(HINT, Ask.dialog(read))
+		local drawn = VDrawer.card(ctx_of(hint_list, HINT), Model.by_pane(hint_list.agents, HINT) :: C.Agent, stub_field)
+		local field = if drawn ~= nil then Fake.by_key(drawn, "f3") else nil
+		local ph = if field ~= nil then Fake.by_key(field, "ph") else nil
+		check("card: an empty text field's hint is the form's placeholder", ph ~= nil and ph.p.text == "Say why", if ph ~= nil then ph.p.text else "none")
 	end
 	FormAnswers.source = was
 end

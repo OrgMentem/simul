@@ -216,22 +216,6 @@ do
 		check("card: Submit sends a changed field by its place in the whole form",
 			#target.fields == 1 and target.fields[1].t == 1 and target.fields[1].j == 3 and target.fields[1].f == 2)
 	end
-	-- omp's note on a folded field (it names no option) shows from the pane
-	-- as the pane shows it now, also once the store stands in for the pane.
-	local noted_tree = json.decode(cards.pills)
-	require("./helpers/fold_note")(noted_tree, "Tests", "only CI")
-	local noted = Ask.dialog(Ask.read(noted_tree) :: Ask.Read)
-	local noted_state = FormAnswers.start(Form.parse(html), noted, noted.live :: C.Live)
-	if noted_state ~= nil then
-		local before = ((FormAnswers.dialog(noted_state).live :: C.Live).fields or {})[2]
-		check("card: the store shows omp's fold note and keeps it out of the card's notes",
-			before ~= nil and before.fold_note == "only CI" and before.notes == nil, if before ~= nil then tostring(before.fold_note) else "no field")
-		noted_state.truth = dialog
-		local after = ((FormAnswers.dialog(noted_state).live :: C.Live).fields or {})[2]
-		check("card: a fold note the pane no longer shows goes", after ~= nil and after.fold_note == nil)
-	else
-		check("card: a store starts from a card with a fold note", false)
-	end
 	-- omp clips a long pill itself, shorter than the card's clip: the store
 	-- still starts (2026-11-19: it did not, and every pick reverted).
 	local long_html = string.gsub(html, "> Tests</label>", "> Tests that run on every push to main</label>")

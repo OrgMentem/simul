@@ -228,7 +228,6 @@ local function read_live(v: any): C.Live?
 				error = str(f.error),
 				notes = notes,
 				folded = if f.folded == true then true else nil,
-				fold_note = str(f.fold_note),
 			})
 		end
 		fields = out

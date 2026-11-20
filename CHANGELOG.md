@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.190.0
+
+- **Every question in omp 19's ask card is open** (user, 2026-11-20: "i
+  dont really get the point of the supposed fold … same elements are there
+  as unfolded, just different presentation? and switching answers now lags
+  a bit"; then "do the all open radios, no fold, no auto advance"). The card
+  drew one question with radios and folded the others into pills, copied
+  from omp, whose terminal is short; and since 0.187.7 a pick folded its
+  question and opened the next, so every tap changed the whole card. Now
+  every question shows its radios, checks or text field, under its
+  fieldset's legend, and a pick changes only its own row. Gone: the folds,
+  their pills and "+N", the automatic next question, and the fold's note
+  from omp's pane (`fold_note`), which nothing else showed. Note shows
+  while a question is a choice and notes the row a tap touched last. An
+  empty text field shows the form's placeholder (0.189.1), else its
+  question. 0.189.1's render took 0.08 ms against 0.07 ms before, so the
+  lag was not drawing; that the whole-card change of the advance was its
+  cause is a guess. A sandbox with a real omp 19.0.1 at phone size showed
+  all three questions open, and taps on Beta and Tests changed only their
+  rows ("1 of 3", then "2 of 3 answered").
+
 ## Changes in 0.189.1
 
 - **A folded question in omp 19's ask card is omp's own summary** (user,

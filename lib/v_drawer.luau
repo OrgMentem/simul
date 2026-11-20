@@ -61,9 +61,7 @@ type Cache = { sig: string, tabs: { [number]: any } }
 -- Hide folded (its root's id: omp keeps its own drawer open, and the next ask
 -- shows open), the row a tap last touched in each field and the last of
 -- them (omp's highlighted row; field 0 is a plain ask's list), the step and
--- tab it last drew, and the card's path it drew under. `open`: on omp 19's
--- card, the field the card shows open (its place, from 1) for the ask whose
--- card id is `open_for`; omp's own open field until a tap opens another.
+-- tab it last drew, and the card's path it drew under.
 type PaneState = {
 	nodes: { [string]: NodeInfo },
 	fields: { [string]: string },
@@ -73,9 +71,6 @@ type PaneState = {
 	last: { j: number, row: number | string }?,
 	place: string?,
 	card: string?,
-	open: number?,
-	open_for: string?,
-	shown: number?, -- the field omp 19's card last drew open
 }
 -- By roster (its `ui`, a weak key: a roster that closes takes its state with
 -- it), then by pane: two rosters may show the same agent, each under its own
@@ -453,10 +448,15 @@ local function form_field(node: any, m: Ctx, path: string, at: number?): any
 			-- one line's height.
 			text_drawn = true
 			local line = role == "omp.ask.well" or kid.k == "input"
-			-- omp 19's label already shows a required field's mark.
-			local label = if m.spec ~= nil then m.spec.fields[j].question elseif lf.label ~= "" then lf.label else "Your answer"
+			-- The form's placeholder, else its question (omp 19's label already
+			-- shows a required field's mark), else the field's label.
+			local sf = if m.spec ~= nil then m.spec.fields[j] else nil
+			local hint = if sf ~= nil and sf.placeholder ~= "" then sf.placeholder
+				elseif sf ~= nil then sf.question .. "…"
+				elseif lf.label ~= "" then lf.label .. "…"
+				else "Your answer…"
 			table.insert(kids, U.div("ar-dw-group" .. (if line then " is-line" else ""), {
-				m.field(m.ctx, m.agent, fkey, label .. "…", open == fkey, lf.value),
+				m.field(m.ctx, m.agent, fkey, hint, open == fkey, lf.value),
 			}, gkey))
 		end
 		-- Anything else (omp's own Other or note editor, its note line): the
@@ -694,34 +694,26 @@ end
 
 -- omp 19's ask card (lib/ask.luau's header) -------------------------------
 --
--- omp draws one field open and folds the rest; the card does the same over
--- the card's own answers (every field is in `live.fields`, in order), but
--- the field it shows open is its own (`PaneState.open`): a tap on a folded
--- field opens it in the card only, since nothing goes to omp before Submit.
--- The groups (a fieldset, or a field outside one) come from omp's tree; the
--- open field and the folded ones are drawn from the card's answers in omp's
--- roles, so Tern styles them as omp's (a sandbox showed the copied card
--- styled as in its pane, 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends,
--- labels, required marks and textareas come from the `ask` call's form
+-- omp draws one field open and folds the rest. The card draws every field
+-- open, from the card's own answers (every field is in `live.fields`, in
+-- order): one style for every question, and a tap changes one row only
+-- (user, 2026-11-20: "do the all open radios, no fold, no auto advance",
+-- after 0.187.7–0.189.1's copy of omp's fold showed the same choices twice,
+-- as radios and as pills, and a pick that opened the next field changed the
+-- whole card). The groups (a fieldset, or a field outside one) come from
+-- omp's tree; the fields are drawn in omp's roles, so Tern styles them as
+-- omp's (a sandbox showed the copied card styled as in its pane,
+-- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, labels, required
+-- marks and textareas come from the `ask` call's form
 -- (lib/form_answers.luau `source`) when the transcript has it.
-
--- A folded choice shows this many pills, then "+N" (omp 19.0.1's `GFt`).
--- The fold is a port of omp 19.0.1's own (`packages/tui/src/html-form/
--- dialog.ts` `#se` and `#Ct`, `native/ask-card.ts` `YLe`, read from its
--- binary, 2026-11-20), drawn over the card's answers. Two differences are
--- the user's: a pill shows its whole label, wrapped (0.187.6; omp cuts it at
--- 20 characters), and a pick in the open field opens the next (0.187.7;
--- omp moves on only on ⏎).
-local MAX_PILLS = 4
 
 export type CardGroup = { qs: { number }, legend: string? }
 
 -- omp's groups in its card's body, each with its fields' places (from 1) and
--- its legend when omp shows one; the intro node; and omp's open field.
-local function card_groups(body: any): ({ CardGroup }, any?, number?)
+-- its legend when omp shows one; and the intro node.
+local function card_groups(body: any): ({ CardGroup }, any?)
 	local groups: { CardGroup } = {}
 	local intro: any? = nil
-	local open: number? = nil
 	local function q_of(node: any): number?
 		local p = if type(node.p) == "table" then node.p else {}
 		if p.role == "omp.ask.field" then
@@ -749,9 +741,6 @@ local function card_groups(body: any): ({ CardGroup }, any?, number?)
 					local q = q_of(sub)
 					if q ~= nil then
 						table.insert(group.qs, q)
-						if sr == "omp.ask.field" then
-							open = q
-						end
 					end
 				end
 			end
@@ -763,7 +752,7 @@ local function card_groups(body: any): ({ CardGroup }, any?, number?)
 			end
 		end
 	end
-	return groups, intro, open
+	return groups, intro
 end
 
 -- Whether field `lf` holds an answer omp would take (omp's `#Ct`): some
@@ -785,41 +774,6 @@ local function answered(lf: C.FormField, sf: any?): boolean
 	return lf.own ~= nil and string.find(lf.own, "%S") ~= nil
 end
 
--- omp's `O`: text on one line, its runs of space as one, trimmed.
-local function one_line(text: string): string
-	return string.match((string.gsub(text, "%s+", " ")), "^%s*(.-)%s*$") or ""
-end
-
--- One pill of a folded choice (omp's summary item): its node key, its
--- label, whether it is picked, and the card's act for a tap.
-type Pill = { key: string, label: string, chosen: boolean, act: string }
-
--- omp's `YLe`: every picked pill and, while fewer than MAX_PILLS are
--- picked, the first others, in the options' order and at most MAX_PILLS in
--- all; and how many it leaves out (the "+N").
-local function shown_pills(pills: { Pill }): ({ Pill }, number)
-	local chosen = 0
-	for _, pill in pills do
-		if pill.chosen then
-			chosen += 1
-		end
-	end
-	local room = math.max(0, MAX_PILLS - chosen)
-	local shown: { Pill } = {}
-	for _, pill in pills do
-		if #shown >= MAX_PILLS then
-			break
-		end
-		if pill.chosen then
-			table.insert(shown, pill)
-		elseif room > 0 then
-			room -= 1
-			table.insert(shown, pill)
-		end
-	end
-	return shown, #pills - #shown
-end
-
 -- Field `j`'s option labels: the `ask` call's form has them all (omp folds a
 -- choice to its first pills), else the card's; at most LIMIT.options, as the
 -- list keeps the card's picks and notes.
@@ -836,97 +790,6 @@ local function card_options(m: Ctx, j: number, lf: C.FormField): { string }
 		table.insert(out, option.label)
 	end
 	return out
-end
-
--- Field `j` folded, as omp folds it (`#se`): its mark and question, then
--- its summary, and its error. A text field's summary is its text on one
--- line (dots for a password), else its placeholder or "type your answer".
--- A choice's is its pills (`shown_pills`): each option but a disabled one
--- that is not picked (a tap picks or checks it in the card's answers), then
--- "Other: <text>" while Other holds the answer (a tap opens the field), and
--- while one shown pill is on, the note on the first picked option that has
--- one (else the note omp's own fold shows). A tap elsewhere on it opens it
--- in the card.
-local function card_fold(m: Ctx, j: number, key: string): any
-	local lf = (m.live.fields :: { C.FormField })[j]
-	local sf = if m.spec ~= nil then m.spec.fields[j] else nil
-	local pane = m.pane
-	local open = act(m, string.format("drawer-open=%d:%d", pane, j))
-	local mark = if lf.error ~= nil then span("!", "error") elseif answered(lf, sf) then span("✓", "success") else span("○", "muted")
-	local kids: { any } = {
-		U.node("row", { key = "head", role = "omp.ask.fold.head", align = "baseline", gap = "sm" }, {
-			U.node("text", { key = "mark", role = "omp.ask.fold.mark", spans = { mark } }),
-			U.node("text", { key = "q", role = "omp.ask.fold.question", spans = { span(if sf ~= nil then sf.question else lf.label) }, wrap = "word" }),
-		}),
-	}
-	if lf.kind == "text" then
-		local value = lf.value or ""
-		if string.find(value, "%S") == nil then
-			local placeholder = if sf ~= nil and sf.placeholder ~= nil then one_line(sf.placeholder) else ""
-			table.insert(kids, U.node("text", { key = "sum", role = "omp.ask.fold.well", spans = { span(if placeholder ~= "" then placeholder else "type your answer", "dim") }, lines = 1, truncate = "end" }))
-		else
-			local text = if sf ~= nil and sf.password then string.rep("•", utf8.len(value) or #value) else one_line(value)
-			table.insert(kids, U.node("text", { key = "sum", role = "omp.ask.fold.answer", spans = { span(text, "muted") }, lines = 1, truncate = "end" }))
-		end
-	else
-		local all: { Pill } = {}
-		local any_pick = false
-		local note: string? = nil
-		for n, label in card_options(m, j, lf) do
-			local chosen = lf.picked[n] == true
-			local option = if sf ~= nil and sf.kind ~= "text" then sf.options[n] else nil
-			if chosen then
-				any_pick = true
-				local said = if lf.notes ~= nil then lf.notes[tostring(n)] else nil
-				if note == nil and said ~= nil and string.find(said, "%S") ~= nil then
-					note = one_line(said)
-				end
-			end
-			if option ~= nil and option.disabled and not chosen then
-				continue
-			end
-			local text = one_line(label)
-			table.insert(all, {
-				key = "p" .. n,
-				label = if text == "" and option ~= nil then option.value else text,
-				chosen = chosen,
-				act = string.format("drawer-pick=%d:%d:%d", pane, j, n),
-			})
-		end
-		-- omp's `#M`: Other holds the answer while it has text, on a radio
-		-- field only with no option picked.
-		local own = one_line(lf.own or "")
-		if own ~= "" and (lf.kind == "many" or not any_pick) then
-			table.insert(all, { key = "own", label = "Other: " .. own, chosen = true, act = string.format("drawer-open=%d:%d", pane, j) })
-		end
-		local shown, hidden = shown_pills(all)
-		local pills: { any } = {}
-		local on = false
-		for _, pill in shown do
-			on = on or pill.chosen
-			table.insert(pills, U.node("button", {
-				key = pill.key,
-				role = "omp.ask.pill",
-				size = "sm",
-				text = pill.label,
-				on = if pill.chosen then true else nil,
-				icon = if pill.chosen then "check" else nil,
-				actions = act(m, pill.act),
-			}))
-		end
-		if hidden > 0 then
-			table.insert(pills, U.node("button", { key = "more", role = "omp.ask.pill.more", size = "sm", text = "+" .. hidden, title = "Show every option", actions = open }))
-		end
-		note = note or (if lf.fold_note ~= nil then one_line(lf.fold_note) else nil)
-		if on and note ~= nil and note ~= "" then
-			table.insert(pills, U.node("text", { key = "note", role = "omp.ask.fold.note", spans = { span("✎ ", "dim"), span(note, "em") }, lines = 1, truncate = "end" }))
-		end
-		table.insert(kids, U.node("row", { key = "sum", role = "omp.ask.pills", align = "center", gap = "xs", wrap = true }, pills))
-	end
-	if lf.error ~= nil then
-		table.insert(kids, U.node("text", { key = "err", role = "omp.ask.error", spans = { span(lf.error, "error") } }))
-	end
-	return U.node("col", { key = key, role = "omp.ask.fold", gap = "xs", title = "Answer this question", actions = act(m, string.format("drawer-open=%d:%d", pane, j)) }, kids)
 end
 
 -- Field `j` open: an omp 18.18-shaped field node built from the card's
@@ -953,7 +816,7 @@ local function card_field(m: Ctx, path: string, j: number, spec: any?, labelled:
 		for n, label in card_options(m, j, lf) do
 			table.insert(items, { id = id .. "/f/o" .. (n - 1), k = "item", p = { role = role, label = { span(label) } } })
 		end
-		-- A folded choice shows Other only once it holds an answer.
+		-- The form has Other; omp's tree shows it only once it holds an answer.
 		if (if sf ~= nil then sf.other else lf.other) then
 			table.insert(items, { id = id .. "/f/other", k = "item", p = { role = role, label = { span("Other…") } } })
 		end
@@ -962,8 +825,8 @@ local function card_field(m: Ctx, path: string, j: number, spec: any?, labelled:
 	return form_field({ id = id, k = "col", p = { role = "omp.ask.field", gap = "xs" }, c = kids }, m, path, j)
 end
 
--- The card: omp's head with the card's count of answers, its intro, each
--- group with the card's open field open and the rest folded, and its buttons.
+-- The card: omp's head with the card's count of answers, its intro, every
+-- group with all its fields open, and its buttons.
 local function card_node(node: any, m: Ctx, path: string, key: string): any?
 	local fields = m.live.fields
 	if fields == nil or #fields == 0 then
@@ -975,26 +838,16 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 	if body == nil then
 		return nil
 	end
-	local groups, intro, omp_open = card_groups(body)
-	local s = m.s
-	local id = tostring(node.id)
-	if s.open_for ~= id then
-		s.open, s.open_for = nil, id
-	end
-	local open = s.open or omp_open or 1
-	if fields[open] == nil then
-		open = 1
-	end
-	s.shown = open
+	local groups, intro = card_groups(body)
 	local spec = require("./form_answers").source(m.pane)
 	if spec ~= nil and #spec.fields ~= #fields then
 		spec = nil
 	end
 	m.spec = spec
 	if spec ~= nil then
-		-- A field omp folds shows only its first options, no sign of
+		-- omp's tree has a folded field's first options only, no sign of
 		-- checkboxes and no Other until it holds an answer: the form has
-		-- them, so the card can open any field in full.
+		-- them, so the card draws every field in full.
 		local whole: { C.FormField } = {}
 		for j, lf in fields do
 			local sf = spec.fields[j]
@@ -1032,42 +885,22 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 	end
 	for gi, group in groups do
 		local gkey = "g" .. gi
-		local holds = table.find(group.qs, open) ~= nil
 		local first = if spec ~= nil and group.qs[1] ~= nil then spec.fields[group.qs[1]] else nil
-		if holds then
-			-- omp's open group: its legend (a fieldset's), then its fields; a
-			-- field shows its label unless it is a fieldset's only one.
-			local legend = if first ~= nil then (if first.section ~= "" then first.section else nil) else group.legend
-			local kids: { any } = {}
-			if legend ~= nil and legend ~= "" then
-				table.insert(kids, U.node("text", { key = "legend", role = "omp.ask.legend", spans = { span(legend) }, wrap = "word" }))
-			end
-			for _, q in group.qs do
-				if fields[q] == nil then
-					continue
-				end
-				if q == open then
-					local sf = if spec ~= nil then spec.fields[q] else nil
-					local labelled = if sf ~= nil then sf.label ~= "" else (#group.qs > 1 or legend == nil)
-					table.insert(kids, card_field(m, mine .. ".body." .. gkey, q, spec, labelled))
-				else
-					table.insert(kids, card_fold(m, q, "q" .. q))
-				end
-			end
-			table.insert(body_kids, U.node("col", { key = gkey, role = "omp.ask.open", gap = "sm" }, kids))
-		elseif #group.qs == 1 then
-			if fields[group.qs[1]] ~= nil then
-				table.insert(body_kids, card_fold(m, group.qs[1], gkey))
-			end
-		else
-			local kids: { any } = {}
-			for _, q in group.qs do
-				if fields[q] ~= nil then
-					table.insert(kids, card_fold(m, q, "q" .. q))
-				end
-			end
-			table.insert(body_kids, U.node("col", { key = gkey, role = "omp.ask.group", gap = "md" }, kids))
+		-- Its legend (a fieldset's), then its fields; a field shows its label
+		-- unless it is a fieldset's only one.
+		local legend = if first ~= nil then (if first.section ~= "" then first.section else nil) else group.legend
+		local kids: { any } = {}
+		if legend ~= nil and legend ~= "" then
+			table.insert(kids, U.node("text", { key = "legend", role = "omp.ask.legend", spans = { span(legend) }, wrap = "word" }))
 		end
+		for _, q in group.qs do
+			if fields[q] ~= nil then
+				local sf = if spec ~= nil then spec.fields[q] else nil
+				local labelled = if sf ~= nil then sf.label ~= "" else (#group.qs > 1 or legend == nil)
+				table.insert(kids, card_field(m, mine .. ".body." .. gkey, q, spec, labelled))
+			end
+		end
+		table.insert(body_kids, U.node("col", { key = gkey, role = "omp.ask.open", gap = "sm" }, kids))
 	end
 	local kids: { any } = {
 		U.node("row", { key = "head", role = "omp.ask.card.head", align = "baseline", gap = "sm", justify = "between" }, {
@@ -1076,15 +909,19 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 		}),
 		U.node("col", { key = "body", role = "omp.ask.card.body", gap = "lg" }, body_kids),
 	}
-	-- The card's buttons for its open field: Note only on a choice (omp shows
-	-- it for the field it has open, which may be another), and no Cancel
+	-- The card's buttons: Note only while a field is a choice (it notes the
+	-- row a tap touched last, lib/drawer.luau `note_target`), and no Cancel
 	-- while the pane shows omp's own note step (its Keep is no Cancel, and
 	-- omp takes no cancel there).
+	local choice = false
+	for _, lf in fields do
+		choice = choice or lf.kind ~= "text"
+	end
 	local truth = if m.store ~= nil and m.store.truth ~= nil then m.store.truth.live else nil
 	local LABELS: { [string]: string } = { cancel = "Cancel", note = "Note", submit = "Submit" }
 	local buttons: { any } = { U.node("spacer", { key = "fill", grow = 1 }) }
 	for _, click in { "cancel", "note", "submit" } do
-		if click == "note" and fields[open].kind == "text" then
+		if click == "note" and not choice then
 			continue
 		end
 		if click == "cancel" and truth ~= nil and truth.step ~= "question" then
@@ -1305,40 +1142,6 @@ end
 function V.folded_by_hide(ui: C.Ui, pane: number): boolean
 	local s = state_of(ui, pane)
 	return s ~= nil and s.hidden ~= nil
-end
-
--- On omp 19's card (the ask whose card id is `id`), field `j` opens in the
--- card and the one open before folds.
-function V.open(ui: C.Ui, pane: number, j: number, id: string)
-	local s = pane_state(ui, pane)
-	s.open, s.open_for = j, id
-end
-
--- On omp 19's card, a pick in field `j`'s one-answer choice opens the next
--- field and folds `j`, as omp's card does on ⏎ (its `#Q`, omp 19.0.1; a click
--- pick there does not advance: dev/research/ask-open-latency): after the
--- last field, the first one with no answer; with every field answered, `j`
--- stays open for Submit. A note on the pick: a hold on its row ("Add a
--- note") before the tap, or a tap on its fold, which opens it again.
-function V.advance(ui: C.Ui, pane: number, fields: { C.FormField }, j: number, id: string)
-	local next: number? = if j < #fields then j + 1 else nil
-	if next == nil then
-		for k, lf in fields do
-			if k ~= j and not answered(lf) then
-				next = k
-				break
-			end
-		end
-	end
-	if next ~= nil then
-		V.open(ui, pane, next, id)
-	end
-end
-
--- The field omp 19's card last drew open in the roster of `ui`, if it did.
-function V.opened(ui: C.Ui, pane: number): number?
-	local s = state_of(ui, pane)
-	return if s ~= nil then s.shown else nil
 end
 
 -- The row a tap touched in form field `j` (0: a plain ask's list).

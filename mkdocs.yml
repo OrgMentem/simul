@@ -2,10 +2,12 @@
 # and, unchanged, by Material for MkDocs (`mkdocs build`) as a fallback while
 # Zensical (currently 0.0.x, pre-1.0) matures toward full parity.
 #
-# Source Markdown lives in docs/ and is authored by hand. docs/changelog.md
-# includes the root CHANGELOG.md. Screenshots live in docs/assets/screenshots/
-# and are written by tools/shots.sh. Plans, research and design records live in
-# dev/, not on the site.
+# Source Markdown lives in docs/ and is authored by hand; it is user
+# documentation only (CONTRIBUTING.md, "Documentation", and
+# tests/docs_style.test.sh). docs/changelog.md includes the root CHANGELOG.md.
+# Screenshots live in docs/assets/screenshots/ and are written by
+# tools/shots.sh. Plans, research and design records live in dev/, not on the
+# site.
 
 site_name: Simul
 site_description: A Tern plugin that tells you which agent needs you, and how much waiting costs.
@@ -80,46 +82,35 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Install: install.md
+  - Get started: guide/basics.md
   - Guide:
-      - Status, queue and jumps: guide/basics.md
-      - The agents view: guide/agents-view.md
-      - The projects view: guide/projects-view.md
+      - The roster: guide/agents-view.md
+      - Projects: guide/projects-view.md
       - Find and resume sessions: guide/find-sessions.md
-      - Crews: guide/crews.md
-      - The git block: guide/git-block.md
-      - Replying: guide/replying.md
-      - Cold returns: guide/cold-returns.md
-      - omp's idle compaction: guide/idle-compaction.md
-      - Answering a dialog: guide/dialogs.md
-      - Sheets and forms: guide/sheets-and-forms.md
-      - Motion, the carousel and the rail: guide/motion.md
-      - Layout on each screen size: guide/layout.md
-      - omp versions, windows and errors: guide/agents.md
+      - Reply to an agent: guide/replying.md
+      - Answer a dialog: guide/dialogs.md
+      - Start a new agent: guide/new-agent.md
+      - Cold agents and compaction: guide/cold-returns.md
+      - Phone: guide/phone.md
+      - Settings: guide/settings.md
+  - Integrations:
+      - The bar item and the hotkey: guide/bar-and-hotkey.md
       - The widget: guide/widget.md
       - Shown areas and Focus: guide/areas-and-focus.md
-      - The bar item and the hotkey: guide/bar-and-hotkey.md
-      - Phone: guide/phone.md
-  - Concepts:
-      - What it is for: concepts/purpose.md
-      - Why the name: concepts/name.md
-      - Why an agent needs you: concepts/needs-you.md
-      - The prompt cache: concepts/prompt-cache.md
+      - Layer providers: reference/layer-providers.md
   - How it decides:
-      - Overview: decides/index.md
-      - The classifier: decides/classifier.md
-      - The queue: decides/queue.md
-      - Marks on the reply: decides/marks.md
-      - Quick replies: decides/quick-replies.md
-      - Coherence: decides/coherence.md
+      - Why an agent needs you: decides/index.md
+      - How the queue is ordered: decides/queue.md
+      - The prompt cache: concepts/prompt-cache.md
   - Reference:
       - Roster keys: reference/keys.md
       - Right-click menus: reference/menus.md
-      - Layer providers: reference/layer-providers.md
+      - Troubleshooting: reference/troubleshooting.md
       - Compatibility: reference/compatibility.md
       - Privacy and data: reference/privacy.md
-      - Feature limits: reference/limits.md
-  - Contributing:
-      - How it works: contributing/how-it-works.md
-      - Tests: contributing/tests.md
-      - Trying it without touching your Tern: contributing/sandbox.md
+      - Known limits: reference/limits.md
+  - About:
+      - What it is for: concepts/purpose.md
+      - Why the name: concepts/name.md
+      - Credits: concepts/credits.md
   - Changelog: changelog.md

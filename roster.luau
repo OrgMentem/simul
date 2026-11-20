@@ -1397,8 +1397,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- is another card (its agent left and the next one opened) or any card
 	-- above it came, went or moved (Carousel.above). The first list after a
 	-- load counts as a change: a reload of the plugin (the host half also
-	-- loads again whenever Tern reloads its settings, see docs/contributing/
-	-- how-it-works.md "A load keeps what the last run stored") draws the lanes anew, scrolled to the top
+	-- loads again whenever Tern reloads its settings, see dev/architecture.md
+	-- "A load keeps what the last run stored") draws the lanes anew, scrolled to the top
 	-- (seen in a sandbox, 2026-11-03).
 	if ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
 		place_open(roster)

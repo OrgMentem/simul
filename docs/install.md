@@ -1,16 +1,13 @@
 # Install
 
-Use Tern 0.9.27 or later for the steps below. The install and first-use
-checks use Tern 0.9.27 on macOS. See [Compatibility](reference/compatibility.md)
-for other clients and older Tern versions.
+Use Tern 0.9.27 or later. See [Compatibility](reference/compatibility.md).
 
 Read [Privacy and data](reference/privacy.md) before using the classifier
 or cold-return recommendations. Each can send agent text to a model provider.
 
 ## Install a packaged release
 
-Use a Simul release package. The `main` checkout has unstripped styles
-and exceeds Tern's 256 KiB style limit.
+Use a Simul release package.
 
 ```sh
 release_dir="$HOME/.local/share/simul-release"
@@ -19,10 +16,8 @@ git clone --depth 1 --branch release https://github.com/OrgMentem/simul.git "$re
   tern plugin install "$release_dir"
 ```
 
-The manifest check stops the install if the branch still contains the old
-Agent Radar package. If you have a prepared Simul release directory instead,
-set `release_dir` to that directory and run the manifest check and install.
-If neither source has a Simul package, there is no package to install yet.
+If you already have a Simul release folder, set `release_dir` to that folder.
+Run the manifest check and install commands without cloning the release.
 
 Installing reloads Tern's plugins. Run `tern plugin list` and check that it
 shows `simul`, **Simul**, and `ready`. Then choose **Show Simul** from
@@ -67,7 +62,7 @@ In Tern's palette, choose **Edit widgets…** and add **Plugin segments**.
 The counts appear when an agent is open. You can also add
 [Simul: needs you](guide/widget.md) as a separate widget. On macOS, you can
 set up the [SketchyBar item and hotkey](guide/bar-and-hotkey.md) or
-[follow the Mac's Focus](guide/areas-and-focus.md#follow-the-macs-focus).
+[follow the Mac's Focus](guide/areas-and-focus.md).
 
 ### Change the keys
 
@@ -86,5 +81,4 @@ Set `keybinds` in Tern's `settings.json` to override the defaults:
 
 If a chord already belongs to your keymap preset, Tern leaves out the
 plugin's binding. The palette commands still work. See
-[Roster keys](reference/keys.md) for the default chords and
-[Keyboard flow](guide/basics.md#keyboard-flow) for the action IDs.
+[Roster keys](reference/keys.md) and [Get started](guide/basics.md) for the default shortcuts.

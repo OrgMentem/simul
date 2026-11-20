@@ -2011,7 +2011,7 @@ end
 -- its next turn, lib/background.luau), bring it here (Tern's `log-in` arrow,
 -- as bring back is) and close it; a tap on the row asks to bring it here too.
 -- No window call reaches it, so it has no open card, cursor or keys
--- (docs/guide/agents.md, *Agents in the background*).
+-- (docs/reference/troubleshooting.md).
 function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	local pane = tostring(row.pane)
 	local trail: { any } = {}

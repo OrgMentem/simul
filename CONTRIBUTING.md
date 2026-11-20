@@ -1,0 +1,133 @@
+# Contributing
+
+## Documentation
+
+The site in `docs/` is user documentation. Each page helps a person use
+Simul: a task, what a visible thing means, a setting, or a fix for a problem.
+
+- **Write for the person at the roster.** Name what they see and what they
+  do. Leave out how the code does it.
+- **No history.** Simul versions, "since", "before" and "changed in" notes
+  go in `CHANGELOG.md`. A page describes the current release.
+- **No source names.** No `.luau` files, functions, `tern.kv` keys, action
+  ids, CSS classes or repository paths such as `tools/` and `dev/`.
+  A file format that people's own programs read or write (layer providers,
+  the attention file, the areas file) is documented on its feature's page.
+- **No rationale or proof.** Design decisions, requests, benchmark numbers,
+  probes and sandbox checks go in `dev/`. A known limit gets one plain line
+  in `docs/reference/limits.md`.
+- **One home for each topic.** Link to the page that owns a topic instead of
+  repeating it. Setting defaults live only in `docs/guide/settings.md`.
+- **One screenshot for each state.** When both a light and a dark capture of
+  a state exist, show them as a pair with Material's `#only-light` and
+  `#only-dark` suffixes. Phone screenshots go on the Phone page only.
+
+`tests/docs_style.test.sh` fails on Simul versions, owner quotes, source
+names, repository paths and test provenance in `docs/`.
+
+## Tests
+
+From the repository root:
+
+```sh
+brew install luau
+bash tests/run.sh
+```
+
+The runner runs `tests/*.test.luau` with Luau and `tests/*.test.sh` with
+bash. It exits with status 1 if a test fails.
+
+- Model and reader tests cover queue order, progress, transcripts, past
+  sessions in temporary folders, and the projects that Tern sessions remember.
+- Classifier tests cover the prompt, parser, and `tools/classify.sh`. They
+  use a stub `omp`. The `security` and `curl` stubs must never run.
+- Window tests use a fake agents API. View tests record `tern.ui` nodes.
+  They cover replies, settings, folded projects, window reloads, and menus.
+  Dialog tests use captured omp docks from `tests/samples/surfaces.luau`.
+- `tests/carousel.test.luau` checks card order, lane moves, roll timing,
+  and quiet motion. View tests check card classes, counts, and project lines.
+- Cache tests check tones in Luau and in the bar script's `jq` output.
+  `tests/styles.test.sh` checks the generated `carousel.css` against
+  `tools/carousel-css.py` and enforces Tern's 256 KiB style limit.
+
+For editor type checks of `window.luau`, `host.luau`, and `publish.luau`,
+run `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
+
+## Build the documentation
+
+From the repository root, install the pinned version of Zensical and build the site:
+
+```sh
+python -m pip install -r docs/requirements.txt
+zensical build
+```
+
+The build writes `site/`. Run `zensical serve` for a local preview.
+Follow the links from the home page to Install, the guide, and Reference.
+Check the relative links in the GitHub README too.
+
+`tools/shots.sh` captures the screenshots for the documentation in `docs/assets/screenshots/`.
+After a new `agents-lean.png` capture, update the README crop with ImageMagick:
+
+```sh
+magick docs/assets/screenshots/agents-lean.png -crop 3456x1050+0+83 +repage \
+  -resize 1440x -strip -quality 88 docs/assets/screenshots/roster-overview.webp
+```
+
+Keep all three lane headings visible. Adjust the crop if the capture size changes.
+See [dev/](dev/) for past checks and design decisions.
+
+## Try it without touching your Tern
+
+1. From the repository root, run `prototype/run` to open a synthetic roster.
+2. To reload edits, run `prototype/run sync` in another terminal.
+3. Press Enter in the first terminal to close the sandbox. From another terminal, use `prototype/run stop`.
+
+The launcher uses `~/@dev/tern-plugins/tools/tern-sandbox`. Look for the
+window titled `simul/<name>`. Its configuration, daemon, and plugin copy
+live under `/tmp/tern-sandbox/simul/`.
+
+The fixture requires `SIMUL_FIXTURE=1` and the isolated configuration path.
+Agent actions affect only synthetic agents. The fixture does not launch omp,
+read session folders, or write the export. Layer chips use canned facts;
+set `SIMUL_LAYERS=real` with `SIMUL_FIXTURE=1` to read real repositories.
+
+New projects and temporary agents create real folders. The fixture allows
+resolved paths only under `/tmp/simul-fixture-projects` and `/tmp/omp-scratch`.
+Set `SIMUL_FIXTURE_NEW_ROOT` to replace the project root. Remove any project
+folders (including their `.git`) and scratch folders you created after a run.
+
+To switch the open sandbox, run `prototype/run scenario NAME` or choose
+`fixture-NAME` from the palette.
+
+| Scenario | Shows |
+| --- | --- |
+| `baseline` | The default roster: needs-you, working, and idle agents, including the loop pair PILOT and VAULT. Two parked agents stay in their activity lanes; an exited spec appears in history. |
+| `empty` | No agents. |
+| `calm` | Agents present, none needs you. |
+| `busy3`, `busy6` | Three or six agents need you. SHIP has one dialog question in `baseline` and two in `busy6`; the second allows multiple selections. |
+| `lean` | Three agents need you, one works, and two are idle. All use the newest omp; none are parked. |
+| `pair` | `lean` without the idle agents. |
+| `quiet` | The idle and parked agents from `baseline`. Nothing needs you or works. |
+| `stale` | Cold caches, a resumed session showing turn text, a stopped turn showing the current to-do, a question, and a reply followed by a rule check and correction. |
+| `undrawn` | TOUCH works and SHIP has finished. Both show `not drawn` and offer restart on their cards, alongside the `busy3` agents. |
+| `background` | `busy3` plus three agents in closed window 2: PILOT works, LEDGER is idle, and PAPYRUS needs you. Use `all_windows` or search to show their rows. With the setting off, use `window:2`. Mark PAPYRUS as done to move it to idle; bring it here or close it to remove the closed-window row. |
+| `error` | Each refresh fails; one error toast appears over the last good lanes. |
+| `noquestion` | Simul cannot read the first agent's message. |
+| `otherwindow` | The bar follows a second window's summary. A third window has nothing that needs you and no summary line. |
+| `huge` | A final message over 64 KiB. |
+| `perf` | Twenty agents at the field limits, growing transcripts, and a dialog with one option over the limit. |
+| `actions` | Quick actions for questions, offers, failure, a stuck agent, five marked requests, 78% and 88% context, a working agent, and a rhetorical question. Turn off the classifier to see phrase-rule reasons. |
+| `idle-compact` | [Idle compaction](docs/guide/cold-returns.md): two needs-you cards above 200K show dashed lines from the compaction point; one below has no dash. “Speed up the findings reads” compacted a minute ago and keeps its full context cached for five more minutes. |
+| `idle-lapse` | `idle-compact` with “Split the importer” going from 17 minutes of cache time through compaction to cold in 45 seconds. Run the scenario again to replay it. |
+| `tiers` | `baseline` with two warm idle agents before the cold agents. The rail has a gap before the first cold pip. |
+
+Use the palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
+`fixture-send-unconfirmed`, `fixture-send-changed`, and `fixture-send-unreadable`
+to select a delivery receipt. `fixture-send-changed` also makes the new-agent form refuse the message.
+`fixture-stall` makes the next poll exceed the hook budget. `fixture-slow` adds
+25 ms to each of the two poll parts; run it again to stop.
+
+`prototype/run perf` starts `perf` with a temporary copy of `prototype/transcripts/`
+under `SIMUL_FIXTURE_DIR`. It appends a to-do result or tool call every half second
+and removes the files on exit.

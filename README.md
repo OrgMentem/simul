@@ -39,6 +39,6 @@ or cold-return recommendations.
 
 ## Documentation
 
-- [Guide](docs/index.md): agents, projects, replies, and phone use.
-- [Reference](docs/reference/limits.md): keys, compatibility, and feature limits.
-- [Contributing](docs/contributing/tests.md): tests and the documentation build.
+- [Guide](docs/index.md): the roster, projects, replies, and phone use.
+- [Reference](docs/reference/keys.md): keys, menus, troubleshooting, compatibility, and limits.
+- [Contributing](CONTRIBUTING.md): documentation rules, tests, and the documentation build.

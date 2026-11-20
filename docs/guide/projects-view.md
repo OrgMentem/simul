@@ -1,223 +1,139 @@
-# The projects view
+# Projects
 
-**View 2, projects** (0.20.0; the user: "the cards should be projects, with a
-line for each agent in that project, and a plus icon on top right of each
-project card"). One card per project, no strip; on a wide
-window the cards fill three columns, each card in the shortest one (0.21.0;
-the user: rows of cards left holes under the short ones), 14 px apart. Each
-header starts with the project's **mark**: an initial, an icon, or a PNG you choose on the project's page.
-The initial and icon use the project's colour; the PNG keeps its own colours. A dot on the roster always shows an agent's status. The
-header sits on the plain band of a card header and shows the name, the
-earliest cache deadline while it is warm (`cold in 4m`; once it has passed,
-nothing, since cold is the normal state) and, at the top right, the
-**sliders** icon (the project's page, below) and an icon-only **plus**. It
-shows no older omp pill (user, 2026-11-10: the pill took too much room).
-Use the restart review in the Mac dock, phone view switch's hold, or the
-agent's menu. Under the header comes one line per agent: the lamp or spinner,
-title, and why it needs you, its progress or how long it has been idle.
-Parked agents keep their bring back icon. Exited agents leave the list;
-their sessions remain in the card's history.
-The cards have no count chips: each line says its state, and view 1's lane
-headers keep the counts.
-Pinned projects come first (0.76.0); then projects that have a
-needs you agent, by their earliest deadline; then by agent count; ties by
-name. An `Unknown project`
-card holds agents without a directory and has no plus, no mark and no page.
-The project is the name of the nearest folder at or above the agent's
-directory that holds `.git`, else the directory's own name.
+Open **Projects** to see agents that share a project on one card. On a wide
+window the cards fill three columns. Named Tern sessions with a known
+project still get a card when no agent runs there.
+
+![Project cards with one line per agent](../assets/screenshots/projects-wide-light.png#only-light)
+![Project cards with one line per agent](../assets/screenshots/projects-wide-dark.png#only-dark)
+
+## Read a project card
+
+The header shows the project's mark and name. The name comes from the
+nearest Git repository, or from the agent's folder if it has no repository.
+Agents without a folder share the **Unknown project** card. It has no
+mark, plus, or project page.
+
+While a cache is warm, the header shows the earliest deadline, such as
+`cold in 4m`. When that deadline passes, the countdown disappears.
+See [The prompt cache](../concepts/prompt-cache.md).
+
+Each agent has a line with a status lamp or spinner, its title, and its
+reason for needing you, progress, or idle time. A parked agent has a
+bring-back control. An exited agent leaves the list.
+Use the history at the foot of the card to [find and resume a past session](find-sessions.md).
+
+Pinned projects come first. Next come projects with an agent that needs
+you, earliest deadline first. Agent count and then name break ties.
+
+## Open an agent
+
+1. Select an agent's line. Its [full card](agents-view.md) opens inside
+   the project, with the previous agent's line above it if there is one.
+2. Select the text on the open card to jump to the agent. Two quick taps
+   on the same card also jump there.
+3. To stay in Projects, select another line to open that agent instead.
+   Select the open card's header or press `esc` to close it.
+
+The project header stays visible as you scroll. Only one agent card opens
+at a time. If you switch to **Agents**, the same card stays open in its lane.
+Opening a card in Agents does not open it in Projects.
+
+## Fold a project
+
+Select an empty part of the header to fold the card. Select it again to
+unfold it. The folded header shows the agent count and how many need you.
+A project without agents shows no counts. The deadline and plus stay visible.
+
+Folding closes the open agent card. If the cursor was inside the project,
+it moves to the next line below. The `j` and `k` keys skip folded lines.
+Simul remembers which projects you folded when you reload.
 
 ## The project's page
 
-(0.76.0; user, 2026-11-09: "a new per project
-config UI, not in settings", then "i want to avoid reconstructing omp's own
-surfaces"). The sliders icon on a project card, or a tap on its tile or
-name, replaces the view with that project's page; `esc` or the back arrow
-returns, and the plus in its header starts an agent in the primary folder.
+Select the sliders, mark, or name in the project header to open its page.
+Press `esc` or select the back arrow to return to Projects.
 
-Tap the project mark to change its appearance. Tap the pencil or press `e` to open the same editor and type a **display name**.
+### Change the name or mark
 
-- **Initial** uses the first letter or digit of the display name. Clear the name to use the folder name again.
-- **Icon** offers 12 symbols. Initial and Icon share one colour, even if you switch to File and back.
-- **File** uses a PNG from your Mac, up to 256 KiB. Use the file itself, not a symbolic link. The image keeps its own colours. Simul remembers the path when you choose another mark.
+1. On the project page, select the mark or pencil, or press `e`.
+2. Enter a **display name**, or clear it to use the folder name again.
+3. Choose a mark:
 
-Choose **Save** or press Enter to apply your changes together. If the save fails, the editor keeps your draft. To discard a draft before saving, choose **Cancel** or press Escape.
-Projects and New Agent show the saved name and mark. Search accepts either name. The folder and Tern session keep their original names.
+    | Mark | What it shows |
+    | --- | --- |
+    | Initial | The first letter or digit of the display name, in the project colour. |
+    | Icon | One of 12 symbols, in the same colour as the initial. |
+    | File | A PNG from your Mac, up to 256 KiB, in its own colours. Choose the file itself rather than a symbolic link. |
 
-![The project appearance editor with the icon and colour choices open](../assets/screenshots/page-display-name.png)
+4. Choose **Save** or press Enter to apply the name and mark together.
+   If the save fails, the editor keeps your draft. Choose **Cancel** or
+   press Escape to discard it.
 
-The page also shows what omp cannot show, since omp shows its screens inside one
-running session while Simul sees every project with no agent running:
-- **checks**, each failing one with its fixes beside it (under it on the
-  phone); the passing ones fold behind `show N passing`. A context file that
-  exists but does not load (`CLAUDE.md does not load: .omp/AGENTS.md wins`:
-  fix with agent, open); leftover Git worktrees and confirmed task clones
-  (remove, after a second tap). Simul lists ovnfs checkouts and task folders
-  that another storage backend owns without a Remove action. Other checks cover a
-  loaded context file over 4k tokens or 20% of the start and a failed probe. *Fix
-  with agent* opens the new-agent form in the folder with a brief in its
-  message; nothing is sent until you send it.
-- **The start of a new agent**: the tokens omp puts in front of a new
-  agent's first message, its share of the model's window, the parts (main
-  prompt, skills, tools, context files, other: an estimate by characters,
-  scaled to omp's own total), the five largest items and **What changed**
-  since earlier probes (a context file that now loads or grew, a tool, an
-  omp update). A probe runs `omp --mode rpc --no-session` with one
-  `get_state` call in the folder (no model turn, about a second;
-  `tools/probe.sh`) when the page opens and the last probe is a day old,
-  and on **probe**. The host keeps 12 snapshots per folder
-  (`probe_history_v1`) and publishes `probes_v1`.
-- **In Simul**: pin the project to the top of Projects.
-- **folders**: the folders the project knows (its agents', its card's, its
-  Tern sessions'), one spelling each (`/private/tmp` is `/tmp`); the
-  **primary** one is where the plus on the card, the page's plus and `n`
-  start omp, and `Make primary` picks another.
-- **In omp**: `/extensions`, `/context`, `/model` and `/settings`, each
-  opening omp's own screen in a new full-width tab in the primary folder
-  (`cx.agents:start` with the command as its prompt: Tern sends it once omp's
-  composer can, and omp runs it as if typed). The tab opens on the Mac; a
-  tap on the iPhone opens it on the Mac too, as a jump does: the iPhone
-  lists the new tab in its sidebar but stays on the roster (the user's iPhone,
-  0.76.0), so a phone-sized window shows a note above the four buttons
-  (0.76.1).
-Two columns on a wide window (capped at 1360 px), one at 900 px or less.
+![Project mark editor with icon and colour choices](../assets/screenshots/page-display-name.png)
 
-A tap or click on a line grows it into that agent's full card **in place**,
-inside the project card, and the view stays projects: the card of view 1 for
-the agent's state (needs you: cache line, header, text box, context line,
-quick replies, reply field, ✓; working: to-dos and tools, ×, stop in its
-reply field; idle: message, quick replies, reply field, ×; parked and exited
-as in the lanes).
-The tapped card comes up under its project's header with the line before it
-(the agent above, one tap away; the first line has the header alone, 0.47.2;
-the user: "we need to show the prior agents header too, else the user cant
-easily move up within a project"). A project card's header sticks to the
-top of the view while the card scrolls under it, so the project's name stays
-above its lines. A
-tap on the open card's header closes it back to its line, as `esc` does; a
-tap on its text, or a second tap on the same card within a moment, jumps to
-the agent (a quick tap on another line opens that one). One card is open at a time
-(`ui.open`); its top is scrolled to the top of the view. The agents view
-shows a card opened in the projects view as the open card of its lane, and
-the projects view shows none for a card the agents view opened.
+Switching mark types keeps your colour and PNG path. Projects and
+New Agent show the saved name and mark. Search accepts the display name
+or the folder name. The folder and Tern session keep their original names.
 
-## The plus
+### Review the project
 
-The project card's plus opens step 2 of the common new-agent
-form, with that project selected. A transparent editor covers the plus, so
-the tap opens the phone keyboard. Focus then moves to the shared form field
-as the form hides the roster. `n` in projects opens the same
-step for the cursor's project and focuses the form's message field.
-No agent runs until you send the message. The form's send glyph breathes
-while the request runs (no word); a failure keeps the project and message and shows why.
-The project card has no separate input or pending-start line.
+- **Checks** lists each problem beside its fixes. Choose **show N passing**
+  to see checks that passed. Checks flag context files that do not load,
+  files over 4,000 tokens or 20% of the starting context, and failures
+  to read the starting context. **Fix with agent** prepares a message in
+  the project folder for you to review before sending.
+- For leftover Git worktrees and confirmed task clones, select **Remove**
+  twice to confirm. Checkouts and task folders that another storage
+  system manages have no Remove action.
+- **The start of a new agent** shows how many tokens omp loads before
+  the first message, their share of the model's window, and the five
+  largest items. The breakdown estimates the size of the prompt, skills,
+  tools, context files, and other items. **What changed** compares earlier
+  readings. Refresh this section for a current reading.
+- **In Simul** lets you pin the project to the top of Projects.
+- **Folders** lists the project's folders. Choose **Make primary** to
+  change where new agents start.
+- **In omp** opens `/extensions`, `/context`, `/model`, or `/settings`
+  in a new full-width Mac tab in the primary folder. On the phone, the
+  roster stays open and the new tab appears in the sidebar.
 
-## Past sessions
+## Start an agent
 
-Use the last line of a project card to resume its latest closed omp session.
-Use **N older ›** to open its explorer. See
-[Find and resume sessions](find-sessions.md#browse-a-projects-recent-sessions)
-for the explorer, search results, and controls.
-
-A tap on the last line, or ⏎ or **resume** in the explorer, **resumes** that session.
-Simul runs `omp --resume <file>` in a new tab of the session you are in, without
-moving your focus, then moves into the project's session, as the plus's agent
-does. At the same moment the session leaves the lines and the card gets a
-line at the top with a spinner, its title and `resuming`, until Tern lists
-the agent; then the agent has its own line, and its card opens in place
-there, the active card (0.95.0; the user requested this on 2026-11-12). In the
-sandbox, a tap on a fixture project's last line opened `Tidy the lane tabs`
-once the fixture listed it. A search filter
-that hides the agent by then is cleared, as a hold row's agent clears it,
-proven in the sandbox with the filter changed to `qqq` mid-resume. The last
-line shows the session before it. If omp cannot be opened, one error toast (`Simul
-could not resume a session`, with the cause) and the session is back on its
-line; if no agent shows up within 30 s, the dock says `the session did not
-resume` and the session is back too. When you close a resumed agent again,
-its session is the last line again within a few seconds. `j` and `k` move
-over the last lines as well (after each card's agents), `⏎` on one resumes
-it, and `o` opens the session explorer of the cursor's card; with the
-cursor on a past line the dock names the session and how long ago it was
-written.
-
-## Projects with no agent
-
-(0.23.0; the user: "what about projects with no
-active agents? perhaps derive from tern's own session list?"). Each named
-Tern session gives its project a card, also while no agent runs there: the
-header with the plus, then the last closed session and its older button; a
-project with no past session is its header alone. These cards come after
-the cards with agents, by name, and the projects count in the view tabs
-counts them. A session's project comes from the directories of its shells
-and agents (not its plugin blocks, the home folder or `/`): the project named
-like the session, else the one most of its panes are in, at the directory
-most of those panes are in. Simul remembers each session's project, so
-a session whose last pane closed keeps its card, also after a reload.
-A new session id can recover a uniquely named session after a daemon restart.
-The automatic name `Default` never matches an old session by name, so reused window numbers cannot inherit its project.
-A session that never showed a pane in a project takes the folder named like it
-beside a known project's folder, when that folder holds `.git` (a session
-`orbit-maps-www` finds `~/@dev/orbit-maps-www` beside `~/@dev/orbit-maps`).
-`Default` names no folder, so it has no card. The plus and a resume on such
-a card open the agent in that Tern session.
-
-## Folding
-
-(0.26.0; the user: "I'd also like to collapse a project card by
-tapping its header"). A tap or click on a card's header, anywhere but its
-buttons, folds the card to its header; a second one unfolds it. A folded
-header says what it hides after the name: how many agents (`3 agents`) and,
-in the warning colour, how many of them need you (`1 needs you`); a card with
-no agent says nothing more. The deadline, the pill and the plus stay. `j` and
-`k` skip a folded card's lines: a cursor on one goes to the next line below
-the card, and an agent's card open in it closes. The plus on a folded card
-opens the common composer without unfolding the card. The roster remembers
-the folded cards by project name, also after a reload.
+Select the plus on a project card or its page, or press `n` on the
+project in the roster. The [new-agent form](new-agent.md) opens at the
+message step with the primary folder selected. The plus also works on a
+folded card without unfolding it. No agent starts until you send.
 
 ## Layer chips
 
-**git**, **forge** and **repos** follow the view tabs in projects only
-(0.39.0; user, 2026-11-04: "maybe git in the header, rumen a line
-under?"; forge 0.41.0). Each [layer provider](../reference/layer-providers.md)
-you install adds a chip of its own after **git** (0.182.0). All start off;
-the block remembers which are on. A chip whose source this machine lacks is
-not shown: forge needs `gh`, a Forgejo token or a provider that fills it. On
-a narrow screen they are rows of the one row's view switch hold (see
-[Phone](phone.md)).
+Use the chips beside the view tabs to show more information in Projects.
+Simul remembers your choices. On a narrow screen, hold the view switch
+to see the chips. Only available sources have chips.
 
-- **git** puts facts after the project name in its header: the branch,
-  only when it differs from the repo's default branch; `●N` changed files,
-  including untracked files, only when N is above zero; and `↑N` commits
-  to push, also only above zero. Changes take the warning colour when no
-  agent works in the project, to mark work an agent left. The branch uses
-  mono text and takes an ellipsis first when space runs short. A clean repo
-  on its default branch shows nothing. The tooltip keeps the branch,
-  changed files, commits to push and last commit age. There is no behind
-  count: the reader never fetches, so that count would date from the last
-  fetch. A tap on the facts opens the folder in Tern's git block; the free
-  space after them still folds the card.
-- **A provider's chip** adds one line under the header with the facts the
-  provider gives for the folder (one to four, in its order and tones), after
-  its icon. Its tooltip is the provider's text for the folder.
-- **forge** puts nonzero `N PRs` and `N issues` of the folder's `origin` on
-  the same line, after the providers' facts, with its own icon (0.41.0;
-  user, 2026-11-04: users without a tracker still use git). GitHub counts
-  come from one `gh api graphql` call for all cards. Any other host is read
-  as a Forgejo (or Gitea) API with the token in
-  `$XDG_CONFIG_HOME/simul/forgejo/<host>` (default
-  `~/.config/simul/forgejo/<host>`, one line); the token goes in a
-  header file under a private temporary folder, never on a command line.
-  A provider can fill the folders neither answers. On a narrow card the
-  providers' facts are cut first; PRs and issues stay whole.
-- The line shows only the chips that are on and only when something is
-  open. Folding a card hides it but keeps its git facts.
-- **repos** adds a card to the masonry for git repos with no project card,
-  one level under every area’s projects folder (settings › Areas), else the old **New
-  projects folder** setting, else each folder of `SIMUL_ROOTS`, else
-  the home folder. Newest commit
-  first, each line has the name, git facts, last commit age and a plus.
-  Repos with a commit in the last 30 days show; `N more` reveals the rest,
-  and `fewer` hides them again. A search filter hides the repos card.
-  The plus opens step 2 of the common form, with that folder selected.
-  Sending starts omp in that folder, and the repo becomes a project card.
-  A tap anywhere else on a repo's line opens it in Tern's git block.
-  This takes the place of raycast-tabmux's project launcher.
+- **git** shows a non-default branch, `●N` changed files (including
+  untracked files), and `↑N` commits to push. Zero counts stay hidden.
+  Changes take the warning colour when no agent works in the project.
+  Hover for the branch, counts, and last commit age. Select the facts
+  to open the folder in Tern's Git block.
+- A [layer provider](../reference/layer-providers.md) adds a chip for its
+  own facts. Its line appears under the project header. Hover to read
+  the provider's description.
+- **forge** shows open pull requests and issues for the project's `origin`
+  after the provider facts. Zero counts stay hidden. This chip needs
+  `gh`, a Forgejo token, or a provider that supplies the counts.
+  For Forgejo or Gitea, put the token on one line in
+  `$XDG_CONFIG_HOME/simul/forgejo/<host>` (usually `~/.config/simul/forgejo/<host>`).
+
+Folding hides the line under the header but leaves the Git facts visible.
+
+**repos** lists Git repositories without a project card, newest commit
+first. Simul looks one level under the folders in [Settings → Areas](settings.md#areas).
+If no area has a projects folder, Simul uses your saved new-projects folder.
+If you have not set one, it searches each folder in `SIMUL_ROOTS`, or your home folder if the list is empty.
+
+Each line shows the name, Git facts, last commit age, and a plus. Choose
+**N more** to include repositories without a commit in the last 30 days,
+or **fewer** to hide them again. A search filter hides this list.
+Select a line to open the Git block, or its plus to start an agent in
+that folder. When the agent starts, the repository gets a project card.

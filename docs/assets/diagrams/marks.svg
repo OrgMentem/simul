@@ -1,6 +1,6 @@
-<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="960" height="880" viewBox="0 0 960 880" role="img" aria-labelledby="marks-title marks-desc">
-  <title id="marks-title">Marks on the reply (0.186.0)</title>
-  <desc id="marks-desc">Each request goes by its group: a wait gets no mark; an ask is a highlight, numbered among the asks when there are two or more, listed in the tray when the reply does not hold its words; a step is a quiet underline with Problem and You do it. A choice writes one line into the reply field.</desc>
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="704" height="396" viewBox="0 0 704 396" role="img" aria-labelledby="marks-title marks-desc">
+  <title id="marks-title">Where to reply to a request</title>
+  <desc id="marks-desc">An ask highlights matching words and otherwise appears in the ask tray. A step underlines matching words; otherwise type in the reply field. A wait has no mark. Choosing a response on a mark writes a draft line without sending it.</desc>
   <defs>
     <style>
       .simul-diagram {
@@ -116,63 +116,22 @@
       .simul-diagram .n-card > .h { fill: var(--card-text); }
     </style>
   </defs>
-  <rect class="canvas" x="1" y="1" width="958" height="878" rx="16" stroke-width="1"/>
-  <text class="title" x="32" y="44">Marks on the reply (0.186.0)</text>
-  <text class="sub" x="32" y="66">The open card marks each request of a classified turn where the reply says it, word for word.</text>
+  <rect class="canvas" x="1" y="1" width="702" height="394" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">Where to reply to a request</text>
+  <text class="sub" x="32" y="66">Turn on “Mark what a reply asks” for finished turns. Phrase rules give no marks.</text>
   <g>
-    <g class="n-in"><rect x="32" y="92" width="896" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="114">Each request of a classified turn</text><text x="46" y="134" class="muted">marks on (the setting), the classifier on, the agent idle, the card open</text></g>
-    <path class="flow" d="M 480 154 L 480 174"/>
-    <path class="head" d="M 480.0 174.0 L 475.5 165.0 L 484.5 165.0 Z"/>
-    <g class="q"><rect x="330" y="174" width="300" height="34" rx="17" stroke-width="1.4"/><text x="480" y="195.5" text-anchor="middle">Its group?</text></g>
-    <path class="flow" d="M 330 191 L 170 191 L 170 232"/>
-    <path class="head" d="M 170.0 232.0 L 165.5 223.0 L 174.5 223.0 Z"/>
-    <g class="tag"><rect x="233.512" y="182" width="32.975" height="18" rx="9"/><text x="250" y="195" text-anchor="middle">ask</text></g>
-    <path class="flow" d="M 630 191 L 788 191 L 788 232"/>
-    <path class="head" d="M 788.0 232.0 L 783.5 223.0 L 792.5 223.0 Z"/>
-    <g class="tag"><rect x="689.35" y="182" width="39.3" height="18" rx="9"/><text x="709" y="195" text-anchor="middle">step</text></g>
-    <path class="flow" d="M 480 208 L 480 232"/>
-    <path class="head" d="M 480.0 232.0 L 475.5 223.0 L 484.5 223.0 Z"/>
-    <g class="tag"><rect x="460.35" y="211" width="39.3" height="18" rx="9"/><text x="480" y="224" text-anchor="middle">wait</text></g>
-    <g class="n-wait"><rect x="374" y="232" width="212" height="92" rx="10" stroke-width="1.5"/><text class="h" x="388" y="254">No mark</text><text x="388" y="274">not on the card at all;</text><text x="388" y="291" class="muted">the queue still reads it</text><text x="388" y="308" class="muted">(as the main request)</text></g>
-    <g class="n-ask"><rect x="32" y="232" width="300" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="254">decide · tell · sign in</text><text x="46" y="274" class="muted">required or not, it counts</text></g>
-    <path class="flow" d="M 182 294 L 182 312"/>
-    <path class="head" d="M 182.0 312.0 L 177.5 303.0 L 186.5 303.0 Z"/>
-    <g class="q"><rect x="32" y="312" width="300" height="34" rx="17" stroke-width="1.4"/><text x="182" y="333.5" text-anchor="middle">Its quote in the reply?</text></g>
-    <path class="flow" d="M 102 346 L 102 372"/>
-    <path class="head" d="M 102.0 372.0 L 97.5 363.0 L 106.5 363.0 Z"/>
-    <g class="tag"><rect x="107.513" y="350" width="32.975" height="18" rx="9"/><text x="124" y="363" text-anchor="middle">yes</text></g>
-    <path class="flow" d="M 262 346 L 262 372"/>
-    <path class="head" d="M 262.0 372.0 L 257.5 363.0 L 266.5 363.0 Z"/>
-    <g class="tag"><rect x="268.675" y="350" width="26.65" height="18" rx="9"/><text x="282" y="363" text-anchor="middle">no</text></g>
-    <g class="n-ask"><rect x="32" y="372" width="140" height="128" rx="10" stroke-width="1.5"/><text class="h" x="46" y="394">Highlight</text><text x="46" y="414">its group&#x27;s tone</text><text x="46" y="431">a number when</text><text x="46" y="448">the turn asks 2+</text><text x="46" y="465">in ← n of N →</text></g>
-    <g class="n-ask"><rect x="192" y="372" width="140" height="128" rx="10" stroke-width="1.5"/><text class="h" x="206" y="394">In the tray</text><text x="206" y="414">the ask button</text><text x="206" y="431">opens it (or</text><text x="206" y="448">Pick some…)</text></g>
-    <path class="flow" d="M 102 500 L 102 520"/>
-    <path class="head" d="M 102.0 520.0 L 97.5 511.0 L 106.5 511.0 Z"/>
-    <g class="n-ask"><rect x="32" y="520" width="300" height="168" rx="10" stroke-width="1.5"/><text class="h" x="46" y="542">A tap: its answers</text><text x="46" y="562">yes or no: Yes · No · Write</text><text x="46" y="579">a pick: each option (★ the one it</text><text x="46" y="596">   recommends) · Your call · Advise me · Write</text><text x="46" y="613">which of these: toggles · Write</text><text x="46" y="630">open: Write · Your call · Later</text><text x="46" y="647">tell: Answer · Your call (if it could) · Later</text><text x="46" y="664">sign in: Done · Later</text></g>
-    <g class="n-step"><rect x="628" y="232" width="300" height="62" rx="10" stroke-width="1.5"/><text class="h" x="642" y="254">check · run · change · use · contact</text><text x="642" y="274" class="muted">never counts, never takes the bar</text></g>
-    <path class="flow" d="M 778 294 L 778 312"/>
-    <path class="head" d="M 778.0 312.0 L 773.5 303.0 L 782.5 303.0 Z"/>
-    <g class="q"><rect x="628" y="312" width="300" height="34" rx="17" stroke-width="1.4"/><text x="778" y="333.5" text-anchor="middle">Its quote in the reply?</text></g>
-    <path class="flow" d="M 698 346 L 698 372"/>
-    <path class="head" d="M 698.0 372.0 L 693.5 363.0 L 702.5 363.0 Z"/>
-    <g class="tag"><rect x="703.513" y="350" width="32.975" height="18" rx="9"/><text x="720" y="363" text-anchor="middle">yes</text></g>
-    <path class="flow" d="M 858 346 L 858 372"/>
-    <path class="head" d="M 858.0 372.0 L 853.5 363.0 L 862.5 363.0 Z"/>
-    <g class="tag"><rect x="864.675" y="350" width="26.65" height="18" rx="9"/><text x="878" y="363" text-anchor="middle">no</text></g>
-    <g class="n-step"><rect x="628" y="372" width="140" height="128" rx="10" stroke-width="1.5"/><text class="h" x="642" y="394">Quiet underline</text><text x="642" y="414">its group&#x27;s tone</text><text x="642" y="431">no number</text><text x="642" y="448">in no sequence</text></g>
-    <g class="n-wait"><rect x="788" y="372" width="140" height="128" rx="10" stroke-width="1.5"/><text class="h" x="802" y="394">Not shown</text><text x="802" y="414">no control on</text><text x="802" y="431">the card; reply</text><text x="802" y="448">in the field</text></g>
-    <path class="flow" d="M 698 500 L 698 520"/>
-    <path class="head" d="M 698.0 520.0 L 693.5 511.0 L 702.5 511.0 Z"/>
-    <g class="n-step"><rect x="628" y="520" width="300" height="90" rx="10" stroke-width="1.5"/><text class="h" x="642" y="542">A tap: Problem… · You do it</text><text x="642" y="562">You do it: only when the agent could</text><text x="642" y="579" class="muted">(<tspan class="m">only_user</tspan> false)</text></g>
-    <path class="flow" d="M 182 688 L 182 712"/>
-    <path class="head" d="M 182.0 712.0 L 177.5 703.0 L 186.5 703.0 Z"/>
-    <path class="flow" d="M 778 610 L 778 712"/>
-    <path class="head" d="M 778.0 712.0 L 773.5 703.0 L 782.5 703.0 Z"/>
-    <g class="n-card"><rect x="32" y="712" width="896" height="148" rx="10" stroke-width="1.5"/><text class="h" x="46" y="734">A choice writes one line into the reply field; nothing goes until you send</text><text x="46" y="754"><tspan class="m">1. Give the account name for the rules: user</tspan></text><text x="46" y="772"><tspan class="m">2. “Should the new rules replace the old ones?”: yes</tspan></text><text x="46" y="790"><tspan class="m">Restart the mail daemon on the Mac: problem: it asks for a password</tspan></text><text x="46" y="808" class="muted">an ask&#x27;s line has its mark&#x27;s number (2+ asks); a step&#x27;s has none; no line&#x27;s start begins another&#x27;s</text><text x="46" y="826" class="muted">the field is the only copy: the card reads the lines back; after an ask the pop-out goes to the next open ask</text></g>
-    <g class="n-in"><rect x="374" y="372" width="212" height="128" rx="10" stroke-width="1.5"/><text class="h" x="388" y="394">Read from the reply</text><text x="388" y="414">word for word, outside</text><text x="388" y="430">code, in one block (one</text><text x="388" y="446">cell of a table); no</text><text x="388" y="462">overlap with an earlier</text><text x="388" y="478">mark</text></g>
-    <path class="flow dim" d="M 374 386 L 348 386 L 348 329 L 332 329"/>
-    <path class="head dim" d="M 332.0 329.0 L 341.0 324.5 L 341.0 333.5 Z"/>
-    <path class="flow dim" d="M 586 386 L 612 386 L 612 329 L 628 329"/>
-    <path class="head dim" d="M 628.0 329.0 L 619.0 333.5 L 619.0 324.5 Z"/>
+    <text x="32" y="106" class="strong">Request</text>
+    <text x="196" y="106" class="strong">Its words match the reply</text>
+    <text x="468" y="106" class="strong">No matching words</text>
+    <g class="n-ask"><rect x="32" y="120" width="132" height="48" rx="10" stroke-width="1.5"/><text class="h" x="46" y="149">Ask</text></g>
+    <g class="n-ask"><rect x="196" y="120" width="244" height="48" rx="10" stroke-width="1.5"/><text class="h" x="210" y="149">Highlight (number for 2+)</text></g>
+    <g class="n-ask"><rect x="468" y="120" width="204" height="48" rx="10" stroke-width="1.5"/><text class="h" x="482" y="149">Open the ask tray.</text></g>
+    <g class="n-step"><rect x="32" y="185" width="132" height="48" rx="10" stroke-width="1.5"/><text class="h" x="46" y="214">Step</text></g>
+    <g class="n-step"><rect x="196" y="185" width="244" height="48" rx="10" stroke-width="1.5"/><text class="h" x="210" y="214">Underline without a number</text></g>
+    <g class="n-step"><rect x="468" y="185" width="204" height="48" rx="10" stroke-width="1.5"/><text class="h" x="482" y="214">Use the reply field.</text></g>
+    <g class="n-wait"><rect x="32" y="250" width="132" height="48" rx="10" stroke-width="1.5"/><text class="h" x="46" y="279">Wait</text></g>
+    <g class="n-wait"><rect x="196" y="250" width="244" height="48" rx="10" stroke-width="1.5"/><text class="h" x="210" y="279">No mark</text></g>
+    <g class="n-wait"><rect x="468" y="250" width="204" height="48" rx="10" stroke-width="1.5"/><text class="h" x="482" y="279">No control.</text></g>
+    <g class="n-card"><rect x="32" y="322" width="640" height="56" rx="10" stroke-width="1.5"/><text class="h" x="46" y="344">Select a mark to reply</text><text x="46" y="364">A choice writes a line in your draft. Review the draft before you send it.</text></g>
   </g>
 </svg>

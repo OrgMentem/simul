@@ -1,0 +1,96 @@
+# Troubleshooting
+
+## An agent still uses an older omp
+
+Updating omp does not change a running session. To restart idle agents:
+
+1. On the Mac, choose **Restart review** (`r`) in the dock. On the phone, hold the view switch and choose **Restart older omp · N**.
+2. Check the listed agents and their current and target versions. To review just one agent, use **Review the restart** in its card menu.
+3. Use Tab or the arrow keys to move from **Cancel** to the restart button. Press Enter to confirm. Escape or a click outside cancels.
+4. Read the result in the notice. The restart resumes the same session with the same flags.
+
+The review skips agents that start working or waiting for input. It never adds a newly idle agent after you open the sheet.
+If Simul cannot refresh the list, it blocks confirmation. The command palette also offers restart review without opening the roster.
+
+Simul looks for Tern's managed omp first, then checks `~/.local/bin`, `~/.bun/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, in that order.
+If the shell starts an older omp instead, check which `omp` your shell finds. See [Known limits](limits.md) for what a restart loses.
+
+## A running agent has no tab
+
+A parked agent still runs on this machine. Parking a pane with `⌃⇧↓`, or closing a tab or session, can leave it in this state.
+Its row stays in its activity lane with a **Bring back** icon. A parked agent can still need you.
+
+1. Open the row to check the agent and its folder.
+2. Choose **Bring back** or press `b` to move it to a new tab in your current session and focus it.
+3. If you want to stop it instead, press `x` or choose **Close the agent**. You have time to undo the close.
+
+If the current window cannot bring it back, try the window that parked it. **Close** can still work from the roster.
+
+## An agent exited and disappeared
+
+When Tern closes its pane, the agent leaves the roster. Its session remains in history.
+Use the last line on the project card or its session explorer to [resume the session](../guide/find-sessions.md).
+
+## The pane is blank but omp still runs
+
+If Tern stops drawing omp for 30 seconds, Simul shows **not drawn** and puts the agent in the queue.
+An agent you quit or closed does not get this label.
+
+1. Open the card. Choose **restart** or press `r` in place of the reply field.
+2. Check the warning. Unlike an update restart, this restart can stop a working turn or an agent waiting for input.
+3. Confirm to resume the session in its pane and make Tern draw it again.
+
+Press `d` to dismiss the card without restarting. Its menu still offers the restart.
+If omp has not written a session file yet, quit it in its pane instead.
+
+## An agent is in a closed window
+
+Closing a Tern window leaves its sessions running. Restart Tern to reopen the window with its agents intact.
+To find an agent without restarting:
+
+1. On the Mac, click the closed-window note. On the phone, hold the view switch and tap **Window N is closed: …**.
+2. Or search for `window:2` for window 2, or `window:first` for the first window. Title, project and folder also match.
+3. Check the window tag on the row. Search finds closed-window agents even when the roster does not normally list them.
+
+| Row action | What happens |
+| --- | --- |
+| **Mark as done (until its next turn)** | Moves the agent to idle until another turn ends. |
+| **Bring here** | Closes the old pane and resumes its omp session in a new tab here. A working turn stops. |
+| **Close** | Asks for confirmation before ending the agent. |
+
+A tap on the row also offers **Bring here**. The new tab goes to the session with the most agents from that project.
+Simul checks closed windows every five minutes and when a window opens or closes.
+It sees a turn end when the agent goes quiet, but cannot read its request.
+These rows have no open card or card keys. They stay out of Projects, the jump queue, the hotkey and the bar.
+
+## The counts differ between windows
+
+To combine rosters, enable [**Settings → General → List the agents of every Tern window**](../guide/settings.md).
+The setting applies to every window. The roster counts all listed agents in the lane headers and tab title.
+
+- A tag such as `w2` or `main` names the agent's window. Open windows share search results, project entries and full cards.
+- You can reply, answer a dialog or act on another open window's agent. Jump opens its tab in that window.
+- New agents start in the roster's own window. The status line, jump commands and hotkey still use that window's queue.
+- Closed windows contribute rows and counts, but not full cards. Without the setting, use the closed-window note or search.
+
+## The roster shows an error
+
+| Message | Meaning and next step |
+| --- | --- |
+| `Simul refresh failed` | Simul could not read the agents. Read the cause below the message. It keeps the last good lanes and retries silently every three seconds. |
+| `Not updating, try again later` | The list has not refreshed for 30 seconds. Simul disables actions until it can read the agents again. |
+| `not sent: window 2 does not answer` | The other window did not answer within 15 seconds. Your draft stays in the field. Check the other window before sending again. |
+| `not done: window 2 does not answer` | The other window did not confirm the action. Check the agent there. |
+| `Simul stopped updating` / `Reloading it` | Updates from this window stopped. Simul is reloading; wait for fresh lanes before acting. |
+
+Only one window announces a refresh failure. A new notice means that a read succeeded and a later read failed again.
+
+## The roster, bar and notices all stop updating
+
+Tern can stop the part of Simul that reads agents in a window. Leave the roster open so it can detect the missing updates.
+After about two and a half minutes without an update, Simul attempts a reload. Sleep restarts the wait; a Tern pause can extend it.
+Simul makes up to three attempts, at least ten minutes apart. If it still does not update, reload Simul in Tern.
+
+## SketchyBar item and global hotkey
+
+See [The bar item and the hotkey](../guide/bar-and-hotkey.md).

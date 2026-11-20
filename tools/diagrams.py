@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the diagrams of docs/decides/ (How Simul decides).
+"""Draw the diagrams of the documentation's How it decides and Reply pages.
 
 Writes docs/assets/diagrams/<name>.svg and docs/stylesheets/diagrams.css.
 Run from the plugin folder: python3 tools/diagrams.py
@@ -229,386 +229,136 @@ class Diagram:
 
 
 def overview() -> Diagram:
-    d = Diagram("overview", 960, 720, "From a finished turn to the card",
-                "Simul reads each turn once and keeps one reason. The queue, the marks and the quick bar all read it.",
-                "The inputs (pane state, turn facts, the turn's text) feed signals, the classifier or the phrase rules, "
-                "which give one reason; the queue, the marks on the reply and the quick-reply bar read that reason.")
-    # Inputs.
-    d.box(32, 96, 196, 78, "in", "Pane state", ["`waiting_input`, not drawn", "~Tern's list, every 3 s"])
-    d.box(32, 186, 196, 78, "in", "Turn facts", ["a blocked to-do, a dialog", "~the transcript or the feed"])
-    d.box(32, 276, 196, 78, "in", "The turn's text", ["the opening, the agent's text", "~at most 20 000 characters"])
-    # Sources.
-    d.box(268, 96, 206, 78, "sig", "Signals", ["not drawn, dialog, waiting,", "failed, handoff, blocked"])
-    d.box(268, 186, 206, 78, "cls", "Classifier", ["one model call per turn", "~`@smol` unless you choose"])
-    d.box(268, 276, 206, 78, "rule", "Phrase rules", ["classifier off, or no answer", "~asks, awaits, offers, done"])
-    d.arrow((228, 135), (268, 135))
-    d.arrow((228, 216), (248, 216), (248, 150), (268, 150))
-    d.arrow((228, 315), (248, 315), (248, 225), (268, 225))
-    d.arrow((371, 264), (371, 276), dim=True)
-    d.tag(415, 270, "no answer")
-    # The reason.
-    d.box(514, 96, 414, 258, "in", "The reason (one per turn)", [
-        "!`kind`  asks · awaits · done · offers · dialog · failed · …",
-        "!`source`  signal · classifier · rules",
-        "!`need`  the main request's words (the card's sentence)",
-        "!`requests`  from the classifier only, at most 6, each:",
-        "   `kind` → group: ask · step · wait",
-        "   `quote` the agent's words · `need` yours to do",
-        "   `answer` yes_no · choice · several · open",
-        "   `options` · `recommended` · `only_user`",
-        "~   `required`: asked for, read by nothing (0.186.0)",
-        "~   the kinds' `blocks` shares: read by nothing",
-    ])
-    d.arrow((474, 135), (514, 135))
-    d.arrow((474, 225), (514, 225))
-    d.arrow((474, 315), (514, 315))
-    # The bus to the three readers.
-    d.arrow((721, 354), (721, 386), head=False)
-    d.add('<path class="flow" d="M 174 386 L 778 386"/>')
-    for x in (174, 476, 778):
-        d.arrow((x, 386), (x, 412))
-    d.box(32, 412, 284, 150, "queue", "Lane and queue order", [
-        "needs you · working · idle",
-        "order: the cache clock first, then",
-        "the reason's weight, then the wait",
-        "~reads: `kind`, the main request's group",
-        "~(an ask weighs 2, a step or wait 3)",
-    ])
-    d.box(334, 412, 284, 150, "card", "Marks on the reply", [
-        "an ask: a highlight, numbered (2+)",
-        "a step: a quiet underline",
-        "a wait: no mark",
-        "~reads: group, `quote`, `need`,",
-        "~`answer`, `options`, `only_user`",
-    ])
-    d.box(636, 412, 292, 150, "card", "Quick-reply bar", [
-        "one ask: yes, no, its options, done",
-        "two or more: the ask button's count",
-        "no ask: keep going",
-        "~reads: group, `answer`, `options`,",
-        "~`recommended`",
-    ])
-    # The groups.
-    d.add('<line class="rule" x1="32" y1="596" x2="928" y2="596"/>')
-    d.text(32, 624, "The request groups", "strong")
-    d.box(32, 640, 280, 56, "ask", "Ask", ["decide · tell · sign in"])
-    d.box(328, 640, 330, 56, "step", "Step", ["check · run · change · use · contact"])
-    d.box(674, 640, 254, 56, "wait", "Wait", ["wait or refrain"])
+    d = Diagram("overview", 720, 320, "Read the reason on an agent’s card",
+                "The reason tells you what happened: a question, a failed turn or a report.",
+                "An open omp question shows dialog. A failed turn shows failed. A blocked to-do shows blocked. "
+                "For a finished turn, the reason helps set the queue order, request marks and quick replies.")
+    d.text(32, 104, "Examples of card reasons", "strong")
+    d.box(32, 118, 204, 76, "sig", "dialog", ["An omp question is open."])
+    d.box(248, 118, 208, 76, "sig", "failed", ["The turn failed. Look for", "the red cross."])
+    d.box(468, 118, 220, 76, "sig", "blocked", ["The agent marked a to-do", "as blocked and said why."])
+    d.text(32, 234, "On a finished turn, the reason helps set:", "strong")
+    d.box(32, 248, 204, 42, "queue", "The queue order", center=True)
+    d.box(248, 248, 208, 42, "card", "Marks on the reply", center=True)
+    d.box(468, 248, 220, 42, "card", "Quick replies", center=True)
     return d
 
 
 def classifier() -> Diagram:
-    d = Diagram("classifier", 960, 940, "When and how the classifier runs",
-                "In the host half, once per finished turn of each pane. Its answer becomes the turn's reason.",
-                "A finished turn passes three checks (a blocked to-do, a turn already read or not readable, the setting off), "
-                "then one model call through omp; the answer is checked and becomes asks, awaits or done; "
-                "a failed or empty answer falls back to the phrase rules.")
-    X, W = 32, 420
-    cx = X + W / 2
-    d.box(X, 92, W, 62, "in", "A turn ends", ["the host reads the pane's transcript (or omp's feed)"])
-    d.arrow((cx, 154), (cx, 174))
-    d.question(X, 174, W, 34, "A to-do is blocked?")
-    d.arrow((X + W, 191), (520, 191))
-    d.tag(486, 191, "yes")
-    d.box(520, 166, 408, 50, "sig", "blocked (a signal), no model call", [])
-    d.arrow((cx, 208), (cx, 228))
-    d.question(X, 228, W, 34, "Read already, a dialog open, no final text?")
-    d.arrow((X + W, 245), (520, 245))
-    d.tag(486, 245, "yes")
-    d.box(520, 222, 408, 50, "wait", "no reason yet: the card says finished", [])
-    d.arrow((cx, 262), (cx, 282))
-    d.question(X, 282, W, 34, "The classifier model is `off`?")
-    d.arrow((X + W, 299), (520, 299))
-    d.tag(486, 299, "yes")
-    d.arrow((cx, 316), (cx, 336))
-    d.box(X, 336, W, 96, "in", "Build the input", [
-        "the opening message (context only; from you or an agent)",
-        "each visible text block, after what came before it",
-        "~the end kept, at most 20 000 characters",
+    d = Diagram("classifier", 680, 436, "What does the finished turn ask of you?",
+                "The classifier reads the turn. Look for its reason on the card.",
+                "A request gives asks. Without a request, a wait for a build, review or person gives awaits. "
+                "Otherwise the reason is done. Without a usable classifier result, the card says by rules and has no request marks.")
+    d.question(32, 100, 268, 38, "Does the agent ask anything of you?")
+    d.arrow((300, 119), (380, 119))
+    d.tag(340, 119, "yes")
+    d.box(380, 88, 268, 62, "ask", "asks", ["The header shows the main request."])
+    d.arrow((166, 138), (166, 188))
+    d.tag(166, 163, "no")
+    d.question(32, 188, 268, 38, "Is it waiting for something else?")
+    d.arrow((300, 207), (380, 207))
+    d.tag(340, 207, "yes")
+    d.box(380, 176, 268, 72, "wait", "awaits", ["The agent waits for a build,", "review or person."])
+    d.arrow((166, 226), (166, 268))
+    d.tag(166, 247, "no")
+    d.box(32, 268, 268, 40, "in", "done", center=True)
+    d.box(32, 332, 616, 82, "rule", "When the card says “by rules”", [
+        "The classifier is off, unavailable or gave no usable result. You see no request marks.",
+        "The words set the reason. For example, “if you want” can give offers.",
     ])
-    d.arrow((cx, 432), (cx, 452))
-    d.box(X, 452, W, 96, "cls", "One model call", [
-        "`tools/classify.sh` → `omp auth-gateway stdio`",
-        "model: your setting (`@smol`), reasoning low",
-        "~4 000 tokens; 14 s for omp, 20 s in all",
-    ])
-    d.arrow((cx, 548), (cx, 568))
-    d.question(X, 568, W, 34, "JSON with valid requests or waits?")
-    d.arrow((X + W, 585), (490, 585), (490, 330), (520, 330))
-    d.tag(468, 585, "no")
-    d.arrow((cx, 602), (cx, 622))
-    d.box(X, 622, W, 112, "cls", "Read the answer", [
-        "at most 6 requests, in the model's order",
-        "a quote not in the input stays, with no words",
-        "category 1–9 → kind; `answer` one of four words",
-        "`options` only for a pick, two or more; `recommended`",
-    ])
-    d.arrow((cx, 734), (cx, 754))
-    d.question(X, 754, W, 34, "A pick that folds a list of questions?")
-    d.arrow((X + W, 771), (520, 771))
-    d.tag(486, 771, "yes")
-    d.box(520, 748, 408, 62, "cls", "Ask once more", ["keep the answer that has more requests"])
-    # The second answer joins the flow.
-    d.arrow((724, 810), (724, 822), (250, 822))
-    d.arrow((cx, 788), (cx, 848))
-    d.box(X, 848, 132, 66, "ask", "asks", ["requests"])
-    d.box(X + 144, 848, 132, 66, "wait", "awaits", ["only waits"])
-    d.box(X + 288, 848, 132, 66, "in", "done", ["nothing asked"])
-    d.arrow((X + W, 881), (520, 881))
-    d.box(520, 848, 408, 66, "in", "Kept per pane and turn (`turns_v2`)", [
-        "a reload reuses it; the pane's next turn replaces it",
-    ])
-    # The phrase rules.
-    d.box(520, 292, 408, 220, "rule", "Phrase rules (source rules)", [
-        "the last 60 sentences of the turn, newest first:",
-        "a question, “do you want”, “should I”, “shall I”",
-        "or a leading “which” → asks",
-        "“handed”, “sent” or “delegated”, with “wait” and",
-        "“reply”, “answer” or “result” → awaits",
-        "“let me know”, “if you want”, “if you agree”,",
-        "“I can start”, “for you to review” → offers",
-        "else → done",
-        "~after a failed call, omp is skipped for 10 min",
-    ])
-    # The rules' reason is kept the same way.
-    d.arrow((928, 402), (944, 402), (944, 881), (928, 881))
     return d
 
 
 def queue() -> Diagram:
-    d = Diagram("queue", 960, 800, "Lanes and the needs-you order",
-                "Every 3 s the window places each agent in one lane, then orders the needs-you lane by what waiting costs.",
-                "Lane: crew placement, dismissed, needs you (waiting for input, not drawn, a finished turn), working, idle. "
-                "The needs-you order: cache clock rank, then the cache deadline (ranks 1 and 2) or the reason's weight "
-                "(ranks 3 and 4), then the longest wait, then the pane.")
-    X, W = 32, 400
-    cx = X + W / 2
-    d.text(X, 104, "Which lane", "strong")
-    d.box(X, 116, W, 50, "in", "Each poll (every 3 s)", [])
-    d.arrow((cx, 166), (cx, 184))
-    d.question(X, 184, W, 34, "Placed by a crew link?")
-    d.arrow((cx, 218), (cx, 236))
-    d.tag(cx + 18, 227, "no")
-    d.question(X, 236, W, 34, "Dismissed (or snoozed)?")
-    d.arrow((cx, 270), (cx, 288))
-    d.tag(cx + 18, 279, "no")
-    d.question(X, 288, W, 34, "Waiting for input, not drawn, or a turn ended?")
-    d.arrow((cx, 322), (cx, 340))
-    d.tag(cx + 18, 331, "no")
-    d.question(X, 340, W, 34, "Working?")
-    d.arrow((cx - 100, 374), (cx - 100, 400))
-    d.tag(cx - 82, 387, "yes")
-    d.arrow((cx + 100, 374), (cx + 100, 400))
-    d.tag(cx + 118, 387, "no")
-    d.box(X, 400, 190, 92, "in", "Working", ["the longest working", "first"])
-    d.box(X + 210, 400, 190, 92, "wait", "Idle", ["warm caches by deadline,", "then cold ones, newest", "first"])
-    d.box(X, 512, W, 96, "sig", "A crew link places it", [
-        "an awaits edge: working, under the agent it waits on",
-        "a handoff nobody took: needs you, “not started”",
-        "a reply that never came: needs you, “unanswered”",
+    d = Diagram("queue", 760, 474, "Which agent comes first?",
+                "The hotkey, bar item and widget follow the same order as the roster.",
+                "Needs you includes agents that need input and finished turns. Working includes agents waiting for a working partner. "
+                "Idle includes dismissed and snoozed agents. Within Needs you, compare cache state first, then deadline or reason, "
+                "then time waiting and pane number.")
+    d.box(32, 92, 232, 100, "queue", "Needs you", [
+        "The agent needs input, Tern",
+        "no longer draws its pane,",
+        "or the turn finished.",
     ])
-    d.arrow((X, 201), (16, 201), (16, 560), (X, 560))
-    d.tag(16, 380, "yes")
-    d.box(X, 628, W, 62, "wait", "Idle lane, with its needs-you header", ["a snooze or a dismissal keeps the card's reason"])
-    d.arrow((X + W, 253), (452, 253), (452, 659), (X + W, 659))
-    d.tag(452, 450, "yes")
-    # The order.
-    RX, RW = 492, 436
-    d.text(RX, 104, "The needs-you order (`simul.queue_before`)", "strong")
-    d.arrow((X + W, 305), (472, 305), (472, 141), (RX, 141))
-    d.tag(472, 225, "yes")
-    d.box(RX, 116, RW, 50, "queue", "Needs you: sorted by these keys, in turn", [])
-    d.arrow((RX + RW / 2, 166), (RX + RW / 2, 184))
-    d.box(RX, 184, RW, 96, "queue", "1. The cache clock's rank", [
-        "expiring (its last quarter) 1 · warm 2",
-        "unknown 3 · cold 4",
-        "~the prompt cache's time to live by vendor, or measured",
+    d.box(276, 92, 212, 100, "step", "Working", [
+        "The agent works or waits",
+        "for a working partner.",
+        "~Longest working first.",
     ])
-    d.arrow((RX + 103, 280), (RX + 103, 298))
-    d.arrow((RX + 333, 280), (RX + 333, 298))
-    d.box(RX, 298, 206, 76, "queue", "2a. Ranks 1–2", ["the earliest deadline", "first"])
-    d.box(RX + 230, 298, 206, 76, "queue", "2b. Ranks 3–4", ["the reason's weight,", "lowest first (below)"])
-    d.arrow((RX + 103, 374), (RX + 103, 392))
-    d.arrow((RX + 333, 374), (RX + 333, 392))
-    d.box(RX, 392, RW, 50, "queue", "3. The longest wait, then 4. the lowest pane", [])
-    d.box(RX, 462, RW, 160, "in", "The reason's weight (`IMPORTANCE`)", [
-        "!1  not drawn · dialog · waiting",
-        "!2  asks",
-        "!3  offers",
-        "!4  blocked · failed",
-        "!5  not started · unanswered · awaits",
-        "!6  done · finished",
+    d.box(500, 92, 228, 100, "wait", "Idle", [
+        "Other agents, including those",
+        "you dismissed or snoozed.",
     ])
-    d.arrow((RX + RW, 336), (944, 336), (944, 542), (RX + RW, 542), dim=True)
-    d.box(RX, 642, RW, 116, "ask", "A classified turn weighs by its main request", [
-        "the first request of the earliest group:",
-        "decide › tell › sign in › step › wait",
-        "an ask → asks (2); a step or a wait → offers (3)",
-        "~`required` plays no part, here or on the card",
+    d.arrow((148, 192), (148, 220))
+    d.box(32, 220, 696, 60, "queue", "Compare cache states first", [
+        "Expiring comes first, then warm, then unknown, then cold.",
+    ])
+    d.arrow((200, 280), (200, 306))
+    d.arrow((552, 280), (552, 306))
+    d.box(32, 306, 336, 62, "queue", "Both expiring or both warm", ["The earliest cache deadline comes first."])
+    d.box(392, 306, 336, 62, "queue", "Both unknown or both cold", ["Use the reason: a question precedes a report."])
+    d.arrow((200, 368), (200, 394))
+    d.arrow((552, 368), (552, 394))
+    d.box(32, 394, 696, 60, "in", "If the agents still tie", [
+        "The longest wait comes first. If the wait is the same, use the lower pane number.",
     ])
     return d
 
 
 def marks() -> Diagram:
-    d = Diagram("marks", 960, 880, "Marks on the reply (0.186.0)",
-                "The open card marks each request of a classified turn where the reply says it, word for word.",
-                "Each request goes by its group: a wait gets no mark; an ask is a highlight, numbered among the asks when there "
-                "are two or more, listed in the tray when the reply does not hold its words; a step is a quiet underline with "
-                "Problem and You do it. A choice writes one line into the reply field.")
-    d.box(32, 92, 896, 62, "in", "Each request of a classified turn", [
-        "~marks on (the setting), the classifier on, the agent idle, the card open",
+    d = Diagram("marks", 704, 396, "Where to reply to a request",
+                "Turn on “Mark what a reply asks” for finished turns. Phrase rules give no marks.",
+                "An ask highlights matching words and otherwise appears in the ask tray. A step underlines matching words; "
+                "otherwise type in the reply field. A wait has no mark. Choosing a response on a mark writes a draft line without sending it.")
+    d.text(32, 106, "Request", "strong")
+    d.text(196, 106, "Its words match the reply", "strong")
+    d.text(468, 106, "No matching words", "strong")
+    for y, tone, name, match, missing in [
+        (120, "ask", "Ask", "Highlight (number for 2+)", "Open the ask tray."),
+        (185, "step", "Step", "Underline without a number", "Use the reply field."),
+        (250, "wait", "Wait", "No mark", "No control."),
+    ]:
+        d.box(32, y, 132, 48, tone, name)
+        d.box(196, y, 244, 48, tone, match)
+        d.box(468, y, 204, 48, tone, missing)
+    d.box(32, 322, 640, 56, "card", "Select a mark to reply", [
+        "A choice writes a line in your draft. Review the draft before you send it.",
     ])
-    d.arrow((480, 154), (480, 174))
-    d.question(330, 174, 300, 34, "Its group?")
-    # Branches.
-    d.arrow((330, 191), (170, 191), (170, 232))
-    d.tag(250, 191, "ask")
-    d.arrow((630, 191), (788, 191), (788, 232))
-    d.tag(709, 191, "step")
-    d.arrow((480, 208), (480, 232))
-    d.tag(480, 220, "wait")
-    # Wait.
-    d.box(374, 232, 212, 92, "wait", "No mark", ["not on the card at all;", "~the queue still reads it", "~(as the main request)"])
-    # Ask column.
-    AX, AW = 32, 300
-    d.box(AX, 232, AW, 62, "ask", "decide · tell · sign in", ["~required or not, it counts"])
-    d.arrow((AX + AW / 2, 294), (AX + AW / 2, 312))
-    d.question(AX, 312, AW, 34, "Its quote in the reply?")
-    d.arrow((AX + 70, 346), (AX + 70, 372))
-    d.tag(AX + 92, 359, "yes")
-    d.arrow((AX + 230, 346), (AX + 230, 372))
-    d.tag(AX + 250, 359, "no")
-    d.box(AX, 372, 140, 128, "ask", "Highlight", ["its group's tone", "a number when", "the turn asks 2+", "in ← n of N →"])
-    d.box(AX + 160, 372, 140, 128, "ask", "In the tray", ["the ask button", "opens it (or", "Pick some…)"])
-    d.arrow((AX + 70, 500), (AX + 70, 520))
-    d.box(AX, 520, AW, 168, "ask", "A tap: its answers", [
-        "yes or no: Yes · No · Write",
-        "a pick: each option (★ the one it",
-        "   recommends) · Your call · Advise me · Write",
-        "which of these: toggles · Write",
-        "open: Write · Your call · Later",
-        "tell: Answer · Your call (if it could) · Later",
-        "sign in: Done · Later",
-    ])
-    # Step column.
-    SX, SW = 628, 300
-    d.box(SX, 232, SW, 62, "step", "check · run · change · use · contact", ["~never counts, never takes the bar"])
-    d.arrow((SX + SW / 2, 294), (SX + SW / 2, 312))
-    d.question(SX, 312, SW, 34, "Its quote in the reply?")
-    d.arrow((SX + 70, 346), (SX + 70, 372))
-    d.tag(SX + 92, 359, "yes")
-    d.arrow((SX + 230, 346), (SX + 230, 372))
-    d.tag(SX + 250, 359, "no")
-    d.box(SX, 372, 140, 128, "step", "Quiet underline", ["its group's tone", "no number", "in no sequence"])
-    d.box(SX + 160, 372, 140, 128, "wait", "Not shown", ["no control on", "the card; reply", "in the field"])
-    d.arrow((SX + 70, 500), (SX + 70, 520))
-    d.box(SX, 520, SW, 90, "step", "A tap: Problem… · You do it", [
-        "You do it: only when the agent could",
-        "~(`only_user` false)",
-    ])
-    # The field.
-    d.arrow((AX + AW / 2, 688), (AX + AW / 2, 712))
-    d.arrow((SX + SW / 2, 610), (SX + SW / 2, 712))
-    d.box(32, 712, 896, 148, "card", "A choice writes one line into the reply field; nothing goes until you send", [
-        "`1. Give the account name for the rules: user`",
-        "`2. “Should the new rules replace the old ones?”: yes`",
-        "`Restart the mail daemon on the Mac: problem: it asks for a password`",
-        "~an ask's line has its mark's number (2+ asks); a step's has none; no line's start begins another's",
-        "~the field is the only copy: the card reads the lines back; after an ask the pop-out goes to the next open ask",
-    ], gap=18)
-    d.box(374, 372, 212, 128, "in", "Read from the reply", [
-        "word for word, outside", "code, in one block (one", "cell of a table); no", "overlap with an earlier", "mark",
-    ], gap=16)
-    d.arrow((374, 386), (348, 386), (348, 329), (332, 329), dim=True)
-    d.arrow((586, 386), (612, 386), (612, 329), (628, 329), dim=True)
     return d
 
 
 def quick() -> Diagram:
-    d = Diagram("quick", 960, 890, "The quick-reply bar (0.186.0)",
-                "Buttons by the turn's state, in your list's order; the asks decide the answer buttons.",
-                "A working card shows the working actions. An idle card read by signals or the phrase rules shows its state's "
-                "actions. A classified card counts its asks: none gives keep going; one ask gets buttons by its answer; "
-                "two or more get the ask button. Continue, simplify, recap and hand off show by state on any card.")
-    d.box(32, 92, 896, 50, "in", "A card in the needs-you or idle lane", [])
-    d.arrow((480, 142), (480, 162))
-    d.question(330, 162, 300, 34, "Is the agent working?")
-    d.arrow((630, 179), (690, 179))
-    d.tag(660, 179, "yes")
-    d.box(690, 150, 238, 92, "in", "Working actions", [
-        "recap · status · wrap up",
-        "then test (after the turn)",
-        "~text steers; no ⌃ keys",
-    ])
-    d.arrow((480, 196), (480, 250))
-    d.tag(480, 223, "no")
-    d.question(330, 250, 300, 34, "How was the turn read?")
-    # Signals or the phrase rules.
-    d.arrow((330, 267), (147, 267), (147, 300))
-    d.tag(238, 267, "signal or rules")
-    d.box(32, 300, 230, 220, "rule", "Signals or rules", [
-        "asks → yes · no",
-        "offers → keep going",
-        "failed → retry ·",
-        "   work through it",
-        "blocked → work through it",
-        "~the rules' one question",
-        "~may be the wrong one, so",
-        "~such a card has no marks",
-    ])
-    # The classifier.
-    d.arrow((480, 284), (480, 316))
-    d.tag(480, 300, "classifier")
-    d.question(330, 316, 300, 34, "How many asks?")
-    d.arrow((330, 333), (311, 333), (311, 590), (262, 590))
-    d.tag(311, 460, "0")
-    d.box(32, 540, 230, 110, "card", "keep going", [
-        "the turn asks nothing",
-        "(steps or waits only)",
-        "~no yes, no",
-    ])
-    d.arrow((480, 350), (480, 380))
-    d.tag(480, 365, "1")
-    d.box(330, 380, 300, 410, "ask", "One ask: by its answer", [
-        "!yes or no (or no word):",
-        "   yes · no",
-        "!a pick with options:",
-        "   each option sends its words,",
-        "   ★ on the one it recommends;",
-        "   you decide · advise me when it",
-        "   recommends none",
-        "!a pick with no options:",
-        "   you decide · advise me",
-        "!which of these:",
-        "   Pick some… opens its toggles",
-        "!an open question:",
-        "   no button; the field's placeholder",
-        "   says what it asks",
-        "!a sign-in:",
-        "   done sends “Done, I signed in.”",
-        "~steps beside it change nothing",
-    ], gap=19)
-    d.arrow((630, 333), (794, 333), (794, 380))
-    d.tag(712, 333, "2 or more")
-    d.box(660, 380, 268, 140, "card", "The ask button", [
-        "its face: the asks not answered;",
-        "it opens the tray; marks numbered",
-        "~no yes, no: they would not say",
-        "~which ask they answer",
-    ])
-    d.box(660, 540, 268, 250, "in", "Any idle card, by state", [
-        "continue: any turn (sends `.`)",
-        "simplify: a reply of 560 or more",
-        "   characters, or it asks (`/btw`)",
-        "recap: any turn (`/btw`)",
-        "hand off: context at 60 % or more",
+    d = Diagram("quick", 736, 524, "Which quick replies appear?",
+                "On a classified turn, count only the asks. Steps and waits do not count.",
+                "With no asks, use keep going. With several asks, use the ask tray. A single ask gets replies that fit the request. "
+                "A single choice sends immediately. Pick some lets you review several choices before sending. "
+                "Phrase rules, failures and working agents have their own quick replies.")
+    d.box(32, 92, 212, 62, "card", "No asks", ["Use keep going."])
+    d.box(32, 166, 212, 62, "ask", "One ask", ["Find the request at right."])
+    d.box(32, 240, 212, 62, "card", "Two or more asks", ["Use the ask tray."])
+    d.arrow((244, 197), (284, 197))
+    d.box(284, 92, 420, 242, "ask", "Replies for one ask", [
+        "!Yes or no: choose yes or no.",
         "",
-        "!⌃1–⌃4 send the first four of",
-        "!these buttons",
-        "~not the options or done",
-        "~your list, your labels: settings",
+        "!Pick one: choose an item to send its words now.",
+        "No recommendation? Try you decide or advise me.",
+        "!Pick several: open Pick some… and select items.",
+        "Review your draft before sending.",
+        "",
+        "!Open question: type in the reply field.",
+        "!Sign-in: done sends “Done, I signed in.”",
+    ], gap=20)
+    d.text(32, 366, "Other quick replies", "strong")
+    d.box(32, 380, 388, 120, "rule", "Phrase rules or a signal", [
+        "Question: yes or no. Offer: keep going.",
+        "Failed turn: retry or work through it.",
+        "Blocked to-do: work through it.",
     ])
-    d.box(32, 810, 896, 50, "in", "The buttons show in your list's order (settings, Replies); each sends its text as written", [])
+    d.box(436, 380, 268, 120, "card", "Working agent", [
+        "status or recap: ask about work.",
+        "wrap up: finish the current step.",
+        "then test: test after the turn.",
+    ])
     return d
 
 

@@ -1,6 +1,6 @@
-<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="960" height="890" viewBox="0 0 960 890" role="img" aria-labelledby="quick-title quick-desc">
-  <title id="quick-title">The quick-reply bar (0.186.0)</title>
-  <desc id="quick-desc">A working card shows the working actions. An idle card read by signals or the phrase rules shows its state&#x27;s actions. A classified card counts its asks: none gives keep going; one ask gets buttons by its answer; two or more get the ask button. Continue, simplify, recap and hand off show by state on any card.</desc>
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="736" height="524" viewBox="0 0 736 524" role="img" aria-labelledby="quick-title quick-desc">
+  <title id="quick-title">Which quick replies appear?</title>
+  <desc id="quick-desc">With no asks, use keep going. With several asks, use the ask tray. A single ask gets replies that fit the request. A single choice sends immediately. Pick some lets you review several choices before sending. Phrase rules, failures and working agents have their own quick replies.</desc>
   <defs>
     <style>
       .simul-diagram {
@@ -116,43 +116,18 @@
       .simul-diagram .n-card > .h { fill: var(--card-text); }
     </style>
   </defs>
-  <rect class="canvas" x="1" y="1" width="958" height="888" rx="16" stroke-width="1"/>
-  <text class="title" x="32" y="44">The quick-reply bar (0.186.0)</text>
-  <text class="sub" x="32" y="66">Buttons by the turn&#x27;s state, in your list&#x27;s order; the asks decide the answer buttons.</text>
+  <rect class="canvas" x="1" y="1" width="734" height="522" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">Which quick replies appear?</text>
+  <text class="sub" x="32" y="66">On a classified turn, count only the asks. Steps and waits do not count.</text>
   <g>
-    <g class="n-in"><rect x="32" y="92" width="896" height="50" rx="10" stroke-width="1.5"/><text class="h" x="46" y="122">A card in the needs-you or idle lane</text></g>
-    <path class="flow" d="M 480 142 L 480 162"/>
-    <path class="head" d="M 480.0 162.0 L 475.5 153.0 L 484.5 153.0 Z"/>
-    <g class="q"><rect x="330" y="162" width="300" height="34" rx="17" stroke-width="1.4"/><text x="480" y="183.5" text-anchor="middle">Is the agent working?</text></g>
-    <path class="flow" d="M 630 179 L 690 179"/>
-    <path class="head" d="M 690.0 179.0 L 681.0 183.5 L 681.0 174.5 Z"/>
-    <g class="tag"><rect x="643.513" y="170" width="32.975" height="18" rx="9"/><text x="660" y="183" text-anchor="middle">yes</text></g>
-    <g class="n-in"><rect x="690" y="150" width="238" height="92" rx="10" stroke-width="1.5"/><text class="h" x="704" y="172">Working actions</text><text x="704" y="192">recap · status · wrap up</text><text x="704" y="209">then test (after the turn)</text><text x="704" y="226" class="muted">text steers; no ⌃ keys</text></g>
-    <path class="flow" d="M 480 196 L 480 250"/>
-    <path class="head" d="M 480.0 250.0 L 475.5 241.0 L 484.5 241.0 Z"/>
-    <g class="tag"><rect x="466.675" y="214" width="26.65" height="18" rx="9"/><text x="480" y="227" text-anchor="middle">no</text></g>
-    <g class="q"><rect x="330" y="250" width="300" height="34" rx="17" stroke-width="1.4"/><text x="480" y="271.5" text-anchor="middle">How was the turn read?</text></g>
-    <path class="flow" d="M 330 267 L 147 267 L 147 300"/>
-    <path class="head" d="M 147.0 300.0 L 142.5 291.0 L 151.5 291.0 Z"/>
-    <g class="tag"><rect x="183.562" y="258" width="108.875" height="18" rx="9"/><text x="238" y="271" text-anchor="middle">signal or rules</text></g>
-    <g class="n-rule"><rect x="32" y="300" width="230" height="220" rx="10" stroke-width="1.5"/><text class="h" x="46" y="322">Signals or rules</text><text x="46" y="342">asks → yes · no</text><text x="46" y="359">offers → keep going</text><text x="46" y="376">failed → retry ·</text><text x="46" y="393">   work through it</text><text x="46" y="410">blocked → work through it</text><text x="46" y="427" class="muted">the rules&#x27; one question</text><text x="46" y="444" class="muted">may be the wrong one, so</text><text x="46" y="461" class="muted">such a card has no marks</text></g>
-    <path class="flow" d="M 480 284 L 480 316"/>
-    <path class="head" d="M 480.0 316.0 L 475.5 307.0 L 484.5 307.0 Z"/>
-    <g class="tag"><rect x="441.375" y="291" width="77.25" height="18" rx="9"/><text x="480" y="304" text-anchor="middle">classifier</text></g>
-    <g class="q"><rect x="330" y="316" width="300" height="34" rx="17" stroke-width="1.4"/><text x="480" y="337.5" text-anchor="middle">How many asks?</text></g>
-    <path class="flow" d="M 330 333 L 311 333 L 311 590 L 262 590"/>
-    <path class="head" d="M 262.0 590.0 L 271.0 585.5 L 271.0 594.5 Z"/>
-    <g class="tag"><rect x="300.837" y="451" width="20.325" height="18" rx="9"/><text x="311" y="464" text-anchor="middle">0</text></g>
-    <g class="n-card"><rect x="32" y="540" width="230" height="110" rx="10" stroke-width="1.5"/><text class="h" x="46" y="562">keep going</text><text x="46" y="582">the turn asks nothing</text><text x="46" y="599">(steps or waits only)</text><text x="46" y="616" class="muted">no yes, no</text></g>
-    <path class="flow" d="M 480 350 L 480 380"/>
-    <path class="head" d="M 480.0 380.0 L 475.5 371.0 L 484.5 371.0 Z"/>
-    <g class="tag"><rect x="469.837" y="356" width="20.325" height="18" rx="9"/><text x="480" y="369" text-anchor="middle">1</text></g>
-    <g class="n-ask"><rect x="330" y="380" width="300" height="410" rx="10" stroke-width="1.5"/><text class="h" x="344" y="402">One ask: by its answer</text><text x="344" y="422" class="strong">yes or no (or no word):</text><text x="344" y="441">   yes · no</text><text x="344" y="460" class="strong">a pick with options:</text><text x="344" y="479">   each option sends its words,</text><text x="344" y="498">   ★ on the one it recommends;</text><text x="344" y="517">   you decide · advise me when it</text><text x="344" y="536">   recommends none</text><text x="344" y="555" class="strong">a pick with no options:</text><text x="344" y="574">   you decide · advise me</text><text x="344" y="593" class="strong">which of these:</text><text x="344" y="612">   Pick some… opens its toggles</text><text x="344" y="631" class="strong">an open question:</text><text x="344" y="650">   no button; the field&#x27;s placeholder</text><text x="344" y="669">   says what it asks</text><text x="344" y="688" class="strong">a sign-in:</text><text x="344" y="707">   done sends “Done, I signed in.”</text><text x="344" y="726" class="muted">steps beside it change nothing</text></g>
-    <path class="flow" d="M 630 333 L 794 333 L 794 380"/>
-    <path class="head" d="M 794.0 380.0 L 789.5 371.0 L 798.5 371.0 Z"/>
-    <g class="tag"><rect x="676.538" y="324" width="70.925" height="18" rx="9"/><text x="712" y="337" text-anchor="middle">2 or more</text></g>
-    <g class="n-card"><rect x="660" y="380" width="268" height="140" rx="10" stroke-width="1.5"/><text class="h" x="674" y="402">The ask button</text><text x="674" y="422">its face: the asks not answered;</text><text x="674" y="439">it opens the tray; marks numbered</text><text x="674" y="456" class="muted">no yes, no: they would not say</text><text x="674" y="473" class="muted">which ask they answer</text></g>
-    <g class="n-in"><rect x="660" y="540" width="268" height="250" rx="10" stroke-width="1.5"/><text class="h" x="674" y="562">Any idle card, by state</text><text x="674" y="582">continue: any turn (sends <tspan class="m">.</tspan>)</text><text x="674" y="599">simplify: a reply of 560 or more</text><text x="674" y="616">   characters, or it asks (<tspan class="m">/btw</tspan>)</text><text x="674" y="633">recap: any turn (<tspan class="m">/btw</tspan>)</text><text x="674" y="650">hand off: context at 60 % or more</text><text x="674" y="667"></text><text x="674" y="684" class="strong">⌃1–⌃4 send the first four of</text><text x="674" y="701" class="strong">these buttons</text><text x="674" y="718" class="muted">not the options or done</text><text x="674" y="735" class="muted">your list, your labels: settings</text></g>
-    <g class="n-in"><rect x="32" y="810" width="896" height="50" rx="10" stroke-width="1.5"/><text class="h" x="46" y="840">The buttons show in your list&#x27;s order (settings, Replies); each sends its text as written</text></g>
+    <g class="n-card"><rect x="32" y="92" width="212" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="114">No asks</text><text x="46" y="134">Use keep going.</text></g>
+    <g class="n-ask"><rect x="32" y="166" width="212" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="188">One ask</text><text x="46" y="208">Find the request at right.</text></g>
+    <g class="n-card"><rect x="32" y="240" width="212" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="262">Two or more asks</text><text x="46" y="282">Use the ask tray.</text></g>
+    <path class="flow" d="M 244 197 L 284 197"/>
+    <path class="head" d="M 284.0 197.0 L 275.0 201.5 L 275.0 192.5 Z"/>
+    <g class="n-ask"><rect x="284" y="92" width="420" height="242" rx="10" stroke-width="1.5"/><text class="h" x="298" y="114">Replies for one ask</text><text x="298" y="134" class="strong">Yes or no: choose yes or no.</text><text x="298" y="154"></text><text x="298" y="174" class="strong">Pick one: choose an item to send its words now.</text><text x="298" y="194">No recommendation? Try you decide or advise me.</text><text x="298" y="214" class="strong">Pick several: open Pick some… and select items.</text><text x="298" y="234">Review your draft before sending.</text><text x="298" y="254"></text><text x="298" y="274" class="strong">Open question: type in the reply field.</text><text x="298" y="294" class="strong">Sign-in: done sends “Done, I signed in.”</text></g>
+    <text x="32" y="366" class="strong">Other quick replies</text>
+    <g class="n-rule"><rect x="32" y="380" width="388" height="120" rx="10" stroke-width="1.5"/><text class="h" x="46" y="402">Phrase rules or a signal</text><text x="46" y="422">Question: yes or no. Offer: keep going.</text><text x="46" y="439">Failed turn: retry or work through it.</text><text x="46" y="456">Blocked to-do: work through it.</text></g>
+    <g class="n-card"><rect x="436" y="380" width="268" height="120" rx="10" stroke-width="1.5"/><text class="h" x="450" y="402">Working agent</text><text x="450" y="422">status or recap: ask about work.</text><text x="450" y="439">wrap up: finish the current step.</text><text x="450" y="456">then test: test after the turn.</text></g>
   </g>
 </svg>

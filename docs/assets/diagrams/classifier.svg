@@ -1,6 +1,6 @@
-<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="960" height="940" viewBox="0 0 960 940" role="img" aria-labelledby="classifier-title classifier-desc">
-  <title id="classifier-title">When and how the classifier runs</title>
-  <desc id="classifier-desc">A finished turn passes three checks (a blocked to-do, a turn already read or not readable, the setting off), then one model call through omp; the answer is checked and becomes asks, awaits or done; a failed or empty answer falls back to the phrase rules.</desc>
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="680" height="436" viewBox="0 0 680 436" role="img" aria-labelledby="classifier-title classifier-desc">
+  <title id="classifier-title">What does the finished turn ask of you?</title>
+  <desc id="classifier-desc">A request gives asks. Without a request, a wait for a build, review or person gives awaits. Otherwise the reason is done. Without a usable classifier result, the card says by rules and has no request marks.</desc>
   <defs>
     <style>
       .simul-diagram {
@@ -116,65 +116,27 @@
       .simul-diagram .n-card > .h { fill: var(--card-text); }
     </style>
   </defs>
-  <rect class="canvas" x="1" y="1" width="958" height="938" rx="16" stroke-width="1"/>
-  <text class="title" x="32" y="44">When and how the classifier runs</text>
-  <text class="sub" x="32" y="66">In the host half, once per finished turn of each pane. Its answer becomes the turn&#x27;s reason.</text>
+  <rect class="canvas" x="1" y="1" width="678" height="434" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">What does the finished turn ask of you?</text>
+  <text class="sub" x="32" y="66">The classifier reads the turn. Look for its reason on the card.</text>
   <g>
-    <g class="n-in"><rect x="32" y="92" width="420" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="114">A turn ends</text><text x="46" y="134">the host reads the pane&#x27;s transcript (or omp&#x27;s feed)</text></g>
-    <path class="flow" d="M 242 154 L 242 174"/>
-    <path class="head" d="M 242.0 174.0 L 237.5 165.0 L 246.5 165.0 Z"/>
-    <g class="q"><rect x="32" y="174" width="420" height="34" rx="17" stroke-width="1.4"/><text x="242" y="195.5" text-anchor="middle">A to-do is blocked?</text></g>
-    <path class="flow" d="M 452 191 L 520 191"/>
-    <path class="head" d="M 520.0 191.0 L 511.0 195.5 L 511.0 186.5 Z"/>
-    <g class="tag"><rect x="469.512" y="182" width="32.975" height="18" rx="9"/><text x="486" y="195" text-anchor="middle">yes</text></g>
-    <g class="n-sig"><rect x="520" y="166" width="408" height="50" rx="10" stroke-width="1.5"/><text class="h" x="534" y="196">blocked (a signal), no model call</text></g>
-    <path class="flow" d="M 242 208 L 242 228"/>
-    <path class="head" d="M 242.0 228.0 L 237.5 219.0 L 246.5 219.0 Z"/>
-    <g class="q"><rect x="32" y="228" width="420" height="34" rx="17" stroke-width="1.4"/><text x="242" y="249.5" text-anchor="middle">Read already, a dialog open, no final text?</text></g>
-    <path class="flow" d="M 452 245 L 520 245"/>
-    <path class="head" d="M 520.0 245.0 L 511.0 249.5 L 511.0 240.5 Z"/>
-    <g class="tag"><rect x="469.512" y="236" width="32.975" height="18" rx="9"/><text x="486" y="249" text-anchor="middle">yes</text></g>
-    <g class="n-wait"><rect x="520" y="222" width="408" height="50" rx="10" stroke-width="1.5"/><text class="h" x="534" y="252">no reason yet: the card says finished</text></g>
-    <path class="flow" d="M 242 262 L 242 282"/>
-    <path class="head" d="M 242.0 282.0 L 237.5 273.0 L 246.5 273.0 Z"/>
-    <g class="q"><rect x="32" y="282" width="420" height="34" rx="17" stroke-width="1.4"/><text x="242" y="303.5" text-anchor="middle">The classifier model is <tspan class="m">off</tspan>?</text></g>
-    <path class="flow" d="M 452 299 L 520 299"/>
-    <path class="head" d="M 520.0 299.0 L 511.0 303.5 L 511.0 294.5 Z"/>
-    <g class="tag"><rect x="469.512" y="290" width="32.975" height="18" rx="9"/><text x="486" y="303" text-anchor="middle">yes</text></g>
-    <path class="flow" d="M 242 316 L 242 336"/>
-    <path class="head" d="M 242.0 336.0 L 237.5 327.0 L 246.5 327.0 Z"/>
-    <g class="n-in"><rect x="32" y="336" width="420" height="96" rx="10" stroke-width="1.5"/><text class="h" x="46" y="358">Build the input</text><text x="46" y="378">the opening message (context only; from you or an agent)</text><text x="46" y="395">each visible text block, after what came before it</text><text x="46" y="412" class="muted">the end kept, at most 20 000 characters</text></g>
-    <path class="flow" d="M 242 432 L 242 452"/>
-    <path class="head" d="M 242.0 452.0 L 237.5 443.0 L 246.5 443.0 Z"/>
-    <g class="n-cls"><rect x="32" y="452" width="420" height="96" rx="10" stroke-width="1.5"/><text class="h" x="46" y="474">One model call</text><text x="46" y="494"><tspan class="m">tools/classify.sh</tspan> → <tspan class="m">omp auth-gateway stdio</tspan></text><text x="46" y="511">model: your setting (<tspan class="m">@smol</tspan>), reasoning low</text><text x="46" y="528" class="muted">4 000 tokens; 14 s for omp, 20 s in all</text></g>
-    <path class="flow" d="M 242 548 L 242 568"/>
-    <path class="head" d="M 242.0 568.0 L 237.5 559.0 L 246.5 559.0 Z"/>
-    <g class="q"><rect x="32" y="568" width="420" height="34" rx="17" stroke-width="1.4"/><text x="242" y="589.5" text-anchor="middle">JSON with valid requests or waits?</text></g>
-    <path class="flow" d="M 452 585 L 490 585 L 490 330 L 520 330"/>
-    <path class="head" d="M 520.0 330.0 L 511.0 334.5 L 511.0 325.5 Z"/>
-    <g class="tag"><rect x="454.675" y="576" width="26.65" height="18" rx="9"/><text x="468" y="589" text-anchor="middle">no</text></g>
-    <path class="flow" d="M 242 602 L 242 622"/>
-    <path class="head" d="M 242.0 622.0 L 237.5 613.0 L 246.5 613.0 Z"/>
-    <g class="n-cls"><rect x="32" y="622" width="420" height="112" rx="10" stroke-width="1.5"/><text class="h" x="46" y="644">Read the answer</text><text x="46" y="664">at most 6 requests, in the model&#x27;s order</text><text x="46" y="681">a quote not in the input stays, with no words</text><text x="46" y="698">category 1–9 → kind; <tspan class="m">answer</tspan> one of four words</text><text x="46" y="715"><tspan class="m">options</tspan> only for a pick, two or more; <tspan class="m">recommended</tspan></text></g>
-    <path class="flow" d="M 242 734 L 242 754"/>
-    <path class="head" d="M 242.0 754.0 L 237.5 745.0 L 246.5 745.0 Z"/>
-    <g class="q"><rect x="32" y="754" width="420" height="34" rx="17" stroke-width="1.4"/><text x="242" y="775.5" text-anchor="middle">A pick that folds a list of questions?</text></g>
-    <path class="flow" d="M 452 771 L 520 771"/>
-    <path class="head" d="M 520.0 771.0 L 511.0 775.5 L 511.0 766.5 Z"/>
-    <g class="tag"><rect x="469.512" y="762" width="32.975" height="18" rx="9"/><text x="486" y="775" text-anchor="middle">yes</text></g>
-    <g class="n-cls"><rect x="520" y="748" width="408" height="62" rx="10" stroke-width="1.5"/><text class="h" x="534" y="770">Ask once more</text><text x="534" y="790">keep the answer that has more requests</text></g>
-    <path class="flow" d="M 724 810 L 724 822 L 250 822"/>
-    <path class="head" d="M 250.0 822.0 L 259.0 817.5 L 259.0 826.5 Z"/>
-    <path class="flow" d="M 242 788 L 242 848"/>
-    <path class="head" d="M 242.0 848.0 L 237.5 839.0 L 246.5 839.0 Z"/>
-    <g class="n-ask"><rect x="32" y="848" width="132" height="66" rx="10" stroke-width="1.5"/><text class="h" x="46" y="870">asks</text><text x="46" y="890">requests</text></g>
-    <g class="n-wait"><rect x="176" y="848" width="132" height="66" rx="10" stroke-width="1.5"/><text class="h" x="190" y="870">awaits</text><text x="190" y="890">only waits</text></g>
-    <g class="n-in"><rect x="320" y="848" width="132" height="66" rx="10" stroke-width="1.5"/><text class="h" x="334" y="870">done</text><text x="334" y="890">nothing asked</text></g>
-    <path class="flow" d="M 452 881 L 520 881"/>
-    <path class="head" d="M 520.0 881.0 L 511.0 885.5 L 511.0 876.5 Z"/>
-    <g class="n-in"><rect x="520" y="848" width="408" height="66" rx="10" stroke-width="1.5"/><text class="h" x="534" y="870">Kept per pane and turn (<tspan class="m">turns_v2</tspan>)</text><text x="534" y="890">a reload reuses it; the pane&#x27;s next turn replaces it</text></g>
-    <g class="n-rule"><rect x="520" y="292" width="408" height="220" rx="10" stroke-width="1.5"/><text class="h" x="534" y="314">Phrase rules (source rules)</text><text x="534" y="334">the last 60 sentences of the turn, newest first:</text><text x="534" y="351">a question, “do you want”, “should I”, “shall I”</text><text x="534" y="368">or a leading “which” → asks</text><text x="534" y="385">“handed”, “sent” or “delegated”, with “wait” and</text><text x="534" y="402">“reply”, “answer” or “result” → awaits</text><text x="534" y="419">“let me know”, “if you want”, “if you agree”,</text><text x="534" y="436">“I can start”, “for you to review” → offers</text><text x="534" y="453">else → done</text><text x="534" y="470" class="muted">after a failed call, omp is skipped for 10 min</text></g>
-    <path class="flow" d="M 928 402 L 944 402 L 944 881 L 928 881"/>
-    <path class="head" d="M 928.0 881.0 L 937.0 876.5 L 937.0 885.5 Z"/>
+    <g class="q"><rect x="32" y="100" width="268" height="38" rx="19" stroke-width="1.4"/><text x="166" y="123.5" text-anchor="middle">Does the agent ask anything of you?</text></g>
+    <path class="flow" d="M 300 119 L 380 119"/>
+    <path class="head" d="M 380.0 119.0 L 371.0 123.5 L 371.0 114.5 Z"/>
+    <g class="tag"><rect x="323.512" y="110" width="32.975" height="18" rx="9"/><text x="340" y="123" text-anchor="middle">yes</text></g>
+    <g class="n-ask"><rect x="380" y="88" width="268" height="62" rx="10" stroke-width="1.5"/><text class="h" x="394" y="110">asks</text><text x="394" y="130">The header shows the main request.</text></g>
+    <path class="flow" d="M 166 138 L 166 188"/>
+    <path class="head" d="M 166.0 188.0 L 161.5 179.0 L 170.5 179.0 Z"/>
+    <g class="tag"><rect x="152.675" y="154" width="26.65" height="18" rx="9"/><text x="166" y="167" text-anchor="middle">no</text></g>
+    <g class="q"><rect x="32" y="188" width="268" height="38" rx="19" stroke-width="1.4"/><text x="166" y="211.5" text-anchor="middle">Is it waiting for something else?</text></g>
+    <path class="flow" d="M 300 207 L 380 207"/>
+    <path class="head" d="M 380.0 207.0 L 371.0 211.5 L 371.0 202.5 Z"/>
+    <g class="tag"><rect x="323.512" y="198" width="32.975" height="18" rx="9"/><text x="340" y="211" text-anchor="middle">yes</text></g>
+    <g class="n-wait"><rect x="380" y="176" width="268" height="72" rx="10" stroke-width="1.5"/><text class="h" x="394" y="198">awaits</text><text x="394" y="218">The agent waits for a build,</text><text x="394" y="235">review or person.</text></g>
+    <path class="flow" d="M 166 226 L 166 268"/>
+    <path class="head" d="M 166.0 268.0 L 161.5 259.0 L 170.5 259.0 Z"/>
+    <g class="tag"><rect x="152.675" y="238" width="26.65" height="18" rx="9"/><text x="166" y="251" text-anchor="middle">no</text></g>
+    <g class="n-in"><rect x="32" y="268" width="268" height="40" rx="10" stroke-width="1.5"/><text class="h" x="166" y="293" text-anchor="middle">done</text></g>
+    <g class="n-rule"><rect x="32" y="332" width="616" height="82" rx="10" stroke-width="1.5"/><text class="h" x="46" y="354">When the card says “by rules”</text><text x="46" y="374">The classifier is off, unavailable or gave no usable result. You see no request marks.</text><text x="46" y="391">The words set the reason. For example, “if you want” can give offers.</text></g>
   </g>
 </svg>

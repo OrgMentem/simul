@@ -14,8 +14,8 @@ if its name or folder matches. Otherwise only its matching lines and the
 **New agent** control stay. A project with no match disappears.
 
 Use `window:2` to find agents in a closed window, or `window:first` to find
-agents in the first window. The matches appear even if **List the agents of
-every Tern window** is off.
+agents in the first window. These searches work even with
+**[Settings → General → List the agents of every Tern window](settings.md)** off.
 
 Opening an agent or another tool leaves the field and keeps the filter.
 Lane headers, view tabs, project controls, and scrolling the results keep
@@ -46,20 +46,37 @@ its card. **Other folders** holds the rest, grouped by area if grouping
 is on.
 
 Select a result to resume its session in a new Tern tab in that folder.
-See [Feature limits](../reference/limits.md#search-and-project-history) for
-index and refresh details.
+See [Known limits](../reference/limits.md) for index and refresh details.
 
 ## Browse a project's recent sessions
 
 In **Projects**, a card shows the project's most recent closed omp session.
-Select that line to resume it. Select **N older ›** to open the session
-explorer. The explorer shows at most ten recent sessions even if a search
-finds more. **N older** counts the search matches when closed results are on.
+Use `j` or `k` to move through agent and history lines. On a history line,
+the dock shows the session title and age.
+
+Select **N older ›** or press `o` on the project to open its session
+explorer. It shows at most ten recent sessions even if a search finds more.
+**N older** counts the search matches when closed results are on.
 
 The explorer shows the title, age, and turn count. Select a session to see
 its duration, model, first request, last reply, and the paths of files it
 changed. On a phone, the summary replaces the list. Use the back control
 to return to the list.
 
-Use `j` and `k` or `↑` and `↓` to move. Press `⏎` or choose **resume** to
-resume the selected session, or press `esc` to close the explorer.
+Use `j` and `k` or `↑` and `↓` to move. Press `esc` to close the explorer.
+
+![A project's older sessions in the explorer](../assets/screenshots/projects-older.png)
+
+## Resume a past session
+
+1. Select the latest history line on a project card, or press `⏎` on it.
+   For an older session, choose **resume** or press `⏎` in the explorer.
+2. Stay on the roster. Simul opens a new tab without taking focus and
+   moves it into the project's Tern session. The history line now shows
+   the previous session.
+3. Look for **resuming** beside the title at the top of the project card.
+   When the agent appears, its card opens in place. Simul clears the
+   search filter if it would hide the agent.
+
+If you see `Simul could not resume a session` or `the session did not resume`, the history line returns so you can try again.
+When you close the resumed agent, its session returns to the latest history line within a few seconds.

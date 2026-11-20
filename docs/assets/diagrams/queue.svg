@@ -1,6 +1,6 @@
-<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="960" height="800" viewBox="0 0 960 800" role="img" aria-labelledby="queue-title queue-desc">
-  <title id="queue-title">Lanes and the needs-you order</title>
-  <desc id="queue-desc">Lane: crew placement, dismissed, needs you (waiting for input, not drawn, a finished turn), working, idle. The needs-you order: cache clock rank, then the cache deadline (ranks 1 and 2) or the reason&#x27;s weight (ranks 3 and 4), then the longest wait, then the pane.</desc>
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="760" height="474" viewBox="0 0 760 474" role="img" aria-labelledby="queue-title queue-desc">
+  <title id="queue-title">Which agent comes first?</title>
+  <desc id="queue-desc">Needs you includes agents that need input and finished turns. Working includes agents waiting for a working partner. Idle includes dismissed and snoozed agents. Within Needs you, compare cache state first, then deadline or reason, then time waiting and pane number.</desc>
   <defs>
     <style>
       .simul-diagram {
@@ -116,65 +116,26 @@
       .simul-diagram .n-card > .h { fill: var(--card-text); }
     </style>
   </defs>
-  <rect class="canvas" x="1" y="1" width="958" height="798" rx="16" stroke-width="1"/>
-  <text class="title" x="32" y="44">Lanes and the needs-you order</text>
-  <text class="sub" x="32" y="66">Every 3 s the window places each agent in one lane, then orders the needs-you lane by what waiting costs.</text>
+  <rect class="canvas" x="1" y="1" width="758" height="472" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">Which agent comes first?</text>
+  <text class="sub" x="32" y="66">The hotkey, bar item and widget follow the same order as the roster.</text>
   <g>
-    <text x="32" y="104" class="strong">Which lane</text>
-    <g class="n-in"><rect x="32" y="116" width="400" height="50" rx="10" stroke-width="1.5"/><text class="h" x="46" y="146">Each poll (every 3 s)</text></g>
-    <path class="flow" d="M 232 166 L 232 184"/>
-    <path class="head" d="M 232.0 184.0 L 227.5 175.0 L 236.5 175.0 Z"/>
-    <g class="q"><rect x="32" y="184" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="205.5" text-anchor="middle">Placed by a crew link?</text></g>
-    <path class="flow" d="M 232 218 L 232 236"/>
-    <path class="head" d="M 232.0 236.0 L 227.5 227.0 L 236.5 227.0 Z"/>
-    <g class="tag"><rect x="236.675" y="218" width="26.65" height="18" rx="9"/><text x="250" y="231" text-anchor="middle">no</text></g>
-    <g class="q"><rect x="32" y="236" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="257.5" text-anchor="middle">Dismissed (or snoozed)?</text></g>
-    <path class="flow" d="M 232 270 L 232 288"/>
-    <path class="head" d="M 232.0 288.0 L 227.5 279.0 L 236.5 279.0 Z"/>
-    <g class="tag"><rect x="236.675" y="270" width="26.65" height="18" rx="9"/><text x="250" y="283" text-anchor="middle">no</text></g>
-    <g class="q"><rect x="32" y="288" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="309.5" text-anchor="middle">Waiting for input, not drawn, or a turn ended?</text></g>
-    <path class="flow" d="M 232 322 L 232 340"/>
-    <path class="head" d="M 232.0 340.0 L 227.5 331.0 L 236.5 331.0 Z"/>
-    <g class="tag"><rect x="236.675" y="322" width="26.65" height="18" rx="9"/><text x="250" y="335" text-anchor="middle">no</text></g>
-    <g class="q"><rect x="32" y="340" width="400" height="34" rx="17" stroke-width="1.4"/><text x="232" y="361.5" text-anchor="middle">Working?</text></g>
-    <path class="flow" d="M 132 374 L 132 400"/>
-    <path class="head" d="M 132.0 400.0 L 127.5 391.0 L 136.5 391.0 Z"/>
-    <g class="tag"><rect x="133.512" y="378" width="32.975" height="18" rx="9"/><text x="150" y="391" text-anchor="middle">yes</text></g>
-    <path class="flow" d="M 332 374 L 332 400"/>
-    <path class="head" d="M 332.0 400.0 L 327.5 391.0 L 336.5 391.0 Z"/>
-    <g class="tag"><rect x="336.675" y="378" width="26.65" height="18" rx="9"/><text x="350" y="391" text-anchor="middle">no</text></g>
-    <g class="n-in"><rect x="32" y="400" width="190" height="92" rx="10" stroke-width="1.5"/><text class="h" x="46" y="422">Working</text><text x="46" y="442">the longest working</text><text x="46" y="459">first</text></g>
-    <g class="n-wait"><rect x="242" y="400" width="190" height="92" rx="10" stroke-width="1.5"/><text class="h" x="256" y="422">Idle</text><text x="256" y="442">warm caches by deadline,</text><text x="256" y="459">then cold ones, newest</text><text x="256" y="476">first</text></g>
-    <g class="n-sig"><rect x="32" y="512" width="400" height="96" rx="10" stroke-width="1.5"/><text class="h" x="46" y="534">A crew link places it</text><text x="46" y="554">an awaits edge: working, under the agent it waits on</text><text x="46" y="571">a handoff nobody took: needs you, “not started”</text><text x="46" y="588">a reply that never came: needs you, “unanswered”</text></g>
-    <path class="flow" d="M 32 201 L 16 201 L 16 560 L 32 560"/>
-    <path class="head" d="M 32.0 560.0 L 23.0 564.5 L 23.0 555.5 Z"/>
-    <g class="tag"><rect x="-0.4875" y="371" width="32.975" height="18" rx="9"/><text x="16" y="384" text-anchor="middle">yes</text></g>
-    <g class="n-wait"><rect x="32" y="628" width="400" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="650">Idle lane, with its needs-you header</text><text x="46" y="670">a snooze or a dismissal keeps the card&#x27;s reason</text></g>
-    <path class="flow" d="M 432 253 L 452 253 L 452 659 L 432 659"/>
-    <path class="head" d="M 432.0 659.0 L 441.0 654.5 L 441.0 663.5 Z"/>
-    <g class="tag"><rect x="435.512" y="441" width="32.975" height="18" rx="9"/><text x="452" y="454" text-anchor="middle">yes</text></g>
-    <text x="492" y="104" class="strong">The needs-you order (<tspan class="m">simul.queue_before</tspan>)</text>
-    <path class="flow" d="M 432 305 L 472 305 L 472 141 L 492 141"/>
-    <path class="head" d="M 492.0 141.0 L 483.0 145.5 L 483.0 136.5 Z"/>
-    <g class="tag"><rect x="455.512" y="216" width="32.975" height="18" rx="9"/><text x="472" y="229" text-anchor="middle">yes</text></g>
-    <g class="n-queue"><rect x="492" y="116" width="436" height="50" rx="10" stroke-width="1.5"/><text class="h" x="506" y="146">Needs you: sorted by these keys, in turn</text></g>
-    <path class="flow" d="M 710 166 L 710 184"/>
-    <path class="head" d="M 710.0 184.0 L 705.5 175.0 L 714.5 175.0 Z"/>
-    <g class="n-queue"><rect x="492" y="184" width="436" height="96" rx="10" stroke-width="1.5"/><text class="h" x="506" y="206">1. The cache clock&#x27;s rank</text><text x="506" y="226">expiring (its last quarter) 1 · warm 2</text><text x="506" y="243">unknown 3 · cold 4</text><text x="506" y="260" class="muted">the prompt cache&#x27;s time to live by vendor, or measured</text></g>
-    <path class="flow" d="M 595 280 L 595 298"/>
-    <path class="head" d="M 595.0 298.0 L 590.5 289.0 L 599.5 289.0 Z"/>
-    <path class="flow" d="M 825 280 L 825 298"/>
-    <path class="head" d="M 825.0 298.0 L 820.5 289.0 L 829.5 289.0 Z"/>
-    <g class="n-queue"><rect x="492" y="298" width="206" height="76" rx="10" stroke-width="1.5"/><text class="h" x="506" y="320">2a. Ranks 1–2</text><text x="506" y="340">the earliest deadline</text><text x="506" y="357">first</text></g>
-    <g class="n-queue"><rect x="722" y="298" width="206" height="76" rx="10" stroke-width="1.5"/><text class="h" x="736" y="320">2b. Ranks 3–4</text><text x="736" y="340">the reason&#x27;s weight,</text><text x="736" y="357">lowest first (below)</text></g>
-    <path class="flow" d="M 595 374 L 595 392"/>
-    <path class="head" d="M 595.0 392.0 L 590.5 383.0 L 599.5 383.0 Z"/>
-    <path class="flow" d="M 825 374 L 825 392"/>
-    <path class="head" d="M 825.0 392.0 L 820.5 383.0 L 829.5 383.0 Z"/>
-    <g class="n-queue"><rect x="492" y="392" width="436" height="50" rx="10" stroke-width="1.5"/><text class="h" x="506" y="422">3. The longest wait, then 4. the lowest pane</text></g>
-    <g class="n-in"><rect x="492" y="462" width="436" height="160" rx="10" stroke-width="1.5"/><text class="h" x="506" y="484">The reason&#x27;s weight (<tspan class="m">IMPORTANCE</tspan>)</text><text x="506" y="504" class="strong">1  not drawn · dialog · waiting</text><text x="506" y="521" class="strong">2  asks</text><text x="506" y="538" class="strong">3  offers</text><text x="506" y="555" class="strong">4  blocked · failed</text><text x="506" y="572" class="strong">5  not started · unanswered · awaits</text><text x="506" y="589" class="strong">6  done · finished</text></g>
-    <path class="flow dim" d="M 928 336 L 944 336 L 944 542 L 928 542"/>
-    <path class="head dim" d="M 928.0 542.0 L 937.0 537.5 L 937.0 546.5 Z"/>
-    <g class="n-ask"><rect x="492" y="642" width="436" height="116" rx="10" stroke-width="1.5"/><text class="h" x="506" y="664">A classified turn weighs by its main request</text><text x="506" y="684">the first request of the earliest group:</text><text x="506" y="701">decide › tell › sign in › step › wait</text><text x="506" y="718">an ask → asks (2); a step or a wait → offers (3)</text><text x="506" y="735" class="muted"><tspan class="m">required</tspan> plays no part, here or on the card</text></g>
+    <g class="n-queue"><rect x="32" y="92" width="232" height="100" rx="10" stroke-width="1.5"/><text class="h" x="46" y="114">Needs you</text><text x="46" y="134">The agent needs input, Tern</text><text x="46" y="151">no longer draws its pane,</text><text x="46" y="168">or the turn finished.</text></g>
+    <g class="n-step"><rect x="276" y="92" width="212" height="100" rx="10" stroke-width="1.5"/><text class="h" x="290" y="114">Working</text><text x="290" y="134">The agent works or waits</text><text x="290" y="151">for a working partner.</text><text x="290" y="168" class="muted">Longest working first.</text></g>
+    <g class="n-wait"><rect x="500" y="92" width="228" height="100" rx="10" stroke-width="1.5"/><text class="h" x="514" y="114">Idle</text><text x="514" y="134">Other agents, including those</text><text x="514" y="151">you dismissed or snoozed.</text></g>
+    <path class="flow" d="M 148 192 L 148 220"/>
+    <path class="head" d="M 148.0 220.0 L 143.5 211.0 L 152.5 211.0 Z"/>
+    <g class="n-queue"><rect x="32" y="220" width="696" height="60" rx="10" stroke-width="1.5"/><text class="h" x="46" y="242">Compare cache states first</text><text x="46" y="262">Expiring comes first, then warm, then unknown, then cold.</text></g>
+    <path class="flow" d="M 200 280 L 200 306"/>
+    <path class="head" d="M 200.0 306.0 L 195.5 297.0 L 204.5 297.0 Z"/>
+    <path class="flow" d="M 552 280 L 552 306"/>
+    <path class="head" d="M 552.0 306.0 L 547.5 297.0 L 556.5 297.0 Z"/>
+    <g class="n-queue"><rect x="32" y="306" width="336" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="328">Both expiring or both warm</text><text x="46" y="348">The earliest cache deadline comes first.</text></g>
+    <g class="n-queue"><rect x="392" y="306" width="336" height="62" rx="10" stroke-width="1.5"/><text class="h" x="406" y="328">Both unknown or both cold</text><text x="406" y="348">Use the reason: a question precedes a report.</text></g>
+    <path class="flow" d="M 200 368 L 200 394"/>
+    <path class="head" d="M 200.0 394.0 L 195.5 385.0 L 204.5 385.0 Z"/>
+    <path class="flow" d="M 552 368 L 552 394"/>
+    <path class="head" d="M 552.0 394.0 L 547.5 385.0 L 556.5 385.0 Z"/>
+    <g class="n-in"><rect x="32" y="394" width="696" height="60" rx="10" stroke-width="1.5"/><text class="h" x="46" y="416">If the agents still tie</text><text x="46" y="436">The longest wait comes first. If the wait is the same, use the lower pane number.</text></g>
   </g>
 </svg>

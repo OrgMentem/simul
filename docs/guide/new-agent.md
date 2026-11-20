@@ -1,0 +1,94 @@
+# Start a new agent
+
+In Agents, press `n` or choose **＋ new agent** (**＋** on a narrow screen).
+The form replaces the roster while you choose where omp runs and what it should do.
+
+To start in a project you already have in view, skip straight to the message:
+use the project's plus button, the repo's plus button, `n` in Projects,
+or **new agent in this project** on a card.
+
+## Step 1: Choose where to work
+
+1. Find the project by name or path in **Find a project**. On a wide touch screen, tap the field to open the keyboard.
+2. Select the project, or use the arrow keys and press `Enter`.
+
+Projects appear in order of recent activity. Each card shows its mark,
+agent lamps, needs-you count, age and the title of the last agent to change state.
+If there is no such agent, the card shows the newest past session instead.
+On a narrow screen, the most recent project sits next to the search field.
+
+If you enter a full path or `~/` path that matches no project, choose
+**start in &lt;path&gt;**. The folder must already exist. To create a folder, use **New project** instead.
+
+If you type your message into the search by mistake, keep typing. When the
+text matches no project or folder and does not start with `/` or `~`, all projects reappear.
+Choose a project to carry the text into the message, on a new line after any existing text.
+**New project** and **Temp, no project** also keep it. `Enter` alone does not guess the project:
+press an arrow key first to select the newest project, or tap the one you want.
+
+Press `Esc` to clear a search. Press it again or choose `←` to close the list.
+
+### Start a new project
+
+1. Choose **New project** or press `Ctrl+Option+N`.
+2. Enter a name. Simul previews the folder, using lowercase letters and dashes for a plain name.
+3. Check the parent folder. Choose another area if you want a different location.
+4. Press `Enter` or choose the next arrow. The message screen shows the folder name and a **new** tag.
+
+Simul uses the only selected area with a projects folder, or the last area you used, or the first available area.
+Choose the projects folder for each area in [Settings → Areas](settings.md#areas).
+If no area has a projects folder, Simul uses your saved new-projects folder.
+If you have not set one, it uses the first folder in `SIMUL_ROOTS`, or your home folder if the list is empty.
+To set `SIMUL_ROOTS`, separate the folder paths with colons.
+
+To specify the location yourself, enter a path starting with `/` or `~/`.
+Use a folder name other than `.`, `..`, `/`, `~` or `~name`.
+Simul creates the folder but refuses to start if the folder already exists and contains anything except `.git`.
+
+Choose `←` on the message screen to change the name. In the name field, `←` or `Esc` returns to the project list.
+
+### Start without a project
+
+Choose **Temp, no project** or press `Ctrl+Option+T`. This opens the message
+screen with a **No project** tag. The agent works in a separate folder under
+`/tmp/omp-scratch` for its outputs. Simul does not initialize a Git repository there.
+
+## Step 2: Enter the first message
+
+![The message and start options for a project](../assets/screenshots/new-agent-message.png)
+![First message for a new project](../assets/screenshots/new-agent-project.png)
+
+Check the project and directory above the composer. The details also show
+the needs-you count, up to five running agents and up to three past sessions.
+To continue existing work instead, open an agent or [resume a past session](find-sessions.md). This closes the form.
+
+1. Enter the first message. You can paste images. The field grows and then scrolls as you type.
+2. Choose any start options in the composer's bar.
+3. Choose the round send button. The message also follows [**Settings → General → Return key**](settings.md).
+
+| Option | What it does |
+| --- | --- |
+| **Worktree** | Starts in a separate linked worktree that omp manages. Available for existing projects only. Toggle with `Ctrl+Option+W`. |
+| **git init** | Initializes a Git repository for a new project. It starts on. Tap it or press `Ctrl+Option+G` to turn it off. |
+| **Model** | Cycles through **default** and your configured **slow**, **plan** and **smol** roles. The chevron opens a picker with roles and available models grouped by provider. |
+| **Thinking** | Tap the effort symbol to cycle through **auto**, **off**, **low**, **medium**, **high**, **xhigh** and **max**. **Auto** keeps the role's thinking level; an explicit choice overrides it. |
+
+Each form starts with Worktree off, the default model and automatic thinking.
+In the model picker, type to search. Use `↑` and `↓` to select, `Enter` or a tap to choose, and `Esc` to close.
+The dock shows your omp shortcuts for model and thinking. Model roles refresh on the Mac.
+
+To return to step 1, choose `←` or the project tile in the composer's bar.
+A fresh `Backspace` in an empty message also goes back. `Esc` closes the form.
+On the [phone](phone.md), the same form starts the agent on your Mac.
+
+## After you send
+
+The send button pulses while the start is pending. On success, the form closes
+and the new card appears. The roster keeps focus. The agent opens in a new tab
+in the session with the most agents in that directory, or in your current session if none exists.
+
+If the form says **could not start**, it keeps your project and message.
+Read the reason above the field. Check the folder path, its contents and whether Git can initialize it.
+If Tern refuses the first message, Simul closes the new tab.
+If omp refuses it after the form closes, a notice gives omp's reason.
+Open the agent to recover the message from its field, for example after fixing an expired login.

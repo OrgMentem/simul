@@ -5,7 +5,7 @@ for one feature do not control the other.
 
 | Feature | When Simul sends a request | What it sends |
 | --- | --- | --- |
-| Finished-turn classifier | When it classifies a finished turn. **Classifier model** defaults to omp's `@smol` role. | Up to 20,000 characters of visible agent text, keeping the end, and up to 2,000 characters of the prompt that began the turn. omp sends the request to the selected model's provider. |
+| Finished-turn classifier | When it classifies a finished turn. | Up to 20,000 characters of visible agent text, keeping the end, and up to 2,000 characters of the prompt that began the turn. omp sends the request to the provider of the model you choose in [Settings](../guide/settings.md). |
 | Cold-return judge | When you send a reply without a plan after an eligible idle summary and the full context is no longer available for the cache-only choice. | Conversation before the summary, the summary, the last reply, and your new message. A TypeSafe decisions model receives the request through OpenRouter. |
 
 ## Control the requests
@@ -23,8 +23,8 @@ for one feature do not control the other.
   Simul uses `typesafe/jev-1.14`. If the role names a model that does not
   support TypeSafe decisions, Simul uses its local check alone.
 
-For the full rules, see [Why an agent needs you](../concepts/needs-you.md)
-and [How Simul recommends](../guide/cold-returns.md#how-simul-recommends).
+For the full rules, see [Why an agent needs you](../decides/index.md)
+and [Read the recommendation](../guide/cold-returns.md#read-the-recommendation).
 
 ## Forge counts
 

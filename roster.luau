@@ -6035,9 +6035,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
-	-- PROTOTYPE (layer cards): the prototype bar, last in the root column.
-	local proto_bar = require("./prototype/layer-cards/proto").render_bar(function() pcall(function() roster.cx:render() end) end)
-	return U.node("col", nil, { U.div(class, children, "app"), proto_bar })
+	return U.node("col", nil, { U.div(class, children, "app") })
 end
 
 -- The whole form of a pane's open ask, which the cards' own answers to it
@@ -6266,7 +6264,6 @@ tern.block.define("roster", {
 	-- would come after the focus a tap on a field sends.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
-		require("./prototype/layer-cards/proto").resized(function() pcall(function() cx:render() end) end)
 		roster.view_state.prompt_shown = nil
 		C.note_size(roster.ui, cols, rows)
 		-- The new-agent form's search sits in the one row on a narrow pane.
@@ -6321,10 +6318,6 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
-		if roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil
-			and require("./prototype/layer-cards/proto").key(key, function() cx:render() end) then
-			return true
-		end
 		-- The new-agent model picker has every key while it is open.
 		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
@@ -6414,9 +6407,6 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
-		if require("./prototype/layer-cards/proto").event(ev, function() cx:render() end) then
-			return
-		end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
 			return

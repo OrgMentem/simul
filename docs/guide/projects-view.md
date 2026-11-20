@@ -105,35 +105,55 @@ project in the roster. The [new-agent form](new-agent.md) opens at the
 message step with the primary folder selected. The plus also works on a
 folded card without unfolding it. No agent starts until you send.
 
-## Layer chips
+## Layers
 
-Use the chips beside the view tabs to show more information in Projects.
-Simul remembers your choices. On a narrow screen, hold the view switch
-to see the chips. Only available sources have chips.
+A layer is one kind of fact about every project, such as its Git state or
+its open pull requests. Git and Forge come with Simul. A
+[layer provider](../reference/layer-providers.md) that you install adds
+its own layer. Turn a layer on with its chip beside the view tabs. On a
+narrow screen, hold the projects toggle to see the chips. Only available
+sources have chips, and Simul remembers your choices.
 
 - **git** shows a non-default branch, `●N` changed files (including
   untracked files), and `↑N` commits to push. Zero counts stay hidden.
   Changes take the warning colour when no agent works in the project.
   Hover for the branch, counts, and last commit age. Select the facts
   to open the folder in Tern's Git block.
-- A [layer provider](../reference/layer-providers.md) adds a chip for its
-  own facts. Its line appears under the project header. Hover to read
-  the provider's description.
-- **forge** shows open pull requests and issues for the project's `origin`
-  after the provider facts. Zero counts stay hidden. This chip needs
-  `gh`, a Forgejo token, or a provider that supplies the counts.
-  For Forgejo or Gitea, put the token on one line in
-  `$XDG_CONFIG_HOME/simul/forgejo/<host>` (usually `~/.config/simul/forgejo/<host>`).
+- A provider's layer shows its own facts. Hover the chip to read its
+  description.
+- **forge** shows open pull requests and issues for the project's `origin`.
+  Zero counts stay hidden. This chip needs `gh`, a Forgejo token, or a
+  provider that supplies the counts. For Forgejo or Gitea, put the token
+  on one line in `$XDG_CONFIG_HOME/simul/forgejo/<host>` (usually
+  `~/.config/simul/forgejo/<host>`).
+- **repos** shows Git repositories that have no project card. Simul looks
+  one level under the folders in [Settings → Areas](settings.md#areas). If
+  no area has a projects folder, Simul uses your saved new-projects folder.
+  If you have not set one, it searches each folder in `SIMUL_ROOTS`, or
+  your home folder if the list is empty. A search filter hides them.
 
-Folding hides the line under the header but leaves the Git facts visible.
+### Cards by project or by layer
 
-**repos** lists Git repositories without a project card, newest commit
-first. Simul looks one level under the folders in [Settings → Areas](settings.md#areas).
-If no area has a projects folder, Simul uses your saved new-projects folder.
-If you have not set one, it searches each folder in `SIMUL_ROOTS`, or your home folder if the list is empty.
+The pivot chooses what each card stands for. On the Mac, choose the folder
+chip (cards by project) or the columns chip (cards by layer) before the
+layer chips. On a narrow screen, use the projects toggle at the opposite
+end of the row from the lane toggle. Tap either half to switch. From
+Agents, a tap opens Projects as you left it.
 
-Each line shows the name, Git facts, last commit age, and a plus. Choose
-**N more** to include repositories without a commit in the last 30 days,
-or **fewer** to hide them again. A search filter hides this list.
-Select a line to open the Git block, or its plus to start an agent in
-that folder. When the agent starts, the repository gets a project card.
+**Cards by project** is the view described above. Git facts sit beside the
+project's name. The other layers share the line under the header. Folding
+hides that line but leaves the Git facts visible. Each repository from the
+repos layer gets a card of its own. Its line shows the name, Git facts, last
+commit age, and a plus. Select the line to open the Git block, or the plus
+to start an agent there. When the agent starts, the repository gets a
+project card. Repositories without a commit in the last 30 days get no card.
+
+**Cards by layer** shows one card for each layer that is on. Each card has
+a line for every project the layer has facts about, the most urgent first.
+Select a line to open the project's page; select a repository's line to
+open its Git block. Each layer decides which projects need no look now.
+Those projects share one quiet line at the foot of its card: Git puts a
+branch alone, or changes an agent is working on, there; Forge puts issues
+without a pull request there; Repos puts repositories without a recent
+commit there. A provider marks its own quiet projects. The lines of these
+cards are not `j`/`k` stops yet.

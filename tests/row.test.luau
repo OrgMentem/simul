@@ -39,7 +39,7 @@ local function ctx_of(over)
 	local list = clone(sample.list)
 	return {
 		list = list,
-		ui = { view = over.view or "agents", lane = over.lane or "needs", cursor = {}, open = over.open, recent = over.recent, drafts = {}, layers = over.layers },
+		ui = { view = over.view or "agents", lane = over.lane or "needs", cursor = {}, open = over.open, recent = over.recent, drafts = {}, layers = over.layers, pivot = over.pivot },
 		settings = { thumb = over.thumb or "right" },
 		now = os.time(),
 		layers = over.have,
@@ -181,14 +181,19 @@ do
 	check("before the pane had a Mac size, the current size", (C.desk({ settings_cols = 47, settings_rows = 44 } :: any)) == 47)
 end
 
--- The row itself: the view switch goes to the other view; ＋ is the field of
--- the new-agent form's search; the search open in the row is ‹ and the field.
+-- The row itself: the projects toggle opens Projects as left, then toggles
+-- the pivot from either half; ＋ is the field of the new-agent form's
+-- search; the search open in the row is ‹ and the field.
 do
 	local ctx = ctx_of({ recent = { 105, 108 } })
 	local row = Row.render(ctx)
 	check("the row is keyed row", row.p.key == "row")
-	check("the view switch goes to the projects", Fake.act(Fake.by_key(row, "views")) == "view-projects")
-	check("in the projects view it goes back", Fake.act(Fake.by_key(Row.render(ctx_of({ view = "projects" })), "views")) == "view-agents")
+	check("from the agents the projects toggle opens Projects as left, nothing lit", Fake.act(Fake.by_key(row, "views")) == "pivot=project" and #Fake.by_class(Fake.by_key(row, "views") :: Fake.Node, "is-on") == 0)
+	local by_project = Fake.by_key(Row.render(ctx_of({ view = "projects" })), "views") :: Fake.Node
+	check("in Projects it lights the pivot shown, with its word, and switches to the other", Fake.act(by_project) == "pivot=layer" and Fake.text(Fake.by_class(by_project, "is-on")[1]) == "Projects")
+	local by_layer = Fake.by_key(Row.render(ctx_of({ view = "projects", pivot = "layer" })), "views") :: Fake.Node
+	check("by layer it switches back", Fake.act(by_layer) == "pivot=project" and Fake.text(Fake.by_class(by_layer, "is-on")[1]) == "Layers")
+	check("from Projects the lane toggle goes back to the agents", Fake.act(Fake.by_key(Row.render(ctx_of({ view = "projects" })), "lane")) == "view-agents")
 	local new = Fake.by_key(row, "new")
 	-- Its tap must land on the field to raise the phone's keyboard; a click of
 	-- its own would fire as well, and a hold would focus the field too.

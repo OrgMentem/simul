@@ -18,8 +18,7 @@ window = "window.luau"
 # arrival.css (lib/arrival.luau) comes last: it overrides carousel.css's fade.
 # askcard.css (omp 19's ask card, Tern's own rules for the iPhone's older
 # Tern) comes before drawer.css, whose phone rules for the buttons win.
-styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "projects.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css", "focus.css", "askcard.css", "drawer.css", "prototype/layer-cards/layer-cards.css", "prototype/layer-cards/protobar.css"]
-# PROTOTYPE (layer cards): cold.css (the cold-agent popover) is left out for the 256 KiB limit.
+styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "projects.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css", "focus.css", "cold.css", "askcard.css", "drawer.css"]
 
 # The roster. "Show Simul" opens it or goes to the open one; a palette
 # row that adds another roster would only duplicate it.

@@ -68,7 +68,6 @@ local U = require("./ui")
 local Layers = require("./layers")
 local Facts = require("./facts")
 local LayerCards = require("./v_layer_cards")
-local Proto = require("../prototype/layer-cards/proto") -- PROTOTYPE (layer cards): the pivot's gate
 local Page = require("./v_page")
 local Search = require("./search")
 local Areas = require("./areas")
@@ -891,7 +890,7 @@ end
 -- What one card stands for (dev/composable-projects-view.md): `project`
 -- (today's cards) or `layer` (lib/v_layer_cards.luau), `ui.pivot`, saved.
 function Projects.pivot(ctx: C.ViewCtx): string
-	return Proto.pivot(ctx)
+	return if ctx.ui.pivot == "layer" then "layer" else "project"
 end
 
 -- The cards by layer: the rows are the project cards' folders in their

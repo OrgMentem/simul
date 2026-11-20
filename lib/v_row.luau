@@ -269,22 +269,10 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	return rows
 end
 
-local function view_switch(ctx: C.ViewCtx): any
-	local projects = ctx.ui.view == "projects"
-	local others = Top.note(ctx) ~= nil
-	return U.el("button", {
-		key = "views",
-		class = "ar-row-btn ar-row-views" .. (if others then " has-dot" else ""),
-		title = (if projects then "Agents (1)" else "Projects (2)") .. " · touch and hold for settings and the thumb side",
-		attrs = { ["aria-label"] = if projects then "Agents" else "Projects" },
-		actions = { click = if projects then "view-agents" else "view-projects", hold = Row.view_rows(ctx) },
-	}, { U.icon(if projects then "users" else "folder") })
-end
-
 -- The projects toggle (dev/composable-projects-view.md; user, 2026-11-20:
--- "the projects and agents toggles stick to their respective sides"): on the
--- view switch's side, as the lane toggle is on the other, and it works as
--- the lane toggle does ("so it doesn't matter which side you click it will
+-- "the projects and agents toggles stick to their respective sides"): where
+-- the view switch was, as the lane toggle is on the other side, and it works
+-- as the lane toggle does ("so it doesn't matter which side you click it will
 -- always toggle"): one button with two halves, cards by project and cards by
 -- layer. In Projects the shown pivot is lit and a tap anywhere switches to
 -- the other; from Agents nothing is lit and a tap opens Projects as it was
@@ -539,9 +527,7 @@ function Row.render(ctx: C.ViewCtx): any
 			actions = { click = "row-back" },
 		}, { U.icon("arrow-left") }))
 	end
-	-- PROTOTYPE (layer cards): the projects toggle takes the view switch's
-	-- place, so each view's toggle keeps its own side.
-	table.insert(kids, if require("../prototype/layer-cards/proto").toggle() then projects_toggle(ctx) else view_switch(ctx))
+	table.insert(kids, projects_toggle(ctx))
 	table.insert(kids, view_tabs(ctx))
 	table.insert(kids, find_pill(ctx, open))
 	if ui.view == "projects" then

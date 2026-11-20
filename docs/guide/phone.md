@@ -17,10 +17,10 @@ for their order from left to right.
 
 | Control | Tap | Touch and hold |
 | --- | --- | --- |
-| View switch | The folder opens Projects. The people icon opens Agents. A dot means an agent in another window needs you. | See which windows need you, open Settings, switch thumbs, or review **Restart older omp**. In Projects, you can also choose project layers. |
+| Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, open Settings, switch thumbs, or review **Restart older omp**. In Projects, you can also choose layers. |
 | Find | Open the keyboard and type to filter. Tap **‹** or press Return to keep the filter and open the first match. Tap **×** to clear it. | Opens the pane menu. |
 | **＋** | Open the project search to start an agent. | Focuses the field. |
-| Lane toggle | Switch between Needs you and Working, or return from Idle to Needs you. The lit lane shows the open card's position, such as `2/6`. The other lane shows its count. The working icon spins while agents work. | Open a recent agent, or go to the first Idle, warm, or cold card. |
+| Lane toggle | Switch between Needs you and Working, or return from Idle to Needs you. From Projects, return to Agents. The lit lane shows the open card's position, such as `2/6`. The other lane shows its count. The working icon spins while agents work. | Open a recent agent, or go to the first Idle, warm, or cold card. |
 
 The lane menu lists up to five recent agents, newest at the bottom. It skips
 the open card and its two neighbors, which you can reach with a tap.
@@ -99,7 +99,7 @@ To reopen a closed session from its project card, see [Find and resume sessions]
 
 ## Settings that matter on the phone
 
-Open [Settings](settings.md) from the header or hold the view switch.
+Open [Settings](settings.md) from the header or hold the projects toggle.
 
 - **Settings → General → Thumb** mirrors the controls and lane rail. The back arrow stays left of the search field. With the rail on the left, tap just inside the screen edge; Tern uses the edge for its back gesture.
 - **Settings → General → Hide Tern's top bar on the phone** hides the bar only on the Simul tab. Swipe from the left edge to open Tern's menu. This setting does not affect the Mac.

@@ -1088,8 +1088,12 @@ do
 	check("layers: the bar leaves out a provider that is gone", Fake.by_key(chips, "tracker") == nil and Fake.by_key(chips, "forge") ~= nil and Fake.by_key(chips, "git") ~= nil)
 	ctx.layers.providers = { tracker }
 	chips = Top.layers(ctx)
-	check("layers: a provider's chip sits after git, before forge", chips.c[1].p.key == "git" and chips.c[2].p.key == "tracker" and chips.c[3].p.key == "forge"
-		and Fake.act(chips.c[2]) == "layer=tracker" and chips.c[2].p.title == "Open tickets")
+	local layer_keys: { string } = {}
+	for _, chip in chips.c do
+		if not Fake.has_class(chip, "is-pivot") then table.insert(layer_keys, chip.p.key) end
+	end
+	check("layers: a provider's chip sits after git, before forge", table.concat(layer_keys, ",", 1, 3) == "git,tracker,forge"
+		and Fake.act(Fake.by_key(chips, "tracker")) == "layer=tracker" and Fake.by_key(chips, "tracker").p.title == "Open tickets")
 	ctx.layers.have = { forge = false }
 	chips = Top.layers(ctx)
 	check("layers: the bar leaves out forge with no source", Fake.by_key(chips, "forge") == nil and Fake.by_key(chips, "repos") ~= nil)

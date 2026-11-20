@@ -1752,8 +1752,14 @@ do
 	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "10" and Fake.by_key(projects, "n").p.text == "5")
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
 	local other = Row.render(ctx_of({ view = "projects" }))
-	check("layer chips appear in projects only; forge and providers wait for a source", Fake.by_key(top, "layers") == nil and #Fake.by_class(other, "ar-lchip") == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
-	check("layer chips start off and name their actions", #Fake.by_class(Fake.by_key(other, "layers"), "is-on") == 0 and Fake.act(Fake.by_key(Fake.by_key(other, "layers"), "git")) == "layer=git")
+	local function layer_chips(root: any): { any }
+		return Fake.all(root, function(n) return Fake.has_class(n, "ar-lchip") and not Fake.has_class(n, "is-pivot") end)
+	end
+	check("layer chips appear in projects only; forge and providers wait for a source", Fake.by_key(top, "layers") == nil and #layer_chips(other) == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
+	local lit = 0
+	for _, chip in layer_chips(Fake.by_key(other, "layers")) do if Fake.has_class(chip, "is-on") then lit += 1 end end
+	check("layer chips start off and name their actions", lit == 0 and Fake.act(Fake.by_key(Fake.by_key(other, "layers"), "git")) == "layer=git")
+	check("the pivot chips lead the layers, cards by project lit", Fake.act(Fake.by_key(other, "pivot-layer")) == "pivot=layer" and Fake.has_class(Fake.by_key(other, "pivot-project"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")
 	check("the settings button is last and named for screen readers", Fake.act(cfg) == "sheet-settings" and top.c[#top.c] == cfg and cfg.p.attrs["aria-label"] ~= nil)
@@ -1988,6 +1994,9 @@ do
 		elseif name == "stream-pick" then
 			local id = string.match(value or "", "^%d+:(%a+)$")
 			ok = id == "prompt" or id == "plan" or id == "activity"
+		elseif name == "pivot" then
+			-- The projects toggle (lib/v_row.luau): what a projects card stands for.
+			ok = value == "project" or value == "layer"
 		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
 			-- A working agent's delivery mode (lib/contracts.luau Mode).
 			local mode = string.match(value, "^%d+:([%a_]+)$")

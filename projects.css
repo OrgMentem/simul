@@ -568,6 +568,15 @@
 }
 .ar-lgroup.is-forge { flex: none; }
 .ar-lgroup > .ar-lbits { flex: 0 1 auto; }
+/* Cards by layer (lib/v_layer_cards.luau): a line per folder, its facts
+   after the name; the facts of a layer with a tap of its own (git) are a
+   button; the quiet folders share one line. */
+.ar-projects.is-layers .ar-lline > .ar-pname { flex: 0 1 auto; max-width: 45%; }
+.ar-lline > .ar-lbits { font-size: 11.5px; gap: 8px; }
+.ar-lbits.is-go { flex: 0 1 auto; padding: 2px 4px; margin: -2px -4px; border-radius: var(--ar-rp); cursor: pointer; }
+.ar-lbits.is-go:hover { background: var(--sf-shade); }
+.ar-lquiet { color: var(--t3); font-size: 11.5px; }
+.ar-lquiet-names { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-phead.is-static:hover { background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well)); }
 .ar-pbox.is-repos { order: 9999; }
 .ar-ptile.is-repos { color: var(--t2); }

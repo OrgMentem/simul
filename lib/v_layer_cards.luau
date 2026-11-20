@@ -7,7 +7,7 @@
 -- the repositories without a card.
 --
 -- A card lists its folders heaviest first; the folders whose facts the layer
--- calls quiet share one line at its foot (design B of prototype/layer-cards;
+-- calls quiet share one line at its foot (design B of the layer-cards prototype;
 -- user, 2026-11-20: "B is the best base. but let the layer decide what gets
 -- hidden").
 --

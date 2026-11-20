@@ -663,7 +663,9 @@ type Fold = {
 	-- each with what came just before it), at most LIMIT.classify_text
 	-- characters (`chars`) of them, the end kept. `before` is what came just
 	-- before the next block (a CLASSIFY.AFTER text); `before_kinds`, the kinds
-	-- of the hidden messages that came since the last text or tool result.
+	-- of the hidden messages that came since the last text or tool result;
+	-- `woke`, a message that answers a wait (Reasons.WAKES) came since the
+	-- last block, tool results or not.
 	blocks: { Reasons.Block },
 	-- The fold saw the turn's prompt, so `blocks` is the whole turn (a read that
 	-- began mid-turn, or a fold started again from a later offset, is not).
@@ -671,6 +673,7 @@ type Fold = {
 	chars: number,
 	before: string,
 	before_kinds: { string }?,
+	woke: boolean?,
 }
 
 local folds: { [number]: Fold } = {}
@@ -744,6 +747,9 @@ local function went_on(fold: Fold, kind: any)
 	if not table.find(hidden, name) and #hidden < C.LIMIT.after_kinds then
 		table.insert(hidden, name)
 	end
+	if Reasons.WAKES[name] then
+		fold.woke = true
+	end
 	if not fold.replied then
 		return
 	end
@@ -757,8 +763,8 @@ end
 -- a tool result or a dialog's answer comes first.
 local function add_block(fold: Fold, text: string)
 	local after = if fold.before_kinds ~= nil then Reasons.after_text(fold.before_kinds) else fold.before
-	table.insert(fold.blocks, { after = after, text = text })
-	fold.before, fold.before_kinds = C.CLASSIFY.AFTER.own, nil
+	table.insert(fold.blocks, { after = after, text = text, woke = fold.woke })
+	fold.before, fold.before_kinds, fold.woke = C.CLASSIFY.AFTER.own, nil, nil
 	fold.chars += utf8.len(text) or #text
 	if fold.chars > C.LIMIT.classify_text then
 		fold.blocks = Reasons.fit_blocks(fold.blocks)
@@ -1134,7 +1140,8 @@ function Transcript.classify_input(pane: number, who: string): Reasons.ClassifyI
 		blocks = memo.blocks
 	else
 		for i, reply in replies do
-			table.insert(blocks, { after = if i == 1 then C.CLASSIFY.AFTER.opening else Reasons.after_text(reply.after or {}), text = reply.text })
+			table.insert(blocks, { after = if i == 1 then C.CLASSIFY.AFTER.opening else Reasons.after_text(reply.after or {}),
+				text = reply.text, woke = if i > 1 and Reasons.wakes(reply.after) then true else nil })
 		end
 	end
 	blocks = Reasons.fit_blocks(blocks)

@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.187.3
+
+- **A wait that the turn already answered no longer reads as awaits**
+  (user, 2026-11-20: the DISK card said **awaits** "Its result will
+  arrive here when it finishes." over a report that asked nothing). The
+  agent wrote that line, the job's result came, and the agent finished in
+  the same turn; the classifier copied the old line as a wait, and any
+  wait it copied made the turn `awaits`. Now a wait counts only when its
+  quote comes after the turn's last background job result, process exit
+  or other agent's message (`Reasons.WAKES`; the transcript fold and the
+  feed's replies mark the text block after one, `Block.woke`). The phrase
+  rules end a wait on the same kinds; before, only another agent's
+  message ended one. The prompt is unchanged. A card already marked keeps
+  its reason until its next turn.
+
 ## Changes in 0.187.2
 
 - **The restart entries say what they do** (user, 2026-11-20: "Review

@@ -49,8 +49,11 @@ The header shows the main request. See [Marks on a reply](../guide/replying.md#m
 to find and answer individual requests.
 
 If the agent asks nothing of you but waits for a build, review, or person,
-the reason is **awaits**. A wait alone does not create a crew.
-If the agent neither asks nor waits, the reason is **done**.
+the reason is **awaits**. A wait alone does not create a crew. A wait
+counts only if it is still open when the turn ends: a background job's
+result, a process exit, or another agent's message ends every wait the
+agent wrote before it. If the agent neither asks nor waits, the reason is
+**done**.
 
 ## When the card says “by rules”
 
@@ -67,8 +70,9 @@ or pick the wrong one.
 | No matching phrase | **done** |
 
 Sending work alone does not mean the sender expects an answer. For a
-handoff without a tracked reply, a reminder does not end an explicit wait.
-A message from any other agent ends it, even one from a different receiver.
+handoff without a tracked reply, a reminder or a rule check does not end
+an explicit wait. A background job's result, a process exit, or a message
+from any other agent ends it, even one from a different receiver.
 
 ## Reports that leave by themselves
 

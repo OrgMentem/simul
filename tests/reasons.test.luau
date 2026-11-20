@@ -322,6 +322,28 @@ do
 	local fitted = input_of(Reasons.fit_blocks({ { after = "a", text = "Early request: pick one?" .. string.rep(" filler", 20) }, { after = "b", text = "Late text only." } }, 30))
 	local early = Reasons.classify_reason({ requests = { { quote = "Early request: pick one?", category = 1 } } }, fitted)
 	check("a quote from text the classifier did not read is not copied text", early ~= nil and (early.requests :: { C.Request })[1].quote == "" and early.need == nil)
+	-- A wait that a later message answered (the 2026-11-20 turn: "Its result
+	-- will arrive here when it finishes.", then the job's result, then a
+	-- report that asks nothing) is no longer open at the end of the turn.
+	local said = "The NAS is still removing the files. Its result will arrive here when it finishes."
+	local job = { quote = "Its result will arrive here when it finishes.", on = "the background job" }
+	local answered = input_of({ { after = "a", text = said }, { after = "a background job result", text = "Option A is set up and working.", woke = true } })
+	local finished = Reasons.classify_reason({ requests = {}, waits = { job } }, answered)
+	check("a wait written before a message that answers it is done", finished ~= nil and finished.kind == "done")
+	local again = input_of({ { after = "a", text = said }, { after = "a background job result", text = "One more job runs. Its result will arrive here when it finishes.", woke = true } })
+	local reopened = Reasons.classify_reason({ requests = {}, waits = { job } }, again)
+	check("a wait written again after that message is open", reopened ~= nil and reopened.kind == "awaits" and reopened.need == job.quote)
+	local second = Reasons.classify_reason({ requests = {}, waits = { job, { quote = "Option A is set up", on = "x" } } }, answered)
+	check("an answered wait gives way to a later open one", second ~= nil and second.kind == "awaits" and second.need == "Option A is set up")
+	local reminded = input_of({ { after = "a", text = said }, { after = "a rule check", text = "Fixed the rule." } })
+	local held = Reasons.classify_reason({ requests = {}, waits = { job } }, reminded)
+	check("a rule check does not answer a wait", held ~= nil and held.kind == "awaits" and held.need == job.quote)
+	local unplaced = Reasons.classify_reason({ requests = {}, waits = { { quote = "Not in the text.", on = "x" } } }, answered)
+	check("after a message that answers waits, a wait not in the text is done", unplaced ~= nil and unplaced.kind == "done")
+	local asked_before = Reasons.classify_reason({ requests = { { quote = "The NAS is still removing the files.", category = 2 } } }, answered)
+	check("a request before such a message still counts", asked_before ~= nil and asked_before.kind == "asks" and asked_before.need == "The NAS is still removing the files.")
+	local kept = Reasons.fit_blocks(answered.blocks, 20)
+	check("fit_blocks keeps the mark of a block it cuts", #kept == 1 and kept[1].woke == true)
 end
 
 -- rules ----------------------------------------------------------------------
@@ -354,6 +376,13 @@ do
 	check("which starts a question only as a whole word", whichever.kind == "done")
 	local cut_ask = Reasons.rules(one("Should I " .. string.rep("go ", C.LIMIT.need) .. "?"), {})
 	check("a long sentence is cut to LIMIT.need", cut_ask.need ~= nil and #cut_ask.need == C.LIMIT.need)
+	local waited = "I sent the build to the runner and wait for its result."
+	local held = Reasons.rules({ { text = waited }, { text = "Fixed the rule.", after = { "ttsr-injection" } } }, {})
+	check("rules: a rule check does not answer a wait", held.kind == "awaits" and held.need == waited)
+	for _, kind in { "async-result", "launch-completion", "agent", "irc:incoming" } do
+		local answered = Reasons.rules({ { text = waited }, { text = "The build passed.", after = { kind } } }, {})
+		check("rules: " .. kind .. " answers a wait", answered.kind == "done")
+	end
 end
 
 do

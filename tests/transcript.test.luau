@@ -1653,6 +1653,29 @@ do
 			.. " | [an omp reminder and another agent's message] Noted.",
 		listing(input))
 	check("classify_input: the blocks are the fold's, not the replies' (text before tool calls is read)", #input.blocks == 7 and #(Transcript.turn_replies(pane) :: { C.Reply }) == 3)
+	local function marks(input: any): string
+		local out = {}
+		for _, block in input.blocks do
+			table.insert(out, if block.woke then "W" else "-")
+		end
+		return table.concat(out)
+	end
+	check("classify_input: another agent's message marks the next block as after a message that answers waits", marks(input) == "------W", marks(input))
+
+	-- A background job's result answers a wait, through tool calls before the
+	-- next text; a rule check does not.
+	Transcript.parse(9311, {
+		prompt("w1", "Clean the NAS."),
+		assistant("w2", { { type = "text", text = "Its result will arrive here when it finishes." } }),
+		{ type = "custom_message", customType = "ttsr-injection" },
+		assistant("w3", { { type = "text", text = "Fixed the rule." } }),
+		{ type = "custom_message", customType = "async-result" },
+		assistant("w4", { { type = "toolCall", id = "wc", name = "bash", arguments = { command = "ls" } } }, "toolUse"),
+		result("wc", "bash"),
+		assistant("w5", { { type = "text", text = "Option A is set up and working." } }),
+	}, nil, 200)
+	local woke = Transcript.classify_input(9311, "x") :: Reasons.ClassifyInput
+	check("classify_input: a job's result marks the next text block, tool results between or not", marks(woke) == "--W", marks(woke))
 
 	-- A hidden message of a kind with no label, and a stop hook (no entry).
 	Transcript.parse(932, {
@@ -1732,6 +1755,7 @@ do
 	check("classify_input: a feed's replies are the blocks (the first after the opening, later ones after their hidden kinds)",
 		listing(fed) == "[" .. LABEL.opening .. "] " .. reply .. " | [a rule check] Second. | [an advisor review and a background job result] Fine", listing(fed))
 	check("blocks_ready: a feed alone has only the replies' ends, so the host reads the transcript first", Transcript.blocks_ready(939) == false and Transcript.blocks_ready(931) == true)
+	check("classify_input: a feed's reply after a job's result is marked, one after a rule check is not", marks(fed) == "--W", marks(fed))
 	local old_feed = table.clone(value)
 	old_feed.rev = 2
 	old_feed.turn = { started_at = 90, working = false, last = { id = "fix", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine" } }

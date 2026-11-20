@@ -199,8 +199,31 @@ end
 -- turn (`opening`, from `who`: "the user or the system", or "another agent")
 -- and the agent's visible text blocks in order, each with what came just
 -- before it (`after`, a label from CLASSIFY.AFTER or Reasons.after_text).
-export type Block = { after: string, text: string }
+-- `woke`: a message that answers a wait (Reasons.WAKES) came between the
+-- block before and this one; the prompt does not show it.
+export type Block = { after: string, text: string, woke: boolean? }
 export type ClassifyInput = { opening: string, who: string, blocks: { Block } }
+
+-- Kinds of hidden message (Contracts.AFTER) that answer a wait: a background
+-- job's result, a process exit, another agent's message. A rule check, an
+-- advisor review or a reminder does not. The kinds name neither the job nor
+-- the sender, so any of them ends every wait written before it.
+Reasons.WAKES = {
+	["async-result"] = true,
+	["launch-completion"] = true,
+	agent = true,
+	["irc:incoming"] = true,
+} :: { [string]: boolean }
+
+-- Whether `kinds` holds a kind that answers a wait.
+function Reasons.wakes(kinds: { string }?): boolean
+	for _, kind in kinds or {} do
+		if Reasons.WAKES[kind] then
+			return true
+		end
+	end
+	return false
+end
 
 -- What tools/classify.sh prints, one JSON line: the answer's JSON object, the
 -- model that answered and its token usage; or `{ error, kind }` where kind is
@@ -253,7 +276,7 @@ function Reasons.fit_blocks(blocks: { Block }, limit: number?): { Block }
 		local block = blocks[i]
 		local length = utf8.len(block.text) or #block.text
 		if length > room then
-			table.insert(kept, 1, { after = block.after, text = tail(block.text, room) })
+			table.insert(kept, 1, { after = block.after, text = tail(block.text, room), woke = block.woke })
 			break
 		end
 		table.insert(kept, 1, block)
@@ -320,6 +343,12 @@ end
 --             (Contracts.main_request);
 --   none, a wait on someone else (`waits`): `awaits`, `need` = its quote;
 --   neither: `done`.
+-- A wait counts only when it is still open at the end of the turn: its quote
+-- is in a block after the last message that answers a wait (`Block.woke`).
+-- In a turn with no such message, a wait whose quote is not in the text is
+-- still a wait, with no need; after one, such a wait cannot be placed after
+-- it, so it does not count. A request stays whatever came after it: only the
+-- user answers one.
 function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 	if type(answer) ~= "table" or type(answer.requests) ~= "table" then
 		return nil
@@ -327,7 +356,7 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 	-- Each block is checked on its own: a quote that runs over two blocks is
 	-- not text the agent wrote in one piece.
 	local collapsed: { string }? = nil
-	local function copied(quote: string): boolean
+	local function copied(quote: string, first: number): boolean
 		if collapsed == nil then
 			local list: { string } = {}
 			for _, block in input.blocks do
@@ -336,8 +365,9 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 			collapsed = list
 		end
 		local wanted = collapse(quote)
-		for _, text in collapsed :: { string } do
-			if string.find(text, wanted, 1, true) ~= nil then
+		local list = collapsed :: { string }
+		for i = first, #list do
+			if string.find(list[i], wanted, 1, true) ~= nil then
 				return true
 			end
 		end
@@ -356,7 +386,7 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 			local answer = C.request_answer(item.answer)
 			local options = C.request_options(item.options, answer)
 			table.insert(requests, {
-				quote = if copied(quote) then head(quote, C.LIMIT.need) else "",
+				quote = if copied(quote, 1) then head(quote, C.LIMIT.need) else "",
 				kind = C.REQUEST_KINDS[item.category].id :: C.RequestKind,
 				-- The classifier's own words and flags (lib/asks.luau).
 				need = if type(item.need) == "string" and string.match(item.need, "%S") ~= nil then head(trim(item.need), C.LIMIT.need) else nil,
@@ -376,10 +406,21 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 	if next(raw) ~= nil then
 		return nil
 	end
+	-- The first block a wait can still be open in.
+	local open_from = 1
+	for i, block in input.blocks do
+		if block.woke then
+			open_from = i
+		end
+	end
 	for _, wait in if type(answer.waits) == "table" then answer.waits else {} do
 		if type(wait) == "table" and type(wait.quote) == "string" and string.match(wait.quote, "%S") ~= nil then
 			local quote = trim(wait.quote)
-			return { kind = "awaits", source = "classifier", need = if copied(quote) then head(quote, C.LIMIT.need) else nil }
+			if copied(quote, open_from) then
+				return { kind = "awaits", source = "classifier", need = head(quote, C.LIMIT.need) }
+			elseif open_from == 1 then
+				return { kind = "awaits", source = "classifier" }
+			end
 		end
 	end
 	return { kind = "done", source = "classifier" }
@@ -396,9 +437,6 @@ local function holds(lower: string, phrases: { string }): boolean
 	end
 	return false
 end
-
--- Kinds of hidden message that bring another agent's message (Contracts.AFTER).
-local AGENT_MESSAGE: { [string]: boolean } = { agent = true, ["irc:incoming"] = true }
 
 -- The phrase-rule reason (source "rules") of a finished turn (its complete
 -- replies, oldest first) when the classifier gives no answer.
@@ -417,20 +455,17 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 			return { kind = "asks", source = "rules", need = head(sentence, C.LIMIT.need) }
 		end
 	end
-	-- A wait for another agent's reply holds through a rule check or a
-	-- reminder, but another agent's message answers it: the awaits rule reads
-	-- only the replies from the last one such a message made omp write. The
-	-- kinds name neither the sender nor the request, so a message from one of
-	-- two receivers, or from an unrelated agent, also ends the wait, as reading
-	-- the last reply alone did before 0.69.0. Only a handoff with no id takes
-	-- its wait from this kind (lib/links.luau); the handoff tool's own
-	-- `expects_reply` decides the rest, and the classifier reads the whole turn.
+	-- A wait holds through a rule check or a reminder, but a message that
+	-- answers a wait (Reasons.WAKES) ends it: the awaits rule reads only the
+	-- replies from the last one such a message made omp write. The kinds name
+	-- neither the sender nor the job, so a message from one of two receivers,
+	-- or from an unrelated agent, also ends the wait. Only a handoff with no id
+	-- takes its wait from this kind (lib/links.luau); the handoff tool's own
+	-- `expects_reply` decides the rest.
 	local from = 1
 	for i = 2, #turn do
-		for _, kind in turn[i].after or {} do
-			if AGENT_MESSAGE[kind] then
-				from = i
-			end
+		if Reasons.wakes(turn[i].after) then
+			from = i
 		end
 	end
 	local awaited = sentences

@@ -31,7 +31,7 @@ and [Read the recommendation](../guide/cold-returns.md#read-the-recommendation).
 The optional **forge** layer looks up pull request and issue counts for
 project remotes. It sends repository identifiers to GitHub through `gh`,
 or to the Forgejo or Gitea host using its configured token. It does not
-send agent conversations. See [Layer chips](../guide/projects-view.md#layer-chips).
+send agent conversations. See [Layers](../guide/projects-view.md#layers).
 
 ## Local files
 

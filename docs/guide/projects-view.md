@@ -148,6 +148,8 @@ commit age, and a plus. Select the line to open the Git block, or the plus
 to start an agent there. When the agent starts, the repository gets a
 project card. Repositories without a commit in the last 30 days get no card.
 
+![Cards by project with a card for each repository at the end](../assets/screenshots/projects-repos-wide-dark.png)
+
 **Cards by layer** shows one card for each layer that is on. Each card has
 a line for every project the layer has facts about, the most urgent first.
 Select a line to open the project's page; select a repository's line to
@@ -157,3 +159,6 @@ branch alone, or changes an agent is working on, there; Forge puts issues
 without a pull request there; Repos puts repositories without a recent
 commit there. A provider marks its own quiet projects. The lines of these
 cards are not `j`/`k` stops yet.
+
+![Cards by layer: Git, Tracker, Forge and Repos, each with its quiet line](../assets/screenshots/projects-layers-wide-light.png#only-light)
+![Cards by layer: Git, Tracker, Forge and Repos, each with its quiet line](../assets/screenshots/projects-layers-wide-dark.png#only-dark)

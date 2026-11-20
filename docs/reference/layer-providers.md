@@ -3,8 +3,9 @@
 A layer provider adds your own facts to the projects view. Each provider is
 one program. Simul gives it the folders of the project cards on screen, and
 the program answers a few short facts for each folder. Simul shows them on
-the line under each card's header, with a chip of their own in the bar, next
-to **git**, **forge** and **repos** (see [Projects view](../guide/projects-view.md#layer-chips)).
+the line under each card's header, or as a card of their own in cards by
+layer, with a chip of their own in the bar, next to **git**, **forge** and
+**repos** (see [Projects view](../guide/projects-view.md#layers)).
 
 Simul runs no provider code in its own process. A slow or broken provider
 loses only its own facts. Simul ships no providers; a provider lives in your

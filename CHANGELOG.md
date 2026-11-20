@@ -1,5 +1,37 @@
 # Simul changelog
 
+## Changes in 0.188.0
+
+- **Projects pivots: cards by project or cards by layer** (user,
+  2026-11-20: "the toggle is between the per project cards and per layer
+  cards … composable views"). A pivot chooses what each card stands for.
+  Cards by layer show one card for each layer that is on (Git, Forge,
+  Repos, each provider), with a line for each project it has facts about,
+  the heaviest first. On the Mac, two chips before the layer chips switch
+  it; on a narrow screen the **projects toggle** takes the view switch's
+  place and works as the lane toggle does: from Agents it opens Projects
+  as you left it, in Projects a tap on either half switches, and the lit
+  half shows its word. The chips, find and the areas apply to both pivots.
+  Design: `dev/composable-projects-view.md`; screenshots
+  `projects-layers-wide-*`, `phone-projects-layers`.
+- **The layer decides what is quiet.** In cards by layer, the projects a
+  layer calls quiet share one line at the foot of its card. Git: a branch
+  alone, or changes an agent works on, with nothing to push. Forge: issues
+  and no pull request. Repos: no commit in the last 30 days. A provider
+  sends `dirs.*.quiet: true` (new, optional in contract v1;
+  `docs/reference/layer-providers.md`).
+- **Repos is a layer like the others.** The Repos card is gone: in cards
+  by project each recent repository has a card of its own (its line, Git
+  facts, age and plus, as before); in cards by layer, Repos is a card whose
+  old repositories are its quiet line. The **N more / fewer** line goes
+  with it (`ui.repos_all`, the `repos-more` act).
+- One fact table (`lib/facts.luau`) now feeds both pivots, so a layer reads
+  the same in each; the cards by project draw from it with no visible
+  change. `CONTEXT.md` defines layer, fact, pivot, weight and quiet; the
+  name "layer" was kept by choice (the design note records why).
+- Not yet: `j`/`k` do not stop on the lines of cards by layer, and with the
+  repos chip on, providers are asked only about the project cards' folders.
+
 ## Changes in 0.187.7
 
 - **A pick in omp 19's ask card opens the next question** (user,

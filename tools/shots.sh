@@ -2,7 +2,7 @@
 # Capture Simul documentation images from a synthetic fixture in a disposable sandbox.
 # With no argument, capture projects, roster layouts, dialogs, the composer and replies.
 # Select asks, dialog, rail, active, idle, cold, crews, new-agent, settings, stream,
-# native, widget or case to capture that group. Images go to docs/assets/screenshots.
+# native, widget, case or layers to capture that group. Images go to docs/assets/screenshots.
 # The settings checks keep their images in a temporary directory.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -563,6 +563,36 @@ if [ "${1:-}" = case ]; then
 	t key 1
 	t ctl phone on
 	shot phone-needs
+	t log
+	exit
+fi
+
+# Layers and the pivot: Git, Tracker, Forge and Repos on, cards by layer at
+# the Mac's size (dark and light) and on the phone, then cards by project
+# with the repos' own cards.
+if [ "${1:-}" = layers ]; then
+	start
+	scenario baseline
+	t theme dark
+	t size 1280 860
+	t key 2
+	for chip in 'Branch, changed' 'Open tickets' 'Open pull' 'Repositories'; do
+		t click ".ar-lchip[title^=\"$chip\"]"
+	done
+	t click '.ar-lchip.is-pivot[title="Cards by layer"]'
+	shot projects-layers-wide-dark
+	t theme light
+	shot projects-layers-wide-light
+	t theme dark
+	t click '.ar-lchip.is-pivot[title="Cards by project"]'
+	t ctl move 640 600
+	t ctl wheel 0 3000
+	shot projects-repos-wide-dark
+	t ctl wheel 0 -3000
+	t click '.ar-lchip.is-pivot[title="Cards by layer"]'
+	t size 390 844
+	t ctl phone on
+	shot phone-projects-layers
 	t log
 	exit
 fi

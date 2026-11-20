@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.187.5
+
+- **A long answer pill in the ask card stays inside the card** (user,
+  2026-11-20: "simul ask card answer buttons get cut off"). A folded field
+  shows the form's whole option labels, and on the phone a long one ran
+  past the card's right edge. Each pill is now at most the row's width,
+  and its label ends with "…". The open field still shows the whole label.
+  A 390 px sandbox showed two long pills cut inside the 358 px row.
+
 ## Changes in 0.187.4
 
 - **A turn whose only requests are to wait or hold off is not asks**

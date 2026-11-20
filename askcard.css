@@ -175,6 +175,23 @@
 	padding: 2px 0;
 }
 
+/* A pill is at most the row's width, its label cut with "…": the card shows
+   the form's whole option labels (lib/v_drawer.luau `card_options`), and a
+   long one ran past the card's edge on the phone (user, 2026-11-20: "ask
+   card answer buttons get cut off"). The full label shows when the field
+   opens. */
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button:is([data-role='omp.ask.pill'], [data-role='omp.ask.pill.more']) {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button[data-role='omp.ask.pill'] > .sf-btn-label {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
 .ar-dw .sf-row[data-role='omp.ask.pills'] > .sf-button:is([data-role='omp.ask.pill'], [data-role='omp.ask.pill.more']) {
 	height: 24px;
 	padding: 0 10px;

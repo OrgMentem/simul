@@ -92,7 +92,8 @@ function Top.layers(ctx: C.ViewCtx): any
 	for _, p in Top.PIVOTS do
 		local act = "pivot=" .. p.id
 		local node = U.el("button", {
-			key = "pivot-" .. p.id,
+			-- Upper case: no provider id can take this key (Layers.valid_id).
+			key = "Pivot-" .. p.id,
 			class = "ar-lchip is-pivot" .. (if current == p.id then " is-on" else ""),
 			title = p.title,
 			attrs = { ["aria-label"] = p.title },

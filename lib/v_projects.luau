@@ -403,13 +403,18 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number }, { RepoBox })
 		for _, box in boxes do table.insert(items, { box = box }) end
 		for _, r in repos do table.insert(items, { repo = r }) end
 	end
+	-- Columns and ordinals restart in each area: its grid is its own, and
+	-- projects.css orders a narrow layout by ordinal (`ar-ord-<i>`, to 40).
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
 	local previous: string? = nil
-	for i, item in items do
+	local ord = 0
+	for _, item in items do
 		if item.group ~= previous then
 			previous = item.group
 			heights = table.create(Projects.COLUMNS, 0)
+			ord = 0
 		end
+		ord += 1
 		local col = 1
 		for k = 2, Projects.COLUMNS do
 			if heights[k] < heights[col] then
@@ -418,10 +423,10 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number }, { RepoBox })
 		end
 		local box, r = item.box, item.repo
 		if box ~= nil then
-			box.ord, box.col = i, col
+			box.ord, box.col = ord, col
 			heights[col] += height_of(box, ctx)
 		elseif r ~= nil then
-			r.ord, r.col = i, col
+			r.ord, r.col = ord, col
 			heights[col] += HEIGHT.line + HEIGHT.gap
 		end
 	end
@@ -993,13 +998,19 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 	return out
 end
 
--- Resolve a repo card's hidden plus editor from its rendered placement.
+-- Resolve a repo card's hidden plus editor from its rendered placement. The
+-- column is not checked: a poll can move a card to another column between
+-- the render and the tap, and the folder key alone names the repo.
+local function pattern(s: string): string
+	return (string.gsub(s, "[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
 function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
 	local _, _, repos = layout(ctx)
 	for _, r in repos do
-		local column = ".c" .. tostring(r.col) .. "." .. repo_key(r.repo.c) .. ".new.editor"
 		local prefix = if r.group ~= nil then "main.app.body.projects.inner." .. group_key(r.group) .. ".body.cols" else "main.app.body.projects.inner"
-		if id == prefix .. column then return r.repo.c end
+		if string.match(id, "^" .. pattern(prefix) .. "%.c%d+" .. pattern("." .. repo_key(r.repo.c) .. ".new.editor") .. "$") ~= nil then
+			return r.repo.c
+		end
 	end
 	return nil
 end

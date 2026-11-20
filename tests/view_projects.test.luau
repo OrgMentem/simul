@@ -1094,6 +1094,18 @@ do
 	end
 	check("layers: a provider's chip sits after git, before forge", table.concat(layer_keys, ",", 1, 3) == "git,tracker,forge"
 		and Fake.act(Fake.by_key(chips, "tracker")) == "layer=tracker" and Fake.by_key(chips, "tracker").p.title == "Open tickets")
+	local named = table.clone(tracker)
+	named.id = "pivot-project"
+	ctx.layers.providers = { named, tracker }
+	ctx.ui.layers["pivot-project"] = true
+	local seen_keys, dup = {}, false
+	for _, chip in Top.layers(ctx).c do
+		if seen_keys[chip.p.key] then dup = true end
+		seen_keys[chip.p.key] = true
+	end
+	check("layers: a provider named like a pivot chip keeps its own key", not dup and seen_keys["pivot-project"] == true)
+	ctx.layers.providers = { tracker }
+	ctx.ui.layers["pivot-project"] = nil
 	ctx.layers.have = { forge = false }
 	chips = Top.layers(ctx)
 	check("layers: the bar leaves out forge with no source", Fake.by_key(chips, "forge") == nil and Fake.by_key(chips, "repos") ~= nil)
@@ -1140,6 +1152,8 @@ do
 	check("repos: the form leaves its plus editor closed at the same path", repo_editor_path("/work/fresh") == path and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "" and Fake.has_class(Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node, "is-closed"))
 	ctx.ui.sheet = nil
 	check("repos: only an exact editor path resolves", Projects.repo_cwd_of_path(ctx, path .. ".other") == nil)
+	local moved = string.gsub(path, "%.c(%d+)%.", function(n: string): string return ".c" .. tostring(n == "1" and 2 or 1) .. "." end, 1)
+	check("repos: a plus tap still resolves after a poll moved the card to another column", Projects.repo_cwd_of_path(ctx, moved) == "/work/fresh")
 	ctx.ui.search = { text = "alpha", cursor = 5 }
 	check("repos: an active search hides the cards and their paths", repo_cards() == 0 and Projects.repo_cwd_of_path(ctx, path) == nil)
 	ctx.ui.search = nil

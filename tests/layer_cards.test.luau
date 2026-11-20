@@ -71,6 +71,11 @@ check("repos: a repo with a card is no line; a recent repo is a line; an old one
 check("the head counts every folder with facts", Fake.text(Fake.by_key(repos, "head") :: Fake.Node):find("2", 1, true) ~= nil)
 check("no layer on: nothing to draw", LayerCards.render(ctx, {}, rows, 3, bits) == nil)
 
+local Route = require("../lib/route")
+check("cards by layer select no agent, so no agent shortcut acts on a hidden card; the cursor is kept",
+	Route.selected_pane({ view = "projects", pivot = "layer", cursor = { projects = 7 } } :: any) == nil
+		and Route.selected_pane({ view = "projects", cursor = { projects = 7 } } :: any) == 7)
+
 if failures > 0 then
 	print(tostring(failures) .. " failed")
 	error("layer cards tests failed")

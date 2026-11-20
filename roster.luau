@@ -994,7 +994,8 @@ end
 
 local function repair_projects(roster: Roster)
 	local ui = roster.ui
-	if ui.view ~= "projects" then
+	-- Cards by layer have no agent lines: the cursor waits for the way back.
+	if ui.view ~= "projects" or Projects.pivot(ctx_of(roster)) == "layer" then
 		return
 	end
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
@@ -2692,8 +2693,10 @@ local function set_view(roster: Roster, view: C.View)
 	ui.view = view
 	ui.cursor_file = nil
 	if view == "projects" then
+		-- Cards by layer have no agent lines (Projects.order is empty): the
+		-- agent left in Agents becomes the cursor kept for cards by project.
 		local order = Projects.order(ctx_of(roster))
-		local found = false
+		local found = Projects.pivot(ctx_of(roster)) == "layer" and pane ~= nil
 		for _, entry in order do
 			if pane ~= nil and entry.pane == pane then
 				found = true
@@ -5400,7 +5403,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- toggle).
 		if value == "project" or value == "layer" then
 			ui.pivot = value
+			-- Cards by layer draw no agent card: an agent card open in the
+			-- projects view closes; the cursor stays for the way back.
+			if value == "layer" and ui.open_in_projects == true then
+				ui.open, ui.open_in_projects = nil, nil
+			end
 			set_view(roster, "projects")
+			if value == "project" then
+				repair_projects(roster)
+				queue_frame(roster, reveal_paths(roster), nil)
+			end
 		end
 	elseif act == "send" then
 		-- `send=7:steer` is a mode's button on a working agent's card.

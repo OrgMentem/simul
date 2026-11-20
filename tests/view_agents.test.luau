@@ -1759,7 +1759,7 @@ do
 	local lit = 0
 	for _, chip in layer_chips(Fake.by_key(other, "layers")) do if Fake.has_class(chip, "is-on") then lit += 1 end end
 	check("layer chips start off and name their actions", lit == 0 and Fake.act(Fake.by_key(Fake.by_key(other, "layers"), "git")) == "layer=git")
-	check("the pivot chips lead the layers, cards by project lit", Fake.act(Fake.by_key(other, "pivot-layer")) == "pivot=layer" and Fake.has_class(Fake.by_key(other, "pivot-project"), "is-on"))
+	check("the pivot chips lead the layers, cards by project lit", Fake.act(Fake.by_key(other, "Pivot-layer")) == "pivot=layer" and Fake.has_class(Fake.by_key(other, "Pivot-project"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")
 	check("the settings button is last and named for screen readers", Fake.act(cfg) == "sheet-settings" and top.c[#top.c] == cfg and cfg.p.attrs["aria-label"] ~= nil)

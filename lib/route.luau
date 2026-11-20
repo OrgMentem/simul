@@ -181,7 +181,9 @@ local EDIT_ALT: { [string]: boolean } = {
 -- projects view's own cursor.
 function Route.selected_pane(ui: C.Ui): number?
 	if ui.view == "projects" then
-		return ui.cursor.projects
+		-- Cards by layer show no agent: the cursor waits for the way back,
+		-- and no agent shortcut acts on a card that is not drawn.
+		return if ui.pivot == "layer" then nil else ui.cursor.projects
 	end
 	return ui.cursor[ui.lane]
 end

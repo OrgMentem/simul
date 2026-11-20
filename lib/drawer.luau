@@ -234,7 +234,17 @@ function Drawer.select(roster: any, ev: any): boolean
 	commit_open(roster, agent, nil)
 	VDrawer.touch(roster.ui, pane, row.field or 0, row.n :: number)
 	if row.form then
-		h.perform(roster, "answer-field", string.format("%d:%d:%d", pane, row.field :: number, row.n :: number))
+		local j, n = row.field :: number, row.n :: number
+		h.perform(roster, "answer-field", string.format("%d:%d:%d", pane, j, n))
+		-- omp 19's card: a pick in its open one-answer field opens the next
+		-- field (VDrawer.advance); a check, a refused pick or the 18.22
+		-- drawer's form stays.
+		local dialog, live = Model.live(agent)
+		local fields = if live ~= nil and live.all == true and live.step == "question" then live.fields else nil
+		local field = if fields ~= nil then fields[j] else nil
+		if not row.multi and dialog ~= nil and dialog.tree ~= nil and field ~= nil and field.picked[n] == true and VDrawer.opened(roster.ui, pane) == j then
+			VDrawer.advance(roster.ui, pane, fields :: { C.FormField }, j, tostring(dialog.tree.id))
+		end
 	else
 		h.perform(roster, if row.multi then "answer-check" else "answer", string.format("%d:%d", pane, row.n :: number))
 	end

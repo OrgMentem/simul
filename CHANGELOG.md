@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.187.7
+
+- **A pick in omp 19's ask card opens the next question** (user,
+  2026-11-20: "why do i get radios for the first question and pills
+  thereafter?"). omp's own card does this (its `#Q`, omp 19.0.1); the
+  card's copy kept the first question open until a tap on another, so
+  every later question showed only as pills. Now a pick on a one-answer
+  question folds it and opens the next; after the last question, the first
+  one with no answer opens; with every question answered, the last pick's
+  question stays open for Submit. A check on a many-answer question does
+  not advance, and nor does Other, which opens its field. To add a note to
+  a pick: touch and hold its row and choose "Add a note" (no pick, no
+  advance), or tap its folded question to open it again, then Note. A
+  test in `tests/drawer.test.luau` drives a pick and a check through the
+  card's answers; no sandbox fixture draws omp 19's card, so no shot.
+
 ## Changes in 0.187.6
 
 - **A long answer pill in the ask card wraps onto more lines** (user,

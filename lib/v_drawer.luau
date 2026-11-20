@@ -1241,6 +1241,26 @@ function V.open(ui: C.Ui, pane: number, j: number, id: string)
 	s.open, s.open_for = j, id
 end
 
+-- On omp 19's card, a pick in field `j`'s one-answer choice opens the next
+-- field and folds `j`, as omp's card does (its `#Q`, omp 19.0.1): after the
+-- last field, the first one with no answer; with every field answered, `j`
+-- stays open for Submit. A note on the pick: a hold on its row ("Add a
+-- note") before the tap, or a tap on its fold, which opens it again.
+function V.advance(ui: C.Ui, pane: number, fields: { C.FormField }, j: number, id: string)
+	local next: number? = if j < #fields then j + 1 else nil
+	if next == nil then
+		for k, lf in fields do
+			if k ~= j and not answered(lf) then
+				next = k
+				break
+			end
+		end
+	end
+	if next ~= nil then
+		V.open(ui, pane, next, id)
+	end
+end
+
 -- The field omp 19's card last drew open in the roster of `ui`, if it did.
 function V.opened(ui: C.Ui, pane: number): number?
 	local s = state_of(ui, pane)

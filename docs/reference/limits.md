@@ -103,6 +103,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - You cannot add a note while typing in omp's composer. On the phone, tap the note field if its menu does not raise the keyboard.
 - Dragging from an option can hide the phone keyboard. Tab changes can briefly show an older or dimmed tab.
 - In omp 19, an existing note can remain on a folded field after you remove its option if another option stays checked, until Submit.
+- In omp 19's card, a pick on a one-answer question opens the next question, so Note then goes to that question. To note the pick, touch and hold its row and choose **Add a note**, or tap its folded question to open it again.
 
 ## Classifier and progress
 

@@ -599,6 +599,55 @@ do
 		line ~= nil and after ~= nil and type(after.p) == "table" and after.p.role == "omp.actions")
 	refused_ctx.ui.form_refused = { pane = NOTED, question = (noted_agent.dialog :: C.Dialog).question, id = "an earlier ask", at = 0 }
 	check("card: no line for another ask with the same question", (refusal(VDrawer.card(refused_ctx, noted_agent, stub_field))) == nil)
+	-- A pick in the open one-answer field opens the next field, as omp 19's
+	-- card does after a pick; a check in a many-answer field stays open.
+	do
+		local PICK = 9243
+		local pick_list = list_with(PICK, Ask.dialog(read))
+		local pick_agent = Model.by_pane(pick_list.agents, PICK) :: C.Agent
+		local truth = pick_agent.dialog :: C.Dialog
+		local state = FormAnswers.start(spec, truth, truth.live :: C.Live) :: any
+		FormAnswers.show(state, pick_agent)
+		local pick_ctx = ctx_of(pick_list, PICK)
+		pick_ctx.forms = { [PICK] = state }
+		Drawer.wire({
+			perform = function(_roster, act, value)
+				local fi, n = string.match(value or "", "^%d+:(%d+):(%d+)$")
+				if act == "answer-field" and fi ~= nil then
+					FormAnswers.apply(state, { field = tonumber(fi), pick = tonumber(n) })
+					FormAnswers.show(state, pick_agent)
+				end
+			end,
+			commit = function() return false end,
+			find_agent = function(found: any, pane: number?)
+				return Model.by_pane(if found ~= nil then found.agents else nil, pane)
+			end,
+		} :: any)
+		local pick_roster = { ui = pick_ctx.ui, list = pick_list, forms = pick_ctx.forms }
+		local function open_legend(): (string?, any?, { any })
+			local drawn = VDrawer.card(pick_ctx, pick_agent, stub_field)
+			local legend, list, rows = nil, nil, {}
+			for _, entry in (if drawn ~= nil then paths(drawn, PICK) else {}) do
+				local role = entry.node.p.role
+				if role == "omp.ask.legend" then
+					legend = entry.node.p.spans[1].t
+				elseif role == "omp.ask.options" then
+					list = entry
+				elseif role == "omp.ask.option" or role == "omp.ask.check" then
+					table.insert(rows, entry.node)
+				end
+			end
+			return legend, list, rows
+		end
+		local legend, list, rows = open_legend()
+		check("card advance: the channel field is open first", legend == "Pick one channel" and list ~= nil and #rows == 3, tostring(legend))
+		Drawer.select(pick_roster, { ev = "select", id = list and list.path, item = list and (list.path .. "." .. rows[2].p.key) })
+		legend, list, rows = open_legend()
+		check("card advance: a pick opens the next field", legend == "Checks to run", tostring(legend))
+		Drawer.select(pick_roster, { ev = "select", id = list and list.path, item = list and (list.path .. "." .. rows[1].p.key) })
+		legend = open_legend()
+		check("card advance: a check keeps its field open", legend == "Checks to run", tostring(legend))
+	end
 	FormAnswers.source = was
 end
 

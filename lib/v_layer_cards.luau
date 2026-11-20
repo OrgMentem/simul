@@ -6,16 +6,16 @@
 -- their order (find and areas already applied), then, with the repos chip on,
 -- the repositories without a card.
 --
--- Designs (prototype/layer-cards; `design`):
---   list    every folder with facts, heaviest first;
---   worst   the folders with weight > 0 as lines, the rest as one quiet line;
---   matrix  one card: a row per folder, a column per layer.
+-- A card lists its folders heaviest first; the folders whose facts the layer
+-- calls quiet share one line at its foot (design B of prototype/layer-cards;
+-- user, 2026-11-20: "B is the best base. but let the layer decide what gets
+-- hidden").
 --
 -- Node keys: `projects` > `c<k>` (a column) > `l-<layer id>` > `head`, then
--- one line per folder keyed by its folder (`f<hex>`); the matrix is
--- `projects` > `matrix`. A tap on a line opens the project's page (a repo:
--- the git block); a tap on its facts does the cell's own act (git: the git
--- block). The lines are no j/k stops yet: they have no agent or session.
+-- one line per folder keyed by its folder (`f<hex>`) and `quiet`. A tap on a
+-- line opens the project's page (a repo: the git block); a tap on its facts
+-- does the cell's own act (git: the git block). The lines are no j/k stops
+-- yet: they have no agent or session.
 local C = require("./contracts")
 local Facts = require("./facts")
 local U = require("./ui")
@@ -34,40 +34,22 @@ local function folder_key(cwd: string): string
 	end))
 end
 
-local function bits(cell: Facts.Cell, bit_nodes: (Facts.Cell) -> { any }): any
-	local node = U.div("ar-lbits", bit_nodes(cell), "bits")
-	if cell.act ~= nil then
-		node.p.actions = { click = cell.act }
-		node.p.class ..= " is-go"
-	end
-	return node
-end
-
 local function line(row: Row, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): any
 	local label = C.project_label(ctx.settings, row.name)
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
 	table.insert(kids, U.text("ar-pname", label, "name"))
-	table.insert(kids, bits(cell, bit_nodes))
-	return U.el("div", {
-		class = "ar-prow ar-lline" .. (if cell.weight >= 2 then " is-heavy" else ""),
-		key = folder_key(row.cwd),
-		title = cell.title,
-		actions = { click = row.act },
-	}, kids)
+	local bits = U.div("ar-lbits", bit_nodes(cell), "bits")
+	if cell.act ~= nil then
+		bits.p.actions = { click = cell.act }
+		bits.p.class ..= " is-go"
+	end
+	table.insert(kids, bits)
+	return U.el("div", { class = "ar-prow ar-lline", key = folder_key(row.cwd), title = cell.title, actions = { click = row.act } }, kids)
 end
 
-local function head(col: Facts.Column, n: number): any
-	return U.div("ar-phead is-static", {
-		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
-		U.text("ar-pname", col.label, "name"),
-		U.text("ar-pstate", tostring(n), "n"),
-	}, "head")
-end
-
--- The quiet line of design `worst`: the names of the folders whose facts
--- weigh nothing, after a count.
+-- The quiet folders: a count, then their names.
 local function quiet_line(rows: { Row }, ctx: C.ViewCtx): any
 	local names: { string } = {}
 	for _, row in rows do table.insert(names, C.project_label(ctx.settings, row.name)) end
@@ -77,7 +59,7 @@ local function quiet_line(rows: { Row }, ctx: C.ViewCtx): any
 	})
 end
 
-local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, design: string, bit_nodes: (Facts.Cell) -> { any }): (any?, number)
+local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any?, number)
 	local by: { [string]: Row } = {}
 	local order: { string } = {}
 	for _, row in rows do
@@ -86,10 +68,16 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, design: st
 	end
 	local lines = Facts.lines(col, order)
 	if #lines == 0 then return nil, 0 end
-	local kids: { any } = { head(col, #lines) }
+	local kids: { any } = {
+		U.div("ar-phead is-static", {
+			U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
+			U.text("ar-pname", col.label, "name"),
+			U.text("ar-pstate", tostring(#lines), "n"),
+		}, "head"),
+	}
 	local quiet: { Row } = {}
 	for _, l in lines do
-		if design == "worst" and l.cell.weight == 0 then
+		if l.cell.quiet then
 			table.insert(quiet, by[l.cwd])
 		else
 			table.insert(kids, line(by[l.cwd], l.cell, ctx, bit_nodes))
@@ -99,55 +87,15 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, design: st
 	return U.div("ar-pbox ar-lcard", kids, "l-" .. col.id), HEIGHT.head + HEIGHT.gap + (#kids - 1) * HEIGHT.line
 end
 
--- The matrix: one card, the layers as columns, a row per folder with facts
--- in any of them, in the card order.
-local function matrix(cols: { Facts.Column }, rows: { Row }, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): any?
-	local header: { any } = { U.el("span", { class = "ar-mname", key = "name" }) }
-	for _, col in cols do
-		table.insert(header, U.el("span", { class = "ar-mcell is-head", key = col.id, title = col.title }, { U.icon(col.icon), U.text("ar-mlabel", col.label, "l") }))
-	end
-	local kids: { any } = { U.div("ar-mrow is-head", header, "head") }
-	for _, row in rows do
-		local cells: { any } = {}
-		local any = false
-		for _, col in cols do
-			local cell = col.cells[row.cwd]
-			if cell ~= nil then
-				any = true
-				local node = bits(cell, bit_nodes)
-				node.p.key = "bits"
-				table.insert(cells, U.el("span", { class = "ar-mcell", key = col.id, title = cell.title }, { node }))
-			else
-				table.insert(cells, U.el("span", { class = "ar-mcell is-empty", key = col.id }))
-			end
-		end
-		if not any then continue end
-		local label = C.project_label(ctx.settings, row.name)
-		local name: { any } = {}
-		local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
-		if tile ~= nil then table.insert(name, tile) end
-		table.insert(name, U.text("ar-pname", label, "n"))
-		table.insert(cells, 1, U.el("span", { class = "ar-mname", key = "name" }, name))
-		table.insert(kids, U.el("div", { class = "ar-prow ar-mrow", key = folder_key(row.cwd), actions = { click = row.act } }, cells))
-	end
-	if #kids == 1 then return nil end
-	return U.div("ar-pbox ar-matrix", kids, "matrix")
-end
-
--- The view's children (the `projects` scroller's), or nil when no layer is
--- on or no folder has facts. `columns`: Projects.COLUMNS.
-function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, design: string, bit_nodes: (Facts.Cell) -> { any }): { any }?
-	if #cols == 0 then return nil end
-	if design == "matrix" then
-		local node = matrix(cols, rows, ctx, bit_nodes)
-		return if node ~= nil then { node } else nil
-	end
+-- The view's columns of cards (the `projects` scroller's children), or nil
+-- when no layer is on or no folder has facts. `columns`: Projects.COLUMNS.
+function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }): { any }?
 	local stacks: { { any } } = {}
 	local heights: { number } = table.create(columns, 0)
 	for k = 1, columns do stacks[k] = {} end
 	local n = 0
 	for _, col in cols do
-		local node, height = card(col, rows, ctx, design, bit_nodes)
+		local node, height = card(col, rows, ctx, bit_nodes)
 		if node == nil then continue end
 		n += 1
 		local k = 1

@@ -1,23 +1,23 @@
 --!strict
 -- PROTOTYPE (layer cards, 2026-11-20; the user: "the toggle is between the per
 -- project cards and per layer cards … composable views", design in
--- dev/composable-projects-view.md). The pivot toggle and three designs of the
--- cards by layer, behind the prototype bar. Design 0 is today: no toggle, cards
--- by project only. Outside a sandbox it is today too, so the tests and a
--- stray merge see today's view. Delete this folder when a design lands.
+-- dev/composable-projects-view.md). Round 2: design B (the user: "B is the best
+-- base. but let the layer decide what gets hidden"), with the projects toggle
+-- on the view switch's side of the row ("the projects and agents toggles
+-- stick to their respective sides"). Design 0 is today: no toggle, cards by
+-- project only. Outside a sandbox it is today too, so the tests and a stray
+-- merge see today's view. Delete this folder when the design lands.
 local Bar = require("./protobar")
 
 local P = {}
 
 Bar.setup({
 	name = "layer cards",
-	kv = "proto_layer_cards",
-	default = "list",
+	kv = "proto_layer_cards_v2",
+	default = "quiet",
 	designs = {
 		{ key = "now", letter = "0", label = "today" },
-		{ key = "list", letter = "A", label = "a card per layer" },
-		{ key = "worst", letter = "B", label = "a card per layer, quiet ones folded" },
-		{ key = "matrix", letter = "C", label = "one table, a column per layer" },
+		{ key = "quiet", letter = "B", label = "cards by layer, the layer folds its quiet folders" },
 	},
 })
 

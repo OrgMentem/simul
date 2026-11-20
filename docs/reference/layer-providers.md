@@ -92,6 +92,7 @@ The program writes one JSON object to standard output and exits 0:
 | `dirs.*.bits` | yes | One to four short facts, in the order they show. Each `text` has at most 24 characters. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
 | `dirs.*.title` | no | The line's tooltip for this provider, at most 200 characters. Default: the label and the facts. |
+| `dirs.*.quiet` | no | `true` when these facts need no look now. With cards by layer, the quiet folders share one line at the foot of the provider's card. Default `false`. |
 | `forge` | no | Its presence says the provider can fill the **forge** chip. Its values (`pr` open pull requests, `is` open issues) count only for the folders the request listed in `forge`. Simul's own forge count always wins. |
 
 Simul cuts longer text with an ellipsis, turns control characters into

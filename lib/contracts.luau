@@ -2014,8 +2014,8 @@ export type Work = {
 -- LayerProvider: one provider's chip (`id` its file name before the first
 -- dot; `label`, `icon`, `title`), its run interval `every` in seconds,
 -- whether it can fill forge counts, and its facts by folder: up to four
--- short `bits`, each with an optional tone (bad, warn, accent, strong), and
--- a hover `title`. `providers` is sorted by id.
+-- short `bits`, each with an optional tone (bad, warn, accent, strong), a
+-- hover `title`, and `quiet` when the facts need no look now. `providers` is sorted by id.
 -- `have.forge`: whether this machine can fill the forge chip (gh, a Forgejo
 -- token or a provider); without it the chip is not shown.
 export type LayerName = "git" | "forge" | "repos"
@@ -2023,7 +2023,7 @@ export type LayerGit = { b: string, def: boolean, d: number, a: number, t: numbe
 export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number }
 export type LayerBit = { text: string, tone: string? }
-export type LayerFacts = { bits: { LayerBit }, title: string? }
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean? }
 export type LayerProvider = {
 	id: string,
 	label: string,

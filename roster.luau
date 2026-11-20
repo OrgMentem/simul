@@ -5395,9 +5395,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			want_layers(roster)
 		end
 	elseif act == "pivot" then
-		-- What a projects card stands for (lib/v_projects.luau Projects.pivot).
+		-- What a projects card stands for (lib/v_projects.luau Projects.pivot);
+		-- from Agents it opens Projects in that pivot (the row's projects
+		-- toggle).
 		if value == "project" or value == "layer" then
 			ui.pivot = value
+			set_view(roster, "projects")
 		end
 	elseif act == "repos-more" then
 		ui.repos_all = not ui.repos_all

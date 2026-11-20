@@ -688,7 +688,8 @@ local function tracker_provider(): C.LayerProvider
 		if t.p0 > 0 then table.insert(bits, { text = "P0 " .. tostring(t.p0), tone = "bad" }) end
 		if t.p1 > 0 then table.insert(bits, { text = "P1 " .. tostring(t.p1) }) end
 		table.insert(bits, { text = tostring(t.o) .. " open", tone = "strong" })
-		dirs["/work/" .. name] = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7) }
+		-- Quiet (the provider's own call): no P0 and nothing new this week.
+		dirs["/work/" .. name] = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7), quiet = t.p0 == 0 and t.n7 == 0 }
 	end
 	return { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities", every = 180, forge = false, dirs = dirs }
 end

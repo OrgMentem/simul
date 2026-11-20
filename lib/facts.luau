@@ -14,8 +14,10 @@ local Facts = {}
 -- strong).
 export type Bit = { text: string, tone: string?, kind: string? }
 -- `weight`: the order of a layer card's lines, highest first (Facts.weight).
--- `act`: what a tap on the facts does, or nil.
-export type Cell = { bits: { Bit }, title: string, act: string?, weight: number }
+-- `act`: what a tap on the facts does, or nil. `quiet`: the layer says the
+-- facts need no look now; cards by layer fold the quiet folders into one
+-- line. The layer decides, not Simul.
+export type Cell = { bits: { Bit }, title: string, act: string?, weight: number, quiet: boolean }
 -- `place`: where a project card shows the column: `head` beside the name
 -- (git), `line` on the line under the header (the providers, forge).
 export type Column = { id: string, label: string, icon: string, title: string, place: string, cells: { [string]: Cell } }
@@ -51,21 +53,25 @@ function Facts.git_cell(cwd: string, g: C.LayerGit, working: number, age: string
 	if #bits == 0 then return nil end
 	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
 	if age ~= nil then title ..= " · last commit " .. age end
-	-- Unattended changes first, then anything to commit or push.
-	local weight = if g.d > 0 and working == 0 then 2 elseif g.d > 0 or g.a > 0 then 1 else 0
-	return { bits = bits, title = title, act = "git=" .. cwd, weight = weight }
+	-- Unattended changes first, then anything to commit or push. Quiet: a
+	-- branch alone, or changes an agent is working on, with nothing to push.
+	local unattended = g.d > 0 and working == 0
+	local weight = if unattended then 2 elseif g.d > 0 or g.a > 0 then 1 else 0
+	return { bits = bits, title = title, act = "git=" .. cwd, weight = weight, quiet = not unattended and g.a == 0 }
 end
 
--- Forge: open PRs and issues; nothing when both are 0.
+-- Forge: open PRs and issues; nothing when both are 0. Quiet: issues alone
+-- (no PR waits for a review or a merge).
 function Facts.forge_cell(f: C.LayerForge): Cell?
 	if f.pr <= 0 and f.is <= 0 then return nil end
 	local bits: { Bit } = {}
 	if f.pr > 0 then table.insert(bits, { text = plural(f.pr, "PR", "PRs"), kind = "pr" }) end
 	if f.is > 0 then table.insert(bits, { text = plural(f.is, "issue", "issues"), kind = "issue" }) end
-	return { bits = bits, title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"), weight = if f.pr > 0 then 1 else 0 }
+	return { bits = bits, title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"), weight = if f.pr > 0 then 1 else 0, quiet = f.pr == 0 }
 end
 
--- A provider's facts as they came (lib/layers.luau checked them).
+-- A provider's facts as they came (lib/layers.luau checked them), quiet
+-- when the provider says so.
 function Facts.provider_cell(p: C.LayerProvider, facts: C.LayerFacts): Cell
 	local bits: { Bit } = {}
 	local texts: { string } = {}
@@ -73,7 +79,7 @@ function Facts.provider_cell(p: C.LayerProvider, facts: C.LayerFacts): Cell
 		table.insert(bits, { text = b.text, tone = b.tone })
 		table.insert(texts, b.text)
 	end
-	return { bits = bits, title = facts.title or (p.label .. ": " .. table.concat(texts, " · ")), weight = Facts.weight(bits) }
+	return { bits = bits, title = facts.title or (p.label .. ": " .. table.concat(texts, " · ")), weight = Facts.weight(bits), quiet = facts.quiet == true }
 end
 
 export type Inputs = {

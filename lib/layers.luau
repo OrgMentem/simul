@@ -178,7 +178,9 @@ local function facts_of(raw: any): C.LayerFacts?
 	if #bits == 0 then
 		return nil
 	end
-	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE) }
+	-- `quiet`: the provider says these facts need no look now (cards by
+	-- layer fold them into one line).
+	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE), quiet = if raw.quiet == true then true else nil }
 end
 
 -- Rebuilds the store's forge facts and source from Simul's own and the

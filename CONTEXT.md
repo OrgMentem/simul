@@ -144,3 +144,9 @@ _Avoid_: mode, view (Agents and Projects are the views), layout
 How much a layer's facts about one folder call for you. Cards by layer list
 the heaviest first.
 _Avoid_: priority (a tracker's own word), rank, score
+
+**Quiet**:
+A layer's own call that its facts about one folder need no look from you
+now. Cards by layer put the quiet folders together on one line; the layer
+decides, not Simul.
+_Avoid_: hidden, muted, snoozed (you snooze agents)

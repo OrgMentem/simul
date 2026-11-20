@@ -230,6 +230,8 @@ do
 	raw.dirs["/work/long"] = { bits = {
 		{ text = "a\nb" }, { text = string.rep("x", 40), tone = "loud" }, { text = "3" }, { text = "4" }, { text = "5" },
 	} }
+	raw.dirs["/work/calm"] = { bits = { { text = "2 open" } }, quiet = true }
+	raw.dirs["/work/odd"] = { bits = { { text = "1 open" } }, quiet = "yes" }
 	check("provider: a valid answer is taken", Layers.provider_take("tracker", raw, true) == nil)
 	local p = Layers.provider("tracker") :: C.LayerProvider
 	check("provider: label, icon, title and every", p.label == "Tracker" and p.icon == "list-checks" and p.title == "Open tickets" and p.every == 120)
@@ -240,6 +242,7 @@ do
 	check("provider: control characters become spaces, long text is cut, an unknown tone drops",
 		long.bits[1].text == "a b" and utf8.len(long.bits[2].text) == Layers.MAX_BIT and string.sub(long.bits[2].text, -3) == "…" and long.bits[2].tone == nil)
 	check("provider: a known tone stays", p.dirs["/work/a"].bits[1].tone == "bad")
+	check("provider: quiet only when exactly true", p.dirs["/work/calm"].quiet == true and p.dirs["/work/odd"].quiet == nil and p.dirs["/work/a"].quiet == nil)
 	local rev = Layers.rev()
 	Layers.provider_take("tracker", raw, true)
 	check("provider: the same answer changes nothing", Layers.rev() == rev)

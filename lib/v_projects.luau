@@ -68,7 +68,7 @@ local U = require("./ui")
 local Layers = require("./layers")
 local Facts = require("./facts")
 local LayerCards = require("./v_layer_cards")
-local Proto = require("../prototype/layer-cards/proto") -- PROTOTYPE (layer cards): the pivot's gate and the designs
+local Proto = require("../prototype/layer-cards/proto") -- PROTOTYPE (layer cards): the pivot's gate
 local Page = require("./v_page")
 local Search = require("./search")
 local Areas = require("./areas")
@@ -925,7 +925,7 @@ local function layer_render(ctx: C.ViewCtx): any
 		end
 	end
 	local cols = columns(ctx)
-	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, Proto.design(), bit_nodes)
+	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes)
 	if children == nil then
 		local text = if #cols == 0 then "No layer is on" elseif Search.active(ctx.ui) then "The filter hides projects" else "No layer has facts about these projects"
 		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true)

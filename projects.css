@@ -233,8 +233,7 @@
 
 /* One line per agent. */
 .sf-region[data-surface='plugin.simul.roster'] .ar-prow,
-.ar-pres,
-.ar-player {
+.ar-pres {
 	display: flex;
 	align-items: center;
 	width: 100%;
@@ -492,33 +491,31 @@
 	}
 }
 
-/* Layer facts keep counts whole; only the branch gives way first. */
-:is(.ar-phead,.ar-prepo).has-git .ar-pname {
+/* The header's widgets (lib/v_projects.luau header_widgets): each layer's
+   icon and the facts you put in the header. They keep their facts whole;
+   the name gives way first, then whole widgets wrap out of sight. */
+:is(.ar-phead,.ar-prepo).has-widgets .ar-pname {
 	flex: none;
 	max-width: 60%;
 }
 .ar-pfacts {
 	display: flex;
 	flex: 1 1 0;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: 4px 12px;
 	min-width: 0;
+	height: 20px;
+	overflow: hidden;
 	font-size: 11.5px;
 }
-/* The facts themselves open the git block; the space after them folds. */
-.ar-pfacts-go {
-	display: flex;
-	flex: 0 1 auto;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	overflow: hidden;
-	padding: 2px 4px;
-	margin: -2px -4px;
-	border-radius: var(--ar-rp);
-	cursor: pointer;
-}
-.ar-pfacts-go:hover { background: var(--sf-shade); }
+.ar-hwidget { display: flex; flex: none; align-items: center; gap: 5px; height: 20px; white-space: nowrap; }
+.ar-hwidget .ar-picon .sf-icon { width: 12px; height: 12px; }
+.ar-hwidget .ar-lbits { flex: none; gap: 5px; overflow: visible; }
+/* A widget with a tap of its own (git: the git block); the space after the
+   widgets folds the card. */
+.ar-hwidget.is-go { padding: 0 4px; margin: 0 -4px; border-radius: var(--ar-rp); cursor: pointer; }
+.ar-hwidget.is-go:hover { background: var(--sf-shade); }
 .ar-prepo { cursor: pointer; }
 .ar-lb {
 	flex: none;
@@ -552,22 +549,6 @@
 	overflow: hidden;
 	white-space: nowrap;
 }
-/* provider and forge groups; the providers are cut first. */
-.ar-player {
-	gap: 14px;
-	font-size: 11.5px;
-	background: color-mix(in srgb, var(--t1) 3%, transparent);
-}
-.ar-lgroup {
-	display: flex;
-	flex: 0 1 auto;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-	overflow: hidden;
-}
-.ar-lgroup.is-forge { flex: none; }
-.ar-lgroup > .ar-lbits { flex: 0 1 auto; }
 /* Cards by layer (lib/v_layer_cards.luau): a line per folder, its facts
    after the name; the facts of a layer with a tap of its own (git) are a
    button; the quiet folders share one line. */
@@ -612,18 +593,16 @@
 	/* + short: tools/short_css.py */
 	.sf-region[data-surface='plugin.simul.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
-	.ar-pfacts-go,
+	.ar-hwidget.is-go,
 	.ar-prepo { pointer-events: none; cursor: default; }
-	.ar-pfacts-go:hover { background: none; }
 	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.sf-region[data-surface='plugin.simul.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
-	.ar-pfacts-go,
+	.ar-hwidget.is-go,
 	.ar-prepo { pointer-events: none; cursor: default; }
-	.ar-pfacts-go:hover { background: none; }
 	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }
 /* end short copy */

@@ -84,9 +84,23 @@ do
 	local l = layers()
 	l.have.forge = false
 	check("forge needs a source", ids(Facts.columns(input({ forge = true, agents = false, history = false }, nil, l))) == "")
-	check("places: git head, providers and forge line, repos cards", all[1].place == "head" and all[2].place == "line" and all[4].place == "line" and all[5].place == "cards")
-	check("places a sheet offers: git beside the name, a provider the header line, repos none",
-		table.concat(all[1].places, ",") == "head,row,off" and table.concat(all[2].places, ",") == "line,row,off" and #all[5].places == 0)
+	check("repos gets cards of its own; the others rows", all[1].place == "row" and all[2].place == "row" and all[5].place == "cards")
+	local picked = input({ git = true, alpha = true, forge = true, agents = false, history = false })
+	picked.ui = { layer_views = { git = { head = { "changed", "push" }, row = { "-none" } } }, layer_order = { "forge", "git" } }
+	local cols = Facts.columns(picked)
+	check("your order of the layers orders the columns; the rest keep theirs", ids(cols) == "forge,git,alpha", ids(cols))
+	local head = (cols[2].cells["/w/a"] :: Facts.Cell).head :: { Facts.Bit }
+	check("facts you put in the header are the cell's header bits, with their look", #head == 2 and head[1].text == "●3" and head[1].kind == "dirty" and head[2].text == "↑2")
+	check("a layer with an empty row keeps its own facts on its line", #(cols[2].cells["/w/a"] :: Facts.Cell).bits == 3)
+	picked.ui = { layer_views = { git = { row = { "branch" } } } }
+	check("a folder with none of the row's facts has none, not all of its own", #(Facts.columns(picked)[1].cells["/w/c"] :: Facts.Cell).bits == 0)
+	check("a clean repo has no git cell until you pick its last commit, then it shows that alone, quiet", Facts.columns(picked)[1].cells["/w/b"] == nil and (function()
+		picked.ui = { layer_views = { git = { row = { "last" } } } }
+		local b = Facts.columns(picked)[1].cells["/w/b"] :: Facts.Cell
+		return b ~= nil and #b.bits == 1 and b.quiet
+	end)())
+	picked.ui = { layer_views = { alpha = { row = { "-own" } } } }
+	check("a provider's own facts as one fact", ((Facts.columns(picked)[2].cells["/w/c"] :: Facts.Cell).bits[2]).text == "9 open")
 end
 
 do
@@ -99,12 +113,9 @@ do
 	local a = lanes["/w/a"]
 	local texts: { string } = {}
 	for _, b in a.bits do table.insert(texts, b.text) end
-	local widget: { string } = {}
-	for _, b in a.widget :: { Facts.Bit } do table.insert(widget, b.text) end
-	check("agents: the bits count every lane; the widget leaves idle out",
-		table.concat(texts, "|") == "2 need you|1 working|3 idle" and table.concat(widget, "|") == "2 need you|1 working")
+	check("agents: the bits count every lane", table.concat(texts, "|") == "2 need you|1 working|3 idle")
 	check("agents: the worst tone weighs", a.weight == 2)
-	check("agents: only idle agents are quiet and have an empty widget", lanes["/w/b"].quiet and #(lanes["/w/b"].widget :: { Facts.Bit }) == 0)
+	check("agents: only idle agents are quiet", lanes["/w/b"].quiet and not a.quiet)
 	check("agents: no agent, no cell", lanes["/w/c"] == nil)
 	local day = 86400
 	local function past(sessions: { C.PastSession }): Facts.Cell?
@@ -183,6 +194,18 @@ do
 	local tie = Facts.lines(zeta, { "/w/b", "/w/a" })
 	check("lines: equal weight keeps the card order", tie[1].cwd == "/w/b" and tie[2].cwd == "/w/a")
 	check("lines: folders outside the order are left out", #Facts.lines(alpha, { "/w/a" }) == 1)
+end
+
+do
+	-- A value as a fact, by its col's kind.
+	local function t(c: any, v: any, bare: boolean?): string return Facts.value_text(c, v, 10000, bare) end
+	local sessions = { id = "s", label = "S", unit = "sessions", unit_one = "session" }
+	check("values: a count takes its unit, one its unit_one", t(sessions, 14) == "14 sessions" and t(sessions, 1) == "1 session" and t({ id = "s", label = "S", unit = "runs" }, 1) == "1 runs")
+	check("values: a table cell drops the unit", t(sessions, 14, true) == "14")
+	check("values: money in dollars, cents below $100", t({ id = "c", label = "C", kind = "money" }, 413.4) == "$413" and t({ id = "c", label = "C", kind = "money" }, 18.571) == "$18.57")
+	check("values: percent, delta, meter, tokens", t({ id = "p", label = "P", kind = "percent" }, 8.2) == "8%" and t({ id = "d", label = "D", kind = "delta" }, 43) == "+43%"
+		and t({ id = "m", label = "M", kind = "meter" }, 0.84) == "84%" and t({ id = "k", label = "K", kind = "tokens" }, 1.2e9) == "1.2B")
+	check("values: an age counts back from now", t({ id = "a", label = "A", kind = "age" }, 10000 - 240) == "4m ago")
 end
 
 if failures > 0 then

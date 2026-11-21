@@ -1341,13 +1341,16 @@ export type Ui = {
 	-- Agents and History (Layers.OWN), while their chip has turned them off.
 	-- Saved.
 	layers_off: { [string]: boolean }?,
-	-- Each layer's place on project cards and its card in cards by layer,
-	-- over the layer's suggestion (lib/layer_views.luau). Saved.
-	layer_views: { [string]: { place: string?, shape: string?, span: number? } }?,
-	-- The layers button (lib/v_layer_sheet.luau): its chips are up (the
-	-- Mac's popover, the phone's chips over the floating button), and the
-	-- layer whose sheet is open.
+	-- Each layer's facts in the header and in its row, its card in cards by
+	-- layer and its options, over the layer's suggestion; the layers' order
+	-- (lib/layer_views.luau). Saved.
+	layer_views: { [string]: { shape: string?, head: { string }?, row: { string }?, opts: { [string]: string }?, place: string? } }?,
+	layer_order: { string }?,
+	-- The layers button (lib/v_layer_sheet.luau): its chips are up (a
+	-- column on the right), Reorder has put its arrows beside them, and
+	-- the layer whose sheet is open.
 	layers_open: boolean?,
+	layers_reorder: boolean?,
 	layer_edit: string?,
 	-- What a projects card stands for: "project" (default) or "layer"
 	-- (lib/v_projects.luau Projects.pivot). Saved.
@@ -2045,15 +2048,24 @@ export type LayerBit = { text: string, tone: string? }
 -- What a layer can give besides its bits (docs/reference/layer-providers.md,
 -- "Values and views"), for the
 -- shapes its card can take. LayerCol: a value per folder in `vals`, `kind`
--- num (default), money (dollars), meter (0–1) or trend (numbers, oldest
--- first). LayerTotal: a figure over all folders. LayerView: the card the
--- layer suggests: `shape` list, table or bars, `span` 1–3 columns, `bar`
--- the column the bars draw, `place` where cards by project show it (line:
--- a widget on the line under the header, row: a row of its own, off).
-export type LayerCol = { id: string, label: string, kind: string? }
+-- num (default), money (dollars), meter (0–1), trend (numbers, oldest
+-- first), percent (8%), delta (+43%), tokens (1.2B) or age (epoch seconds,
+-- `4m ago`); `unit` follows a num or tokens as a word (`14 sessions`),
+-- `unit_one` when the value is 1 (`1 session`). LayerTotal: a figure over
+-- all folders. LayerView: the card the layer suggests: `shape` list, table
+-- or bars, `bar` the column the bars draw (when the row's facts hold no
+-- number), `place` where project cards show it (`line`: its facts in the
+-- header and no row; `row`; `off`), `facts` the cols whose values are its
+-- row's facts and `head` its header's (you can pick others in its sheet).
+-- LayerFacts:
+-- `tones` a tone per col for the facts drawn from values.
+-- LayerOption: a choice the provider offers (`window`: 24h, 7d, 30d); the
+-- sheet shows it and the request carries what you chose.
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
-export type LayerView = { shape: string?, span: number?, bar: string?, place: string? }
-export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }? }
+export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }? }
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }?, tones: { [string]: string }? }
+export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {
 	id: string,
 	label: string,
@@ -2068,6 +2080,8 @@ export type LayerProvider = {
 	-- The context it asks for in its describe answer (Layers.CONTEXT),
 	-- sorted; nil for none.
 	wants: { string }?,
+	-- The choices it offers, in id order (describe answer `options`).
+	options: { LayerOption }?,
 }
 export type LayersHave = { forge: boolean }
 export type Layers = {

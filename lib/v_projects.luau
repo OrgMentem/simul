@@ -194,6 +194,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		lanes = lanes,
 		past = ctx.past,
 		probes = ctx.probes,
+		ui = ctx.ui,
 	})
 	return columns_of
 end
@@ -221,64 +222,67 @@ end
 Projects.bit_nodes = bit_nodes
 Projects.column = column
 
--- The git cell beside the name: a clean default branch adds no visual
--- noise; changed files need attention only when nobody works here. A tap on
--- the facts (not the free space after them, which folds the card) opens the
--- folder in Tern's git block.
-local function header_facts(cwd: string?, ctx: C.ViewCtx): any?
-	if cwd == nil then return nil end
-	local git = column(ctx, "git")
-	local cell = if git ~= nil then git.cells[cwd] else nil
-	if cell == nil or LayerViews.place(ctx.ui, git) ~= "head" then return nil end
-	return U.el("span", { class = "ar-pfacts", key = "git", title = cell.title }, {
-		U.el("span", { class = "ar-pfacts-go", key = "go", title = cell.title .. " · open in the git block", actions = { click = cell.act } }, bit_nodes(cell)),
-	})
-end
-
--- The cells a card shows at `place` (lib/layer_views.luau): `line`, the
--- widgets on the line under the header (the layers in column order), or
--- `row`, a row each. Rows leave out the cells their layer calls quiet, and
--- the layers with lines of their own; a widget whose layer gives it no bits
--- (agents with only idle ones) is left out.
-local function line_cells(cwd: string?, ctx: C.ViewCtx, place: string?): { { col: Facts.Column, cell: Facts.Cell } }
-	local out = {}
-	if cwd == nil then return out end
-	local want = place or "line"
+-- Each layer whose header slot has facts puts a widget beside the name:
+-- its icon and those facts, in the layers' order (lib/layer_views.luau).
+-- The name gives way first, then the widgets past the room wrap out of
+-- sight (`.ar-pfacts`). A tap on a widget of a layer with a tap of its own
+-- (git: the git block) does that; elsewhere it folds the card, as the
+-- header does. `one_line`: a repo's card, which has no rows, so a layer
+-- with no header facts shows its row's there (git's, by default).
+local function header_widgets(cwd: string, ctx: C.ViewCtx, one_line: boolean?): { any }
+	local out: { any } = {}
 	for _, col in columns(ctx) do
 		local cell = col.cells[cwd]
-		local hidden = cell ~= nil and ((want == "row" and (cell.quiet or col.own_rows)) or (want == "line" and cell.widget ~= nil and #cell.widget == 0))
-		if cell ~= nil and LayerViews.place(ctx.ui, col) == want and not hidden then
-			table.insert(out, { col = col, cell = cell })
-		end
+		if cell == nil then continue end
+		local bits = cell.head
+		if (bits == nil or #bits == 0) and one_line and not col.own_rows and col.slots ~= nil and #col.slots.row > 0 then bits = cell.bits end
+		if bits == nil or #bits == 0 then continue end
+		local shown = table.clone(cell)
+		shown.bits = bits
+		table.insert(out, U.el("span", {
+			class = "ar-hwidget" .. (if cell.act ~= nil then " is-go" else ""),
+			key = "w-" .. col.id,
+			title = col.label .. ": " .. cell.title,
+			actions = if cell.act ~= nil then { click = cell.act } else nil,
+		}, {
+			U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
+			U.div("ar-lbits", bit_nodes(shown), "bits"),
+		}))
 	end
 	return out
 end
 
--- Whether a card draws a built-in layer's own lines (the Agents layer's
--- agent lines, the History layer's last-session line): while the layer is
--- on and its place is a row.
-local function own_lines(ctx: C.ViewCtx, id: string): boolean
-	local col = column(ctx, id)
-	return col ~= nil and LayerViews.place(ctx.ui, col) == "row"
+local function header_facts(cwd: string?, ctx: C.ViewCtx, one_line: boolean?): any?
+	if cwd == nil then return nil end
+	local kids = header_widgets(cwd, ctx, one_line)
+	if #kids == 0 then return nil end
+	return U.el("span", { class = "ar-pfacts", key = "widgets" }, kids)
 end
 
-local function has_work(cwd: string?, ctx: C.ViewCtx): boolean
-	return #line_cells(cwd, ctx) > 0
-end
-
--- The line under the header: a widget for each layer placed there, its
--- icon, its widget bits and its trend (Shapes.widget).
-local function work_line(cwd: string?, ctx: C.ViewCtx): any?
-	local cells = line_cells(cwd, ctx)
-	if #cells == 0 then return nil end
-	local groups: { any } = {}
-	local titles: { string } = {}
-	for _, item in cells do
-		local widget = Shapes.widget(item.col, item.cell, bit_nodes)
-		if widget ~= nil then table.insert(groups, widget) end
-		table.insert(titles, item.cell.title)
+-- What a project card draws under its header, one section per layer in the
+-- layers' order (lib/layer_views.luau): a layer whose row slot holds its own
+-- lines (Agents' agent lines, History's last-session line) draws them
+-- (`lines`); any other layer with facts there draws a row, whatever its
+-- cell's quiet (quiet folds lines only in cards by layer).
+type Section = { col: Facts.Column, cell: Facts.Cell?, lines: boolean }
+local function sections(cwd: string?, ctx: C.ViewCtx): { Section }
+	local out: { Section } = {}
+	for _, col in columns(ctx) do
+		if col.slots == nil then continue end
+		if col.own_rows and table.find(col.slots.row, LayerViews.LINES) ~= nil then
+			table.insert(out, { col = col, lines = true })
+			continue
+		end
+		local cell = if cwd ~= nil then col.cells[cwd] else nil
+		if cell == nil or #cell.bits == 0 then continue end
+		for _, id in col.slots.row do
+			if id ~= LayerViews.LINES then
+				table.insert(out, { col = col, cell = cell, lines = false })
+				break
+			end
+		end
 	end
-	return U.el("div", { class = "ar-player is-work", key = "work", title = table.concat(titles, " · ") }, groups)
+	return out
 end
 
 -- What a layer's row on a project card does, tapped or under ⏎: its cell's
@@ -288,25 +292,21 @@ local function row_act(cell: Facts.Cell, name: string): string
 	return cell.act or ("page-open=" .. name)
 end
 
--- A row for each layer placed `row`: the same facts as the folder's line in
--- cards by layer, with the layer's icon and name in place of the project's.
-local function layer_rows(cwd: string?, name: string, ctx: C.ViewCtx): { any }
-	local out: { any } = {}
-	for _, item in line_cells(cwd, ctx, "row") do
-		local kids: { any } = {
-			U.el("span", { class = "ar-picon" }, { U.icon(item.col.icon) }),
-			U.text("ar-lrow-name", item.col.label, "name"),
-		}
-		for _, node in Shapes.facts(item.col, item.cell, bit_nodes, true) do table.insert(kids, node) end
-		local cursor = ctx.ui.cursor_file == Shapes.stop_id(item.col.id, cwd :: string)
-		table.insert(out, U.el("div", {
-			class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
-			key = "lr-" .. item.col.id,
-			title = item.cell.title,
-			actions = { click = row_act(item.cell, name) },
-		}, kids))
-	end
-	return out
+-- A layer's row: the same facts as the folder's line in cards by layer,
+-- with the layer's icon and name in place of the project's.
+local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name: string, ctx: C.ViewCtx): any
+	local kids: { any } = {
+		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
+		U.text("ar-lrow-name", col.label, "name"),
+	}
+	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
+	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
+	return U.el("div", {
+		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
+		key = "lr-" .. col.id,
+		title = cell.title,
+		actions = { click = row_act(cell, name) },
+	}, kids)
 end
 
 -- The past sessions a card shows: its directory's, newest first; none for the
@@ -357,15 +357,18 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 		return h
 	end
 	local cwd = box.project.cwd
-	if has_work(cwd, ctx) then h += HEIGHT.line end
-	h += #line_cells(cwd, ctx, "row") * HEIGHT.line
-	if own_lines(ctx, "agents") then
-		for _, agent in box.rows do
-			h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
+	for _, s in sections(cwd, ctx) do
+		if not s.lines then
+			h += HEIGHT.line
+		elseif s.col.id == "agents" then
+			for _, agent in box.rows do
+				h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
+			end
+		else
+			h += past_count(box.project, ctx) * HEIGHT.line
 		end
 	end
 	h += #resumes_of(box.project, ctx) * HEIGHT.line
-	if own_lines(ctx, "history") then h += past_count(box.project, ctx) * HEIGHT.line end
 	return h
 end
 
@@ -614,8 +617,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		name_node.p.title = "Open the project's page"
 	end
 	table.insert(children, name_node)
-	local git = header_facts(project.cwd, ctx)
-	if git ~= nil then table.insert(children, git) end
+	local widgets = header_facts(project.cwd, ctx)
+	if widgets ~= nil then table.insert(children, widgets) end
 	if fold then
 		local summary = Projects.summary(box.rows)
 		if summary ~= nil then
@@ -640,8 +643,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		)
 	end
 	local node = U.el("div", {
-		-- `has-git`: the facts keep their counts whole (projects.css).
-		class = "ar-phead" .. (if git ~= nil then " has-git" else ""),
+		-- `has-widgets`: the widgets keep their facts whole (projects.css).
+		class = "ar-phead" .. (if widgets ~= nil then " has-widgets" else ""),
 		key = "head",
 		title = if fold then "Expand the card" else "Collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
@@ -822,9 +825,6 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- Resumed sessions stay below the header. The persistent plus editor
 	-- follows them, with no layout height.
 	if not folded(project, ctx) then
-		local work = work_line(project.cwd, ctx)
-		if work ~= nil then table.insert(children, work) end
-		-- The agents' lines come first, then the other layers' rows (below).
 		for n, resume in resumes_of(project, ctx) do
 			table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
 		end
@@ -846,22 +846,30 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			end
 		end
 	end
-	local agents = own_lines(ctx, "agents")
-	for i, agent in if agents then box.rows else {} do
-		local d = if at ~= nil then i - at else nil
-		if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
-			table.insert(children, Card.render(ctx, agent, d))
-		else
-			table.insert(children, row(agent, ctx, d))
-		end
-	end
-	for _, r in layer_rows(project.cwd, project.name, ctx) do table.insert(children, r) end
-	local sessions = if own_lines(ctx, "history") then past_of(project, ctx) else {}
+	-- Each layer's lines or row, in the layers' order (sections).
 	local cwd = project.cwd
-	-- The last line's distance: past the card's last agent line.
-	if #sessions > 0 and cwd ~= nil then
-		local button = if #sessions > 1 then older_button(cwd, #sessions - 1) else nil
-		table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil and agents then #box.rows - at + 1 else nil))
+	local after_agents = false
+	for _, s in sections(cwd, ctx) do
+		if s.lines and s.col.id == "agents" then
+			for i, agent in box.rows do
+				local d = if at ~= nil then i - at else nil
+				if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
+					table.insert(children, Card.render(ctx, agent, d))
+				else
+					table.insert(children, row(agent, ctx, d))
+				end
+			end
+			after_agents = true
+		elseif s.lines then
+			-- The last line's distance: past the card's last agent line.
+			local sessions = past_of(project, ctx)
+			if #sessions > 0 and cwd ~= nil then
+				local button = if #sessions > 1 then older_button(cwd, #sessions - 1) else nil
+				table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil and after_agents then #box.rows - at + 1 else nil))
+			end
+		elseif s.cell ~= nil and cwd ~= nil then
+			table.insert(children, layer_row(s.col, s.cell, cwd, project.name, ctx))
+		end
 	end
 	-- A right-click on the card outside a line (a line has its own menu) and
 	-- outside its text fields, which keep their own (U.menu_around_fields).
@@ -869,8 +877,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 end
 
 -- A repo's card (the repos layer in cards by project): one line, the repo's
--- mark and name, its git facts, the last commit's age and the plus. A tap on
--- the line opens the repo in Tern's git block; its plus keeps its own act.
+-- mark and name, the layers' widgets (git's facts by default), the last
+-- commit's age and the plus. A tap on the line opens the repo in Tern's git
+-- block; its plus keeps its own act.
 local function repo_card(r: RepoBox, ctx: C.ViewCtx): any
 	local repo = r.repo
 	local label = C.project_label(ctx.settings, repo.n)
@@ -878,12 +887,12 @@ local function repo_card(r: RepoBox, ctx: C.ViewCtx): any
 		U.tile(repo.n, ctx.logos, label, ctx.settings),
 		U.text("ar-pname", label, "name"),
 	}
-	local git = header_facts(repo.c, ctx)
-	if git ~= nil then table.insert(kids, git) end
+	local widgets = header_facts(repo.c, ctx, true)
+	if widgets ~= nil then table.insert(kids, widgets) end
 	table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
 	table.insert(kids, U.ibutton("plus", "plus", "New agent in " .. label, "new-here=" .. repo.c, "is-plus"))
 	local row = U.el("div", {
-		class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
+		class = "ar-prow ar-prepo" .. (if widgets ~= nil then " has-widgets" else ""),
 		key = "row",
 		title = "Open " .. label .. " in the git block",
 		actions = { click = "git=" .. repo.c },
@@ -1041,10 +1050,10 @@ end
 -- layer stop (`file` its Shapes.stop_id, `act` what ⏎ does).
 export type Entry = { pane: number?, file: string?, path: string, box: number, act: string? }
 
--- The lines in reading order. Cards by project: each card's agents, then
--- its layers' rows, then its last line (the last closed session); a folded
--- card has none. Cards by layer: each card's lines as LayerCards.render
--- placed them (LayerCards.stops).
+-- The lines in reading order. Cards by project: each card's sections in
+-- the layers' order (its agents, its layers' rows, its last closed
+-- session); a folded card has none. Cards by layer: each card's lines as
+-- LayerCards.render placed them (LayerCards.stops).
 function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
 	if Projects.pivot(ctx) == "layer" then
@@ -1059,23 +1068,25 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		if folded(box.project, ctx) then
 			continue
 		end
-		if own_lines(ctx, "agents") then
-			for _, agent in box.rows do
-				table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
-			end
-		end
 		local cwd = box.project.cwd
-		for _, item in line_cells(cwd, ctx, "row") do
-			table.insert(out, {
-				file = Shapes.stop_id(item.col.id, cwd :: string),
-				path = box_path(box, string.format("main.app.body.projects.inner.c%d.p%d.lr-%s", box.col, box.index, item.col.id)),
-				box = box.index,
-				act = row_act(item.cell, box.project.name),
-			})
-		end
-		local last = if own_lines(ctx, "history") then past_of(box.project, ctx)[1] else nil
-		if last ~= nil then
-			table.insert(out, { file = last.file, path = box_path(box, C.path_past(box.col, box.index)), box = box.index })
+		for _, s in sections(cwd, ctx) do
+			if s.lines and s.col.id == "agents" then
+				for _, agent in box.rows do
+					table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
+				end
+			elseif s.lines then
+				local last = past_of(box.project, ctx)[1]
+				if last ~= nil then
+					table.insert(out, { file = last.file, path = box_path(box, C.path_past(box.col, box.index)), box = box.index })
+				end
+			elseif s.cell ~= nil and cwd ~= nil then
+				table.insert(out, {
+					file = Shapes.stop_id(s.col.id, cwd),
+					path = box_path(box, string.format("main.app.body.projects.inner.c%d.p%d.lr-%s", box.col, box.index, s.col.id)),
+					box = box.index,
+					act = row_act(s.cell, box.project.name),
+				})
+			end
 		end
 	end
 	return out

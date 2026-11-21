@@ -15,6 +15,7 @@
 -- from `tern.ui` here; the view tests never reach a shape other than list.
 local C = require("./contracts")
 local Facts = require("./facts")
+local LayerViews = require("./layer_views")
 local U = require("./ui")
 
 local Shapes = {}
@@ -57,14 +58,56 @@ function Shapes.available(col: Facts.Column): { string }
 	return out
 end
 
--- The value the bars draw: the view's `bar`, else the first plain number.
-function Shapes.bar_col(col: Facts.Column): C.LayerCol?
-	local want = col.view.bar
-	for _, c in col.cols do
-		if c.id == want and (c.kind == nil or c.kind == "num" or c.kind == "money") then return c end
+-- The facts the row slot picks (lib/layer_views.luau), which also make the
+-- table's columns and choose the bars: each as its col (a provider's col,
+-- a built-in's part); OWN as a column of the layer's own facts. A layer
+-- whose row is empty or holds only its lines uses its suggested facts; with
+-- `every`, one that suggests none gives every value it has (a table's
+-- columns; the bars then keep the provider's `view.bar`).
+local OWN_COL: C.LayerCol = { id = LayerViews.OWN, label = "Facts" }
+function Shapes.picked(col: Facts.Column, every: boolean?): { C.LayerCol }
+	local ids: { string } = {}
+	for _, id in (if col.slots ~= nil then col.slots.row else {}) :: { string } do
+		if id ~= LayerViews.LINES then table.insert(ids, id) end
 	end
+	if #ids == 0 then ids = col.view.facts or {} end
+	local out: { C.LayerCol } = {}
+	for _, id in ids do
+		if id == OWN_COL.id then
+			table.insert(out, OWN_COL)
+			continue
+		end
+		for _, c in col.fact_cols do
+			if c.id == id and c.kind ~= "trend" then table.insert(out, c) end
+		end
+	end
+	if #ids == 0 and every then
+		for _, c in col.fact_cols do
+			if c.kind ~= "trend" then table.insert(out, c) end
+		end
+	end
+	return out
+end
+
+-- The value the bars draw: the first picked fact that is a plain number
+-- (a count, dollars or tokens) among the layer's values, else the view's
+-- `bar`, else the first plain number.
+local BARS: { [string]: boolean } = { num = true, money = true, tokens = true }
+local function value_col(col: Facts.Column, id: string): C.LayerCol?
 	for _, c in col.cols do
-		if c.kind == nil or c.kind == "num" or c.kind == "money" then return c end
+		if c.id == id and BARS[c.kind or "num"] then return c end
+	end
+	return nil
+end
+function Shapes.bar_col(col: Facts.Column): C.LayerCol?
+	for _, p in Shapes.picked(col) do
+		local c = value_col(col, p.id)
+		if c ~= nil then return c end
+	end
+	local want = if col.view.bar ~= nil then value_col(col, col.view.bar) else nil
+	if want ~= nil then return want end
+	for _, c in col.cols do
+		if BARS[c.kind or "num"] then return c end
 	end
 	return nil
 end
@@ -81,13 +124,9 @@ local function num(v: any): number
 	return if type(v) == "number" then v else 0
 end
 
+-- A value in a table cell or beside a bar: its column names it, so no unit.
 function Shapes.text(c: C.LayerCol, v: any): string
-	if type(v) ~= "number" then return if type(v) == "string" then v else "" end
-	if c.kind == "money" then
-		return if v >= 100 then string.format("$%d", math.floor(v + 0.5)) else string.format("$%.2f", v)
-	end
-	if v == math.floor(v) then return tostring(v) end
-	return string.format("%.1f", v)
+	return Facts.value_text(c, v, os.time(), true)
 end
 
 -- The largest value of `id` over the cells (a trend: over every point), so
@@ -140,50 +179,56 @@ function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cel
 	return out
 end
 
--- A layer's widget on the line under a project card's header: its icon,
--- the bits the layer gives its widget (else its first) and its trend. Nil
--- when the layer gives it no bits.
-function Shapes.widget(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cell) -> { any }): any?
-	local bits = cell.widget or { cell.bits[1] }
-	if #bits == 0 then return nil end
-	local first: Facts.Cell = table.clone(cell)
-	first.bits = bits
-	local kids: { any } = {
-		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-		U.div("ar-lbits", bit_nodes(first), "bits"),
-	}
-	local trend = cell_trend(col, cell)
-	if trend ~= nil then table.insert(kids, trend) end
-	return U.el("span", { class = "ar-lgroup is-widget", key = col.id, title = col.label .. ": " .. cell.title }, kids)
-end
-
 -- The layer's totals as Tern's stats tiles, or nil.
 local function stats(col: Facts.Column): any?
 	if col.totals == nil or #col.totals == 0 then return nil end
 	return U.div("ar-lstats", { ui().stats(col.totals) }, "stats")
 end
 
+-- One picked fact of a cell as a table cell's text: a built-in's part, the
+-- provider's own facts (OWN), or the value by its col's kind.
+local function fact_text(c: C.LayerCol, cell: Facts.Cell): string
+	if c.id == LayerViews.OWN then
+		local texts: { string } = {}
+		for _, b in cell.own or cell.bits do table.insert(texts, b.text) end
+		return table.concat(texts, " · ")
+	end
+	if cell.parts ~= nil then
+		local part = cell.parts[c.id]
+		return if part ~= nil then part.text else ""
+	end
+	return Shapes.text(c, (cell.vals or {})[c.id])
+end
+
+-- A table: a row per project; a column per fact the row slot picks, in its
+-- order (Shapes.picked), then the layer's trends as charts.
 local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): any
 	local heads: { any } = { { id = "name", head = "Project", grow = 1, priority = 9, truncate = "end" } }
 	local tops: { [string]: number } = {}
-	for i, c in col.cols do
-		local align = if c.kind == "meter" or c.kind == "trend" then "start" else "end"
-		table.insert(heads, { id = c.id, head = c.label, align = align, priority = #col.cols - i, grow = if c.kind == "meter" then 1 else 0 })
-		if c.kind == "trend" then tops[c.id] = Shapes.max_of(col, c.id) end
+	local shown: { C.LayerCol } = Shapes.picked(col, true)
+	for _, c in col.cols do
+		if c.kind == "trend" then
+			table.insert(shown, c)
+			tops[c.id] = Shapes.max_of(col, c.id)
+		end
+	end
+	for i, c in shown do
+		local align = if c.kind == "meter" or c.kind == "trend" or c.id == LayerViews.OWN then "start" else "end"
+		table.insert(heads, { id = c.id, head = c.label, align = align, priority = #shown - i, grow = if c.kind == "meter" or c.id == LayerViews.OWN then 1 else 0 })
 	end
 	local rows: { any } = {}
 	for _, l in lines do
 		local row = by[l.cwd]
 		local cells: { any } = { C.project_label(ctx.settings, row.name) }
 		local vals = l.cell.vals or {}
-		for _, c in col.cols do
+		for _, c in shown do
 			local v = vals[c.id]
 			if c.kind == "meter" then
 				table.insert(cells, ui().meter_cell(math.clamp(num(v), 0, 1)))
 			elseif c.kind == "trend" then
 				table.insert(cells, if type(v) == "table" then { spark = { values = v, max = tops[c.id] } } else "")
 			else
-				table.insert(cells, Shapes.text(c, v))
+				table.insert(cells, fact_text(c, l.cell))
 			end
 		end
 		table.insert(rows, { id = l.cwd, cells = cells, title = l.cell.title })
@@ -220,7 +265,9 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 	local out: { any } = {}
 	for _, l in Shapes.order("bars", col, lines) do
 		local row = by[l.cwd]
-		local v = num((l.cell.vals or {})[c.id])
+		-- A folder with no value has an empty bar and no figure, not a zero.
+		local raw = (l.cell.vals or {})[c.id]
+		local v = num(raw)
 		local w = if top > 0 then math.floor(v / top * 20 + 0.5) else 0
 		if v > 0 and w == 0 then w = 1 end
 		local label = C.project_label(ctx.settings, row.name)
@@ -229,7 +276,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		if tile ~= nil then table.insert(kids, tile) end
 		table.insert(kids, U.text("ar-pname", label, "name"))
 		table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, { U.el("span", { class = "ar-bar-fill is-w" .. tostring(w) }) }))
-		table.insert(kids, U.text("ar-bar-v", Shapes.text(c, v), "v"))
+		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
 		local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
 		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = row.act } }, kids))
 	end

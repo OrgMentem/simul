@@ -301,7 +301,7 @@ do
 	local raw = {
 		simul_layer = 1, label = "Usage",
 		cols = { { id = "cost", label = "7 days", kind = "money" }, { id = "cache", label = "Cache", kind = "meter" }, { id = "days", label = "Per day", kind = "trend" },
-			{ id = "Bad Id", label = "x" }, { id = "cost", label = "again" }, { id = "nolabel" } },
+			{ id = "Bad Id", label = "x" }, { id = "cost", label = "again" }, { id = "nolabel" }, { id = "-own", label = "Mark" } },
 		totals = { { label = "Today", value = "$4.30", sub = "+56%", tone = "warn" }, { label = "no value" } },
 		view = { shape = "bars", span = 2, bar = "cost", place = "line" },
 		dirs = { ["/w/a"] = { bits = { { text = "$23.50" } }, vals = { cost = 23.5, cache = 1.4, days = trend, other = 1 } } },
@@ -312,7 +312,7 @@ do
 	for _, c in p.cols do table.insert(ids, c.id) end
 	check("values: cols keep valid, unique, labelled ids", table.concat(ids, ",") == "cost,cache,days")
 	check("values: a total needs a label and a value", #p.totals == 1 and p.totals[1].tone == "warn")
-	check("values: the view is kept, its bar naming a col", p.view.shape == "bars" and p.view.span == 2 and p.view.bar == "cost" and p.view.place == "line")
+	check("values: the view is kept, its bar naming a col; an old span is ignored", p.view.shape == "bars" and (p.view :: any).span == nil and p.view.bar == "cost" and p.view.place == "line")
 	local vals = p.dirs["/w/a"].vals
 	check("values: a meter is clamped, a trend keeps its last points, unknown values go",
 		vals.cost == 23.5 and vals.cache == 1 and #vals.days == Layers.MAX_TREND and vals.days[1] == 11 and vals.other == nil)
@@ -322,6 +322,45 @@ do
 	p = Layers.provider("usage") :: any
 	check("values: a view out of shape is dropped; no cols, no vals", p.view == nil and p.cols == nil and p.dirs["/w/a"].vals == nil)
 	check("values: agents and history are no provider's to take", not Layers.valid_id("agents") and not Layers.valid_id("history"))
+end
+
+-- Facts from values, header defaults and options (0.196.0).
+do
+	Layers.reset()
+	local raw = {
+		simul_layer = 1, label = "omp",
+		cols = { { id = "cost", label = "Cost", kind = "money", unit = "dollars" }, { id = "sessions", label = "Sessions", unit = "sessions", unit_one = "session" },
+			{ id = "days", label = "Per day", kind = "trend" } },
+		view = { facts = { "days", "sessions", "cost", "sessions", "nope" }, head = { "cost" } },
+		options = { window = { label = "Window", values = { "24h", "7d", "30d", "7d" }, default = "7d" }, alone = { values = { "x" } }, bad = { values = { "a", "b" }, default = "z" } },
+		dirs = { ["/w/a"] = { vals = { cost = 4, sessions = 1 }, tones = { cost = "warn", sessions = "loud" } } },
+	}
+	check("values: a provider with values, facts and options is taken", Layers.provider_take("omp", raw, false) == nil)
+	local p = Layers.provider("omp") :: any
+	check("values: unit and unit_one follow a number; money takes no unit", p.cols[1].unit == nil and p.cols[2].unit == "sessions" and p.cols[2].unit_one == "session")
+	check("values: view.facts keeps known cols once, never a trend; view.head the same", table.concat(p.view.facts, ",") == "sessions,cost" and table.concat(p.view.head, ",") == "cost")
+	local ids: { string } = {}
+	for _, o in p.options do table.insert(ids, o.id) end
+	check("options: one value is no choice; a bad default is the first value; in id order", table.concat(ids, ",") == "bad,window" and p.options[1].default == "a")
+	check("options: values once each", table.concat(p.options[2].values, ",") == "24h,7d,30d")
+	Layers.provider_take("omp", raw, true)
+	local a = (Layers.provider("omp") :: any).dirs["/w/a"]
+	check("values: a folder with values and no bits shows; only known tones stay", a ~= nil and #a.bits == 0 and a.tones.cost == "warn" and a.tones.sessions == nil)
+	local opts, key = Layers.options("omp")
+	check("options: with no choice, the defaults", (opts :: any).window == "7d" and key == "bad=1:a&window=2:7d")
+	Layers.want(2, { omp = true }, {}, nil, { omp = { window = "30d" } })
+	Layers.want(1, { omp = true }, {}, nil, { omp = { window = "24h" } })
+	check("options: the lowest roster pane's choice wins", (Layers.options("omp") :: any).window == "24h")
+	Layers.want(1, { omp = true }, {}, nil, { omp = { window = "1y" } })
+	check("options: a value the provider does not offer gives way to the next roster's", (Layers.options("omp") :: any).window == "30d")
+	raw.options = nil
+	Layers.provider_take("omp", raw, true)
+	check("options: a run keeps the describe answer's options", (Layers.provider("omp") :: any).options ~= nil)
+	Layers.provider_take("omp", { simul_layer = 1, label = "omp" }, false)
+	local kept = Layers.provider("omp") :: any
+	check("values: a describe call keeps the last run's cols and view with its folders", kept.cols ~= nil and #kept.cols == 3 and kept.view.facts ~= nil and kept.dirs["/w/a"] ~= nil)
+	Layers.provider_take("lead", { simul_layer = 1, label = "Lead", cols = { { id = "_cost", label = "Cost" } } }, false)
+	check("values: a col id may start with _ (version 1)", (Layers.provider("lead") :: any).cols[1].id == "_cost")
 end
 
 -- Context: what a provider asks for in `wants`, for its folders. ----------------

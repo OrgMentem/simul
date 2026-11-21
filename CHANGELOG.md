@@ -1,5 +1,52 @@
 # Simul changelog
 
+## Changes in 0.196.0
+
+- **Pick each layer's facts, its options and its order** (user,
+  2026-11-21, design A of the layer-values prototype). A layer's sheet
+  lists the facts the layer can show, each with an example from your
+  projects and two boxes: **Header** shows it beside the project's name,
+  in a widget with the layer's icon; **Row** shows it in the layer's row,
+  which is also its line in cards by layer. A fact can be in both; an undo
+  button gives back the layer's own. A provider's options are rows of
+  buttons, and a new choice runs it again at once.
+- **The chips are a column on the right, and Reorder moves them** (user,
+  2026-11-21, design A of the layer-order prototype after three rounds).
+  On the Mac the Layers button raises the chips in a column on the right,
+  as on the phone, with no popover and no scrim, so the cards stay in
+  sight; a pen's sheet takes the chips' place. The phone's scrim no longer
+  dims the cards. **Reorder** under the chips puts a bare `↑` and `↓`
+  beside each chip (the chip keeps its place and width); **Done** or `Esc`
+  ends it. The one order (saved as `layer_order`) sets the header's
+  widgets, the sections of a project card (agent lines, rows, last session
+  line), the cards by layer and the chips; `j`/`k` in cards by layer go
+  card by card in that order.
+- Every card in cards by layer is one column wide (the user: wide cards added
+  layout trouble for little use): the sheet's `1×`/`2×`/`3×` row, saved
+  widths and a provider's `view.span` are gone.
+- In cards by layer a table's columns are the facts you picked for the row,
+  in order, then the layer's trends; bars draw the first picked number and
+  the card's title names it ("omp 7d · Cost").
+- The line under a card's header is gone, and with it the place row
+  (Header line, Row, Off). Git is now a row like the other layers until you
+  put its facts in the header, and rows no longer hide quiet facts (a
+  branch alone, issues alone); a repo's card, which has no rows, still
+  shows Git's facts on its line. A place a roster saved before keeps its
+  look, slot by slot until you set that slot: Git beside the name keeps its
+  facts there, a layer on the header line puts its facts beside the name
+  (Agents: need you and working), and Off shows nothing.
+- Each box holds at most four facts: past that, the other boxes dim.
+  Git's last commit, when you pick it, shows on clean repos too.
+- The built-in layers offer their facts one by one: Git (branch, changed,
+  push, last commit), Forge (PRs, issues), Agents (need you, working, idle,
+  agent lines) and History (last, title, older, last session line).
+- **Providers** (docs/reference/layer-providers.md, "Values and views"):
+  new value kinds `percent`, `delta`, `tokens` and `age`; `unit` and
+  `unit_one` after a number (`14 sessions`, `1 session`); `view.facts` and
+  `view.head` pick the cols that make the row's and the header's facts;
+  `tones` per value; a folder with values needs no `bits`; `options` in
+  the describe answer, whose chosen values each run's request carries.
+
 ## Changes in 0.195.2
 
 - **The lane toggle's count no longer goes stale on the iPhone** (user,

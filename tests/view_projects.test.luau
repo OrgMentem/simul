@@ -1033,20 +1033,26 @@ do
 		local root = tree(ctx)
 		return Fake.path(root, box_path(root, 1) .. ".head") :: Fake.Node
 	end
-	check("layers: a clean default branch renders no git node", Fake.by_key(head(), "git") == nil)
+	-- Git's facts put in the header (lib/layer_views.luau): a widget beside the name.
+	ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } } }
+	local function git_widget(): Fake.Node? return Fake.by_key(head(), "w-git") end
+	check("layers: a clean default branch renders no git widget", git_widget() == nil and Fake.by_key(head(), "widgets") == nil)
 	git.d = 2
-	local facts = Fake.by_key(head(), "git") :: Fake.Node
+	local facts = git_widget() :: Fake.Node
 	check("layers: the default branch stays hidden with changed files", Fake.by_key(facts, "br") == nil)
 	check("layers: abandoned changes use the warning colour", Fake.by_key(facts, "d").p.text == "●2" and Fake.has_class(Fake.by_key(facts, "d"), "is-warn"))
 	check("layers: zero commits to push has no arrow", Fake.by_key(facts, "a") == nil)
 	git.def, git.b, git.a = false, "feature/long-name", 3
-	facts = Fake.by_key(head(), "git") :: Fake.Node
+	facts = git_widget() :: Fake.Node
 	check("layers: another branch and commits to push show", Fake.by_key(facts, "br").p.text == git.b and Fake.by_key(facts, "a").p.text == "↑3")
-	check("layers: a tap on the git facts opens the folder in the git block, and only the facts", Fake.act(Fake.by_key(facts, "go")) == "git=/work/alpha" and Fake.act(facts) == nil)
+	check("layers: a tap on the git widget opens the folder in the git block", Fake.act(facts) == "git=/work/alpha")
 	check("layers: the tooltip includes the last commit", string.find(facts.p.title, "last commit 1h ago", 1, true) ~= nil)
 	check("layers: no behind arrow renders", string.find(Fake.text(tree(ctx)), "↓", 1, true) == nil)
 	ctx.list = list_of({ agent(1, "working", "alpha") })
-	check("layers: changed files use normal colour while an agent works", not Fake.has_class(Fake.by_key(Fake.by_key(head(), "git"), "d"), "is-warn"))
+	check("layers: changed files use normal colour while an agent works", not Fake.has_class(Fake.by_key(git_widget() :: Fake.Node, "d"), "is-warn"))
+	ctx.ui.layer_views = nil
+	check("layers: by default git is a row, not a header widget", git_widget() == nil and Fake.by_key(tree(ctx), "lr-git") ~= nil)
+	ctx.ui.layers.git = nil
 	local function labels_of(group: Fake.Node?): string
 		if group == nil then return "" end
 		local out: { string } = {}
@@ -1071,6 +1077,13 @@ do
 		ctx.ui.cursor_file = "layer:tracker:/work/alpha"
 		check("layers: the cursor's row draws as the cursor", Fake.has_class(row_of("tracker") :: Fake.Node, "is-cursor") and not Fake.has_class(row_of("forge") :: Fake.Node, "is-cursor"))
 		ctx.ui.cursor_file = nil
+		-- Your order moves the agent lines among the rows, for j/k as on the card.
+		ctx.ui.layer_order = { "tracker", "agents", "history", "git", "forge", "repos" }
+		ids = {}
+		tree(ctx)
+		for _, entry in Projects.order(ctx) do table.insert(ids, entry.file or tostring(entry.pane)) end
+		check("layers: your order moves the agent lines after an earlier layer's row", table.concat(ids, ",") == "layer:tracker:/work/alpha,1,layer:forge:/work/alpha", table.concat(ids, ","))
+		ctx.ui.layer_order = nil
 	end
 	check("layers: a provider's facts keep its order", labels_of(row_of("tracker")) == "P0 1|P1 2|7 open")
 	check("layers: a provider's tone is the fact's class", Fake.has_class((Fake.by_key(row_of("tracker") :: Fake.Node, "bits") :: Fake.Node).c[1], "is-bad"))
@@ -1085,13 +1098,17 @@ do
 	end
 	facts_alpha.title = nil
 	check("layers: with no title the tooltip names the provider and its facts", (row_of("tracker") :: Fake.Node).p.title == "Tracker: P0 1 · P1 2 · 7 open")
-	-- On the header line a layer is a widget: its icon and first fact.
-	ctx.ui.layer_views = { tracker = { place = "line" }, forge = { place = "line" } }
-	local line = Fake.by_key(tree(ctx), "work") :: Fake.Node
-	check("layers: placed on the header line, each layer is a widget, in column order", line.c[1].p.key == "tracker" and line.c[2].p.key == "forge" and row_of("tracker") == nil)
-	check("layers: a widget shows the layer's first fact", labels_of(Fake.by_key(line, "tracker")) == "P0 1" and labels_of(Fake.by_key(line, "forge")) == "2 PRs")
+	-- Facts put in the header: a widget per layer beside the name, its icon and those facts.
+	ctx.ui.layer_views = { tracker = { head = { "-own" }, row = { "-none" } }, forge = { head = { "pr" } } }
+	local widgets = Fake.by_key(head(), "widgets") :: Fake.Node
+	check("layers: header facts are widgets beside the name, in the layers' order", widgets.c[1].p.key == "w-tracker" and widgets.c[2].p.key == "w-forge")
+	check("layers: a widget shows the facts put in the header", labels_of(widgets.c[1]) == "P0 1|P1 2|7 open" and labels_of(widgets.c[2]) == "2 PRs")
+	check("layers: an emptied row draws no row; a fact can be in both", row_of("tracker") == nil and labels_of(row_of("forge")) == "2 PRs|2 issues")
+	ctx.ui.layer_order = { "agents", "history", "git", "forge", "tracker", "repos" }
+	widgets = Fake.by_key(head(), "widgets") :: Fake.Node
+	check("layers: your order moves the widgets", widgets.c[1].p.key == "w-forge" and widgets.c[2].p.key == "w-tracker")
 	ctx.ui.layer_views = { tracker = { place = "off" } }
-	check("layers: a layer placed off shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(tree(ctx), "work") == nil and row_of("forge") ~= nil)
+	check("layers: a layer saved off before 0.196.0 shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(head(), "widgets") == nil and row_of("forge") ~= nil)
 	ctx.ui.layer_views = nil
 	ctx.ui.layers.tracker = nil
 	check("layers: forge alone keeps its row without the provider", row_of("tracker") == nil and row_of("forge") ~= nil)
@@ -1106,8 +1123,11 @@ do
 		for _, l in Top.layer_list(ctx) do table.insert(out, l.name) end
 		return table.concat(out, ",")
 	end
+	ctx.ui.layers.git = true
 	check("layers: the list leaves out a provider that is gone", names() == "agents,history,git,forge,repos")
 	ctx.layers.providers = { tracker }
+	check("layers: the list follows your order; the rest keep theirs", names() == "agents,history,git,forge,tracker,repos", names())
+	ctx.ui.layer_order = nil
 	check("layers: agents and history lead, a provider sits after git, before forge", names() == "agents,history,git,tracker,forge,repos")
 	local button = Fake.by_key(Top.layers(ctx), "Layers") :: Fake.Node
 	check("layers: the top row has one layers button, which counts the layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("6", 1, true) ~= nil)
@@ -1115,7 +1135,9 @@ do
 	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,repos")
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
-	check("layers: folded cards keep git and hide the rows", Fake.by_key(head(), "git") ~= nil and row_of("tracker") == nil)
+	ctx.ui.layer_views = { git = { head = { "branch" } } }
+	check("layers: folded cards keep the header widgets and hide the rows", Fake.by_key(head(), "w-git") ~= nil and row_of("tracker") == nil and row_of("git") == nil)
+	ctx.ui.layer_views = nil
 	ctx.ui.folded = nil
 	tracker.dirs = {}
 	forge.pr, forge.is = 0, 0
@@ -1149,6 +1171,9 @@ do
 	check("repos: the closed plus contains only an empty editor", Fake.has_class(overlay, "is-closed") and overlay.c ~= nil and #overlay.c == 1 and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "")
 	local fresh_row = Fake.find(tree(ctx), function(n) return Fake.act(n) == "git=/work/fresh" end)
 	check("repos: a tap on a repo's line opens it in the git block; its plus opens the form", fresh_row ~= nil and Fake.act(Fake.by_key(fresh_row :: Fake.Node, "plus")) == "new-here=/work/fresh")
+	ctx.layers.git["/work/fresh"] = { b = "spike", def = false, d = 1, a = 0, t = NOW - 60 }
+	fresh_row = Fake.find(tree(ctx), function(n) return Fake.act(n) == "git=/work/fresh" end)
+	check("repos: a repo's line has no rows, so it shows git's row facts", labels_of(Fake.by_key(fresh_row :: Fake.Node, "w-git")) == "spike|●1")
 	ctx.ui.sheet = Route.sheet("new")
 	local extra = Route.extra(ctx.ui.sheet :: C.Sheet) :: any
 	extra.step = 2
@@ -1162,10 +1187,10 @@ do
 	check("repos: an active search hides the cards and their paths", repo_cards() == 0 and Projects.repo_cwd_of_path(ctx, path) == nil)
 	ctx.ui.search = nil
 	ctx.ui.layers = {}
-	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and repo_cards() == 0)
+	check("layers: off chips render no facts", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and repo_cards() == 0)
 	ctx.ui.layers = { git = true, tracker = true, forge = true, repos = true }
 	ctx.layers = nil
-	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and repo_cards() == 0)
+	check("layers: missing layer data renders nothing", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and repo_cards() == 0)
 end
 
 -- An agent of another Tern window (`all_windows`) has its window's tag on its

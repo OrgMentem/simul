@@ -1,22 +1,25 @@
 --!strict
 -- The layers button and each layer's sheet (dev/composable-projects-view.md,
--- "Layer views"; user, 2026-11-21, of the layer-views prototype: "3").
+-- "Layer views"; user, 2026-11-21, of the layer-views prototype: "3", and
+-- of the layer-order prototype, design A after three rounds).
 --
 -- The chips live behind one Layers button: on the Mac the top row's (Top.
--- layers), whose chips hang under it in a popover; on a narrow or short pane
--- a floating button over the cards, just above the thumb row on the thumb's
--- side, whose chips rise over it. A chip is two parts: its switch (a tap
--- turns the layer on or off), then, while the layer is on, a pen. The pen
--- opens that layer's sheet: its place on project cards and its card in
--- cards by layer, as segmented rows each led by the icon of the pivot it
--- changes (lib/layer_views.luau). On a phone the chips drop and the sheet
--- docks over the thumb row with no scrim, so the cards answer each tap (a
--- phone draws one column, so it has no width row); on the Mac the popover
--- turns into the sheet. ‹ goes back to the chips, × closes. While a sheet
--- is open in cards by layer, its layer's card scrolls into view (roster).
+-- layers), on a narrow or short pane a floating button over the cards, just
+-- above the thumb row on the thumb's side. Either way they are one column
+-- on the right, in the layers' order, with no dimming: the cards stay in
+-- sight, so each toggle shows its effect. A chip is two parts: its switch
+-- (a tap turns the layer on or off), then, while the layer is on, a pen.
+-- Under the chips, Reorder puts a bare ↑ and ↓ beside each chip, which
+-- keeps its place and width; Done takes them away. The pen opens that
+-- layer's sheet in the chips' place: its card in cards by layer, then where
+-- each of its facts shows on project cards and its options (lib/
+-- v_layer_values.luau). On a phone the sheet docks over the thumb row.
+-- ‹ goes back to the chips, × closes. While a sheet is open in cards by
+-- layer, its layer's card scrolls into view (roster).
 --
--- Acts: `layers=toggle|close` the chips; `layer-edit=<id>|back|close` a
--- sheet; `layer-view=<id>:<place|shape|span>:<value>` a choice.
+-- Acts: `layers=toggle|close|reorder|done` the chips;
+-- `layer-edit=<id>|back|close` a sheet; `layer-view=<id>:<what>:<value>` a
+-- choice or a move (LayerViews.set).
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
 local Shapes = require("./v_layer_shapes")
@@ -26,12 +29,6 @@ local U = require("./ui")
 local Sheet = {}
 
 local SHAPE_WORD: { [string]: string } = { list = "List", table = "Table", bars = "Bars" }
-local PLACE_WORD: { [string]: { string } } = {
-	head = { "Name", "Beside the project name" },
-	line = { "Header", "A widget on the header line" },
-	row = { "Row", "Its own row" },
-	off = { "Off", "Hidden on project cards" },
-}
 
 -- Whether the pane is a phone's: the floating button and the docked sheet
 -- (the row's own layers button hides there, top.css).
@@ -53,21 +50,9 @@ local function seg(key: string, opts: { { string } }, current: string): any
 	return U.div("ar-lseg", kids, key)
 end
 
--- A layer's choices as segmented rows; empty when it has none here.
-function Sheet.rows(ui: any, col: any, phone: boolean): { any }
+-- A layer's choices: its card row, then its facts and options.
+function Sheet.rows(ui: any, col: any): { any }
 	local out: { any } = {}
-	local places = LayerViews.places(col)
-	if #places > 0 then
-		local opts: { { string } } = {}
-		for _, p in places do
-			local word = PLACE_WORD[p]
-			local label = if p == "row" and col.row_label ~= nil then col.row_label else word[1]
-			table.insert(opts, { p, label, word[2], "layer-view=" .. col.id .. ":place:" .. p })
-		end
-		table.insert(out, U.el("div", { key = "place", class = "ar-lrowe", title = "On project cards" }, {
-			U.icon("folder"), seg("seg", opts, LayerViews.place(ui, col)),
-		}))
-	end
 	local available = Shapes.available(col)
 	local view = LayerViews.view(ui, col, available)
 	local kids: { any } = { U.icon("columns") }
@@ -79,16 +64,10 @@ function Sheet.rows(ui: any, col: any, phone: boolean): { any }
 		end
 		table.insert(kids, seg("shape", opts, view.shape))
 	end
-	if not phone then
-		local opts: { { string } } = {}
-		for span = 1, 3 do
-			table.insert(opts, { tostring(span), tostring(span) .. "×", if span == 1 then "1 column wide" else tostring(span) .. " columns wide", "layer-view=" .. col.id .. ":span:" .. tostring(span) })
-		end
-		table.insert(kids, seg("span", opts, tostring(view.span)))
-	end
 	if #kids > 1 then
 		table.insert(out, U.el("div", { key = "card", class = "ar-lrowe", title = "Its card in cards by layer" }, kids))
 	end
+	for _, row in require("./v_layer_values").rows(ui, col) do table.insert(out, row) end
 	return out
 end
 
@@ -106,16 +85,51 @@ function Sheet.chip(layer: Top.Layer, editing: boolean): any
 		table.insert(kids, U.el("button", {
 			key = "e",
 			class = "ar-lsplit-e" .. (if editing then " is-on" else ""),
-			title = layer.label .. ": place and card",
-			attrs = { ["aria-label"] = layer.label .. ": place and card" },
+			title = layer.label .. ": facts and card",
+			attrs = { ["aria-label"] = layer.label .. ": facts and card" },
 			actions = { click = "layer-edit=" .. layer.name },
 		}, { U.icon("pen") }))
 	end
 	return U.div("ar-lsplit" .. (if layer.on then " is-on" else "") .. (if editing then " is-editing" else ""), kids, layer.name)
 end
 
+-- A chip in reorder mode: a bare ↑ and ↓ before it (hidden at either end,
+-- keeping their room), the chip as it is. Fixed controls have upper-case
+-- keys, which no layer id can take (Layers.valid_id).
+local function order_row(layer: Top.Layer, ids: { string }): any
+	local function arrow(key: string, icon: string, word: string, step: number): any
+		local to = LayerViews.moved(ids, layer.name, step)
+		local title = "Move " .. layer.label .. " " .. word
+		return U.el("button", {
+			key = key,
+			class = "ar-lorder" .. (if to == nil then " is-none" else ""),
+			title = title,
+			attrs = { ["aria-label"] = title },
+			actions = if to ~= nil then { click = "layer-view=" .. layer.name .. ":order:" .. to } else nil,
+		}, { U.icon(icon) })
+	end
+	return U.div("ar-lorow", { arrow("Up", "arrow-up", "up", -1), arrow("Down", "arrow-down", "down", 1), Sheet.chip(layer, false) }, layer.name)
+end
+
+-- The chips in the layers' order (with their arrows in reorder mode), then
+-- Reorder or Done.
+local function chips(ui: any, layers: { Top.Layer }): { any }
+	local ids: { string } = {}
+	for _, l in layers do table.insert(ids, l.name) end
+	local reorder = ui.layers_reorder == true
+	local out: { any } = {}
+	for _, l in layers do table.insert(out, if reorder then order_row(l, ids) else Sheet.chip(l, false)) end
+	table.insert(out, U.el("button", {
+		key = "Reorder",
+		class = "ar-lreorder" .. (if reorder then " is-done" else ""),
+		title = if reorder then "Done" else "Change the layers' order",
+		actions = { click = if reorder then "layers=done" else "layers=reorder" },
+	}, { U.icon(if reorder then "check" else "list"), U.text("ar-lreorder-l", if reorder then "Done" else "Reorder", "l") }))
+	return out
+end
+
 -- A layer's sheet: ‹ back to the chips, its icon and name, ×; its rows.
-function Sheet.card(ui: any, layer: Top.Layer, col: any, phone: boolean): any
+function Sheet.card(ui: any, layer: Top.Layer, col: any): any
 	local kids: { any } = {
 		U.div("ar-lcard-h", {
 			U.el("button", { key = "back", class = "ar-lcard-b", title = "Back to the layers", attrs = { ["aria-label"] = "Back to the layers" }, actions = { click = "layer-edit=back" } }, { U.icon("arrow-left") }),
@@ -124,7 +138,7 @@ function Sheet.card(ui: any, layer: Top.Layer, col: any, phone: boolean): any
 			U.el("button", { key = "x", class = "ar-lcard-b", title = "Close", attrs = { ["aria-label"] = "Close" }, actions = { click = "layer-edit=close" } }, { U.icon("x") }),
 		}, "head"),
 	}
-	local rows = Sheet.rows(ui, col, phone)
+	local rows = Sheet.rows(ui, col)
 	if #rows == 0 then table.insert(kids, U.text("ar-lcard-none", "Nothing to choose here.", "none")) end
 	for _, r in rows do table.insert(kids, r) end
 	return U.div("ar-ledit", kids, "edit-" .. layer.name)
@@ -142,15 +156,21 @@ local function editing(ctx: C.ViewCtx): (Top.Layer?, any?)
 	return nil, nil
 end
 
--- The phone's nodes after the one row: the docked sheet, or the floating
--- button (with its chips while they are up). None on the Mac or outside the
--- projects view.
+-- The nodes after the one row in the projects view. The Mac: while the top
+-- row's button has them up, the chips (or the open sheet) in a column on the
+-- right. A phone: the docked sheet, or the floating button with its chips
+-- rising over it while they are up, over a clear scrim that closes them.
 function Sheet.floating(ctx: C.ViewCtx): { any }
 	local ui = ctx.ui
-	if ui.view ~= "projects" or not narrow(ui) then return {} end
+	if ui.view ~= "projects" then return {} end
 	local layer, col = editing(ctx)
+	if not narrow(ui) then
+		if ui.layers_open ~= true then return {} end
+		if layer ~= nil and col ~= nil then return { U.div("ar-lside is-sheet", { Sheet.card(ui, layer, col) }, "lside") } end
+		return { U.div("ar-lside", chips(ui, Top.layer_list(ctx)), "lside") }
+	end
 	if layer ~= nil and col ~= nil then
-		return { U.div("ar-lsheet", { Sheet.card(ui, layer, col, true) }, "lsheet") }
+		return { U.div("ar-lsheet", { Sheet.card(ui, layer, col) }, "lsheet") }
 	end
 	local layers = Top.layer_list(ctx)
 	local count = 0
@@ -166,29 +186,8 @@ function Sheet.floating(ctx: C.ViewCtx): { any }
 		actions = { click = "layers=toggle" },
 	}, { U.icon(if open then "x" else "layers"), if open then nil else U.text("ar-lfab-n", tostring(count), "n") })
 	if not open then return { U.div("ar-lfab-box", { button }, "lfab") } end
-	local chips: { any } = {}
-	for _, l in layers do table.insert(chips, Sheet.chip(l, false)) end
 	local scrim = U.el("button", { key = "lfab-bg", class = "ar-ldial-bg", attrs = { ["aria-label"] = "Close layers" }, actions = { click = "layers=close" } })
-	return { scrim, U.div("ar-lfab-box is-open", { U.div("ar-ldial", chips, "dial"), button }, "lfab") }
-end
-
--- The Mac's popover under the layers button, for the roster's layer slot,
--- or nil while it is closed.
-function Sheet.popover(ctx: C.ViewCtx): any?
-	local ui = ctx.ui
-	if ui.layers_open ~= true or ui.view ~= "projects" or narrow(ui) then return nil end
-	local layer, col = editing(ctx)
-	local body: { any } = {}
-	if layer ~= nil and col ~= nil then
-		table.insert(body, Sheet.card(ui, layer, col, false))
-	else
-		local chips: { any } = {}
-		for _, l in Top.layer_list(ctx) do table.insert(chips, Sheet.chip(l, false)) end
-		table.insert(body, U.div("ar-lp-chips", chips, "chips"))
-	end
-	local props: any = { key = "lpop", role = "ar.layers", size = "sm", anchor = { node = "main.app.row.layers.Layers", side = "below" } }
-	local backdrop = U.el("button", { key = "backdrop", class = "ar-lp-bg", attrs = { ["aria-label"] = "Close" }, actions = { click = "layers=close" } })
-	return U.node("col", nil, { U.div("ar-lp-layer", { backdrop, U.node("overlay", props, { U.div("ar-lp", body, "body") }) }, "scrim") })
+	return { scrim, U.div("ar-lfab-box is-open", { U.div("ar-ldial", chips(ui, layers), "dial"), button }, "lfab") }
 end
 
 -- An act of the layers button or a sheet. Returns the layer whose card the
@@ -196,19 +195,25 @@ end
 -- nil.
 function Sheet.act(ui: any, act: string, value: string): string?
 	if act == "layers" then
+		-- Reorder and Done keep the chips up.
+		if value == "reorder" or value == "done" then
+			ui.layers_reorder = if value == "reorder" then true else nil
+			return nil
+		end
 		local open = if value == "close" then false else ui.layers_open ~= true
 		ui.layers_open = if open then true else nil
-		ui.layer_edit = nil
+		ui.layer_edit, ui.layers_reorder = nil, nil
 		return nil
 	end
 	if act == "layer-edit" then
 		if value == "close" then
-			ui.layers_open, ui.layer_edit = nil, nil
+			ui.layers_open, ui.layer_edit, ui.layers_reorder = nil, nil, nil
 		elseif value == "back" then
 			ui.layer_edit = nil
 			ui.layers_open = true
 		elseif value ~= "" then
 			ui.layer_edit = if ui.layer_edit == value then nil else value
+			ui.layers_reorder = nil
 			-- A phone's sheet docks in the chips' place.
 			if ui.layer_edit ~= nil and narrow(ui) then ui.layers_open = nil end
 		end
@@ -224,11 +229,15 @@ function Sheet.act(ui: any, act: string, value: string): string?
 end
 
 -- Esc: a sheet goes back (the Mac: to the chips; a phone: closed), then the
--- chips close. True when it took the key.
+-- arrows go, then the chips close. True when it took the key.
 function Sheet.escape(ui: any): boolean
 	if ui.layer_edit ~= nil then
 		ui.layer_edit = nil
 		if narrow(ui) then ui.layers_open = nil end
+		return true
+	end
+	if ui.layers_reorder then
+		ui.layers_reorder = nil
 		return true
 	end
 	if ui.layers_open then

@@ -54,10 +54,11 @@ standard input:
   provider for these folders even when the provider's own chip is off.
 
 The first call for a provider (the describe call) has empty lists. It asks
-only for the chip's label, icon, title, `every` and `wants`.
+only for the chip's label, icon, title, `every`, `wants` and `options`.
 
 A run also has `context` when the provider asks for it (see
-[Context](#context)).
+[Context](#context)), and `options` when the provider offers them (see
+[Values and views](#values-and-views)).
 
 The program runs with `PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:~/.local/bin`
 added to Tern's environment. It has 30 seconds. Simul runs one call per
@@ -99,7 +100,7 @@ The program writes one JSON object to standard output and exits 0:
 | `every` | no | Seconds between runs while Simul asks for the provider: 30 to 3600, default 180. |
 | `wants` | no | The context Simul adds to each run's request: any of `lanes`, `git` and `past` (see [Context](#context)). Simul reads it from the describe answer and ignores other names. |
 | `dirs` | no | Facts by absolute folder. Simul keeps every folder in the answer; a card shows the facts of its own folder. A run replaces all the facts of the last run. |
-| `dirs.*.bits` | yes | One to four short facts, in the order they show. Each `text` has at most 24 characters. |
+| `dirs.*.bits` | yes, unless the folder has `vals` | One to four short facts, in the order they show. Each `text` has at most 24 characters. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
 | `dirs.*.title` | no | The line's tooltip for this provider, at most 200 characters. Default: the label and the facts. |
 | `dirs.*.quiet` | no | `true` when these facts need no look now. With cards by layer, the quiet folders share one line at the foot of the provider's card. Default `false`. |
@@ -112,10 +113,11 @@ over 1 MiB is refused.
 ### Values and views
 
 A provider can also send numbers for each folder, figures over all its
-folders, and the view it suggests. Simul uses them to draw the provider's
-card as a table or bars in cards by layer, and a small trend after its
-facts. All of these fields are optional; a provider without them works as
-before. You can change the suggested view in the layer's sheet
+folders, the facts and view it suggests, and options you can choose. Simul
+uses the numbers as facts on project cards, and to draw the provider's card
+as a table or bars in cards by layer. All of these fields are optional; a
+provider without them works as before. You can pick other facts and another
+view in the layer's sheet
 ([Place a layer and shape its card](../guide/projects-view.md#place-a-layer-and-shape-its-card)).
 
 ```json
@@ -124,18 +126,22 @@ before. You can change the suggested view in the layer's sheet
   "label": "omp usage",
   "icon": "gauge",
   "cols": [
-    { "id": "cost", "label": "7 days", "kind": "money" },
+    { "id": "cost", "label": "Cost", "kind": "money" },
+    { "id": "sessions", "label": "Sessions", "unit": "sessions", "unit_one": "session" },
     { "id": "cache", "label": "Cache", "kind": "meter" },
     { "id": "days", "label": "Spend per day", "kind": "trend" }
   ],
   "totals": [
     { "label": "Today", "value": "$17.20", "sub": "+56% on yesterday", "tone": "warn" }
   ],
-  "view": { "shape": "bars", "span": 2, "bar": "cost", "place": "line" },
+  "view": { "shape": "bars", "bar": "cost", "facts": ["cost", "sessions"], "head": ["cost"] },
+  "options": {
+    "window": { "label": "Window", "values": ["24h", "7d", "30d"], "default": "7d" }
+  },
   "dirs": {
     "/Users/me/code/app": {
-      "bits": [{ "text": "$41.20" }],
-      "vals": { "cost": 41.2, "cache": 0.84, "days": [3.1, 5.4, 2.2, 7.9, 9.6, 4.8, 8.2] }
+      "vals": { "cost": 41.2, "sessions": 14, "cache": 0.84, "days": [3.1, 5.4, 2.2, 7.9, 9.6, 4.8, 8.2] },
+      "tones": { "cost": "warn" }
     }
   }
 }
@@ -144,18 +150,34 @@ before. You can change the suggested view in the layer's sheet
 | Field | Meaning |
 | --- | --- |
 | `cols` | Up to 6 values that each folder can have: `id` (lower-case letters, digits and `_`, at most 16 characters, unique), `label` (at most 16 characters) and `kind`. |
-| `cols[].kind` | `num` (the default), `money` (shown in dollars), `meter` (0 to 1, drawn as a bar) or `trend` (a list of numbers, oldest first, drawn as a small chart). |
+| `cols[].kind` | `num` (the default, `14`), `money` (dollars, `$41.20`), `percent` (`8%`), `delta` (a change in percent, `+43%`), `tokens` (`1.2B`), `age` (epoch seconds, `4m ago`), `meter` (0 to 1, `84%`, drawn as a bar) or `trend` (a list of numbers, oldest first, drawn as a small chart; never a fact). |
+| `cols[].unit` | For a `num` or `tokens` col: the word after the value in a fact (`14 sessions`), at most 16 characters. A table or bars leave it out, as the column names it. |
+| `cols[].unit_one` | The word when the value is 1 (`1 session`). Default: `unit`. |
 | `totals` | Up to 4 figures over all folders, shown above a table or bars: `label` and `value` (each at most 16 characters), `sub` (at most 48) and `tone`. |
+| `view.facts` | The cols whose values make the layer's facts, in order (at most 4): its row on a project card and its line in cards by layer. Default: the folder's `bits`. |
+| `view.head` | The cols whose values sit beside the project's name, in a widget with the provider's icon (at most 4). Default: none. |
 | `view.shape` | The card the provider suggests in cards by layer: `list`, `table` or `bars`. A table needs `cols`; bars need a number col. |
-| `view.span` | The card's width, 1 to 3 columns. A narrow screen always shows one column. |
-| `view.bar` | The col whose value the bars draw. Default: the first number col. |
-| `view.place` | Where project cards show the provider: `line` (a widget on the line under the header, with the first fact and the trend), `row` (a row of its own, the default) or `off`. |
-| `dirs.*.vals` | The folder's values by col `id`. A meter is clamped to 0–1. A trend keeps its last 30 points. |
+| `view.span` | Older answers only: Simul ignores it; every card is one column wide. |
+| `view.bar` | The col whose value the bars draw when the row's facts hold no number col. Default: the first number col (`num`, `money` or `tokens`). |
+| `view.place` | Older answers: `line` puts the facts beside the name and gives no row, `off` keeps the layer off project cards. Use `view.head` and `view.facts` in new providers. |
+| `options` | Up to 4 choices by id (lower-case letters, digits and `_`, at most 16 characters): `label` (default: the id), `values` (2 to 6, each at most 12 characters) and `default` (default: the first value). Simul reads them from the describe answer. The layer's sheet shows each as a row of buttons. |
+| `dirs.*.vals` | The folder's values by col `id`. A meter is clamped to 0–1. A trend keeps its last 30 points. A folder with values needs no `bits`. |
+| `dirs.*.tones` | A tone by col `id` for the facts drawn from values: `bad`, `warn`, `accent` or `strong`. |
 
-Simul drops a col, total or view field that is out of shape, and a value
-for a col the answer does not list. It does not refuse the answer for them.
-The names `agents` and `history` belong to Simul's own layers; no provider
-can take them.
+Each run's request carries the values you chose in `options`, by option
+id, or the defaults:
+
+```json
+{ "simul_layer": 1, "dirs": ["/Users/me/code/app"], "forge": [], "options": { "window": "30d" } }
+```
+
+When you choose another value, Simul runs the provider again at once. With
+more than one roster, the roster in the lowest pane wins.
+
+Simul drops a col, total, view field or option that is out of shape, and a
+value for a col the answer does not list. It does not refuse the answer for
+them. The names `agents` and `history` belong to Simul's own layers; no
+provider can take them.
 
 ### Context
 

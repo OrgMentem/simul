@@ -103,6 +103,43 @@ do
 	check("on a stop ⏎ does the line's act, not a resume", state.stop and not state.past and (Route.key(state, { name = "enter" }) :: any).act == "stop-go")
 end
 
+-- Cards go in the order of their columns (the layers' order), each into the
+-- shortest column; j/k go card by card in that order.
+do
+	local by: { [string]: Facts.Column } = {}
+	for _, c in cols do by[c.id] = c end
+	LayerCards.render(ctx, { by.repos, by.forge }, rows, 3, bits)
+	check("the first card takes the first column, the next the next", LayerCards.where.repos == "c1" and LayerCards.where.forge == "c2")
+	check("j/k start with the first card's lines", LayerCards.stops[1].file == "layer:repos:/r/fresh", LayerCards.stops[1].file)
+end
+
+-- A table's columns and the bars follow the facts picked for the row.
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	local function forge_with(row: { string }): Facts.Column
+		return Facts.columns({
+			layers = layers, on = { forge = true, agents = false, history = false }, now = NOW, recent_s = 30 * 86400,
+			working = function() return 0 end, age = function(t: number): string return tostring(t) end,
+			short_age = function(t: number): string return tostring(t) end, carded = function(): boolean return true end,
+			ui = { layer_views = { forge = { row = row } } },
+		})[1]
+	end
+	local function ids(list: { C.LayerCol }): string
+		local out: { string } = {}
+		for _, c in list do table.insert(out, c.id) end
+		return table.concat(out, ",")
+	end
+	local col = forge_with({ "is", "pr" })
+	check("table columns: the picked facts, in the row's order", ids(Shapes.picked(col)) == "is,pr")
+	check("bars: the first picked number", (Shapes.bar_col(col) :: C.LayerCol).id == "is")
+	col = forge_with({ "pr" })
+	check("dropping a fact drops its column and moves the bars", ids(Shapes.picked(col)) == "pr" and (Shapes.bar_col(col) :: C.LayerCol).id == "pr")
+	local bare: any = { slots = { head = {}, row = {} }, view = { bar = "b" }, cols = { { id = "a", label = "A" }, { id = "b", label = "B", kind = "money" } },
+		fact_cols = { { id = "a", label = "A" }, { id = "w", label = "W", kind = "trend" }, { id = "b", label = "B", kind = "money" } } }
+	check("table columns: a layer with no row and no suggested facts shows every value but its trends", ids(Shapes.picked(bare, true)) == "a,b")
+	check("bars: such a layer keeps its own view.bar", (Shapes.bar_col(bare) :: C.LayerCol).id == "b")
+end
+
 if failures > 0 then
 	print(tostring(failures) .. " failed")
 	error("layer cards tests failed")

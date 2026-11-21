@@ -2491,16 +2491,18 @@ end
 
 -- Runs provider `id` with the request; `full`: a run for folders, which
 -- replaces its facts (the describe call only takes its chip). `context`:
--- what it asked for in `wants` (Layers.context), or nil. Any failure of a
--- describe call removes the chip until a describe works again; a failed
+-- what it asked for in `wants` (Layers.context), or nil; `options`: the
+-- values of the options it offers (Layers.options), or nil. Any failure of
+-- a describe call removes the chip until a describe works again; a failed
 -- run keeps the last facts.
-function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?)
+function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?, options: { [string]: string }?)
 	local forge_list = forge_dirs or {}
 	local request = {
 		simul_layer = Layers.API,
 		dirs = table.move(dirs, 1, #dirs, 1, tern.json.array()),
 		forge = table.move(forge_list, 1, #forge_list, 1, tern.json.array()),
 		context = context,
+		options = options,
 	}
 	local function refused(key: string, ...: any)
 		warn_once("provider-" .. key .. ":" .. id, "layer provider", id, ...)
@@ -2591,11 +2593,13 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		if facts_dirs ~= nil then
 			context, context_key = Layers.context(id, facts_dirs, Past.view)
 		end
-		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n")
+		-- A changed option runs it at once, as changed folders do.
+		local options, options_key = Layers.options(id)
+		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n") .. "\n\n" .. options_key
 		local moved = context_key ~= entry.context_seen and now - entry.at >= Layers.EVERY_MIN
 		if key ~= entry.seen or moved or now - entry.at >= (p :: any).every then
 			entry.seen, entry.context_seen, entry.at = key, context_key, now
-			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context)
+			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options)
 		end
 	end
 end
@@ -3463,6 +3467,15 @@ if fixture.enabled then
 		if not ok_probe then
 			Probing.busy = false
 			warn_once("fixture-probe", "cannot run the probes", tostring(err_probe))
+		end
+		-- The fixture's omp layer answers for the window the rosters chose,
+		-- as omp/stats-layer.sh does (prototype/fixture.luau); real providers
+		-- answer for themselves.
+		if not LAYERS_REAL then
+			local ok_omp, err_omp = pcall(fixture.layer_tick, Layers)
+			if not ok_omp then
+				warn_once("fixture-omp", "the omp layer did not answer", tostring(err_omp))
+			end
 		end
 		-- The fixture's past sessions and their canned summaries stand in for
 		-- the look and the reads (no real folder or file is read).

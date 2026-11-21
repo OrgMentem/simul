@@ -5,7 +5,7 @@
 -- on top of a wide window and at the foot of a narrow one.
 
 local C = require("./contracts")
-local Sources = require("./layer_sources")
+local Facts = require("./facts")
 local U = require("./ui")
 
 local Top = {}
@@ -49,8 +49,8 @@ end
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }
 
 -- Layers add project facts only; each roster remembers its own choices.
--- The chips follow the layers' order (lib/layer_sources.luau): Agents and
--- History, git, the layer providers that answered in id order
+-- The chips follow the layers' order (Facts.sources): yours, else Agents
+-- and History, git, the layer providers that answered in id order
 -- (docs/reference/layer-providers.md), forge where this machine can read
 -- one (gh, a Forgejo token or a provider that fills it), repos. Agents and
 -- History are on until turned off. The chips live behind the layers button
@@ -60,7 +60,7 @@ function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	local on = ctx.ui.layers or {}
 	local off: { [string]: boolean } = ctx.ui.layers_off or {}
 	local out: { Layer } = {}
-	for _, src in Sources.list(layers) do
+	for _, src in Facts.sources(layers, ctx.ui) do
 		if not src.shown(layers) then continue end
 		local is_on = if src.default_on then off[src.id] ~= true else on[src.id] == true
 		table.insert(out, { name = src.id, icon = src.icon, title = src.title, label = src.label, on = is_on })
@@ -92,9 +92,9 @@ function Top.layers(ctx: C.ViewCtx): any
 		}, { U.icon(p.icon) })
 		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, act) else node)
 	end
-	-- The layers button (lib/v_layer_sheet.luau): its chips hang under it in
-	-- a popover; a chip's pen opens that layer's sheet. A phone has the
-	-- floating button instead (top.css hides this row's set there).
+	-- The layers button (lib/v_layer_sheet.luau): its chips stand in a
+	-- column on the right; a chip's pen opens that layer's sheet. A phone
+	-- has the floating button instead (top.css hides this row's set there).
 	local count = 0
 	for _, layer in Top.layer_list(ctx) do
 		if layer.on then count += 1 end

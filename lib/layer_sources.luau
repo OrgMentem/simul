@@ -8,11 +8,11 @@
 -- Pure: no tern, no I/O.
 --
 -- What the built-ins still do that the provider contract cannot say yet:
--- a fact's `act`, `kind`, `weight` and `widget`; the places `head` (git) and
--- `cards` (repos); `default_on` and `own_rows` (agents, history); and the
--- context in `wants`. lib/layers.luau drops those fields from a provider's
--- answer.
+-- a fact's `act`, `kind` and `weight`; ready facts by id (`parts`); the
+-- place `cards` (repos); `default_on` and `own_rows` (agents, history).
+-- lib/layers.luau drops those fields from a provider's answer.
 local C = require("./contracts")
+local LayerViews = require("./layer_views")
 
 local Sources = {}
 
@@ -20,13 +20,16 @@ local Sources = {}
 -- as the CSS class `is-<kind>`; `tone` as a provider's (bad, warn, accent,
 -- strong).
 export type Bit = { text: string, tone: string?, kind: string? }
--- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals), plus
--- what only a built-in gives today: `act` (what a tap does; nil: the
+-- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
+-- tones), plus what only a built-in gives: `act` (what a tap does; nil: the
 -- project's page), `weight` (nil: from the worst tone, Facts.weight) and
--- `widget` (the bits its widget on the header line shows; nil: the first).
-export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, widget: { Bit }? }
--- A source's answer: a provider's answer without its chip fields.
-export type Answer = { cols: { C.LayerCol }?, totals: { C.LayerTotal }?, view: C.LayerView?, dirs: { [string]: Fact } }
+-- `parts` (its facts by id, ready to draw: you pick them as a provider's
+-- values).
+export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }? }
+-- A source's answer: a provider's answer without its chip fields, and the
+-- options it offers (its describe answer's). `fact_cols`: the facts you can
+-- pick when they are not its `cols` (a built-in's parts).
+export type Answer = { cols: { C.LayerCol }?, totals: { C.LayerTotal }?, view: C.LayerView?, dirs: { [string]: Fact }, options: { C.LayerOption }?, fact_cols: { C.LayerCol }? }
 
 -- An agent count by lane for one folder (lib/v_projects.luau sums them).
 export type Lanes = C.LayerLanes
@@ -56,37 +59,31 @@ export type Context = {
 	-- roster holds them: today only while a project's page is open. Health
 	-- and Context will read them (the HEALTH session, 2026-11-21).
 	probes: { [string]: any }?,
+	-- The roster's ui: your choices of each layer's facts and of the
+	-- layers' order (lib/layer_views.luau); nil: the layers' own.
+	ui: any?,
 }
 
--- `place`: where project cards show the layer when neither you nor the
--- layer chose (lib/layer_views.luau): `head` beside the name, `line` (a
--- provider's: a row unless its view says line), `row` a row of its own, or
--- `cards` a card of its own for each folder (repos). `places`: the places a
--- layer's sheet offers (none for `cards`). `default_on`: on until its chip
--- turns it off (`ui.layers_off`); else off until turned on (`ui.layers`).
--- `own_rows`: as a row, the layer draws lines of its own (agent lines, the
--- last-session line), not a fact row; `row_label` names that place in its
--- sheet. `wants`: the context it reads (Context: lanes, past, carded).
--- `shown`: whether its chip shows (forge: this machine can read one).
--- `answer`: its facts, or nil while it has none to give (no store yet).
+-- `place`: `cards` for a layer whose folders get cards of their own
+-- (repos), else `row`. `default_on`: on until its chip turns it off
+-- (`ui.layers_off`); else off until turned on (`ui.layers`). `own_rows`: as
+-- a row, the layer draws lines of its own (agent lines, the last-session
+-- line), not a fact row (LayerViews.LINES). `wants`: the context it reads
+-- (Context: lanes, past, carded). `shown`: whether its chip shows (forge:
+-- this machine can read one). `answer`: its facts, or nil while it has none
+-- to give (no store yet).
 export type Source = {
 	id: string,
 	label: string,
 	icon: string,
 	title: string,
 	place: string,
-	places: { string },
 	default_on: boolean,
 	own_rows: boolean,
-	row_label: string?,
 	wants: { string },
 	shown: (layers: C.Layers?) -> boolean,
 	answer: (ctx: Context) -> Answer?,
 }
-
-local LINE_PLACES = { "line", "row", "off" }
-local HEAD_PLACES = { "head", "row", "off" }
-local NO_PLACES: { string } = {}
 
 local function always(): boolean
 	return true
@@ -96,27 +93,38 @@ local function plural(n: number, one: string, many: string): string
 	return tostring(n) .. " " .. (if n == 1 then one else many)
 end
 
--- Agents: the counts by lane. Its widget shows what needs you and what
--- works, never idle (user, 2026-11-21: "probably needs and working
--- only"). Quiet: nothing needs you and nothing works. Nil with no agent.
+-- The facts of `order` that `parts` has, in that order (a built-in's bits
+-- are its parts in its own pick's order).
+local function bits_of(parts: { [string]: Bit }, order: { string }): { Bit }
+	local out: { Bit } = {}
+	for _, id in order do
+		if parts[id] ~= nil then table.insert(out, parts[id]) end
+	end
+	return out
+end
+
+-- Agents: the counts by lane. Quiet: nothing needs you and nothing works.
+-- Nil with no agent.
+local AGENT_FACTS = { "needs", "working", "idle" }
 local function agents_fact(n: Lanes): Fact?
-	local widget: { Bit } = {}
-	if n.needs > 0 then table.insert(widget, { text = tostring(n.needs) .. " need you", tone = "warn" }) end
-	if n.working > 0 then table.insert(widget, { text = tostring(n.working) .. " working", tone = "accent" }) end
-	local bits = table.clone(widget)
-	if n.idle > 0 then table.insert(bits, { text = tostring(n.idle) .. " idle" }) end
+	local parts: { [string]: Bit } = {}
+	if n.needs > 0 then parts.needs = { text = tostring(n.needs) .. " need you", tone = "warn" } end
+	if n.working > 0 then parts.working = { text = tostring(n.working) .. " working", tone = "accent" } end
+	if n.idle > 0 then parts.idle = { text = tostring(n.idle) .. " idle" } end
+	local bits = bits_of(parts, AGENT_FACTS)
 	if #bits == 0 then return nil end
 	return {
 		bits = bits,
 		title = string.format("%d need you · %d working · %d idle", n.needs, n.working, n.idle),
 		quiet = n.needs == 0 and n.working == 0,
 		vals = { needs = n.needs, working = n.working, idle = n.idle },
-		widget = widget,
+		parts = parts,
 	}
 end
 
 -- History: the last session's age and title, how many older, and sessions
 -- per day over the last 7 days (oldest first). Quiet: none in `recent_s`.
+local HISTORY_FACTS = { "last", "title", "older" }
 local function history_fact(sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
 	local last = sessions[1]
 	if last == nil then return nil end
@@ -125,43 +133,48 @@ local function history_fact(sessions: { C.PastSession }, now: number, recent_s: 
 		local day = 7 - math.floor(math.max(now - s.at, 0) / 86400)
 		if day >= 1 then week[day] += 1 end
 	end
-	local bits: { Bit } = { { text = age(last.at) }, { text = last.title } }
-	if #sessions > 1 then table.insert(bits, { text = tostring(#sessions - 1) .. " older" }) end
+	local parts: { [string]: Bit } = { last = { text = age(last.at) }, title = { text = last.title } }
+	if #sessions > 1 then parts.older = { text = tostring(#sessions - 1) .. " older" } end
 	return {
-		bits = bits,
+		bits = bits_of(parts, HISTORY_FACTS),
 		title = string.format("Last session: %s · %d in all", last.title, #sessions),
 		quiet = now - last.at > recent_s,
 		vals = { n = #sessions, week = week },
+		parts = parts,
 	}
 end
 
 -- Git: a non-default branch, changed files and commits to push; nothing for
--- a clean default branch. Changed files take the warning tone only while no
--- agent works in the folder (`working`). `age`: the last commit's age text,
--- or nil.
-local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string?): Fact?
-	local bits: { Bit } = {}
-	if not g.def then table.insert(bits, { text = g.b, kind = "branch" }) end
-	if g.d > 0 then table.insert(bits, { text = "●" .. tostring(g.d), kind = "dirty", tone = if working == 0 then "warn" else nil }) end
-	if g.a > 0 then table.insert(bits, { text = "↑" .. tostring(g.a), kind = "push" }) end
-	if #bits == 0 then return nil end
+-- a clean default branch, unless you picked its last commit (`last`), which
+-- it then shows alone, quiet. Changed files take the warning tone only while
+-- no agent works in the folder (`working`). `age`: the last commit's age
+-- text, or nil.
+local GIT_FACTS = { "branch", "changed", "push" }
+local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string?, last: boolean): Fact?
+	local parts: { [string]: Bit } = {}
+	if not g.def then parts.branch = { text = g.b, kind = "branch" } end
+	if g.d > 0 then parts.changed = { text = "●" .. tostring(g.d), kind = "dirty", tone = if working == 0 then "warn" else nil } end
+	if g.a > 0 then parts.push = { text = "↑" .. tostring(g.a), kind = "push" } end
+	local bits = bits_of(parts, GIT_FACTS)
+	if #bits == 0 and not (last and age ~= nil) then return nil end
+	if age ~= nil then parts.last = { text = age } end
 	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
 	if age ~= nil then title ..= " · last commit " .. age end
 	-- Unattended changes first, then anything to commit or push. Quiet: a
 	-- branch alone, or changes an agent is working on, with nothing to push.
 	local unattended = g.d > 0 and working == 0
 	local weight = if unattended then 2 elseif g.d > 0 or g.a > 0 then 1 else 0
-	return { bits = bits, title = title, act = "git=" .. cwd, weight = weight, quiet = not unattended and g.a == 0, vals = { d = g.d, a = g.a } }
+	return { bits = bits, title = title, act = "git=" .. cwd, weight = weight, quiet = not unattended and g.a == 0, vals = { changed = g.d, push = g.a }, parts = parts }
 end
 
 -- Forge: open PRs and issues; nothing when both are 0. Quiet: issues alone
 -- (no PR waits for a review or a merge).
 local function forge_fact(f: C.LayerForge): Fact?
 	if f.pr <= 0 and f.is <= 0 then return nil end
-	local bits: { Bit } = {}
-	if f.pr > 0 then table.insert(bits, { text = plural(f.pr, "PR", "PRs"), kind = "pr" }) end
-	if f.is > 0 then table.insert(bits, { text = plural(f.is, "issue", "issues"), kind = "issue" }) end
-	return { bits = bits, title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"), weight = if f.pr > 0 then 1 else 0, quiet = f.pr == 0, vals = { pr = f.pr, is = f.is } }
+	local parts: { [string]: Bit } = {}
+	if f.pr > 0 then parts.pr = { text = plural(f.pr, "PR", "PRs"), kind = "pr" } end
+	if f.is > 0 then parts.is = { text = plural(f.is, "issue", "issues"), kind = "issue" } end
+	return { bits = bits_of(parts, { "pr", "is" }), title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"), weight = if f.pr > 0 then 1 else 0, quiet = f.pr == 0, vals = { pr = f.pr, is = f.is }, parts = parts }
 end
 
 -- Repos: a repository with no project card, its last commit's age; quiet
@@ -182,10 +195,8 @@ local AGENTS: Source = {
 	icon = "users",
 	title = "The agents in each project",
 	place = "row",
-	places = LINE_PLACES,
 	default_on = true,
 	own_rows = true,
-	row_label = "Rows",
 	wants = { "lanes" },
 	shown = always,
 	answer = function(ctx: Context): Answer?
@@ -195,7 +206,7 @@ local AGENTS: Source = {
 		end
 		return {
 			cols = { { id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" } },
-			view = { shape = "list", span = 1, bar = "needs", place = "row" },
+			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS },
 			dirs = dirs,
 		}
 	end,
@@ -207,7 +218,6 @@ local HISTORY: Source = {
 	icon = "history",
 	title = "Past sessions in each project's folder",
 	place = "row",
-	places = LINE_PLACES,
 	default_on = true,
 	own_rows = true,
 	wants = { "past", "carded" },
@@ -219,7 +229,8 @@ local HISTORY: Source = {
 		end
 		return {
 			cols = { { id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" } },
-			view = { shape = "list", span = 1, bar = "n", place = "row" },
+			fact_cols = { { id = "last", label = "Last session" }, { id = "title", label = "Title" }, { id = "older", label = "Older" } },
+			view = { shape = "list", bar = "n", place = "row", facts = HISTORY_FACTS },
 			dirs = dirs,
 		}
 	end,
@@ -230,8 +241,7 @@ local GIT: Source = {
 	label = "Git",
 	icon = "branch",
 	title = "Branch, changed files, commits to push",
-	place = "head",
-	places = HEAD_PLACES,
+	place = "row",
 	default_on = false,
 	own_rows = false,
 	wants = { "lanes" },
@@ -240,12 +250,17 @@ local GIT: Source = {
 		local layers = ctx.layers
 		if layers == nil then return nil end
 		local dirs: { [string]: Fact } = {}
+		-- Whether you picked the last commit, which a clean repo then shows.
+		local slots = LayerViews.slots(ctx.ui or {}, { id = "git", place = "row", own_rows = false, view = { facts = GIT_FACTS } })
+		local last = table.find(slots.head, "last") ~= nil or table.find(slots.row, "last") ~= nil
 		for cwd, g in layers.git do
-			dirs[cwd] = git_fact(cwd, g, ctx.working(cwd), if g.t > 0 then ctx.age(g.t) else nil)
+			dirs[cwd] = git_fact(cwd, g, ctx.working(cwd), if g.t > 0 then ctx.age(g.t) else nil, last)
 		end
 		return {
-			cols = { { id = "d", label = "Changed" }, { id = "a", label = "To push" } },
-			view = { shape = "list", span = 1, bar = "d" },
+			-- Its values share their facts' ids, so a pick chooses the bars.
+			cols = { { id = "changed", label = "Changed" }, { id = "push", label = "To push" } },
+			fact_cols = { { id = "branch", label = "Branch" }, { id = "changed", label = "Changed" }, { id = "push", label = "To push" }, { id = "last", label = "Last commit" } },
+			view = { shape = "list", bar = "changed", facts = GIT_FACTS },
 			dirs = dirs,
 		}
 	end,
@@ -256,8 +271,7 @@ local FORGE: Source = {
 	label = "Forge",
 	icon = "merge",
 	title = "Open pull requests and issues",
-	place = "line",
-	places = LINE_PLACES,
+	place = "row",
 	default_on = false,
 	own_rows = false,
 	wants = {},
@@ -274,7 +288,7 @@ local FORGE: Source = {
 		end
 		return {
 			cols = { { id = "pr", label = "PRs" }, { id = "is", label = "Issues" } },
-			view = { shape = "list", span = 1, bar = "pr" },
+			view = { shape = "list", bar = "pr", facts = { "pr", "is" } },
 			dirs = dirs,
 		}
 	end,
@@ -288,7 +302,6 @@ local REPOS: Source = {
 	icon = "folder",
 	title = "Repositories without a project card",
 	place = "cards",
-	places = NO_PLACES,
 	default_on = false,
 	own_rows = false,
 	wants = { "carded" },
@@ -302,7 +315,7 @@ local REPOS: Source = {
 				dirs[repo.c] = repo_fact(repo, if repo.t > 0 then ctx.short_age(repo.t) else nil, repo.t >= ctx.now - ctx.recent_s)
 			end
 		end
-		return { view = { shape = "list", span = 1 }, dirs = dirs }
+		return { view = { shape = "list" }, dirs = dirs }
 	end,
 }
 
@@ -317,14 +330,13 @@ function Sources.provider(p: C.LayerProvider): Source
 		label = p.label,
 		icon = p.icon,
 		title = p.title,
-		place = "line",
-		places = LINE_PLACES,
+		place = "row",
 		default_on = false,
 		own_rows = false,
 		wants = {},
 		shown = always,
 		answer = function(): Answer?
-			return { cols = p.cols, totals = p.totals, view = p.view, dirs = p.dirs :: any }
+			return { cols = p.cols, totals = p.totals, view = p.view, dirs = p.dirs :: any, options = p.options }
 		end,
 	}
 end

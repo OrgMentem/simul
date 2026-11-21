@@ -302,8 +302,10 @@ local function restore(saved: any, ui: C.Ui)
 		end
 		ui.layers_off = off
 	end
-	-- Each layer's place and card (lib/layer_views.luau).
+	-- Each layer's facts, card and options, and the layers' order
+	-- (lib/layer_views.luau).
 	ui.layer_views = require("./lib/layer_views").read(saved.layer_views)
+	ui.layer_order = require("./lib/layer_views").read_order(saved.layer_order)
 end
 
 local function lane_orders(list: C.List?): { [string]: { number } }
@@ -1096,9 +1098,15 @@ local function want_layers(roster: Roster)
 	for name, v in roster.ui.layers or {} do
 		on[name] = v == true
 	end
+	-- The options each layer's sheet chose (providers get them in their
+	-- request, Layers.options).
+	local opts: { [string]: { [string]: string } } = {}
+	for id, mine in roster.ui.layer_views or {} do
+		if mine.opts ~= nil then opts[id] = mine.opts end
+	end
 	local list = roster.list
 	if list == nil then
-		Layers.want(roster.pane, on, {})
+		Layers.want(roster.pane, on, {}, nil, opts)
 		return
 	end
 	local dirs: { string } = {}
@@ -1114,7 +1122,7 @@ local function want_layers(roster: Roster)
 			lanes[cwd] = n
 		end
 	end
-	Layers.want(roster.pane, on, dirs, lanes)
+	Layers.want(roster.pane, on, dirs, lanes, opts)
 end
 
 -- A session being resumed gives way to its agent's own line once the list
@@ -5466,6 +5474,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- The layers button and a layer's sheet (lib/v_layer_sheet.luau).
 		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "")
 		if reveal ~= nil then roster.layer_reveal = reveal end
+		-- An option goes to the provider's request.
+		if act == "layer-view" then want_layers(roster) end
 	elseif act == "pivot" then
 		-- What a projects card stands for (lib/v_projects.luau Projects.pivot);
 		-- from Agents it opens Projects in that pivot (the row's projects
@@ -5970,6 +5980,7 @@ local function dump(roster: Roster): any
 		layers = layers,
 		layers_off = layers_off,
 		layer_views = ui.layer_views,
+		layer_order = if ui.layer_order ~= nil then tern.json.array(table.clone(ui.layer_order)) else nil,
 		btw_dismissed = dismissed,
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),
 	}
@@ -6323,8 +6334,7 @@ tern.block.define("roster", {
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		-- The Mac's layers popover (lib/v_layer_sheet.luau).
-		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx) or require("./lib/v_layer_sheet").popover(ctx)
+		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then

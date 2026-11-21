@@ -1,74 +1,204 @@
 --!strict
--- Each layer's view (dev/composable-projects-view.md, "Layer views"; user,
--- 2026-11-21, of the layer-views prototype: variant 3 of design D). A layer
--- suggests its place on project cards and its card in cards by layer
--- (Facts.Column `place` and `view`); your choices, made in a layer's sheet
+-- Each layer's view (dev/composable-projects-view.md, "Layer views"): what
+-- a layer shows on project cards and its card in cards by layer. The layer
+-- suggests (Facts.Column `view`); your choices, made in a layer's sheet
 -- (lib/v_layer_sheet.luau), lie over them and are saved with the view
--- (`ui.layer_views`, lib/view_state.luau). Pure: no tern, no I/O.
+-- (`ui.layer_views`, `ui.layer_order`, lib/view_state.luau). Pure: no tern,
+-- no I/O.
 --
---   place  on a project card: `head` beside the name (git only), `line` a
---          widget on the line under the header, `row` a row of its own
---          (agents: their lines; history: the last-session line), `off`
+--   head   the facts of its widget beside the project name
+--   row    the facts of its row on a project card, also its line in cards
+--          by layer (a layer with lines of its own: those lines, LINES)
 --   shape  its card in cards by layer: `list`, `table` or `bars` (the
 --          shapes its values allow, Shapes.available)
---   span   that card's width: 1 to 3 columns (one on a narrow screen)
+--   opts   the values you chose for the options a provider offers
+--
+-- Where and what are apart (user, 2026-11-21, after four rounds of the
+-- layer-values prototype): each fact can be in the header, in the row, in
+-- both or in neither. One order of the layers (`ui.layer_order`) sets the
+-- order of the header's widgets, the rows, the cards by layer and the
+-- layers' chips.
 local LayerViews = {}
 
-export type Choice = { place: string?, shape: string?, span: number? }
-export type View = { shape: string, span: number }
+export type Choice = { shape: string?, head: { string }?, row: { string }?, opts: { [string]: string }?, place: string? }
+export type View = { shape: string }
 
-local PLACES: { [string]: boolean } = { head = true, line = true, row = true, off = true }
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
+LayerViews.MAX_FACTS = 4
+-- Simul's own slot entries start with `-`, which no fact id can (a
+-- provider's col ids are a-z, 0-9 and _, lib/layers.luau).
+-- A row's pseudo fact for a layer that draws lines of its own (agents'
+-- lines, history's last session).
+LayerViews.LINES = "-lines"
+-- A provider that names no facts of its own (`view.facts`): its bits as it
+-- gives them, as one fact.
+LayerViews.OWN = "-own"
+-- The mark of a slot you emptied.
+local NONE = "-none"
+-- The most layers an order keeps.
+local MAX_ORDER = 32
 
--- The places a layer can take: its source's (lib/layer_sources.luau). Git
--- sits beside the name, the others on the header line; every layer can
--- have a row or be hidden. Repos (`cards`) has a card of its own per folder
--- and no place to choose.
-function LayerViews.places(col: any): { string }
-	return col.places
+-- A list of ids as a sheet sends it (`a,b`) or kv keeps it: a-z, 0-9, _
+-- and -, each once, at most `max`; nil for none.
+local function ids_of(v: any, max: number?): { string }?
+	local list: { any } = if type(v) == "string" then string.split(v, ",") elseif type(v) == "table" then v else {}
+	local out: { string } = {}
+	for _, id in list do
+		if type(id) == "string" and string.match(id, "^[a-z0-9_-]+$") and #id <= 32 and not table.find(out, id) and #out < (max or LayerViews.MAX_FACTS) then
+			table.insert(out, id)
+		end
+	end
+	return if #out > 0 then out else nil
 end
 
--- The card a layer's column gets in cards by layer: its suggestion, your
--- choice over it; a shape its values do not allow falls back to a list.
+-- A slot as a sheet sends it (`a,b`; empty empties it, { NONE }) or kv
+-- keeps it (a list): every id valid and once, at most MAX_FACTS facts
+-- besides LINES; of Simul's own entries only LINES, OWN, or NONE alone;
+-- nil refuses it.
+local MARKS: { [string]: boolean } = { [LayerViews.LINES] = true, [LayerViews.OWN] = true }
+local function slot_of(v: any): { string }?
+	if v == "" then return { NONE } end
+	local list: { any } = if type(v) == "string" then string.split(v, ",") elseif type(v) == "table" then v else {}
+	if #list == 1 and list[1] == NONE then return { NONE } end
+	local out: { string } = {}
+	local facts = 0
+	for _, id in list do
+		if type(id) ~= "string" or not string.match(id, "^[a-z0-9_-]+$") or #id > 32 or table.find(out, id) then return nil end
+		if string.sub(id, 1, 1) == "-" and not MARKS[id] then return nil end
+		if id ~= LayerViews.LINES then facts += 1 end
+		table.insert(out, id)
+	end
+	return if #out > 0 and facts <= LayerViews.MAX_FACTS then out else nil
+end
+
+-- An option's value: 1 to 12 characters (lib/layers.luau MAX_OPTION_VALUE).
+local function opt_value(v: any): boolean
+	local n = if type(v) == "string" then utf8.len(v) else nil
+	return n ~= nil and n >= 1 and n <= 12
+end
+
+local function mine_of(ui: any, id: string): Choice?
+	return if ui.layer_views ~= nil then ui.layer_views[id] else nil
+end
+
+-- The options you chose for layer `id`, or nil.
+function LayerViews.opts(ui: any, id: string): { [string]: string }?
+	local mine = mine_of(ui, id)
+	return if mine ~= nil then mine.opts else nil
+end
+
+-- Where each of a layer's facts shows on a project card. Your choice, else
+-- the layer's: its `view.head` in the header and its `view.facts` (or its
+-- own bits, OWN; or its lines) in a row; a layer that suggests the header
+-- line (`view.place = "line"`) has no row, and its facts go in the header
+-- unless it names `view.head`; one that suggests `off` shows nothing. A
+-- place saved before 0.196.0 is your choice over all of that, slot by slot
+-- until you set that slot. `col` needs id, place, own_rows and view.
+export type Slots = { head: { string }, row: { string }, mine: boolean }
+function LayerViews.slots(ui: any, col: any): Slots
+	if col.place == "cards" then return { head = {}, row = {}, mine = false } end
+	local mine = mine_of(ui, col.id)
+	local facts: { string } = col.view.facts or { LayerViews.OWN }
+	local row: { string } = if col.own_rows then { LayerViews.LINES } else facts
+	local head: { string } = col.view.head or {}
+	local saved = if mine ~= nil then mine.place else nil
+	if saved == "off" or (saved == nil and col.view.place == "off") then
+		head, row = {}, {}
+	elseif saved == "head" or saved == "line" then
+		-- Beside the name (git) or on the header line, each showed what it
+		-- had; the agents' widget left idle out.
+		head = if col.id == "agents" then { "needs", "working" } else facts
+		row = {}
+	elseif saved == "row" then
+		head = {}
+	elseif col.view.place == "line" then
+		if col.view.head == nil then head = facts end
+		row = {}
+	end
+	local function unwrap(list: { string }): { string }
+		return if list[1] == NONE then {} else list
+	end
+	return {
+		head = if mine ~= nil and mine.head ~= nil then unwrap(mine.head) else head,
+		row = if mine ~= nil and mine.row ~= nil then unwrap(mine.row) else row,
+		mine = mine ~= nil and (mine.head ~= nil or mine.row ~= nil or mine.place ~= nil),
+	}
+end
+
+-- `ids` (layer ids) in your order: the ones you placed first, as placed,
+-- then the rest in their own order.
+function LayerViews.ordered(ui: any, ids: { string }): { string }
+	local order: { string } = ui.layer_order or {}
+	local out: { string } = {}
+	for _, id in order do
+		if table.find(ids, id) then table.insert(out, id) end
+	end
+	for _, id in ids do
+		if not table.find(out, id) then table.insert(out, id) end
+	end
+	return out
+end
+
+-- The order with layer `id` moved one place (`step` -1 or 1) among `ids`
+-- (the layers in your order now), as a sheet sends it (`a,b,c`); nil when it
+-- cannot move that way.
+function LayerViews.moved(ids: { string }, id: string, step: number): string?
+	local i = table.find(ids, id)
+	local j = if i ~= nil then i + step else nil
+	if i == nil or j == nil or j < 1 or j > #ids then return nil end
+	local out = table.clone(ids)
+	out[i], out[j] = out[j], out[i]
+	return table.concat(out, ",")
+end
+
+-- The card a layer's column gets in cards by layer: its suggested shape,
+-- your choice over it; a shape its values do not allow falls back to a
+-- list. Every card is one column wide.
 function LayerViews.view(ui: any, col: any, available: { string }): View
-	local shape, span = col.view.shape or "list", col.view.span or 1
-	local mine: Choice? = if ui.layer_views ~= nil then ui.layer_views[col.id] else nil
-	if mine ~= nil then
-		shape = mine.shape or shape
-		span = mine.span or span
-	end
+	local mine = mine_of(ui, col.id)
+	local shape = (if mine ~= nil then mine.shape else nil) or col.view.shape or "list"
 	if not table.find(available, shape) then shape = "list" end
-	return { shape = shape, span = math.clamp(span, 1, 3) }
+	return { shape = shape }
 end
 
--- Where a layer shows on a project card: your choice, else the layer's
--- suggestion (`view.place`), else a row (git: beside the name).
-function LayerViews.place(ui: any, col: any): string
-	if col.place == "cards" then return "cards" end
-	local mine: Choice? = if ui.layer_views ~= nil then ui.layer_views[col.id] else nil
-	local place = if mine ~= nil then mine.place else nil
-	if place ~= nil and table.find(LayerViews.places(col), place) then return place end
-	place = col.view.place
-	if place ~= nil and table.find(LayerViews.places(col), place) then return place end
-	return if col.place == "head" then "head" else "row"
-end
-
--- A choice from a sheet: `what` is place, shape or span. Returns whether
--- it was a valid one (and so stored).
+-- A choice from a sheet: `what` is shape; head or row (`arg` the
+-- fact ids, `a,b`; empty empties the slot); order (`arg` every layer id in
+-- the new order); opt (`name=value`); or reset (`arg` slots or opt.<name>:
+-- back to the layer's own). Returns whether it was a valid one (and so
+-- stored).
 function LayerViews.set(ui: any, id: string, what: string, arg: string): boolean
-	local value: any = nil
-	if what == "place" and PLACES[arg] then
-		value = arg
-	elseif what == "shape" and SHAPES[arg] then
-		value = arg
-	elseif what == "span" then
-		local n = tonumber(arg)
-		if n ~= nil and n == math.floor(n) and n >= 1 and n <= 3 then value = n end
+	if what == "order" then
+		local ids = ids_of(arg, MAX_ORDER)
+		if ids == nil then return false end
+		ui.layer_order = ids
+		return true
 	end
-	if value == nil then return false end
 	ui.layer_views = ui.layer_views or {}
 	local mine: Choice = ui.layer_views[id] or {}
-	if what == "place" then mine.place = value elseif what == "shape" then mine.shape = value else mine.span = value end
+	if what == "head" or what == "row" then
+		-- A place saved before 0.196.0 keeps the slot you did not set.
+		local slots = slot_of(arg)
+		if slots == nil then return false end
+		if what == "head" then mine.head = slots else mine.row = slots end
+	elseif what == "opt" then
+		local name, value = string.match(arg, "^([a-z0-9_]+)=(.+)$")
+		if name == nil or not opt_value(value) then return false end
+		mine.opts = mine.opts or {}
+		;(mine.opts :: any)[name] = value
+	elseif what == "reset" then
+		if arg == "slots" then
+			mine.head, mine.row, mine.place = nil, nil, nil
+		elseif string.sub(arg, 1, 4) == "opt." and mine.opts ~= nil then
+			mine.opts[string.sub(arg, 5)] = nil
+			if next(mine.opts) == nil then mine.opts = nil end
+		else
+			return false
+		end
+	elseif what == "shape" and SHAPES[arg] then
+		mine.shape = arg
+	else
+		return false
+	end
 	ui.layer_views[id] = mine
 	return true
 end
@@ -81,12 +211,26 @@ function LayerViews.read(v: any): { [string]: Choice }?
 	for id, c in v do
 		if type(id) ~= "string" or type(c) ~= "table" then continue end
 		local mine: Choice = {}
-		if type(c.place) == "string" and PLACES[c.place] then mine.place = c.place end
 		if type(c.shape) == "string" and SHAPES[c.shape] then mine.shape = c.shape end
-		if type(c.span) == "number" and c.span >= 1 and c.span <= 3 then mine.span = math.floor(c.span) end
+		mine.head = slot_of(c.head)
+		mine.row = slot_of(c.row)
+		-- Before 0.196.0 a layer had one place (head, line, row or off).
+		if c.place == "head" or c.place == "line" or c.place == "row" or c.place == "off" then mine.place = c.place end
+		if type(c.opts) == "table" then
+			local opts: { [string]: string } = {}
+			for name, value in c.opts do
+				if type(name) == "string" and string.match(name, "^[a-z0-9_]+$") and opt_value(value) then opts[name] = value end
+			end
+			if next(opts) ~= nil then mine.opts = opts end
+		end
 		if next(mine :: any) ~= nil then out[id] = mine end
 	end
 	return if next(out) ~= nil then out else nil
+end
+
+-- A saved order as it came back: layer ids, or nil.
+function LayerViews.read_order(v: any): { string }?
+	return if type(v) == "table" then ids_of(v, MAX_ORDER) else nil
 end
 
 return LayerViews

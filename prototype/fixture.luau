@@ -709,50 +709,110 @@ local function tracker_provider(): C.LayerProvider
 	end
 	return { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities", every = 180, forge = false, dirs = dirs,
 		cols = { { id = "p0", label = "P0" }, { id = "p1", label = "P1" }, { id = "o", label = "Open" }, { id = "n7", label = "New" }, { id = "week", label = "Opened per day", kind = "trend" } },
-		view = { shape = "table", span = 1, bar = "o" } }
+		view = { shape = "table", bar = "o" } }
 end
 
--- Layer views: omp usage per project over 7 days, the shape the
--- omp-stats provider would send (prototype/omp-stats branch): spend per day,
--- the week's spend, tokens and cache share; totals over every folder.
-local USAGE: { [string]: { days: { number }, tok: number, cache: number } } = {
-	["ledger-app"] = { days = { 3.1, 5.4, 2.2, 7.9, 9.6, 4.8, 8.2 }, tok = 1.21, cache = 0.84 },
-	["harbor-ci"] = { days = { 2.4, 3.9, 1.1, 4.6, 5.2, 2.0, 4.3 }, tok = 0.62, cache = 0.79 },
-	["courier-kit"] = { days = { 1.0, 2.2, 3.4, 2.9, 4.1, 2.6, 1.8 }, tok = 0.48, cache = 0.81 },
-	mailroom = { days = { 0.4, 1.8, 0.9, 2.2, 1.6, 1.1, 1.4 }, tok = 0.25, cache = 0.88 },
-	["tide-api"] = { days = { 0, 0.6, 1.4, 0.8, 1.9, 0.4, 1.0 }, tok = 0.16, cache = 0.74 },
-	papyrus = { days = { 0.3, 0, 0.5, 0.2, 0.6, 0.1, 0.5 }, tok = 0.06, cache = 0.9 },
-	["raven-kit"] = { days = { 0, 0, 0, 0, 0.2, 0, 0 }, tok = 0.01, cache = 0.6 },
+-- The omp layer: what omp/stats-layer.sh answers (every value as a col,
+-- cost and sessions as its own facts, the `window` option), for the
+-- fixture's /work folders. Usage in 7 days: cost ($), sessions, requests,
+-- tokens, failed requests, minutes since the last request, the 7 days
+-- before ($), the share of the week in the last 24 hours, and 30 days as
+-- weeks. Folders not listed had no omp use.
+type OmpUse = { cost: number, s: number, r: number, tok: number, f: number, last: number, prev: number, day: number, month: number }
+local OMP_USE: { [string]: OmpUse } = {
+	["ledger-app"] = { cost = 412.6, s = 14, r = 6120, tok = 1.21e9, f = 31, last = 4, prev = 288.0, day = 0.31, month = 3.4 },
+	papyrus = { cost = 18.57, s = 3, r = 279, tok = 5.4e7, f = 2, last = 130, prev = 22.1, day = 0.0, month = 4.1 },
+	mailroom = { cost = 96.4, s = 6, r = 1390, tok = 2.8e8, f = 9, last = 52, prev = 41.2, day = 0.22, month = 2.6 },
+	["raven-kit"] = { cost = 2954.1, s = 85, r = 47801, tok = 8.9e9, f = 46, last = 1, prev = 2480.5, day = 0.19, month = 3.9 },
+	["atlas-docs"] = { cost = 4.12, s = 1, r = 38, tok = 6.1e6, f = 0, last = 7 * 60, prev = 0, day = 0.0, month = 2.0 },
+	["harbor-ci"] = { cost = 61.3, s = 5, r = 820, tok = 1.6e8, f = 66, last = 9 * 60, prev = 70.4, day = 0.0, month = 3.1 },
+	["pixel-forge"] = { cost = 7.9, s = 2, r = 112, tok = 1.9e7, f = 0, last = 35, prev = 3.3, day = 0.64, month = 3.2 },
+	["orbit-maps"] = { cost = 133.0, s = 4, r = 1720, tok = 3.6e8, f = 12, last = 20 * 60, prev = 190.8, day = 0.0, month = 3.6 },
+	["courier-kit"] = { cost = 248.9, s = 11, r = 3540, tok = 7.4e8, f = 18, last = 41, prev = 251.2, day = 0.27, month = 3.8 },
+	inkwell = { cost = 0.84, s = 1, r = 14, tok = 1.2e6, f = 0, last = 3 * 60, prev = 1.2, day = 1.0, month = 1.5 },
+	["tide-api"] = { cost = 39.5, s = 3, r = 560, tok = 1.1e8, f = 3, last = 26 * 60, prev = 12.0, day = 0.0, month = 2.2 },
+	["marlin-sdk"] = { cost = 12.2, s = 1, r = 190, tok = 3.3e7, f = 0, last = 4 * 1440, prev = 15.8, day = 0.0, month = 4.4 },
+	dotfiles = { cost = 2.1, s = 2, r = 41, tok = 4.0e6, f = 0, last = 6 * 1440, prev = 0.9, day = 0.0, month = 2.9 },
 }
+local OMP_WORDS: { [string]: string } = { ["24h"] = "24 hours", ["7d"] = "7 days", ["30d"] = "30 days" }
+-- A week's spend per day in a fixed pattern, so the shots repeat.
+local OMP_DAYS = { 0.08, 0.14, 0.06, 0.2, 0.24, 0.12, 0.16 }
 
-local function usage_provider(): C.LayerProvider
-	local dirs: { [string]: C.LayerFacts } = {}
-	local week, today, yesterday, tok = 0, 0, 0, 0
-	for name, u in USAGE do
-		local cost = 0
-		for _, d in u.days do cost += d end
-		week += cost
-		today += u.days[7]
-		yesterday += u.days[6]
-		tok += u.tok
-		dirs["/work/" .. name] = {
-			bits = { { text = string.format("$%.2f", cost), tone = if cost >= 30 then "strong" else nil } },
-			title = string.format("$%.2f in 7 days · $%.2f today · %.2fM tokens · %d%% from cache", cost, u.days[7], u.tok, math.floor(u.cache * 100 + 0.5)),
-			-- Quiet: under a dollar this week.
-			quiet = cost < 1,
-			vals = { cost = cost, today = u.days[7], days = u.days, tok = u.tok, cache = u.cache },
+-- One folder's usage in the window; nil when omp was not used in it.
+local function omp_scaled(u: OmpUse, window: string): OmpUse?
+	local k = if window == "24h" then u.day elseif window == "30d" then u.month else 1
+	if (window == "24h" and u.last > 1440) or (window == "7d" and u.last > 7 * 1440) or k <= 0 then
+		return nil
+	end
+	local function n(v: number): number
+		return math.max(1, math.floor(v * k + 0.5))
+	end
+	return {
+		cost = u.cost * k,
+		s = if window == "24h" then math.max(1, math.floor(u.s * math.min(1, k * 2) + 0.5)) else n(u.s),
+		r = n(u.r),
+		tok = u.tok * k,
+		f = math.floor(u.f * k + 0.5),
+		last = u.last,
+		prev = u.prev * k,
+		day = u.day,
+		month = u.month,
+	}
+end
+
+-- The omp layer's answer (JSON-shaped, as from a provider) for `window`;
+-- with `dirs`, a run's facts for those folders, else the describe answer.
+function fixture.omp_answer(window: string, dirs: { string }?, now: number): any
+	local out: any = {
+		simul_layer = 1,
+		label = "omp " .. window,
+		icon = "gauge",
+		title = "omp usage in the last " .. OMP_WORDS[window],
+		every = 300,
+		options = { window = { label = "Window", values = { "24h", "7d", "30d" }, default = "7d" } },
+		cols = {
+			{ id = "cost", label = "Cost", kind = "money" },
+			{ id = "sessions", label = "Sessions", unit = "sessions", unit_one = "session" },
+			{ id = "failed", label = "Failed", kind = "percent" },
+			{ id = "change", label = "Change", kind = "delta" },
+			{ id = "tokens", label = "Tokens", kind = "tokens", unit = "tokens" },
+			{ id = "requests", label = "Requests", unit = "requests", unit_one = "request" },
+			{ id = "last", label = "Last request", kind = "age" },
+			{ id = "days", label = "Spend per day", kind = "trend" },
+		},
+		view = { shape = "bars", bar = "cost", facts = { "cost", "sessions" } },
+		dirs = {},
+	}
+	if dirs == nil then return out end
+	local total, sessions, tokens = 0, 0, 0
+	for _, dir in dirs do
+		local base = OMP_USE[string.match(dir, "([^/]+)$") or ""]
+		local u = if base ~= nil then omp_scaled(base, window) else nil
+		if u == nil then continue end
+		total += u.cost
+		sessions += u.s
+		tokens += u.tok
+		local failed = if u.r > 0 then u.f * 100 / u.r else 0
+		local change = if u.prev > 0 then (u.cost / u.prev - 1) * 100 else 100
+		local cost = if u.cost >= 100 then string.format("$%d", math.floor(u.cost + 0.5)) else string.format("$%.2f", u.cost)
+		local days: { number } = {}
+		for _, share in OMP_DAYS do table.insert(days, math.floor(u.cost * share * 100 + 0.5) / 100) end
+		out.dirs[dir] = {
+			bits = { { text = cost, tone = "strong" }, { text = tostring(u.s) .. (if u.s == 1 then " session" else " sessions") } },
+			title = string.format("omp, last %s: %s · %d sessions · %d requests · %d failed", OMP_WORDS[window], cost, u.s, u.r, u.f),
+			quiet = u.cost < 1,
+			vals = { cost = u.cost, sessions = u.s, failed = failed, change = change, tokens = u.tok, requests = u.r, last = now - u.last * 60, days = days },
+			tones = { cost = "strong", failed = if failed >= 5 then "warn" else nil, change = if change >= 50 then "warn" else nil },
 		}
 	end
-	local change = if yesterday > 0 then math.floor((today / yesterday - 1) * 100 + 0.5) else 0
-	return { id = "usage", label = "omp usage", icon = "gauge", title = "omp spend and tokens in the last 7 days", every = 300, forge = false, dirs = dirs,
-		cols = { { id = "cost", label = "7 days", kind = "money" }, { id = "today", label = "Today", kind = "money" }, { id = "tok", label = "Tokens (M)" }, { id = "cache", label = "Cache", kind = "meter" }, { id = "days", label = "Spend per day", kind = "trend" } },
-		totals = {
-			{ label = "Today", value = string.format("$%.2f", today), sub = string.format("%+d%% on yesterday", change), tone = if change > 50 then "warning" else nil },
-			{ label = "7 days", value = string.format("$%.2f", week) },
-			{ label = "Tokens", value = string.format("%.1fM", tok), sub = "82% from cache" },
-		},
-		view = { shape = "bars", span = 2, bar = "cost", place = "line" } }
+	out.totals = {
+		{ label = "Cost", value = string.format("$%d", math.floor(total + 0.5)) },
+		{ label = "Sessions", value = tostring(sessions) },
+		{ label = "Tokens", value = string.format("%.1fB", tokens / 1e9) },
+	}
+	return out
 end
+
 -- kiln-tools has PRs but no tracker project; atlas-docs a forge with none open.
 local LAYER_FORGE: { [string]: C.LayerForge } = {
 	["ledger-app"] = { pr = 2, is = 3 },
@@ -773,6 +833,24 @@ local LAYER_FORGE: { [string]: C.LayerForge } = {
 local function fixture_have(): { tracker: boolean, forge: boolean }
 	local list = "," .. (tern.getenv("SIMUL_FIXTURE_HAVE") or "tracker,forge") .. ","
 	return { tracker = string.find(list, ",tracker,", 1, true) ~= nil, forge = string.find(list, ",forge,", 1, true) ~= nil }
+end
+
+-- Each fixture tick (host.luau): the omp layer answers again when the
+-- window the rosters chose changed, through Layers.provider_take as a
+-- provider's answer would come. Only where the fixture has the tracker
+-- layers (SIMUL_FIXTURE_HAVE).
+local omp_seen: string? = nil
+function fixture.layer_tick(Layers: any)
+	if not fixture.enabled or fixture.scenario() == "focus" or not fixture_have().tracker then return end
+	local now = os.time()
+	if omp_seen == nil then Layers.provider_take("omp", fixture.omp_answer("7d", nil, now), false) end
+	local opts, key = Layers.options("omp")
+	if key == omp_seen then return end
+	omp_seen = key
+	local dirs: { string } = {}
+	for name in OMP_USE do table.insert(dirs, "/work/" .. name) end
+	table.sort(dirs)
+	Layers.provider_take("omp", fixture.omp_answer(if opts ~= nil then opts.window else "7d", dirs, now), true)
 end
 
 -- The project page's probe of a fixture folder (host.luau `Probing`): canned,
@@ -839,7 +917,7 @@ function fixture.layers(now: number): C.Layers
 	end
 	if have.tracker then
 		table.insert(out.providers, tracker_provider())
-		table.insert(out.providers, usage_provider())
+		-- The omp layer comes from fixture.layer_tick, as a provider's answer.
 	end
 	if have.forge then
 		for name, facts in LAYER_FORGE do

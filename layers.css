@@ -1,19 +1,7 @@
 /* Layer views (lib/v_layer_shapes.luau, lib/v_layer_sheet.luau; dev/composable-projects-view.md "Layer views"). */
-/* A band holds a card wider than one column and the cards that fill its room; under 1100 px each card takes the row. */
+/* Cards keep the layers' order, each into the shortest column; under 1100 px the columns dissolve and `ar-ord-<n>` orders the cards. */
 .ar-projects.is-layers { flex-flow: row wrap; }
 .ar-projects.is-layers > .ar-pcol { align-self: flex-start; }
-.ar-lband { display: flex; flex: 0 0 100%; gap: 10px; align-items: flex-start; min-width: 0; max-width: 100%; }
-.ar-lband > .ar-pbox { flex: 1 1 0; width: auto; min-width: 0; }
-.ar-lband > .ar-pbox.is-span2 { flex: 2 1 0; }
-.ar-lband > .ar-pbox.is-span3 { flex: 3 1 0; }
-@media (max-width: 1100px) {
-	.ar-lband { flex-wrap: wrap; }
-	.ar-lband > .ar-pbox, .ar-lband > .ar-pbox:is(.is-span2,.is-span3) { flex: 0 0 100%; }
-}
-/* pane copy (tools/pane_css.py) */
-:where(.pw-1100) .ar-lband { flex-wrap: wrap; }
-:where(.pw-1100) .ar-lband > .ar-pbox, :where(.pw-1100) .ar-lband > .ar-pbox:is(.is-span2,.is-span3) { flex: 0 0 100%; }
-/* end pane copy */
 
 /* Totals and the table. */
 .ar-lstats { padding: 8px 10px 4px; }
@@ -47,7 +35,6 @@
 .ar-bar-fill.is-w20 { width: 100%; }
 /* A trend: one bar per point, nine heights of one scale. */
 .ar-trend { display: flex; flex: none; align-items: flex-end; gap: 2px; height: 14px; margin-left: auto; padding-left: 8px; }
-.ar-lgroup > .ar-trend { margin-left: 0; }
 .ar-tr-b { display: block; width: 3px; border-radius: 1px; background: var(--accent); opacity: 0.85; }
 .ar-tr-b.is-h0 { height: 1px; opacity: 0.3; }
 .ar-tr-b.is-h1 { height: 2px; }
@@ -62,21 +49,29 @@
 .ar-lrow { font-size: 11.5px; background: color-mix(in srgb, var(--t1) 3%, transparent); }
 .ar-lrow-name { flex: 0 0 auto; width: 76px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-lrow > .ar-lbits { flex: 0 1 auto; min-width: 0; gap: 8px; }
-/* A widget on the header line. */
-.ar-lgroup.is-widget { flex: none; gap: 6px; }
-.ar-lgroup.is-widget > .ar-trend { padding-left: 0; }
-/* The layers button and, on the Mac, its chips popover. */
+/* The layers button; on the Mac its chips stand in a column on the right, under it, with no scrim, so the cards stay in sight. */
 .ar-lchip-n { color: var(--t3); font-variant-numeric: tabular-nums; }
-.ar-lp-layer { position: absolute; inset: 0; font-family: var(--sans); color: var(--t1); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lp-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: default; }
-.ar-lp { display: flex; flex-direction: column; gap: 10px; width: 100%; min-width: 0; box-sizing: border-box; padding: 2px 0 4px; font-family: var(--sans); }
-.ar-lp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ar-app:has(> .ar-lside) { position: relative; }
+.ar-lside { position: absolute; top: 58px; right: 14px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-height: calc(100% - 70px); overflow-y: auto; }
+.ar-lside .ar-lsplit { height: 36px; border-radius: 18px; }
+.ar-lside .ar-lsplit .ar-lsplit-t.ar-lsplit-t { gap: 8px; padding: 0 12px; font-size: 13px; }
+.ar-lside .ar-lsplit .ar-lsplit-e.ar-lsplit-e { width: 36px; }
+.ar-lside .ar-ledit { width: 380px; padding: 8px; box-sizing: border-box; border-radius: 16px; background-image: linear-gradient(var(--ar-surface), var(--ar-surface)); }
+/* Reorder: a bare ↑ and ↓ beside each chip, which keeps its place and width; a faint halo keeps them readable over the cards. */
+.ar-lorow { display: flex; align-items: center; gap: 2px; }
+.ar-lorow .ar-lorder.ar-lorder, .ar-lreorder.ar-lreorder.ar-lreorder { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--t2); font: 500 12.5px/1 var(--sans); filter: drop-shadow(0 0 2px var(--page)); }
+.ar-lreorder.ar-lreorder.ar-lreorder { width: auto; height: 32px; padding: 0 12px; }
+.ar-lreorder.is-done.is-done { color: var(--sf-c-accent); }
+.ar-lorow .ar-lorder.is-none { visibility: hidden; }
+:is(.ar-lorder, .ar-lreorder) .sf-icon { width: 14px; height: 14px; }
+.ar-ldial .ar-lorder.ar-lorder { width: 42px; height: 42px; }
+.ar-ldial .ar-lreorder.ar-lreorder { height: 42px; padding: 0 16px; font-size: 14px; }
 /* A chip in two parts: its switch, then its pen while it is on. */
 .ar-lsplit { display: flex; flex: none; align-items: stretch; height: 28px; border-radius: 14px; background: var(--chip-bg); color: var(--t2); overflow: hidden; }
 .ar-lsplit.is-on { background: var(--ar-sel); color: var(--t1); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lsplit-t { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: none; color: inherit; font: 500 12.5px/1 var(--sans); cursor: pointer; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lsplit-e { display: flex; align-items: center; justify-content: center; width: 28px; padding: 0; border: 0; border-left: 1px solid var(--l2); background: none; color: var(--t2); cursor: pointer; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lsplit-e.is-on { background: var(--ar-primary); color: var(--sf-c-accent); }
+.ar-app .ar-lsplit-t.ar-lsplit-t { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; background: none; color: inherit; font: 500 12.5px/1 var(--sans); cursor: pointer; }
+.ar-app .ar-lsplit-e.ar-lsplit-e { display: flex; align-items: center; justify-content: center; width: 28px; padding: 0; border: 0; border-left: 1px solid var(--l2); background: none; color: var(--t2); cursor: pointer; }
+.ar-app .ar-lsplit-e.is-on.is-on { background: var(--ar-primary); color: var(--sf-c-accent); }
 .ar-lsplit .sf-icon { width: 13px; height: 13px; }
 .ar-lsplit:not(.is-on) .ar-lsplit-t .sf-icon:last-child { color: var(--t3); }
 /* A layer's sheet: its head, then segmented rows, each led by its pivot's icon. */
@@ -84,47 +79,69 @@
 .ar-lcard-h { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--t1); }
 .ar-lcard-h > .sf-icon { width: 14px; height: 14px; color: var(--t2); }
 .ar-lcard-n { flex: 1 1 auto; font: 600 13px/1 var(--sans); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lcard-b { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--t2); cursor: pointer; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lcard-b:hover { background: var(--sf-shade); }
+.ar-app .ar-lcard-b.ar-lcard-b { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--t2); cursor: pointer; }
+.ar-app .ar-lcard-b.ar-lcard-b:hover { background: var(--sf-shade); }
 .ar-lcard-none { color: var(--t3); font-size: 12px; }
 .ar-lrowe { display: flex; align-items: center; gap: 8px; }
 .ar-lrowe > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
 .ar-lseg { display: flex; flex: none; padding: 2px; border-radius: 13px; background: var(--chip-bg); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lseg-b { display: flex; flex: 1 1 0; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border: 0; border-radius: 11px; background: none; color: var(--t2); font: 500 12px/1 var(--sans); text-align: center; white-space: nowrap; cursor: pointer; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lseg-b.is-on { background: var(--ar-sel); color: var(--t1); font-weight: 600; }
+.ar-app .ar-lseg-b.ar-lseg-b { display: flex; flex: 1 1 0; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border: 0; border-radius: 11px; background: none; color: var(--t2); font: 500 12px/1 var(--sans); text-align: center; white-space: nowrap; cursor: pointer; }
+.ar-app .ar-lseg-b.is-on.is-on { background: var(--ar-sel); color: var(--t1); font-weight: 600; }
 /* A phone's floating layers button, over the cards above the thumb row; Luau draws it on a narrow or short pane only. */
 .ar-app:has(> .ar-lfab-box) { position: relative; }
 .ar-app:has(> .ar-lfab-box) .ar-projects { padding-bottom: 84px; }
 .ar-lfab-box { position: absolute; right: 14px; bottom: 72px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .ar-app.is-thumb-left .ar-lfab-box { right: auto; left: 14px; align-items: flex-start; }
 .ar-app:has(.ar-row.is-open) :is(.ar-lfab-box, .ar-lsheet), .ar-app:is(.is-replying, .has-page) .ar-lfab-box { display: none; }
-/* The tints are see-through: each lies over the popover's colour, so the cards do not show through. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-lfab { position: relative; display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; padding: 0; border: 1px solid var(--l2); border-radius: 26px; background-color: rgb(from var(--pop-bg) r g b / 100%); background-image: linear-gradient(var(--ar-primary), var(--ar-primary)); color: var(--sf-c-accent); box-shadow: 0 10px 24px -8px rgb(0 0 0 / 45%); cursor: pointer; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lfab.is-on { background-image: linear-gradient(var(--ar-surface), var(--ar-surface)); color: var(--t1); }
+/* The tints are see-through: each lies over the panel colour, so the cards do not show through. */
+.ar-app .ar-lfab.ar-lfab { position: relative; display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; padding: 0; border: 1px solid var(--l2); border-radius: 26px; background-color: rgb(from var(--pop-bg) r g b / 100%); background-image: linear-gradient(var(--ar-primary), var(--ar-primary)); color: var(--sf-c-accent); box-shadow: 0 10px 24px -8px rgb(0 0 0 / 45%); cursor: pointer; }
+.ar-app .ar-lfab.is-on.is-on { background-image: linear-gradient(var(--ar-surface), var(--ar-surface)); color: var(--t1); }
 .ar-lfab .sf-icon { width: 21px; height: 21px; }
 .ar-lfab-n { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--accent); color: var(--page); font: 600 11.5px/20px var(--sans); text-align: center; }
-/* The chips rise over the button. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-ldial-bg { position: absolute; inset: 0; z-index: 5; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--pop-bg) r g b / 65%); }
+/* The chips rise over the button; the scrim behind them is clear, so the cards stay in sight, and a tap on it closes them. */
+.ar-app .ar-ldial-bg.ar-ldial-bg { position: absolute; inset: 0; z-index: 5; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
 .ar-ldial { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .ar-app.is-thumb-left .ar-ldial { align-items: flex-start; }
-.ar-ldial .ar-lsplit, .ar-lsheet .ar-ledit { border: 1px solid var(--l2); background-color: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 6px 16px -8px rgb(0 0 0 / 40%); }
-.ar-ldial .ar-lsplit { height: 42px; border-radius: 21px; background-image: linear-gradient(var(--chip-bg), var(--chip-bg)); }
-.ar-ldial .ar-lsplit.is-on { background-image: linear-gradient(var(--ar-sel), var(--ar-sel)); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ldial .ar-lsplit-t { gap: 9px; padding: 0 14px; font-size: 14px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ldial .ar-lsplit-e { width: 44px; }
+.ar-ldial .ar-lsplit, :is(.ar-lsheet, .ar-lside) .ar-ledit, .ar-lside .ar-lsplit { border: 1px solid var(--l2); background-color: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 6px 16px -8px rgb(0 0 0 / 40%); }
+.ar-ldial .ar-lsplit { height: 42px; border-radius: 21px; }
+:is(.ar-ldial, .ar-lside) .ar-lsplit { background-image: linear-gradient(var(--chip-bg), var(--chip-bg)); }
+:is(.ar-ldial, .ar-lside) .ar-lsplit.is-on { background-image: linear-gradient(var(--ar-sel), var(--ar-sel)); }
+.ar-app .ar-ldial .ar-lsplit-t.ar-lsplit-t { gap: 9px; padding: 0 14px; font-size: 14px; }
+.ar-app .ar-ldial .ar-lsplit-e.ar-lsplit-e { width: 44px; }
 .ar-ldial .ar-lsplit .sf-icon { width: 16px; height: 16px; }
 /* A phone's sheet docks over the thumb row with no scrim, so the cards answer each tap; its segments share the width. */
 .ar-lsheet { position: absolute; left: 10px; right: 10px; bottom: 66px; z-index: 6; display: flex; justify-content: center; }
 .ar-lsheet .ar-ledit { width: 100%; max-width: 420px; padding: 8px; box-sizing: border-box; border-radius: 20px; background-image: linear-gradient(var(--ar-surface), var(--ar-surface)); gap: 8px; }
 .ar-lsheet .ar-lrowe > .ar-lseg { flex: 1 1 0; padding: 3px; border-radius: 18px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lsheet .ar-lseg-b { height: 32px; border-radius: 16px; font-size: 13.5px; }
+.ar-app .ar-lsheet .ar-lseg-b.ar-lseg-b { height: 32px; border-radius: 16px; font-size: 13.5px; }
 .ar-lsheet .ar-lrowe > .sf-icon { width: 17px; height: 17px; margin: 0 2px 0 4px; }
-.ar-lsheet .ar-lcard-h { min-height: 36px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lsheet .ar-lcard-b { width: 36px; height: 36px; border-radius: 18px; }
+.ar-app .ar-lsheet .ar-lcard-b.ar-lcard-b { width: 36px; height: 36px; border-radius: 18px; }
 .ar-lsheet .ar-lcard-n { font-size: 14.5px; }
+/* A layer's facts and options (lib/v_layer_values.luau): a line per fact with an example, a Header box and a Row box.
+   `.ar-ledit .x.x` (0,3,0) wins over Tern's button reset (0,2,1). */
+.ar-lvname { flex: none; min-width: 52px; color: var(--t2); font: 500 12px/1 var(--sans); }
+.ar-lvlist { display: flex; flex-direction: column; gap: 2px; }
+.is-grid-head .ar-lvname { flex: 1 1 auto; }
+.ar-lvcol { flex: none; width: 46px; color: var(--t3); font: 500 11px/1 var(--sans); text-align: center; }
+.ar-lvgrid { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-left: 22px; }
+.ar-lvl { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--t1); font: 500 12.5px/1.2 var(--sans); white-space: nowrap; }
+.ar-lvx { flex: none; max-width: 45%; overflow: hidden; color: var(--t3); font: 500 12px/1 var(--mono); white-space: nowrap; }
+.ar-lvpad { flex: none; width: 24px; }
+.ar-ledit .ar-lvbox.ar-lvbox { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; margin: 0 13px; padding: 0; border: 1.5px solid var(--l2); border-radius: 6px; background: none; color: #fff; }
+.ar-ledit .ar-lvbox.is-on { border-color: transparent; background: var(--sf-c-accent); }
+.ar-ledit .ar-lvbox.is-none { visibility: hidden; }
+.ar-ledit .ar-lvbox.is-full { opacity: 0.35; }
+.ar-ledit .ar-lvreset.ar-lvreset { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin-left: auto; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--t2); }
+:is(.ar-lvbox, .ar-lvreset) .sf-icon { width: 13px; height: 13px; }
+.is-opt > .ar-lseg { flex: 1 1 auto; }
+.ar-lsheet .ar-lvgrid { min-height: 40px; }
+.ar-lsheet .ar-lvl { font-size: 14px; }
+.ar-lsheet .ar-lvbox.ar-lvbox { width: 26px; height: 26px; margin: 0 10px; border-radius: 8px; }
+/* More rows than a short pane has room for: the docked sheet scrolls (vh is the window's height). */
+.ar-lsheet .ar-ledit { max-height: calc(100vh - 150px); overflow-y: auto; }
 /* A short pane (a phone on its side, or with its keyboard up): the chips rise in rows beside the button, not in one column over it. */
 @media (max-height: 500px) {
 	.ar-lfab-box.is-open { left: 14px; flex-direction: row; align-items: flex-end; justify-content: flex-end; }
 	.ar-ldial { flex: 0 1 auto; flex-direction: row; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: flex-end; min-width: 0; max-width: 600px; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lfab { flex: none; }
+	.ar-app .ar-lfab.ar-lfab { flex: none; }
 }

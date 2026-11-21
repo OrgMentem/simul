@@ -60,9 +60,10 @@ end
 
 local store: C.Layers = empty()
 local revision = 0
--- What each roster shows: its chips, its cards' folders and the agents in
--- each folder by lane.
-local wants: { [number]: { on: C.LayersOn, dirs: { string }, lanes: { [string]: C.LayerLanes } } } = {}
+-- What each roster shows: its chips, its cards' folders, the agents in
+-- each folder by lane, and the options it chose by layer id.
+type Want = { on: C.LayersOn, dirs: { string }, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
+local wants: { [number]: Want } = {}
 -- The forge facts and source that Simul reads itself (tools/layers.sh). The
 -- store's `forge` and `have.forge` add what the providers fill
 -- (`rebuild_forge`): Simul's own count wins for a folder.
@@ -184,10 +185,15 @@ end
 -- Values and views (docs/reference/layer-providers.md): at most MAX_COLS
 -- values per folder, MAX_TOTALS figures, a trend of at most MAX_TREND
 -- points; anything past them or out of shape is dropped, not refused.
-Layers.MAX_COLS = 6
+Layers.MAX_COLS = 8
 Layers.MAX_TOTALS = 4
 Layers.MAX_TREND = 30
-local KINDS: { [string]: boolean } = { num = true, money = true, meter = true, trend = true }
+-- A provider's options: at most MAX_OPTIONS, each with at most
+-- MAX_OPTION_VALUES values of at most MAX_OPTION_VALUE characters.
+Layers.MAX_OPTIONS = 4
+Layers.MAX_OPTION_VALUES = 6
+Layers.MAX_OPTION_VALUE = 12
+local KINDS: { [string]: boolean } = { num = true, money = true, meter = true, trend = true, percent = true, delta = true, tokens = true, age = true }
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
 local PLACES: { [string]: boolean } = { line = true, row = true, off = true }
 
@@ -195,7 +201,8 @@ local function finite(v: any): number?
 	return if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then v else nil
 end
 
--- A provider's `cols`: an id (a-z, 0-9, _), a label and a kind each.
+-- A provider's `cols`: an id (a-z, 0-9, _; Simul's own slot entries start
+-- with `-`, lib/layer_views.luau), a label, a kind and a unit each.
 local function cols_of(raw: any): { C.LayerCol }?
 	if type(raw) ~= "table" then return nil end
 	local out: { C.LayerCol } = {}
@@ -206,7 +213,49 @@ local function cols_of(raw: any): { C.LayerCol }?
 		local label = text_of(c.label, Layers.MAX_LABEL)
 		if label == nil then continue end
 		seen[c.id] = true
-		table.insert(out, { id = c.id, label = label, kind = if KINDS[c.kind] and c.kind ~= "num" then c.kind else nil })
+		local kind = if KINDS[c.kind] and c.kind ~= "num" then c.kind else nil
+		local has_unit = kind == nil or kind == "tokens"
+		table.insert(out, {
+			id = c.id,
+			label = label,
+			kind = kind,
+			unit = if has_unit then text_of(c.unit, Layers.MAX_LABEL) else nil,
+			unit_one = if has_unit then text_of(c.unit_one, Layers.MAX_LABEL) else nil,
+		})
+	end
+	return if #out > 0 then out else nil
+end
+
+-- A provider's `options` (describe answer): by id (a-z, 0-9, _), each a
+-- label (default: the id), its values and a default among them; in id order.
+local function options_of(raw: any): { C.LayerOption }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.LayerOption } = {}
+	for id, o in raw do
+		if type(id) ~= "string" or not string.match(id, "^[a-z0-9_]+$") or #id > 16 or type(o) ~= "table" or type(o.values) ~= "table" then continue end
+		local values: { string } = {}
+		for _, v in o.values do
+			local text = text_of(v, Layers.MAX_OPTION_VALUE)
+			if text ~= nil and text == v and not table.find(values, text) and #values < Layers.MAX_OPTION_VALUES then table.insert(values, text) end
+		end
+		if #values < 2 then continue end
+		local default = if type(o.default) == "string" and table.find(values, o.default) then o.default else values[1]
+		table.insert(out, { id = id, label = text_of(o.label, Layers.MAX_LABEL) or id, values = values, default = default })
+	end
+	table.sort(out, function(a: C.LayerOption, b: C.LayerOption): boolean return a.id < b.id end)
+	while #out > Layers.MAX_OPTIONS do table.remove(out) end
+	return if #out > 0 then out else nil
+end
+
+-- A provider's `view.facts`: its cols that make its facts, each once, at
+-- most MAX_BITS; a trend is a chart, never a fact.
+local function facts_pick_of(raw: any, cols: { C.LayerCol }?): { string }?
+	if type(raw) ~= "table" or cols == nil then return nil end
+	local out: { string } = {}
+	for _, id in raw do
+		for _, c in cols do
+			if c.id == id and c.kind ~= "trend" and not table.find(out, id) and #out < Layers.MAX_BITS then table.insert(out, id) end
+		end
 	end
 	return if #out > 0 then out else nil
 end
@@ -233,12 +282,12 @@ local function view_of(raw: any, cols: { C.LayerCol }?): C.LayerView?
 	for _, c in cols or {} do
 		if c.id == raw.bar then bar = c.id end
 	end
-	local span = finite(raw.span)
 	local out: C.LayerView = {
 		shape = if SHAPES[raw.shape] then raw.shape else nil,
-		span = if span ~= nil and span >= 1 and span <= 3 then math.floor(span) else nil,
 		bar = bar,
 		place = if PLACES[raw.place] then raw.place else nil,
+		facts = facts_pick_of(raw.facts, cols),
+		head = facts_pick_of(raw.head, cols),
 	}
 	return if next(out :: any) ~= nil then out else nil
 end
@@ -283,11 +332,11 @@ local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 end
 
 local function facts_of(raw: any, cols: { C.LayerCol }?): C.LayerFacts?
-	if type(raw) ~= "table" or type(raw.bits) ~= "table" then
+	if type(raw) ~= "table" then
 		return nil
 	end
 	local bits: { C.LayerBit } = {}
-	for _, bit in raw.bits do
+	for _, bit in if type(raw.bits) == "table" then raw.bits else {} do
 		if #bits >= Layers.MAX_BITS then
 			break
 		end
@@ -296,12 +345,19 @@ local function facts_of(raw: any, cols: { C.LayerCol }?): C.LayerFacts?
 			table.insert(bits, { text = text, tone = if TONES[bit.tone] then bit.tone else nil })
 		end
 	end
-	if #bits == 0 then
+	local vals = vals_of(raw.vals, cols)
+	-- A folder needs facts or values to show.
+	if #bits == 0 and vals == nil then
 		return nil
+	end
+	local tones: { [string]: string } = {}
+	for _, c in cols or {} do
+		local t = if type(raw.tones) == "table" then raw.tones[c.id] else nil
+		if TONES[t] then tones[c.id] = t end
 	end
 	-- `quiet`: the provider says these facts need no look now (cards by
 	-- layer fold them into one line).
-	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE), quiet = if raw.quiet == true then true else nil, vals = vals_of(raw.vals, cols) }
+	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE), quiet = if raw.quiet == true then true else nil, vals = vals, tones = if next(tones) ~= nil then tones else nil }
 end
 
 -- Rebuilds the store's forge facts and source from Simul's own and the
@@ -445,7 +501,10 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	if old == nil and #store.providers >= Layers.MAX_PROVIDERS then
 		return "more than " .. tostring(Layers.MAX_PROVIDERS) .. " providers"
 	end
-	local cols = cols_of(raw.cols)
+	-- A describe call keeps the last run's values (cols, totals, view) with
+	-- its folders, which hold values by those cols, until the next run.
+	local keep = not full and old ~= nil
+	local cols = if keep then (old :: C.LayerProvider).cols else cols_of(raw.cols)
 	local p: C.LayerProvider = {
 		id = id,
 		label = label,
@@ -455,10 +514,12 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		forge = type(raw.forge) == "table",
 		dirs = if old ~= nil then old.dirs else {},
 		cols = cols,
-		totals = totals_of(raw.totals),
-		view = view_of(raw.view, cols),
+		totals = if keep then (old :: C.LayerProvider).totals else totals_of(raw.totals),
+		view = if keep then (old :: C.LayerProvider).view else view_of(raw.view, cols),
 		-- The context is the describe answer's to set; a run keeps it.
 		wants = if full and old ~= nil then old.wants else wants_of(raw.wants),
+		-- The options too.
+		options = if full and old ~= nil then old.options else options_of(raw.options),
 	}
 	if full and type(raw.dirs) == "table" then
 		local dirs: { [string]: C.LayerFacts } = {}
@@ -535,14 +596,45 @@ function Layers.set_have(raw: any)
 	end
 end
 
--- What roster `owner` shows: its chips, its cards' folders and the agents
--- in each folder by lane; nil forgets it.
-function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?)
+-- What roster `owner` shows: its chips, its cards' folders, the agents in
+-- each folder by lane and the options it chose by layer id; nil forgets it.
+function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?)
 	if on == nil then
 		wants[owner] = nil
 		return
 	end
-	wants[owner] = { on = on, dirs = dirs or {}, lanes = lanes or {} }
+	wants[owner] = { on = on, dirs = dirs or {}, lanes = lanes or {}, opts = opts or {} }
+end
+
+-- The options provider `id`'s next run carries: for each option it offers,
+-- the value a roster chose (the lowest roster pane first, as one run serves
+-- every roster), else its default; nil when it offers none. The key changes
+-- when they do.
+function Layers.options(id: string): ({ [string]: string }?, string)
+	local p = Layers.provider(id)
+	if p == nil or p.options == nil then
+		return nil, ""
+	end
+	local owners: { number } = {}
+	for owner in wants do table.insert(owners, owner) end
+	table.sort(owners)
+	local out: { [string]: string } = {}
+	local key: { string } = {}
+	for _, o in p.options do
+		local value = o.default
+		for _, owner in owners do
+			local chosen = wants[owner].opts[id]
+			local v = if chosen ~= nil then chosen[o.id] else nil
+			if v ~= nil and table.find(o.values, v) then
+				value = v
+				break
+			end
+		end
+		out[o.id] = value
+		-- Each value's length first, so no two sets of values share a key.
+		table.insert(key, o.id .. "=" .. tostring(#value) .. ":" .. value)
+	end
+	return out, table.concat(key, "&")
 end
 
 -- Whether a provider whose chip is on asks for the git state: the host then

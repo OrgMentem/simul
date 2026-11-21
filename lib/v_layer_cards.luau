@@ -28,8 +28,8 @@ local LayerCards = {}
 -- (`main.app.body.projects.inner.<where>.l-<id>`).
 LayerCards.where = {} :: { [string]: string }
 
--- The j/k stops of the last render, in reading order (the bands, then each
--- column top down; inside a card its lines as drawn, the quiet line none):
+-- The j/k stops of the last render, card by card in the layers' order
+-- (inside a card its lines as drawn, the quiet line none):
 -- the cursor id (Shapes.stop_id), the node to reveal and the line's act.
 -- A table's rows reveal the table, which keeps its selected row in view.
 export type Stop = { file: string, path: string, act: string }
@@ -67,7 +67,7 @@ local function quiet_line(rows: { Row }, ctx: C.ViewCtx): any
 	})
 end
 
-local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any?, number, number, { CardStop })
+local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any?, number, { CardStop })
 	local by: { [string]: Row } = {}
 	local order: { string } = {}
 	for _, row in rows do
@@ -75,19 +75,22 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		table.insert(order, row.cwd)
 	end
 	local lines = Facts.lines(col, order)
-	if #lines == 0 then return nil, 0, 1, {} end
+	if #lines == 0 then return nil, 0, {} end
 	local available = Shapes.available(col)
 	local view = LayerViews.view(ctx.ui, col, available)
+	-- Bars name the fact they draw (Shapes.bar_col: your first number fact).
+	local bar = if view.shape == "bars" then Shapes.bar_col(col) else nil
 	local head = U.div("ar-phead is-static", {
 		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
-		U.text("ar-pname", col.label, "name"),
+		U.text("ar-pname", col.label .. (if bar ~= nil then " · " .. bar.label else ""), "name"),
 		U.text("ar-pstate", tostring(#lines), "n"),
 	}, "head")
 	local kids: { any } = { head }
 	local quiet: { Row } = {}
 	local loud: { Facts.Line } = {}
+	-- A list line with none of the facts you picked joins the quiet ones.
 	for _, l in lines do
-		if l.cell.quiet then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
+		if l.cell.quiet or (view.shape == "list" and #l.cell.bits == 0) then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
 	end
 	local height = HEIGHT.head + HEIGHT.gap
 	local stops: { CardStop } = {}
@@ -107,76 +110,47 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		table.insert(kids, quiet_line(quiet, ctx))
 		height += HEIGHT.line
 	end
-	local class = "ar-pbox ar-lcard is-" .. view.shape .. (if view.span > 1 then " is-span" .. tostring(view.span) else "")
-	return U.div(class, kids, "l-" .. col.id), height, view.span, stops
+	return U.div("ar-pbox ar-lcard is-" .. view.shape, kids, "l-" .. col.id), height, stops
 end
 
 -- The view's columns of cards (the `projects` scroller's children), or nil
 -- when no layer is on or no folder has facts. `columns`: Projects.COLUMNS.
--- Cards wider than one column (a layer's or your choice, lib/layer_views.luau)
--- go first, each in a band across the columns with the next
--- one-column cards filling the band's room; the rest stack in the columns.
+-- Cards go in the layers' order (lib/layer_views.luau), each into the
+-- shortest column so far; a narrow pane dissolves the columns and
+-- `ar-ord-<n>` keeps that order.
 function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }): { any }?
-	local cards: { { node: any, height: number, span: number, id: string, stops: { CardStop } } } = {}
+	local cards: { { node: any, height: number, id: string, stops: { CardStop } } } = {}
 	LayerCards.where = {}
 	LayerCards.stops = {}
 	for _, col in cols do
-		local node, height, span, stops = card(col, rows, ctx, bit_nodes)
+		local node, height, stops = card(col, rows, ctx, bit_nodes)
 		if node ~= nil then
 			node.p.class ..= " ar-ord-" .. tostring(#cards + 1)
-			table.insert(cards, { node = node, height = height, span = math.min(span, columns), id = col.id, stops = stops })
+			table.insert(cards, { node = node, height = height, id = col.id, stops = stops })
 		end
 	end
 	if #cards == 0 then return nil end
-	local function place(c: { id: string, stops: { CardStop } }, where: string)
-		LayerCards.where[c.id] = where
-		for _, s in c.stops do
-			table.insert(LayerCards.stops, { file = s.file, act = s.act, path = "main.app.body.projects.inner." .. where .. ".l-" .. c.id .. s.suffix })
-		end
-	end
-	local out: { any } = {}
-	local used: { boolean } = {}
-	for i, c in cards do
-		if c.span < 2 or used[i] then continue end
-		used[i] = true
-		local band: { any } = { c.node }
-		-- The band's cards in the layers' order, as `ar-ord-<n>` draws them.
-		local members: { number } = { i }
-		local room = columns - c.span
-		for j, other in cards do
-			if room <= 0 then break end
-			if not used[j] and other.span <= room then
-				used[j] = true
-				room -= other.span
-				table.insert(band, other.node)
-				table.insert(members, j)
-			end
-		end
-		table.sort(members)
-		for _, m in members do place(cards[m], "band" .. tostring(i)) end
-		table.insert(out, U.div("ar-lband", band, "band" .. tostring(i)))
-	end
 	local stacks: { { any } } = {}
-	local in_stack: { { any } } = {}
 	local heights: { number } = table.create(columns, 0)
-	for k = 1, columns do
-		stacks[k] = {}
-		in_stack[k] = {}
-	end
-	for i, c in cards do
-		if used[i] then continue end
+	for k = 1, columns do stacks[k] = {} end
+	for _, c in cards do
 		local k = 1
 		for j = 2, columns do
 			if heights[j] < heights[k] then k = j end
 		end
 		table.insert(stacks[k], c.node)
-		table.insert(in_stack[k], c)
 		heights[k] += c.height
+		LayerCards.where[c.id] = "c" .. tostring(k)
 	end
-	-- Reading order: each column top down, the left one first.
-	for k, stack in stacks do
-		for _, c in in_stack[k] do place(c, "c" .. tostring(k)) end
-		table.insert(out, U.div("ar-pcol", stack, "c" .. tostring(k)))
+	local out: { any } = {}
+	for k, stack in stacks do table.insert(out, U.div("ar-pcol", stack, "c" .. tostring(k))) end
+	-- j/k go card by card in the layers' order, as project cards go and as
+	-- a narrow pane shows them, each line at its card's place.
+	for _, c in cards do
+		local where = LayerCards.where[c.id]
+		for _, s in c.stops do
+			table.insert(LayerCards.stops, { file = s.file, act = s.act, path = "main.app.body.projects.inner." .. where .. ".l-" .. c.id .. s.suffix })
+		end
 	end
 	return out
 end

@@ -6,7 +6,7 @@
 -- with no agent running, and from the phone:
 --   checks       problems that need several sources together, with fixes
 --   the start    what a new agent starts with, its parts, what changed
---   in Simul     pin to the top; the header edits the name and mark
+--   in Simul     pin to the top; the header (at the foot) edits the name and mark
 --   folders      the primary one is where the plus on the card starts omp
 --   in omp       buttons that open omp's own screens in a new tab
 -- Two columns on a wide window (3:2, capped), one under 900 px.
@@ -394,7 +394,7 @@ function Page.render(ctx: C.ViewCtx): any?
 	local dismiss = if page.edit then U.el("button", {
 		key = "dismiss", class = "ar-pg-dismiss", title = "Cancel project changes", actions = { click = "page-edit-cancel" },
 	}) else nil
-	return U.div("ar-pg", { Appearance.head(ctx, page, cwd), U.div("ar-pg-scroll", { body }, "scroll"), dismiss }, "pg")
+	return U.div("ar-pg", { U.div("ar-pg-scroll", { body }, "scroll"), Appearance.head(ctx, page, cwd), dismiss }, "pg")
 end
 
 -- Acts --------------------------------------------------------------------------------------------

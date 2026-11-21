@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.199.2
+
+- **The project page's bar is at the foot.** Back, the mark, the name and
+  the plus now sit under the page, like the row on every other screen; the
+  appearance palette opens upward from it.
+
 ## Changes in 0.199.1
 
 - **Shorter styles, same look.** Runs of rules under the roster's region

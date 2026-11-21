@@ -2389,9 +2389,9 @@ Past.wake = function()
 	end)
 end
 
--- Layer facts run in one read-only process while a roster asks for them.
--- Git and repos share a 30-second poll so a card and its repo share a git
--- log call. Forge polls its own folders every five minutes (API quota).
+-- Each built-in reader runs in its own child, so a timeout affects only
+-- that source. Git and discovery poll every 30 seconds; forge polls a
+-- batch every five minutes (API quota).
 -- Whether this machine can read a forge (`layers.sh have`) is asked once per
 -- run (the bar offers the forge chip only where it can be filled), then
 -- every ten minutes while a chip is on. The layer providers add their own
@@ -2402,15 +2402,13 @@ local FORGE_S = 300
 local HAVE_S = 600
 local LAYERS_TIMEOUT_MS = 30000
 local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
-local layers_busy = false
 local layer_polls = {
-	local_facts = { at = -math.huge, key = nil :: string? },
-	forge = { at = -math.huge, key = nil :: string? },
+	git = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
+	context = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
+	repos = { at = -math.huge, key = nil :: string?, busy = false },
+	forge = { at = -math.huge, key = nil :: string?, busy = false },
 }
-local have_at = -math.huge
--- A provider's git read while the git chip is off (Layers.wants_git): a job
--- of its own, so a bad git row never refuses the forge or repos read.
-local context_git = { busy = false, at = -math.huge, seen = "" }
+local have_poll = { at = -math.huge, busy = false }
 
 -- The roots for repository discovery: the areas' folders, else the new
 -- projects folder setting, SIMUL_ROOTS or home (lib/new_folder.luau).
@@ -2429,21 +2427,17 @@ local function layer_roots(): string
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
--- `job`: the busy flag of a job of its own (context_git), else the layers
--- read's `layers_busy`.
-local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { busy: boolean }?)
-	local function busy(v: boolean)
-		if job ~= nil then job.busy = v else layers_busy = v end
-	end
+local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { busy: boolean }, git_folders: string?, on_timeout: (() -> ())?)
 	local argv = { "/bin/sh", tern.plugin.dir .. "/tools/layers.sh" }
 	for _, arg in args do
 		table.insert(argv, arg)
 	end
-	busy(true)
+	job.busy = true
 	local started, err = pcall(function()
-		tern.process.run(argv, { timeout_ms = LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			busy(false)
+		tern.process.run(argv, { stdin = git_folders, timeout_ms = LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			job.busy = false
 			if result.status ~= 0 or result.timed_out then
+				if result.timed_out and on_timeout ~= nil then on_timeout() end
 				warn_once("layers", "reading the layers failed", result.status, result.timed_out, result.stderr)
 				return
 			end
@@ -2460,7 +2454,7 @@ local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { bus
 		end)
 	end)
 	if not started then
-		busy(false)
+		job.busy = false
 		warn_once("layers-spawn", "cannot run tools/layers.sh", tostring(err))
 	end
 end
@@ -2471,13 +2465,19 @@ end
 -- every LIST_S. Each provider is described (asked with no folders) when it
 -- appears, again every HAVE_S, and every LIST_S while it has not answered;
 -- while its chip is on it runs for the card folders: at once on a chip or
--- folder change, then every `every` seconds it asks for. One run per
--- provider at a time. A provider runs outside Simul, so a slow or broken one
--- costs only its own facts. User, 2026-11-19: rumen leaves Simul for such a
--- provider, "so its not there for anyone else".
-type ProviderEntry = { path: string, busy: boolean, described_at: number, at: number, seen: string, context_seen: string, context_at: number? }
+-- folder change, then every `every` seconds it asks for. Up to four run at
+-- once, never two for one id. A describe and a facts run keep separate due
+-- times, not snapshots of the request. User, 2026-11-19: rumen leaves
+-- Simul for such a provider, "so its not there for anyone else".
+type ProviderEntry = {
+	path: string, describe_at: number, retry_at: number, facts_due: number?, kicked: boolean?, at: number,
+	dirs_key: string?, forge_key: string?, options_key: string?, context_seen: string, context_at: number?,
+}
 local Providers = {
 	LIST_S = 30,
+	MAX_RUNNING = 4,
+	running = 0,
+	busy = {} :: { [string]: boolean },
 	TIMEOUT_MS = 30000,
 	MAX_OUT = 1024 * 1024,
 	PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:" .. HOME .. "/.local/bin",
@@ -2514,10 +2514,12 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 			Layers.provider_drop(id)
 		end
 	end
-	entry.busy = true
+	Providers.busy[id] = true
+	Providers.running += 1
 	local started, err = pcall(function()
 		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, function(result: ProcessResult, _cx: any)
-			entry.busy = false
+			Providers.busy[id] = nil
+			Providers.running -= 1
 			if Providers.known[id] ~= entry then
 				return
 			end
@@ -2538,7 +2540,8 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 	end)
 	if started and full then Layers.run_started(id, options) end
 	if not started then
-		entry.busy = false
+		Providers.busy[id] = nil
+		Providers.running -= 1
 		refused("spawn", "cannot run:", tostring(err))
 	end
 end
@@ -2548,20 +2551,18 @@ end
 -- while only the forge chip is on when it fills forge and Simul's own read
 -- left folders unanswered (then with no folders for facts: the user's rumen
 -- fallback for forge did not need the rumen chip either).
-function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
+function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, fallback_dirs: { string })
 	if now - Providers.listed_at >= Providers.LIST_S then
 		Providers.listed_at = now
 		local dir = Providers.dir()
 		local ok, names = pcall(tern.fs.list, dir)
 		local found: { [string]: string } = {}
-		local n = 0
 		for _, name in if ok and type(names) == "table" then names else {} do
 			local id = string.match(name, "^([^.]+)")
 			local path = dir .. "/" .. name
-			-- A folder is no provider (tern.fs.list reads it): it takes no slot.
-			if id ~= nil and Layers.valid_id(id) and found[id] == nil and n < Layers.MAX_PROVIDERS and not pcall(tern.fs.list, path) then
+			-- A folder is no provider (tern.fs.list reads it).
+			if id ~= nil and Layers.valid_id(id) and found[id] == nil and not pcall(tern.fs.list, path) then
 				found[id] = path
-				n += 1
 			end
 		end
 		for id, entry in Providers.known do
@@ -2572,48 +2573,60 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		end
 		for id, path in found do
 			if Providers.known[id] == nil then
-				Providers.known[id] = { path = path, busy = false, described_at = -math.huge, at = -math.huge, seen = "", context_seen = "" }
+				Providers.known[id] = { path = path, describe_at = now, retry_at = now, at = -math.huge, context_seen = "" }
 			end
 		end
 	end
+	if next(Providers.known) == nil then return end
+	local by_id = {}
+	for _, p in Layers.view().providers do by_id[p.id] = p end
 	-- Read the stored probes only for providers that ask. Do not start
 	-- background probes: one folder can occupy the work queue for 90 s.
 	local probes: { [string]: any }? = nil
 	local budget: number? = nil
-	for id, entry in Providers.known do
-		if entry.busy then
-			continue
+	local missing: { string }? = nil
+	local dirs_key: string?, forge_key: string? = nil, nil
+	-- Check cheap conditions first. Only the dispatch pass samples context
+	-- or builds a request. It reads the current folders, options and prompt.
+	local function poll_facts(id: string, entry: ProviderEntry, dispatch: boolean): number?
+		local p = by_id[id]
+		local forge_dirs: { string }? = nil
+		if p ~= nil and on.forge and p.forge then
+			if missing == nil then missing = Layers.forge_missing(fallback_dirs) end
+			forge_dirs = missing
 		end
-		local p = Layers.provider(id)
-		local describe_s = if p == nil then Providers.LIST_S else HAVE_S
-		if now - entry.described_at >= describe_s then
-			entry.described_at = now
-			Providers.spawn(id, entry, {}, nil, false)
-			continue
-		end
-		local forge_dirs = if p ~= nil and on.forge and p.forge then Layers.forge_missing(dirs) else nil
 		local facts_dirs = if p ~= nil and on[id] then dirs else nil
 		local draft = Layers.pending_prompt(id, facts_dirs ~= nil)
 		-- A refresh action (lib/layer_act.luau) runs it at once; one asked
 		-- while nothing is asked is dropped.
-		local kicked = draft == nil and Layers.kicked(id)
+		if draft == nil and Layers.kicked(id) then entry.kicked = true end
 		if draft == nil and facts_dirs == nil and (forge_dirs == nil or #forge_dirs == 0) then
 			-- Nothing asked: the next ask runs at once.
-			entry.seen = ""
-			continue
+			entry.dirs_key, entry.forge_key, entry.options_key = nil, nil, nil
+			entry.kicked = nil
+			return nil
 		end
-		local options, options_key = Layers.options(id)
-		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n") .. "\n\n" .. options_key
-		local due = kicked or key ~= entry.seen or now - entry.at >= (p :: any).every
+		if not dispatch and entry.facts_due ~= nil then return entry.facts_due end
+		local options: { [string]: string }?, options_key = nil, ""
+		if p ~= nil and p.options ~= nil then options, options_key = Layers.options(id) end
+		-- POSIX paths can contain a newline, but never a NUL.
+		if facts_dirs ~= nil and dirs_key == nil then dirs_key = table.concat(dirs, "\0") end
+		if forge_dirs ~= nil and forge_key == nil then forge_key = table.concat(forge_dirs, "\0") end
+		local facts_key = if facts_dirs ~= nil then dirs_key else nil
+		local missing_key = if forge_dirs ~= nil then forge_key else nil
+		local refresh_at = if entry.options_key ~= nil and p ~= nil then entry.at + p.every else now
+		local due = entry.kicked or now >= refresh_at or entry.dirs_key ~= facts_key
+			or entry.forge_key ~= missing_key or entry.options_key ~= options_key
 		local has_probes = p ~= nil and p.wants ~= nil and table.find(p.wants, "checks") ~= nil
 		-- A summary computes the page checks. Sample it at most every 30 s
 		-- between runs. Providers with cheaper context keep the tick cadence.
 		local since = if has_probes then entry.context_at or entry.at else entry.at
-		if not due and draft == nil and (p == nil or p.wants == nil or now - since < Layers.EVERY_MIN) then continue end
+		if not due and draft == nil and (facts_dirs == nil or p == nil or p.wants == nil or now - since < Layers.EVERY_MIN) then return nil end
+		if not dispatch then return math.min(now, refresh_at) end
 		-- A change of context alone (an agent starts, a commit lands) runs it
 		-- again, but not sooner than EVERY_MIN after the last run.
 		local context: { [string]: any }?, context_key = nil, ""
-		if facts_dirs ~= nil then
+		if facts_dirs ~= nil and p ~= nil and p.wants ~= nil then
 			if has_probes and probes == nil then
 				local ok, raw = pcall(tern.kv.get, "probes_v1")
 				probes = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else {}
@@ -2626,13 +2639,53 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		end
 		if draft ~= nil then
 			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options, draft)
-			continue
+			return now
 		end
 		entry.context_at = now
 		local moved = context_key ~= entry.context_seen and now - entry.at >= Layers.EVERY_MIN
 		if due or moved then
-			entry.seen, entry.context_seen, entry.at = key, context_key, now
+			entry.kicked = nil
+			entry.dirs_key, entry.forge_key, entry.options_key = facts_key, missing_key, options_key
+			entry.context_seen, entry.at = context_key, now
 			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options)
+			return now
+		end
+		return nil
+	end
+	-- Each id offers its oldest job. A describe must not take the place
+	-- earned by waiting facts, or clear it when the describe itself runs.
+	local function next_job(id: string): (number, boolean)
+		local entry = Providers.known[id]
+		local describe_at = if by_id[id] == nil then entry.retry_at else entry.describe_at
+		if entry.facts_due ~= nil and entry.facts_due < describe_at then
+			return entry.facts_due, false
+		end
+		return describe_at, true
+	end
+	local ready = {}
+	for id, entry in Providers.known do
+		if not Providers.busy[id] then
+			entry.facts_due = poll_facts(id, entry, false)
+			if Providers.running < Providers.MAX_RUNNING and next_job(id) <= now then table.insert(ready, id) end
+		end
+	end
+	table.sort(ready, function(a, b)
+		local x, y = next_job(a), next_job(b)
+		return if x == y then a < b else x < y
+	end)
+	-- Bound startup work too when several executables fail to start at once.
+	local slots = Providers.MAX_RUNNING - Providers.running
+	for _, id in ready do
+		if slots == 0 then break end
+		local entry = Providers.known[id]
+		local _, describe = next_job(id)
+		if describe then
+			entry.describe_at, entry.retry_at = now + HAVE_S, now + Providers.LIST_S
+			Providers.spawn(id, entry, {}, nil, false)
+			slots -= 1
+		else
+			entry.facts_due = nil
+			if poll_facts(id, entry, true) ~= nil then slots -= 1 end
 		end
 	end
 end
@@ -2646,12 +2699,11 @@ end
 -- did not change is not parsed again; a refused one keeps the last facts;
 -- a file that goes takes its chip with it. A program provider with the
 -- same id wins.
-Providers.pushed = {} :: { [string]: { busy: boolean, text: string? } }
+Providers.pushed = {} :: { [string]: { path: string, busy: boolean, text: string?, due_at: number? } }
+Providers.read_queue = {} :: { string }
+Providers.reading = 0
 Providers.pushed_at = -math.huge
-function Providers.push_step(now: number)
-	if now - Providers.pushed_at < Providers.LIST_S then
-		return
-	end
+function Providers.list_pushed(now: number)
 	Providers.pushed_at = now
 	local xdg = tern.getenv("XDG_STATE_HOME")
 	local dir = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.local/state") .. "/simul/layers"
@@ -2684,17 +2736,39 @@ function Providers.push_step(now: number)
 			if p ~= nil and p.pushed then Layers.provider_drop(id) end
 		end
 	end
+	local queue = Providers.read_queue
+	table.clear(queue)
 	for id, path in found do
 		local entry = Providers.pushed[id]
 		if entry == nil then
-			entry = { busy = false, text = nil }
+			entry = { path = path, busy = false, text = nil, due_at = now }
 			Providers.pushed[id] = entry
 		end
-		if entry.busy then
-			continue
+		if not entry.busy then
+			entry.due_at = entry.due_at or now
+			table.insert(queue, id)
 		end
+	end
+	-- Pop the oldest from the end. A new listing cannot displace unread files.
+	table.sort(queue, function(a, b)
+		local x, y = Providers.pushed[a].due_at :: number, Providers.pushed[b].due_at :: number
+		return if x == y then a > b else x > y
+	end)
+end
+
+function Providers.push_step(now: number)
+	if now - Providers.pushed_at >= Providers.LIST_S then Providers.list_pushed(now) end
+	local queue = Providers.read_queue
+	for _ = 1, math.min(#queue, Providers.MAX_RUNNING - Providers.reading) do
+		local id = table.remove(queue) :: string
+		local entry = Providers.pushed[id]
+		if Providers.known[id] ~= nil then continue end
+		local path = entry.path
+		entry.due_at = nil
+		Providers.reading += 1
 		entry.busy = true
 		local started, err = pcall(tern.process.run, { "/usr/bin/head", "-c", tostring(Providers.MAX_OUT + 1), path }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+			Providers.reading -= 1
 			entry.busy = false
 			if Providers.pushed[id] ~= entry then
 				return
@@ -2714,27 +2788,16 @@ function Providers.push_step(now: number)
 			if Providers.known[id] ~= nil then
 				return
 			end
-			-- A program provider that has not answered yet keeps its slot: a
-			-- new pushed layer takes only a slot no program waits for.
-			local waiting = 0
-			for program in Providers.known do
-				if Layers.provider(program) == nil then waiting += 1 end
-			end
-			if Layers.provider(id) == nil and #Layers.view().providers + waiting >= Layers.MAX_PROVIDERS then
-				warn_once("pushed-full:" .. id, "layer file", path, "waits: all", Layers.MAX_PROVIDERS, "layer slots are taken")
-				return
-			end
 			local decoded, raw = pcall(tern.json.decode, result.stdout)
 			local why = if decoded then Layers.provider_take(id, raw, true, nil, true, true) else "no JSON object"
 			if why ~= nil then
-				-- Not remembered: the same file is tried again at the next
-				-- listing (a slot may have opened).
 				warn_once("pushed-answer:" .. id .. ":" .. why, "layer file", path, "refused:", why)
 			else
 				entry.text = result.stdout
 			end
 		end)
 		if not started then
+			Providers.reading -= 1
 			entry.busy = false
 			warn_once("pushed-spawn", "cannot run head:", tostring(err))
 		end
@@ -2742,7 +2805,8 @@ function Providers.push_step(now: number)
 end
 
 -- A disabled reader forgets its key so enabling it always reads at once.
-local function layer_due(poll: { at: number, key: string? }, key: string?, now: number, interval: number): boolean
+local function layer_due(poll: { at: number, key: string?, busy: boolean }, key: string?, now: number, interval: number): boolean
+	if key ~= nil and poll.busy then return false end
 	local changed = key ~= poll.key
 	poll.key = key
 	if key ~= nil and (changed or now - poll.at >= interval) then
@@ -2794,12 +2858,32 @@ local function run_layout(now: number)
 	end
 end
 
+-- The chip and providers have separate results and cursors. A late context
+-- read can finish after the chip turns on without overwriting its facts.
+local function run_git(now: number, dirs: { string }, shown: number, key: string?, context: boolean)
+	local poll = if context then layer_polls.context else layer_polls.git
+	local reader = poll.reader
+	if not layer_due(poll, key, now, if #reader.halves > 0 then 0 else LAYERS_S) then return end
+	local batch = Layers.git_batch(reader, dirs, shown, now)
+	if #batch == 0 then return end -- only slow folders and none due
+	spawn_layers({ "1", "0", "0", "", "" }, function(raw: any)
+		if context then
+			Layers.set_context_git(raw, batch)
+		else
+			Layers.merge(raw, { git = true, repos = false, forge = false, dirs = batch })
+		end
+		if #batch == 1 and type(raw.git) == "table" then reader.retry_at[batch[1]] = nil end
+	end, poll, table.concat(batch, "\n"), function()
+		Layers.git_timeout(reader, batch, os.time())
+	end)
+end
+
 local function run_layers(now: number)
 	if not LAYERS_REAL then
 		return
 	end
-	local on, dirs = Layers.wanted()
-	local ok_providers, failure_providers = pcall(Providers.step, now, on, dirs)
+	local on, dirs, provider_dirs, shown, fallback_dirs = Layers.wanted()
+	local ok_providers, failure_providers = pcall(Providers.step, now, on, provider_dirs, fallback_dirs)
 	if not ok_providers then
 		warn_once("providers-step", "cannot run the layer providers", tostring(failure_providers))
 	end
@@ -2807,61 +2891,30 @@ local function run_layers(now: number)
 	if not ok_pushed then
 		warn_once("pushed-step", "cannot read the pushed layers", tostring(failure_pushed))
 	end
-	-- A provider that wants git while the git chip is off gets the git read
-	-- of its own (context_git).
-	local git_wanted = not on.git and #dirs > 0 and Layers.wants_git(on)
-	if not git_wanted then
-		context_git.seen = ""
-	elseif not context_git.busy then
-		local git_key = table.concat(dirs, "\n")
-		if git_key ~= context_git.seen or now - context_git.at >= LAYERS_S then
-			context_git.seen, context_git.at = git_key, now
-			local git_args = { "1", "0", "0", "", "" }
-			for _, dir in dirs do
-				table.insert(git_args, dir)
-			end
-			spawn_layers(git_args, Layers.set_context_git, context_git)
-		end
+	local context = not on.git and #dirs > 0 and Layers.wants_git(on)
+	local folders = if on.git or context or on.forge then tostring(shown) .. "\n" .. table.concat(dirs, "\n") else nil
+	run_git(now, dirs, shown, if on.git and #dirs > 0 then folders else nil, false)
+	run_git(now, dirs, shown, if context then folders else nil, true)
+	if not have_poll.busy and (have_poll.at == -math.huge or ((on.git or on.forge or on.repos) and now - have_poll.at >= HAVE_S)) then
+		have_poll.at = now
+		spawn_layers({ "have" }, Layers.set_have, have_poll)
 	end
-	if layers_busy then
-		return
+	if layer_due(layer_polls.forge, if on.forge then folders else nil, now, FORGE_S) then
+		local batch = Layers.forge_batch(dirs, shown)
+		local args = { "0", "1", "0", "", "" }
+		table.move(batch, 1, #batch, #args + 1, args)
+		spawn_layers(args, function(raw: any)
+			Layers.merge(raw, { git = false, forge = true, repos = false, dirs = batch })
+		end, layer_polls.forge)
 	end
-	if have_at == -math.huge then
-		have_at = now
-		spawn_layers({ "have" }, Layers.set_have)
-		return
-	end
-	if (on.git or on.forge or on.repos) and now - have_at >= HAVE_S then
-		have_at = now
-		spawn_layers({ "have" }, Layers.set_have)
-		return
-	end
-	local folders = if on.git or on.forge then table.concat(dirs, "\n") else nil
+	if on.repos and layer_polls.repos.busy then return end -- no need to read discovery settings yet
 	local roots = if on.repos then layer_roots() else ""
 	local sessions = if on.repos then sessions_dir() else ""
-	local local_key = if on.git then "git\n" .. (folders or "") else ""
-	if on.repos then
-		local_key ..= "\nrepos\n" .. roots .. "\n" .. sessions
+	if layer_due(layer_polls.repos, if on.repos then roots .. "\n" .. sessions else nil, now, LAYERS_S) then
+		spawn_layers({ "0", "0", "1", roots, sessions }, function(raw: any)
+			Layers.merge(raw, { git = false, forge = false, repos = true })
+		end, layer_polls.repos)
 	end
-	local due = layer_due(layer_polls.local_facts, if local_key ~= "" then local_key else nil, now, LAYERS_S)
-	local forge = layer_due(layer_polls.forge, if on.forge then folders else nil, now, FORGE_S)
-	if not (due or forge) then
-		return
-	end
-	local asked: Contracts.LayersAsk = { git = due and on.git == true, forge = forge, repos = due and on.repos == true, dirs = dirs }
-	local args = {
-		if asked.git then "1" else "0",
-		if asked.forge then "1" else "0",
-		if asked.repos then "1" else "0",
-		roots,
-		sessions,
-	}
-	for _, dir in dirs do
-		table.insert(args, dir)
-	end
-	spawn_layers(args, function(raw: any)
-		Layers.merge(raw, asked)
-	end)
 end
 
 -- Whether a decoded `tern inspect` answer lists a window.

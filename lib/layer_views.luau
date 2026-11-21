@@ -18,13 +18,14 @@
 -- both or in neither. One order of the layers (`ui.layer_order`) sets the
 -- order of the header's widgets, the rows, the cards by layer and the
 -- layers' chips.
+local Limits = require("./layer_limits")
 local LayerViews = {}
 
 export type Choice = { shape: string?, head: { string }?, row: { string }?, opts: { [string]: string }?, place: string? }
 export type View = { shape: string }
 
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
-LayerViews.MAX_FACTS = 4
+LayerViews.MAX_FACTS = Limits.COUNT
 -- Simul's own slot entries start with `-`, which no fact id can (a
 -- provider's col ids are a-z, 0-9 and _, lib/layers.luau).
 -- A row's pseudo fact for a layer that draws lines of its own (agents'
@@ -35,16 +36,16 @@ LayerViews.LINES = "-lines"
 LayerViews.OWN = "-own"
 -- The mark of a slot you emptied.
 local NONE = "-none"
--- The most layers an order keeps.
-local MAX_ORDER = 32
 
 -- A list of ids as a sheet sends it (`a,b`) or kv keeps it: a-z, 0-9, _
--- and -, each once, at most `max`; nil for none.
-local function ids_of(v: any, max: number?): { string }?
+-- and -, each once; nil for none.
+local function ids_of(v: any): { string }?
 	local list: { any } = if type(v) == "string" then string.split(v, ",") elseif type(v) == "table" then v else {}
 	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
 	for _, id in list do
-		if type(id) == "string" and string.match(id, "^[a-z0-9_-]+$") and #id <= 32 and not table.find(out, id) and #out < (max or LayerViews.MAX_FACTS) then
+		if type(id) == "string" and #id <= 32 and string.match(id, "^[a-z0-9_-]+$") and not seen[id] then
+			seen[id] = true
 			table.insert(out, id)
 		end
 	end
@@ -66,15 +67,16 @@ local function slot_of(v: any): { string }?
 		if type(id) ~= "string" or not string.match(id, "^[a-z0-9_-]+$") or #id > 32 or table.find(out, id) then return nil end
 		if string.sub(id, 1, 1) == "-" and not MARKS[id] then return nil end
 		if id ~= LayerViews.LINES then facts += 1 end
+		if facts > LayerViews.MAX_FACTS then return nil end
 		table.insert(out, id)
 	end
-	return if #out > 0 and facts <= LayerViews.MAX_FACTS then out else nil
+	return if #out > 0 then out else nil
 end
 
--- An option's value: 1 to 12 characters (lib/layers.luau MAX_OPTION_VALUE).
+-- Keep the complete option value that goes back to the provider.
 local function opt_value(v: any): boolean
 	local n = if type(v) == "string" then utf8.len(v) else nil
-	return n ~= nil and n >= 1 and n <= 12
+	return n ~= nil and n >= 1 and n <= Limits.TEXT
 end
 
 local function mine_of(ui: any, id: string): Choice?
@@ -150,12 +152,18 @@ end
 -- then the rest in their own order.
 function LayerViews.ordered(ui: any, ids: { string }): { string }
 	local order: { string } = ui.layer_order or {}
+	if #order == 0 then return ids end
+	local remaining: { [string]: boolean } = {}
+	for _, id in ids do remaining[id] = true end
 	local out: { string } = {}
 	for _, id in order do
-		if table.find(ids, id) then table.insert(out, id) end
+		if remaining[id] then
+			table.insert(out, id)
+			remaining[id] = nil
+		end
 	end
 	for _, id in ids do
-		if not table.find(out, id) then table.insert(out, id) end
+		if remaining[id] then table.insert(out, id) end
 	end
 	return out
 end
@@ -189,7 +197,7 @@ end
 -- stored).
 function LayerViews.set(ui: any, id: string, what: string, arg: string): boolean
 	if what == "order" then
-		local ids = ids_of(arg, MAX_ORDER)
+		local ids = ids_of(arg)
 		if ids == nil then return false end
 		ui.layer_order = ids
 		return true
@@ -251,7 +259,7 @@ end
 
 -- A saved order as it came back: layer ids, or nil.
 function LayerViews.read_order(v: any): { string }?
-	return if type(v) == "table" then ids_of(v, MAX_ORDER) else nil
+	return if type(v) == "table" then ids_of(v) else nil
 end
 
 return LayerViews

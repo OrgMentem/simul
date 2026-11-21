@@ -18,8 +18,6 @@ local Layout = {}
 -- Seconds between reads, and the most bytes the host reads.
 Layout.EVERY_S = 30
 Layout.MAX_BYTES = 64 * 1024
--- The most layer ids an order keeps (lib/layer_views.luau MAX_ORDER).
-Layout.MAX_ORDER = 32
 
 export type Settings = { header_order: { string }? }
 
@@ -36,12 +34,13 @@ local function same(a: { string }?, b: { string }?): boolean
 end
 
 -- An order: a list of layer ids (a-z, 0-9, _ and -, at most 32 characters),
--- each once, at most MAX_ORDER. Nil and why when it is not one.
+-- each once. The file's byte limit bounds the list.
 local function order_of(v: any): ({ string }?, string?)
 	if type(v) ~= "table" then
 		return nil, "is not a list"
 	end
 	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
 	for i, id in v do
 		if type(i) ~= "number" then
 			return nil, "is not a list"
@@ -49,13 +48,11 @@ local function order_of(v: any): ({ string }?, string?)
 		if type(id) ~= "string" or #id > 32 or not string.match(id, "^[a-z0-9][a-z0-9_-]*$") then
 			return nil, "has an entry that is not a layer id: " .. tostring(id)
 		end
-		if table.find(out, id) then
+		if seen[id] then
 			return nil, "names " .. id .. " twice"
 		end
+		seen[id] = true
 		table.insert(out, id)
-	end
-	if #out > Layout.MAX_ORDER then
-		return nil, "names more than " .. tostring(Layout.MAX_ORDER) .. " layers"
 	end
 	return out, nil
 end

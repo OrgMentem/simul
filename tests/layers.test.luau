@@ -210,20 +210,23 @@ do
 	Layers.reset()
 	local dirs: { string } = {}
 	for i = Layers.MAX_DIRS + 5, 1, -1 do
-		table.insert(dirs, string.format("/work/%03d", i))
+		table.insert(dirs, string.format("/work/%04d", i))
 	end
 	Layers.want(1, { git = true }, dirs)
-	local _, wanted = Layers.wanted()
-	check("wanted: sorted before the directory cap", #wanted == Layers.MAX_DIRS and wanted[1] == "/work/001" and wanted[#wanted] == string.format("/work/%03d", Layers.MAX_DIRS))
+	local _, wanted, provider = Layers.wanted()
+	check("wanted: git gets every folder; only the provider request has a safety cap",
+		#wanted == #dirs and #provider == 1000 and provider[1] == "/work/0001" and provider[#provider] == "/work/1000")
 	local repo_dirs = {}
 	for _, dir in dirs do repo_dirs[dir] = true end
-	Layers.want(1, { git = true }, dirs, nil, nil, repo_dirs)
-	local promoted = string.format("/work/%03d", Layers.MAX_DIRS + 3)
-	Layers.want(2, { forge = true }, { "/z/project", promoted })
-	local _, mixed = Layers.wanted()
-	check("wanted: an existing project on any roster takes priority over repository projects",
-		#mixed == Layers.MAX_DIRS and mixed[1] == promoted and mixed[2] == "/z/project"
-			and mixed[3] == "/work/001" and mixed[#mixed] == string.format("/work/%03d", Layers.MAX_DIRS - 2))
+	local promoted = string.format("/work/%04d", Layers.MAX_DIRS + 3)
+	-- The first roster shows two repo-only cards. The second shows an
+	-- existing project and also holds `promoted` as a hidden project.
+	Layers.want(1, { git = true }, dirs, nil, nil, repo_dirs, nil, nil, { [promoted] = true, ["/work/0002"] = true })
+	Layers.want(2, { forge = true }, { "/z/shown", "/z/hidden", promoted }, nil, nil, nil, nil, nil, { ["/z/shown"] = true })
+	local _, mixed, capped, shown = Layers.wanted()
+	check("wanted: any roster can supply each priority; paths break ties within each group",
+		#mixed == #dirs + 2 and #capped == 1000 and shown == 3
+			and table.concat(capped, ",", 1, 5) == promoted .. ",/z/shown,/work/0002,/z/hidden,/work/0001")
 end
 
 -- Provider ids: a file name part a roster may save, never a built-in. ----------
@@ -246,9 +249,9 @@ do
 	raw.dirs["relative/dir"] = { bits = { { text = "1" } } }
 	raw.dirs["/work/empty"] = { bits = {} }
 	raw.dirs["/work/blank"] = { bits = { { text = "   " }, { text = 3 } } }
-	raw.dirs["/work/long"] = { bits = {
-		{ text = "a\nb" }, { text = string.rep("x", 40), tone = "loud" }, { text = "3" }, { text = "4" }, { text = "5" },
-	} }
+	local bits = { { text = "a\nb" }, { text = string.rep("界", 201), tone = "loud" } }
+	for i = 3, 65 do table.insert(bits, { text = tostring(i) }) end
+	raw.dirs["/work/long"] = { bits = bits }
 	raw.dirs["/work/calm"] = { bits = { { text = "2 open" } }, quiet = true }
 	raw.dirs["/work/odd"] = { bits = { { text = "1 open" } }, quiet = "yes" }
 	check("provider: a valid answer is taken", Layers.provider_take("tracker", raw, true) == nil)
@@ -257,9 +260,9 @@ do
 	check("provider: relative folders and folders with no facts drop",
 		p.dirs["relative/dir"] == nil and p.dirs["/work/empty"] == nil and p.dirs["/work/blank"] == nil and p.dirs["/work/a"] ~= nil)
 	local long = p.dirs["/work/long"]
-	check("provider: at most MAX_BITS facts", long ~= nil and #long.bits == Layers.MAX_BITS)
-	check("provider: control characters become spaces, long text is cut, an unknown tone drops",
-		long.bits[1].text == "a b" and utf8.len(long.bits[2].text) == Layers.MAX_BIT and string.sub(long.bits[2].text, -3) == "…" and long.bits[2].tone == nil)
+	check("provider: keep the first 64 facts in order", long ~= nil and #long.bits == 64 and long.bits[64].text == "64")
+	check("provider: replace controls, cut long UTF-8 text at a character boundary, drop an unknown tone",
+		long.bits[1].text == "a b" and long.bits[2].text == string.rep("界", 199) .. "…" and long.bits[2].tone == nil)
 	check("provider: a known tone stays", p.dirs["/work/a"].bits[1].tone == "bad")
 	check("provider: quiet only when exactly true", p.dirs["/work/calm"].quiet == true and p.dirs["/work/odd"].quiet == nil and p.dirs["/work/a"].quiet == nil)
 	local rev = Layers.rev()
@@ -275,15 +278,16 @@ do
 	check("provider: providers sort by id", Layers.view().providers[1].id == "alpha" and Layers.view().providers[2].id == "tracker")
 	Layers.provider_drop("tracker")
 	check("provider: a dropped provider leaves the store", Layers.provider("tracker") == nil and #Layers.view().providers == 1)
-	for i = 1, Layers.MAX_PROVIDERS do
+	for i = 1, 70 do
 		Layers.provider_take("p" .. i, answer(), false)
 	end
-	check("provider: no more than MAX_PROVIDERS", #Layers.view().providers == Layers.MAX_PROVIDERS)
+	check("provider: registration has no count cap", #Layers.view().providers == 71 and Layers.provider("p70") ~= nil)
 end
 
 -- Forge counts a provider fills: only the folders asked, Simul's own win. -------
 do
 	Layers.reset()
+	Layers.want(1, { forge = true }, { "/work/a", "/work/b", "/work/c", "/work/new" })
 	check("forge: no folder is missing before Simul's own read", #Layers.forge_missing({ "/work/a", "/work/b" }) == 0)
 	Layers.merge({ forge = { ["/work/a"] = { pr = 1, is = 1 } } }, { git = false, forge = true, repos = false, dirs = { "/work/a", "/work/b", "/work/c" } })
 	local missing = Layers.forge_missing({ "/work/a", "/work/b", "/work/c", "/work/new" })
@@ -311,13 +315,89 @@ do
 	check("forge: dropping the provider drops its counts and its source", Layers.view().forge["/work/b"] == nil and not Layers.view().have.forge)
 end
 
+-- Toggle the last polling chip without a new Forge read. Both sources'
+-- counts return at once for folders an open roster still holds.
+do
+	Layers.reset()
+	local own, fallback, departed = "/own", "/fallback", "/departed"
+	local dirs = { own, fallback, departed }
+	Layers.want(1, { forge = true }, dirs)
+	Layers.merge({ forge = { [own] = { pr = 3, is = 0 }, [departed] = { pr = 9, is = 0 } } },
+		{ git = false, repos = false, forge = true, dirs = dirs })
+	Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", forge = { [fallback] = { pr = 2, is = 0 } } },
+		true, Layers.forge_missing(dirs))
+	Layers.want(1, {}, { own })
+	Layers.want(2, {}, { fallback })
+	local _, polls = Layers.wanted()
+	check("forge: turning off the last chip stops polling", #polls == 0)
+	local on = { forge = true, agents = false, history = false }
+	Layers.want(1, on, { own })
+	Layers.wanted()
+	local cells = require("../lib/facts").columns({ layers = Layers.view(), on = on, now = 1 } :: any)[1].cells
+	check("forge: both counts reappear without a read; the departed folder stays absent",
+		cells[own] ~= nil and cells[own].bits[1].text == "3 PRs" and cells[fallback] ~= nil
+			and cells[fallback].bits[1].text == "2 PRs" and cells[departed] == nil)
+end
+
+-- A partial forge answer updates just its current batch. Both shown and
+-- hidden folders eventually get a read even if the shown group exceeds 64.
+do
+	Layers.reset()
+	local dirs, shown_dirs = {}, {}
+	for i = 1, 171 do
+		local dir = string.format("/work/%03d", i)
+		table.insert(dirs, dir)
+		if i <= 81 then shown_dirs[dir] = true end
+	end
+	Layers.want(1, { forge = true }, dirs, nil, nil, nil, nil, nil, shown_dirs)
+	local _, ordered, _provider, shown = Layers.wanted()
+	local seen, scheduled = {}, {}
+	for run = 1, 8 do
+		local batch = Layers.forge_batch(ordered, shown)
+		check("forge: batch " .. run .. " uses exactly the API budget", #batch == 64)
+		local rows, unique = {}, {}
+		for _, dir in batch do
+			assert(not unique[dir])
+			unique[dir], seen[dir] = true, true
+			if run == 1 then assert(shown_dirs[dir]) end
+			if dir ~= dirs[2] then rows[dir] = { pr = run, is = 0 } end
+		end
+		Layers.merge({ forge = rows }, { git = false, repos = false, forge = true, dirs = batch })
+		if run == 1 then
+			check("forge: fallback waits for coverage", table.concat(Layers.forge_missing(dirs), ",") == dirs[2])
+		end
+		scheduled = batch
+	end
+	local all = true
+	for _, dir in dirs do
+		all = all and seen[dir] == true and (dir == dirs[2] or Layers.view().forge[dir] ~= nil)
+	end
+	check("forge: both groups rotate without losing earlier counts", all)
+	Layers.merge({ forge = {} }, { git = false, forge = true, repos = false, dirs = { dirs[1] } })
+	check("forge: an unanswered reread clears only the queried count",
+		Layers.view().forge[dirs[1]] == nil and Layers.view().forge[dirs[3]] ~= nil and Layers.forge_missing({ dirs[1] })[1] == dirs[1])
+	local fallback = { simul_layer = 1, label = "Tracker", forge = { [dirs[2]] = { pr = 8, is = 0 } } }
+	Layers.provider_take("tracker", fallback, true, { dirs[2] })
+	check("forge: a previously covered miss still accepts fallback", Layers.view().forge[dirs[2]].pr == 8)
+	Layers.want(1, { forge = true }, { dirs[3] })
+	local departed = scheduled[#scheduled]
+	Layers.merge({ forge = { [departed] = { pr = 99, is = 0 } } }, { git = false, forge = true, repos = false, dirs = scheduled })
+	Layers.provider_take("tracker", fallback, true, { dirs[2] })
+	check("forge: a late batch and a late provider answer cannot restore departed rows",
+		Layers.view().forge[departed] == nil and Layers.view().forge[dirs[2]] == nil and #Layers.forge_missing({ dirs[2] }) == 0)
+	Layers.want(1, { forge = true }, dirs)
+	Layers.wanted()
+	check("forge: a returning folder needs a new read before fallback", #Layers.forge_missing({ dirs[2] }) == 0)
+end
+
 -- Values and views (docs/reference/layer-providers.md): optional, checked,
 -- and dropped rather than refused when out of shape.
 do
 	Layers.reset()
 	local trend: { number } = {}
-	for i = 1, 40 do table.insert(trend, i) end
-	local raw = {
+	for i = 1, 500 do table.insert(trend, i) end
+	trend[500] = 500.125
+	local raw: any = {
 		simul_layer = 1, label = "Usage",
 		cols = { { id = "cost", label = "7 days", kind = "money" }, { id = "cache", label = "Cache", kind = "meter" }, { id = "days", label = "Per day", kind = "trend" },
 			{ id = "Bad Id", label = "x" }, { id = "cost", label = "again" }, { id = "nolabel" }, { id = "-own", label = "Mark" } },
@@ -333,8 +413,29 @@ do
 	check("values: a total needs a label and a value", #p.totals == 1 and p.totals[1].tone == "warn")
 	check("values: the view is kept, its bar naming a col; an old span is ignored", p.view.shape == "bars" and (p.view :: any).span == nil and p.view.bar == "cost" and p.view.place == "line")
 	local vals = p.dirs["/w/a"].vals
-	check("values: a meter is clamped, a trend keeps its last points, unknown values go",
-		vals.cost == 23.5 and vals.cache == 1 and #vals.days == Layers.MAX_TREND and vals.days[1] == 11 and vals.other == nil)
+	check("values: clamp the meter and ignore unknown values", vals.cost == 23.5 and vals.cache == 1 and vals.other == nil)
+	local days = vals.days
+	check("trend: 500 points yield 29 history averages and the exact latest reading", #days == 30 and days[1] == 9
+		and days[2] == 26 and days[29] == 490.5 and days[30] == 500.125)
+	table.insert(trend, 501)
+	Layers.provider_take("usage", raw, true)
+	days = (Layers.provider("usage") :: any).dirs["/w/a"].vals.days
+	check("trend: average only the newest 500 readings", #days == 30 and days[1] == 10 and days[30] == 501)
+	table.clear(trend)
+	for i = 1, 30 do trend[i] = i * i end
+	Layers.provider_take("usage", raw, true)
+	days = (Layers.provider("usage") :: any).dirs["/w/a"].vals.days
+	check("trend: a drawable series stays unchanged", table.concat(days, ",") == table.concat(trend, ","))
+	raw.dirs["/w/a"].vals.days = { 12, math.huge, 15 }
+	Layers.provider_take("usage", raw, true)
+	days = (Layers.provider("usage") :: any).dirs["/w/a"].vals.days
+	check("trend: a nonfinite point ends the usable history", #days == 1 and days[1] == 12)
+	local extremes = table.create(59, 1.7e308)
+	extremes[2] = -extremes[1]
+	raw.dirs["/w/a"].vals.days = extremes
+	Layers.provider_take("usage", raw, true)
+	days = (Layers.provider("usage") :: any).dirs["/w/a"].vals.days
+	check("trend: bucket averages stay finite for opposite and equal extremes", days[1] == 0 and days[2] == extremes[3])
 	raw.view = { shape = "pie", span = 7, bar = "nope", place = "head" }
 	raw.cols = "x"
 	Layers.provider_take("usage", raw, true)
@@ -380,6 +481,49 @@ do
 	check("values: a describe call keeps the last run's cols and view with its folders", kept.cols ~= nil and #kept.cols == 3 and kept.view.facts ~= nil and kept.dirs["/w/a"] ~= nil)
 	Layers.provider_take("lead", { simul_layer = 1, label = "Lead", cols = { { id = "_cost", label = "Cost" } } }, false)
 	check("values: a col id may start with _ (version 1)", (Layers.provider("lead") :: any).cols[1].id == "_cost")
+end
+
+-- Safety bounds count entries and UTF-8 characters, not screen space or bytes.
+do
+	Layers.reset()
+	local text = string.rep("界🌱", 100)
+	local key = string.rep("🔑", 200)
+	local clipped = string.rep("界🌱", 99) .. "界…"
+	local raw: any = { simul_layer = 2, label = text, cols = {}, totals = {}, actions = {}, options = {}, view = {}, dirs = {} }
+	local cell: any = { bits = { { text = text } }, vals = {}, items = {} }
+	local picks: { string } = {}
+	local values = { text .. "x", text }
+	for i = 1, 65 do
+		local id = string.format("c%02d", i)
+		raw.cols[i] = { id = id, label = text }
+		cell.vals[id] = i
+		raw.totals[i] = { label = text, value = text, sub = text .. "x" }
+		raw.actions[i] = { kind = "refresh", key = if i == 1 then key else id, label = text }
+		cell.items[i] = { text = text, key = if i == 1 then key else id, sub = text }
+		raw.options[id] = { label = text, values = values, default = text }
+		table.insert(values, id)
+		table.insert(picks, 1, id)
+	end
+	raw.view = { facts = picks, head = picks }
+	cell.items[1].actions = raw.actions
+	cell.actions = raw.actions
+	raw.dirs["/work/a"] = cell
+	Layers.provider_take("wide", raw, true)
+	local p = Layers.provider("wide") :: any
+	local a = p.dirs["/work/a"]
+	check("provider: 64 cols and their values, no value for the 65th", #p.cols == 64 and p.cols[64].id == "c64"
+		and a.vals.c64 == 64 and a.vals.c65 == nil)
+	check("provider: row and header keep all 64 available picks in their requested order", #p.view.facts == 64
+		and p.view.facts[1] == "c64" and p.view.facts[64] == "c01" and table.concat(p.view.head, ",") == table.concat(p.view.facts, ","))
+	check("provider: accept 64 totals and 64 items", #p.totals == 64 and #a.items == 64 and a.items[64].key == "c64")
+	check("provider: accept 64 actions at each level", #p.actions == 64 and #a.actions == 64 and #a.items[1].actions == 64)
+	check("provider: 64 options by id, each with the first 64 valid choices", #p.options == 64 and p.options[64].id == "c64"
+		and #p.options[1].values == 64 and p.options[1].values[64] == "c63")
+	check("provider: keep 200 UTF-8 characters in labels, facts, and figures", p.label == text and p.cols[1].label == text
+		and a.bits[1].text == text and p.totals[1].label == text and p.totals[1].value == text and p.totals[1].sub == clipped)
+	check("provider: keep 200 UTF-8 characters in items, keys, and option values", a.items[1].text == text and a.items[1].sub == text
+		and a.items[1].key == key and p.actions[1].key == key and p.actions[1].label == text and p.options[1].label == text
+		and p.options[1].values[1] == text and p.options[1].default == text)
 end
 
 -- Context: what a provider asks for in `wants`, for its folders. ----------------
@@ -535,7 +679,7 @@ do
 	local p = Layers.provider("rumen") :: C.LayerProvider
 	local cols = p.cols :: { C.LayerCol }
 	check("v2: a stack of two amounts is kept", table.concat(cols[1].stack or {}, ",") == "own,above")
-	check("v2: a stack with a trend part or more than three parts is dropped", cols[5].stack == nil and cols[6].stack == nil)
+	check("v2: a trend or another stack cannot be a stack part", cols[5].stack == nil and cols[6].stack == nil)
 	check("v2: the mark comes with a stacked col", p.view ~= nil and p.view.mark ~= nil and p.view.mark.value == 24000 and p.view.mark.label == "Budget 24k")
 	local head = p.actions or {}
 	check("v2: the header keeps a refresh and a draft with its own folder, not one without", #head == 2 and head[1].kind == "refresh" and head[1].icon == "refresh" and head[2].cwd == "/work")
@@ -549,13 +693,23 @@ do
 	check("v2: an item's second action with the same key and a draft with a relative folder are dropped", #item_acts == 1 and item_acts[1].key == "fix")
 	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen" }, false)
 	check("v2: a describe answer keeps the last run's header actions", #((Layers.provider("rumen") :: C.LayerProvider).actions or {}) == 2)
-	local many: any = v2(2)
-	many.dirs["/work/a"].items = {}
-	for n = 1, 12 do table.insert(many.dirs["/work/a"].items, { text = "item " .. n }) end
-	many.dirs["/work/a"].actions = { { kind = "refresh" }, { kind = "refresh" }, { kind = "refresh" }, { kind = "refresh" } }
-	Layers.provider_take("rumen", many, true)
-	local big = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"]
-	check("v2: at most 8 items and 3 actions", #(big.items or {}) == 8 and #(big.actions or {}) == 3)
+	local stacks = v2(2)
+	local parts: { string } = {}
+	stacks.cols = {}
+	for i = 1, 9 do
+		local id = "part" .. i
+		stacks.cols[i] = { id = id, label = id }
+		table.insert(parts, id)
+	end
+	local eight = table.clone(parts)
+	table.remove(eight)
+	stacks.cols[10] = { id = "eight", label = "Eight", stack = eight }
+	stacks.cols[11] = { id = "nine", label = "Nine", stack = parts }
+	stacks.cols[12] = { id = "one", label = "One", stack = { parts[1] } }
+	Layers.provider_take("rumen", stacks, true)
+	local parsed = (Layers.provider("rumen") :: C.LayerProvider).cols :: { C.LayerCol }
+	check("v2: an eight-part stack keeps its order; nine parts and a single part do not form stacks",
+		table.concat(parsed[10].stack or {}, ",") == "part1,part2,part3,part4,part5,part6,part7,part8" and parsed[11].stack == nil and parsed[12].stack == nil)
 	Layers.provider_take("rumen", v2(1), true)
 	local old = Layers.provider("rumen") :: C.LayerProvider
 	local old_cell = old.dirs["/work/a"]

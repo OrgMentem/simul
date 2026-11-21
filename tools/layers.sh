@@ -4,13 +4,14 @@
 # only assemble one JSON object on stdout. Git never refreshes the index.
 # The layer providers (docs/reference/layer-providers.md) add the rest.
 #
-#   layers.sh GIT FORGE REPOS ROOTS SESSIONS [DIR...]
+#   layers.sh GIT FORGE REPOS ROOTS SESSIONS [FORGE_DIR...] < git-folders
 #   layers.sh have
 #
 # GIT, FORGE, REPOS are 1 or 0. ROOTS is a colon-separated list of folders
 # whose repos can become project cards. Look one level below each root, or
 # one more level inside a folder without .git. SESSIONS is omp's session
-# directory. DIR... are the card folders.
+# directory. Git reads one folder per line on stdin. Only the current forge
+# batch goes in argv, so large git reads do not exceed the argument limit.
 # `have` says whether this machine can read a forge: {"forge":bool}.
 #
 # Forge counts come, per card folder, from the forge its origin names: GitHub
@@ -44,14 +45,11 @@ tmp=$(mktemp -d /tmp/ar-layers.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
 
-# Git and forge read only the requested card folders.
-for d in "$@"; do printf '%s\n' "$d"; done | sort -u >"$tmp/cards"
-
 # Git gives changed paths (including each untracked file), commits to push,
 # and the last commit. Without origin/HEAD, main and master count as defaults.
 : >"$tmp/git"
 if [ "$want_git" = 1 ]; then
-	while IFS= read -r d; do
+	while IFS= read -r d || [ -n "$d" ]; do
 		[ -e "$d/.git" ] || continue
 		s=$(git --no-optional-locks -C "$d" status --porcelain=v2 --branch --untracked-files=all 2>/dev/null) || continue
 		b=$(printf '%s\n' "$s" | sed -n 's/^# branch\.head //p')
@@ -74,7 +72,7 @@ if [ "$want_git" = 1 ]; then
 		n=$(printf '%s\n' "$s" | grep -vc '^#')
 		t=$(git --no-optional-locks -C "$d" log -1 --format=%ct 2>/dev/null)
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$d" "$b" "$def" "$n" "$a" "${t:-0}" >>"$tmp/git"
-	done <"$tmp/cards"
+	done
 fi
 
 # A .git file (worktree) counts too. The globs skip dot folders at both
@@ -155,7 +153,7 @@ if [ "$want_forge" = 1 ]; then
 	command -v gh >/dev/null 2>&1 && have_gh=1
 	q=''
 	i=0
-	while IFS= read -r d; do
+	for d do
 		url=$(git --no-optional-locks -C "$d" config --get remote.origin.url 2>/dev/null) || continue
 		# https://host[:port]/owner/repo, ssh://user@host[:port]/owner/repo, user@host:owner/repo
 		# shellcheck disable=SC2046
@@ -175,7 +173,7 @@ if [ "$want_forge" = 1 ]; then
 				>"$tmp/forge.fj.$i" ) &
 			i=$((i + 1))
 		fi
-	done <"$tmp/cards"
+	done
 	if [ -n "$q" ]; then
 		# A missing repo makes gh exit 1 with the other repos' data still on stdout.
 		gh api graphql -f query="{$q }" 2>/dev/null |

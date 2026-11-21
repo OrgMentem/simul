@@ -145,8 +145,7 @@ end
 -- 2026-11-01: rows of cards left holes under the short ones). The heights are
 -- estimates in pixels from what a card holds. projects.css lays the columns
 -- side by side on a wide window and dissolves them on a narrower one
--- (`display: contents`), where `ar-ord-<i>` puts the cards back in their
--- own order.
+-- (`display: contents`), where the cards' ordinals restore reading order.
 Projects.COLUMNS = 3
 local HEIGHT = { head = 41, line = 28, open = 330, gap = 14, item = 30 }
 
@@ -218,32 +217,61 @@ end
 -- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
 -- `is-accent`, `is-strong`). The built-ins keep their node keys.
 local BIT_KEY: { [string]: string } = { branch = "br", dirty = "d", push = "a", pr = "pr", issue = "is" }
-local function bit_nodes(cell: Facts.Cell): { any }
-	local out: { any } = {}
-	for i, b in cell.bits do
+local function fact_range(bits: { Facts.Bit }, first: number, last: number): { any }
+	local out: { any } = table.create(last - first + 1)
+	for i = first, last do
+		local b = bits[i]
 		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "")
 		local key = BIT_KEY[b.kind or ""]
 		if key ~= nil then
 			for j = 1, i - 1 do
-				if cell.bits[j].kind == b.kind then key = nil; break end
+				if bits[j].kind == b.kind then key = nil; break end
 			end
 		end
-		table.insert(out, U.text(class, b.text, key or tostring(i)))
+		table.insert(out, U.el("span", { class = class, text = b.text, title = b.text, key = key or tostring(i) }))
 	end
 	return out
+end
+local function bit_nodes(cell: Facts.Cell): { any }
+	return fact_range(cell.bits, 1, #cell.bits)
 end
 Projects.bit_nodes = bit_nodes
 Projects.column = column
 
--- Each layer whose header slot has facts puts a widget beside the name:
--- its icon and those facts, in the layout file's `header_order`
--- (lib/layout.luau), else in the layers' order (lib/layer_views.luau). The
--- name gives way first, then the widgets past the room wrap out of sight
--- (`.ar-pfacts`). A tap on a widget of a layer with a tap of its own (git:
--- the git block) does that; elsewhere it folds the card, as the header
--- does.
-local function header_widgets(cwd: string, ctx: C.ViewCtx): { any }
-	local out: { any } = {}
+local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string): any
+	return U.el("span", {
+		class = "ar-hwidget" .. (if cell.act ~= nil then " is-go" else ""),
+		key = prefix .. col.id,
+		title = col.label .. ": " .. cell.title,
+		actions = if cell.act ~= nil then { click = cell.act } else nil,
+	}, {
+		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
+		U.div("ar-lbits", fact_range(bits, first, last), "bits"),
+	})
+end
+
+-- Four facts share the sticky title line across all layers. A disclosure
+-- opens only the remaining facts. It never repeats the preview below.
+local HEAD_FACTS = 4
+function Projects.toggle_header_facts(ui: C.Ui, name: string)
+	local open = ui.header_facts_open or {}
+	ui.header_facts_open = open
+	local folded = ui.folded
+	if folded ~= nil and folded[name] then
+		folded[name] = nil
+		open[name] = true
+	else
+		open[name] = if open[name] then nil else true
+	end
+end
+
+local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?)
+	local cwd, name = project.cwd, project.name
+	if cwd == nil then return nil, nil end
+	local open = ctx.ui.header_facts_open ~= nil and ctx.ui.header_facts_open[name] and not (ctx.ui.folded and ctx.ui.folded[name])
+	local count = 0
+	local preview: { any } = {}
+	local rest: { any }? = nil
 	local cols = columns(ctx)
 	local header_order = require("./layout").header_order()
 	if header_order ~= nil then
@@ -261,26 +289,24 @@ local function header_widgets(cwd: string, ctx: C.ViewCtx): { any }
 		if cell == nil then continue end
 		local bits = cell.head
 		if bits == nil or #bits == 0 then continue end
-		local shown = table.clone(cell)
-		shown.bits = bits
-		table.insert(out, U.el("span", {
-			class = "ar-hwidget" .. (if cell.act ~= nil then " is-go" else ""),
-			key = "w-" .. col.id,
-			title = col.label .. ": " .. cell.title,
-			actions = if cell.act ~= nil then { click = cell.act } else nil,
-		}, {
-			U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-			U.div("ar-lbits", bit_nodes(shown), "bits"),
+		local shown = math.clamp(HEAD_FACTS - count, 0, #bits)
+		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-")) end
+		if open and shown < #bits then
+			if rest == nil then rest = {} end
+			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-"))
+		end
+		count += #bits
+	end
+	if count == 0 then return nil, nil end
+	if count > HEAD_FACTS then
+		local more = tostring(count - HEAD_FACTS)
+		table.insert(preview, U.el("button", {
+			key = "fact-count", class = "ar-pfact-count", text = if open then "Less" else "+" .. more,
+			title = (if open then "Hide " else "Show ") .. more .. " more facts",
+			actions = { click = "header-facts=" .. name },
 		}))
 	end
-	return out
-end
-
-local function header_facts(cwd: string?, ctx: C.ViewCtx): any?
-	if cwd == nil then return nil end
-	local kids = header_widgets(cwd, ctx)
-	if #kids == 0 then return nil end
-	return U.el("span", { class = "ar-pfacts", key = "widgets" }, kids)
+	return U.div("ar-pfact-preview", preview, "preview"), if rest ~= nil then U.div("ar-pfacts", rest, "widgets") else nil
 end
 
 -- What a project card draws under its header, one section per layer in the
@@ -298,7 +324,7 @@ local function sections(cwd: string?, ctx: C.ViewCtx): { Section }
 			continue
 		end
 		local cell = if cwd ~= nil then col.cells[cwd] else nil
-		if cell == nil or #cell.bits == 0 then continue end
+		if cell == nil or (#cell.bits == 0 and not (cell.actions and #cell.actions > 0) and not (cell.items and #cell.items > 0)) then continue end
 		for _, id in col.slots.row do
 			if id ~= LayerViews.LINES then
 				table.insert(out, { col = col, cell = cell, lines = false })
@@ -321,7 +347,7 @@ end
 local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name: string, ctx: C.ViewCtx): any
 	local kids: { any } = {
 		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-		U.text("ar-lrow-name", col.label, "name"),
+		U.el("span", { class = "ar-lrow-name", text = col.label, title = col.label, key = "name" }),
 	}
 	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
 	-- The folder's actions, then its items under the row (Health's failing
@@ -329,7 +355,7 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name:
 	local acts = Shapes.actions(col, cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
-	local items = Shapes.items(col, cwd, cell, row_act(cell, name))
+	local items = Shapes.items(col, cwd, cell, row_act(cell, name), ctx.ui)
 	local node = U.el("div", {
 		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
 		key = if #items > 0 then "row" else "lr-" .. col.id,
@@ -391,7 +417,11 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	local cwd = box.project.cwd
 	for _, s in sections(cwd, ctx) do
 		if not s.lines then
-			h += HEIGHT.line + #(if s.cell ~= nil then s.cell.items or {} else {}) * HEIGHT.item
+			h += HEIGHT.line
+			if cwd and s.cell and s.cell.items then
+				local count, more = Shapes.visible_items(s.col.id, cwd, #s.cell.items, ctx.ui)
+				h += (count + (if more then 1 else 0)) * HEIGHT.item
+			end
 		elseif s.col.id == "agents" then
 			for _, agent in box.rows do
 				h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
@@ -471,15 +501,17 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 		end
 	end
 	-- Columns and ordinals restart in each area: its grid is its own, and
-	-- projects.css orders a narrow layout by ordinal (`ar-ord-<i>`, to 40).
+	-- projects.css orders a narrow layout by the card's ordinal.
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
 	local previous: string? = nil
 	local ord = 0
 	for _, box in boxes do
 		if box.group ~= previous then
 			previous = box.group
-			heights = table.create(Projects.COLUMNS, 0)
 			ord = 0
+		end
+		if ord % LayerCards.BAND == 0 then
+			for k = 1, Projects.COLUMNS do heights[k] = 0 end
 		end
 		ord += 1
 		local col = 1
@@ -523,8 +555,11 @@ local function group_key(name: string): string
 end
 
 local function box_path(box: Box, path: string): string
-	if box.group == nil then return path end
-	return (string.gsub(path, "%.inner%.", ".inner." .. group_key(box.group) .. ".body.cols.", 1))
+	local prefix = LayerCards.band_prefix(box.ord)
+	if box.group ~= nil then prefix = group_key(box.group) .. ".body." .. (if prefix == "" then "cols." else prefix) end
+	if prefix == "" then return path end
+	local root = "main.app.body.projects.inner."
+	return root .. prefix .. string.sub(path, #root + 1)
 end
 
 -- Header --------------------------------------------------------------------------
@@ -567,7 +602,7 @@ end
 -- on it but its buttons (the plus keeps its own act). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
 -- never meets the fold alone.
-local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?): any
+local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?, widgets: any?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
@@ -589,7 +624,6 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 		name_node.p.title = "Open the project's page"
 	end
 	table.insert(children, name_node)
-	local widgets = header_facts(project.cwd, ctx)
 	if widgets ~= nil then table.insert(children, widgets) end
 	if fold then
 		local summary = Projects.summary(box.rows)
@@ -610,8 +644,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 		)
 	end
 	local node = U.el("div", {
-		-- `has-widgets`: the widgets keep their facts whole (projects.css).
-		class = "ar-phead" .. (if widgets ~= nil then " has-widgets" else ""),
+		class = "ar-phead",
 		key = "head",
 		title = if fold then "Expand the card" else "Collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
@@ -758,12 +791,11 @@ local function project_parts(children: { any }, menu: { any }?): { any }
 end
 
 -- A project card: the plain band of a card header and the plain line. Its
--- class names its colour (`is-c<n>`, for the mark's tile) and its order
--- (`ar-ord-<i>`, for the narrow layout where the columns dissolve); a folded
--- card is its header alone (`is-folded`).
+-- class names its colour (`is-c<n>`, for the mark's tile); a folded card
+-- is its header alone (`is-folded`).
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
-	local class = "ar-pbox ar-ord-" .. tostring(box.ord)
+	local class = "ar-pbox" .. LayerCards.order_class(box.ord)
 	if project.name == "" then
 		class ..= " is-unknown"
 	else
@@ -773,7 +805,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
 	local primary = Page.primary(ctx, project)
 	local new_here = if primary ~= nil then "new-here=" .. primary else nil
-	local children: { any } = { header(box, ctx, menu, new_here) }
+	local summary, details = header_facts(project, ctx)
+	local children: { any } = { header(box, ctx, menu, new_here, summary) }
+	if details ~= nil then table.insert(children, details) end
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))
 	end
@@ -870,18 +904,22 @@ local function empty_state(list: C.List?): any
 	}, "empty")
 end
 
+local function project_grid(boxes: { Box }, ctx: C.ViewCtx, other: any?, other_col: number?): { any }
+	return LayerCards.grid(#boxes, Projects.COLUMNS, function(stacks, first, last)
+		for i = first, last do
+			local box = boxes[i]
+			table.insert(stacks[box.col], box_node(box, ctx))
+		end
+		if other ~= nil and last == #boxes then table.insert(stacks[other_col :: number], other) end
+	end, boxes[1] ~= nil and boxes[1].group ~= nil)
+end
+
 -- The view (key `projects`, in every state); roster.luau puts it in
 -- `main.app.body`.
 local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 	local children: { any } = {}
 	for _, group in groups do
-		local columns: { { any } } = {}
-		for k = 1, Projects.COLUMNS do columns[k] = {} end
-		for _, box in group.boxes do table.insert(columns[box.col], box_node(box, ctx)) end
-		local cols: { any } = {}
-		for k, cards in columns do table.insert(cols, U.div("ar-pcol", cards, "c" .. tostring(k))) end
-		local body: { any } = {}
-		if #group.boxes > 0 then table.insert(body, U.div("ar-pgcols", cols, "cols")) end
+		local body = if #group.boxes > 0 then project_grid(group.boxes, ctx, nil, nil) else {}
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
@@ -944,24 +982,13 @@ function Projects.render(ctx: C.ViewCtx): any
 	if #boxes == 0 and other == nil then
 		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "The filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
-	local columns: { { any } } = {}
-	for k = 1, Projects.COLUMNS do
-		columns[k] = {}
-	end
-	for _, box in boxes do
-		table.insert(columns[box.col], box_node(box, ctx))
-	end
+	local col = 1
 	if other ~= nil then
-		local col = 1
 		for k = 2, Projects.COLUMNS do
 			if heights[k] < heights[col] then col = k end
 		end
-		table.insert(columns[col], other_card(other, ctx))
 	end
-	local children: { any } = {}
-	for k, cards in columns do
-		table.insert(children, U.div("ar-pcol", cards, "c" .. tostring(k)))
-	end
+	local children = project_grid(boxes, ctx, if other ~= nil then other_card(other, ctx) else nil, col)
 	return U.keep_scroll("ar-projects", children, "projects", ctx.ui.search_open == true)
 end
 

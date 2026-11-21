@@ -138,7 +138,7 @@ function Sheet.card(ui: any, layer: Top.Layer, col: any): any
 		U.div("ar-lcard-h", {
 			U.el("button", { key = "back", class = "ar-lcard-b", title = "Back to the layers", attrs = { ["aria-label"] = "Back to the layers" }, actions = { click = "layer-edit=back" } }, { U.icon("arrow-left") }),
 			U.icon(layer.icon),
-			U.text("ar-lcard-n", layer.label, "n"),
+			U.el("span", { class = "ar-lcard-n", text = layer.label, title = layer.label, key = "n" }),
 			U.el("button", { key = "x", class = "ar-lcard-b", title = "Close", attrs = { ["aria-label"] = "Close" }, actions = { click = "layer-edit=close" } }, { U.icon("x") }),
 		}, "head"),
 	}
@@ -200,6 +200,10 @@ end
 -- nil.
 function Sheet.act(ui: any, act: string, value: string): string?
 	if act == "layers" then
+		if string.sub(value, 1, 6) == "items:" then
+			require("./v_layer_shapes").expand(ui, string.sub(value, 7))
+			return nil
+		end
 		-- Reorder and Done keep the chips up.
 		if value == "reorder" or value == "done" then
 			ui.layers_reorder = if value == "reorder" then true else nil

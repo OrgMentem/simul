@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.206.0
+
+- Every installed layer program and pushed file can have a chip. Simul runs
+  up to four programs at a time. Waiting fact requests keep their place
+  when a program needs to describe its chip again. Provider requests put
+  visible cards first and can include 1,000 folders. Git and Forge each
+  check up to 64 folders per batch and keep the results of earlier batches.
+  A Git folder that times out on its own keeps its last result and
+  retries separately without holding up the other folders.
+- Layer facts, buttons and totals wrap. Select **N more** to read past
+  eight items. Project names stay visible when you scroll a table sideways.
+  Project headers stay on one line, even with a long selection of facts.
+  Hover over clipped text to read it in full.
+  Providers can supply up to 64 entries per list and 200 characters per
+  text field. Stacked bars support eight parts. Trend charts average up
+  to 500 samples and keep the final value exact.
+  [Layer provider reference](docs/reference/layer-providers.md#safety-bounds)
+
 ## Changes in 0.205.0
 
 - **More for layer providers.** A provider can ask in `wants` for

@@ -27,7 +27,7 @@ touch "$relative/2026-11-21T01-00Z_a.jsonl" "$relative/2026-09-30T04-00Z_b.jsonl
 
 # Duplicate roots must not duplicate repos or calls to git log. One discovered
 # repo is also a card, so its discovery row reuses the card's commit time.
-GIT_TRACE="$tmp/trace" sh tools/layers.sh 1 0 1 "$root:$root:${outside%/*}" "$sessions" "$direct" >"$tmp/out"
+GIT_TRACE="$tmp/trace" sh tools/layers.sh 1 0 1 "$root:$root:${outside%/*}" "$sessions" <<<"$direct" >"$tmp/out"
 jq -e --arg direct "$direct" --arg nested "$nested" --arg outside "$outside" '
 	(.repos | length) == 3 and (.git | keys) == [$direct] and
 	(.git[$direct].t > 0) and (.git[$direct].t as $t |
@@ -40,57 +40,482 @@ logs=$(grep -c 'built-in: git log ' "$tmp/trace" || :)
 [ "$logs" = 3 ] || { echo "FAIL expected one git log per repo, saw $logs calls"; exit 1; }
 echo 'ok   repo discovery: depth, stop at .git, hidden paths, sessions and one log per repo'
 
-# Drive the host's real scheduler with a clock and a recorder in place of processes.
+# Drive the real host scheduler, process callbacks and layer store with a fixture clock.
+cp -R lib "$tmp/lib"
 cat >"$tmp/host.luau" <<'LUA'
 local on, dirs = { git = true, forge = true }, { "/card one" }
 local roots, configured = "/roots one", "/custom sessions"
-local context_wanted, last = false, nil
+local jobs, provider_dirs, shown = {}, nil, nil
 local HOME = "/home/fixture"
+local clock = 0
+local os = { time = function() return clock end }
 local fixture = { enabled = false }
-local tern = { kv = { get = function(key) assert(key == "sessions_dir"); return configured end } }
-local Layers = {
-	wanted = function() return on, dirs end,
-	wants_git = function() return context_wanted end,
-}
-local Providers = { step = function() end, push_step = function() end }
-local function layer_roots() return roots end
-local function spawn_layers(args)
-	assert(last == nil, "unexpected second layers call")
-	last = args
+local warnings = 0
+local function warn_once(key, message, detail)
+	assert(key == "layers", `{key}: {message}: {detail}`)
+	warnings += 1
 end
+local tern = {
+	plugin = { dir = "/fixture" },
+	kv = { get = function(key) assert(key == "sessions_dir"); return configured end },
+	json = { decode = function(raw) return raw end },
+	process = { run = function(argv, opts, cb)
+		assert(argv[1] == "/bin/sh" and argv[2] == "/fixture/tools/layers.sh" and opts.timeout_ms == 30000)
+		local flags = if argv[3] == "have" then "have" else table.concat(argv, "", 3, 5)
+		assert(jobs[flags] == nil, "duplicate " .. flags)
+		local batch
+		if flags == "100" then
+			batch = string.split(opts.stdin, "\n")
+			assert(#argv == 7 and argv[6] == "" and argv[7] == "")
+		elseif flags ~= "have" then
+			assert((flags == "001" or flags == "010") and opts.stdin == nil, "each source must run separately")
+			assert(argv[6] == (if flags == "001" then roots else ""))
+			assert(argv[7] == (if flags == "001" then configured or HOME .. "/.omp/agent/sessions" else ""))
+			assert(#argv == 7 + (if flags == "010" then math.min(64, #dirs) else 0))
+			if flags == "010" then batch = table.move(argv, 8, #argv, 1, {}) end
+		end
+		if batch then assert(#batch <= 64) end
+		jobs[flags] = { cb = cb, batch = batch }
+	end },
+}
+local Layers = require("./lib/layers")
+local Providers = { step = function(_now, _on, folders) provider_dirs = folders end, push_step = function() end }
+local function layer_roots() return roots end
 LUA
 sed -n -e '/^local function sessions_dir(/,/^end$/p' \
-	-e '/^local LAYERS_S =/,/^local context_git =/p' \
+	-e '/^local LAYERS_S =/,/^local have_poll =/p' \
+	-e '/^local function spawn_layers(/,/^end$/p' \
 	-e '/^local function layer_due(/,/^end$/p' \
+	-e '/^local function run_git(/,/^end$/p' \
 	-e '/^local function run_layers(/,/^end$/p' host.luau >>"$tmp/host.luau"
 cat >>"$tmp/host.luau" <<'LUA'
 local function tick(now, expected)
-	last = nil
+	clock = now
+	jobs = {}
+	Layers.want(1, on, dirs, nil, nil, nil, nil, nil, shown)
 	run_layers(now)
-	local flags = if not last then nil elseif last[1] == "have" then "have" else table.concat(last, "", 1, 3)
-	assert(flags == expected, `at {now}: expected {expected}, got {flags}`)
-	if last and flags ~= "have" then
-		assert(last[4] == (if on.repos then roots else ""))
-		assert(last[5] == (if on.repos then configured or HOME .. "/.omp/agent/sessions" else ""))
-		assert(#last == 5 + #dirs and last[6] == dirs[1])
-	end
+	local flags = {}
+	for key in jobs do table.insert(flags, key) end
+	table.sort(flags)
+	local got = table.concat(flags, ",")
+	if expected ~= false then assert(got == (expected or ""), `at {now}: expected {expected}, got {got}`) end
+	return jobs
 end
-tick(0, "have")
-tick(1, "110")
-on.repos = true; tick(2, "101")
-roots = "/roots two"; tick(3, "101")
-configured = nil; tick(4, "101")
-on.repos = nil; tick(5, "100")
-tick(34); tick(35, "100")
-on.repos = true; tick(36, "101")
-tick(65); tick(66, "101")
-on.git = nil; tick(67, "001")
-on.repos = nil; tick(68)
-tick(300); tick(301, "010")
-dirs = { "/other card" }; tick(302, "010")
-on.forge = nil; tick(303)
-on.forge = true; tick(304, "010")
-on.forge = nil; context_wanted = true; tick(305, "100")
+local function finish(job, raw, timeout)
+	job.cb({ status = if timeout then -1 else 0, timed_out = timeout or false, stderr = "", stdout = raw or {} })
+end
+local function poll(now, expected)
+	for _, job in tick(now, expected) do finish(job) end
+end
+poll(0, "010,100,have")
+poll(1)
+on.repos = true; poll(2, "001")
+roots = "/roots two"; poll(3, "001")
+configured = nil; poll(4, "001")
+on.repos = nil; poll(5)
+poll(29); poll(30, "100")
+on.repos = true; poll(31, "001")
+poll(59); poll(60, "100"); poll(61, "001")
+on.git = nil; poll(62)
+on.repos = nil; poll(63)
+poll(300, "010"); poll(301)
+dirs = { "/other card" }; poll(302, "010")
+on.forge = nil; poll(303)
+on.forge = true; poll(304, "010")
+
+-- More folders than a provider accepts. Each reader starts with the shown
+-- folder, then rotates through the rest without moving the other cursors.
+dirs = {}
+for i = 1, 1004 do table.insert(dirs, string.format("/repo/%04d", i)) end
+local visible = dirs[1004]
+shown = { [visible] = true }
+local function batch(job, first)
+	assert(#job.batch == 64 and job.batch[1] == visible)
+	for i = 2, 64 do assert(job.batch[i] == dirs[first + i - 2]) end
+end
+local function row(branch) return { b = branch, d = 0, a = 0, t = 10 } end
+local function git(branch, first)
+	return { git = { [visible] = row(branch), [dirs[first]] = row(branch), [dirs[999]] = row("unsolicited") } }
+end
+on.git, on.repos = true, true
+local first = tick(305, "001,010,100")
+assert(#provider_dirs == 1000 and provider_dirs[1] == dirs[1004] and provider_dirs[1000] == dirs[999])
+batch(first["100"], 1); batch(first["010"], 1)
+finish(first["100"], git("first", 1))
+finish(first["010"], { forge = { [visible] = { pr = 3, is = 1 } } })
+finish(first["001"], nil, true)
+assert(Layers.view().forge[visible].pr == 3 and Layers.view().git[visible].b == "first")
+on.forge = nil; poll(306)
+local second = tick(335, "001,100")
+batch(second["100"], 64)
+finish(second["001"])
+finish(second["100"], { git = { [dirs[64]] = row("second") } })
+local view = Layers.view()
+assert(view.git[visible] == nil and view.git[dirs[1]].b == "first" and view.git[dirs[64]].b == "second")
+assert(view.git[dirs[999]] == nil)
+
+-- A hanging git child cannot delay or discard the forge and discovery
+-- answer. Its eventual timeout must retain both earlier git batches.
+on.forge = true
+local pending = tick(365, "001,010,100")
+batch(pending["100"], 127); batch(pending["010"], 64)
+finish(pending["001"], { repos = { { n = "seen", c = "/discovered", t = 1 } } })
+finish(pending["010"], { forge = { [visible] = { pr = 7, is = 1 } } })
+assert(view.repos[1].c == "/discovered" and view.forge[visible].pr == 7)
+finish(pending["100"], nil, true)
+assert(warnings == 2 and view.git[dirs[1]].b == "first" and view.git[dirs[64]].b == "second")
+
+-- The context-only reader has its own rotation and merges into the
+-- provider request without changing the chip. Switching back resumes it.
+Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", wants = { "git" } }, false)
+on.git, on.repos, on.forge, on.tracker = nil, nil, nil, true
+local ctx1 = tick(366, "100")["100"]
+batch(ctx1, 1); finish(ctx1, git("ctx1", 1))
+local ctx2 = tick(396, "100")["100"]
+batch(ctx2, 64); finish(ctx2, git("ctx2", 64))
+local ctx = Layers.context("tracker", { visible, dirs[1], dirs[64], dirs[999] }, function() error("unexpected past read") end)
+assert(ctx.git[visible].branch == "ctx2" and ctx.git[dirs[1]].branch == "ctx1" and ctx.git[dirs[64]].branch == "ctx2")
+assert(ctx.git[dirs[999]] == nil and view.git[visible] == nil and view.git[dirs[1]].b == "first")
+on.git = true
+local resumed = tick(397, "100")["100"]
+assert(#resumed.batch == 32 and resumed.batch[1] == visible and resumed.batch[32] == dirs[157])
+finish(resumed, git("resumed", 127))
+local rest = tick(398, "100")["100"]
+assert(#rest.batch == 32 and rest.batch[1] == dirs[158] and rest.batch[32] == dirs[189])
+finish(rest, { git = { [dirs[158]] = row("rest") } })
+assert(view.git[visible].b == "resumed" and view.git[dirs[158]].b == "rest" and view.git[dirs[1]].b == "first")
+
+-- Every batch containing the shown folder takes the entire 30 seconds.
+-- Let two singleton attempts time out before the disk recovers. During
+-- each five-minute wait, all 70 quick folders must publish fresh facts.
+for _, context_only in { false, true } do
+	local root = if context_only then "/context/" else "/git/"
+	local start = if context_only then 3000 else 1000
+	local slow = root .. "shown"
+	on = if context_only then { tracker = true } else { git = true }
+	dirs, shown = { slow }, { [slow] = true }
+	for i = 1, 70 do table.insert(dirs, root .. i) end
+	local function facts()
+		return if context_only then Layers.context("tracker", dirs, function() error("unexpected past read") end).git else view.git
+	end
+	local branch = if context_only then "branch" else "b"
+	local pending, deadline, last_timeout = nil, 0, 0
+	local failed_alone, rejoined = 0, false
+	for now = start, start + 1300, 2 do
+		clock = now
+		if pending and now == deadline then
+			finish(pending, nil, true)
+			assert(facts()[slow][branch] == "seed", "a timeout discarded the last good fact")
+			if #pending.batch == 1 then
+				failed_alone += 1
+				last_timeout = now
+			end
+			pending = nil
+		end
+		local jobs = tick(now, false)
+		if jobs.have then finish(jobs.have) end
+		local job = jobs["100"]
+		if not job then continue end
+		assert(not pending, "the previous Git process is still running")
+		local has_slow = table.find(job.batch, slow) ~= nil
+		rejoined = has_slow and failed_alone == 2 and #job.batch > 1 and facts()[slow][branch] ~= "seed"
+		if has_slow and failed_alone > 0 and not rejoined then
+			assert(#job.batch == 1 and now >= last_timeout + 300, "retry the slow folder alone, only after its backoff")
+			local latest = facts()
+			for i = 2, #dirs do
+				local fact = latest[dirs[i]]
+				assert(fact and (tonumber(fact[branch]) or 0) > last_timeout, dirs[i] .. " starved between retries")
+			end
+		end
+		if has_slow and now > start and failed_alone < 2 then
+			pending, deadline = job, now + 30
+		else
+			local rows = {}
+			for _, dir in job.batch do rows[dir] = row(if now == start then "seed" else tostring(now)) end
+			finish(job, { git = rows })
+			if rejoined then break end
+		end
+	end
+	assert(failed_alone == 2 and rejoined, "a successful singleton retry must rejoin the normal rotation")
+end
+print("ok   slow shown folders retain their facts without starving Git or provider-context reads")
 LUA
 luau "$tmp/host.luau"
-echo 'ok   host passes the session directory and keeps the forge poll separate from git and repos'
+echo 'ok   independent 64-folder git, provider-context and forge batches; merges and discovery survive a git timeout'
+
+# Drive provider callbacks separately from the clock. The host and layer store
+# are real; only directory listings, the JSON transport and child processes are fake.
+cat >"$tmp/providers.luau" <<'LUA'
+local Layers = require("./lib/layers")
+local HOME, HAVE_S = "/fixture", 600
+local config, state = HOME .. "/.config/simul/layers", HOME .. "/.local/state/simul/layers"
+local programs, files = {}, { "p01.json" }
+for i = 1, 12 do
+	programs[i] = string.format("p%02d.sh", i)
+	table.insert(files, string.format("f%02d.json", i))
+end
+local jobs, reads = {}, {}
+local peak_jobs, peak_reads, requests, samples = 0, 0, 0, 0
+local fail_spawn, fail_read
+local function warn_once() end
+local context = Layers.context
+Layers.context = function(...)
+	samples += 1
+	return context(...)
+end
+local tern = {
+	getenv = function() return nil end,
+	fs = { list = function(path)
+		if path == config then return programs end
+		if path == state then return files end
+		error("not a folder")
+	end },
+	json = {
+		array = function() return {} end,
+		encode = function(request) requests += 1; return request end,
+		decode = function(text)
+			if text == "invalid" then error("invalid JSON") end
+			if text == "draft" then return { simul_layer = 2, prompt = "Draft" } end
+			return { simul_layer = 2, label = text, every = 3600, wants = { "lanes" } }
+		end,
+	},
+	process = { run = function(argv, opts, cb)
+		if argv[1] == "/usr/bin/head" then
+			local id = assert(string.match(argv[4], "/([^/]+)%.json$"))
+			if id == fail_read then error("cannot start head") end
+			table.insert(reads, { id = id, argv = argv, opts = opts, cb = cb })
+			peak_reads = math.max(peak_reads, #reads)
+		else
+			local id = assert(string.match(argv[1], "/([^/.]+)%.[^/]+$"))
+			if id == fail_spawn then error("cannot start program") end
+			table.insert(jobs, { id = id, request = opts.stdin, cb = cb, opts = opts })
+			peak_jobs = math.max(peak_jobs, #jobs)
+		end
+	end },
+}
+LUA
+sed -n '/^type ProviderEntry =/,/^-- A disabled reader/p' host.luau >>"$tmp/providers.luau"
+cat >>"$tmp/providers.luau" <<'LUA'
+local function finish(job, text, status, timed_out)
+	job.cb({ stdout = text or job.id, stderr = "", status = status or 0, timed_out = timed_out or false })
+end
+local on, dirs = {}, { "/old" }
+for now = 0, 2 do
+	Providers.step(now, on, dirs, dirs)
+	Providers.push_step(now)
+	assert(#jobs == 4 and #reads == 4)
+	while #jobs > 0 do
+		local j = table.remove(jobs)
+		assert(#j.request.dirs == 0 and #j.request.forge == 0 and j.opts.timeout_ms == 30000)
+		finish(j)
+	end
+	while #reads > 0 do
+		local r = table.remove(reads)
+		assert(r.argv[2] == "-c" and tonumber(r.argv[3]) == 1024 * 1024 + 1 and r.opts.timeout_ms == 5000)
+		finish(r)
+	end
+end
+assert(#Layers.view().providers == 24)
+assert(not Layers.provider("p01").pushed and Layers.provider("f12").pushed)
+
+-- p12 waits behind the first four. Newly enabled p05..p11 must wait behind p12.
+for i = 1, 4 do on[string.format("p%02d", i)] = true end
+on.p12 = true
+Providers.step(3, on, dirs, dirs)
+assert(#jobs == 4 and samples == 4)
+for i = 5, 11 do on[string.format("p%02d", i)] = true end
+dirs = {}
+for i = 1, 64 do dirs[i] = string.format("/project/%02d", i) end
+local before = requests
+for now = 4, 6 do Providers.step(now, on, dirs, dirs) end
+assert(samples == 4 and requests == before, "waiting providers must not build requests or sample context")
+finish(table.remove(jobs))
+Providers.step(7, on, dirs, dirs)
+assert(#jobs == 4 and jobs[4].id == "p12", "the oldest due provider goes first")
+local ran = {}
+for now = 8, 15 do
+	while #jobs > 0 do
+		local j = table.remove(jobs)
+		if j.request.dirs[1] == dirs[1] then
+			assert(table.concat(j.request.dirs, ":") == table.concat(dirs, ":"))
+			ran[j.id] = true
+		end
+		finish(j)
+	end
+	Providers.step(now, on, dirs, dirs)
+end
+for id in on do assert(ran[id], id .. " never ran with the current folders") end
+
+local delivered = {}
+for id in on do
+	Layers.ask_prompt(id, { act = { key = "draft", dir = dirs[1], item = "one" }, cwd = dirs[1],
+		current = function() return true end, deliver = function() delivered[id] = true end })
+end
+fail_spawn = "p01"
+for now = 16, 21 do
+	Providers.step(now, on, dirs, dirs)
+	while #jobs > 0 do
+		local j = table.remove(jobs)
+		assert(j.request.act.key == "draft")
+		finish(j, if j.id == "p03" then "invalid" else "draft", if j.id == "p04" then 1 else 0, j.id == "p02")
+	end
+end
+for id in on do
+	assert(Layers.pending_prompt(id, true) == nil and (delivered[id] == true) == (id > "p04"))
+end
+assert(peak_jobs == 4 and Providers.running == 0, "all kinds of program completion release the slot")
+
+-- Replace an id while its old child still holds a slot. Its late answer is stale.
+fail_spawn = nil
+dirs = { "/different" }
+Providers.step(29, on, dirs, dirs)
+assert(#jobs == 4 and jobs[1].id == "p01")
+programs[1] = "p01.replacement"
+Providers.step(30, on, dirs, dirs)
+assert(#jobs == 4)
+finish(table.remove(jobs, 1), "stale")
+assert(Layers.provider("p01") == nil)
+for now = 31, 40 do
+	Providers.step(now, on, dirs, dirs)
+	while #jobs > 0 do finish(table.remove(jobs)) end
+end
+assert(Layers.provider("p01").label == "p01" and peak_jobs == 4)
+
+fail_read = "f01"
+for now = 30, 35 do
+	Providers.push_step(now)
+	while #reads > 0 do
+		local r = table.remove(reads)
+		finish(r, if r.id == "f02" then string.rep("x", 1024 * 1024 + 1) else "updated", 0, r.id == "f03")
+	end
+end
+for i = 1, 12 do
+	local id = string.format("f%02d", i)
+	assert(Layers.provider(id).label == (if i <= 3 then id else "updated"))
+end
+assert(peak_reads == 4 and Providers.reading == 0)
+
+-- JSON providers can distinguish a line break inside one path from two
+-- separate paths. Only the built-in reader excludes its record delimiters.
+do
+	local joined, tab, vertical = "/a\n/b", "/tab\tname", "/v\vname"
+	programs, on, dirs = { "paths.sh" }, { paths = true, forge = true }, { joined, tab, vertical, "/safe" }
+	local response = { simul_layer = 2, label = "Paths", wants = { "lanes" }, forge = {}, every = 3600 }
+	tern.json.decode = function() return response end
+	local function tick(now)
+		Layers.want(1, on, dirs)
+		local chips, builtin, facts, shown, fallback = Layers.wanted()
+		Providers.step(now, chips, facts, fallback)
+		assert(#jobs == 1 and jobs[1].id == "paths", "expected a fresh request for the current folders")
+		local job = table.remove(jobs)
+		finish(job)
+		return job.request, builtin, shown
+	end
+	tick(80) -- describe
+	local request, builtin, shown = tick(81)
+	assert(shown == 2 and #builtin == 2 and builtin[1] == "/safe" and builtin[2] == vertical)
+	assert(#request.dirs == 4 and request.dirs[1] == joined and request.dirs[3] == tab and request.dirs[4] == vertical)
+	assert(request.context.lanes[joined] and request.context.lanes[tab])
+	assert(#request.forge == 2 and request.forge[1] == joined and request.forge[2] == tab)
+	on.forge = false
+	tick(82)
+	dirs = { "/a", "/b", tab, "/safe" }
+	local split = tick(83)
+	assert(#split.dirs == 4 and split.dirs[1] == "/a" and split.dirs[2] == "/b")
+	Layers.want(1, nil)
+end
+
+-- Four 30-second runs per round take longer than HAVE_S to visit 88
+-- providers. Every provider keeps wanting facts, even when its next
+-- describe comes due. The Projects view must get both kinds of answer.
+programs, on, dirs = {}, { agents = false, history = false }, { "/under load" }
+for i = 1, 88 do
+	local id = string.format("slow%02d", i)
+	programs[i], on[id] = id .. ".sh", true
+end
+local describes = {}
+local function answer(job, raw)
+	tern.json.decode = function() return raw end
+	finish(job)
+end
+for round = 0, 87 do
+	Providers.step(1000 + round * 30, on, dirs, {})
+	assert(#jobs == 4, "a full queue must use exactly four slots")
+	while #jobs > 0 do
+		local job = table.remove(jobs)
+		local response = { simul_layer = 2, label = job.id, every = 30 }
+		if #job.request.dirs == 0 then
+			describes[job.id] = (describes[job.id] or 0) + 1
+			if describes[job.id] > 1 then response.options = { period = { label = "Period", values = { "day", "week" } } } end
+		else
+			assert(job.request.dirs[1] == dirs[1])
+			response.dirs = { [dirs[1]] = { bits = { { text = job.id } } } }
+		end
+		answer(job, response)
+	end
+end
+local columns = require("./lib/facts").columns({ layers = Layers.view(), on = on, now = 3610 })
+assert(#columns == 88, "all providers must appear in Projects")
+for _, column in columns do
+	local cell = column.cells[dirs[1]]
+	assert(cell and cell.bits[1].text == column.id, column.id .. " never published its folder facts")
+	assert(column.options and column.options[1].label == "Period", column.id .. " never published its new option")
+end
+print("ok   provider dispatch: 88 enabled layers publish folder facts and new options under sustained load")
+
+-- These two lists have the same newline-joined text. The Projects view
+-- must lose the old folder and gain both new ones without waiting for a poll.
+programs, on, dirs = { "linebreak.sh" }, { linebreak = true }, { "/one\n/two" }
+local function answer_folders(now)
+	Providers.step(now, on, dirs, {})
+	local job = assert(table.remove(jobs), "new folders must trigger a facts call")
+	assert(job.id == "linebreak" and #job.request.dirs == #dirs and #jobs == 0)
+	local response = { simul_layer = 2, label = job.id, every = 3600, dirs = {} }
+	for _, dir in job.request.dirs do response.dirs[dir] = { bits = { { text = "here" } } } end
+	answer(job, response)
+end
+Providers.step(4000, on, dirs, {})
+answer(assert(table.remove(jobs)), { simul_layer = 2, label = "linebreak" })
+answer_folders(4001)
+assert(Layers.provider("linebreak").dirs[dirs[1]])
+dirs = { "/one", "/two" }
+answer_folders(4002)
+local current = Layers.provider("linebreak").dirs
+assert(not current["/one\n/two"] and current["/one"] and current["/two"], "only current folders can show these facts")
+print("ok   provider dispatch: a newline in one folder name cannot hide a change of folders")
+
+-- Queue facts just after this provider's describe comes due. Its describe
+-- takes the first free slot. Its older facts must still beat a later ask.
+on = {}
+for i = 1, 4 do
+	local id = "holder" .. i
+	table.insert(programs, id .. ".sh")
+	on[id] = true
+end
+Providers.step(4580, on, dirs, {})
+assert(#jobs == 4)
+while #jobs > 0 do
+	local job = table.remove(jobs)
+	answer(job, { simul_layer = 2, label = job.id, every = 3600 })
+end
+Providers.step(4599, on, dirs, {})
+assert(#jobs == 4)
+on.linebreak = true
+Providers.step(4601, on, dirs, {})
+local first = table.remove(jobs, 1)
+answer(first, { simul_layer = 2, label = first.id, every = 3600 })
+Providers.step(4602, on, dirs, {})
+local describe = jobs[4]
+assert(describe.id == "linebreak" and #describe.request.dirs == 0, "the earlier describe goes first")
+dirs = { "/latest" }
+Providers.step(4603, on, dirs, {}) -- the freed holder queues these folders behind linebreak
+answer(table.remove(jobs), { simul_layer = 2, label = "linebreak" })
+Providers.step(4604, on, dirs, {})
+local facts = table.remove(jobs)
+assert(facts.id == "linebreak" and facts.request.dirs[1] == dirs[1], "the describe must not reset the facts' wait")
+answer(facts, { simul_layer = 2, label = facts.id, dirs = { [dirs[1]] = { bits = { { text = "current" } } } } })
+assert(Layers.provider("linebreak").dirs["/latest"].bits[1].text == "current")
+print("ok   provider dispatch: a waiting facts run keeps its place across an earlier describe")
+LUA
+luau "$tmp/providers.luau"
+echo 'ok   12 programs and 12 pushed layers, oldest due first, four concurrent runs, safe reads and failure recovery'

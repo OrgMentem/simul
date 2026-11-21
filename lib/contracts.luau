@@ -1334,6 +1334,7 @@ export type Ui = {
 	-- The projects whose cards are folded to their header (a tap on it), by
 	-- project name ("" for the unknown project). Saved.
 	folded: { [string]: boolean }?,
+	header_facts_open: { [string]: boolean }?,
 	-- The projects view's layer chips that are on (git, forge and the
 	-- providers' ids). Saved.
 	layers: { [string]: boolean }?,
@@ -2050,8 +2051,8 @@ export type Work = {
 -- (YYYY-MM-DD, UTC); newest commit first (lib/repo_projects.luau).
 -- LayerProvider: one provider's chip (`id` its file name before the first
 -- dot; `label`, `icon`, `title`), its run interval `every` in seconds,
--- whether it can fill forge counts, and its facts by folder: up to four
--- short `bits`, each with an optional tone (bad, warn, accent, strong), a
+-- whether it can fill forge counts, and its facts by folder: ordered
+-- `bits`, each with an optional tone (bad, warn, accent, strong), a
 -- hover `title`, and `quiet` when the facts need no look now. `providers` is sorted by id.
 -- `have.forge`: whether this machine can fill the forge chip (gh, a Forgejo
 -- token or a provider); without it the chip is not shown.

@@ -7,7 +7,7 @@
 --   table  Tern's table: a row per folder, a column per value (meters and
 --          trends as Tern's meter and spark cells, one scale per column).
 --   bars   a line per folder with a bar for one value (`view.bar`), widths
---          on one scale; Simul's CSS (`is-w<0–20>`), as Tern's own bars node
+--          on one scale; Simul's CSS flex weights, as Tern's own bars node
 --          has no labels (Tern 0.9.29 probe, skill ui-engine.md).
 --   stats  the layer's totals as Tern's stats tiles, above a table or bars.
 --
@@ -120,9 +120,19 @@ function Shapes.text(c: C.LayerCol, v: any): string
 	return Facts.value_text(c, v, os.time(), true)
 end
 
+-- Fact columns belong to a single render. Drop their scale maps with them.
+local maxima: { [any]: { [string]: number } } = setmetatable({}, { __mode = "k" }) :: any
+
 -- The largest value of `id` over the cells (a trend: over every point), so
 -- every line and row shares one scale.
 function Shapes.max_of(col: Facts.Column, id: string): number
+	local by_id = maxima[col]
+	if by_id == nil then
+		by_id = {}
+		maxima[col] = by_id
+	elseif by_id[id] ~= nil then
+		return by_id[id]
+	end
 	local top = 0
 	for _, cell in col.cells do
 		local v = if cell.vals ~= nil then cell.vals[id] else nil
@@ -132,6 +142,7 @@ function Shapes.max_of(col: Facts.Column, id: string): number
 			top = math.max(top, num(v))
 		end
 	end
+	by_id[id] = top
 	return top
 end
 
@@ -195,7 +206,7 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 		if a.kind == "refresh" and col.refresh == nil then continue end
 		local kids: { any } = {}
 		if a.icon ~= nil then table.insert(kids, U.icon(a.icon)) end
-		if a.label ~= "" then table.insert(kids, U.text("ar-lact-l", a.label, "l")) end
+		if a.label ~= "" then table.insert(kids, U.el("span", { class = "ar-lact-l", text = a.label, title = a.label, key = "l" })) end
 		table.insert(out, U.el("button", {
 			key = "a" .. tostring(n),
 			class = "ar-lact" .. (if a.label == "" then " is-icon" else ""),
@@ -207,12 +218,33 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 	return U.div("ar-lacts", out, "acts")
 end
 
+-- The pivots share expansion within one roster, but never between rosters.
+local expanded: { [any]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+function Shapes.expand(ui_state: any, key: string)
+	local open = expanded[ui_state]
+	if open == nil then open = {}; expanded[ui_state] = open end
+	open[key] = true
+end
+
+-- The visible items and, when collapsed, the key of their disclosure.
+function Shapes.visible_items(id: string, cwd: string, count: number, ui_state: any): (number, string?)
+	if count <= 8 then return count, nil end
+	local key = Shapes.stop_id(id, cwd)
+	local open = expanded[ui_state]
+	if open and open[key] then return count, nil end
+	return 8, key
+end
+
 -- A cell's items, each a line under its folder: its text and second line,
 -- then its actions; `is-<tone>` names its tone. A tap on an item does what
 -- a tap on its folder's line does (`act`).
-function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: string): { any }
+function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: string, ui_state: any): { any }
 	local out: { any } = {}
-	for _, item in cell.items or {} do
+	local items = cell.items
+	if items == nil then return out end
+	local count, more = Shapes.visible_items(col.id, cwd, #items, ui_state)
+	for i = 1, count do
+		local item = items[i]
 		local kids: { any } = {
 			U.el("span", { class = "ar-litem-b", key = "b", title = item.text .. (if item.sub ~= nil then "\n" .. item.sub else ""), actions = { click = act } }, {
 				U.text("ar-litem-t", item.text, "t"),
@@ -222,6 +254,10 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: str
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
 		table.insert(out, U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else ""), kids, "i-" .. item.key))
+	end
+	if more then
+		table.insert(out, U.el("button", { key = "more", class = "ar-prow ar-other-more",
+			text = tostring(#items - count) .. " more", actions = { click = "layers=items:" .. more } }))
 	end
 	return out
 end
@@ -269,13 +305,17 @@ function Shapes.legend(col: Facts.Column): any?
 	local labels: { [string]: string } = {}
 	for _, other in col.cols do labels[other.id] = other.label end
 	local kids: { any } = {}
+	local function entry(key: string, shade: string, label: string)
+		table.insert(kids, U.el("span", { class = "ar-llegend-entry", key = key, title = label }, {
+			U.el("span", { class = "ar-ldot " .. shade }),
+			U.text("ar-ldot-l", label, "text"),
+		}))
+	end
 	for i, id in c.stack or {} do
-		table.insert(kids, U.el("span", { key = "d" .. tostring(i), class = "ar-ldot is-p" .. tostring(i) }))
-		table.insert(kids, U.text("ar-ldot-l", labels[id] or id, "t" .. tostring(i)))
+		entry(tostring(i), "is-p" .. tostring(i), labels[id] or id)
 	end
 	if col.view.mark ~= nil then
-		table.insert(kids, U.el("span", { key = "dm", class = "ar-ldot is-mark" }))
-		table.insert(kids, U.text("ar-ldot-l", col.view.mark.label, "tm"))
+		entry("mark", "is-mark", col.view.mark.label)
 	end
 	return U.div("ar-llegend", kids, "legend")
 end
@@ -284,7 +324,13 @@ end
 -- above its area groups).
 function Shapes.stats(col: Facts.Column): any?
 	if col.totals == nil or #col.totals == 0 then return nil end
-	return U.div("ar-lstats", { ui().stats(col.totals) }, "stats")
+	local tiles: { any } = table.create(#col.totals)
+	for i, total in col.totals do
+		local tile: any = table.clone(total)
+		tile.title = total.label .. ": " .. total.value .. (if total.sub then "\n" .. total.sub else "")
+		tiles[i] = tile
+	end
+	return U.div("ar-lstats", { ui().stats(tiles) }, "stats")
 end
 
 -- One picked fact of a cell as a table cell's text: a built-in's part, the
@@ -305,7 +351,7 @@ end
 -- A table: a row per project; a column per fact the row slot picks, in its
 -- order (Shapes.picked), then the layer's trends as charts.
 local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): any
-	local heads: { any } = { { id = "name", head = "Project", grow = 1, priority = 9, truncate = "end" } }
+	local heads: { any } = { { id = "name", head = "Project", priority = 9, truncate = "end" } }
 	local tops: { [string]: number } = {}
 	local shown: { C.LayerCol } = Shapes.picked(col, true)
 	for _, c in col.cols do
@@ -316,12 +362,13 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 	end
 	for i, c in shown do
 		local align = if c.kind == "meter" or c.kind == "trend" or c.id == LayerViews.OWN then "start" else "end"
-		table.insert(heads, { id = c.id, head = c.label, align = align, priority = #shown - i, grow = if c.kind == "meter" or c.id == LayerViews.OWN then 1 else 0 })
+		table.insert(heads, { id = c.id, head = c.label, align = align, priority = #shown - i, grow = 1 })
 	end
 	local rows: { any } = {}
 	for _, l in lines do
 		local row = by[l.cwd]
-		local cells: { any } = { C.project_label(ctx.settings, row.name) }
+		local name = C.project_label(ctx.settings, row.name)
+		local cells: { any } = { { text = name, title = name } }
 		local vals = l.cell.vals or {}
 		for _, c in shown do
 			local v = vals[c.id]
@@ -330,7 +377,8 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 			elseif c.kind == "trend" then
 				table.insert(cells, if type(v) == "table" then { spark = { values = v, max = tops[c.id] } } else "")
 			else
-				table.insert(cells, fact_text(c, l.cell))
+				local text = fact_text(c, l.cell)
+				table.insert(cells, { text = text, title = c.label .. ": " .. text })
 			end
 		end
 		table.insert(rows, { id = l.cwd, cells = cells, title = l.cell.title })
@@ -341,7 +389,11 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 	for _, l in lines do
 		if ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd) then selected = l.cwd end
 	end
-	return U.div("ar-ltable", { ui().table(heads, rows, { selectable = true, selected = selected }) }, "table")
+	local native = ui().table(heads, rows, { selectable = true, selected = selected })
+	-- Give every column room before Tern chooses which columns to hide.
+	local ruler: { any } = {}
+	for i in heads do table.insert(ruler, U.el("span", { key = tostring(i) })) end
+	return U.div("ar-ltable", { U.div("ar-ltable-inner", { U.div("ar-lruler", ruler, "width"), native }, "inner") }, "table")
 end
 
 -- The order a shape draws its lines in (and so the order j/k steps them):
@@ -388,11 +440,13 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		local kids: { any } = {}
 		local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 		if tile ~= nil then table.insert(kids, tile) end
-		table.insert(kids, U.text("ar-pname", label, "name"))
+		table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }))
 		if c.stack ~= nil then
 			table.insert(kids, Shapes.stacked(col, c, l.cell.vals or {}, hi))
 		else
-			table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, { U.el("span", { class = "ar-bar-fill is-w" .. tostring(w) }) }))
+			local fill = if w > 0 then U.el("span", { class = "ar-bar-fill ar-pg-g" .. tostring(w) }) else nil
+			local rest = if w < 20 then U.el("span", { class = "ar-pg-g" .. tostring(20 - w) }) else nil
+			table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, if fill then { fill, rest } else { rest }))
 		end
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
 		local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)

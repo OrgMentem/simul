@@ -140,13 +140,21 @@ an order of their own, use the [layout file](../reference/layout-file.md).
   Changes take the warning colour when no agent works in the project.
   Hover for the branch, counts, and last commit age. Select the facts
   to open the folder in Tern's Git block.
-- A provider's layer shows its own facts. Hover the chip to read its
-  description.
+  Git checks up to 64 folders at a time. It gives visible cards priority
+  and keeps earlier results while it checks the other folders.
+  If a batch times out, Git checks smaller groups. If one folder times
+  out on its own, Git keeps its last result and retries it separately
+  after five minutes. The other folders continue to update.
+- A provider's layer shows its own facts. Facts and buttons wrap, and
+  you can hover over clipped text to read it in full. If a folder has
+  more than eight items, select **N more** to see the rest.
 - **forge** shows open pull requests and issues for the project's `origin`.
   Zero counts stay hidden. This chip needs `gh`, a Forgejo token, or a
   provider that supplies the counts. For Forgejo or Gitea, put the token
   on one line in `$XDG_CONFIG_HOME/simul/forgejo/<host>` (usually
-  `~/.config/simul/forgejo/<host>`).
+  `~/.config/simul/forgejo/<host>`). The built-in Forge read checks at most
+  64 folders per run. It gives visible cards priority and rotates through
+  the folders, keeping earlier counts until it checks them again.
 - **health** and **context** show each project's checks and its start;
   see [Health and Context](#health-and-context).
 
@@ -192,11 +200,11 @@ A layer that is on has a pen on its chip. Select the pen to open the
 layer's sheet. Its rows:
 
 - **Facts** lists the facts that the layer can show, each with an example
-  from your projects. Check **Header** to show a fact beside the project's
-  name, in a small widget with the layer's icon. Check **Row** to show it in
-  the layer's row on a project card; the same facts make the layer's line
-  in cards by layer. A fact can be in both, and each box holds at most four
-  facts. Agents and History also offer their own lines (agent lines, the
+  from your projects. Check **Header** to show a fact in the project's
+  header. The header shows up to four facts on one line. Select **+N**
+  to show the remaining facts below it. Check **Row** to show a fact in the layer's row
+  and in cards by layer. A fact can be in both places.
+  Agents and History also offer their own lines (agent lines, the
   last session line). With no box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
 - The columns row sets the layer's card in cards by layer: **List**,
@@ -227,14 +235,16 @@ Click or tap either half to switch. On the Mac, the toggle is before the
 Layers button. On a narrow screen, it is at the opposite end of the row
 from the lane toggle. From Agents, a tap opens Projects as you left it.
 
-**Cards by project** is the view described above. Each layer shows the
-facts you put in its header widget and its row, as you set them. Folding
-hides the rows but leaves the header widgets.
+**Cards by project** shows the facts you select for each header and row.
+Folding the card leaves the header visible. Selecting **+N** on a folded
+card opens the card and shows the remaining header facts.
 
 **Cards by layer** shows one card for each layer that is on. A list card has
 a line for every project the layer has facts about, the most urgent first.
 A table card has a column for each fact in the layer's row, in that order,
-then its trends as charts. A bars card draws the first number among those
+then its trends as charts. Scroll sideways to see more columns. Project
+names stay on the left. Scroll down to move past the layer's action buttons.
+A bars card draws the first number among those
 facts as a bar for each project, and its title names that fact (Context's
 legend names its three parts instead). Both change as you check and
 uncheck facts. Totals, when the layer gives them, sit above. While

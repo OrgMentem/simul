@@ -121,7 +121,7 @@ end
 -- The facts of `pick` (fact ids, in order): a built-in's ready part, else
 -- the value formatted by its col, with the layer's tone for it; nil when
 -- the folder has none of them.
-local function picked_bits(pick: { string }, cols: { C.LayerCol }, fact: Sources.Fact, now: number): { Bit }?
+local function picked_bits(pick: { string }, by_id: { [string]: C.LayerCol }, fact: Sources.Fact, now: number): { Bit }?
 	local out: { Bit } = {}
 	for _, id in pick do
 		-- A provider's own facts as it gives them (LayerViews.OWN).
@@ -137,10 +137,9 @@ local function picked_bits(pick: { string }, cols: { C.LayerCol }, fact: Sources
 		end
 		local v = if fact.vals ~= nil then fact.vals[id] else nil
 		if v == nil then continue end
-		for _, c in cols do
-			if c.id == id and c.kind ~= "trend" then
-				table.insert(out, { text = Facts.value_text(c, v, now), tone = if fact.tones ~= nil then fact.tones[id] else nil })
-			end
+		local c = by_id[id]
+		if c ~= nil and c.kind ~= "trend" then
+			table.insert(out, { text = Facts.value_text(c, v, now), tone = if fact.tones ~= nil then fact.tones[id] else nil })
 		end
 	end
 	return if #out > 0 then out else nil
@@ -148,8 +147,8 @@ end
 
 -- One folder's facts. Both project rows and list cards draw these exact
 -- bits; an unrelated own bit cannot stand in for a missing picked value.
-local function cell_of(src: Sources.Source, fact: Sources.Fact, cols: { C.LayerCol }, pick: { string }, head: { string }, now: number): Cell
-	local bits = picked_bits(pick, cols, fact, now) or {}
+local function cell_of(src: Sources.Source, fact: Sources.Fact, by_id: { [string]: C.LayerCol }, pick: { string }, head: { string }, now: number): Cell
+	local bits = picked_bits(pick, by_id, fact, now) or {}
 	return {
 		bits = bits,
 		title = fact.title or default_title(src.label, bits),
@@ -157,7 +156,7 @@ local function cell_of(src: Sources.Source, fact: Sources.Fact, cols: { C.LayerC
 		weight = fact.weight or Facts.weight(bits),
 		quiet = fact.quiet == true,
 		vals = fact.vals,
-		head = if #head > 0 then picked_bits(head, cols, fact, now) else nil,
+		head = if #head > 0 then picked_bits(head, by_id, fact, now) else nil,
 		parts = fact.parts,
 		own = fact.bits,
 		items = fact.items,
@@ -202,10 +201,12 @@ function Facts.columns(input: Inputs): { Column }
 		local slots = LayerViews.slots(ui, { id = src.id, own_rows = src.own_rows, view = view })
 		-- An empty project row does not hide the layer card's facts.
 		local fact_cols = answer.fact_cols or cols
+		local by_id: { [string]: C.LayerCol } = {}
+		for _, c in fact_cols do by_id[c.id] = c end
 		local pick = LayerViews.row_facts(slots.row, view.facts, fact_cols, true)
 		local cells: { [string]: Cell } = {}
 		for cwd, fact in answer.dirs do
-			cells[cwd] = cell_of(src, fact, fact_cols, pick, slots.head, input.now)
+			cells[cwd] = cell_of(src, fact, by_id, pick, slots.head, input.now)
 		end
 		local column: Column = {
 			id = src.id,

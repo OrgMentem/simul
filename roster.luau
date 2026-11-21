@@ -1164,16 +1164,18 @@ function want_layers(roster: Roster)
 	-- Keep polling all folders, but describe the cards the area focus shows.
 	local scope: C.List? = (roster :: any).focus_scope
 	local shown = if scope ~= nil and scope ~= list then Model.projects(scope, now, roster.repo_projects) else raw
+	local shown_dirs: { [string]: boolean }? = if shown == raw then nil else {}
 	local carded: { [string]: boolean } = {}
 	for _, project in shown do
 		local cwd = project.cwd
 		if cwd ~= nil and cwd ~= "" then
+			if shown_dirs ~= nil then shown_dirs[cwd] = true end
 			if areas[cwd] == nil then areas[cwd] = Projects.area_for(area_ctx, project) end
 			if not project.repo then carded[cwd] = true end
 		end
 	end
 	Past.want(roster.pane, dirs)
-	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs, areas, carded)
+	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs, areas, carded, shown_dirs)
 end
 
 -- A session being resumed gives way to its agent's own line once the list
@@ -5528,6 +5530,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "fold" then
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
+	elseif act == "header-facts" and value ~= nil then
+		Projects.toggle_header_facts(ui, value)
 	elseif act == "layer" then
 		if type(value) == "string" and Layers.OWN[value] then
 			local off = ui.layers_off or {}
@@ -5989,29 +5993,14 @@ local function dump(roster: Roster): any
 	for i = 1, math.min(#names, C.LIMIT.folded) do
 		table.insert(folded, names[i])
 	end
-	-- The chips that are on: the built-ins and the providers' ids (at most
-	-- 32). A provider that is gone keeps its chip on for when it is back, but
-	-- the chips Simul can show now come first, so the cap drops gone ones.
-	local live_chip: { [string]: boolean } = {}
-	for _, src in require("./lib/layer_sources").list(Layers.view()) do
-		live_chip[src.id] = true
-	end
-	local layer_names: { string } = {}
+	-- Keep the same saved list, including enabled providers that may return.
+	local layers = tern.json.array()
 	for name, v in ui.layers or {} do
 		if v and Layers.is_name(name) then
-			table.insert(layer_names, name)
+			table.insert(layers, name)
 		end
 	end
-	table.sort(layer_names, function(a: string, b: string): boolean
-		if (live_chip[a] == true) ~= (live_chip[b] == true) then
-			return live_chip[a] == true
-		end
-		return a < b
-	end)
-	local layers = tern.json.array()
-	for i = 1, math.min(#layer_names, 32) do
-		table.insert(layers, layer_names[i])
-	end
+	table.sort(layers)
 	-- Agents and History, while their chip has turned them off.
 	local layers_off = tern.json.array()
 	for name in ui.layers_off or {} do

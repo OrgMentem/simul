@@ -52,7 +52,7 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
-	table.insert(kids, U.text("ar-pname", label, "name"))
+	table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }))
 	-- Keep the source's status (for example "Probe failed") with a line
 	-- that still needs attention but has none of the picked values.
 	if #cell.bits == 0 and cell.own ~= nil and #cell.own > 0 then
@@ -65,7 +65,7 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local acts = Shapes.actions(col, row.cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
-	local items = Shapes.items(col, row.cwd, cell, row.act)
+	local items = Shapes.items(col, row.cwd, cell, row.act, ctx.ui)
 	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = { click = row.act } }, kids)
 	if #items == 0 then return node, HEIGHT.line end
 	table.insert(items, 1, node)
@@ -100,21 +100,20 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	if #lines == 0 then return nil, 0, {} end
 	local available = Shapes.available(col)
 	local view = LayerViews.view(ctx.ui, col, available)
-	-- Bars name the fact they draw (Shapes.bar_col: your first number fact);
-	-- a stacked bar names it by its legend instead, on a line of its own
-	-- under the header's name, count and the layer's own actions (Health's
-	-- Probe all).
+	-- A stacked bar names the parts in a legend below the title and actions.
+	-- Other bars name the picked fact in the title.
 	local bar = if view.shape == "bars" then Shapes.bar_col(col) else nil
 	local legend = if bar ~= nil then Shapes.legend(col) else nil
+	local label = col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else "")
 	local head_kids: { any } = {
 		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
-		U.text("ar-pname", col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else ""), "name"),
+		U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }),
 		U.text("ar-pstate", tostring(#lines), "n"),
 	}
+	local kids: { any } = { U.div("ar-phead is-static", head_kids, "head") }
 	local head_acts = Shapes.actions(col, nil, nil, col.actions)
-	if head_acts ~= nil then table.insert(head_kids, head_acts) end
-	if legend ~= nil then table.insert(head_kids, legend) end
-	local kids: { any } = { U.div("ar-phead is-static" .. (if legend ~= nil then " has-legend" else ""), head_kids, "head") }
+	if head_acts ~= nil then table.insert(kids, head_acts) end
+	if legend ~= nil then table.insert(kids, legend) end
 	local quiet: { Row } = {}
 	local loud: { Facts.Line } = {}
 	-- cell.bits holds exactly the layer card's picked facts (LayerViews.row_facts).
@@ -126,6 +125,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		if cell.quiet or empty then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
 	end
 	local height = HEIGHT.head + HEIGHT.gap + (if legend ~= nil then HEIGHT.legend else 0)
+	if head_acts ~= nil then height += HEIGHT.line end
 	local stops: { CardStop } = {}
 	-- A table or bars card's totals, once above any area group.
 	local totals = if view.shape ~= "list" then Shapes.stats(col) else nil
@@ -160,7 +160,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 			local note = if col.notes ~= nil then col.notes[g] else nil
 			table.insert(kids, U.div("ar-larea", {
 				U.text("ar-larea-n", if g == "" then "No area" else g, "n"),
-				if note ~= nil then U.text("ar-larea-w", note, "w") else nil,
+				if note ~= nil then U.el("span", { class = "ar-larea-w", key = "w", text = note, title = note }) else nil,
 			}, "g-" .. g))
 			height += HEIGHT.group
 		end
@@ -185,11 +185,46 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	return U.div("ar-pbox ar-lcard is-" .. view.shape, kids, "l-" .. col.id), height, stops
 end
 
+-- Tern's el has no inline style, and order ignores typed attr() and calc().
+-- A band uses complete rows at all column counts from one through six.
+-- Keep the ordinal rules in projects.css in step with its size.
+LayerCards.BAND = 60
+
+function LayerCards.order_class(ordinal: number): string
+	return " ar-ord-" .. tostring((ordinal - 1) % LayerCards.BAND + 1)
+end
+
+local function band_key(ordinal: number): string
+	return "b" .. tostring(math.floor((ordinal - 1) / LayerCards.BAND) + 1)
+end
+
+function LayerCards.band_prefix(ordinal: number): string
+	return if ordinal <= LayerCards.BAND then "" else band_key(ordinal) .. "."
+end
+
+-- An area stacks complete rows. A flat scroller owns the first row's
+-- columns directly; each later band keeps its own narrow-layout ordinals.
+function LayerCards.grid(count: number, columns: number, fill: ({ { any } }, number, number) -> (), area: boolean?): { any }
+	local out: { any } = {}
+	for first = 1, math.max(1, count), LayerCards.BAND do
+		local stacks: { { any } } = {}
+		for k = 1, columns do stacks[k] = {} end
+		fill(stacks, first, math.min(first + LayerCards.BAND - 1, count))
+		local cols = if first == 1 and not area then out else {}
+		for k, stack in stacks do table.insert(cols, U.div("ar-pcol", stack, "c" .. tostring(k))) end
+		if area then
+			table.insert(out, U.div("ar-pgcols", cols, if first == 1 then "cols" else band_key(first)))
+		elseif first > 1 then
+			table.insert(out, U.div("ar-pband", cols, band_key(first)))
+		end
+	end
+	return out
+end
+
 -- The view's columns of cards (the `projects` scroller's children), or nil
 -- when no layer is on or no folder has facts. `columns`: Projects.COLUMNS.
 -- Cards go in the layers' order (lib/layer_views.luau), each into the
--- shortest column so far; a narrow pane dissolves the columns and
--- `ar-ord-<n>` keeps that order.
+-- shortest column so far; a narrow pane dissolves the columns.
 function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }): { any }?
 	local cards: { { node: any, height: number, id: string, stops: { CardStop } } } = {}
 	LayerCards.where = {}
@@ -197,25 +232,25 @@ function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }
 	for _, col in cols do
 		local node, height, stops = card(col, rows, ctx, bit_nodes)
 		if node ~= nil then
-			node.p.class ..= " ar-ord-" .. tostring(#cards + 1)
+			node.p.class ..= LayerCards.order_class(#cards + 1)
 			table.insert(cards, { node = node, height = height, id = col.id, stops = stops })
 		end
 	end
 	if #cards == 0 then return nil end
-	local stacks: { { any } } = {}
-	local heights: { number } = table.create(columns, 0)
-	for k = 1, columns do stacks[k] = {} end
-	for _, c in cards do
-		local k = 1
-		for j = 2, columns do
-			if heights[j] < heights[k] then k = j end
+	local out = LayerCards.grid(#cards, columns, function(stacks, first, last)
+		local heights: { number } = table.create(columns, 0)
+		local prefix = LayerCards.band_prefix(first)
+		for i = first, last do
+			local c = cards[i]
+			local k = 1
+			for j = 2, columns do
+				if heights[j] < heights[k] then k = j end
+			end
+			table.insert(stacks[k], c.node)
+			heights[k] += c.height
+			LayerCards.where[c.id] = prefix .. "c" .. tostring(k)
 		end
-		table.insert(stacks[k], c.node)
-		heights[k] += c.height
-		LayerCards.where[c.id] = "c" .. tostring(k)
-	end
-	local out: { any } = {}
-	for k, stack in stacks do table.insert(out, U.div("ar-pcol", stack, "c" .. tostring(k))) end
+	end)
 	-- j/k go card by card in the layers' order, as project cards go and as
 	-- a narrow pane shows them, each line at its card's place.
 	for _, c in cards do

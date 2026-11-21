@@ -50,14 +50,19 @@ do
 	check("a fact can be in the header and the row at once", LayerViews.set(ui, "git", "head", "changed,push") and list(LayerViews.slots(ui, git).head) == "changed,push"
 		and list(LayerViews.slots(ui, git).row) == "branch,changed,push" and LayerViews.slots(ui, git).mine)
 	check("an emptied slot stays empty", LayerViews.set(ui, "git", "row", "") and #LayerViews.slots(ui, git).row == 0)
-	check("a slot of five facts, or with a bad id, is refused and keeps what it had",
-		not LayerViews.set(ui, "git", "head", "a,b,c,d,e") and not LayerViews.set(ui, "git", "head", "?") and list(LayerViews.slots(ui, git).head) == "changed,push")
-	check("a layer's lines do not count among the four", LayerViews.set(ui, "agents", "row", "-lines,needs,working,idle,x") and #LayerViews.slots(ui, agents).row == 5)
-	check("a saved slot obeys the same limits", (LayerViews.read({ git = { head = { "a", "b", "c", "d", "e" } } }) :: any) == nil
-		and #((LayerViews.read({ agents = { row = { "-lines", "a", "b", "c", "d" } } }) :: any).agents.row) == 5)
+	local picks = {}
+	for i = 1, 64 do picks[i] = "f" .. i end
+	local all = list(picks)
+	check("both slots can hold every picked fact", LayerViews.set(ui, "git", "head", all)
+		and LayerViews.set(ui, "git", "row", "-lines," .. all) and #LayerViews.slots(ui, git).row == 65)
+	check("a bad id or too many facts leaves the slot alone", not LayerViews.set(ui, "git", "head", "?")
+		and not LayerViews.set(ui, "git", "head", all .. ",extra") and list(LayerViews.slots(ui, git).head) == all)
+	check("reopening the roster keeps all picks", list((LayerViews.read(ui.layer_views) :: any).git.head) == all)
 	check("an emptied mark only alone, and no unknown mark", not LayerViews.set(ui, "git", "head", "-none,branch") and not LayerViews.set(ui, "git", "head", "-x")
 		and (LayerViews.read({ git = { head = { "-none" } } }) :: any).git.head[1] == "-none")
-	check("an option's value counts characters, not bytes", LayerViews.set(ui, "omp", "opt", "lang=日本語設定") and not LayerViews.set(ui, "omp", "opt", "lang=" .. string.rep("x", 13)))
+	local value = string.rep("語", 200)
+	check("long option values survive a reload without losing characters", LayerViews.set(ui, "omp", "opt", "lang=" .. value)
+		and (LayerViews.read(ui.layer_views) :: any).omp.opts.lang == value and not LayerViews.set(ui, "omp", "opt", "lang=" .. value .. "x"))
 	check("reset gives the layer's own back", LayerViews.set(ui, "git", "reset", "slots") and #LayerViews.slots(ui, git).head == 0 and list(LayerViews.slots(ui, git).row) == "branch,changed,push")
 	check("a choice lies over the card's suggestion", LayerViews.set(ui, "tracker", "shape", "bars") and LayerViews.view(ui, tracker, ALL).shape == "bars")
 	check("a shape the layer's values do not allow falls back to a list", LayerViews.view(ui, tracker, { "list" }).shape == "list")
@@ -219,10 +224,10 @@ do
 	click("a", "r")
 	check("two row clicks from one frame preserve the removal and the addition", list(LayerViews.slots(ui, col).row) == "a,c")
 	for _, id in { "e", "d", "c", "b", "a" } do click(id, "h") end
-	check("header clicks from one frame keep the first four choices in fact order", list(LayerViews.slots(ui, col).head) == "b,c,d,e")
+	check("header clicks from one frame keep every choice in fact order", list(LayerViews.slots(ui, col).head) == "a,b,c,d,e")
 	click("b", "h")
 	click("b", "h")
-	check("two clicks on the same box restore its state", list(LayerViews.slots(ui, col).head) == "b,c,d,e")
+	check("two clicks on the same box restore its state", list(LayerViews.slots(ui, col).head) == "a,b,c,d,e")
 	LayerViews.set(ui, "p", "head", "a")
 	col.slots = LayerViews.slots(ui, col)
 	root = U.div("root", Sheet.rows(ui, col), "root")

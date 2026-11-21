@@ -13,6 +13,7 @@
 -- lib/past.luau.
 
 local C = require("./contracts")
+local Limits = require("./layer_limits")
 local Sources = require("./layer_sources")
 local Checks = require("./checks")
 local Probe = require("./probe")
@@ -30,15 +31,15 @@ for _, src in Sources.BUILTIN do
 end
 -- A past session within this many seconds is not quiet in the History layer.
 Layers.RECENT_S = 30 * 86400
--- The most card folders one git, forge or provider query reads.
-Layers.MAX_DIRS = 64
--- A provider's bounds (docs/reference/layer-providers.md): providers, facts
--- per folder, characters per fact, label and titles. Longer text is cut.
-Layers.MAX_PROVIDERS = 8
-Layers.MAX_BITS = 4
-Layers.MAX_BIT = 24
-Layers.MAX_LABEL = 16
-Layers.MAX_TITLE = 200
+-- Provider request safety and the built-in readers' per-run budgets.
+Layers.MAX_DIRS = 1000
+Layers.GIT_BUDGET = 64
+Layers.FORGE_BUDGET = 64
+-- Safety bounds on each provider's facts and display text.
+Layers.MAX_BITS = Limits.COUNT
+Layers.MAX_BIT = Limits.TEXT
+Layers.MAX_LABEL = Limits.TEXT
+Layers.MAX_TITLE = Limits.TEXT
 -- A provider's `every`: seconds between its runs while its chip is on.
 Layers.EVERY_DEFAULT = 180
 Layers.EVERY_MIN = 30
@@ -67,14 +68,17 @@ local store: C.Layers = empty()
 local revision = 0
 -- What each roster shows: its chips, its cards' folders, the agents in
 -- each folder by lane, and the options it chose by layer id.
-type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
+type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }, shown_dirs: { [string]: boolean }?, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
 local wants: { [number]: Want } = {}
+type Query = { on: C.LayersOn, dirs: { string }, provider_dirs: { string }, shown: number, all_dirs: { string }, rank: { [string]: number } }
+local query: Query? = nil
+local forge_cursor = { shown = 0, hidden = 0 }
 -- The forge facts and source that Simul reads itself (tools/layers.sh). The
 -- store's `forge` and `have.forge` add what the providers fill
 -- (`rebuild_forge`): Simul's own count wins for a folder.
 local own_forge: { [string]: C.LayerForge } = {}
 local own_have_forge = false
--- The folders Simul's last completed forge read covered (answered or not).
+-- Folders the built-in read covered, or cannot read with its delimited input.
 local own_forge_dirs: { [string]: boolean } = {}
 -- Each provider's forge counts, by provider id, then folder.
 local provider_forge: { [string]: { [string]: C.LayerForge } } = {}
@@ -193,29 +197,26 @@ local function text_of(v: any, max: number): string?
 	return s
 end
 
--- Values and views (docs/reference/layer-providers.md): at most MAX_COLS
--- values per folder, MAX_TOTALS figures, a trend of at most MAX_TREND
--- points; anything past them or out of shape is dropped, not refused.
-Layers.MAX_COLS = 8
-Layers.MAX_TOTALS = 4
-Layers.MAX_TREND = 30
--- A provider's options: at most MAX_OPTIONS, each with at most
--- MAX_OPTION_VALUES values of at most MAX_OPTION_VALUE characters.
-Layers.MAX_OPTIONS = 4
-Layers.MAX_OPTION_VALUES = 6
-Layers.MAX_OPTION_VALUE = 12
+-- Bound each collection independently. A trend keeps the newest input
+-- window and summarizes it for drawing.
+Layers.MAX_COLS = Limits.COUNT
+Layers.MAX_TOTALS = Limits.COUNT
+Layers.MAX_TREND = 500
+local DRAW_TREND = 30
+Layers.MAX_OPTIONS = Limits.COUNT
+Layers.MAX_OPTION_VALUES = Limits.COUNT
+Layers.MAX_OPTION_VALUE = Limits.TEXT
 -- Version 2: at most MAX_ITEMS items per folder of at most MAX_ITEM
 -- characters (text and second line), MAX_ACTIONS actions at each level, a
 -- key of at most MAX_KEY characters, a prompt of at most MAX_PROMPT and a
--- path of at most MAX_PATH; a stack of 2 to MAX_STACK parts (layers.css
--- has three part shades).
-Layers.MAX_ITEMS = 8
-Layers.MAX_ITEM = 80
-Layers.MAX_ACTIONS = 3
-Layers.MAX_KEY = 80
+-- path of at most MAX_PATH; a stack of 2 to MAX_STACK parts.
+Layers.MAX_ITEMS = Limits.COUNT
+Layers.MAX_ITEM = Limits.TEXT
+Layers.MAX_ACTIONS = Limits.COUNT
+Layers.MAX_KEY = Limits.TEXT
 Layers.MAX_PROMPT = 8000
 Layers.MAX_PATH = 1024
-Layers.MAX_STACK = 3
+Layers.MAX_STACK = 8
 local KINDS: { [string]: boolean } = { num = true, money = true, meter = true, trend = true, percent = true, delta = true, tokens = true, age = true }
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
 local PLACES: { [string]: boolean } = { line = true, row = true, off = true }
@@ -400,20 +401,27 @@ end
 -- label (default: the id), its values and a default among them; in id order.
 local function options_of(raw: any): { C.LayerOption }?
 	if type(raw) ~= "table" then return nil end
-	local out: { C.LayerOption } = {}
+	local ids: { string } = {}
 	for id, o in raw do
-		if type(id) ~= "string" or not string.match(id, "^[a-z0-9_]+$") or #id > 16 or type(o) ~= "table" or type(o.values) ~= "table" then continue end
+		if type(id) == "string" and #id <= 16 and string.match(id, "^[a-z0-9_]+$") and type(o) == "table" and type(o.values) == "table" then
+			table.insert(ids, id)
+		end
+	end
+	table.sort(ids)
+	local out: { C.LayerOption } = {}
+	for _, id in ids do
+		if #out == Layers.MAX_OPTIONS then break end
+		local o = raw[id]
 		local values: { string } = {}
 		for _, v in o.values do
+			if #values == Layers.MAX_OPTION_VALUES then break end
 			local text = text_of(v, Layers.MAX_OPTION_VALUE)
-			if text ~= nil and text == v and not table.find(values, text) and #values < Layers.MAX_OPTION_VALUES then table.insert(values, text) end
+			if text ~= nil and text == v and not table.find(values, text) then table.insert(values, text) end
 		end
 		if #values < 2 then continue end
 		local default = if type(o.default) == "string" and table.find(values, o.default) then o.default else values[1]
 		table.insert(out, { id = id, label = text_of(o.label, Layers.MAX_LABEL) or id, values = values, default = default })
 	end
-	table.sort(out, function(a: C.LayerOption, b: C.LayerOption): boolean return a.id < b.id end)
-	while #out > Layers.MAX_OPTIONS do table.remove(out) end
 	return if #out > 0 then out else nil
 end
 
@@ -421,10 +429,14 @@ end
 -- most MAX_BITS; a trend is a chart, never a fact.
 local function facts_pick_of(raw: any, cols: { C.LayerCol }?): { string }?
 	if type(raw) ~= "table" or cols == nil then return nil end
+	local available: { [string]: boolean } = {}
+	for _, c in cols do available[c.id] = c.kind ~= "trend" end
 	local out: { string } = {}
 	for _, id in raw do
-		for _, c in cols do
-			if c.id == id and c.kind ~= "trend" and not table.find(out, id) and #out < Layers.MAX_BITS then table.insert(out, id) end
+		if available[id] then
+			table.insert(out, id)
+			available[id] = nil
+			if #out == Layers.MAX_BITS then break end
 		end
 	end
 	return if #out > 0 then out else nil
@@ -439,7 +451,7 @@ local function totals_of(raw: any): { C.LayerTotal }?
 		local label = if type(t) == "table" then text_of(t.label, Layers.MAX_LABEL) else nil
 		local value = if type(t) == "table" then text_of(t.value, Layers.MAX_LABEL) else nil
 		if label == nil or value == nil then continue end
-		table.insert(out, { label = label, value = value, sub = text_of(t.sub, Layers.MAX_BIT * 2), tone = if TONES[t.tone] then t.tone else nil })
+		table.insert(out, { label = label, value = value, sub = text_of(t.sub, Layers.MAX_BIT), tone = if TONES[t.tone] then t.tone else nil })
 	end
 	return if #out > 0 then out else nil
 end
@@ -490,6 +502,42 @@ local function wants_of(raw: any): { string }?
 	return if #out > 0 then out else nil
 end
 
+-- Average contiguous buckets of the history. Reserve the last point for
+-- the latest reading, which is never part of an average.
+local function trend_of(raw: any): { number }?
+	if type(raw) ~= "table" then return nil end
+	local last = #raw
+	local first = math.max(1, last - Layers.MAX_TREND + 1)
+	for i = first, last do
+		if finite(raw[i]) == nil then
+			last = i - 1
+			break
+		end
+	end
+	local n = last - first + 1
+	if n == 0 then return nil end
+	local points: { number } = table.create(math.min(n, DRAW_TREND))
+	if n <= DRAW_TREND then
+		return table.move(raw, first, last, 1, points)
+	end
+	local start = first
+	for i = 1, DRAW_TREND - 1 do
+		local stop = first + (i * (n - 1)) // (DRAW_TREND - 1)
+		local mean = raw[start]
+		for j = start + 1, stop - 1 do
+			local k = j - start + 1
+			local x = raw[j]
+			local delta = x - mean
+			-- Opposite finite extremes can have an infinite difference.
+			mean = if math.abs(delta) == math.huge then mean * ((k - 1) / k) + x / k else mean + delta / k
+		end
+		points[i] = mean
+		start = stop
+	end
+	points[DRAW_TREND] = raw[last]
+	return points
+end
+
 -- A folder's `vals` for the provider's cols: numbers (a meter clamped to
 -- 0-1), a trend a list of numbers, oldest first. A stacked col and its
 -- parts drop a value below 0 (a bar in parts cannot draw one).
@@ -504,15 +552,7 @@ local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 	for _, c in cols do
 		local v = raw[c.id]
 		if c.kind == "trend" then
-			if type(v) ~= "table" then continue end
-			local points: { number } = {}
-			for _, n in v do
-				local x = finite(n)
-				if x == nil then break end
-				table.insert(points, x)
-			end
-			while #points > Layers.MAX_TREND do table.remove(points, 1) end
-			if #points > 0 then out[c.id] = points end
+			out[c.id] = trend_of(v)
 		else
 			local x = finite(v)
 			if x ~= nil and stacked[c.id] and x < 0 then x = nil end
@@ -600,40 +640,64 @@ local function rebuild_forge(): boolean
 	return changed
 end
 
--- Takes a tools/layers.sh answer (decoded JSON): each part it was asked for
--- replaces the old one, entry by entry checked; a malformed entry is
--- dropped, a malformed part keeps the old one. Parts not asked for stay. The
--- revision moves only when a part's facts changed, so a poll that finds the
--- same facts renders no roster.
+-- A batch only replaces its own rows. Ignore late answers for folders no
+-- roster holds anymore. A full snapshot has no folder list (fixtures).
+local function merge_git(git: { [string]: C.LayerGit }, rows: any, dirs: { string }?): ({ [string]: C.LayerGit }, boolean)
+	if dirs == nil then
+		local snapshot: { [string]: C.LayerGit } = {}
+		for dir, entry in rows do
+			if type(dir) == "string" then snapshot[dir] = git_of(entry) end
+		end
+		if same(git, snapshot) then return git, false end
+		return snapshot, true
+	end
+	Layers.wanted()
+	local rank = (query :: Query).rank
+	local changed = false
+	for _, dir in dirs do
+		if rank[dir] ~= nil then
+			local g = git_of(rows[dir])
+			if not same(git[dir], g) then
+				git[dir] = g
+				changed = true
+			end
+		end
+	end
+	return git, changed
+end
+
+-- Repos return a snapshot. Git and forge can return a batch (asked.dirs).
+-- A malformed part keeps its old facts. Only a visible change moves the
+-- revision, so an unchanged poll renders no roster.
 function Layers.merge(raw: any, asked: C.LayersAsk)
 	if type(raw) ~= "table" then
 		return
 	end
 	local changed = false
 	if asked.git and type(raw.git) == "table" then
-		local git: { [string]: C.LayerGit } = {}
-		for dir, entry in raw.git do
-			local g = if type(dir) == "string" then git_of(entry) else nil
-			if g ~= nil then
-				git[dir] = g
-			end
-		end
-		if not same(git, store.git) then
-			store.git = git
-			changed = true
-		end
+		store.git, changed = merge_git(store.git, raw.git, asked.dirs)
 	end
 	if asked.forge and type(raw.forge) == "table" then
-		local forge: { [string]: C.LayerForge } = {}
-		for dir, entry in raw.forge do
-			local f = if type(dir) == "string" then forge_of(entry) else nil
-			if f ~= nil then
-				forge[dir] = f
+		if asked.dirs ~= nil then
+			-- A roster may have closed or changed while the process ran.
+			Layers.wanted()
+			local rank = (query :: Query).rank
+			for _, dir in asked.dirs do
+				if rank[dir] ~= nil then
+					own_forge_dirs[dir] = true
+					own_forge[dir] = forge_of(raw.forge[dir])
+					if own_forge[dir] ~= nil then
+						for _, counts in provider_forge do counts[dir] = nil end
+					end
+				end
 			end
-		end
-		own_forge, own_forge_dirs = forge, {}
-		for _, dir in asked.dirs or {} do
-			own_forge_dirs[dir] = true
+		else
+			-- A complete snapshot (without a batch) replaces every row.
+			own_forge, own_forge_dirs = {}, {}
+			provider_forge = {}
+			for dir, entry in raw.forge do
+				if type(dir) == "string" then own_forge[dir] = forge_of(entry) end
+			end
 		end
 		changed = rebuild_forge() or changed
 	end
@@ -661,15 +725,15 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 	end
 end
 
--- The card folders that Simul's own forge read covered but did not answer:
--- a provider that fills forge is asked about these only. A folder that read
--- has not covered yet (at a start, a new card) is not asked, so a provider
--- never answers a folder that gh or a Forgejo token can.
+-- Only ask a fallback about folders the built-in read cannot answer.
+-- A new folder waits for its first batch unless its path cannot travel
+-- through the built-in reader. The request limit applies to misses only.
 function Layers.forge_missing(dirs: { string }): { string }
 	local out: { string } = {}
 	for _, dir in dirs do
 		if own_forge_dirs[dir] and own_forge[dir] == nil then
 			table.insert(out, dir)
+			if #out == Layers.MAX_DIRS then break end
 		end
 	end
 	return out
@@ -763,9 +827,6 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	local every = count(raw.every) or Layers.EVERY_DEFAULT
 	local i = provider_index(id)
 	local old = if i ~= nil then store.providers[i] else nil
-	if old == nil and #store.providers >= Layers.MAX_PROVIDERS then
-		return "more than " .. tostring(Layers.MAX_PROVIDERS) .. " providers"
-	end
 	-- A program and a pushed file with one id are two layers: one never
 	-- inherits the other's facts, values or actions (its place stays).
 	if old ~= nil and (old.pushed == true) ~= (pushed == true) then
@@ -810,9 +871,10 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		forge_changed = provider_forge[id] ~= nil and next(provider_forge[id]) ~= nil
 		provider_forge[id] = nil
 	elseif full and forge_dirs ~= nil and type(raw.forge) == "table" then
+		Layers.wanted()
 		local counts: { [string]: C.LayerForge } = {}
 		for _, dir in forge_dirs do
-			local f = forge_of(raw.forge[dir])
+			local f = if own_forge_dirs[dir] and not own_forge[dir] then forge_of(raw.forge[dir]) else nil
 			if f ~= nil then
 				counts[dir] = f
 			end
@@ -855,7 +917,7 @@ end
 -- Replaces the whole store (the fixture's canned facts, tests).
 function Layers.set(data: C.Layers)
 	store = data
-	own_forge, own_have_forge, own_forge_dirs = data.forge, data.have.forge, {}
+	own_forge, own_have_forge, own_forge_dirs = table.clone(data.forge), data.have.forge, {}
 	provider_forge = {}
 	table.clear(last_options)
 	revision += 1
@@ -875,7 +937,10 @@ end
 -- What roster `owner` shows: its chips, its cards' folders, the agents in
 -- each folder by lane and the options it chose by layer id; nil forgets it.
 -- `repo_dirs` marks folders present only because an area selected a repository.
-function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }?)
+-- `shown_dirs` marks every card in the area focus (nil means all folders).
+-- `carded` is the provider flag, which excludes repo-only cards.
+function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }?, shown_dirs: { [string]: boolean }?)
+	query = nil
 	if on == nil then
 		wants[owner] = nil
 		return
@@ -884,10 +949,10 @@ function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: {
 	local cards = carded or {}
 	if carded == nil then
 		for _, dir in folders do
-			if repo_dirs == nil or not repo_dirs[dir] then cards[dir] = true end
+			if (shown_dirs == nil or shown_dirs[dir]) and (repo_dirs == nil or not repo_dirs[dir]) then cards[dir] = true end
 		end
 	end
-	wants[owner] = { on = on, dirs = folders, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs, areas = areas, carded = cards }
+	wants[owner] = { on = on, dirs = folders, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs, areas = areas, carded = cards, shown_dirs = shown_dirs }
 end
 
 -- The options provider `id`'s next run carries: for each option it offers,
@@ -1025,49 +1090,164 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 	return out, table.concat(key, "\n")
 end
 
--- Combine the rosters' requests. Existing projects have first claim on the
--- MAX_DIRS slots even if another roster sees their folder only as a repo.
--- Sort both groups by path. Discovery alone needs no card folders.
-function Layers.wanted(): (C.LayersOn, { string })
+-- Order the union once per change of wants. Both priorities combine across
+-- rosters independently: a displayed repo can also be an existing project.
+-- Built-in folders and their shown prefix exclude delimited paths. Provider
+-- facts have a request limit; Forge must find misses before applying it.
+function Layers.wanted(): (C.LayersOn, { string }, { string }, number, { string })
+	if query ~= nil then return query.on, query.dirs, query.provider_dirs, query.shown, query.all_dirs end
 	local on: C.LayersOn = {}
+	local by_folder = false
 	for _, want in wants do
-		for name, v in want.on do
-			if v == true then
+		for name, enabled in want.on do
+			if enabled then
 				on[name] = true
+				by_folder = by_folder or name ~= "repos"
 			end
 		end
 	end
-	local dirs: { string } = {}
-	local by_folder = false
-	for name in on do
-		by_folder = by_folder or name ~= "repos"
-	end
-	if not by_folder then
-		return on, dirs
-	end
-	local existing: { [string]: boolean } = {}
-	local has_repos = false
+	-- Membership outlives a poll. Turning off a chip must not clear counts
+	-- from folders that an open roster still holds.
+	local all: { string } = {}
+	local rank: { [string]: number } = {}
 	for _, want in wants do
 		for _, dir in want.dirs do
-			if string.sub(dir, 1, 1) ~= "/" then continue end
-			if existing[dir] == nil then table.insert(dirs, dir) end
-			local repo = want.repo_dirs ~= nil and want.repo_dirs[dir] == true
-			existing[dir] = existing[dir] == true or not repo
-			has_repos = has_repos or repo
+			local before = rank[dir]
+			if before == nil then
+				-- JSON can carry tabs and line breaks; no path can contain NUL.
+				if string.sub(dir, 1, 1) ~= "/" or string.find(dir, "\0", 1, true) or utf8.len(dir) == nil then continue end
+				if by_folder then table.insert(all, dir) end
+			end
+			local visible = want.shown_dirs == nil or want.shown_dirs[dir]
+			local existing = want.repo_dirs == nil or not want.repo_dirs[dir]
+			rank[dir] = bit32.bor(before or 0, if visible then 2 else 0, if existing then 1 else 0)
 		end
 	end
-	if has_repos then
-		table.sort(dirs, function(a: string, b: string): boolean
-			if existing[a] ~= existing[b] then return existing[a] end
-			return a < b
-		end)
+	table.sort(all, function(a: string, b: string): boolean
+		if rank[a] ~= rank[b] then return rank[a] > rank[b] end
+		return a < b
+	end)
+	local dirs, shown = all, 0
+	for i, dir in all do
+		if string.find(dir, "[\t\n]") then
+			-- The built-in reads line/tab records. A provider can answer instead.
+			own_forge_dirs[dir] = true
+			if dirs == all then dirs = table.move(all, 1, i - 1, 1, {}) end
+		else
+			if dirs ~= all then table.insert(dirs, dir) end
+			if rank[dir] >= 2 then shown += 1 end
+		end
+	end
+	local provider_dirs = if #all <= Layers.MAX_DIRS then all else table.move(all, 1, Layers.MAX_DIRS, 1, {})
+	query = { on = on, dirs = dirs, provider_dirs = provider_dirs, shown = shown, all_dirs = all, rank = rank }
+	-- Drop departed folders from both sources. A returning folder must
+	-- get a fresh built-in read before it becomes eligible for fallback.
+	local removed = false
+	for dir in own_forge_dirs do
+		if rank[dir] == nil then
+			own_forge_dirs[dir], own_forge[dir] = nil, nil
+			for _, counts in provider_forge do counts[dir] = nil end
+			removed = true
+		end
+	end
+	local changed = removed and rebuild_forge()
+	for dir in store.git do
+		if rank[dir] == nil then
+			store.git[dir] = nil
+			changed = true
+		end
+	end
+	for dir in context_git do
+		if rank[dir] == nil then context_git[dir] = nil end
+	end
+	if changed then revision += 1 end
+	return on, dirs, provider_dirs, shown, all
+end
+
+-- Rotate independently through the shown and other folders. Read all shown
+-- folders if they fit. If they fill the budget, give hidden folders a
+-- quarter of later batches so neither group can starve.
+local function folder_batch(dirs: { string }, shown: number, budget: number, cursor: { shown: number, hidden: number }): { string }
+	if #dirs <= budget then
+		cursor.shown, cursor.hidden = 0, 0
+		return dirs
+	end
+	local hidden = #dirs - shown
+	local n = math.min(shown, budget)
+	if shown >= budget and cursor.shown > 0 then n -= math.min(hidden, budget // 4) end
+	local batch: { string } = table.create(budget)
+	for i = 0, n - 1 do table.insert(batch, dirs[1 + (cursor.shown + i) % shown]) end
+	for i = 0, budget - n - 1 do table.insert(batch, dirs[shown + 1 + (cursor.hidden + i) % hidden]) end
+	cursor.shown += n
+	cursor.hidden += budget - n
+	return batch
+end
+
+function Layers.forge_batch(dirs: { string }, shown: number): { string }
+	return folder_batch(dirs, shown, Layers.FORGE_BUDGET, forge_cursor)
+end
+
+-- Each Git reader owns its cursor and its timeout recovery. At most one
+-- normal batch is being split; its halves never start parallel children.
+local GIT_RETRY_S = 300
+type GitReader = {
+	shown: number, hidden: number,
+	halves: { { string } }, retry_at: { [string]: number }, last_was_retry: boolean,
+}
+
+function Layers.git_reader(): GitReader
+	return { shown = 0, hidden = 0, halves = {}, retry_at = {}, last_was_retry = false }
+end
+
+function Layers.git_timeout(reader: GitReader, batch: { string }, now: number)
+	if #batch == 1 then
+		reader.retry_at[batch[1]] = now + GIT_RETRY_S
 	else
-		table.sort(dirs)
+		local mid = #batch // 2
+		table.insert(reader.halves, table.move(batch, mid + 1, #batch, 1, {}))
+		table.insert(reader.halves, table.move(batch, 1, mid, 1, {}))
 	end
-	while #dirs > Layers.MAX_DIRS do
-		table.remove(dirs)
+end
+
+function Layers.git_batch(reader: GitReader, dirs: { string }, shown: number, now: number): { string }
+	if #reader.halves == 0 and next(reader.retry_at) == nil then
+		reader.last_was_retry = false
+		return folder_batch(dirs, shown, Layers.GIT_BUDGET, reader)
 	end
-	return on, dirs
+	local rank = (query :: Query).rank -- dirs and shown come from wanted()
+	while #reader.halves > 0 do
+		local half = table.remove(reader.halves) :: { string }
+		local kept = 0
+		for _, dir in half do
+			if rank[dir] ~= nil then kept += 1; half[kept] = dir end
+		end
+		for i = kept + 1, #half do half[i] = nil end
+		if kept > 0 then return half end
+	end
+	if next(reader.retry_at) == nil then return folder_batch(dirs, shown, Layers.GIT_BUDGET, reader) end
+	for dir in reader.retry_at do
+		if rank[dir] == nil then reader.retry_at[dir] = nil end
+	end
+	-- Never put a known slow folder back into a normal batch until it
+	-- answers on its own. Alternate overdue retries with normal batches.
+	local fast, visible = {}, 0
+	local retry, oldest = nil :: string?, math.huge
+	for i, dir in dirs do
+		local at = reader.retry_at[dir]
+		if at == nil then
+			table.insert(fast, dir)
+			if i <= shown then visible += 1 end
+		elseif at <= now and at < oldest then
+			retry, oldest = dir, at
+		end
+	end
+	if retry ~= nil and (not reader.last_was_retry or #fast == 0) then
+		reader.last_was_retry = true
+		reader.retry_at[retry] = now + GIT_RETRY_S -- even a failed spawn must wait
+		return { retry }
+	end
+	reader.last_was_retry = false
+	return folder_batch(fast, visible, Layers.GIT_BUDGET, reader)
 end
 
 -- Forgets the store, the revision and the wants (tests).
@@ -1075,6 +1255,8 @@ function Layers.reset()
 	store = empty()
 	revision = 0
 	wants = {}
+	query = nil
+	forge_cursor.shown, forge_cursor.hidden = 0, 0
 	table.clear(prompts)
 	own_forge, own_have_forge, own_forge_dirs = {}, false, {}
 	provider_forge = {}
@@ -1082,20 +1264,12 @@ function Layers.reset()
 	table.clear(last_options)
 end
 
--- Takes the providers' own git read (tools/layers.sh asked for git only):
--- its entries, checked, replace the last read's.
-function Layers.set_context_git(raw: any)
+-- A provider's git read updates its own context, never the chip's store.
+function Layers.set_context_git(raw: any, dirs: { string }?)
 	if type(raw) ~= "table" or type(raw.git) ~= "table" then
 		return
 	end
-	local git: { [string]: C.LayerGit } = {}
-	for dir, entry in raw.git do
-		local g = if type(dir) == "string" then git_of(entry) else nil
-		if g ~= nil then
-			git[dir] = g
-		end
-	end
-	context_git = git
+	context_git = merge_git(context_git, raw.git, dirs)
 end
 
 return Layers

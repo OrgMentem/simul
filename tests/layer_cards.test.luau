@@ -201,11 +201,12 @@ do
 	local health = Fake.by_key(drawn, "l-health") :: Fake.Node
 	local acts: { string } = {}
 	for _, n in Fake.by_class(health, "ar-lact") do table.insert(acts, Fake.act(n) or "") end
-	check("health: the header's Probe all, then a failing check's buttons under its folder",
-		acts[1] == Shapes.act_of("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
+	check("health: Probe all below the title, then a failing check's buttons under its folder",
+		#Fake.by_class(Fake.by_key(health, "head") :: Fake.Node, "ar-lact") == 0
+		and acts[1] == Shapes.act_of("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
 	local context = Fake.by_key(drawn, "l-context") :: Fake.Node
-	local head = Fake.text(Fake.by_key(context, "head") :: Fake.Node)
-	check("context: the legend names the parts and the budget, not the fact", head:find("Every project", 1, true) ~= nil and head:find("Budget 22k", 1, true) ~= nil and head:find("Start", 1, true) == nil, head)
+	local legend = Fake.text(Fake.by_key(context, "legend") :: Fake.Node)
+	check("context: the legend names the parts and the budget, not the fact", legend:find("Every project", 1, true) ~= nil and legend:find("Budget 22k", 1, true) ~= nil and legend:find("Start", 1, true) == nil, legend)
 	check("context: each folder's bar is a stack with the mark", #Fake.by_class(context, "ar-ltrack") == 2 and #Fake.by_class(context, "ar-lmark-l") == 2)
 	local groups = Fake.by_class(context, "ar-larea")
 	check("context: a group per area, each with its note", #groups == 2 and Fake.text(groups[1]):find("dev", 1, true) ~= nil and Fake.text(groups[1]):find("folders above add nothing", 1, true) ~= nil)
@@ -222,6 +223,44 @@ do
 	check("an emptied Health row keeps Probe failed and its Again button", Fake.text(failed):find("Probe failed", 1, true) ~= nil
 		and Fake.act(Fake.by_class(failed, "ar-lact")[1]) == "layer-act=health|/w/a||1")
 	check("the running probe stays visible by weight alone", Fake.text(card):find("Probing…", 1, true) ~= nil and Fake.by_key(card, "quiet") == nil)
+end
+
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	local Sheet = require("../lib/v_layer_sheet")
+	local items = {}
+	for i = 1, 13 do table.insert(items, { key = tostring(i), text = tostring(i) }) end
+	local function draw(ui: any, cwd: string): any
+		return U.div("root", Shapes.items({ id = "tasks" } :: any, cwd, { items = items } :: any, "open", ui))
+	end
+	local state = {}
+	local folder = "/work/a:b=c"
+	local more = Fake.by_key(draw(state, folder), "more")
+	check("eight items and a count precede expansion", #Fake.by_class(draw(state, folder), "ar-litem") == 8 and Fake.text(more) == "5 more")
+	local action = Fake.act(more) or ""
+	Sheet.act(state, "layers", string.sub(action, #"layers=" + 1))
+	check("more reveals every remaining item", #Fake.by_class(draw(state, folder), "ar-litem") == 13 and Fake.by_key(draw(state, folder), "more") == nil)
+	check("expansion belongs to one roster and folder", Fake.by_key(draw({}, folder), "more") ~= nil and Fake.by_key(draw(state, "/work/b"), "more") ~= nil)
+end
+
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	local stack = {}
+	local vals: { [string]: number } = { total = 8 }
+	local cols: { C.LayerCol } = { { id = "total", label = "Total", stack = stack } }
+	for i = 1, 8 do
+		local id = "part" .. tostring(i)
+		table.insert(stack, id)
+		table.insert(cols, { id = id, label = "Part " .. tostring(i) })
+		vals[id] = 1
+	end
+	local col: any = { cols = cols, fact_cols = cols, view = { bar = "total" } }
+	local bar = Shapes.stacked(col, cols[1], vals, 8)
+	local legend = Shapes.legend(col)
+	for i = 1, 8 do
+		local shade = "is-p" .. tostring(i)
+		check("bar and legend share shade " .. tostring(i), #Fake.by_class(bar, shade) == 1 and #Fake.by_class(legend, shade) == 1)
+	end
 end
 
 if failures > 0 then

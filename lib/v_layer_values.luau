@@ -135,9 +135,10 @@ local function grid(ui: any, col: any): { any }
 	table.insert(head_kids, if slots.mine then reset_button(col.id, "slots", "Back to the layer's own") else U.el("span", { key = "reset", class = "ar-lvpad" }))
 	local kids: { any } = { U.el("div", { key = "head", class = "ar-lrowe is-grid-head" }, head_kids) }
 	for _, f in facts do
+		local sample = example(col, f)
 		table.insert(kids, U.el("div", { key = "f-" .. f.id, class = "ar-lvgrid" }, {
-			U.text("ar-lvl", f.label, "l"),
-			U.text("ar-lvx", example(col, f), "x"),
+			U.el("span", { class = "ar-lvl", key = "l", text = f.label, title = f.label }),
+			U.el("span", { class = "ar-lvx", key = "x", text = sample, title = sample }),
 			slot_box(col, f, "head", "h", "header"),
 			slot_box(col, f, "row", "r", "row"),
 			U.el("span", { key = "pad", class = "ar-lvpad" }),
@@ -150,15 +151,15 @@ end
 local function option_row(ui: any, col: any, o: any, value: string?): any
 	local mine = LayerViews.opts(ui, col.id)
 	local segs: { any } = {}
-	for _, v in o.values do
+	for i, v in o.values do
 		table.insert(segs, U.el("button", {
-			key = v,
+			key = "v" .. tostring(i),
 			class = "ar-lseg-b" .. (if v == value then " is-on" else ""),
 			title = o.label .. ": " .. v,
 			actions = { click = act(col.id, "opt", o.id .. "=" .. v) },
 		}, { U.text("ar-lseg-l", v, "l") }))
 	end
-	local kids: { any } = { U.icon("sliders"), U.text("ar-lvname", o.label, "name"), U.div("ar-lseg", segs, "seg") }
+	local kids: { any } = { U.icon("sliders"), U.el("span", { class = "ar-lvname", text = o.label, title = o.label, key = "name" }), U.div("ar-lseg", segs, "seg") }
 	if mine ~= nil and mine[o.id] ~= nil then table.insert(kids, reset_button(col.id, "opt." .. o.id, "Clear this roster's choice")) end
 	return U.el("div", { key = "opt-" .. o.id, class = "ar-lrowe is-opt", title = "An option of this layer" }, kids)
 end

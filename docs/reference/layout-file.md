@@ -21,7 +21,7 @@ to reload anything.
 
 | Field | Meaning |
 | --- | --- |
-| `header_order` | The order of the widgets beside a project's name on its card. Name layers by id: `agents`, `history`, `git`, `health`, `context`, `forge`, or a [layer provider's](layer-providers.md) id. The layers you name come first, in your order. The other layers follow in the layers' order. An empty list, `null`, or no field uses the layers' order. At most 32 ids. |
+| `header_order` | The order of the widgets beside a project's name on its card. Name layers by id: `agents`, `history`, `git`, `health`, `context`, `forge`, or a [layer provider's](layer-providers.md) id. The layers you name come first, in your order. The other layers follow in the layers' order. An empty list, `null`, or no field uses the layers' order. |
 
 The layers' order, which you set with **Reorder** under the layers' chips,
 still orders the rows on a project card, the cards by layer and the chips
@@ -38,8 +38,7 @@ ignores the whole file and keeps the last good settings. These are wrong:
 - a `header_order` that is not a list;
 - an entry that is not a layer id (lower-case letters, digits, `-` and `_`,
   at most 32 characters);
-- the same layer twice;
-- more than 32 layers.
+- the same layer twice.
 
 Simul writes the reason to Tern's log once (`simul host: ignored …`). Simul
 ignores fields that it does not know. If you delete the file, the defaults
@@ -52,5 +51,5 @@ Check a file before you save it (this checks the same rules for
 f="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layout.json"
 jq -e 'type == "object" and ((.header_order // []) | type == "array"
   and all(type == "string" and test("^[a-z0-9][a-z0-9_-]{0,31}$"))
-  and length <= 32 and (unique | length) == length)' "$f"
+  and (unique | length) == length)' "$f"
 ```

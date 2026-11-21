@@ -28,11 +28,11 @@ check("a layer named twice refuses the file", Layout.take(true, { header_order =
 check("an object for header_order refuses the file", Layout.take(true, { header_order = { git = 1 } }) ~= nil and order() == "git,health")
 check("a file that is not an object is refused", Layout.take(true, "git") ~= nil and Layout.take(true, nil) ~= nil and order() == "git,health")
 local long: { string } = {}
-for i = 1, Layout.MAX_ORDER + 1 do table.insert(long, "l" .. i) end
-check("more than the most layers refuses the file", Layout.take(true, { header_order = long }) ~= nil and order() == "git,health")
-check("an empty order or none is the layers' order", Layout.take(true, { header_order = {} }) == nil and Layout.header_order() == nil and Layout.rev() == 2)
+for i = 1, 40 do table.insert(long, "l" .. i) end
+check("all named layers can have their own order", Layout.take(true, { header_order = long }) == nil and order() == table.concat(long, ","))
+check("an empty order or none is the layers' order", Layout.take(true, { header_order = {} }) == nil and Layout.header_order() == nil and Layout.rev() == 3)
 Layout.take(true, { header_order = { "forge" } })
-check("the file going puts the defaults back", Layout.take(false, nil) == nil and Layout.header_order() == nil and Layout.rev() == 4)
+check("the file going puts the defaults back", Layout.take(false, nil) == nil and Layout.header_order() == nil and Layout.rev() == 5)
 
 Layout.reset()
 if failures > 0 then

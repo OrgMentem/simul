@@ -1029,16 +1029,22 @@ do
 	end
 	-- Git's facts put in the header (lib/layer_views.luau): a widget beside the name.
 	ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } } }
-	local function git_widget(): Fake.Node? return Fake.by_key(head(), "w-git") end
-	check("layers: a clean default branch renders no git widget", git_widget() == nil and Fake.by_key(head(), "widgets") == nil)
+	local function git_widget(): Fake.Node? return Fake.by_key(head(), "preview-git") end
+	check("layers: a clean default branch renders no git widget", git_widget() == nil and Fake.by_key(head(), "preview") == nil)
 	git.d = 2
 	local facts = git_widget() :: Fake.Node
+	check("layers: short git facts stay actionable on the sticky header", Fake.act(Fake.by_key(head(), "preview-git")) == "git=/work/alpha")
 	check("layers: the default branch stays hidden with changed files", Fake.by_key(facts, "br") == nil)
 	check("layers: abandoned changes use the warning colour", Fake.by_key(facts, "d").p.text == "●2" and Fake.has_class(Fake.by_key(facts, "d"), "is-warn"))
 	check("layers: zero commits to push has no arrow", Fake.by_key(facts, "a") == nil)
 	git.def, git.b, git.a = false, "feature/long-name", 3
 	facts = git_widget() :: Fake.Node
 	check("layers: another branch and commits to push show", Fake.by_key(facts, "br").p.text == git.b and Fake.by_key(facts, "a").p.text == "↑3")
+	local preview = Fake.by_key(head(), "preview-git")
+	check("layers: the sticky git preview keeps each fact's kind and warning colour",
+		Fake.has_class(Fake.by_key(preview, "br"), "is-branch") and not Fake.has_class(Fake.by_key(preview, "br"), "is-warn")
+		and Fake.has_class(Fake.by_key(preview, "d"), "is-dirty") and Fake.has_class(Fake.by_key(preview, "d"), "is-warn")
+		and Fake.has_class(Fake.by_key(preview, "a"), "is-push"))
 	check("layers: a tap on the git widget opens the folder in the git block", Fake.act(facts) == "git=/work/alpha")
 	check("layers: the tooltip includes the last commit", string.find(facts.p.title, "last commit 1h ago", 1, true) ~= nil)
 	check("layers: no behind arrow renders", string.find(Fake.text(tree(ctx)), "↓", 1, true) == nil)
@@ -1051,14 +1057,16 @@ do
 		ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } }, tracker = { head = { "-own" }, row = { "-none" } } }
 		local function widget_ids(): string
 			local out: { string } = {}
-			for _, w in (Fake.by_key(head(), "widgets") :: Fake.Node).c do table.insert(out, w.p.key) end
+			for _, w in (Fake.by_key(head(), "preview") :: Fake.Node).c do
+				if w.p.key ~= "fact-count" then table.insert(out, w.p.key) end
+			end
 			return table.concat(out, ",")
 		end
-		check("layout: without a header order the widgets follow the layers' order", widget_ids() == "w-git,w-tracker", widget_ids())
+		check("layout: without a header order the widgets follow the layers' order", widget_ids() == "preview-git,preview-tracker", widget_ids())
 		Layout.take(true, { header_order = { "tracker" } })
-		check("layout: the header order puts its layers first, the rest after in the layers' order", widget_ids() == "w-tracker,w-git", widget_ids())
+		check("layout: the header order puts its layers first, the rest after in the layers' order", widget_ids() == "preview-tracker,preview-git", widget_ids())
 		Layout.take(false, nil)
-		check("layout: no file puts the layers' order back", widget_ids() == "w-git,w-tracker", widget_ids())
+		check("layout: no file puts the layers' order back", widget_ids() == "preview-git,preview-tracker", widget_ids())
 	end
 	ctx.ui.layer_views = nil
 	check("layers: by default git is a row, not a header widget", git_widget() == nil and Fake.by_key(tree(ctx), "lr-git") ~= nil)
@@ -1108,17 +1116,27 @@ do
 	end
 	facts_alpha.title = nil
 	check("layers: with no title the tooltip names the provider and its facts", (row_of("tracker") :: Fake.Node).p.title == "Tracker: P0 1 · P1 2 · 7 open")
-	-- Facts put in the header: a widget per layer beside the name, its icon and those facts.
+	-- Four facts across layers fit without a count or another row.
 	ctx.ui.layer_views = { tracker = { head = { "-own" }, row = { "-none" } }, forge = { head = { "pr" } } }
-	local widgets = Fake.by_key(head(), "widgets") :: Fake.Node
-	check("layers: header facts are widgets beside the name, in the layers' order", widgets.c[1].p.key == "w-tracker" and widgets.c[2].p.key == "w-forge")
+	local widgets = Fake.by_key(head(), "preview") :: Fake.Node
+	check("layers: four header facts have no disclosure and no duplicate row",
+		Fake.by_key(head(), "fact-count") == nil and Fake.by_key(tree(ctx), "widgets") == nil)
+	check("layers: the widgets keep the layers' order", widgets.c[1].p.key == "preview-tracker" and widgets.c[2].p.key == "preview-forge")
 	check("layers: a widget shows the facts put in the header", labels_of(widgets.c[1]) == "P0 1|P1 2|7 open" and labels_of(widgets.c[2]) == "2 PRs")
+	ctx.ui.layer_views.forge.head = { "pr", "is" }
+	check("layers: the extra header fact has a disclosure", Fake.by_key(head(), "fact-count").p.text == "+1"
+		and Fake.act(Fake.by_key(head(), "fact-count")) == "header-facts=alpha" and Fake.by_key(tree(ctx), "widgets") == nil)
+	Projects.toggle_header_facts(ctx.ui, "alpha")
+	check("layers: opening the disclosure adds only the fifth fact", labels_of(Fake.by_key(tree(ctx), "w-forge")) == "2 issues" and Fake.by_key(tree(ctx), "w-tracker") == nil)
+	Projects.toggle_header_facts(ctx.ui, "alpha")
+	check("layers: closing the disclosure removes the fifth fact", Fake.by_key(tree(ctx), "widgets") == nil)
+	ctx.ui.layer_views.forge.head = { "pr" }
 	check("layers: an emptied row draws no row; a fact can be in both", row_of("tracker") == nil and labels_of(row_of("forge")) == "2 PRs|2 issues")
 	ctx.ui.layer_order = { "agents", "history", "git", "forge", "tracker", "repos" }
-	widgets = Fake.by_key(head(), "widgets") :: Fake.Node
-	check("layers: your order moves the widgets", widgets.c[1].p.key == "w-forge" and widgets.c[2].p.key == "w-tracker")
+	widgets = Fake.by_key(head(), "preview") :: Fake.Node
+	check("layers: your order moves the header widgets", widgets.c[1].p.key == "preview-forge" and widgets.c[2].p.key == "preview-tracker")
 	ctx.ui.layer_views = { tracker = { place = "off" } }
-	check("layers: a layer saved off before 0.196.0 shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(head(), "widgets") == nil and row_of("forge") ~= nil)
+	check("layers: a layer saved off before 0.196.0 shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(head(), "preview") == nil and row_of("forge") ~= nil)
 	ctx.ui.layer_views = nil
 	ctx.ui.layers.tracker = nil
 	check("layers: forge alone keeps its row without the provider", row_of("tracker") == nil and row_of("forge") ~= nil)
@@ -1146,7 +1164,12 @@ do
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
 	ctx.ui.layer_views = { git = { head = { "branch" } } }
-	check("layers: folded cards keep the header widgets and hide the rows", Fake.by_key(head(), "w-git") ~= nil and row_of("tracker") == nil and row_of("git") == nil)
+	check("layers: a folded card keeps the branch without a duplicate row", labels_of(git_widget()) == git.b and Fake.act(head()) == "fold=p:alpha" and Fake.by_key(tree(ctx), "widgets") == nil and row_of("tracker") == nil and row_of("git") == nil)
+	ctx.ui.folded = nil
+	check("layers: unfolding preserves the branch and its git action", Fake.by_key(git_widget(), "br").p.text == git.b and Fake.act(git_widget()) == "git=/work/alpha")
+	ctx.ui.folded = { alpha = true }
+	ctx.ui.layer_views = { git = { head = { "changed" } } }
+	check("layers: a folded card keeps a short widget actionable", Fake.act(Fake.by_key(head(), "preview-git")) == "git=/work/alpha")
 	ctx.ui.layer_views = nil
 	ctx.ui.folded = nil
 	tracker.dirs = {}

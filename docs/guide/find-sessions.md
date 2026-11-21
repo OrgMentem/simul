@@ -48,15 +48,17 @@ is on.
 Select a result to resume its session in a new Tern tab in that folder.
 See [Known limits](../reference/limits.md) for index and refresh details.
 
-## Browse a project's recent sessions
+## Browse a project's past sessions
 
 In **Projects**, a card shows the project's most recent closed omp session.
 Use `j` or `k` to move through agent and history lines. On a history line,
 the dock shows the session title and age.
 
 Select **N older ›** or press `o` on the project to open its session
-explorer. It shows at most ten recent sessions even if a search finds more.
-**N older** counts the search matches when closed results are on.
+explorer. **N** counts every older closed session in the project's folder,
+and the explorer lists all of them, 50 at a time: select **Show more** at
+the end of the list, or move past the last row. When closed results are on,
+**N older** counts the search matches.
 
 The explorer shows the title, age, and turn count. Select a session to see
 its duration, model, first request, last reply, and the paths of files it

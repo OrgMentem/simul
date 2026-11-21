@@ -92,6 +92,7 @@ export type Extra = {
 	background: C.Background?,
 	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
 	detail: boolean?, -- the session explorer shows the selected summary in place of the list (the phone)
+	pages: number?, -- the session explorer's pages of rows shown (lib/v_sessions.luau `shown`)
 }
 
 -- What a confirmed sheet asks the window to do (the block adds id, gen, at).

@@ -599,7 +599,10 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		settings = roster.settings,
 		now = now,
 		detail = nil,
-		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else (roster :: any).focus_past or Past.view(now),
+		-- Outside a search, each folder's whole history (lib/archive.luau
+		-- `histories`): its card counts every older session, its explorer
+		-- lists them all. A search's lists are its matches.
+		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now),
 		summaries = Past.summaries(),
 		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 3 then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
@@ -2185,7 +2188,7 @@ local function look(roster: Roster): boolean
 	-- The open session explorer's sessions: the host half reads their summaries
 	-- (lib/past.luau); none while it is closed.
 	local sheet = roster.ui.sheet
-	Past.ask(roster.pane, if sheet ~= nil and sheet.kind == "sessions" then require("./lib/v_sessions").list(ctx_of(roster), sheet) else nil)
+	Past.ask(roster.pane, if sheet ~= nil and sheet.kind == "sessions" then require("./lib/v_sessions").asked(ctx_of(roster), sheet) else nil)
 	local rev = Past.rev()
 	if rev ~= roster.past_rev then
 		roster.past_rev = rev
@@ -2211,8 +2214,9 @@ local function look(roster: Roster): boolean
 		(roster :: any).archive_rev = archive_rev
 		if Search.active(roster.ui) then
 			derive_search(roster)
-			due = true
 		end
+		-- The cards' older counts and the explorer come from the index too.
+		due = true
 	end
 	if roster.out_dirty then
 		flush_outbox(roster)
@@ -5496,8 +5500,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- The `N older ›` button (`older=<directory>`), or `o` for the cursor's
 		-- card: the session explorer.
 		open_explorer(roster, value)
-	elseif act == "sessions-pick" or act == "sessions-back" then
-		-- A row of the session explorer, or its back control (the phone).
+	elseif act == "sessions-pick" or act == "sessions-back" or act == "sessions-more" then
+		-- A row of the session explorer, its back control (the phone), or its
+		-- `Show more` row.
 		require("./lib/v_sessions").act(ui.sheet, act, value, Sheets.rows(ctx_of(roster)))
 	elseif act == "fold" then
 		-- A project card's header (`fold=p:<project name>`).

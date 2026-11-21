@@ -2594,7 +2594,9 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		-- again, but not sooner than EVERY_MIN after the last run.
 		local context: { [string]: any }?, context_key = nil, ""
 		if facts_dirs ~= nil then
-			context, context_key = Layers.context(id, facts_dirs, Past.view)
+			context, context_key = Layers.context(id, facts_dirs, function(now: number)
+				return require("./lib/archive").histories(Past.view(now), now)
+			end)
 		end
 		-- A changed option runs it at once, as changed folders do.
 		local options, options_key = Layers.options(id)

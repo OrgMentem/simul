@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.201.0
+
+- **N older counts every older session.** A project card's **N older ›**
+  stopped at 9, because the past-session look reads only a folder's ten
+  newest files. The count now adds the closed-session index's other
+  sessions in that folder (lib/archive.luau `histories`), and the session
+  explorer lists them all, 50 rows at a time with a **Show more** row at
+  the end (moving past the last row shows the next page too). The host
+  reads summaries only for the rows near the selection. The History
+  layer's older fact, its "in all" count and a provider's `past.sessions`
+  now count the whole history too. A new index scan (every five minutes)
+  updates the cards, also with no search open.
+
 ## Changes in 0.200.1
 
 - **The project page fades into its bar.** The page's scroller fades its

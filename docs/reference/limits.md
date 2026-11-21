@@ -20,8 +20,8 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 ## Search and project history
 
-- [Closed-session search](../guide/find-sessions.md) cannot search whole conversations. History shows at most 50 matches, and a project's session explorer shows at most ten.
-- Results grow during the first scan. Later changes can take five minutes to appear; opening search can refresh them sooner.
+- [Closed-session search](../guide/find-sessions.md) cannot search whole conversations. History shows at most 50 matches.
+- Results grow during the first scan. Later changes can take five minutes to appear; opening search can refresh them sooner. A project's older-session count and its session explorer use the same scan.
 - Without an area projects folder, the older root setting can include a folder that an area excludes.
 - Project search misses repository lines and branch names. A filter hides the repositories card, and `j` and `k` skip its lines.
 - The work line has no tap action. Git facts show only local state, with no fetch or behind count.

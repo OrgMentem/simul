@@ -141,6 +141,71 @@ function Archive.folders(): { string }
 	return out
 end
 
+-- The entries of each folder, newest first (one pass per revision).
+local by_cwd_memo: { rev: number, out: { [string]: { Entry } } }? = nil
+local function by_cwd(): { [string]: { Entry } }
+	if by_cwd_memo ~= nil and by_cwd_memo.rev == revision then
+		return by_cwd_memo.out
+	end
+	local out: { [string]: { Entry } } = {}
+	for _, entry in Archive.list() do
+		if entry.cwd ~= "" then
+			local list = out[entry.cwd]
+			if list == nil then
+				list = {}
+				out[entry.cwd] = list
+			end
+			table.insert(list, entry)
+		end
+	end
+	by_cwd_memo = { rev = revision, out = out }
+	return out
+end
+
+-- Each folder's whole history: the past look's sessions (lib/past.luau reads
+-- only the LIMIT.past newest of a folder) and every other closed session the
+-- index holds for that folder, newest first. Live and claimed files are left
+-- out, as the look leaves them out. A project card counts its older sessions
+-- from this, and the session explorer lists them all. Kept by input table
+-- (weak: the host and each roster pass their own) until either store changes.
+type Full = { rev: number, past_rev: number, out: { [string]: { C.PastSession } } }
+local full_memo: { [any]: Full } = setmetatable({}, { __mode = "k" }) :: any
+function Archive.histories(past: { [string]: { C.PastSession } }, now: number): { [string]: { C.PastSession } }
+	local past_rev = Past.rev()
+	local memo = full_memo[past]
+	if memo ~= nil and memo.rev == revision and memo.past_rev == past_rev then
+		return memo.out
+	end
+	local index = by_cwd()
+	local out: { [string]: { C.PastSession } } = {}
+	for dir, sessions in past do
+		local more = index[dir]
+		if more == nil then
+			out[dir] = sessions
+		else
+			local seen: { [string]: boolean } = {}
+			local list = table.clone(sessions)
+			for _, s in sessions do
+				seen[s.file] = true
+			end
+			for _, entry in more do
+				if not seen[entry.file] and not Archive.is_live(entry.file) and not Past.claimed(entry.file, now) then
+					table.insert(list, { file = entry.file, title = entry.title, at = entry.at })
+				end
+			end
+			if #list > #sessions then
+				table.sort(list, function(a: C.PastSession, b: C.PastSession): boolean
+					if a.at ~= b.at then return a.at > b.at end
+					return a.file < b.file
+				end)
+			end
+			out[dir] = list
+		end
+	end
+	full_memo[past] = { rev = revision, past_rev = past_rev, out = out }
+	return out
+end
+
 -- The files the panes write now (the past look's `live`): never closed.
 function Archive.live(paths: { string })
 	local names: { [string]: boolean } = {}

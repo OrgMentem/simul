@@ -2,13 +2,15 @@
 -- The session explorer (0.53.0; user, 2026-11-05, after the radar-trio
 -- prototype: "B explorer for older"): a sheet (kind `sessions`, CSS in
 -- sheets.css) over the projects view with every past session of one project
--- directory that the host lists (ctx.past: the last closed one and the nine
--- before it, newest first), each with its title, age and turn count. The
+-- directory (ctx.past: the folder's whole history, lib/archive.luau
+-- `histories`), newest first, each with its title, age and turn count. The
 -- selected session's summary (ctx.summaries, read from its file on demand by
 -- the host half, lib/past.luau) shows on the right: how long ago, how long it
 -- ran, its turns and model, what it was asked, its outcome and the files it
 -- edited. At 520 px and narrower the sheet shows the list, and a tap on a row
--- shows that session's summary in its place with a back control.
+-- shows that session's summary in its place with a back control. The list
+-- shows PAGE rows at a time: a `Show more` row (`sessions-more`) adds a page,
+-- and the cursor moving past the last row shown adds one too.
 --
 -- It opens from a project card's `N older ›` button (`older=<dir>`) or `o` on
 -- the cursor's card, on the cursor's session when that is one of the project's.
@@ -34,6 +36,10 @@ local Sessions = {}
 local PROMPT_CHARS = 1200
 -- File chips the detail shows; the rest is `+N more`.
 local FILE_CHIPS = 12
+-- Rows the list shows at a time.
+local PAGE = 50
+-- Rows around the selection whose summaries the host reads (the turn counts).
+local ASK_BEFORE, ASK_AFTER = 10, 20
 
 -- The sessions the sheet lists: its directory's in ctx.past (none once the
 -- directory has none).
@@ -65,6 +71,26 @@ function Sessions.rows(ctx: C.ViewCtx, sheet: C.Sheet): number
 	return #Sessions.list(ctx, sheet)
 end
 
+-- How many rows the list shows: at least a page, every page up to the
+-- selection's, at most the whole list.
+function Sessions.shown(sheet: C.Sheet, n: number): number
+	local pages = math.max(Route.extra(sheet).pages or 1, math.ceil(sheet.sel / PAGE))
+	return math.min(n, pages * PAGE)
+end
+
+-- The sessions whose summaries the open explorer wants: the shown rows
+-- around the selection (a folder can hold hundreds of sessions).
+function Sessions.asked(ctx: C.ViewCtx, sheet: C.Sheet): { C.PastSession }
+	local list = Sessions.list(ctx, sheet)
+	local last = Sessions.shown(sheet, #list)
+	local sel = math.clamp(sheet.sel, 1, math.max(1, last))
+	local out: { C.PastSession } = {}
+	for i = math.max(1, sel - ASK_BEFORE), math.min(last, sel + ASK_AFTER) do
+		table.insert(out, list[i])
+	end
+	return out
+end
+
 -- The selected session, or nil when the list is empty.
 function Sessions.selected(ctx: C.ViewCtx, sheet: C.Sheet): C.PastSession?
 	local list = Sessions.list(ctx, sheet)
@@ -77,8 +103,9 @@ function Sessions.row_path(n: number): string
 end
 
 -- A tap in the sheet: `sessions-pick` selects row `value` and shows its
--- summary (the phone's second step); `sessions-back` goes back to the list.
--- Returns whether the act was the explorer's.
+-- summary (the phone's second step); `sessions-back` goes back to the list;
+-- `sessions-more` shows the next page of rows. Returns whether the act was
+-- the explorer's.
 function Sessions.act(sheet: C.Sheet?, act: string, value: string?, rows: number): boolean
 	if sheet == nil or sheet.kind ~= "sessions" then
 		return false
@@ -90,6 +117,9 @@ function Sessions.act(sheet: C.Sheet?, act: string, value: string?, rows: number
 		return true
 	elseif act == "sessions-back" then
 		extra.detail = false
+		return true
+	elseif act == "sessions-more" then
+		extra.pages = math.ceil(Sessions.shown(sheet, rows) / PAGE) + 1
 		return true
 	end
 	return false
@@ -242,8 +272,24 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 		sheet.sel = math.clamp(sheet.sel, 1, math.max(1, #list))
 	end
 	local rows: { any } = {}
-	for i, session in list do
-		table.insert(rows, list_row(ctx, session, i, i == sheet.sel))
+	local shown = Sessions.shown(sheet, #list)
+	for i = 1, shown do
+		table.insert(rows, list_row(ctx, list[i], i, i == sheet.sel))
+	end
+	local left = #list - shown
+	if left > 0 then
+		table.insert(rows, U.el("button", {
+			key = "more",
+			class = "ar-ses-row is-more",
+			title = "Show the next " .. tostring(math.min(left, PAGE)) .. " sessions",
+			actions = { click = "sessions-more" },
+		}, {
+			U.el("span", { class = "ar-picon", key = "i" }),
+			U.div("ar-ses-row-t", {
+				U.text("ar-ses-row-title", "Show " .. tostring(math.min(left, PAGE)) .. " more", "title"),
+				U.text("ar-ses-row-sub", tostring(left) .. " older not shown", "sub"),
+			}, "t"),
+		}))
 	end
 	local current = list[sheet.sel]
 	local name = basename(extra.cwd or "")

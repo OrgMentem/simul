@@ -2100,6 +2100,7 @@ export type ViewCtx = {
 	closed: { all: { ClosedSession }, on: boolean, auto: boolean, orphans: { ClosedSession } }?,
 	summaries: { [string]: PastSummary | false }?,
 	images: { [string]: { blob: string, size: string?, fresh: boolean? } }?, -- fresh: pasted a moment ago (its tile scales in)
+	pasting: { [any]: number }?, -- field buffer -> clipboard images still being saved for it (a spinning tile each); nil when none
 	-- What changed a moment ago, for an animation that plays once as its node
 	-- appears (user, 2026-11-04, "all of them"): the cards that came into the
 	-- needs-you lane, the lanes whose count went up, the cards being dismissed.

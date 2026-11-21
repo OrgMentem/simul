@@ -1705,7 +1705,8 @@
 }
 @media (max-height: 500px) {
 	.ar-reply-images .ar-attach .sf-image,
-	.ar-reply-images .ar-attach .sf-img-frame { width: 32px; height: 40px; }
+	.ar-reply-images .ar-attach .sf-img-frame,
+	.ar-reply-images .ar-attach-wait { width: 32px; height: 40px; }
 }
 .ar-attach {
 	position: relative;
@@ -1724,6 +1725,20 @@
 	height: 56px;
 	border-radius: 6px;
 	box-shadow: none;
+}
+/* A paste still being saved from the clipboard: the thumbnail's place, with
+   Tern's spinner, until the image replaces it. */
+.ar-attach.is-loading {
+	padding: 4px;
+}
+.ar-attach-wait {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 56px;
+	border-radius: 6px;
+	background: var(--l2);
 }
 .ar-attach-meta {
 	display: flex;

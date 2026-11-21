@@ -206,7 +206,7 @@ The phone hides the git controls. Its menu command still opens the block on the 
 
 1. Copy an image or an image file.
 2. Click the reply field, a dialog answer, or the message for a new agent.
-3. Press `⌘V`. A numbered token appears at the cursor. Match it to the thumbnail and size below the field.
+3. Press `⌘V`. A tile with a spinner shows below the field while Simul saves the image. A numbered token then appears at the cursor. Match it to the thumbnail and size below the field.
 4. Leave the token intact to send the image, or click the thumbnail's **×** to remove it.
 
 A broken token sends plain text, not an image. You can also type `@` followed by the image path to attach it.

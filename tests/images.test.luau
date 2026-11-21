@@ -79,6 +79,15 @@ local fresh_ctx: any = { images = { ["/tmp/a.png"] = { blob = "blob-a", fresh = 
 local fresh_strip = Images.strip(fresh_ctx, { text = I .. "#1 @/tmp/b.jpg", images = { "/tmp/a.png" } }, "r42")
 check("a tile pasted a moment ago scales in; the others are just there", fresh_strip ~= nil and Fake.has_class(Fake.by_key(fresh_strip, "t1"), "is-new") and not Fake.has_class(Fake.by_key(fresh_strip, "m1"), "is-new"))
 check("no strip without images", Images.strip(ctx, { text = "plain text" }, "f") == nil and Images.strip({}, { text = I .. "#1", images = { "/tmp/a.png" } }, "f") == nil)
+-- A paste still being saved from the clipboard: a spinning tile for that
+-- field only, before any image of it has a blob.
+local waiting: any = { text = "" }
+local other: any = { text = "" }
+local wait_strip = Images.strip({ pasting = { [waiting] = 2 } }, waiting, "f")
+check("each paste being saved shows a spinning tile, with no image yet", wait_strip ~= nil
+	and #Fake.all(wait_strip, function(n) return n.k == "spinner" end) == 2
+	and Fake.has_class(Fake.by_key(wait_strip, "p1"), "is-loading"))
+check("another field's paste gives this field no tile", Images.strip({ pasting = { [waiting] = 1 } }, other, "f") == nil)
 
 if failures > 0 then
 	print(string.format("%d failure(s)", failures))

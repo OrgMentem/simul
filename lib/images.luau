@@ -233,10 +233,12 @@ end
 -- The tiles of the images a field holds, as Tern's composer shows them: a
 -- thumbnail, the image's number and its size. Its tokens' images first
 -- (`unattach=<field>|t<n>` drops one), then the image files its text names
--- with `@` (`|m<n>`, the n-th mention). `field` names the field; nil when
--- there are none.
+-- with `@` (`|m<n>`, the n-th mention), then a spinning tile for each paste
+-- still being saved from the clipboard (`ctx.pasting`). `field` names the
+-- field; nil when there are none.
 function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
-	if ctx.images == nil then
+	local pending = if ctx.pasting ~= nil then ctx.pasting[buf] or 0 else 0
+	if ctx.images == nil and pending == 0 then
 		return nil
 	end
 	local text: string = buf.text
@@ -254,6 +256,13 @@ function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
 		if node ~= nil then
 			table.insert(tiles, node)
 		end
+	end
+	for i = 1, pending do
+		table.insert(tiles, U.el("div", {
+			key = "p" .. i,
+			class = "ar-attach is-loading",
+			attrs = { role = "status", ["aria-label"] = "Getting the image from the clipboard" },
+		}, { U.div("ar-attach-wait", { U.node("spinner", { style = "braille", tone = "accent" }) }, "wait") }))
 	end
 	if #tiles == 0 then
 		return nil

@@ -146,6 +146,7 @@ type Roster = {
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
+	pasting: { [any]: number }, -- field buffer -> clipboard images still being saved for it (each a spinning tile)
 	past_rev: number, -- the Past revision last rendered
 	layers_rev: number, -- the Layers revision last rendered
 	view_state: ViewState.State,
@@ -4446,7 +4447,15 @@ local function paste_image(roster: Roster, key: any): boolean
 	roster.pastes += 1
 	local base = Images.base_for(os.time(), roster.pastes)
 	local argv = { "/bin/bash", tern.plugin.dir .. "/tools/clip-image.sh", base }
+	-- A tile spins under the field until the file is saved: from the iPhone,
+	-- the Mac's clipboard waits for Universal Clipboard to bring the image.
+	roster.pasting[buf] = (roster.pasting[buf] or 0) + 1
+	local function settled()
+		local left = (roster.pasting[buf] or 1) - 1
+		roster.pasting[buf] = if left > 0 then left else nil
+	end
 	local started, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result: ProcessResult, _cx: any)
+		settled()
 		local saved = string.match(result.stdout, "^(/[^\n]+)")
 		if result.status == 0 and saved ~= nil then
 			attach_image(roster, buf, draft, saved)
@@ -4462,6 +4471,7 @@ local function paste_image(roster: Roster, key: any): boolean
 		end)
 	end)
 	if not started then
+		settled()
 		notice(roster, "Could not save the clipboard's image")
 		warn_once("clip-image", "cannot run clip-image.sh", tostring(err))
 	end
@@ -6002,6 +6012,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		starting = {},
 		carousel = Carousel.new(),
 		pastes = 0,
+		pasting = {},
 		full_since = nil,
 		scroll_box = nil,
 		scroll_flash = nil,
@@ -6151,6 +6162,7 @@ tern.block.define("roster", {
 		local restore_ready = roster.started
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
+		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
 		recent(roster, ctx)
 		ctx.arrival = require("./lib/arrival").view(roster, ctx)
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card

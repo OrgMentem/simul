@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.192.0
+
+- **A pasted image shows a spinning tile until it arrives** (user,
+  2026-11-21: "when i paste an image i need an indicator showing its
+  loading"). A paste of a clipboard image runs `tools/clip-image.sh`, and
+  from the iPhone that waits for Universal Clipboard to bring the image to
+  the Mac, so the field showed nothing for seconds. Now each paste still
+  being saved puts a tile under its field (`ctx.pasting`, `Images.strip`):
+  the thumbnail's place with Tern's spinner, replaced by the image's tile
+  when the file is saved, or dropped with the dock's notice when it fails.
+  Sandbox: with a clipboard script slowed to 8 s, the tile spun under the
+  reply field at 1280 × 860 and at 390 × 464 (keyboard up), then gave way
+  to the image's tile while the field kept the caret. Not checked on the
+  iPhone.
+- Known limits names Tern's touch and hold in a phone field: it opens the
+  pane menu and puts the keyboard away (Stencil item 21, still so on Tern
+  0.9.29); a plugin cannot change it.
+
 ## Changes in 0.191.1
 
 - **The context drawer fits a short card** (user, 2026-11-21: "i cant

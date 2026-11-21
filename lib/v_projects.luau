@@ -193,6 +193,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		recent_s = Layers.RECENT_S,
 		lanes = lanes,
 		past = ctx.past,
+		probes = ctx.probes,
 	})
 	return columns_of
 end

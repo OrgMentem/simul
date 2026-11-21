@@ -52,6 +52,10 @@ export type Context = {
 	-- The agents by lane, and the past sessions (newest first), by folder.
 	lanes: { [string]: Lanes }?,
 	past: { [string]: { C.PastSession } }?,
+	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), as the
+	-- roster holds them: today only while a project's page is open. Health
+	-- and Context will read them (the HEALTH session, 2026-11-21).
+	probes: { [string]: any }?,
 }
 
 -- `place`: where project cards show the layer when neither you nor the

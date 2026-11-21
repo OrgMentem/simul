@@ -16,7 +16,10 @@
   pixel.
 - `dev/composable-projects-view.md` records what the built-ins still do
   that a provider cannot (actions, context, folders of its own, push,
-  widget bits, the `head` place, limits) and the step that opens each.
+  widget bits, the `head` place, limits), what Health and Context need
+  (actions of three kinds at three levels, items, stacked bars with a mark,
+  area groups with notes), and the step that opens each. The sources'
+  context carries the host's probes for them.
 - The layer providers page now says where a provider's facts show since
   0.193.0: a row on each project card by default, a chip behind the
   Layers button. It also names `agents` and `history` among the ids a

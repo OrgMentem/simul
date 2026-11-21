@@ -90,7 +90,7 @@
 .ar-lrowe { display: flex; align-items: center; gap: 8px; }
 .ar-lrowe > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
 .ar-lseg { display: flex; flex: none; padding: 2px; border-radius: 13px; background: var(--chip-bg); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lseg-b { flex: 1 1 0; height: 22px; padding: 0 10px; border: 0; border-radius: 11px; background: none; color: var(--t2); font: 500 12px/1 var(--sans); white-space: nowrap; cursor: pointer; }
+.sf-region[data-surface='plugin.simul.roster'] .ar-lseg-b { display: flex; flex: 1 1 0; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border: 0; border-radius: 11px; background: none; color: var(--t2); font: 500 12px/1 var(--sans); text-align: center; white-space: nowrap; cursor: pointer; }
 .sf-region[data-surface='plugin.simul.roster'] .ar-lseg-b.is-on { background: var(--ar-sel); color: var(--t1); font-weight: 600; }
 /* A phone's floating layers button, over the cards above the thumb row; Luau draws it on a narrow or short pane only. */
 .ar-app:has(> .ar-lfab-box) { position: relative; }

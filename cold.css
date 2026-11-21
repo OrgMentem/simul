@@ -85,9 +85,27 @@
    (lib/v_cold.luau ask_drawer). Tern's stylesheet draws omp's drawer by role;
    these rules only place it and give back what the roster's button reset takes
    from omp's buttons outside a dock. */
-.ar-cold-ask { display: flex; flex: none; flex-direction: column; margin: 6px 10px 4px; }
-.ar-cold-ask > .sf-col[data-role='omp.editor.ask'] { gap: 10px; padding: 10px 6px 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--l1); }
+/* A card shorter than the drawer (a phone) keeps the drawer inside it: the
+   card's text gives way first, to its 64 px floor (its shrink weight dwarfs
+   the drawer's; a weight under 1 would leave space unshrunk), then the
+   drawer's steps scroll and its buttons stay at its foot (user, 2026-11-21:
+   "i cant scroll to click submit"). The selector outweighs the phone's
+   `.ar-card.is-open > *`. The frame takes omp's drawer's place (Tern's own
+   `0 12px 8px` margin moves into the frame's) and draws its edge with
+   `::after`: Tern draws a scroller's shadow at its scrolled place, so on the
+   drawer the edge slid away with the steps. */
+.ar-card.is-open:has(> .ar-cold-ask) > :is(.ar-card-body,.ar-card-scroll) { flex-shrink: 1000; }
+.ar-card.is-open > .ar-cold-ask {
+	position: relative; display: flex; flex: 0 1 auto; min-height: 0; flex-direction: column;
+	margin: 6px 22px 12px; border-radius: 12px; overflow: hidden;
+}
+.ar-cold-ask::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--l1); pointer-events: none; }
+.ar-cold-ask > .sf-col[data-role='omp.editor.ask'] {
+	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+	gap: 10px; margin: 0; padding: 10px 6px 0; border: 0; border-radius: 0; box-shadow: none;
+}
 .ar-cold-ask > .sf-col[data-role='omp.editor.ask'] > .sf-row[data-role='omp.actions']:last-child {
+	position: sticky; bottom: 0; z-index: 1; flex: none; background: inherit;
 	flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin: 2px -6px 0; padding: 10px; box-shadow: inset 0 1px 0 var(--l1);
 }
 .ar-cold-ask > .sf-col > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) { padding: 2px 12px; }
@@ -113,7 +131,7 @@
 @media (max-width: 520px) {
 	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
-	.ar-cold-ask { margin: 6px 6px 4px; }
+	.ar-card.is-open > .ar-cold-ask { margin: 6px 18px 12px; }
 	[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] { height: 40px; padding: 0 16px; }
 }
 @media (max-height: 500px) {

@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.191.1
+
+- **The context drawer fits a short card** (user, 2026-11-21: "i cant
+  scroll to click submit"). On a phone the drawer's Review was taller than
+  the open card, so the card cut off Send (Done) and nothing scrolled. Now
+  the card's text gives way first, to its 64 px floor; then the drawer's
+  steps scroll inside it, and Hide and Send stay pinned at its foot
+  (cold.css). Its edge moved to a frame that does not scroll, because Tern
+  draws a scroller's own edge at its scrolled place. Checked in a sandbox at
+  390 × 640 and 390 × 844 in the phone shell and at 1280 × 860.
+
 ## Changes in 0.191.0
 
 - **A mark for one agent that needs you shows its kind** (user, 2026-11-21,

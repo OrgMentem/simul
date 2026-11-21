@@ -38,10 +38,16 @@ end
 local NOW = 1000000000
 local CARDED = { ["/w/a"] = true, ["/w/b"] = true, ["/w/c"] = true }
 
+-- Agents and History are on unless `on` says otherwise; the helper turns
+-- them off unless the check names them, so the other checks see only the
+-- layers they turn on.
 local function input(on: C.LayersOn, working: { [string]: number }?, l: C.Layers?): Facts.Inputs
+	local with: { [string]: boolean } = table.clone(on)
+	if with.agents == nil then with.agents = false end
+	if with.history == nil then with.history = false end
 	return {
 		layers = l or layers(),
-		on = on,
+		on = with,
 		working = function(cwd: string): number return (working or {})[cwd] or 0 end,
 		age = function(t: number): string return tostring(t) .. "s" end,
 		short_age = function(t: number): string return tostring(NOW - t) .. "s ago" end,
@@ -58,16 +64,42 @@ local function ids(cols: { Facts.Column }): string
 end
 
 do
-	check("nothing on: no columns", #Facts.columns(input({})) == 0)
-	local none = input({ git = true })
+	check("nothing on but agents and history, which are on until turned off", ids(Facts.columns({ layers = layers(), working = function() return 0 end, age = tostring, short_age = tostring, carded = function() return false end, now = NOW, recent_s = 1 } :: any)) == "agents,history")
+	check("agents and history off: no columns", #Facts.columns(input({ agents = false, history = false })) == 0)
+	local none = input({ git = true, agents = false, history = false })
 	none.layers = nil
-	check("no layers yet: no columns", #Facts.columns(none) == 0)
-	local all = Facts.columns(input({ git = true, forge = true, alpha = true, zeta = true, repos = true }))
+	check("no layers yet: no git column", #Facts.columns(none) == 0)
+	local all = Facts.columns(input({ git = true, forge = true, alpha = true, zeta = true, repos = true, agents = false, history = false }))
 	check("order: git, providers as listed, forge, repos", ids(all) == "git,zeta,alpha,forge,repos", ids(all))
 	local l = layers()
 	l.have.forge = false
-	check("forge needs a source", ids(Facts.columns(input({ forge = true }, nil, l))) == "")
+	check("forge needs a source", ids(Facts.columns(input({ forge = true, agents = false, history = false }, nil, l))) == "")
 	check("places: git head, providers and forge line, repos cards", all[1].place == "head" and all[2].place == "line" and all[4].place == "line" and all[5].place == "cards")
+end
+
+do
+	-- Agents and History: built from Simul's own state.
+	local cols = Facts.columns(input({ agents = true, history = true, git = true }))
+	check("agents and history lead the order", cols[1].id == "agents" and cols[2].id == "history")
+	local a = Facts.agents_cell({ needs = 2, working = 1, idle = 3 }) :: Facts.Cell
+	local texts: { string } = {}
+	for _, b in a.bits do table.insert(texts, b.text) end
+	local widget: { string } = {}
+	for _, b in a.widget :: { Facts.Bit } do table.insert(widget, b.text) end
+	check("agents: the bits count every lane; the widget leaves idle out",
+		table.concat(texts, "|") == "2 need you|1 working|3 idle" and table.concat(widget, "|") == "2 need you|1 working")
+	check("agents: only idle agents are quiet and have an empty widget", (function()
+		local idle = Facts.agents_cell({ needs = 0, working = 0, idle = 2 }) :: Facts.Cell
+		return idle.quiet and #(idle.widget :: { Facts.Bit }) == 0
+	end)())
+	check("agents: no agent, no cell", Facts.agents_cell({ needs = 0, working = 0, idle = 0 }) == nil)
+	local day = 86400
+	local now = 100 * day
+	local h = Facts.history_cell({ { file = "a", title = "Last", at = now - 3600 }, { file = "b", title = "Old", at = now - 3 * day }, { file = "c", title = "Older", at = now - 20 * day } }, now, 30 * day, function(): string return "1h" end) :: Facts.Cell
+	check("history: the last session, then how many older", h.bits[2].text == "Last" and h.bits[3].text == "2 older" and not h.quiet)
+	check("history: sessions per day over the last week, oldest first", table.concat(h.vals.week, ",") == "0,0,0,1,0,0,1", table.concat(h.vals.week, ","))
+	check("history: quiet when the last session is older than recent_s",
+		(Facts.history_cell({ { file = "a", title = "x", at = now - 40 * day } }, now, 30 * day, function(): string return "" end) :: Facts.Cell).quiet)
 end
 
 do

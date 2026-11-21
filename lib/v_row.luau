@@ -12,8 +12,8 @@
 --   views   a tap goes agents ⇄ projects (its icon is the view it goes to);
 --           a hold lists other windows whose agents need you (a closed
 --           one's row finds its agents), settings, the restart of agents on
---           an older omp (0.133.0: the fleet's care card, which went), the
---           other thumb and, in the projects view, the layers
+--           an older omp (0.133.0: the fleet's care card, which went) and
+--           the other thumb (the layers: the floating button, 0.192.0)
 --   find    the search's field in the row (Search.ROW): a tap raises the
 --           keyboard and typing filters the lanes; ‹ or ⏎ keeps the filter
 --           and opens the first match. No hold: it is a field, and a hold in
@@ -261,11 +261,6 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	end
 	local other = if ctx.settings.thumb == "left" then "right" else "left"
 	table.insert(rows, { id = "row-thumb=" .. other, label = (if other == "right" then "Right" else "Left") .. " thumb", icon = "arrow-" .. other })
-	if ctx.ui.view == "projects" then
-		for _, layer in Top.layer_list(ctx) do
-			table.insert(rows, { id = "layer=" .. layer.name, label = layer.label, icon = layer.icon, detail = if layer.on then "On" else "Off" })
-		end
-	end
 	return rows
 end
 

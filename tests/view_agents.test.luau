@@ -1762,13 +1762,9 @@ do
 	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "10" and Fake.by_key(projects, "n").p.text == "5")
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
 	local other = Row.render(ctx_of({ view = "projects" }))
-	local function layer_chips(root: any): { any }
-		return Fake.all(root, function(n) return Fake.has_class(n, "ar-lchip") and not Fake.has_class(n, "is-pivot") end)
-	end
-	check("layer chips appear in projects only; forge and providers wait for a source", Fake.by_key(top, "layers") == nil and #layer_chips(other) == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
-	local lit = 0
-	for _, chip in layer_chips(Fake.by_key(other, "layers")) do if Fake.has_class(chip, "is-on") then lit += 1 end end
-	check("layer chips start off and name their actions", lit == 0 and Fake.act(Fake.by_key(Fake.by_key(other, "layers"), "git")) == "layer=git")
+	local layers = Fake.by_key(other, "layers")
+	check("the layers button appears in projects only", Fake.by_key(top, "layers") == nil and layers ~= nil and Fake.act(Fake.by_key(layers :: Fake.Node, "Layers")) == "layers=toggle")
+	check("the layer chips are behind the button, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
 	check("the pivot chips lead the layers, cards by project lit", Fake.act(Fake.by_key(other, "Pivot-layer")) == "pivot=layer" and Fake.has_class(Fake.by_key(other, "Pivot-project"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")

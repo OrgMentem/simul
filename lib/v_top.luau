@@ -5,6 +5,7 @@
 -- on top of a wide window and at the foot of a narrow one.
 
 local C = require("./contracts")
+local Facts = require("./facts")
 local U = require("./ui")
 
 local Top = {}
@@ -54,15 +55,19 @@ local LAYERS = {
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }
 
 -- Layers add project facts only; each roster remembers its own choices.
--- Forge shows only where this machine can read one (gh, a Forgejo token or
--- a provider that fills it). Each layer provider that answered adds its own
--- chip after git, in id order (docs/reference/layer-providers.md). A wide
--- row shows them as chips, the narrow row's view switch in its hold
--- (lib/v_row.luau).
+-- Agents and History come first, then git, the layer providers that
+-- answered in id order (docs/reference/layer-providers.md), forge where
+-- this machine can read one (gh, a Forgejo token or a provider that fills
+-- it), repos. The chips live behind the layers button (Top.layers, and the
+-- phone's floating button, lib/v_layer_sheet.luau).
 function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	local layers = ctx.layers
 	local on = ctx.ui.layers or {}
+	local off: { [string]: boolean } = ctx.ui.layers_off or {}
 	local out: { Layer } = {}
+	-- Agents and History lead the chips, on until turned off.
+	table.insert(out, { name = "agents", icon = Facts.AGENTS.icon, title = Facts.AGENTS.title, label = Facts.AGENTS.label, on = off.agents ~= true })
+	table.insert(out, { name = "history", icon = Facts.HISTORY.icon, title = Facts.HISTORY.title, label = Facts.HISTORY.label, on = off.history ~= true })
 	for _, spec in LAYERS do
 		if spec[1] == "forge" then
 			for _, p in if layers ~= nil then layers.providers else {} do
@@ -101,15 +106,21 @@ function Top.layers(ctx: C.ViewCtx): any
 		}, { U.icon(p.icon) })
 		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, act) else node)
 	end
+	-- The layers button (lib/v_layer_sheet.luau): its chips hang under it in
+	-- a popover; a chip's pen opens that layer's sheet. A phone has the
+	-- floating button instead (top.css hides this row's set there).
+	local count = 0
 	for _, layer in Top.layer_list(ctx) do
-		local node = U.el("button", {
-			key = layer.name,
-			class = "ar-lchip" .. (if layer.on then " is-on" else ""),
-			title = layer.title,
-			actions = { click = "layer=" .. layer.name },
-		}, { U.icon(layer.icon), U.text("ar-lchip-t", layer.label) })
-		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, "layer=" .. layer.name) else node)
+		if layer.on then count += 1 end
 	end
+	table.insert(chips, U.el("button", {
+		-- Upper case: no provider id can take this key (Layers.valid_id).
+		key = "Layers",
+		class = "ar-lchip is-lbutton" .. (if ctx.ui.layers_open then " is-on" else ""),
+		title = "Layers: turn them on or off; a pen sets one's place and card",
+		attrs = { ["aria-label"] = "Layers, " .. tostring(count) .. " on" },
+		actions = { click = "layers=toggle" },
+	}, { U.icon("layers"), U.text("ar-lchip-t", "Layers", "t"), U.text("ar-lchip-n", tostring(count), "n") }))
 	return U.div("ar-layers", chips, "layers")
 end
 

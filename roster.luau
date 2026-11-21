@@ -95,6 +95,9 @@ type Roster = {
 	pane: number,
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
+	-- A layer whose sheet opened or changed (lib/v_layer_sheet.luau): the
+	-- next render scrolls its card into view in cards by layer.
+	layer_reveal: string?,
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
 	opened_at: number,
 	ui: C.Ui,
@@ -291,6 +294,16 @@ local function restore(saved: any, ui: C.Ui)
 		end
 		ui.layers = on
 	end
+	-- Agents and History are on until their chip turns them off.
+	if type(saved.layers_off) == "table" then
+		local off: { [string]: boolean } = {}
+		for _, name in saved.layers_off do
+			if type(name) == "string" and Layers.OWN[name] then off[name] = true end
+		end
+		ui.layers_off = off
+	end
+	-- Each layer's place and card (lib/layer_views.luau).
+	ui.layer_views = require("./lib/layer_views").read(saved.layer_views)
 end
 
 local function lane_orders(list: C.List?): { [string]: { number } }
@@ -5401,12 +5414,22 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
 	elseif act == "layer" then
-		if Layers.is_name(value) then
+		if type(value) == "string" and Layers.OWN[value] then
+			local off = ui.layers_off or {}
+			ui.layers_off = off
+			off[value] = if off[value] then nil else true
+			if off[value] and ui.layer_edit == value then ui.layer_edit = nil end
+		elseif Layers.is_name(value) then
 			local on = ui.layers or {}
 			ui.layers = on
 			on[value] = if on[value] then nil else true
+			if not on[value] and ui.layer_edit == value then ui.layer_edit = nil end
 			want_layers(roster)
 		end
+	elseif act == "layers" or act == "layer-edit" or act == "layer-view" then
+		-- The layers button and a layer's sheet (lib/v_layer_sheet.luau).
+		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "")
+		if reveal ~= nil then roster.layer_reveal = reveal end
 	elseif act == "pivot" then
 		-- What a projects card stands for (lib/v_projects.luau Projects.pivot);
 		-- from Agents it opens Projects in that pivot (the row's projects
@@ -5885,6 +5908,11 @@ local function dump(roster: Roster): any
 	for i = 1, math.min(#layer_names, 32) do
 		table.insert(layers, layer_names[i])
 	end
+	-- Agents and History, while their chip has turned them off.
+	local layers_off = tern.json.array()
+	for name in ui.layers_off or {} do
+		table.insert(layers_off, name)
+	end
 	-- The side questions closed on the card (at most 40).
 	local dismissed = tern.json.array()
 	for id in ui.btw_dismissed or {} do
@@ -5904,6 +5932,8 @@ local function dump(roster: Roster): any
 		drafts = drafts,
 		folded = folded,
 		layers = layers,
+		layers_off = layers_off,
+		layer_views = ui.layer_views,
 		btw_dismissed = dismissed,
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),
 	}
@@ -6047,6 +6077,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local Row = require("./lib/v_row")
 	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
+	-- A phone's floating layers button, or a layer's sheet docked over the
+	-- thumb row (lib/v_layer_sheet.luau).
+	for _, node in require("./lib/v_layer_sheet").floating(ctx) do
+		table.insert(children, node)
+	end
 	table.insert(children, require("./lib/focus_controls").scrim(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
@@ -6058,6 +6093,14 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
+	-- A layer whose sheet opened or changed: its card scrolls into view in
+	-- cards by layer, once this render has given it its place.
+	local reveal = roster.layer_reveal
+	roster.layer_reveal = nil
+	local where = if reveal ~= nil and ui.view == "projects" and ui.pivot == "layer" then require("./lib/v_layer_cards").where[reveal] else nil
+	if where ~= nil then
+		queue_frame(roster, { "main.app.body.projects.inner." .. where .. ".l-" .. reveal }, nil, "start")
+	end
 	return U.node("col", nil, { U.div(class, children, "app") })
 end
 
@@ -6244,7 +6287,8 @@ tern.block.define("roster", {
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
+		-- The Mac's layers popover (lib/v_layer_sheet.luau).
+		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx) or require("./lib/v_layer_sheet").popover(ctx)
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then
@@ -6342,6 +6386,13 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- Esc closes a layer's sheet, then the layers' chips.
+		if roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil and type(key) == "table"
+			and key.name == "escape" and not key.meta and not key.ctrl and not key.alt
+			and require("./lib/v_layer_sheet").escape(roster.ui) then
+			cx:render()
+			return true
+		end
 		-- The new-agent model picker has every key while it is open.
 		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()

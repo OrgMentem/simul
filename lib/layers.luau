@@ -20,6 +20,10 @@ local Layers = {}
 -- The chips Simul fills itself; no provider may take these names.
 Layers.BUILTIN = { "git", "forge", "repos" } :: { C.LayerName }
 local BUILTIN_SET: { [string]: boolean } = { git = true, forge = true, repos = true }
+-- The layers drawn from Simul's own state (lib/facts.luau: the agents by
+-- lane, the past sessions): on until their chip turns them off
+-- (`ui.layers_off`), and no provider may take these names either.
+Layers.OWN = { agents = true, history = true } :: { [string]: boolean }
 -- The repos card shows the repos with a commit in this many seconds; the
 -- others wait behind its `N more` line.
 Layers.RECENT_S = 30 * 86400
@@ -60,7 +64,7 @@ local provider_forge: { [string]: { [string]: C.LayerForge } } = {}
 -- Whether `name` can be a provider's id: its file name before the first dot,
 -- lower case, not a built-in chip's name.
 function Layers.valid_id(name: any): boolean
-	return type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name]
+	return type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name] and not Layers.OWN[name]
 end
 
 -- Whether a roster may save or toggle chip `name`: a built-in, or a provider
@@ -161,7 +165,94 @@ local function text_of(v: any, max: number): string?
 	return s
 end
 
-local function facts_of(raw: any): C.LayerFacts?
+-- Values and views (docs/reference/layer-providers.md): at most MAX_COLS
+-- values per folder, MAX_TOTALS figures, a trend of at most MAX_TREND
+-- points; anything past them or out of shape is dropped, not refused.
+Layers.MAX_COLS = 6
+Layers.MAX_TOTALS = 4
+Layers.MAX_TREND = 30
+local KINDS: { [string]: boolean } = { num = true, money = true, meter = true, trend = true }
+local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
+local PLACES: { [string]: boolean } = { line = true, row = true, off = true }
+
+local function finite(v: any): number?
+	return if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then v else nil
+end
+
+-- A provider's `cols`: an id (a-z, 0-9, _), a label and a kind each.
+local function cols_of(raw: any): { C.LayerCol }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.LayerCol } = {}
+	local seen: { [string]: boolean } = {}
+	for _, c in raw do
+		if #out >= Layers.MAX_COLS then break end
+		if type(c) ~= "table" or type(c.id) ~= "string" or not string.match(c.id, "^[a-z0-9_]+$") or #c.id > 16 or seen[c.id] then continue end
+		local label = text_of(c.label, Layers.MAX_LABEL)
+		if label == nil then continue end
+		seen[c.id] = true
+		table.insert(out, { id = c.id, label = label, kind = if KINDS[c.kind] and c.kind ~= "num" then c.kind else nil })
+	end
+	return if #out > 0 then out else nil
+end
+
+-- A provider's `totals`: figures over all its folders, above a table or bars.
+local function totals_of(raw: any): { C.LayerTotal }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.LayerTotal } = {}
+	for _, t in raw do
+		if #out >= Layers.MAX_TOTALS then break end
+		local label = if type(t) == "table" then text_of(t.label, Layers.MAX_LABEL) else nil
+		local value = if type(t) == "table" then text_of(t.value, Layers.MAX_LABEL) else nil
+		if label == nil or value == nil then continue end
+		table.insert(out, { label = label, value = value, sub = text_of(t.sub, Layers.MAX_BIT * 2), tone = if TONES[t.tone] then t.tone else nil })
+	end
+	return if #out > 0 then out else nil
+end
+
+-- A provider's `view`: the card and place it suggests; `bar` names one of
+-- its cols.
+local function view_of(raw: any, cols: { C.LayerCol }?): C.LayerView?
+	if type(raw) ~= "table" then return nil end
+	local bar: string? = nil
+	for _, c in cols or {} do
+		if c.id == raw.bar then bar = c.id end
+	end
+	local span = finite(raw.span)
+	local out: C.LayerView = {
+		shape = if SHAPES[raw.shape] then raw.shape else nil,
+		span = if span ~= nil and span >= 1 and span <= 3 then math.floor(span) else nil,
+		bar = bar,
+		place = if PLACES[raw.place] then raw.place else nil,
+	}
+	return if next(out :: any) ~= nil then out else nil
+end
+
+-- A folder's `vals` for the provider's cols: numbers (a meter clamped to
+-- 0-1), a trend a list of numbers, oldest first.
+local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
+	if type(raw) ~= "table" or cols == nil then return nil end
+	local out: { [string]: any } = {}
+	for _, c in cols do
+		local v = raw[c.id]
+		if c.kind == "trend" then
+			if type(v) ~= "table" then continue end
+			local points: { number } = {}
+			for _, n in v do
+				local x = finite(n)
+				if x == nil then break end
+				table.insert(points, x)
+			end
+			while #points > Layers.MAX_TREND do table.remove(points, 1) end
+			if #points > 0 then out[c.id] = points end
+		else
+			local x = finite(v)
+			if x ~= nil then out[c.id] = if c.kind == "meter" then math.clamp(x, 0, 1) else x end
+		end
+	end
+	return if next(out) ~= nil then out else nil
+end
+
+local function facts_of(raw: any, cols: { C.LayerCol }?): C.LayerFacts?
 	if type(raw) ~= "table" or type(raw.bits) ~= "table" then
 		return nil
 	end
@@ -180,7 +271,7 @@ local function facts_of(raw: any): C.LayerFacts?
 	end
 	-- `quiet`: the provider says these facts need no look now (cards by
 	-- layer fold them into one line).
-	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE), quiet = if raw.quiet == true then true else nil }
+	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE), quiet = if raw.quiet == true then true else nil, vals = vals_of(raw.vals, cols) }
 end
 
 -- Rebuilds the store's forge facts and source from Simul's own and the
@@ -324,6 +415,7 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	if old == nil and #store.providers >= Layers.MAX_PROVIDERS then
 		return "more than " .. tostring(Layers.MAX_PROVIDERS) .. " providers"
 	end
+	local cols = cols_of(raw.cols)
 	local p: C.LayerProvider = {
 		id = id,
 		label = label,
@@ -332,11 +424,14 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		every = math.clamp(every, Layers.EVERY_MIN, Layers.EVERY_MAX),
 		forge = type(raw.forge) == "table",
 		dirs = if old ~= nil then old.dirs else {},
+		cols = cols,
+		totals = totals_of(raw.totals),
+		view = view_of(raw.view, cols),
 	}
 	if full and type(raw.dirs) == "table" then
 		local dirs: { [string]: C.LayerFacts } = {}
 		for dir, entry in raw.dirs do
-			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry) else nil
+			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry, cols) else nil
 			if facts ~= nil then
 				dirs[dir] = facts
 			end

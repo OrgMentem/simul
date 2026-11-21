@@ -292,6 +292,38 @@ do
 	check("forge: dropping the provider drops its counts and its source", Layers.view().forge["/work/b"] == nil and not Layers.view().have.forge)
 end
 
+-- Values and views (docs/reference/layer-providers.md): optional, checked,
+-- and dropped rather than refused when out of shape.
+do
+	Layers.reset()
+	local trend: { number } = {}
+	for i = 1, 40 do table.insert(trend, i) end
+	local raw = {
+		simul_layer = 1, label = "Usage",
+		cols = { { id = "cost", label = "7 days", kind = "money" }, { id = "cache", label = "Cache", kind = "meter" }, { id = "days", label = "Per day", kind = "trend" },
+			{ id = "Bad Id", label = "x" }, { id = "cost", label = "again" }, { id = "nolabel" } },
+		totals = { { label = "Today", value = "$4.30", sub = "+56%", tone = "warn" }, { label = "no value" } },
+		view = { shape = "bars", span = 2, bar = "cost", place = "line" },
+		dirs = { ["/w/a"] = { bits = { { text = "$23.50" } }, vals = { cost = 23.5, cache = 1.4, days = trend, other = 1 } } },
+	}
+	check("values: a provider with cols, totals and a view is taken", Layers.provider_take("usage", raw, true) == nil)
+	local p = Layers.provider("usage") :: any
+	local ids: { string } = {}
+	for _, c in p.cols do table.insert(ids, c.id) end
+	check("values: cols keep valid, unique, labelled ids", table.concat(ids, ",") == "cost,cache,days")
+	check("values: a total needs a label and a value", #p.totals == 1 and p.totals[1].tone == "warn")
+	check("values: the view is kept, its bar naming a col", p.view.shape == "bars" and p.view.span == 2 and p.view.bar == "cost" and p.view.place == "line")
+	local vals = p.dirs["/w/a"].vals
+	check("values: a meter is clamped, a trend keeps its last points, unknown values go",
+		vals.cost == 23.5 and vals.cache == 1 and #vals.days == Layers.MAX_TREND and vals.days[1] == 11 and vals.other == nil)
+	raw.view = { shape = "pie", span = 7, bar = "nope", place = "head" }
+	raw.cols = "x"
+	Layers.provider_take("usage", raw, true)
+	p = Layers.provider("usage") :: any
+	check("values: a view out of shape is dropped; no cols, no vals", p.view == nil and p.cols == nil and p.dirs["/w/a"].vals == nil)
+	check("values: agents and history are no provider's to take", not Layers.valid_id("agents") and not Layers.valid_id("history"))
+end
+
 Layers.reset()
 if failures > 0 then
 	error(failures .. " check(s) failed")

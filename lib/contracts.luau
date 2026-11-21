@@ -1330,6 +1330,17 @@ export type Ui = {
 	-- The projects view's layer chips that are on (git, forge, repos and the
 	-- providers' ids). Saved.
 	layers: { [string]: boolean }?,
+	-- Agents and History (Layers.OWN), while their chip has turned them off.
+	-- Saved.
+	layers_off: { [string]: boolean }?,
+	-- Each layer's place on project cards and its card in cards by layer,
+	-- over the layer's suggestion (lib/layer_views.luau). Saved.
+	layer_views: { [string]: { place: string?, shape: string?, span: number? } }?,
+	-- The layers button (lib/v_layer_sheet.luau): its chips are up (the
+	-- Mac's popover, the phone's chips over the floating button), and the
+	-- layer whose sheet is open.
+	layers_open: boolean?,
+	layer_edit: string?,
 	-- What a projects card stands for: "project" (default) or "layer"
 	-- (lib/v_projects.luau Projects.pivot). Saved.
 	pivot: string?,
@@ -2022,7 +2033,18 @@ export type LayerGit = { b: string, def: boolean, d: number, a: number, t: numbe
 export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number }
 export type LayerBit = { text: string, tone: string? }
-export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean? }
+-- What a layer can give besides its bits (docs/reference/layer-providers.md,
+-- "Values and views"), for the
+-- shapes its card can take. LayerCol: a value per folder in `vals`, `kind`
+-- num (default), money (dollars), meter (0–1) or trend (numbers, oldest
+-- first). LayerTotal: a figure over all folders. LayerView: the card the
+-- layer suggests: `shape` list, table or bars, `span` 1–3 columns, `bar`
+-- the column the bars draw, `place` where cards by project show it (line:
+-- a widget on the line under the header, row: a row of its own, off).
+export type LayerCol = { id: string, label: string, kind: string? }
+export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
+export type LayerView = { shape: string?, span: number?, bar: string?, place: string? }
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }? }
 export type LayerProvider = {
 	id: string,
 	label: string,
@@ -2031,6 +2053,9 @@ export type LayerProvider = {
 	every: number,
 	forge: boolean,
 	dirs: { [string]: LayerFacts },
+	cols: { LayerCol }?,
+	totals: { LayerTotal }?,
+	view: LayerView?,
 }
 export type LayersHave = { forge: boolean }
 export type Layers = {

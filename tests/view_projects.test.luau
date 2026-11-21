@@ -1053,69 +1053,60 @@ do
 		for _, child in (Fake.by_key(group, "bits") :: Fake.Node).c do table.insert(out, child.p.text) end
 		return table.concat(out, "|")
 	end
-	local line = Fake.by_key(tree(ctx), "work") :: Fake.Node
-	check("layers: the line holds the provider, then forge", line.c[1].p.key == "tracker" and line.c[2].p.key == "forge")
-	check("layers: a provider's facts keep its order", labels_of(Fake.by_key(line, "tracker")) == "P0 1|P1 2|7 open")
-	check("layers: a provider's tone is the fact's class", Fake.has_class((Fake.by_key(line, "tracker") :: Fake.Node).c[2].c[1], "is-bad"))
-	check("layers: forge shows PRs, then issues", labels_of(Fake.by_key(line, "forge")) == "4 PRs|5 issues")
-	check("layers: the provider's title appears only in the tooltip", string.find(line.p.title, "3 opened this week", 1, true) ~= nil and string.find(Fake.text(line), "week", 1, true) == nil)
+	-- A provider and forge are rows of their own until a sheet moves them
+	-- (lib/layer_views.luau): every fact, in the layer's order and tone.
+	local function row_of(id: string): Fake.Node?
+		return Fake.by_key(tree(ctx), "lr-" .. id)
+	end
+	check("layers: the provider and forge are rows by default, with no header line", row_of("tracker") ~= nil and row_of("forge") ~= nil and Fake.by_key(tree(ctx), "work") == nil)
+	check("layers: a provider's facts keep its order", labels_of(row_of("tracker")) == "P0 1|P1 2|7 open")
+	check("layers: a provider's tone is the fact's class", Fake.has_class((Fake.by_key(row_of("tracker") :: Fake.Node, "bits") :: Fake.Node).c[1], "is-bad"))
+	check("layers: forge shows PRs, then issues", labels_of(row_of("forge")) == "4 PRs|5 issues")
+	check("layers: the provider's title appears only in the tooltip", (row_of("tracker") :: Fake.Node).p.title == "7 open tickets · 3 opened this week" and string.find(Fake.text(row_of("tracker") :: Fake.Node), "week", 1, true) == nil)
 	for _, n in { 1, 2 } do
 		forge.pr, forge.is = n, n
-		local counted = Fake.by_key(tree(ctx), "work") :: Fake.Node
 		local pr = tostring(n) .. (if n == 1 then " PR" else " PRs")
 		local issue = tostring(n) .. (if n == 1 then " issue" else " issues")
-		check("layers: forge plurals for " .. tostring(n),
-			Fake.by_key(counted, "pr").p.text == pr and Fake.by_key(counted, "is").p.text == issue)
-		check("layers: tooltip plurals for " .. tostring(n),
-			counted.p.title == string.format("7 open tickets · 3 opened this week · %d open %s · %d open %s",
-				n, if n == 1 then "PR" else "PRs", n, if n == 1 then "issue" else "issues"))
+		check("layers: forge plurals for " .. tostring(n), labels_of(row_of("forge")) == pr .. "|" .. issue
+			and (row_of("forge") :: Fake.Node).p.title == string.format("%d open %s · %d open %s", n, if n == 1 then "PR" else "PRs", n, if n == 1 then "issue" else "issues"))
 	end
 	facts_alpha.title = nil
-	check("layers: with no title the tooltip names the provider and its facts",
-		string.find((Fake.by_key(tree(ctx), "work") :: Fake.Node).p.title, "Tracker: P0 1 · P1 2 · 7 open", 1, true) == 1)
+	check("layers: with no title the tooltip names the provider and its facts", (row_of("tracker") :: Fake.Node).p.title == "Tracker: P0 1 · P1 2 · 7 open")
+	-- On the header line a layer is a widget: its icon and first fact.
+	ctx.ui.layer_views = { tracker = { place = "line" }, forge = { place = "line" } }
+	local line = Fake.by_key(tree(ctx), "work") :: Fake.Node
+	check("layers: placed on the header line, each layer is a widget, in column order", line.c[1].p.key == "tracker" and line.c[2].p.key == "forge" and row_of("tracker") == nil)
+	check("layers: a widget shows the layer's first fact", labels_of(Fake.by_key(line, "tracker")) == "P0 1" and labels_of(Fake.by_key(line, "forge")) == "2 PRs")
+	ctx.ui.layer_views = { tracker = { place = "off" } }
+	check("layers: a layer placed off shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(tree(ctx), "work") == nil and row_of("forge") ~= nil)
+	ctx.ui.layer_views = nil
 	ctx.ui.layers.tracker = nil
-	line = Fake.by_key(tree(ctx), "work") :: Fake.Node
-	check("layers: forge alone keeps the line without the provider", Fake.by_key(line, "tracker") == nil and Fake.by_key(line, "forge") ~= nil)
+	check("layers: forge alone keeps its row without the provider", row_of("tracker") == nil and row_of("forge") ~= nil)
 	ctx.ui.layers.tracker, ctx.ui.layers.forge = true, nil
-	line = Fake.by_key(tree(ctx), "work") :: Fake.Node
-	check("layers: a provider alone has no PRs", Fake.by_key(line, "forge") == nil and Fake.by_key(line, "tracker") ~= nil)
+	check("layers: a provider alone has no PRs", row_of("forge") == nil and row_of("tracker") ~= nil)
 	ctx.ui.layers.forge = true
 	ctx.layers.providers = {}
-	line = Fake.by_key(tree(ctx), "work") :: Fake.Node
-	check("layers: a provider that is gone shows nothing, even with its chip saved on", Fake.by_key(line, "tracker") == nil and Fake.by_key(line, "forge") ~= nil)
+	check("layers: a provider that is gone shows nothing, even with its chip saved on", row_of("tracker") == nil and row_of("forge") ~= nil)
 	local Top = require("../lib/v_top")
-	local chips = Top.layers(ctx)
-	check("layers: the bar leaves out a provider that is gone", Fake.by_key(chips, "tracker") == nil and Fake.by_key(chips, "forge") ~= nil and Fake.by_key(chips, "git") ~= nil)
-	ctx.layers.providers = { tracker }
-	chips = Top.layers(ctx)
-	local layer_keys: { string } = {}
-	for _, chip in chips.c do
-		if not Fake.has_class(chip, "is-pivot") then table.insert(layer_keys, chip.p.key) end
+	local function names(): string
+		local out: { string } = {}
+		for _, l in Top.layer_list(ctx) do table.insert(out, l.name) end
+		return table.concat(out, ",")
 	end
-	check("layers: a provider's chip sits after git, before forge", table.concat(layer_keys, ",", 1, 3) == "git,tracker,forge"
-		and Fake.act(Fake.by_key(chips, "tracker")) == "layer=tracker" and Fake.by_key(chips, "tracker").p.title == "Open tickets")
-	local named = table.clone(tracker)
-	named.id = "pivot-project"
-	ctx.layers.providers = { named, tracker }
-	ctx.ui.layers["pivot-project"] = true
-	local seen_keys, dup = {}, false
-	for _, chip in Top.layers(ctx).c do
-		if seen_keys[chip.p.key] then dup = true end
-		seen_keys[chip.p.key] = true
-	end
-	check("layers: a provider named like a pivot chip keeps its own key", not dup and seen_keys["pivot-project"] == true)
+	check("layers: the list leaves out a provider that is gone", names() == "agents,history,git,forge,repos")
 	ctx.layers.providers = { tracker }
-	ctx.ui.layers["pivot-project"] = nil
+	check("layers: agents and history lead, a provider sits after git, before forge", names() == "agents,history,git,tracker,forge,repos")
+	local button = Fake.by_key(Top.layers(ctx), "Layers") :: Fake.Node
+	check("layers: the top row has one layers button, which counts the layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("6", 1, true) ~= nil)
 	ctx.layers.have = { forge = false }
-	chips = Top.layers(ctx)
-	check("layers: the bar leaves out forge with no source", Fake.by_key(chips, "forge") == nil and Fake.by_key(chips, "repos") ~= nil)
+	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,repos")
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
-	check("layers: folded cards keep git and hide the line", Fake.by_key(head(), "git") ~= nil and Fake.by_key(tree(ctx), "work") == nil)
+	check("layers: folded cards keep git and hide the rows", Fake.by_key(head(), "git") ~= nil and row_of("tracker") == nil)
 	ctx.ui.folded = nil
 	tracker.dirs = {}
 	forge.pr, forge.is = 0, 0
-	check("layers: no provider facts and no open PRs or issues means no line", Fake.by_key(tree(ctx), "work") == nil)
+	check("layers: no provider facts and no open PRs or issues means no row", row_of("tracker") == nil and row_of("forge") == nil)
 	ctx.layers.repos = {
 		{ n = "alpha", c = "/work/alpha", t = NOW },
 		{ n = "fresh", c = "/work/fresh", t = NOW - 60 },

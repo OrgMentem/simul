@@ -22,7 +22,7 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local NOW = 1000000000
-local ctx = { settings = {}, logos = {} } :: any
+local ctx = { settings = {}, logos = {}, ui = {} } :: any
 local layers: C.Layers = {
 	git = {},
 	forge = { ["/w/a"] = { pr = 0, is = 2 }, ["/w/b"] = { pr = 3, is = 0 } },

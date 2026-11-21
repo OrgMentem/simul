@@ -681,6 +681,21 @@ local TRACKER: { [string]: { o: number, p0: number, p1: number, n7: number } } =
 	["marlin-sdk"] = { o = 7, p0 = 0, p1 = 1, n7 = 0 },
 }
 
+-- Layer views (docs/reference/layer-providers.md, "Values and views"): a
+-- week of tickets opened per day, summing to n7,
+-- in a fixed pattern so the shots repeat.
+local WEEK_SHAPE = { 1, 3, 0, 2, 4, 1, 2 }
+local function week_of(total: number): { number }
+	local out: { number } = {}
+	local left = total
+	for i = 1, 7 do
+		local v = if i == 7 then left else math.min(left, math.floor(total * WEEK_SHAPE[i] / 13 + 0.5))
+		left -= v
+		table.insert(out, v)
+	end
+	return out
+end
+
 local function tracker_provider(): C.LayerProvider
 	local dirs: { [string]: C.LayerFacts } = {}
 	for name, t in TRACKER do
@@ -689,9 +704,54 @@ local function tracker_provider(): C.LayerProvider
 		if t.p1 > 0 then table.insert(bits, { text = "P1 " .. tostring(t.p1) }) end
 		table.insert(bits, { text = tostring(t.o) .. " open", tone = "strong" })
 		-- Quiet (the provider's own call): no P0 and nothing new this week.
-		dirs["/work/" .. name] = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7), quiet = t.p0 == 0 and t.n7 == 0 }
+		dirs["/work/" .. name] = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7), quiet = t.p0 == 0 and t.n7 == 0,
+			vals = { p0 = t.p0, p1 = t.p1, o = t.o, n7 = t.n7, week = week_of(t.n7) } }
 	end
-	return { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities", every = 180, forge = false, dirs = dirs }
+	return { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities", every = 180, forge = false, dirs = dirs,
+		cols = { { id = "p0", label = "P0" }, { id = "p1", label = "P1" }, { id = "o", label = "Open" }, { id = "n7", label = "New" }, { id = "week", label = "Opened per day", kind = "trend" } },
+		view = { shape = "table", span = 1, bar = "o" } }
+end
+
+-- Layer views: omp usage per project over 7 days, the shape the
+-- omp-stats provider would send (prototype/omp-stats branch): spend per day,
+-- the week's spend, tokens and cache share; totals over every folder.
+local USAGE: { [string]: { days: { number }, tok: number, cache: number } } = {
+	["ledger-app"] = { days = { 3.1, 5.4, 2.2, 7.9, 9.6, 4.8, 8.2 }, tok = 1.21, cache = 0.84 },
+	["harbor-ci"] = { days = { 2.4, 3.9, 1.1, 4.6, 5.2, 2.0, 4.3 }, tok = 0.62, cache = 0.79 },
+	["courier-kit"] = { days = { 1.0, 2.2, 3.4, 2.9, 4.1, 2.6, 1.8 }, tok = 0.48, cache = 0.81 },
+	mailroom = { days = { 0.4, 1.8, 0.9, 2.2, 1.6, 1.1, 1.4 }, tok = 0.25, cache = 0.88 },
+	["tide-api"] = { days = { 0, 0.6, 1.4, 0.8, 1.9, 0.4, 1.0 }, tok = 0.16, cache = 0.74 },
+	papyrus = { days = { 0.3, 0, 0.5, 0.2, 0.6, 0.1, 0.5 }, tok = 0.06, cache = 0.9 },
+	["raven-kit"] = { days = { 0, 0, 0, 0, 0.2, 0, 0 }, tok = 0.01, cache = 0.6 },
+}
+
+local function usage_provider(): C.LayerProvider
+	local dirs: { [string]: C.LayerFacts } = {}
+	local week, today, yesterday, tok = 0, 0, 0, 0
+	for name, u in USAGE do
+		local cost = 0
+		for _, d in u.days do cost += d end
+		week += cost
+		today += u.days[7]
+		yesterday += u.days[6]
+		tok += u.tok
+		dirs["/work/" .. name] = {
+			bits = { { text = string.format("$%.2f", cost), tone = if cost >= 30 then "strong" else nil } },
+			title = string.format("$%.2f in 7 days · $%.2f today · %.2fM tokens · %d%% from cache", cost, u.days[7], u.tok, math.floor(u.cache * 100 + 0.5)),
+			-- Quiet: under a dollar this week.
+			quiet = cost < 1,
+			vals = { cost = cost, today = u.days[7], days = u.days, tok = u.tok, cache = u.cache },
+		}
+	end
+	local change = if yesterday > 0 then math.floor((today / yesterday - 1) * 100 + 0.5) else 0
+	return { id = "usage", label = "omp usage", icon = "gauge", title = "omp spend and tokens in the last 7 days", every = 300, forge = false, dirs = dirs,
+		cols = { { id = "cost", label = "7 days", kind = "money" }, { id = "today", label = "Today", kind = "money" }, { id = "tok", label = "Tokens (M)" }, { id = "cache", label = "Cache", kind = "meter" }, { id = "days", label = "Spend per day", kind = "trend" } },
+		totals = {
+			{ label = "Today", value = string.format("$%.2f", today), sub = string.format("%+d%% on yesterday", change), tone = if change > 50 then "warning" else nil },
+			{ label = "7 days", value = string.format("$%.2f", week) },
+			{ label = "Tokens", value = string.format("%.1fM", tok), sub = "82% from cache" },
+		},
+		view = { shape = "bars", span = 2, bar = "cost", place = "line" } }
 end
 -- kiln-tools has PRs but no tracker project; atlas-docs a forge with none open.
 local LAYER_FORGE: { [string]: C.LayerForge } = {
@@ -779,6 +839,7 @@ function fixture.layers(now: number): C.Layers
 	end
 	if have.tracker then
 		table.insert(out.providers, tracker_provider())
+		table.insert(out.providers, usage_provider())
 	end
 	if have.forge then
 		for name, facts in LAYER_FORGE do

@@ -75,6 +75,7 @@ local ColdCatalog = require("./lib/cold_catalog")
 local cache = require("./cache")
 local Past = require("./lib/past")
 local Layers = require("./lib/layers")
+local Layout = require("./lib/layout")
 local Probe = require("./lib/probe")
 local publish = require("./publish")
 local simul = require("./simul")
@@ -2620,6 +2621,48 @@ local function layer_due(poll: { at: number, key: string? }, key: string?, now: 
 	return false
 end
 
+-- The layout file (lib/layout.luau): read every Layout.EVERY_S, in the
+-- fixture too, by `head` in a child process, so a stalled disk or a FIFO
+-- never holds the host (the read times out) and a symbolic link works
+-- (tern.fs.read with a limit refuses one). No file puts the defaults back;
+-- a file that cannot be read or is refused keeps the last good settings,
+-- and the log says why once per reason.
+local layout_poll = { at = -math.huge, busy = false }
+local function run_layout(now: number)
+	if layout_poll.busy or now - layout_poll.at < Layout.EVERY_S then
+		return
+	end
+	layout_poll.at = now
+	local xdg = tern.getenv("XDG_CONFIG_HOME")
+	local path = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/simul/layout.json"
+	local function refused(why: string)
+		warn_once("layout:" .. why, "ignored", path, "(the last good one stays):", why)
+	end
+	layout_poll.busy = true
+	local started, err = pcall(tern.process.run, { "/usr/bin/head", "-c", tostring(Layout.MAX_BYTES + 1), path }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+		layout_poll.busy = false
+		if result.timed_out then
+			refused("the read timed out")
+		elseif result.status ~= 0 then
+			if string.find(result.stderr, "No such file", 1, true) then
+				Layout.take(false, nil)
+			else
+				refused("cannot read it: " .. string.sub(result.stderr, 1, 200))
+			end
+		elseif #result.stdout > Layout.MAX_BYTES then
+			refused("it is larger than " .. tostring(Layout.MAX_BYTES // 1024) .. " KiB")
+		else
+			local decoded, raw = pcall(tern.json.decode, result.stdout)
+			local why = if decoded then Layout.take(true, raw) else "it is not JSON"
+			if why ~= nil then refused(why) end
+		end
+	end)
+	if not started then
+		layout_poll.busy = false
+		refused("cannot run head: " .. tostring(err))
+	end
+end
+
 local function run_layers(now: number)
 	if not LAYERS_REAL then
 		return
@@ -3442,6 +3485,10 @@ local function step()
 		summary_busy = false
 		warn_once("summary-step", "cannot read the session summaries", tostring(failure_summary))
 	end
+	local ok_layout, failure_layout = pcall(run_layout, now)
+	if not ok_layout then
+		warn_once("layout-step", "cannot read the layout file", tostring(failure_layout))
+	end
 	local ok_layers, failure_layers = pcall(run_layers, now)
 	if not ok_layers then
 		layers_busy = false
@@ -3516,6 +3563,10 @@ if fixture.enabled then
 		end)
 		if not ok_past then
 			warn_once("fixture-past", "cannot set the past sessions", tostring(err_past))
+		end
+		local ok_layout, err_layout = pcall(run_layout, os.time())
+		if not ok_layout then
+			warn_once("fixture-layout", "cannot read the layout file", tostring(err_layout))
 		end
 		if LAYERS_REAL then
 			local ok_layers, err_layers = pcall(run_layers, os.time())

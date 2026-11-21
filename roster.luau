@@ -2196,7 +2196,9 @@ local function look(roster: Roster): boolean
 		repair_projects(roster)
 		due = true
 	end
-	local layers_rev = Layers.rev()
+	-- The layout file's revision too (lib/layout.luau): both only grow, so
+	-- their sum moves when either does.
+	local layers_rev = Layers.rev() + require("./lib/layout").rev()
 	local repos_changed = sync_repo_projects(roster, now)
 	if repos_changed or layers_rev ~= roster.layers_rev then
 		roster.layers_rev = layers_rev

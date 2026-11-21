@@ -98,6 +98,7 @@ nav:
       - The widget: guide/widget.md
       - Shown areas and Focus: guide/areas-and-focus.md
       - Layer providers: reference/layer-providers.md
+      - The layout file: reference/layout-file.md
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md

@@ -129,7 +129,8 @@ and `↓` in a short grey part at its outer end (on a phone, on your
 thumb's side); the chip stays where it is until you move it. Select
 **Done** (or press `Esc`) when you finish. The one order sets the widgets
 beside the name, the agent lines, rows and last session line on a project
-card, the cards by layer and the chips.
+card, the cards by layer and the chips. To give the widgets beside the name
+an order of their own, use the [layout file](../reference/layout-file.md).
 
 - **agents** shows the project's agents: on a card, one line for each agent
   (as above). Its facts count the agents that need you, work, or are idle.

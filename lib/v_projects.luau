@@ -221,14 +221,27 @@ Projects.bit_nodes = bit_nodes
 Projects.column = column
 
 -- Each layer whose header slot has facts puts a widget beside the name:
--- its icon and those facts, in the layers' order (lib/layer_views.luau).
--- The name gives way first, then the widgets past the room wrap out of
--- sight (`.ar-pfacts`). A tap on a widget of a layer with a tap of its own
--- (git: the git block) does that; elsewhere it folds the card, as the
--- header does.
+-- its icon and those facts, in the layout file's `header_order`
+-- (lib/layout.luau), else in the layers' order (lib/layer_views.luau). The
+-- name gives way first, then the widgets past the room wrap out of sight
+-- (`.ar-pfacts`). A tap on a widget of a layer with a tap of its own (git:
+-- the git block) does that; elsewhere it folds the card, as the header
+-- does.
 local function header_widgets(cwd: string, ctx: C.ViewCtx): { any }
 	local out: { any } = {}
-	for _, col in columns(ctx) do
+	local cols = columns(ctx)
+	local header_order = require("./layout").header_order()
+	if header_order ~= nil then
+		local by: { [string]: any } = {}
+		local ids: { string } = {}
+		for _, col in cols do
+			by[col.id] = col
+			table.insert(ids, col.id)
+		end
+		cols = {}
+		for _, id in LayerViews.ordered({ layer_order = header_order }, ids) do table.insert(cols, by[id]) end
+	end
+	for _, col in cols do
 		local cell = col.cells[cwd]
 		if cell == nil then continue end
 		local bits = cell.head

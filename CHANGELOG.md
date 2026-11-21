@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.202.0
+
+- **The layout file.** `~/.config/simul/layout.json` (under
+  `$XDG_CONFIG_HOME` when it is set) holds what the layers' sheets cannot
+  set. Its first setting, `header_order`, orders the widgets beside a
+  project's name apart from the layers' order, which still orders the
+  rows, the cards by layer and the chips. Simul reads the file every 30
+  seconds. A file with a setting out of shape is ignored as a whole and the
+  last good one stays (the reason goes to Tern's log once); no file puts
+  the defaults back
+  ([The layout file](docs/reference/layout-file.md)). Tested in a fixture
+  sandbox: two provider widgets swapped within one read of a new file, a
+  file that named a layer twice was refused, and deleting the file put
+  the layers' order back.
+
 ## Changes in 0.201.0
 
 - **N older counts every older session.** A project card's **N older ›**

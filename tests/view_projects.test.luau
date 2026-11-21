@@ -1044,6 +1044,22 @@ do
 	check("layers: no behind arrow renders", string.find(Fake.text(tree(ctx)), "↓", 1, true) == nil)
 	ctx.list = list_of({ agent(1, "working", "alpha") })
 	check("layers: changed files use normal colour while an agent works", not Fake.has_class(Fake.by_key(git_widget() :: Fake.Node, "d"), "is-warn"))
+	-- The layout file's header order (lib/layout.luau) orders the widgets
+	-- apart from the layers' order.
+	do
+		local Layout = require("../lib/layout")
+		ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } }, tracker = { head = { "-own" }, row = { "-none" } } }
+		local function widget_ids(): string
+			local out: { string } = {}
+			for _, w in (Fake.by_key(head(), "widgets") :: Fake.Node).c do table.insert(out, w.p.key) end
+			return table.concat(out, ",")
+		end
+		check("layout: without a header order the widgets follow the layers' order", widget_ids() == "w-git,w-tracker", widget_ids())
+		Layout.take(true, { header_order = { "tracker" } })
+		check("layout: the header order puts its layers first, the rest after in the layers' order", widget_ids() == "w-tracker,w-git", widget_ids())
+		Layout.take(false, nil)
+		check("layout: no file puts the layers' order back", widget_ids() == "w-git,w-tracker", widget_ids())
+	end
 	ctx.ui.layer_views = nil
 	check("layers: by default git is a row, not a header widget", git_widget() == nil and Fake.by_key(tree(ctx), "lr-git") ~= nil)
 	ctx.ui.layers.git = nil

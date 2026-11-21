@@ -47,10 +47,10 @@ MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # with 2/5/9 (n1: 2 - 0.72 < 2; n2: 5 - 1.44 < 2 + 2 + 0.72; n3: 9 - 2.08 <
 # 2 + 5 + 1.44). A project card's lines are 1/3/6.
 STACKS = [
-    ("card", f"{R} .ar-lane .ar-card", [0, 4, 10, 18]),
+    ("card", ".ar-lane", "& .ar-card", [0, 4, 10, 18]),
     # Idle rows (one line each, 2 px apart).
-    ("idle", f"{R} .ar-lane.is-idle .ar-card", [0, 2, 5, 9]),
-    ("line", f"{R} .ar-pbox ", [0, 1, 3, 6]),
+    ("idle", ".ar-lane.is-idle", "& .ar-card", [0, 2, 5, 9]),
+    ("line", ".ar-pbox", "& ", [0, 1, 3, 6]),
 ]
 # One class choice per :is() keeps the specificity of the expanded selectors
 # without repeating the full card path for every side and each layout.
@@ -197,11 +197,13 @@ def transform(place, nudge):
 
 def distances():
     out = []
-    for _, prefix, nudge in STACKS:
+    for _, stack, item, nudge in STACKS:
+        levels = []
         for place in PLACES[1:]:
             o, t = transform(place, nudge)
             side = "above" if place[0] == "a" else "below"
-            out.append(rule(f"{prefix}.cs-n{place[1]}.cs-{side}", f"transform: {t};\nopacity: {o};"))
+            levels.append(rule(f"{item}.cs-n{place[1]}.cs-{side}", f"transform: {t};\nopacity: {o};"))
+        out.append(rule(f"{R} {stack}", "\n".join(levels)))
     return "\n".join(out)
 
 
@@ -212,35 +214,39 @@ SLOT = {"card": WIDE["head"] + 8, "idle": 34}
 
 
 def rolls():
-    out, reduced = [], []
-    for kind, prefix, nudge in STACKS:
+    out, frames, speeds, reduced = [], [], [], []
+    tags = ":is(.cs-roll-a,.cs-roll-b)"
+    places = ":is(" + ",".join(".cs-from-" + p for p in PLACES) + ")"
+    for kind, stack, item, nudge in STACKS:
+        scope = f"{R} {stack}"
+        animations = []
         for tag in "ab":
             for place in PLACES:
                 name = f"ar-cs-{kind}-{tag}-{place}"
-                sel = f"{prefix}.cs.cs-from-{place}.cs-roll-{tag}"
+                sel = f"{item}.cs.cs-from-{place}.cs-roll-{tag}"
                 o, t = transform(place, nudge)
                 # The lanes' cards travel (`translate`, from `--j` places away); a
                 # project card's lines only zoom and fade.
                 move = "" if kind == "line" else " translate: 0 calc(var(--j) * var(--h));"
-                out.append(rule(sel, f"animation: {name} {EASE};"))
-                out.append(f"@keyframes {name} {{\n\tfrom {{ opacity: {o}; transform: {t};{move} }}\n}}")
-                reduced.append("\t" + sel)
-    # Quicker speeds: the same rolls, shorter (after them, at their specificity).
-    for _, prefix, _ in STACKS:
-        for q, ms in enumerate(SPEEDS[1:], 1):
-            sel = ",\n".join(f"{prefix}.cs.cs-q{q}.cs-roll-{tag}" for tag in "ab")
-            out.append(rule(sel, f"animation-duration: {ms}ms;"))
+                animations.append(rule(sel, f"animation: {name} {EASE};"))
+                frames.append(f"@keyframes {name} {{\n\tfrom {{ opacity: {o}; transform: {t};{move} }}\n}}")
+        out.append(rule(scope, "\n".join(animations)))
+        # Keep the speed overrides after all rolls, at the same specificity.
+        speeds.append(rule(scope, "\n".join(
+            rule(f"{item}.cs.cs-q{q}{tags}", f"animation-duration: {ms}ms;")
+            for q, ms in enumerate(SPEEDS[1:], 1))))
+        # Match the same places and tags without listing their Cartesian product.
+        reduced.append(rule(scope, rule(f"{item}.cs{places}{tags}", "animation: none;"), "\t"))
     # While the lane travels, the open card rises from one slot below, so its
     # reply area passes over the top of the next card's header: a quick tap on
     # that header landed in the field and raised the phone's keyboard, which
     # no focus op lowers again, or on the stop button (user, 2026-11-09:
     # "the occasional tap opens the keyboard"). The reply area takes no taps
     # until the roll's classes go.
-    reply = [f"{R} .ar-lane .ar-card.cs-n0.cs-roll-{tag} .ar-reply{sub}"
-             for tag in "ab" for sub in ("", " .sf-editor", " button", " .sf-act")]
-    out.append(rule(",\n".join(reply), "pointer-events: none;"))
-    out.append("@media (prefers-reduced-motion: reduce) {\n" + ",\n".join(reduced) + " {\n\t\tanimation: none;\n\t}\n}")
-    return "\n".join(out)
+    reply = [f"& .ar-reply{sub}" for sub in ("", " .sf-editor", " button", " .sf-act")]
+    no_taps = rule(f"{R} .ar-lane .ar-card.cs-n0{tags}", rule(",\n".join(reply), "pointer-events: none;"))
+    return "\n".join([*out, *frames, *speeds, no_taps,
+                      "@media (prefers-reduced-motion: reduce) {\n" + "\n".join(reduced) + "\n}"])
 
 
 def travel():
@@ -252,8 +258,8 @@ def travel():
            rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
     for lv, z in ((0, 4), (1, 3), (2, 2), (3, 1)):
         out.append(rule(f"{R} .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
-    for n in range(2 * MAX_SLOTS + 1):
-        out.append(rule(f"{R} .ar-card.cs-j{n}", f"--jj: {n - MAX_SLOTS};"))
+    out.append(rule(f"{R} .ar-card", "\n".join(
+        rule(f"&.cs-j{n}", f"--jj: {n - MAX_SLOTS};") for n in range(2 * MAX_SLOTS + 1))))
     return "\n".join(out)
 
 

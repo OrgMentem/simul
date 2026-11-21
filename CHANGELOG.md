@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.200.1
+
+- **The project page fades into its bar.** The page's scroller fades its
+  last 24 px into the bar at its foot, like the lanes and the projects view.
+  With the phone on its side, where the whole page scrolls, the bar sticks
+  to the foot of the screen, blurred, under a fading edge (it was below the
+  content, out of view). The phone's layers button now matches the thumb
+  row (44 px, its colours) and hides under the new-agent form.
+
 ## Changes in 0.200.0
 
 - **Layer providers get items, actions and stacked bars** (step 3 of the

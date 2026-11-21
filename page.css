@@ -23,7 +23,8 @@
 .ar-pg-head.is-saving :is(.ar-pg-title-field,.ar-pg-appearance)>*{pointer-events:none}
 .ar-pg-title-save .ar-wait{color:inherit}
 .ar-pg-fill{flex:1 1 auto}
-.ar-pg-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;padding:14px 14px 28px 4px}
+/* The scroller fades into the bar at its foot, like the lanes and the projects view. */
+.ar-pg-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;padding:14px 14px 28px 4px;-webkit-mask-image:var(--ar-scroll-fade);mask-image:var(--ar-scroll-fade);scroll-padding-bottom:24px}
 .ar-pg-cols{display:flex;gap:14px;align-items:flex-start;width:100%;max-width:1360px}
 .ar-pg-main,.ar-pg-side{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ar-pg-main{flex:3 1 0}
@@ -101,6 +102,9 @@
 	.ar-pg-kind,.ar-pg-symbol,.ar-pg-logo,.ar-pg-sw{height:44px}
 }
 @media(max-height:500px){
-	.ar-pg-head{height:48px}
+	/* The page scrolls as one block here (no scroller to mask): the bar sticks to its foot, blurred, under an edge that fades the page out above it. Tern draws no masked backdrop blur, so the edge fades a tint. */
+	.ar-pg-head{height:48px;position:sticky;bottom:0;z-index:2;background:rgb(from var(--page) r g b / 72%);backdrop-filter:blur(12px)}
+	.ar-pg-head::before{content:'';position:absolute;left:0;right:0;bottom:100%;height:24px;background:linear-gradient(180deg,transparent,rgb(from var(--page) r g b / 72%));pointer-events:none}
+	.ar-pg-scroll{mask-image:none;-webkit-mask-image:none}
 	.ar-pg-appearance{max-height:calc(100vh - 150px);overflow-y:auto}
 }

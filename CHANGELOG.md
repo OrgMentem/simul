@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.209.0
+
+- In cards by layer, each list line's facts align to the right, as a
+  project header's widgets do.
+
 ## Changes in 0.208.0
 
 - **Project headers.** The settings button is gone: select the project's

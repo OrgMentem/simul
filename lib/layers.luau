@@ -2,8 +2,7 @@
 -- The facts the projects view's layer chips add (user, 2026-11-04: "git in
 -- the header, rumen a line under"): git (branch, changed paths, commits to
 -- push, last commit), forge (open PRs and issues, on a line under the
--- header), repos (the git repos under the roots that no card shows), and one
--- chip for each layer provider: a program in the providers folder that
+-- header), and one chip for each layer provider: a program in the providers folder that
 -- answers a few short facts per card folder for that same line
 -- (docs/reference/layer-providers.md; user, 2026-11-19: rumen leaves Simul
 -- for a provider of its own, "so its not there for anyone else"). The host
@@ -27,11 +26,9 @@ Layers.OWN = {} :: { [string]: boolean }
 for _, src in Sources.BUILTIN do
 	if src.default_on then Layers.OWN[src.id] = true else BUILTIN_SET[src.id] = true end
 end
--- The repos card shows the repos with a commit in this many seconds; the
--- others wait behind its `N more` line.
+-- A past session within this many seconds is not quiet in the History layer.
 Layers.RECENT_S = 30 * 86400
--- The most repos and card folders one run reads.
-Layers.MAX_REPOS = 64
+-- The most card folders one git, forge or provider query reads.
 Layers.MAX_DIRS = 64
 -- A provider's bounds (docs/reference/layer-providers.md): providers, facts
 -- per folder, characters per fact, label and titles. Longer text is cut.
@@ -62,7 +59,7 @@ local store: C.Layers = empty()
 local revision = 0
 -- What each roster shows: its chips, its cards' folders, the agents in
 -- each folder by lane, and the options it chose by layer id.
-type Want = { on: C.LayersOn, dirs: { string }, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
+type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
 local wants: { [number]: Want } = {}
 -- The forge facts and source that Simul reads itself (tools/layers.sh). The
 -- store's `forge` and `have.forge` add what the providers fill
@@ -78,10 +75,9 @@ local provider_forge: { [string]: { [string]: C.LayerForge } } = {}
 -- overwrites the other.
 local context_git: { [string]: C.LayerGit } = {}
 
--- Whether `name` can be a provider's id: its file name before the first dot,
--- lower case, not a built-in chip's name.
+-- Provider ids cannot take a built-in name or the host's `repos` poll flag.
 function Layers.valid_id(name: any): boolean
-	return type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name] and not Layers.OWN[name]
+	return type(name) == "string" and name ~= "repos" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name] and not Layers.OWN[name]
 end
 
 -- Whether a roster may save or toggle chip `name`: a built-in, or a provider
@@ -143,7 +139,13 @@ local function repo_of(raw: any): C.LayerRepo?
 	if t == nil then
 		return nil
 	end
-	return { n = raw.n, c = raw.c, t = t }
+	local s = raw.s
+	local l = raw.l
+	return {
+		n = raw.n, c = raw.c, t = t,
+		s = if type(s) == "number" and s >= 0 and s % 1 == 0 then s else nil,
+		l = if type(l) == "string" and string.match(l, "^%d%d%d%d%-%d%d%-%d%d$") then l else nil,
+	}
 end
 
 -- Whether two values hold the same data, nested tables included.
@@ -430,16 +432,12 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 				table.insert(repos, repo)
 			end
 		end
-		-- Newest first, then cut: the cap keeps the newest repos.
 		table.sort(repos, function(a: C.LayerRepo, b: C.LayerRepo): boolean
 			if a.t ~= b.t then
 				return a.t > b.t
 			end
 			return a.c < b.c
 		end)
-		while #repos > Layers.MAX_REPOS do
-			table.remove(repos)
-		end
 		if not same(repos, store.repos) then
 			store.repos = repos
 			changed = true
@@ -598,12 +596,13 @@ end
 
 -- What roster `owner` shows: its chips, its cards' folders, the agents in
 -- each folder by lane and the options it chose by layer id; nil forgets it.
-function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?)
+-- `repo_dirs` marks folders present only because an area selected a repository.
+function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?)
 	if on == nil then
 		wants[owner] = nil
 		return
 	end
-	wants[owner] = { on = on, dirs = dirs or {}, lanes = lanes or {}, opts = opts or {} }
+	wants[owner] = { on = on, dirs = dirs or {}, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs }
 end
 
 -- The options provider `id`'s next run carries: for each option it offers,
@@ -697,8 +696,9 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 	return out, table.concat(key, "\n")
 end
 
--- Every roster's chips (on when any roster has it on) and folders, sorted,
--- each once, at most MAX_DIRS. No folder while only repos is on.
+-- Combine the rosters' requests. Existing projects have first claim on the
+-- MAX_DIRS slots even if another roster sees their folder only as a repo.
+-- Sort both groups by path. Discovery alone needs no card folders.
 function Layers.wanted(): (C.LayersOn, { string })
 	local on: C.LayersOn = {}
 	for _, want in wants do
@@ -716,16 +716,25 @@ function Layers.wanted(): (C.LayersOn, { string })
 	if not by_folder then
 		return on, dirs
 	end
-	local seen: { [string]: boolean } = {}
+	local existing: { [string]: boolean } = {}
+	local has_repos = false
 	for _, want in wants do
 		for _, dir in want.dirs do
-			if string.sub(dir, 1, 1) == "/" and not seen[dir] then
-				seen[dir] = true
-				table.insert(dirs, dir)
-			end
+			if string.sub(dir, 1, 1) ~= "/" then continue end
+			if existing[dir] == nil then table.insert(dirs, dir) end
+			local repo = want.repo_dirs ~= nil and want.repo_dirs[dir] == true
+			existing[dir] = existing[dir] == true or not repo
+			has_repos = has_repos or repo
 		end
 	end
-	table.sort(dirs)
+	if has_repos then
+		table.sort(dirs, function(a: string, b: string): boolean
+			if existing[a] ~= existing[b] then return existing[a] end
+			return a < b
+		end)
+	else
+		table.sort(dirs)
+	end
 	while #dirs > Layers.MAX_DIRS do
 		table.remove(dirs)
 	end

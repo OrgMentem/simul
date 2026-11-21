@@ -212,9 +212,12 @@ do
 	local added = Areas.sync_pattern(tree, { "~/@dev", "~/@pim", "~/@clients" }, home)
 	check("sync adds the folders no area has as its projects folder", list_text(added) == "[pim,clients]" and J.get(Areas.find(tree, "pim"), "from") == "pattern" and J.get(Areas.find(tree, "dev"), "from") == nil)
 	J.set(Areas.find(tree, "clients"), "deny", J.arr({ "client-data" }))
+	Areas.set_editor(tree, "repos:pim", true)
+	Areas.set_editor(tree, "repos:clients", true)
 	local a2, removed, kept = Areas.sync_pattern(tree, { "~/@research" }, home)
 	check("sync removes a pattern area it no longer matches", list_text(removed) == "[pim]" and Areas.find(tree, "pim") == nil)
 	check("sync keeps one another tool gave keys, without the mark", list_text(kept) == "[clients]" and J.get(Areas.find(tree, "clients"), "from") == nil and J.get(Areas.find(tree, "clients"), "deny") ~= nil)
+	check("sync clears only removed areas' repository switches", Areas.editor_value(tree, "repos:pim") == nil and Areas.editor_value(tree, "repos:clients") == true)
 	check("sync never touches a area it did not make", Areas.find(tree, "dev") ~= nil and list_text(a2) == "[research]")
 end
 

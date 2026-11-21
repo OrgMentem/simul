@@ -1,7 +1,7 @@
 --!strict
 -- Run with: luau tests/layers.test.luau
 -- The shared layer store: validated facts, partial polls, revisions, the
--- newest repos under the cap, roster wants, and the layer providers'
+-- complete repo discovery, roster wants, and the layer providers'
 -- answers (docs/reference/layer-providers.md).
 local C = require("../lib/contracts")
 local Layers = require("../lib/layers")
@@ -26,7 +26,7 @@ local function facts(): any
 	return {
 		git = { ["/work/a"] = { b = "topic", def = false, d = 3, a = 2, t = 100 } },
 		forge = { ["/work/a"] = { pr = 3, is = 5 } },
-		repos = { { n = "a", c = "/work/a", t = 100 } },
+		repos = { { n = "a", c = "/work/a", t = 100, s = 3, l = "2026-11-21" } },
 	}
 end
 
@@ -91,6 +91,16 @@ do
 	end
 	check("merge: bad git entries drop, valid facts stay", git_count == 1 and view.git["/work/a"].a == 2)
 	check("merge: bad repo entries and relative paths drop", #view.repos == 1 and view.repos[1].c == "/work/a")
+	check("merge: repo session count and newest day survive", view.repos[1].s == 3 and view.repos[1].l == "2026-11-21")
+	for _, bad in { -1, 1.5, "1", math.huge } do
+		raw.repos = { { n = "a", c = "/work/a", t = 100, s = bad, l = "2026-11-21T12" } }
+		Layers.merge(raw, REPOS)
+		local repo = Layers.view().repos[1]
+		check("merge: invalid optional session facts drop, not their repo: " .. tostring(bad), repo ~= nil and repo.s == nil and repo.l == nil)
+	end
+	raw.repos = { { n = "a", c = "/work/a", t = 100, s = 0 } }
+	Layers.merge(raw, REPOS)
+	check("merge: zero sessions need no day", Layers.view().repos[1].s == 0 and Layers.view().repos[1].l == nil)
 end
 
 do
@@ -119,17 +129,16 @@ do
 	check("have: a facts poll keeps it", Layers.view().have.forge)
 end
 
--- Sorting precedes the cap, including repos at the end of the input. ------------
+-- The directory limit for a facts query must not hide repos from Settings. -----
 do
 	Layers.reset()
 	local repos: { C.LayerRepo } = {}
-	for i = 1, Layers.MAX_REPOS + 5 do
+	for i = 1, Layers.MAX_DIRS + 5 do
 		table.insert(repos, { n = "repo-" .. i, c = "/work/repo-" .. i, t = i })
 	end
 	Layers.merge({ repos = repos }, REPOS)
 	local view = Layers.view().repos
-	check("repos: capped at MAX_REPOS", #view == Layers.MAX_REPOS)
-	check("repos: newest after the input cap survives", view[1].t == Layers.MAX_REPOS + 5 and view[#view].t == 6)
+	check("repos: the oldest remains available even beyond the query limit", #view == #repos and view[#view].t == 1)
 	local sorted = true
 	for i = 2, #view do
 		sorted = sorted and view[i - 1].t > view[i].t
@@ -180,7 +189,7 @@ do
 	Layers.want(3, { repos = true }, { "/work/d" })
 	Layers.want(4, { forge = true }, { "/work/e" })
 	local on, dirs = Layers.wanted()
-	check("wanted: chips union across owners, providers' too", on.git and on.tracker and on.forge and on.repos)
+	check("wanted: chips and the repo discovery flag combine across owners", on.git and on.tracker and on.forge and on.repos)
 	check("wanted: folders sort and dedupe, relative folders drop", table.concat(dirs, ",") == "/work/a,/work/b,/work/c,/work/d,/work/e")
 	Layers.want(4, nil)
 	Layers.want(1, nil)
@@ -206,6 +215,15 @@ do
 	Layers.want(1, { git = true }, dirs)
 	local _, wanted = Layers.wanted()
 	check("wanted: sorted before the directory cap", #wanted == Layers.MAX_DIRS and wanted[1] == "/work/001" and wanted[#wanted] == string.format("/work/%03d", Layers.MAX_DIRS))
+	local repo_dirs = {}
+	for _, dir in dirs do repo_dirs[dir] = true end
+	Layers.want(1, { git = true }, dirs, nil, nil, repo_dirs)
+	local promoted = string.format("/work/%03d", Layers.MAX_DIRS + 3)
+	Layers.want(2, { forge = true }, { "/z/project", promoted })
+	local _, mixed = Layers.wanted()
+	check("wanted: an existing project on any roster takes priority over repository projects",
+		#mixed == Layers.MAX_DIRS and mixed[1] == promoted and mixed[2] == "/z/project"
+			and mixed[3] == "/work/001" and mixed[#mixed] == string.format("/work/%03d", Layers.MAX_DIRS - 2))
 end
 
 -- Provider ids: a file name part a roster may save, never a built-in. ----------
@@ -215,6 +233,7 @@ do
 		not Layers.valid_id("git") and not Layers.valid_id("forge") and not Layers.valid_id("repos") and not Layers.valid_id("Rumen")
 			and not Layers.valid_id("-x") and not Layers.valid_id(string.rep("a", 33)) and not Layers.valid_id(""))
 	check("ids: a roster saves built-ins and provider ids only", Layers.is_name("git") and Layers.is_name("rumen") and not Layers.is_name("Bad name") and not Layers.is_name(7))
+	check("ids: the repo discovery flag is not a chip name", not Layers.is_name("repos"))
 end
 
 -- A provider's answer: validated, cut to its bounds, its folders replaced. -----

@@ -97,9 +97,8 @@ function NewFolder.root(setting: string?, roots: string?, forced: string?): stri
 	return (NewFolder.effective(setting, roots))
 end
 
--- The folders the projects view's repos layer reads, as tools/layers.sh takes
--- them (colon-separated, `~` expanded): the setting's one folder, else
--- SIMUL_ROOTS as it is, else the home folder.
+-- Fallback roots for repository discovery when no area supplies folders:
+-- the setting's one folder (`~` expanded), else SIMUL_ROOTS, else home.
 function NewFolder.layer_roots(setting: string?, roots: string?, home: string): string
 	local set = NewFolder.read_setting(setting)
 	if set == nil then

@@ -71,6 +71,7 @@ then rename it over `focus.json`. The last writer wins.
 ## Area files
 
 Simul and `agent-areas` share `${XDG_CONFIG_HOME:-~/.config}/agent-areas/areas.json`.
+For help choosing areas, select **Start** in Settings → Areas. Review the first message, then send it when you want omp to look at your folders.
 Use `agent-areas which --json` to check area membership.
 
 Use `restricted` for restricted definitions, `allow` and `deny` within an
@@ -78,5 +79,5 @@ area, and top-level `deny` for exclusions. Simul ignores the old `neutral` key.
 
 An area's first folder is its projects folder unless `projects_folder` is
 `false`. This applies even with **Show areas (experimental)** off. If no
-area supplies a projects folder, the new-project form and the repos layer
-use their configured roots.
+area supplies a projects folder, the new-project form uses its configured roots.
+Choose which repositories appear as projects in [Settings › Areas](settings.md#areas).

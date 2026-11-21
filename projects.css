@@ -494,7 +494,7 @@
 /* The header's widgets (lib/v_projects.luau header_widgets): each layer's
    icon and the facts you put in the header. They keep their facts whole;
    the name gives way first, then whole widgets wrap out of sight. */
-:is(.ar-phead,.ar-prepo).has-widgets .ar-pname {
+.ar-phead.has-widgets .ar-pname {
 	flex: none;
 	max-width: 60%;
 }
@@ -516,7 +516,6 @@
    widgets folds the card. */
 .ar-hwidget.is-go { padding: 0 4px; margin: 0 -4px; border-radius: var(--ar-rp); cursor: pointer; }
 .ar-hwidget.is-go:hover { background: var(--sf-shade); }
-.ar-prepo { cursor: pointer; }
 .ar-lb {
 	flex: none;
 	white-space: nowrap;
@@ -559,56 +558,25 @@
 .ar-lquiet { color: var(--t3); font-size: 11.5px; }
 .ar-lquiet-names { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-phead.is-static:hover { background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well)); }
-.ar-pbox.is-repos { order: 9999; }
-.ar-ptile.is-repos { color: var(--t2); }
-.ar-rline {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	width: 100%;
-	min-width: 0;
-}
-/* A repo's own card (the repos layer by project): one line, no top rule; it
-   keeps its place in the card order (`ar-ord-<i>`), not the repos order. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-pbox.is-repo > .ar-prepo { border-top: 0; min-height: 40px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-prepo {
-	padding-right: 8px;
-	font-size: 12.5px;
-}
-.ar-prepo .ar-ptile { width: 18px; height: 18px; }
-.ar-prepo .ar-pname { color: var(--t2); }
-.ar-rline > .ar-pnew.is-closed {
-	top: 0;
-	right: 8px;
-	width: 28px;
-	height: 28px;
-	min-height: 0;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-repos-more {
+.ar-pbox.is-other { order: 9999; }
+.ar-ptile.is-repos, .ar-pbox.is-other .ar-ptile { color: var(--t2); }
+.sf-region[data-surface='plugin.simul.roster'] .ar-other-more {
 	justify-content: center;
 	color: var(--t2);
 }
 /* Tern's git API is Mac only, so no tap on iOS (user, 2026-11-04). */
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-prepo { padding-right: 4px; }
-	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
-	.ar-hwidget.is-go,
-	.ar-prepo { pointer-events: none; cursor: default; }
-	.ar-prepo .ar-ibtn { pointer-events: auto; }
+	.ar-hwidget.is-go { pointer-events: none; cursor: default; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-prepo { padding-right: 4px; }
-	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
-	.ar-hwidget.is-go,
-	.ar-prepo { pointer-events: none; cursor: default; }
-	.ar-prepo .ar-ibtn { pointer-events: auto; }
+	.ar-hwidget.is-go { pointer-events: none; cursor: default; }
 }
 /* end short copy */
 
 /* Focus structure: plain area words in a left margin; each group owns one
-   masonry grid. Its repos card follows that grid, never a wrapped last row. */
+   masonry grid. Its Other folders card follows that grid. */
 .ar-projects.is-grouped { flex-flow: column nowrap; align-items: stretch; gap: 24px; }
 .ar-pgroup { display: flex; flex: none; align-items: flex-start; min-width: 0; gap: 10px; }
 .ar-pgroup + .ar-pgroup { padding-top: 14px; border-top: 1px solid var(--l1); }
@@ -618,7 +586,7 @@
 .ar-pgcount { font: 400 12px/1.3 var(--sans); color: var(--t3); }
 .ar-pgbody { display: flex; flex: 1 1 0; flex-direction: column; gap: 14px; min-width: 0; }
 .ar-pgcols { display: flex; flex-flow: row nowrap; align-items: flex-start; gap: 14px 10px; min-width: 0; }
-.ar-pgbody > .ar-pbox.is-repos { flex: none; width: 100%; }
+.ar-pgbody > .ar-pbox.is-other { flex: none; width: 100%; }
 
 /* A wrapped flex group's last row does not contribute its height in Tern.
    Dissolve the columns into one non-wrapping list at every narrow size. */

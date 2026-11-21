@@ -480,7 +480,10 @@ local function view_tabs(ctx: C.ViewCtx): any
 		if list ~= nil then
 			-- With `all_windows` on, the closed windows' agents count too.
 			local agents = #list.agents + (if ctx.settings.all_windows then #(list.background or {}) else 0)
-			table.insert(inner, U.text("ar-row-n", tostring(if v.id == "agents" then agents else list.facts.projects), "n"))
+			local count = if v.id == "agents" then agents
+				elseif ctx.repo_projects ~= nil and #ctx.repo_projects > 0 then #Model.projects(list, ctx.now, ctx.repo_projects)
+				else list.facts.projects
+			table.insert(inner, U.text("ar-row-n", tostring(count), "n"))
 		end
 		local node = U.el("button", {
 			key = v.id,

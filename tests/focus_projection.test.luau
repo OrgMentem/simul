@@ -31,14 +31,16 @@ check("place list matches",#visible.places==1 and visible.places[1].name=="empty
 check("nil focus is exact identity",V.list(list,nil,ui)==list)
 check("raw rows remain unchanged",#list.agents==10 and #list.places==2)
 local past={["/work/old"]={{file="dev.jsonl",title="dev",at=1}},["/personal/old"]={{file="pim.jsonl",title="pim",at=1}}}
-local layers={repos={{n="repo-dev",c="/work/repo"},{n="repo-pim",c="/personal/repo"}}}
-local roster={list=list,ui=ui}
+local layers={repos={{n="empty-pim",c="/work/empty-pim",t=1},{n="repo-pim",c="/personal/repo",t=1}}}
+local roster={list=list,ui=ui,raw_repo_projects=layers.repos}
 local which=Areas.which; local calls=0
 Areas.which=function(...) calls+=1; return which(...) end
 Search.refresh(roster,past,layers,1,true)
 check("four unique new folder lookups",calls==4)
 check("past sessions match",roster.focus_past["/work/old"]~=nil and roster.focus_past["/personal/old"]==nil)
-check("repo cards match",#roster.focus_layers.repos==1 and roster.focus_layers.repos[1].n=="repo-dev")
+check("repository folders match",#roster.focus_layers.repos==1 and roster.focus_layers.repos[1].c=="/work/empty-pim")
+check("a repo keeps its distinct project name when focus hides the conflicting place",
+	#roster.repo_projects==1 and roster.repo_projects[1].n=="empty-pim (work)")
 Search.refresh(roster,past,layers,1,true)
 check("unchanged folders do not recompute",calls==4)
 for _=1,20 do Search.current(roster,1); Model.projects(roster.focus_scope,1) end
@@ -55,7 +57,7 @@ check("one new folder costs one lookup",calls==5)
 list.focus_areas_file=string.gsub(list.focus_areas_file,"/work","/elsewhere")
 Search.refresh(roster,past,layers,1,true)
 check("areas file change recomputes five folders",calls==10)
-check("a repo that the changed areas file leaves in no area stays",#roster.focus_layers.repos==1 and roster.focus_layers.repos[1].n=="repo-dev")
+check("a repo that the changed areas file leaves in no area stays",#roster.focus_layers.repos==1 and roster.focus_layers.repos[1].c=="/work/empty-pim")
 Areas.which=which
 -- Crew reconstruction must not retain a hidden member or its inherited lane.
 list.crews={{root=101,members={101,102},edges={{from=101,to=102}},lane="needs",needs={102}}}
@@ -72,4 +74,7 @@ ui.search.text=""
 list.focus=nil
 Search.refresh(roster,past,layers,1,true)
 check("off clears projections",roster.focus_scope==nil and Search.current(roster,1)==list)
+local restored
+for _,repo in roster.repo_projects do if repo.c=="/work/empty-pim" then restored=repo.n end end
+check("returning to all areas keeps the same repository name",restored=="empty-pim (work)")
 print("ok Areas.which counts: first=4 repeated=0 render=0 new-folder=1 areas file-change=5")

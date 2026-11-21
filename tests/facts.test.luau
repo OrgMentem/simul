@@ -80,13 +80,12 @@ do
 	none.layers = nil
 	check("no layers yet: no git column", #Facts.columns(none) == 0)
 	local all = Facts.columns(input({ git = true, forge = true, alpha = true, zeta = true, repos = true, agents = false, history = false }))
-	check("order: git, providers as listed, forge, repos", ids(all) == "git,zeta,alpha,forge,repos", ids(all))
+	check("order: git, providers as listed, forge; no legacy repos chip", ids(all) == "git,zeta,alpha,forge", ids(all))
 	local l = layers()
 	l.have.forge = false
 	check("forge needs a source", ids(Facts.columns(input({ forge = true, agents = false, history = false }, nil, l))) == "")
-	check("repos gets cards of its own; the others rows", all[1].place == "row" and all[2].place == "row" and all[5].place == "cards")
 	local picked = input({ git = true, alpha = true, forge = true, agents = false, history = false })
-	picked.ui = { layer_views = { git = { head = { "changed", "push" }, row = { "-none" } } }, layer_order = { "forge", "git" } }
+	picked.ui = { layer_views = { git = { head = { "changed", "push" }, row = { "-none" } } }, layer_order = { "repos", "forge", "git" } }
 	local cols = Facts.columns(picked)
 	check("your order of the layers orders the columns; the rest keep theirs", ids(cols) == "forge,git,alpha", ids(cols))
 	local head = (cols[2].cells["/w/a"] :: Facts.Cell).head :: { Facts.Bit }
@@ -137,20 +136,8 @@ end
 
 do
 	local l = layers()
-	l.repos = {
-		{ n = "a", c = "/w/a", t = NOW - 60 },
-		{ n = "new", c = "/r/new", t = NOW - 60 },
-		{ n = "new again", c = "/r/new", t = NOW - 30 },
-		{ n = "old", c = "/r/old", t = NOW - 2 * 86400 },
-		{ n = "empty", c = "/r/empty", t = 0 },
-	}
-	local repos = Facts.columns(input({ repos = true }, nil, l))[1]
-	check("repos: a folder with a project card is left out", repos.cells["/w/a"] == nil)
-	local new = repos.cells["/r/new"] :: Facts.Cell
-	check("repos: a recent repo shows its age, opens the git block and is not quiet", new.bits[1].text == "60s ago" and new.act == "git=/r/new" and not new.quiet)
-	check("repos: the first entry for a folder wins", string.find(new.title, "^new ") ~= nil)
-	check("repos: an old repo is quiet", (repos.cells["/r/old"] :: Facts.Cell).quiet)
-	check("repos: a repo with no commit says so and is quiet", (repos.cells["/r/empty"] :: Facts.Cell).bits[1].text == "no commit" and (repos.cells["/r/empty"] :: Facts.Cell).quiet)
+	l.repos = { { n = "new", c = "/r/new", t = NOW, s = 1, l = "2026-11-21" } }
+	check("repo discovery and an old repos chip setting create no column", #Facts.columns(input({ repos = true }, nil, l)) == 0)
 end
 
 do

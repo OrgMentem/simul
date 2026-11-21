@@ -816,7 +816,12 @@
 .ar-bx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill.is-on { border: 1px solid var(--sf-c-accent); color: var(--t1); }
 .ar-bx-bad { color: var(--sf-c-error); }
-.ar-bx-prompt { white-space: pre-wrap; font: 11px/1.4 var(--mono); }
+.ar-bx-pair { flex-wrap: wrap; }
+.ar-bx-pair > .ar-bx-f { flex: 1 1 100px; }
+.ar-bx-switch { display: flex; align-items: center; gap: 12px; min-height: 34px; }
+.ar-bx-switch.is-repo { padding-left: 12px; border-left: 2px solid var(--l2); }
+.ar-bx-switch .is-action { cursor: pointer; }
+.ar-bx-switch .is-action:hover .ar-set-l { color: var(--sf-c-accent); }
 
 /* The classifier model row (lib/model_pick.luau): label and hint on the left,
    the field (its preview shows the choice and the model a role names) and

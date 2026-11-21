@@ -78,10 +78,11 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| The areas are | A list | Enter area names and project folders in order, or choose **A pattern** to match folders by path. |
-| Area names and folders | Existing areas, or folders from your existing project roots if available | Add, rename, reorder or remove an area. Removing an area leaves the folder in place. |
-| Pattern | Empty | Shows the folders a pattern matches. Press `Enter` to write the matches as areas. |
-| Ask your agent | Empty | Describe where your projects live. **Fill it** proposes a list; **Write it** proposes a pattern. You can inspect the prompt before asking. |
+| Set up with an agent | — | **Start** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
+| The areas are | A list | Enter names and folders in order, or choose **A regex** to match whole folder paths. The info button shows the shared areas file. |
+| Area names and folders | Existing areas, or your configured project roots | Add, rename, reorder or remove an area. Removing an area leaves its folders in place. |
+| Its repositories are projects | Off | Include repositories under the area's folders that had an omp session or a commit in the last 30 days. Open **N of M are projects** to leave one out or include an older repository. |
+| Regex | Empty | Preview matching folders, then press `Enter` to save them as areas. Use `~` for your home folder. |
 
 The first change saves the list if there is no areas file yet.
 See [Shown areas and Focus](areas-and-focus.md) to select areas for the roster.

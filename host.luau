@@ -2389,8 +2389,8 @@ Past.wake = function()
 end
 
 -- Layer facts run in one read-only process while a roster asks for them.
--- A chip or folder change gets a fresh look; otherwise git and repos wait
--- 30 seconds and forge five minutes (network reads with an API quota).
+-- Git and repos share a 30-second poll so a card and its repo share a git
+-- log call. Forge polls its own folders every five minutes (API quota).
 -- Whether this machine can read a forge (`layers.sh have`) is asked once per
 -- run (the bar offers the forge chip only where it can be filled), then
 -- every ten minutes while a chip is on. The layer providers add their own
@@ -2402,17 +2402,17 @@ local HAVE_S = 600
 local LAYERS_TIMEOUT_MS = 30000
 local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
 local layers_busy = false
-local layers_at = -math.huge
-local forge_at = -math.huge
+local layer_polls = {
+	local_facts = { at = -math.huge, key = nil :: string? },
+	forge = { at = -math.huge, key = nil :: string? },
+}
 local have_at = -math.huge
-local layers_seen = ""
 -- A provider's git read while the git chip is off (Layers.wants_git): a job
 -- of its own, so a bad git row never refuses the forge or repos read.
 local context_git = { busy = false, at = -math.huge, seen = "" }
 
--- The repos layer's folders: every projects folder (the areas of the agent-areas
--- areas file, lib/areas_editor.luau), else the new projects folder setting (0.92.0),
--- else SIMUL_ROOTS, else the home folder (lib/new_folder.luau `layer_roots`).
+-- The roots for repository discovery: the areas' folders, else the new
+-- projects folder setting, SIMUL_ROOTS or home (lib/new_folder.luau).
 local function layer_roots(): string
 	local ok, raw = pcall(tern.kv.get, "settings")
 	local setting = simul.settings(if ok then raw else nil).project_root
@@ -2604,6 +2604,17 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 	end
 end
 
+-- A disabled reader forgets its key so enabling it always reads at once.
+local function layer_due(poll: { at: number, key: string? }, key: string?, now: number, interval: number): boolean
+	local changed = key ~= poll.key
+	poll.key = key
+	if key ~= nil and (changed or now - poll.at >= interval) then
+		poll.at = now
+		return true
+	end
+	return false
+end
+
 local function run_layers(now: number)
 	if not LAYERS_REAL then
 		return
@@ -2622,7 +2633,7 @@ local function run_layers(now: number)
 		local git_key = table.concat(dirs, "\n")
 		if git_key ~= context_git.seen or now - context_git.at >= LAYERS_S then
 			context_git.seen, context_git.at = git_key, now
-			local git_args = { "1", "0", "0", "" }
+			local git_args = { "1", "0", "0", "", "" }
 			for _, dir in dirs do
 				table.insert(git_args, dir)
 			end
@@ -2637,34 +2648,30 @@ local function run_layers(now: number)
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	if not (on.git or on.forge or on.repos) then
-		layers_seen = ""
-		return
-	end
-	if now - have_at >= HAVE_S then
+	if (on.git or on.forge or on.repos) and now - have_at >= HAVE_S then
 		have_at = now
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	-- The roots are in the key: a changed new projects folder reads at once.
-	local roots = layer_roots()
-	local key = tostring(on.git == true) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
-	local changed = key ~= layers_seen
-	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
-	local forge = on.forge == true and (now - forge_at >= FORGE_S or changed)
-	if not due and not forge then
+	local folders = if on.git or on.forge then table.concat(dirs, "\n") else nil
+	local roots = if on.repos then layer_roots() else ""
+	local sessions = if on.repos then sessions_dir() else ""
+	local local_key = if on.git then "git\n" .. (folders or "") else ""
+	if on.repos then
+		local_key ..= "\nrepos\n" .. roots .. "\n" .. sessions
+	end
+	local due = layer_due(layer_polls.local_facts, if local_key ~= "" then local_key else nil, now, LAYERS_S)
+	local forge = layer_due(layer_polls.forge, if on.forge then folders else nil, now, FORGE_S)
+	if not (due or forge) then
 		return
 	end
-	layers_seen, layers_at = key, now
-	if forge then
-		forge_at = now
-	end
-	local asked: Contracts.LayersAsk = { git = on.git == true, forge = forge, repos = on.repos == true, dirs = dirs }
+	local asked: Contracts.LayersAsk = { git = due and on.git == true, forge = forge, repos = due and on.repos == true, dirs = dirs }
 	local args = {
 		if asked.git then "1" else "0",
 		if asked.forge then "1" else "0",
 		if asked.repos then "1" else "0",
 		roots,
+		sessions,
 	}
 	for _, dir in dirs do
 		table.insert(args, dir)

@@ -4,7 +4,7 @@ A layer provider adds your own facts to the projects view. Each provider is
 one program. Simul gives it the folders of the project cards on screen, and
 the program answers a few short facts for each folder. Its layer gets a
 chip behind the **Layers** button, next to the layers that come with
-Simul: **Agents**, **History**, **Git**, **Forge** and **Repos**. When you
+Simul: **Agents**, **History**, **Git** and **Forge**. When you
 turn the layer on, each project card shows its facts on a row of their
 own, and cards by layer give it a card of its own. The pen on its chip
 opens the layer's sheet, where you can move the facts to the card's header
@@ -28,9 +28,12 @@ config folder, so you keep it when Simul updates.
 The provider's **id** is its file name up to the first dot: `ci.sh` is `ci`.
 An id starts with a lower-case letter or a digit, then has lower-case
 letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
-`history`, `git`, `health`, `context`, `forge` or `repos`. Simul ignores folders in the layers
-folder and reads at most 8 providers. The block remembers which chips are
-on, by id.
+`history`, `git`, `health`, `context`, `forge` or `repos`. Simul reserves
+`repos` only for internal polling. It has no chip or layer card. Choose
+repositories to show as projects in
+[Settings › Areas](../guide/settings.md#areas).
+Simul ignores folders in the layers folder and reads at most 8 providers.
+The block remembers which chips are on, by id.
 
 ## The request
 
@@ -45,8 +48,10 @@ standard input:
 }
 ```
 
-- `dirs`: the absolute folders of the project cards in every open Simul
-  roster, sorted (at most 64). Empty when the provider's chip is off.
+- `dirs`: up to 64 project folders across all open rosters, as absolute paths.
+  Folders with an agent or a named Tern session come first. Folders added
+  through Settings › Areas come next. Simul sorts each group by path.
+  The list is empty when the provider's chip is off.
 - `forge`: the folders that Simul's own forge read (GitHub through `gh`, or a
   Forgejo token) looked at and did not answer. Simul fills it only while the
   **forge** chip is on and only for a provider that says it can fill forge

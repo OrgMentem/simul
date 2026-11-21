@@ -4,13 +4,14 @@
 # only assemble one JSON object on stdout. Git never refreshes the index.
 # The layer providers (docs/reference/layer-providers.md) add the rest.
 #
-#   layers.sh GIT FORGE REPOS ROOTS [DIR...]
+#   layers.sh GIT FORGE REPOS ROOTS SESSIONS [DIR...]
 #   layers.sh have
 #
 # GIT, FORGE, REPOS are 1 or 0. ROOTS is a colon-separated list of folders
-# whose git repos (one level down) are the `repos` source. DIR... are the
-# folders of the cards on screen. `have` says whether this machine can read
-# a forge: {"forge":bool}.
+# whose repos can become project cards. Look one level below each root, or
+# one more level inside a folder without .git. SESSIONS is omp's session
+# directory. DIR... are the card folders.
+# `have` says whether this machine can read a forge: {"forge":bool}.
 #
 # Forge counts come, per card folder, from the forge its origin names: GitHub
 # through one `gh api graphql` call; any other host through the Forgejo API
@@ -20,7 +21,7 @@
 #
 # Output: {"git":{dir:{"b":branch,"def":default branch,"d":changed,"a":ahead,"t":last commit epoch}},
 #          "forge":{dir:{"pr":open PRs,"is":open issues}},
-#          "repos":[{"n":name,"c":dir,"t":last commit epoch}]}
+#          "repos":[{"n":name,"c":dir,"t":last commit epoch,"s":sessions,"l":newest session day (optional)}]}
 PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
 export PATH
 umask 077
@@ -37,33 +38,14 @@ if [ "$1" = have ]; then
 	exit 0
 fi
 
-want_git=$1; want_forge=$2; want_repos=$3; roots=$4
-shift 4
+want_git=$1; want_forge=$2; want_repos=$3; roots=$4; sessions=$5
+shift 5
 tmp=$(mktemp -d /tmp/ar-layers.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
 
-# Every folder whose facts are wanted: the cards', then the repos under the roots.
-: >"$tmp/dirs"
-for d in "$@"; do printf '%s\n' "$d" >>"$tmp/dirs"; done
-sort -u "$tmp/dirs" -o "$tmp/cards"
-: >"$tmp/repos"
-if [ "$want_repos" = 1 ]; then
-	old_ifs=$IFS; IFS=:
-	for root in $roots; do
-		IFS=$old_ifs
-		for d in "$root"/*/; do
-			d=${d%/}
-			case ${d##*/} in .*) continue ;; esac
-			[ -e "$d/.git" ] || continue
-			t=$(git --no-optional-locks -C "$d" log -1 --format=%ct 2>/dev/null)
-			printf '%s\t%s\t%s\n' "${d##*/}" "$d" "${t:-0}" >>"$tmp/repos"
-			printf '%s\n' "$d" >>"$tmp/dirs"
-		done
-	done
-	IFS=$old_ifs
-fi
-sort -u "$tmp/dirs" -o "$tmp/dirs"
+# Git and forge read only the requested card folders.
+for d in "$@"; do printf '%s\n' "$d"; done | sort -u >"$tmp/cards"
 
 # Git gives changed paths (including each untracked file), commits to push,
 # and the last commit. Without origin/HEAD, main and master count as defaults.
@@ -92,7 +74,76 @@ if [ "$want_git" = 1 ]; then
 		n=$(printf '%s\n' "$s" | grep -vc '^#')
 		t=$(git --no-optional-locks -C "$d" log -1 --format=%ct 2>/dev/null)
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$d" "$b" "$def" "$n" "$a" "${t:-0}" >>"$tmp/git"
-	done <"$tmp/dirs"
+	done <"$tmp/cards"
+fi
+
+# A .git file (worktree) counts too. The globs skip dot folders at both
+# levels. Never descend into a repo or below a grandchild of a root.
+repo_dirs() {
+	IFS=:
+	set -f
+	for root in $roots; do
+		set +f
+		[ -n "$root" ] || continue
+		for child in "${root%/}"/*/; do
+			[ -d "$child" ] || continue
+			if [ -e "$child.git" ]; then
+				printf '%s\n' "${child%/}"
+			else
+				for nested in "$child"*/; do
+					[ -e "$nested.git" ] && printf '%s\n' "${nested%/}"
+				done
+			fi
+		done
+	done
+}
+
+# Match cache.slugs: prefer the home-relative name, then the absolute name.
+# A transcript copied between those folders still counts as one session.
+repo_sessions() {
+	count=0; last=
+	[ -d "$sessions" ] || return 0
+	case "$1" in /*) ;; *) return 0 ;; esac
+	relative=
+	if [ -n "$HOME" ]; then
+		case "$1" in
+			"$HOME") relative=- ;;
+			"$HOME"/*) relative=$(printf '%s' "${1#"$HOME"}" | tr / -) ;;
+		esac
+	fi
+	case "$1" in
+		/tmp|/tmp/*|/var|/var/*|/etc|/etc/*) whole=/private$1 ;;
+		*) whole=$1 ;;
+	esac
+	absolute=--$(printf '%s' "${whole#/}" | tr / -)--
+	previous=
+	for slug in "$relative" "$absolute"; do
+		[ -n "$slug" ] && [ -d "$sessions/$slug" ] || continue
+		for file in "$sessions/$slug"/*.jsonl; do
+			[ -f "$file" ] || continue
+			name=${file##*/}
+			[ -n "$previous" ] && [ -f "$previous/$name" ] && continue
+			count=$((count + 1))
+			case "$name" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*)
+				day=${name%%T*}
+				[ "$day" \> "$last" ] && last=$day
+			esac
+		done
+		previous=$sessions/$slug
+	done
+}
+
+: >"$tmp/repos"
+if [ "$want_repos" = 1 ]; then
+	# Roots can overlap. Read each repo once, reusing a card's commit time.
+	tab=$(printf '\t')
+	repo_dirs | sort -u |
+		awk -F '\t' 'FILENAME == ARGV[1] { t[$1] = $6; next } { print (($0 in t) ? t[$0] : "-") "\t" $0 }' "$tmp/git" - |
+	while IFS="$tab" read -r t d; do
+		[ "$t" != "-" ] || t=$(git --no-optional-locks -C "$d" log -1 --format=%ct 2>/dev/null)
+		repo_sessions "$d"
+		printf '%s\t%s\t%s\t%s\t%s\n' "${d##*/}" "$d" "${t:-0}" "$count" "$last"
+	done >"$tmp/repos"
 fi
 
 # Forge gives open PRs and issues of each card folder's origin, as rows
@@ -147,5 +198,5 @@ jq -n -c \
 	{
 		git: (rows($git) | map({key: .[0], value: {b: .[1], def: (.[2] == "true"), d: (.[3] | tonumber), a: (.[4] | tonumber), t: (.[5] | tonumber)}}) | from_entries),
 		forge: (rows($forge) | map({key: .[0], value: {pr: (.[1] | tonumber), is: (.[2] | tonumber)}}) | from_entries),
-		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber)}) | sort_by(-.t))
+		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber), s: (.[3] | tonumber)} + (if .[4] != "" then {l: .[4]} else {} end)) | sort_by(-.t))
 	}' 2>/dev/null

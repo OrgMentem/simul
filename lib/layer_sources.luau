@@ -1,15 +1,15 @@
 --!strict
 -- The layer seam (dev/composable-projects-view.md, "The seam"): every layer
 -- of the projects view is a source with one shape, the built-ins (agents,
--- history, git, forge, repos) and each layer provider alike. A source names
+-- history, git, forge) and each layer provider alike. A source names
 -- its chip, says where project cards may show it, and answers facts by
 -- folder in the shape a provider's JSON answer has
 -- (docs/reference/layer-providers.md), so Facts.columns only merges answers.
 -- Pure: no tern, no I/O.
 --
 -- What the built-ins still do that the provider contract cannot say yet:
--- a fact's `act`, `kind` and `weight`; ready facts by id (`parts`); the
--- place `cards` (repos); `default_on` and `own_rows` (agents, history).
+-- a fact's `act`, `kind` and `weight`; ready facts by id (`parts`);
+-- `default_on` and `own_rows` (agents, history).
 -- lib/layers.luau drops those fields from a provider's answer.
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
@@ -58,14 +58,12 @@ export type Context = {
 	on: C.LayersOn?,
 	-- Agents working in a folder (git's warning tone).
 	working: (cwd: string) -> number,
-	-- A last-commit epoch second as an age text: long (git's title) and short
-	-- (a repo's fact, `3d`).
+	-- A commit's age as long text and a past session's age as short text.
 	age: (t: number) -> string,
 	short_age: (t: number) -> string,
 	-- Whether a folder has a project card.
 	carded: (cwd: string) -> boolean,
-	-- Now, and how recent a repo's last commit or a past session must be not
-	-- to be quiet.
+	-- Now, and how recent a past session must be not to be quiet.
 	now: number,
 	recent_s: number,
 	-- The agents by lane, and the past sessions (newest first), by folder.
@@ -87,8 +85,7 @@ export type Context = {
 	ui: any?,
 }
 
--- `place`: `cards` for a layer whose folders get cards of their own
--- (repos), else `row`. `default_on`: on until its chip turns it off
+-- `default_on`: on until its chip turns it off
 -- (`ui.layers_off`); else off until turned on (`ui.layers`). `own_rows`: as
 -- a row, the layer draws lines of its own (agent lines, the last-session
 -- line), not a fact row (LayerViews.LINES). `wants`: the context it reads
@@ -102,7 +99,6 @@ export type Source = {
 	label: string,
 	icon: string,
 	title: string,
-	place: string,
 	default_on: boolean,
 	own_rows: boolean,
 	wants: { string },
@@ -203,24 +199,11 @@ local function forge_fact(f: C.LayerForge): Fact?
 	return { bits = bits_of(parts, { "pr", "is" }), title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"), weight = if f.pr > 0 then 1 else 0, quiet = f.pr == 0, vals = { pr = f.pr, is = f.is }, parts = parts }
 end
 
--- Repos: a repository with no project card, its last commit's age; quiet
--- when that commit is older than `recent_s` (cards by project then give it
--- no card of its own).
-local function repo_fact(repo: C.LayerRepo, age: string?, recent: boolean): Fact
-	return {
-		bits = { { text = age or "no commit", kind = "age" } },
-		title = repo.n .. (if age ~= nil then " · last commit " .. age else " · no commit") .. " · open in the git block",
-		act = "git=" .. repo.c,
-		quiet = not recent,
-	}
-end
-
 local AGENTS: Source = {
 	id = "agents",
 	label = "Agents",
 	icon = "users",
 	title = "The agents in each project",
-	place = "row",
 	default_on = true,
 	own_rows = true,
 	wants = { "lanes" },
@@ -243,7 +226,6 @@ local HISTORY: Source = {
 	label = "History",
 	icon = "history",
 	title = "Past sessions in each project's folder",
-	place = "row",
 	default_on = true,
 	own_rows = true,
 	wants = { "past", "carded" },
@@ -267,7 +249,6 @@ local GIT: Source = {
 	label = "Git",
 	icon = "branch",
 	title = "Branch, changed files, commits to push",
-	place = "row",
 	default_on = false,
 	own_rows = false,
 	wants = { "lanes" },
@@ -277,7 +258,7 @@ local GIT: Source = {
 		if layers == nil then return nil end
 		local dirs: { [string]: Fact } = {}
 		-- Whether you picked the last commit, which a clean repo then shows.
-		local slots = LayerViews.slots(ctx.ui or {}, { id = "git", place = "row", own_rows = false, view = { facts = GIT_FACTS } })
+		local slots = LayerViews.slots(ctx.ui or {}, { id = "git", own_rows = false, view = { facts = GIT_FACTS } })
 		local last = table.find(slots.head, "last") ~= nil or table.find(slots.row, "last") ~= nil
 		for cwd, g in layers.git do
 			dirs[cwd] = git_fact(cwd, g, ctx.working(cwd), if g.t > 0 then ctx.age(g.t) else nil, last)
@@ -297,7 +278,6 @@ local FORGE: Source = {
 	label = "Forge",
 	icon = "merge",
 	title = "Open pull requests and issues",
-	place = "row",
 	default_on = false,
 	own_rows = false,
 	wants = {},
@@ -320,31 +300,6 @@ local FORGE: Source = {
 	end,
 }
 
--- Repos brings folders of its own: the repositories under the roots that no
--- project card shows (the first entry for a folder wins).
-local REPOS: Source = {
-	id = "repos",
-	label = "Repos",
-	icon = "folder",
-	title = "Repositories without a project card",
-	place = "cards",
-	default_on = false,
-	own_rows = false,
-	wants = { "carded" },
-	shown = always,
-	answer = function(ctx: Context): Answer?
-		local layers = ctx.layers
-		if layers == nil then return nil end
-		local dirs: { [string]: Fact } = {}
-		for _, repo in layers.repos do
-			if not ctx.carded(repo.c) and dirs[repo.c] == nil then
-				dirs[repo.c] = repo_fact(repo, if repo.t > 0 then ctx.short_age(repo.t) else nil, repo.t >= ctx.now - ctx.recent_s)
-			end
-		end
-		return { view = { shape = "list" }, dirs = dirs }
-	end,
-}
-
 -- Health and Context (0.198.0): the project page's checks and start, from
 -- the host's probes (lib/health_layers.luau, which cannot require this
 -- module: it would be a cycle).
@@ -353,7 +308,7 @@ local HEALTH = HealthLayers.HEALTH :: Source
 local CONTEXT = HealthLayers.CONTEXT :: Source
 
 -- The built-ins, in their order; their ids are no provider's to take.
-Sources.BUILTIN = { AGENTS, HISTORY, GIT, HEALTH, CONTEXT, FORGE, REPOS } :: { Source }
+Sources.BUILTIN = { AGENTS, HISTORY, GIT, HEALTH, CONTEXT, FORGE } :: { Source }
 
 -- A provider as a source: its chip and its checked facts as they came
 -- (lib/layers.luau).
@@ -363,7 +318,6 @@ function Sources.provider(p: C.LayerProvider): Source
 		label = p.label,
 		icon = p.icon,
 		title = p.title,
-		place = "row",
 		default_on = false,
 		own_rows = false,
 		wants = {},
@@ -375,7 +329,7 @@ function Sources.provider(p: C.LayerProvider): Source
 end
 
 -- Every layer in the order the chips and the views show them: agents,
--- history, git, the providers by id, health, context, forge, repos.
+-- history, git, the providers by id, health, context, forge.
 function Sources.list(layers: C.Layers?): { Source }
 	local out: { Source } = { AGENTS, HISTORY, GIT }
 	for _, p in if layers ~= nil then layers.providers else {} do
@@ -384,7 +338,6 @@ function Sources.list(layers: C.Layers?): { Source }
 	table.insert(out, HEALTH)
 	table.insert(out, CONTEXT)
 	table.insert(out, FORGE)
-	table.insert(out, REPOS)
 	return out
 end
 

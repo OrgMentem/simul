@@ -22,6 +22,7 @@ export type Project = {
 	name: string, -- "" for the unknown project
 	color: number, -- 1..8, stable per name
 	cwd: string?, -- the directory `+ new` uses; nil disables `+ new`
+	repo: boolean?, -- true only for a chosen repository with no existing project
 	agents: { C.Agent },
 	needs: number,
 	working: number,
@@ -1123,7 +1124,7 @@ local function common_cwd(agents: { C.Agent }): string?
 	return best
 end
 
--- `dir`: a place's directory, for a project with no agent.
+-- `dir`: the folder of a place or chosen repository with no agent.
 local function make_project(name: string, agents: { C.Agent }, dir: string?): Project
 	local project: Project = {
 		name = name,
@@ -1156,12 +1157,64 @@ local function make_project(name: string, agents: { C.Agent }, dir: string?): Pr
 	return project
 end
 
+-- Assign project names before focus filters the list or its chosen repositories.
+-- Pins, folds, search and project pages all use the resulting name as their key.
+function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo }
+	if #repos == 0 then return repos end
+	local taken: { [string]: boolean } = {}
+	local folders: { [string]: boolean } = {}
+	for _, agent in list.agents do
+		taken[agent.project] = true
+		if agent.project ~= "" then
+			folders[agent.cwd] = true
+			if agent.home then folders[agent.home] = true end
+		end
+	end
+	for _, place in list.places or {} do
+		taken[place.name], folders[place.cwd] = true, true
+	end
+
+	-- Folder order, not area or discovery order, decides who keeps a shared name.
+	local ordered = table.clone(repos)
+	table.sort(ordered, function(a: C.LayerRepo, b: C.LayerRepo): boolean
+		return if a.c == b.c then a.n < b.n else a.c < b.c
+	end)
+	local named: { C.LayerRepo } = {}
+	local clashes: { C.LayerRepo } = {}
+	for _, repo in ordered do
+		if folders[repo.c] then continue end
+		folders[repo.c] = true
+		if taken[repo.n] then
+			table.insert(clashes, repo)
+		else
+			taken[repo.n] = true
+			table.insert(named, repo)
+		end
+	end
+	-- Reserve all original names first: a real folder can be named "app (work)".
+	for _, repo in clashes do
+		local parent = string.match(repo.c, "([^/]+)/[^/]+$") or "/"
+		local base = repo.n .. " (" .. parent .. ")"
+		local name, i = base, 1
+		while taken[name] do
+			i += 1
+			name = base .. " " .. tostring(i)
+		end
+		local copy = table.clone(repo)
+		copy.n = name
+		taken[name] = true
+		table.insert(named, copy)
+	end
+	return named
+end
+
 -- View 2's projects: needs-you projects first by their earliest deadline, then
 -- by agent count, then by name; the unknown project last. The deadline is the
 -- cache's own, so the order does not depend on `now`. A place (the project of a
 -- Tern session, lib/places.luau) that no agent's project names is a project
--- with no agent, so it comes after those with agents, by name.
-function Model.projects(list: C.List, now: number): { Project }
+-- with no agent, so it comes after those with agents, by name. `extra` contains
+-- the chosen repositories from Model.named_repos, optionally filtered by focus.
+function Model.projects(list: C.List, now: number, extra: { C.LayerRepo }?): { Project }
 	local groups: { [string]: { C.Agent } } = {}
 	local names: { string } = {}
 	local dirs: { [string]: string } = {}
@@ -1188,6 +1241,13 @@ function Model.projects(list: C.List, now: number): { Project }
 	local out: { Project } = {}
 	for _, name in names do
 		table.insert(out, make_project(name, groups[name], dirs[name]))
+	end
+	if extra then
+		for _, repo in extra do
+			local project = make_project(repo.n, {}, repo.c)
+			project.repo = true
+			table.insert(out, project)
+		end
 	end
 	table.sort(out, function(a: Project, b: Project): boolean
 		if (a.name == "") ~= (b.name == "") then

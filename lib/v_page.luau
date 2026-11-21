@@ -138,7 +138,7 @@ function Page.project(ctx: C.ViewCtx, name: string): Model.Project?
 	if ctx.list == nil then
 		return nil
 	end
-	for _, project in Model.projects(ctx.list, ctx.now) do
+	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
 		if project.name == name then
 			return project
 		end

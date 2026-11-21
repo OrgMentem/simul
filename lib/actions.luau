@@ -96,9 +96,6 @@ export type Verbs = {
 	-- it. With `command` (a code block's run), that text is typed at the
 	-- shell's prompt and run. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string, command: string?) -> (number?, string?),
-	-- Settings › Areas' "continue in a pane": omp resumes the agent button's
-	-- session `session` (its `mode`, the omp at `omp`) in a new tab, shown.
-	areas_pane: (cx: any, session: string, mode: string, omp: string) -> (number?, string?),
 	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
 	-- "settings") in a new tab in `cwd`, shown. Fails when `cwd` is not a
 	-- folder or `screen` is not a lowercase word.
@@ -900,28 +897,6 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
--- Settings › Areas' "continue in a pane" (lib/areas_editor.luau): the window builds
--- the command (lib/areas_agent.luau `pane_command`) from a session id, a
--- mode and an omp path it checks, so the record carries no shell text.
-local function act_areas_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
-	local payload = record.payload
-	local session = if payload ~= nil then payload.session else nil
-	local mode = if payload ~= nil then payload.mode else nil
-	local omp = if payload ~= nil then payload.omp else nil
-	local safe_omp = type(omp) == "string" and (omp == "omp" or string.match(omp, "^/[^%c'\\]*/omp$") ~= nil)
-	if not require("./areas_agent").safe_id(session) or (mode ~= "list" and mode ~= "pattern") or not safe_omp then
-		return make_ack(ctx, "failed", "needs a session, a mode and omp")
-	end
-	local pane, err = ctx.verbs.areas_pane(cx, session, mode, omp)
-	if pane == nil then
-		if ctx.toast ~= nil then
-			ctx.toast(cx, "Simul could not open your agent's session", err or "could not start")
-		end
-		return make_ack(ctx, "failed", err or "could not start")
-	end
-	return make_ack(ctx, "done", tostring(pane))
-end
-
 -- Tern's git block for a folder the block listed (a project card's git facts,
 -- a repos line, or an agent's folder with that agent's pane beside it).
 local function act_git(cx: any, record: C.Action, ctx: Ctx): C.Ack
@@ -1275,8 +1250,6 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_open_file(cx, record, ctx)
 	elseif kind == "terminal" then
 		return act_terminal(cx, record, ctx)
-	elseif kind == "bases-pane" then
-		return act_areas_pane(cx, record, ctx)
 	elseif kind == "git" then
 		return act_git(cx, record, ctx)
 	elseif kind == "files" then

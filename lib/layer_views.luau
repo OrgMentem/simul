@@ -93,10 +93,9 @@ end
 -- line (`view.place = "line"`) has no row, and its facts go in the header
 -- unless it names `view.head`; one that suggests `off` shows nothing. A
 -- place saved before 0.196.0 is your choice over all of that, slot by slot
--- until you set that slot. `col` needs id, place, own_rows and view.
+-- until you set that slot. `col` needs id, own_rows and view.
 export type Slots = { head: { string }, row: { string }, mine: boolean }
 function LayerViews.slots(ui: any, col: any): Slots
-	if col.place == "cards" then return { head = {}, row = {}, mine = false } end
 	local mine = mine_of(ui, col.id)
 	local facts: { string } = col.view.facts or { LayerViews.OWN }
 	local row: { string } = if col.own_rows then { LayerViews.LINES } else facts

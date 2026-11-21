@@ -567,11 +567,7 @@ if [ "${1:-}" = case ]; then
 	exit
 fi
 
-# Layers and the pivot: Agents, History, Git, Tracker, omp 7d, Forge and
-# Repos on, cards by layer at the Mac's size (dark and light) and on the
-# phone, cards by project with the repos' own cards, then a layer's sheet on
-# the Mac (on the right under the layers button) and on the phone (docked
-# over the thumb row).
+# Cards by layer on the Mac and phone, then the Tracker sheet on each.
 if [ "${1:-}" = layers ]; then
 	start
 	scenario baseline
@@ -579,7 +575,7 @@ if [ "${1:-}" = layers ]; then
 	t size 1280 860
 	t key 2
 	t click '.ar-lchip.is-lbutton'
-	for chip in 'Git' 'Tracker' 'omp 7d' 'Forge' 'Repos'; do
+	for chip in 'Git' 'Tracker' 'omp 7d' 'Forge'; do
 		t click ".ar-lsplit-t[title^=\"Turn on $chip:\"]"
 	done
 	# The chips stay up beside the cards until the button closes them.
@@ -591,10 +587,6 @@ if [ "${1:-}" = layers ]; then
 	shot projects-layers-wide-light
 	t theme dark
 	t click '.ar-row-pivot[title="Cards by project"]'
-	t ctl move 640 600
-	t ctl wheel 0 3000
-	shot projects-repos-wide-dark
-	t ctl wheel 0 -3000
 	t click '.ar-lchip.is-lbutton'
 	t click '.ar-lsplit-e[title^="Tracker"]'
 	shot projects-layer-sheet-wide-dark

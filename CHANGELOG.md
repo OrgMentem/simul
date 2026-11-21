@@ -1,5 +1,38 @@
 # Simul changelog
 
+## Changes in 0.199.0
+
+- **Git repositories become projects; the Repos layer goes** (user,
+  2026-11-21, design C of the area-repos prototype: "A with exclusions").
+  The Repos chip did not fit cards by layer: it added folders, not facts.
+  Now Settings › Areas decides. Each area with a projects folder has a
+  switch, **Its repositories are projects**, that takes the git
+  repositories under its folders with an omp session or a commit in the
+  last 30 days. A folded line under it (**› 5 of 7 are projects**) opens
+  the area's repositories, each with a switch that leaves one out or takes
+  an older one in. A chosen repository that no project card has yet is a
+  project with no agent: a card in cards by project, a line in each
+  layer's card in cards by layer, in find, in the new-agent form and with
+  its own page. The choices are Simul's keys in the areas file
+  (`editors.simul`: `repos:<area>`, `repo-in:<folder>`,
+  `repo-out:<folder>`). The search for repositories now also looks one
+  level inside a folder that is no repository (`~/@dev/tern-plugins/simul`)
+  and counts each one's omp sessions; it runs only while an area takes its
+  repositories or the Areas page is open. The Repos chip, the repository
+  cards and the Repos card are gone; a saved Repos chip does nothing.
+- **Settings › Areas: an agent to set them up, and fewer words** (the user:
+  "do we really nee "Ask your agent" for a list, esp. as the agent gets
+  no tools anyway? ... maybe it should spawn a headed omp"). The first
+  line, **Set up with an agent**, opens the new-agent form in your home
+  folder with a first message that asks omp to look at your folders,
+  propose areas, move folders only when you agree, and write the areas
+  file with you; nothing is sent until you send it. The background
+  agent ("Ask your agent", "Fill it", "Continue in a pane") and its
+  script are gone. An area's ↑, ↓ and trash share the line of its name
+  and folder. The pattern mode is **A regex** and says which regular
+  expression subset it takes. The areas file's path moved behind an info
+  icon beside **The areas are**. Shorter lines throughout the page.
+
 ## Changes in 0.198.0
 
 - **Health and Context layers** (user, 2026-11-20: "toggle on in the

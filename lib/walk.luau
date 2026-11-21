@@ -1,14 +1,10 @@
 --!strict
--- Simul's own look at the home folder for settings › Areas: the folders a
--- pattern can match (pattern mode's check and preview) and the folder list
--- the agent button's hidden prompt carries, so the agent needs no tool to
--- look at the disk (areas prototype, round 5, NOTES.md "the walk"):
+-- The folders a regex can match in Settings › Areas. The walk runs
 -- breadth first from the home folder, 3 levels, at most 2000 folders; hidden
 -- folders, ~/Library and node_modules are left out, and a git repository (a
 -- folder with `.git`) is listed but not walked into (a project's inside holds
--- no projects folder). Each folder also gets its omp session count and the day the
--- newest one started, from the names in omp's session folder (no file is
--- opened). tern.fs has no lstat, so a link to a folder is walked like a
+-- no projects folder). Count omp sessions by file name, without reading them.
+-- tern.fs has no lstat, so a link to a folder is walked like a
 -- folder; the 3 levels bound it.
 --
 -- Pure: the file calls come in as `Fs` (tern.fs's exists and list).
@@ -22,11 +18,11 @@ Walk.MAX = 2000
 
 export type Fs = { exists: (string) -> boolean, list: (string) -> { string } }
 export type Folder = {
-	path: string, depth: number, repo: boolean, kids: { string }, sessions: number, newest: string?,
-	-- Walk.sessions fills these: the folder and every walked folder below it.
-	all_sessions: number?, all_newest: string?, projects: number?,
+	path: string, depth: number, repo: boolean, sessions: number,
+	-- Sessions in the folder and every walked folder below it.
+	all_sessions: number,
 }
-export type Result = { home: string, folders: { Folder }, by_path: { [string]: Folder }, cut: boolean, at: number }
+export type Result = { home: string, folders: { Folder }, by_path: { [string]: Folder }, cut: boolean }
 
 local function is_dir(fs: Fs, path: string): boolean
 	local ok, yes = pcall(fs.exists, path .. "/.")
@@ -34,14 +30,13 @@ local function is_dir(fs: Fs, path: string): boolean
 end
 
 -- The folders under `home`, breadth first (the home folder itself first).
-function Walk.run(fs: Fs, home: string, at: number?): Result
-	local root: Folder = { path = home, depth = 0, repo = false, kids = {}, sessions = 0, newest = nil }
-	local out: Result = { home = home, folders = { root }, by_path = { [home] = root }, cut = false, at = at or 0 }
-	local queue: { Folder } = { root }
+function Walk.run(fs: Fs, home: string): Result
+	local root: Folder = { path = home, depth = 0, repo = false, sessions = 0, all_sessions = 0 }
+	local out: Result = { home = home, folders = { root }, by_path = { [home] = root }, cut = false }
 	local head = 1
 	local count = 0
-	while head <= #queue do
-		local folder = queue[head]
+	while head <= #out.folders do
+		local folder = out.folders[head]
 		head += 1
 		if folder.depth < Walk.DEPTH and not folder.repo then
 			local ok, names = pcall(fs.list, folder.path)
@@ -57,11 +52,9 @@ function Walk.run(fs: Fs, home: string, at: number?): Result
 							end
 							count += 1
 							local ok_git, git = pcall(fs.exists, path .. "/.git")
-							local child: Folder = { path = path, depth = folder.depth + 1, repo = ok_git and git == true, kids = {}, sessions = 0, newest = nil }
-							table.insert(folder.kids, name)
+							local child: Folder = { path = path, depth = folder.depth + 1, repo = ok_git and git == true, sessions = 0, all_sessions = 0 }
 							table.insert(out.folders, child)
 							out.by_path[path] = child
-							table.insert(queue, child)
 						end
 					end
 				end
@@ -74,12 +67,8 @@ function Walk.run(fs: Fs, home: string, at: number?): Result
 	return out
 end
 
--- Adds omp's session counts: for each folder of the walk (and each folder in
--- `extra`, for known projects the walk does not reach), the `.jsonl` files in
--- the session folder omp names after it, and the start day of the newest
--- (from the file name, `2026-11-12T…Z_<id>.jsonl`, in UTC). Returns the
--- counts of the extra folders.
-function Walk.sessions(fs: Fs, result: Result, sessions_dir: string, extra: { string }?): { [string]: { n: number, newest: string? } }
+-- Count each folder's session files once before adding the counts to its parents.
+function Walk.sessions(fs: Fs, result: Result, sessions_dir: string)
 	local ok, names = pcall(fs.list, sessions_dir)
 	local have: { [string]: boolean } = {}
 	if ok then
@@ -87,80 +76,44 @@ function Walk.sessions(fs: Fs, result: Result, sessions_dir: string, extra: { st
 			have[name] = true
 		end
 	end
-	local function count(path: string): (number, string?)
+	local function count(path: string): number
 		for _, slug in Cache.slugs(path, result.home) do
 			if have[slug] then
 				local listed, files = pcall(fs.list, sessions_dir .. "/" .. slug)
 				if listed then
-					local n, newest = 0, nil
+					local n = 0
 					for _, file in files :: { string } do
 						if string.sub(file, 1, 1) ~= "." and string.sub(file, -6) == ".jsonl" then
 							n += 1
-							local day = string.match(file, "^(%d%d%d%d%-%d%d%-%d%d)T")
-							if day ~= nil and (newest == nil or day > newest) then
-								newest = day
-							end
 						end
 					end
-					return n, newest
+					return n
 				end
 			end
 		end
-		return 0, nil
+		return 0
 	end
 	for _, folder in result.folders do
-		folder.sessions, folder.newest = count(folder.path)
+		folder.sessions = count(folder.path)
+		folder.all_sessions = folder.sessions
 	end
-	-- The totals below each folder, children first (the walk is breadth first).
-	for _, f in result.folders do
-		f.all_sessions, f.all_newest, f.projects = nil, nil, nil
-	end
-	for i = #result.folders, 1, -1 do
+	-- The walk is breadth first: in reverse order, children come before parents.
+	for i = #result.folders, 2, -1 do
 		local f = result.folders[i]
-		f.all_sessions = (f.all_sessions or 0) + f.sessions
-		f.projects = f.projects or 0
-		if f.newest ~= nil and (f.all_newest == nil or f.newest > f.all_newest) then
-			f.all_newest = f.newest
-		end
-		local up = result.by_path[string.match(f.path, "^(.*)/[^/]+$") or ""]
-		if up ~= nil and up ~= f then
-			up.all_sessions = (up.all_sessions or 0) + f.all_sessions
-			up.projects = (up.projects or 0) + f.projects + (if f.repo then 1 else 0)
-			if f.all_newest ~= nil and (up.all_newest == nil or f.all_newest > up.all_newest) then
-				up.all_newest = f.all_newest
-			end
-		end
+		local parent = result.by_path[string.match(f.path, "^(.*)/[^/]+$") or ""]
+		if parent then parent.all_sessions += f.all_sessions end
 	end
-	local more: { [string]: { n: number, newest: string? } } = {}
-	for _, path in extra or {} do
-		if result.by_path[path] == nil then
-			local n, newest = count(path)
-			more[path] = { n = n, newest = newest }
-		end
-	end
-	return more
 end
 
--- The sessions in `path` and every walked folder below it, the newest day,
--- and the git repositories below it (Walk.sessions's totals for a walked folder).
-function Walk.below(result: Result, path: string): (number, string?, number)
+function Walk.below(result: Result, path: string): number
 	local f = result.by_path[path]
-	if f ~= nil and f.all_sessions ~= nil then
-		return f.all_sessions :: number, f.all_newest, f.projects or 0
-	end
-	local n, newest, projects = 0, nil, 0
+	if f then return f.all_sessions end
+	local n = 0
+	local prefix = if path == "/" then path else path .. "/"
 	for _, folder in result.folders do
-		if folder.path == path or string.sub(folder.path, 1, #path + 1) == path .. "/" then
-			n += folder.sessions
-			if folder.newest ~= nil and (newest == nil or folder.newest > newest) then
-				newest = folder.newest
-			end
-			if folder.repo and folder.path ~= path then
-				projects += 1
-			end
-		end
+		if string.sub(folder.path, 1, #prefix) == prefix then n += folder.sessions end
 	end
-	return n, newest, projects
+	return n
 end
 
 return Walk

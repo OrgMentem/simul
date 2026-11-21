@@ -103,6 +103,11 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
+	raw_repo_projects: { C.LayerRepo }?, -- chosen before focus; nil when no area is on
+	repo_names: { list: C.List, chosen: { C.LayerRepo }, named: { C.LayerRepo } }?,
+	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
+	repo_input: { text: string?, repos: { C.LayerRepo }, minute: number, root: string? }?,
+	repos_wanted: boolean?,
 	focus_override: { all: boolean?, areas: { string }?, before: { string }? }?, -- memory only, never saved
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
 	focus_view: C.RosterFocus?,
@@ -577,6 +582,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
 	local focus = if roster.settings.domain_focus == true then (roster :: any).focus_folders else nil
+	local sheet = roster.ui.sheet
 	return {
 		list = list,
 		raw_list = roster.list,
@@ -595,7 +601,8 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		detail = nil,
 		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else (roster :: any).focus_past or Past.view(now),
 		summaries = Past.summaries(),
-		layers = (roster :: any).focus_layers or Layers.view(),
+		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 3 then Layers.view() else (roster :: any).focus_layers or Layers.view(),
+		repo_projects = roster.repo_projects,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- Closes waiting for their undo time (lib/close_undo.luau): out of
 		-- the lanes; the newest is the row's Undo.
@@ -1081,16 +1088,29 @@ local function close_search(roster: Roster, clear: boolean)
 end
 
 
--- The project directories of a list's cards: the past sessions the host looks
--- at for this roster.
-local function project_dirs(list: C.List, now: number): { string }
-	local out: { string } = {}
-	for _, project in Model.projects(list, now) do
-		if project.cwd ~= nil and project.cwd ~= "" then
-			table.insert(out, project.cwd)
-		end
+-- The areas file shares the settings editor's cache. Read the choices again
+-- when the file or discovery changes, or when a chosen repo can age out.
+local function sync_repo_projects(roster: Roster, now: number): boolean
+	local AreasEditor = require("./lib/areas_editor")
+	local RP = require("./lib/repo_projects")
+	local view = AreasEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
+	local repos, minute, root = Layers.view().repos, now // 60, roster.settings.project_root
+	local old = roster.repo_input
+	local changed = false
+	if old == nil or old.text ~= view.text or old.repos ~= repos or old.root ~= root or (roster.raw_repo_projects ~= nil and old.minute ~= minute) then
+		roster.repo_input = { text = view.text, repos = repos, minute = minute, root = root }
+		local choices = RP.read(view.reg.tree)
+		local chosen = if RP.any(choices, view.reg.areas) then RP.chosen(view.reg.areas, repos, choices, AreasEditor.home(), now) else nil
+		changed = chosen ~= nil or roster.raw_repo_projects ~= nil
+		roster.raw_repo_projects = chosen
 	end
-	return out
+	local sheet = roster.ui.sheet
+	local wanted = roster.raw_repo_projects ~= nil or (sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == 3)
+	if wanted ~= roster.repos_wanted then
+		roster.repos_wanted = wanted
+		changed = true
+	end
+	return changed
 end
 
 -- The host polls only the layers and project folders an open roster needs.
@@ -1101,6 +1121,7 @@ local function want_layers(roster: Roster)
 	for name, v in roster.ui.layers or {} do
 		on[name] = v == true
 	end
+	on.repos = roster.repos_wanted == true
 	-- The options each layer's sheet chose (providers get them in their
 	-- request, Layers.options).
 	local opts: { [string]: { [string]: string } } = {}
@@ -1113,11 +1134,16 @@ local function want_layers(roster: Roster)
 		return
 	end
 	local dirs: { string } = {}
+	local repo_dirs: { [string]: boolean }?
 	local lanes: { [string]: C.LayerLanes } = {}
-	for _, project in Model.projects(list, os.time()) do
+	for _, project in Model.projects(list, os.time(), if roster.repo_names then roster.repo_names.named else nil) do
 		local cwd = project.cwd
 		if cwd ~= nil and cwd ~= "" then
 			table.insert(dirs, cwd)
+			if project.repo then
+				repo_dirs = repo_dirs or {}
+				repo_dirs[cwd] = true
+			end
 			local n = lanes[cwd] or { needs = 0, working = 0, idle = 0 }
 			n.needs += project.needs
 			n.working += project.working
@@ -1125,7 +1151,8 @@ local function want_layers(roster: Roster)
 			lanes[cwd] = n
 		end
 	end
-	Layers.want(roster.pane, on, dirs, lanes, opts)
+	Past.want(roster.pane, dirs)
+	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs)
 end
 
 -- A session being resumed gives way to its agent's own line once the list
@@ -1424,7 +1451,6 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	repair_projects(roster)
 	check_editing(roster)
 	advance_resumes(roster, now)
-	Past.want(roster.pane, project_dirs(list, now))
 	want_layers(roster)
 	-- The open card took the selection to its new lane (repair), or a first
 	-- list chose a lane: its tab and card come into sight. A card that moved
@@ -2168,9 +2194,14 @@ local function look(roster: Roster): boolean
 		due = true
 	end
 	local layers_rev = Layers.rev()
-	if layers_rev ~= roster.layers_rev then
+	local repos_changed = sync_repo_projects(roster, now)
+	if repos_changed or layers_rev ~= roster.layers_rev then
 		roster.layers_rev = layers_rev
 		derive_search(roster)
+		if repos_changed then
+			want_layers(roster)
+			repair_projects(roster)
+		end
 		due = true
 	end
 	-- Find's closed sessions (lib/archive.luau): a look that changed the index
@@ -2896,7 +2927,8 @@ local function toggle_fold(roster: Roster, value: string?)
 		return
 	end
 	local index: number? = nil
-	for i, project in Model.projects(Search.current(roster, os.time()) :: C.List, os.time()) do
+	local ctx = ctx_of(roster)
+	for i, project in Model.projects(ctx.list :: C.List, ctx.now, ctx.repo_projects) do
 		if project.name == name then
 			index = i
 		end
@@ -2904,7 +2936,7 @@ local function toggle_fold(roster: Roster, value: string?)
 	if index == nil then
 		return
 	end
-	local order = Projects.order(ctx_of(roster))
+	local order = Projects.order(ctx)
 	local at: number? = nil
 	for i, entry in order do
 		if entry.box == index and entry.pane ~= nil and entry.pane == ui.open and ui.open_in_projects == true then
@@ -4703,8 +4735,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- Settings › Areas and the new-project step's areas (lib/areas_editor.luau).
 		local AreasEditor = require("./lib/areas_editor")
 		AreasEditor.bind(roster)
-		AreasEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(payload: any): boolean
-			return make_action(roster, "bases-pane", nil, nil, payload) ~= nil
+		AreasEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(cwd: string, brief: string)
+			open_sheet(roster, "new", cwd, brief)
 		end)
 		return
 	end
@@ -5251,8 +5283,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			make_action(roster, "terminal", nil, nil, { cwd = value })
 		end
 	elseif act == "git" then
-		-- Tern's git block for a folder: a project card's git facts or a repos
-		-- line (the window shows an open one, else opens one as a new tab).
+		-- A project's git facts open its folder in Tern's git block.
 		if value ~= nil and string.sub(value, 1, 1) == "/" then
 			make_action(roster, "git", nil, nil, { cwd = value })
 		end
@@ -5712,6 +5743,7 @@ local function on_focus(roster: Roster, id: string)
 			or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
+			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end
 			perform(roster, act or keep, value, nil, nil)
 		end
 		if resume ~= nil then ui.editing = resume end
@@ -5751,7 +5783,6 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
-	local box = tonumber(string.match(id, "%.p(%d+)%.new%.editor$"))
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local field, n, part = Sheets.parse_focus(id)
@@ -5807,19 +5838,6 @@ local function on_focus(roster: Roster, id: string)
 				extra.part = part
 			end
 		end
-		return
-	end
-	if box ~= nil then
-		-- The plus field raises the keyboard before the shared form takes it.
-		local cwd = Projects.cwd_of(Search.current(roster, os.time()), box, os.time(), ctx_of(roster))
-		if cwd ~= nil then
-			open_sheet(roster, "new", cwd)
-		end
-		return
-	end
-	local cwd = Projects.repo_cwd_of_path(ctx_of(roster), id)
-	if cwd ~= nil then
-		open_sheet(roster, "new", cwd)
 		return
 	end
 	local list = Search.current(roster, os.time())
@@ -6668,6 +6686,15 @@ tern.block.define("roster", {
 					cx:render()
 				end)
 				return
+			end
+			local sheet = roster.ui.sheet
+			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 3 then
+				local AreasEditor = require("./lib/areas_editor")
+				AreasEditor.bind(roster)
+				if AreasEditor.change(ctx_of(roster), ev) then
+					cx:render()
+					return
+				end
 			end
 			local row = Sheets.parse_switch(ev.id)
 			local field = if row ~= nil then Sheets.SETTINGS[row] else nil

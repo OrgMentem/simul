@@ -23,7 +23,7 @@ export type Bit = Sources.Bit
 -- gave them (a table's column of them). `items` and `actions`: the
 -- source's (Sources.Item, Sources.Action), as it gave them.
 export type Cell = { bits: { Bit }, title: string, act: string?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, actions: { Sources.Action }? }
--- `place` and `own_rows`: the source's (Sources.Source). `cols`, `totals`
+-- `own_rows`: the source's (Sources.Source). `cols`, `totals`
 -- and `view`: the values its card's shapes draw and the card the layer
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
 -- `options`: the choices a provider offers. `fact_cols`: the facts you can
@@ -35,7 +35,6 @@ export type Column = {
 	label: string,
 	icon: string,
 	title: string,
-	place: string,
 	own_rows: boolean,
 	cells: { [string]: Cell },
 	cols: { C.LayerCol },
@@ -185,7 +184,7 @@ local function real(slot: { string }): { string }
 end
 
 -- Every source in your order (LayerViews.ordered), else the sources' own
--- (Sources.list): agents, history, git, the providers by id, forge, repos.
+-- (Sources.list): agents, history, git, the providers by id, forge.
 function Facts.sources(layers: any, ui: any): { Sources.Source }
 	local list = Sources.list(layers)
 	local ids: { string } = {}
@@ -216,7 +215,7 @@ function Facts.columns(input: Inputs): { Column }
 		if answer == nil then continue end
 		local cols = answer.cols or {}
 		local view = answer.view or LIST_VIEW
-		local slots = LayerViews.slots(ui, { id = src.id, place = src.place, own_rows = src.own_rows, view = view })
+		local slots = LayerViews.slots(ui, { id = src.id, own_rows = src.own_rows, view = view })
 		-- A layer only in the header (or off) keeps its own facts on its line.
 		local row = real(slots.row)
 		local pick = if #row > 0 then row else view.facts
@@ -230,7 +229,6 @@ function Facts.columns(input: Inputs): { Column }
 			label = src.label,
 			icon = src.icon,
 			title = src.title,
-			place = src.place,
 			own_rows = src.own_rows,
 			cells = cells,
 			cols = cols,

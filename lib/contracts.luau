@@ -1077,7 +1077,6 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
-	| "bases-pane" -- settings › Areas' "continue in a pane": omp resumes the agent button's session payload.session (payload.mode, payload.omp) in a new tab
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -1335,7 +1334,7 @@ export type Ui = {
 	-- The projects whose cards are folded to their header (a tap on it), by
 	-- project name ("" for the unknown project). Saved.
 	folded: { [string]: boolean }?,
-	-- The projects view's layer chips that are on (git, forge, repos and the
+	-- The projects view's layer chips that are on (git, forge and the
 	-- providers' ids). Saved.
 	layers: { [string]: boolean }?,
 	-- Agents and History (Layers.OWN), while their chip has turned them off.
@@ -2045,8 +2044,10 @@ export type Work = {
 -- never fetches, so one would be as old as the last fetch.
 -- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
 -- GitHub (gh), a Forgejo token, or a provider that fills forge.
--- LayerRepo: a git repo one level under a root, its name `n`, folder `c`
--- and last commit `t`; newest first.
+-- LayerRepo: a git repo under an area's folder (tools/layers.sh: one level
+-- down, or two inside a folder that is no repo), its name `n`, folder `c`,
+-- last commit `t`, omp session count `s` and newest session day `l`
+-- (YYYY-MM-DD, UTC); newest commit first (lib/repo_projects.luau).
 -- LayerProvider: one provider's chip (`id` its file name before the first
 -- dot; `label`, `icon`, `title`), its run interval `every` in seconds,
 -- whether it can fill forge counts, and its facts by folder: up to four
@@ -2056,7 +2057,7 @@ export type Work = {
 -- token or a provider); without it the chip is not shown.
 export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
 export type LayerForge = { pr: number, is: number }
-export type LayerRepo = { n: string, c: string, t: number }
+export type LayerRepo = { n: string, c: string, t: number, s: number?, l: string? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
 export type LayerBit = { text: string, tone: string? }
@@ -2199,6 +2200,9 @@ export type ViewCtx = {
 	-- banners (lib/arrival.luau `Arrival.view`), once per render.
 	arrival: any?,
 	layers: Layers?,
+	-- Chosen repository projects in view. Their names already distinguish
+	-- them from other projects, including projects outside the current focus.
+	repo_projects: { LayerRepo }?,
 	-- The open card's side question (lib/btw.luau), read by the roster.
 	btw: { pane: number, record: any }?,
 	-- (Tern 0.9.27: it fades a dropped keyed node itself; no ghost needed.)

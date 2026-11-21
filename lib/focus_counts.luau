@@ -21,7 +21,7 @@ local function row(name: string, view: { string }?): Row
 end
 
 -- Search.refresh calls this only with an enabled, resolved roster view.
-function Counts.build(roster: any, now: number): State
+function Counts.build(roster: any, now: number, repos: { C.LayerRepo }?): State
 	local list, focus, cache = roster.list, roster.focus_view, roster.focus_folders
 	local view = focus.areas
 	local out: State = { hidden = 0, need = 0, hidden_agents = {}, needs_agents = {}, areas = {}, no_area = row("", view) }
@@ -61,13 +61,13 @@ function Counts.build(roster: any, now: number): State
 			end
 		end
 	end
-	for _, project in Model.projects(list, now) do
+	for _, project in Model.projects(list, now, repos) do
 		local names: { [string]: boolean } = {}
 		for _, agent in project.agents do
 			for _, name in agent.areas or {} do names[name] = true end
 		end
 		-- As in the projects view, remote live agents must not inherit local
-		-- folder membership. Only an agentless place uses its folder.
+		-- folder membership. Only a project with no agents uses its folder.
 		if #project.agents == 0 and project.cwd ~= nil then
 			for _, name in cache.folders[project.cwd] or {} do names[name] = true end
 		end

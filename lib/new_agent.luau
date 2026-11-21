@@ -31,7 +31,7 @@ end
 function NewAgent.projects(ctx: C.ViewCtx): { Project }
 	local out: { Project } = {}
 	if ctx.list == nil then return out end
-	for _, project in Model.projects(ctx.list, ctx.now) do
+	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
 		local cwd = Page.primary(ctx, project)
 		if cwd == nil then
 			for _, agent in project.agents do

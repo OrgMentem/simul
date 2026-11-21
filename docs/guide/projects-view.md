@@ -3,6 +3,12 @@
 Open **Projects** to see agents that share a project on one card. On a wide
 window the cards fill three columns. Named Tern sessions with a known
 project still get a card when no agent runs there.
+Choose repositories in [Settings › Areas](settings.md#areas) to show them
+as projects even when they have no agent. Select the project name to open
+its page, or select the plus to start an agent in that folder.
+If a project already uses the repository's folder, you see one card. If only
+the name matches, Simul adds the parent folder to the repository's name,
+such as `app (work)`. If that name also exists, Simul adds a number.
 
 ![Project cards with one line per agent](../assets/screenshots/projects-wide-light.png#only-light)
 ![Project cards with one line per agent](../assets/screenshots/projects-wide-dark.png#only-dark)
@@ -109,10 +115,10 @@ folded card without unfolding it. No agent starts until you send.
 ## Layers
 
 A layer is one kind of fact about every project, such as its Git state or
-its open pull requests. Agents, History, Git, Health, Context, Forge and
-Repos come with Simul. A [layer provider](../reference/layer-providers.md)
-that you install adds its own layer. Only available sources have a layer,
-and Simul remembers your choices.
+its open pull requests. Agents, History, Git, Health, Context and Forge
+come with Simul. A [layer provider](../reference/layer-providers.md) that
+you install adds its own layer. Only available sources have a layer, and
+Simul remembers your choices.
 
 Select **Layers** in the bottom row to see the layers' chips. They stand in a
 column at the bottom right, over that row, in the layers' order, and the cards stay in sight.
@@ -145,11 +151,6 @@ card, the cards by layer and the chips.
   `~/.config/simul/forgejo/<host>`).
 - **health** and **context** show each project's checks and its start;
   see [Health and Context](#health-and-context).
-- **repos** shows Git repositories that have no project card. Simul looks
-  one level under the folders in [Settings → Areas](settings.md#areas). If
-  no area has a projects folder, Simul uses your saved new-projects folder.
-  If you have not set one, it searches each folder in `SIMUL_ROOTS`, or
-  your home folder if the list is empty. A search filter hides them.
 
 ### Health and Context
 
@@ -219,14 +220,7 @@ from the lane toggle. From Agents, a tap opens Projects as you left it.
 
 **Cards by project** is the view described above. Each layer shows the
 facts you put in its header widget and its row, as you set them. Folding
-hides the rows but leaves the header widgets. Each repository from the
-repos layer gets a card of its own. Its line shows the name, the header
-widgets (with Git's row facts, as the line has no rows), the last commit
-age, and a plus. Select the line to open the Git block, or the plus
-to start an agent there. When the agent starts, the repository gets a
-project card. Repositories without a commit in the last 30 days get no card.
-
-![Cards by project with a card for each repository at the end](../assets/screenshots/projects-repos-wide-dark.png)
+hides the rows but leaves the header widgets.
 
 **Cards by layer** shows one card for each layer that is on. A list card has
 a line for every project the layer has facts about, the most urgent first.
@@ -237,22 +231,20 @@ legend names its three parts instead). Both change as you check and
 uncheck facts. Totals, when the layer gives them, sit above. While
 projects are grouped by area, a list or bars card groups its lines by area
 too.
-Select a line to open the project's page; select a repository's line to
-open its Git block. Each layer decides which projects need no look now.
+Select a line to open the project's page. Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts
 projects with only idle agents there; History puts projects without a
 session in the last 30 days there; Git puts a
 branch alone, or changes an agent is working on, there; Forge puts issues
-without a pull request there; Repos puts repositories without a recent
-commit there. A provider marks its own quiet projects.
+without a pull request there. A provider marks its own quiet projects.
 
 `j` and `k` (or `↓` and `↑`) step through every line of these cards, as
 they step through agents' lines: card by card in the layers' order, each
 card from the top. In a table card the cursor selects a row. `⏎` does
-what a tap on the line does: it opens the project's page, or a repository's
-Git block. On a project card, `j` and `k` also stop on each layer's row,
+what a tap on the line does: it opens the project's page.
+On a project card, `j` and `k` also stop on each layer's row,
 in the layers' order, and `⏎` on a row opens the project's page (Git's
 row: the Git block). The quiet line is not a stop.
 
-![Cards by layer: Agents, omp usage as bars, History, Git, Tracker as a table, Forge and Repos](../assets/screenshots/projects-layers-wide-light.png#only-light)
-![Cards by layer: Agents, omp usage as bars, History, Git, Tracker as a table, Forge and Repos](../assets/screenshots/projects-layers-wide-dark.png#only-dark)
+![Cards by layer with omp usage as bars and Tracker as a table](../assets/screenshots/projects-layers-wide-light.png#only-light)
+![Cards by layer with omp usage as bars and Tracker as a table](../assets/screenshots/projects-layers-wide-dark.png#only-dark)

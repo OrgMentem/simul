@@ -740,6 +740,47 @@ do
 	local only = list_of({})
 	only.places = { { name = "solo", cwd = "/work/solo", session = 3 } }
 	check("projects: places alone make projects", names(Model.projects(only, NOW)) == "solo")
+	local chosen = Model.projects(only, NOW, Model.named_repos(only, {
+		{ n = "solo", c = "/elsewhere/solo", t = 0 },
+		{ n = "alias", c = "/work/solo", t = 0 },
+		{ n = "alpha", c = "/work/alpha", t = 0 },
+		{ n = "alpha", c = "/elsewhere/alpha", t = 0 },
+		{ n = "zeta", c = "/work/zeta", t = 0 },
+	}))
+	check("projects: a place keeps its folder; repositories with the same basename keep their own cards",
+		names(chosen) == "alpha,alpha (work),solo,solo (elsewhere),zeta" and chosen[3].cwd == "/work/solo")
+	check("projects: only the chosen repositories carry the marker",
+		chosen[1].repo == true and #chosen[1].agents == 0 and chosen[3].repo == nil and chosen[4].repo == true)
+end
+
+do
+	local list = list_of({ agent(1, "idle", "idle", NOW, { project = "app", cwd = "/wt/app", home = "/src/app" }) })
+	local repos: { C.LayerRepo } = {
+		{ n = "app", c = "/z/tools/app", t = 11 },
+		{ n = "app", c = "/a/tools/app", t = 22, s = 3, l = "2026-11-21" },
+		{ n = "app (tools)", c = "/real/app (tools)", t = 0 },
+		{ n = "app", c = "/wt/app", t = 0 },
+		{ n = "app", c = "/src/app", t = 0 },
+		{ n = "app", c = "/a/tools/app", t = 22, s = 3, l = "2026-11-21" },
+	}
+	local function keys(input: { C.LayerRepo }): string
+		local rows: { string } = {}
+		for _, p in Model.projects(list, NOW, Model.named_repos(list, input)) do
+			table.insert(rows, p.name .. "=" .. (p.cwd or ""))
+		end
+		return table.concat(rows, ",")
+	end
+	local expected = "app=/src/app,app (tools)=/real/app (tools),app (tools) 2=/a/tools/app,app (tools) 3=/z/tools/app"
+	check("projects: names avoid existing projects, original repo basenames and other generated names", keys(repos) == expected)
+	local reversed: { C.LayerRepo } = {}
+	for i = #repos, 1, -1 do table.insert(reversed, repos[i]) end
+	check("projects: reversing discovery order keeps the same names for the same folders", keys(reversed) == expected)
+	local by_name: { [string]: C.LayerRepo } = {}
+	for _, repo in Model.named_repos(list, repos) do by_name[repo.n] = repo end
+	local copy = by_name["app (tools) 2"]
+	check("projects: assigning a card name preserves repository facts and leaves discovery unchanged",
+		copy ~= nil and copy.t == 22 and copy.s == 3 and copy.l == "2026-11-21" and repos[2].n == "app")
+	check("projects: the project with an agent does not carry the repository marker", Model.projects(list, NOW)[1].repo == nil)
 end
 
 -- read: background rows keep a pane, a window key and a session file; the

@@ -438,7 +438,7 @@ do
 	check("retained: pattern summary does not repeat retained areas", string.find(Fake.text(Fake.by_key(pattern, "others")), "mapped", 1, true) == nil)
 	w.files[REG] = string.gsub(w.files[REG], '"owner": "tools"', '"owner": "hand"')
 	Store.forget()
-	check("retained: read-only Areas keeps the info reason", Fake.by_key(Fake.by_key(page(), "row-1011"), "retained") ~= nil)
+	check("retained: read-only Areas keeps the info reason", Fake.by_key(Fake.by_key(page(), "retained-mapped"), "retained") ~= nil)
 	w.files[REG] = string.gsub(w.files[REG], '"owner": "hand"', '"owner": "tools"')
 	write(w, {}, function(t)
 		Areas.set_editor(t, "mode", "list")

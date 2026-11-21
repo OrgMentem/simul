@@ -152,7 +152,6 @@ export type View = {
 	seeded: boolean,
 	mode: string, -- editors.simul.mode: "list" | "pattern"
 	pattern: string,
-	describe: string,
 	last: string?,
 }
 
@@ -175,7 +174,7 @@ function Store.view(io: Io, entries: { any }, home: string): View
 	local paths, off = Store.paths(io.getenv)
 	local view: View = {
 		path = if paths ~= nil then paths.areas_file else nil, off = off, exists = false, reg = Areas.read(nil),
-		writable = false, readonly = off, pending = {}, seeded = false, mode = "list", pattern = "", describe = "", last = nil,
+		writable = false, readonly = off, pending = {}, seeded = false, mode = "list", pattern = "", last = nil,
 	}
 	if paths ~= nil then
 		local ok, text = pcall(Store.read_text, io.fs, paths.areas_file)
@@ -196,7 +195,6 @@ function Store.view(io: Io, entries: { any }, home: string): View
 				local mode = Areas.editor_value(tree, "mode")
 				view.mode = if mode == "pattern" then "pattern" else "list"
 				view.pattern = Areas.editor_value(tree, "pattern") or ""
-				view.describe = Areas.editor_value(tree, "describe") or ""
 				local last = Areas.editor_value(tree, "last")
 				view.last = if type(last) == "string" then last else nil
 			end

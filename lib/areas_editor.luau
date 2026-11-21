@@ -16,8 +16,7 @@
 --     pattern  one pattern (lib/rx.luau) over Simul's own walk of the home
 --              folder (lib/walk.luau), checked and previewed; ⏎ writes the
 --              folders it matches as areas marked `"from": "pattern"`
---   and in both modes "ask your agent" (lib/areas_agent.luau).
--- The pattern, its description, retained-area reasons, the mode and the
+-- The regex, retained-area reasons, the mode and the
 -- area used last are Simul's own keys in the areas file (`editors.simul`).
 -- An areas file that is not Simul's to write (`"owner": "hand"`, another version, not JSON)
 -- shows read only, with why. With no areas at all (no areas file and no
@@ -25,7 +24,7 @@
 --
 -- State: the areas file is the file; this module keeps only what is on the
 -- screen now (the field with the typing, an undo, the last write's error,
--- the agent's run), in the host VM that draws the rosters.
+-- the open repository lists), in the host VM that draws the rosters.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -36,7 +35,7 @@ local Areas = require("./areas")
 local Store = require("./areas_file")
 local Rx = require("./rx")
 local Walk = require("./walk")
-local Agent = require("./areas_agent")
+local RP = require("./repo_projects")
 
 local B = {}
 
@@ -44,23 +43,22 @@ B.MAX_MATCHES = 8
 B.WALK_MS = 60000
 -- The settings rows' keys (the page has no row cursor: its controls take taps and fields).
 B.FIRST = 1000
-local ROW = { note = 1000, ro = 1001, mode = 1002, ask = 1003, add = 1005, pattern = 1006, foot = 1007, list = 1010 }
+local ROW = { agent = 1000, ro = 1001, mode = 1002, add = 1005, pattern = 1006, list = 1010 }
 
 -- What one roster's screen holds now, by its `ui` table (each roster in the
 -- host VM has its own; only the areas file and walk caches are shared). Every
 -- entry point takes the roster's `ui` (or a ctx that holds it) and makes its
--- state the current one, `B.S`; a callback that runs later (a write's end,
--- the agent's answer) keeps the state it started with.
+-- state the current one, `B.S`; a callback that runs later (a write's end) keeps the state it started with.
 export type State = {
 	field: any, -- { id, buf, bad? }
 	removed: any, -- { node, at, name }
-	replaced: any, -- an agent's list reply, to put back: { added, order, mode, count, note }
 	error: any, -- the last write's refusal: { why, row }
 	saving: boolean,
 	sel: string?, -- the step's chosen area
 	adding: boolean, -- the step's "+ folder"
 	draft: string?, -- the pattern field's text, before ⏎
-	agent: any, -- run, session, watch, from_pane, show_prompt, pane
+	open: { [string]: boolean },
+	switches: { [string]: any },
 	rerender: () -> (), -- draws this roster again
 }
 
@@ -70,7 +68,7 @@ local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 local by_sheet: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
 local function fresh_state(): State
-	return { field = nil, removed = nil, replaced = nil, error = nil, saving = false, sel = nil, adding = false, draft = nil, agent = {}, rerender = function() end }
+	return { field = nil, removed = nil, error = nil, saving = false, sel = nil, adding = false, draft = nil, open = {}, switches = {}, rerender = function() end }
 end
 
 B.S = fresh_state()
@@ -199,7 +197,7 @@ function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	if ctx == nil then
 		return {}
 	end
-	-- Areas file checks and agent prompts describe all known projects, not the lens.
+	-- Areas file checks describe all known projects, not the lens.
 	if ctx.raw_list ~= nil then
 		local raw = table.clone(ctx)
 		raw.list = ctx.raw_list
@@ -279,7 +277,7 @@ function B.walk(force: boolean?): Walk.Result
 	if not force and walk_cache ~= nil and walk_cache.home == home and now - walk_cache.at < B.WALK_MS then
 		return walk_cache.result
 	end
-	local result = Walk.run(walk_fs(), home, os.time())
+	local result = Walk.run(walk_fs(), home)
 	Walk.sessions(walk_fs(), result, sessions_dir())
 	walk_cache = { at = now, home = home, result = result }
 	return result
@@ -296,7 +294,7 @@ function B.check(ctx: C.ViewCtx?, pattern: string, walk: Walk.Result): Check
 	local out: Check = { ok = false, warns = {}, matches = {}, skipped = {}, outside = {} }
 	local p = trim(pattern)
 	if p == "" then
-		out.error = "empty: describe where your projects live and ask your agent, or type a pattern"
+		out.error = "enter a regex"
 		return out
 	end
 	local match, why = Rx.compile(p)
@@ -607,8 +605,6 @@ local function field_row(id: string): (number, string)
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
 	if kind ~= nil then
 		return ROW.list + (tonumber(n) :: number), ".r.pair.bxf-" .. id
-	elseif id == "describe" then
-		return ROW.ask, ".r.a.bxf-describe"
 	end
 	return ROW[id] or ROW.add, ".r.w.bxf-" .. id
 end
@@ -641,8 +637,6 @@ local function field_text(ctx: C.ViewCtx, id: string): string
 		return if kind == "name" then d.name else (projects_folder_of(d) or "")
 	elseif id == "pattern" then
 		return S.draft or view.pattern
-	elseif id == "describe" then
-		return view.describe
 	end
 	return ""
 end
@@ -691,17 +685,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 	local text = trim(f.buf.text)
 	local kind, n = string.match(f.id, "^(%a+)%-(%d+)$")
 	local home = B.home()
-	if f.id == "describe" then
-		S.field = nil
-		if text ~= view.describe then
-			B.write(ctx, ROW.ask, function(tree: any): string?
-				Areas.set_editor(tree, "describe", if text ~= "" then text else nil)
-				return nil
-			end)
-		end
-		B.ask(ctx, text)
-		return true
-	elseif f.id == "add" then
+	if f.id == "add" then
 		if text ~= "" then
 			local p, why = B.valid_path(text)
 			if p == nil then
@@ -795,7 +779,7 @@ function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string
 	return false
 end
 
--- The roster that draws next after a write or the agent's answer.
+-- The roster that draws next after a write.
 function B.bind(roster: any)
 	B.state(roster.ui).rerender = function()
 		pcall(function()
@@ -836,173 +820,49 @@ function B.focus(ctx: C.ViewCtx, id: string): string?
 		return nil
 	end
 	local view = B.view(ctx)
-	if not view.writable and which ~= "describe" then
+	if not view.writable then
 		return nil
 	end
 	B.field_begin(ctx, which)
 	return id
 end
 
--- The agent ---------------------------------------------------------------------------------
-
-local function known_extra(ctx: C.ViewCtx?, walk: Walk.Result): { Agent.Known }
-	local paths: { string } = {}
-	for _, pr in B.projects(ctx) do
-		if walk.by_path[pr.cwd] == nil and not string.find(pr.cwd, "/%.") then
-			table.insert(paths, pr.cwd)
-		end
-	end
-	local counts = Walk.sessions(walk_fs(), walk, sessions_dir(), paths)
-	local out: { Agent.Known } = {}
-	for _, p in paths do
-		local c = counts[p]
-		table.insert(out, { path = p, sessions = if c ~= nil then c.n else 0, newest = if c ~= nil then c.newest else nil })
-	end
-	table.sort(out, function(a: Agent.Known, b: Agent.Known): boolean
-		return a.path < b.path
-	end)
-	return out
+-- Keep paths out of Tern's dot-separated node IDs. Escape every non-alphanumeric byte.
+local function switch_id(kind: string, value: string): string
+	return "bxsw-" .. kind .. "-" .. (string.gsub(value, "[^%w]", function(c: string): string
+		return string.format("_%02x", string.byte(c))
+	end))
 end
 
-function B.prompt(ctx: C.ViewCtx?, mode: string, reply: string?): string
-	local walk = B.walk()
-	return Agent.prompt(mode, walk, known_extra(ctx, walk), reply)
-end
-
--- A reply into the areas file: a list replaces the areas' order and adds the
--- folders it names (the old list is kept for "put it back"); a pattern goes
--- into the field and, when it passes the check, is written. Nil, or why it
--- was refused.
-function B.apply(ctx: C.ViewCtx, reply: any): string?
-	local S = cur(ctx)
-	if type(reply) ~= "table" then
-		return "not a JSON object"
-	end
-	local view = B.view(ctx)
-	if not view.writable then
-		return view.readonly or "the areas file is read only"
-	end
-	if reply.mode == "list" or (reply.mode == nil and type(reply.list) == "table") then
-		if type(reply.list) ~= "table" then
-			return "a list reply with no list"
-		end
-		local good: { string } = {}
-		local bad: { string } = {}
-		for _, line in reply.list do
-			local p = if type(line) == "string" then B.valid_path(line) else nil
-			if p ~= nil and table.find(good, p) == nil then
-				table.insert(good, p)
-			elseif type(line) == "string" then
-				table.insert(bad, line)
-			end
-		end
-		if #good == 0 then
-			return "no folder in the list is ~/… or a full path"
-		end
-		local home = B.home()
-		local note = if #bad > 0 then "left out: " .. table.concat(bad, ", ") else nil
-		local undo: any = nil
-		B.write(ctx, ROW.ask, function(tree: any): string?
-			-- The listed folders come first, in the reply's order; other areas
-			-- stay after them. What the reply changed is kept, so "put the old
-			-- list back" undoes only that: the areas it added, the order, the mode.
-			local items = J.get(tree, "areas").items
-			local order: { string } = {}
-			for _, node in items do
-				local name = J.get(node, "name")
-				if type(name) == "string" then
-					table.insert(order, name)
-				end
-			end
-			local added: { string } = {}
-			local front: { any } = {}
-			for _, p in good do
-				local node = Areas.find_projects_folder(tree, p, home)
-				if node == nil then
-					local name = Areas.add(tree, p, home)
-					node = items[#items]
-					if name ~= nil then
-						table.insert(added, name)
-					end
-				end
-				table.insert(front, node)
-			end
-			local rest: { any } = {}
-			for _, node in items do
-				if table.find(front, node) == nil then
-					table.insert(rest, node)
-				end
-			end
-			table.clear(items)
-			for _, node in front do
-				table.insert(items, node)
-			end
-			for _, node in rest do
-				table.insert(items, node)
-			end
-			local mode = Areas.editor_value(tree, "mode")
-			Areas.set_editor(tree, "mode", "list")
-			undo = { added = added, order = order, mode = mode, count = #good, note = note }
+local function write_switch(ctx: C.ViewCtx, key: string, want: boolean): boolean
+	local entry = cur(ctx).switches[key]
+	if entry == nil then return false end
+	if not B.view(ctx).writable then return true end
+	B.write(ctx, ROW.list, function(tree: any): string?
+		if Areas.find(tree, entry.name) == nil then return "area no longer exists" end
+		if entry.folder == nil then
+			RP.set_area(tree, entry.name, want)
 			return nil
-		end, function(ok: boolean)
-			if ok then
-				S.replaced = undo
+		end
+		local layers = ctx.layers
+		if layers == nil then return "repository is no longer in the list" end
+		for _, repo in layers.repos do
+			if repo.c == entry.folder then
+				RP.set_repo(tree, repo.c, want, RP.active(repo, ctx.now))
+				return nil
 			end
-		end)
-		return nil
-	end
-	if type(reply.pattern) ~= "string" then
-		return "a pattern reply with no pattern"
-	end
-	S.draft = reply.pattern
-	local c = B.check(ctx, reply.pattern, B.walk())
-	if not c.ok then
-		return c.error
-	end
-	write_pattern(ctx, trim(reply.pattern), c.matches)
-	return nil
+		end
+		return "repository is no longer in the list"
+	end)
+	return true
 end
 
-function B.ask(ctx: C.ViewCtx, describe: string)
-	local S = cur(ctx)
-	local view = B.view(ctx)
-	if trim(describe) == "" or Agent.blocked() ~= nil or not view.writable then
-		return
-	end
-	S.field = nil
-	S.agent.from_pane = nil
-	Agent.start(S.agent, view.mode, describe, B.prompt(ctx, view.mode, nil), function(reply: any): string?
-		return B.apply(ctx, reply)
-	end, function()
-		S.rerender()
-	end)
+function B.change(ctx: C.ViewCtx, ev: any): boolean
+	local key = type(ev.id) == "string" and string.match(ev.id, "%.(bxsw%-[%w_%-]+)%.sw$")
+	return type(key) == "string" and type(ev.value) == "boolean" and write_switch(ctx, key, ev.value)
 end
 
--- "continue in a pane": the payload of the window's `areas-pane` action, or
--- nil and why.
-function B.pane(ctx: C.ViewCtx): (any?, string?)
-	local S = cur(ctx)
-	local req, why = Agent.pane(S.agent, function(reply: string): string
-		local mode = if S.agent.session ~= nil then S.agent.session.mode else "list"
-		return B.prompt(ctx, mode, reply)
-	end)
-	if req == nil then
-		return nil, why
-	end
-	S.agent.pane = { at = os.time() }
-	Agent.watch(S.agent, function(reply: any): string?
-		return B.apply(ctx, reply)
-	end, function()
-		S.rerender()
-	end)
-	return req, nil
-end
-
--- Acts --------------------------------------------------------------------------------------
-
--- The page's and the step's acts (`bx-…`). True when used. `make_pane`
--- queues the window's action for a pane (`areas-pane`).
-function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pane: (payload: any) -> boolean): boolean
+function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new: (cwd: string, brief: string) -> ()): boolean
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	if S.field ~= nil and string.sub(act, 1, 3) ~= "bx-" then
@@ -1016,7 +876,23 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 		if sheet ~= nil and (sheet :: any).filter ~= nil then
 			TextEdit.set((sheet :: any).filter, "")
 		end
-	elseif not view.writable and act ~= "bx-prompt" and act ~= "bx-walk" then
+	elseif act == "bx-start" then
+		local file = view.path
+		if file == nil then return true end
+		open_new(B.home(), "Help me sort out where my projects live. The areas file is " .. file
+			.. " (agent-areas, version 1): areas, each a name and folders; the first folder is where new projects go. Keep every key you do not change, editors too.\n\n"
+			.. "Look at my folders under ~ (git repositories are projects) and my omp sessions in ~/.omp/agent/sessions, then propose areas. "
+			.. "If a better layout would help, propose folder moves as a list, and move nothing until I agree; after a move, find what still points at the old place (worktrees, remotes, configs). "
+			.. "When I agree, put the whole new text in a temp file. Check that the areas file still matches what you read. "
+			.. "If agent-areas exists, run VISUAL= PROPOSAL=\"$tmp\" EDITOR='cp \"$PROPOSAL\"' agent-areas edit, with tmp set to your temp file's full path. "
+			.. "It checks the text, writes only tools-owned files and refuses concurrent changes. On a conflict, read the file again and redo the change. "
+			.. "Without agent-areas, use a temp file in the same folder and rename it over the areas file only if the original still matches.")
+	elseif act == "bx-fold" and value ~= nil then
+		S.open[value] = not S.open[value]
+	elseif act == "bx-switch" and value ~= nil then
+		local key, target = string.match(value, "^(.-):([01])$")
+		return key ~= nil and write_switch(ctx, key, target == "1")
+	elseif not view.writable and act ~= "bx-walk" then
 		return true
 	elseif act == "bx-mode" then
 		local mode = if value == "pattern" then "pattern" else "list"
@@ -1041,9 +917,10 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 			local name = d.name
 			B.write(ctx, ROW.list, function(tree: any): string?
 				local retained = Areas.editor_value(tree, "pattern-kept:" .. name)
+				local on = RP.read(tree).areas[name]
 				local node, at = Areas.remove(tree, name)
 				if node ~= nil then
-					S.removed = { node = node, at = at, name = name, retained = retained }
+					S.removed = { node = node, at = at, name = name, retained = retained, on = on }
 				end
 				return nil
 			end)
@@ -1054,74 +931,13 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 			S.removed = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
 				local why = Areas.insert(tree, J.copy(removed.node), removed.at)
+				if why == nil and removed.on then RP.set_area(tree, removed.name, true) end
 				if why == nil and removed.retained ~= nil then
 					Areas.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
 				end
 				return why
 			end)
 		end
-	elseif act == "bx-restore" then
-		local replaced = S.replaced
-		if replaced ~= nil then
-			S.replaced = nil
-			B.write(ctx, ROW.ask, function(tree: any): string?
-				-- Undo only the reply's own changes: the areas it added (unless
-				-- another tool has given them keys since), the order of the
-				-- areas that were there before (the others keep their places),
-				-- and the mode. Keys and areas other tools wrote meanwhile stay.
-				local items = J.get(tree, "areas").items
-				for _, name in replaced.added do
-					local node = Areas.find(tree, name)
-					local own = node ~= nil
-					if node ~= nil then
-						for _, key in node.keys do
-							if key ~= "name" and key ~= "paths" then
-								own = false
-							end
-						end
-					end
-					if own and #J.get(node, "paths").items <= 1 then
-						Areas.remove(tree, name)
-					end
-				end
-				local was: { [string]: boolean } = {}
-				for _, name in replaced.order do
-					was[name] = true
-				end
-				local slots: { number } = {}
-				for i, node in items do
-					if was[J.get(node, "name")] then
-						table.insert(slots, i)
-					end
-				end
-				local ordered: { any } = {}
-				for _, name in replaced.order do
-					local node = Areas.find(tree, name)
-					if node ~= nil then
-						table.insert(ordered, node)
-					end
-				end
-				for k, i in slots do
-					items[i] = ordered[k]
-				end
-				if Areas.editor_value(tree, "mode") == "list" and replaced.mode ~= "list" then
-					Areas.set_editor(tree, "mode", replaced.mode)
-				end
-				return nil
-			end)
-		end
-	elseif act == "bx-agent" then
-		B.ask(ctx, view.describe)
-	elseif act == "bx-cancel" then
-		Agent.cancel(S.agent)
-	elseif act == "bx-pane" then
-		local req, why = B.pane(ctx)
-		if req ~= nil and not make_pane(req) then
-			why = "busy: try again"
-		end
-		S.agent.pane_error = why
-	elseif act == "bx-prompt" then
-		S.agent.show_prompt = not S.agent.show_prompt
 	elseif act == "bx-walk" then
 		B.walk(true)
 	elseif act == "bx-sync" then
@@ -1168,104 +984,61 @@ end
 
 local function held_line(ctx: C.ViewCtx, path: string, walk: Walk.Result?): any
 	local held = B.held(ctx, path)
-	local sess = ""
-	if walk ~= nil then
-		local n = Walk.below(walk, norm(path) or path)
-		sess = " · " .. n .. (if n == 1 then " omp session" else " omp sessions")
-	end
-	if #held == 0 then
-		return U.text("ar-set-h", "Holds no known project yet" .. sess, "held")
-	end
-	return U.text("ar-set-h", #held .. (if #held == 1 then " project: " else " projects: ") .. some(held, 6) .. sess, "held")
+	local n = if walk then Walk.below(walk, norm(path) or path) else 0
+	local text = some(held, 6)
+	if n > 0 then text ..= (if #held > 0 then " · " else "") .. U.plural(n, "omp session", "omp sessions") end
+	return U.text("ar-set-h", if #held == 0 and n == 0 then "No project yet" else text, "held")
 end
 
-local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
+local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, choices: RP.Choices, left: { any })
 	local S = B.S
-	local st = S.agent
-	Agent.check(function()
-		S.rerender()
-	end)
-	local run = st.run
-	local working = run ~= nil and run.state == "working"
-	local blocked = Agent.blocked()
-	local f = S.field
-	local describe = if f ~= nil and f.id == "describe" then f.buf.text else view.describe
-	local can = trim(describe) ~= "" and not working and blocked == nil
-	local list = view.mode == "list"
-	local button: any
-	if working then
-		button = U.el("button", { key = "go", class = "ar-btn ar-bx-agent is-cancel", title = "Stop your agent", actions = { click = "bx-cancel" } }, {
-			U.node("spinner", { style = "starburst", tone = "accent" }),
-			U.text("ar-btn-l", "Cancel", "l"),
-		})
-	else
-		button = U.el("button", {
-			key = "go",
-			class = "ar-btn ar-bx-agent" .. (if can then " is-primary" else " is-off"),
-			title = if blocked ~= nil then blocked elseif can then "Your omp, in the background, with Simul's prompt and your text; it has no tools: Simul's walk of your home folder is in its prompt" else "Describe your folders first",
-			actions = if can and f == nil then { click = "bx-agent" } else nil,
-		}, { U.icon("sparkle"), U.text("ar-btn-l", if list then "Fill it" else "Write it", "l") })
-	end
-	local ask: { any } = {
-		U.text("ar-set-l", "Ask your agent", "l"),
-		U.text("ar-set-h", "Describe where your projects live; your agent " .. (if list then "fills the list" else "writes the pattern") .. " from Simul's walk of your home folder (no hidden folders) and your omp session counts; it has no tools, so it reads nothing itself; ⏎ in the field asks too", "h"),
-		U.div("ar-set-r", { edit_field("describe", "E.g. code in ~/code, client work in ~/work/<client>", describe), button }, "a"),
-	}
-	local function meta(r: any): string
-		local parts: { string } = { (r.took or (os.time() - r.started)) .. " s" }
-		if r.cost ~= nil then
-			table.insert(parts, string.format("$%.3f", r.cost))
+	local repos = RP.of_area(area, if ctx.layers then ctx.layers.repos or {} else {}, B.home())
+	local function switch(kind: string, label: string, hint: string, on: boolean, repo: C.LayerRepo?)
+		local key = switch_id(kind, area.name) .. (if repo then switch_id("path", repo.c) else "")
+		local props: any = { key = "text", class = "ar-set-b" .. (if view.writable then " is-action" else "") }
+		if view.writable then props.actions = { click = "bx-switch=" .. key .. (if on then ":0" else ":1") } end
+		local kids = { U.el("div", props, { U.text("ar-set-l", label, "l"), U.text("ar-set-h", hint, "h") }) }
+		if view.writable then
+			S.switches[key] = { name = area.name, folder = if repo then repo.c else nil }
+			table.insert(kids, U.node("switch", { key = "sw", on = on, aria = label }))
+		else
+			table.insert(kids, U.chip(if on then "On" else "Off", nil, "state"))
 		end
-		if r.model ~= nil then
-			table.insert(parts, r.model)
-		end
-		if r.tools ~= nil then
-			table.insert(parts, r.tools .. " tool calls")
-		end
-		return table.concat(parts, " · ")
+		table.insert(left, U.div("ar-bx-switch" .. (if repo then " is-repo" else ""), kids, key))
 	end
-	if blocked ~= nil and not working then
-		table.insert(ask, U.text("ar-set-h ar-bx-bad", U.sentence(blocked), "st"))
-	elseif working then
-		table.insert(ask, U.text("ar-set-h", "Your agent is reading Simul's list of your folders… " .. meta(run) .. string.format(" · stops at %d s or $%.2f", Agent.MAX_TIME_S, Agent.MAX_COST), "st"))
-	elseif run ~= nil and run.state == "done" then
-		table.insert(ask, U.text("ar-set-h", "From your agent: " .. (if run.reply ~= nil and type(run.reply.why) == "string" then run.reply.why else "done"), "st"))
-		table.insert(ask, U.text("ar-set-h", meta(run), "meta"))
-	elseif run ~= nil and run.state == "failed" then
-		table.insert(ask, U.text("ar-set-h ar-bx-bad", U.sentence(run.why or "Failed"), "st"))
-		table.insert(ask, U.text("ar-set-h", meta(run), "meta"))
+	local active, included = 0, 0
+	for _, repo in repos do
+		if RP.active(repo, ctx.now) then active += 1 end
+		if RP.included(choices, repo, ctx.now) then included += 1 end
 	end
-	if st.from_pane ~= nil then
-		local fp = st.from_pane
-		table.insert(ask, U.text("ar-set-h" .. (if fp.refused ~= nil then " ar-bx-bad" else ""), (if fp.refused ~= nil then "Your pane session's reply was refused: " .. fp.refused else "From your pane session: " .. tostring(fp.why or "updated")) .. " (" .. os.date("%H:%M:%S", fp.at) .. ")", "pane-st"))
+	local on = choices.areas[area.name] == true
+	-- No repository under it: a note, not a switch that can do nothing (one
+	-- that is on stays, so it can go off).
+	if #repos == 0 and not on then
+		table.insert(left, U.text("ar-set-h", "No git repository here", "repos"))
+		return
 	end
-	local links: { any } = {}
-	if st.session ~= nil and not working then
-		table.insert(links, U.el("button", { key = "pane", class = "ar-btn ar-bx-pane", title = "Open this session in a tab to go on with your agent (it can only write its reply, and asks you first); Simul follows the reply", actions = { click = "bx-pane" } }, {
-			U.icon("arrow-up"),
-			U.text("ar-btn-l", if st.pane ~= nil then "Open the pane again" else "Continue in a pane", "l"),
-		}))
-	end
-	table.insert(links, U.el("button", { key = "show", class = "ar-qa-link ar-bx-show", actions = { click = "bx-prompt" } }, {
-		U.icon(if st.show_prompt then "chev-up" else "chev-r"),
-		U.text("ar-qa-link-t", if st.show_prompt then "Hide the prompt your agent gets" else "Show the prompt your agent gets", "t"),
+	switch("area", "Its repositories are projects", string.format("%d active in the last 30 days, of %d", active, #repos), on, nil)
+	if not on or #repos == 0 then return end
+	local open = S.open[area.name] == true
+	table.insert(left, U.el("button", { key = "fold", class = "ar-qa-link", actions = { click = "bx-fold=" .. area.name } }, {
+		U.icon(if open then "chev" else "chev-r"), U.text("ar-qa-link-t", string.format("%d of %d are projects", included, #repos), "count"),
 	}))
-	table.insert(ask, U.div("ar-bx-chips", links, "links"))
-	if st.pane_error ~= nil then
-		table.insert(ask, U.text("ar-set-h ar-bx-bad", "No pane: " .. st.pane_error, "pane-err"))
-	end
-	local err = error_line(ROW.ask)
-	if err ~= nil then
-		table.insert(ask, err)
-	end
-	if st.show_prompt then
-		local text = B.prompt(ctx, view.mode, nil) .. "\n\n— then, as the user's message —\n" .. (if trim(describe) ~= "" then describe else "(your text)")
-		if run ~= nil and run.argv ~= nil then
-			text ..= "\n\n— the command —\n" .. table.concat(run.argv, " ")
+	if not open then return end
+	-- A repository that agents or a Tern session already make a project
+	-- says so: its switch only matters once that card goes.
+	local carded: { [string]: boolean } = {}
+	if ctx.list ~= nil then
+		for _, p in require("./model").projects(ctx.list, ctx.now) do
+			if p.cwd ~= nil then carded[p.cwd] = true end
 		end
-		table.insert(ask, U.text("ar-bx-prompt", text, "prompt"))
 	end
-	table.insert(body, U.el("div", { key = "row-" .. ROW.ask, class = "ar-set ar-bx-set ar-bx-rule" }, { U.div("ar-set-b ar-bx-col", ask, "r") }))
+	for _, repo in repos do
+		local activity = if (repo.s or 0) > 0 then U.plural(repo.s :: number, "session", "sessions") .. (if repo.l then ", last " .. repo.l else "") else "no session"
+		if repo.t > 0 then activity ..= " · commit " .. require("./model").age(math.max(ctx.now - repo.t, 0)) end
+		if carded[repo.c] then activity ..= " · a project already" end
+		switch("repo", repo.n, short(repo.c) .. " · " .. activity, RP.included(choices, repo, ctx.now), repo)
+	end
 end
 
 local function retained_info(): any
@@ -1275,13 +1048,7 @@ end
 local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local S = B.S
 	local writable = view.writable
-	if S.replaced ~= nil and writable then
-		local rp = S.replaced
-		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "Your agent's list: " .. rp.count .. (if rp.count == 1 then " folder" else " folders") .. " first" .. (if rp.note ~= nil then " · " .. rp.note else ""), "t"),
-			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-restore" } }, { U.text("ar-qa-link-t", "Put the old list back", "t") }),
-		}))
-	elseif S.removed ~= nil and writable then
+	if S.removed ~= nil and writable then
 		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
 			U.text("ar-qa-head-t", "Removed " .. S.removed.name, "t"),
 			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
@@ -1289,22 +1056,25 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	end
 	local areas = B.areas(view)
 	local def = default(view, areas)
+	local choices = RP.read(view.reg.tree)
+	-- The last walk only: a fresh walk of the home folder is too slow for a
+	-- render (regex mode and ↻ walk; the counts follow them).
+	local walk = if walk_cache ~= nil then walk_cache.result else nil
 	local count = #view.reg.areas
 	for n, d in view.reg.areas do
 		local f = S.field
 		local projects_folder = projects_folder_of(d)
-		local left: { any } = {
-			U.div("ar-set-r", {
-				edit_field("name-" .. n, "Name", d.name, true, not writable),
-				edit_field("path-" .. n, "~/…", projects_folder or "", true, not writable),
-			}, "pair"),
+		local pair = {
+			edit_field("name-" .. n, "Name", d.name, true, not writable),
+			edit_field("path-" .. n, "~/…", projects_folder or "", true, not writable),
 		}
+		local left: { any } = {}
 		if f ~= nil and (f.id == "name-" .. n or f.id == "path-" .. n) and f.bad then
 			table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 		elseif projects_folder == nil then
 			table.insert(left, U.text("ar-set-h ar-bx-bad", "No valid folder: it matches nothing", "bad"))
 		else
-			table.insert(left, held_line(ctx, projects_folder, walk_cache and walk_cache.result))
+			table.insert(left, held_line(ctx, projects_folder, walk))
 		end
 		local notes: { string } = {}
 		if view.pending[d.name] then
@@ -1339,17 +1109,16 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(side, U.ibutton("down", "arrow-down", "Move it down", if n < count then "bx-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
 			table.insert(side, U.ibutton("del", "trash", "Remove the area (the folder stays)", "bx-del=" .. n, "ar-qa-del"))
 		end
-		-- The controls go on a line of their own under the fields, so a phone
-		-- keeps the fields wide.
-		if #side > 0 then
-			table.insert(left, U.div("ar-set-r", side, "side"))
-		end
+		-- Let the controls wrap together so a phone keeps the fields wide.
+		if #side > 0 then table.insert(pair, U.div("ar-set-r", side, "side")) end
+		table.insert(left, 1, U.div("ar-set-r ar-bx-pair", pair, "pair"))
+		if not d.no_projects_folder then repo_rows(ctx, view, d, choices, left) end
 		table.insert(body, row(ROW.list + n, "ar-bx-rule" .. (if n == 1 then " is-first" else ""), {
 			U.div("ar-set-b ar-bx-col", left, "r"),
 		}))
 	end
 	if writable then
-		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ Add an area: ~/… or /…", nil, true) }, "w") }
+		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ Add an area: ~/…", nil, true) }, "w") }
 		local f = S.field
 		if f ~= nil and f.id == "add" and f.bad then
 			table.insert(add_kids, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
@@ -1374,7 +1143,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #outside > 0 then
-		table.insert(body, U.text("ar-set-h", "Known projects in no area (" .. #outside .. "): " .. some(outside, 12), "outside"))
+		table.insert(body, U.text("ar-set-h", "Not in an area: " .. some(outside, 12), "outside"))
 	end
 end
 
@@ -1385,8 +1154,8 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local draft = if f ~= nil and f.id == "pattern" then f.buf.text else (S.draft or view.pattern)
 	local c = B.check(ctx, draft, walk)
 	local left: { any } = {
-		U.text("ar-set-l", "Pattern", "l"),
-		U.div("ar-set-r", { edit_field("pattern", "A pattern, e.g. ~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
+		U.text("ar-set-l", "Regex", "l"),
+		U.div("ar-set-r", { edit_field("pattern", "E.g. ~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
 	}
 	if f ~= nil and f.id == "pattern" and f.bad then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
@@ -1415,7 +1184,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 				text = m .. " · " .. held .. " · " .. n,
 			}))
 		end
-		table.insert(left, U.text("ar-set-h", "Each folder · known projects · omp sessions; in colour: an area already", "legend"))
+		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions; coloured: already an area", "legend"))
 		table.insert(left, U.div("ar-bx-chips", chips, "m"))
 		if trim(draft) == view.pattern and have < #c.matches and view.writable then
 			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = { click = "bx-sync" } }, {
@@ -1423,7 +1192,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			}))
 		end
 		if #c.outside > 0 then
-			table.insert(left, U.text("ar-set-h", "Known projects it misses (" .. #c.outside .. "): " .. some(c.outside, 12), "out"))
+			table.insert(left, U.text("ar-set-h", "Misses: " .. some(c.outside, 12), "out"))
 		end
 	end
 	local err = error_line(ROW.pattern)
@@ -1442,9 +1211,9 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #others > 0 then
-		table.insert(left, U.text("ar-set-h", "Also areas, not from the pattern (list mode edits them): " .. some(others, 8), "others"))
+		table.insert(left, U.text("ar-set-h", "Also areas (edit in the list): " .. some(others, 8), "others"))
 	end
-	table.insert(left, U.text("ar-set-h ar-bx-dialect", "The dialect: . [a-z] [^/] \\w \\d * + ? ( | ); the whole path must match; ~ is the home folder", "dia"))
+	table.insert(left, U.text("ar-set-h ar-bx-dialect", ". [a-z] [^/] \\w \\d * + ? ( | ) · the whole path · ~ is home", "dia"))
 	table.insert(left, U.el("button", { key = "walk", class = "ar-qa-link", actions = { click = "bx-walk" } }, {
 		U.text("ar-qa-link-t", "Simul's walk: " .. #walk.folders .. " folders, " .. Walk.DEPTH .. " levels" .. (if walk.cut then ", cut at " .. Walk.MAX else "") .. " · walk again", "t"),
 	}))
@@ -1456,8 +1225,15 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local body: { any } = {}
-	table.insert(body, U.el("div", { key = "note", class = "ar-qa-head" }, {
-		U.text("ar-qa-head-t", "A new project goes in an area’s projects folder: the one you used last unless you pick another; the areas file also serves omp and your scripts; the repos layer reads every area with a projects folder", "t"),
+	table.clear(S.switches)
+	table.insert(body, row(ROW.agent, "ar-bx-rule", {
+		U.div("ar-set-b", {
+			U.text("ar-set-l", "Set up with an agent", "l"),
+			U.text("ar-set-h", "omp looks at your folders and writes the areas with you; it can tidy folders too, if you agree", "h"),
+		}, "b"),
+		U.el("button", { key = "go", class = "ar-btn" .. (if view.path then " is-primary" else " is-off"), actions = if view.path then { click = "bx-start" } else nil }, {
+			U.icon("sparkle"), U.text("ar-btn-l", "Start", "l"),
+		}),
 	}))
 	if view.path == nil or not view.writable then
 		local why = view.readonly or view.off or "The areas file is off"
@@ -1471,35 +1247,35 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	end
 	if view.writable then
 		table.insert(body, row(ROW.mode, "ar-bx-rule", {
-			U.div("ar-set-b", {
+			U.div("ar-set-r", {
 				U.text("ar-set-l", "The areas are", "l"),
-				U.text("ar-set-h", if view.mode == "list" then "The folders you type here, in order" else "The folders a pattern matches, written as areas on ⏎", "h"),
+				U.ibutton("file", "info", "Saved in " .. short(view.path :: string) .. ", shared with agent-areas and omp" .. (if view.exists then "" else " · your first change makes it"), nil),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
 				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-primary" else ""), title = "Type the folders" }),
-				U.button("pattern", "A pattern", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-primary" else ""), title = "The folders a pattern matches" }),
+				U.button("pattern", "A regex", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-primary" else ""), title = "A regular expression over folder paths (Simul's subset: . [a-z] [^/] \\w \\d * + ? ( | ))" }),
 			}, "seg") }, "r"),
 		}))
 		local err = error_line(ROW.mode)
 		if err ~= nil then
 			table.insert(body, err)
 		end
-		ask_block(ctx, view, body)
 	end
-	if view.mode == "list" or not view.writable then
+	if view.mode == "list" then
 		list_page(ctx, view, body)
 	else
 		pattern_page(ctx, view, body)
 	end
-	local foot = "The areas file: " .. (if view.path ~= nil then short(view.path) else "off") .. (if not view.exists and view.path ~= nil then " (no file yet: your first change makes it)" else "") .. (if S.saving then " · saving…" else "")
-	table.insert(body, U.text("ar-set-h", foot, "foot"))
+	if S.saving then table.insert(body, U.text("ar-set-h", "Saving…", "foot")) end
+	local err = error_line(ROW.list)
+	if err then table.insert(body, err) end
 	return body
 end
 
--- The repos layer ---------------------------------------------------------------------------
+-- Repository discovery ---------------------------------------------------------------------------
 
--- Every area's folders, when it has a projects folder, `~` expanded, colon-separated (tools/layers.sh).
--- With no projects folders, return nil so the host uses the older roots, as the new-project step does.
+-- Every area's folders when it has a projects folder, `~` expanded, colon-separated (tools/layers.sh).
+-- With no area folders, return nil so the host uses the older roots, as the new-project step does.
 function B.layer_roots(project_root: string?, roots: string?): string?
 	local view = Store.view(get_io(), Store.seed_entries(project_root, roots, B.home()), B.home())
 	local out: { string } = {}

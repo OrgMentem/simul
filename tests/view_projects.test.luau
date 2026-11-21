@@ -10,6 +10,7 @@
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
+local Model = require("../lib/model")
 local Mark = require("../lib/project_mark")
 local Route = require("../lib/route")
 local U = require("../lib/ui")
@@ -237,7 +238,7 @@ do
 	for _, child in raven.c do
 		table.insert(keys, child.p.key)
 	end
-	check("lines: the head and closed editor, then agents in lane order", table.concat(keys, ",") == "head,new,a104,a105", table.concat(keys, ","))
+	check("lines: the head and folder-keyed editor, then agents in lane order", table.concat(keys, ",") == "head,keep-new-here=%2Fwork%2Fraven-kit,a104,a105", table.concat(keys, ","))
 end
 
 -- The plus opens the form in the project's directory; the unknown project has none.
@@ -257,7 +258,7 @@ do
 		end
 	end
 	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
-	local closed = Fake.path(many_root, box_path(many_root, 1) .. ".new") :: Fake.Node
+	local closed = Fake.path(many_root, box_path(many_root, 1) .. ".keep-new-here=%2Fwork%2Fcharlie") :: Fake.Node
 	check("plus: the closed editor already exists at the stable path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
 	check("an unfolded card: no counts and no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
@@ -266,7 +267,7 @@ end
 -- The plus overlay never becomes an inline composer, including with a form open.
 do
 	local ctx = ctx_of(sample.list)
-	local path = box_path(tree(ctx), 3) .. ".new"
+	local path = box_path(tree(ctx), 3) .. ".keep-new-here=%2Fwork%2Fraven-kit"
 	for _, step in { 1, 2 } do
 		local sheet = Route.sheet("new")
 		local extra = Route.extra(sheet) :: any
@@ -281,7 +282,6 @@ do
 		check("plus: the card keeps its button while the form is open", Fake.act(Fake.path(root, box_path(root, 3) .. ".head.plus") :: Fake.Node) == "new-here=/work/raven-kit")
 		check("plus: no pending line without a resume", #Fake.by_class(root, "ar-pres") == 0)
 	end
-	check("plus: the box index maps focus to its directory", Projects.cwd_of(ctx.list, 3, NOW) == "/work/raven-kit")
 end
 
 -- The header.
@@ -625,7 +625,7 @@ do
 		#kids == 3 and kids[3].p.key == "past" and Fake.by_key(kids[3], "older") ~= nil and Fake.text(kids[3]):find("Draw the map tiles", 1, true) ~= nil
 	)
 	local alpha = Fake.path(place_root, box_path(place_root, 2)) :: Fake.Node
-	check("places: with no past session the card has its header and closed editor", #(alpha.c or {}) == 2 and Fake.has_class(Fake.by_key(alpha, "new"), "is-closed"))
+	check("places: with no past session the card has its header and closed editor", #(alpha.c or {}) == 2 and Fake.has_class(Fake.by_class(alpha, "ar-pnew")[1], "is-closed"))
 	local order = Projects.order(ctx)
 	check("places: j/k reach a place's past line", #order == 2 and order[1].pane == 1 and order[2].file == "/s/-work-zeta-site/2.jsonl")
 	local alone = list_of({})
@@ -653,7 +653,7 @@ do
 	local i_alpha, i_beta = table.find(names, "alpha") :: number, table.find(names, "beta") :: number
 	local alpha = Fake.path(fold_root, box_path(fold_root, i_alpha)) :: Fake.Node
 	local head = Fake.by_key(alpha, "head") :: Fake.Node
-	check("fold: a folded card keeps its header and closed plus field", Fake.has_class(alpha, "is-folded") and #(alpha.c or {}) == 2 and (alpha.c or {})[1] == head and Fake.has_class(Fake.by_key(alpha, "new"), "is-closed"))
+	check("fold: a folded card keeps its header and closed plus field", Fake.has_class(alpha, "is-folded") and #(alpha.c or {}) == 2 and (alpha.c or {})[1] == head and Fake.has_class(Fake.by_class(alpha, "ar-pnew")[1], "is-closed"))
 	local said = Fake.text(Fake.by_key(head, "fold"))
 	check("fold: its header counts the agents it hides and those that need you", string.find(said, "3 agents", 1, true) ~= nil and string.find(said, "1 needs you", 1, true) ~= nil, said)
 	check("fold: the warning colour is the need's alone", #Fake.by_class(head, "ar-pfold-need") == 1 and Fake.text(Fake.by_class(head, "ar-pfold-need")[1]) == "1 needs you")
@@ -830,7 +830,6 @@ end
 -- mark and the name open it; a pin puts the card first, the colour setting
 -- changes the card's colour and the primary folder is where the plus starts.
 do
-	local Model = require("../lib/model")
 	local function with(settings: { [string]: any }): C.ViewCtx
 		local ctx = ctx_of(sample.list)
 		ctx.settings = table.clone(SETTINGS)
@@ -887,6 +886,7 @@ do
 	local kroot = tree(known)
 	local kplus = Fake.by_key(Fake.path(kroot, box_path(kroot, table.find(box_names(kroot), "raven-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
 	check("primary: one of the project's own folders moves the plus there", Fake.act(kplus) == "new-here=/work/raven-kit-2")
+	check("primary: the tap field uses the same chosen folder", Fake.by_key(kroot, "keep-new-here=%2Fwork%2Fraven-kit-2") ~= nil and Projects.has_plus(known, "/work/raven-kit-2") and not Projects.has_plus(known, "/work/raven-kit"))
 	for _, a in (known.list :: C.List).agents do
 		a.home = nil
 	end
@@ -1021,7 +1021,6 @@ end
 
 -- Project layers are optional facts, not replacement project cards.
 do
-	local Layers = require("../lib/layers")
 	local ctx = ctx_of(list_of({ agent(1, "idle", "alpha") }))
 	local git: C.LayerGit = { b = "main", def = true, d = 0, a = 0, t = NOW - 3600 }
 	local facts_alpha: C.LayerFacts = { bits = { { text = "P0 1", tone = "bad" }, { text = "P1 2" }, { text = "7 open", tone = "strong" } }, title = "7 open tickets · 3 opened this week" }
@@ -1124,15 +1123,15 @@ do
 		return table.concat(out, ",")
 	end
 	ctx.ui.layers.git = true
-	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,history,git,forge,repos,health,context", names())
+	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,history,git,forge,health,context", names())
 	ctx.layers.providers = { tracker }
-	check("layers: the list follows your order; the rest keep theirs", names() == "agents,history,git,forge,tracker,repos,health,context", names())
+	check("layers: the list follows your order; the rest keep theirs", names() == "agents,history,git,forge,tracker,health,context", names())
 	ctx.ui.layer_order = nil
-	check("layers: agents and history lead, a provider sits after git, before health, context and forge", names() == "agents,history,git,tracker,health,context,forge,repos", names())
+	check("layers: agents and history lead, a provider sits after git, before health, context and forge", names() == "agents,history,git,tracker,health,context,forge", names())
 	local button = Fake.by_key(Top.layers(ctx), "Layers") :: Fake.Node
-	check("layers: the top row has one layers button, which counts the layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("6", 1, true) ~= nil)
+	check("layers: the top row counts only the visible layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("5", 1, true) ~= nil)
 	ctx.layers.have = { forge = false }
-	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,health,context,repos", names())
+	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,health,context", names())
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
 	ctx.ui.layer_views = { git = { head = { "branch" } } }
@@ -1142,55 +1141,52 @@ do
 	tracker.dirs = {}
 	forge.pr, forge.is = 0, 0
 	check("layers: no provider facts and no open PRs or issues means no row", row_of("tracker") == nil and row_of("forge") == nil)
-	ctx.layers.repos = {
+	ctx.layers.repos = { { n = "unselected", c = "/work/unselected", t = NOW } }
+	ctx.repo_projects = Model.named_repos(ctx.list :: C.List, {
 		{ n = "alpha", c = "/work/alpha", t = NOW },
-		{ n = "fresh", c = "/work/fresh", t = NOW - 60 },
-		{ n = "old", c = "/work/old", t = NOW - Layers.RECENT_S - 1 },
-	}
-	-- Read the rendered path rather than relying on a separate path builder.
-	local function repo_editor_path(cwd: string): string?
-		local function visit(node: Fake.Node, parent: string): string?
-			local key = node.p.key
-			local path = parent .. (if parent ~= "" then "." else "") .. tostring(key)
-			if node.k == "editor" and Projects.repo_cwd_of_path(ctx, path) == cwd then return path end
-			for _, child in node.c or {} do
-				local found = visit(child, path)
-				if found ~= nil then return found end
-			end
-			return nil
-		end
-		return visit(tree(ctx), "")
-	end
-	local function repo_cards(): number
-		return #Fake.all(tree(ctx), function(n) return Fake.has_class(n, "is-repo") end)
-	end
-	check("repos: card folders stay out", repo_editor_path("/work/alpha") == nil)
-	check("repos: each recent repo is a card of its own; an old one is quiet and has none", repo_cards() == 1 and repo_editor_path("/work/old") == nil and Fake.by_key(tree(ctx), "repos") == nil)
-	local path = repo_editor_path("/work/fresh") :: string
-	local overlay = Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node
-	check("repos: the closed plus contains only an empty editor", Fake.has_class(overlay, "is-closed") and overlay.c ~= nil and #overlay.c == 1 and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "")
-	local fresh_row = Fake.find(tree(ctx), function(n) return Fake.act(n) == "git=/work/fresh" end)
-	check("repos: a tap on a repo's line opens it in the git block; its plus opens the form", fresh_row ~= nil and Fake.act(Fake.by_key(fresh_row :: Fake.Node, "plus")) == "new-here=/work/fresh")
+		{ n = "fresh", c = "/work/fresh", t = 0 },
+	})
+	local root = tree(ctx)
+	local path = box_path(root, 2)
+	local card = Fake.path(root, path) :: Fake.Node
+	check("chosen repositories use project cards; duplicate and unselected folders add none", box_count(root) == 2 and Fake.by_key(card, "name").p.text == "fresh")
+	check("a repository uses the project header and plus", Fake.act(Fake.by_key(card, "head")) == "fold=p:fresh" and Fake.act(Fake.by_key(card, "plus")) == "new-here=/work/fresh")
+	check("the project editor resolves the repository folder", Fake.path(root, path .. ".keep-new-here=%2Fwork%2Ffresh.editor") ~= nil and Projects.has_plus(ctx, "/work/fresh"))
 	ctx.layers.git["/work/fresh"] = { b = "spike", def = false, d = 1, a = 0, t = NOW - 60 }
-	fresh_row = Fake.find(tree(ctx), function(n) return Fake.act(n) == "git=/work/fresh" end)
-	check("repos: a repo's line has no rows, so it shows git's row facts", labels_of(Fake.by_key(fresh_row :: Fake.Node, "w-git")) == "spike|●1")
-	ctx.ui.sheet = Route.sheet("new")
-	local extra = Route.extra(ctx.ui.sheet :: C.Sheet) :: any
-	extra.step = 2
-	extra.form = { cwd = "/work/fresh", prompt = { text = "go", cursor = 2 } }
-	check("repos: the form leaves its plus editor closed at the same path", repo_editor_path("/work/fresh") == path and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "" and Fake.has_class(Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node, "is-closed"))
-	ctx.ui.sheet = nil
-	check("repos: only an exact editor path resolves", Projects.repo_cwd_of_path(ctx, path .. ".other") == nil)
-	local moved = string.gsub(path, "%.c(%d+)%.", function(n: string): string return ".c" .. tostring(n == "1" and 2 or 1) .. "." end, 1)
-	check("repos: a plus tap still resolves after a poll moved the card to another column", Projects.repo_cwd_of_path(ctx, moved) == "/work/fresh")
-	ctx.ui.search = { text = "alpha", cursor = 5 }
-	check("repos: an active search hides the cards and their paths", repo_cards() == 0 and Projects.repo_cwd_of_path(ctx, path) == nil)
-	ctx.ui.search = nil
+	ctx.ui.pivot = "layer"
+	ctx.ui.layer_views = { git = { shape = "list" } }
+	root = tree(ctx)
+	check("a repository's git layer row opens the project page", Fake.find(root, function(n) return Fake.act(n) == "page-open=fresh" end) ~= nil)
+	check("the layer pivot has no Repos card", Fake.by_key(root, "l-repos") == nil)
+	ctx.ui.pivot, ctx.ui.layer_views = nil, nil
 	ctx.ui.layers = {}
-	check("layers: off chips render no facts", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and repo_cards() == 0)
+	check("layers: off chips render no facts and leave the repository project", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and box_count(tree(ctx)) == 2)
 	ctx.ui.layers = { git = true, tracker = true, forge = true, repos = true }
 	ctx.layers = nil
-	check("layers: missing layer data renders nothing", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and repo_cards() == 0)
+	check("layers: missing layer data does not hide projects", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and box_count(tree(ctx)) == 2)
+end
+
+-- A repository can share a basename with an agent's project without sharing its card state.
+do
+	local list = list_of({ agent(101, "idle", "alpha") })
+	local ctx = ctx_of(list)
+	ctx.repo_projects = Model.named_repos(list, { { n = "alpha", c = "/side/alpha", t = NOW } })
+	local name = "alpha (side)"
+	ctx.settings = table.clone(SETTINGS)
+	ctx.settings.pins = { [name] = true }
+	ctx.ui.folded = { [name] = true }
+	local root = tree(ctx)
+	local original = assert(Fake.path(root, box_path(root, 1)))
+	local chosen = assert(Fake.path(root, box_path(root, 2)))
+	check("duplicate basename: only the chosen card folds and moves first",
+		Fake.has_class(chosen, "is-folded") and Fake.has_class(chosen, "ar-ord-1")
+		and not Fake.has_class(original, "is-folded") and Fake.has_class(original, "ar-ord-2"))
+	local page = require("../lib/v_page").project(ctx, name)
+	check("duplicate basename: the chosen card opens a page for its own folder",
+		Fake.act(Fake.by_key(chosen, "name")) == "page-open=" .. name and page ~= nil and page.cwd == "/side/alpha")
+	ctx.ui.search = { text = name, cursor = #name }
+	local result = assert(require("../lib/search").derive(list, {}, ctx.ui, NOW, nil, nil, nil, ctx.repo_projects))
+	check("duplicate basename: the qualified name finds only its own card", result.projects[name] ~= nil and result.projects.alpha == nil)
 end
 
 -- An agent of another Tern window (`all_windows`) has its window's tag on its

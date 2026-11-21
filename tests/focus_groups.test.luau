@@ -4,7 +4,7 @@
 local C = require("../lib/contracts")
 local Areas = require("../lib/areas")
 local Fake = require("./helpers/fake_ui")
-local Layers = require("../lib/layers")
+local RP = require("../lib/repo_projects")
 local Model = require("../lib/model")
 local Projects = require("../lib/v_projects")
 local Search = require("../lib/search")
@@ -28,7 +28,7 @@ local function equal(a, b)
 end
 local REG = [[{"version":1,"areas":[
 {"name":"dev","paths":["/work"]},
-{"name":"oss","paths":["/work/shared","/oss"],"projects_folder":false},
+{"name":"oss","paths":["/work/shared","/oss"]},
 {"name":"pim","paths":["/personal"]},
 {"name":"empty","paths":["/empty"]}
 ]}]]
@@ -66,12 +66,16 @@ local function fixture(view)
 		{ n = "repo-oss", c = "/oss/repo", t = NOW },
 		{ n = "repo-personal", c = "/personal/repo", t = NOW },
 		{ n = "repo-none", c = "/unlisted", t = NOW },
-		{ n = "repo-old", c = "/empty/old", t = NOW - Layers.RECENT_S - 1 },
+		{ n = "repo-old", c = "/empty/old", t = NOW - RP.ACTIVE_S - 1 },
 	}, git = {}, forge = {}, providers = {}, have = { forge = false } }
 	local roster = { list = list, ui = ui }
 	local settings = { domain_focus = true,
 		sound = false, all_windows = false, quiet = false, actions = C.default_actions() }
 	local function context()
+		local areas = Areas.read(list.focus_areas_file)
+		roster.raw_repo_projects = RP.chosen(areas.areas, layers.repos, {
+			areas = { dev = true, oss = true, pim = true, empty = true }, inc = {}, out = {},
+		}, "/test", NOW)
 		Search.refresh(roster, past, layers, NOW, true)
 		local filtered = roster.filtered
 		return { list = Search.current(roster, NOW), raw_list = list, ui = ui, settings = settings, now = NOW,
@@ -79,6 +83,7 @@ local function fixture(view)
 			visible = if filtered then filtered.list else nil, matched_projects = if filtered then filtered.projects else nil,
 			past = if filtered then filtered.past else roster.focus_past or past,
 			layers = roster.focus_layers or layers,
+			repo_projects = roster.repo_projects,
 			focus_folders = if roster.focus_folders then roster.focus_folders.folders else nil,
 			focus_areas_file = if roster.focus_folders then roster.focus_folders.reg else nil }
 	end
@@ -95,7 +100,7 @@ end
 local function placement(root, project)
 	for _, group in Fake.by_class(root, "ar-pgroup") do
 		for _, card in Fake.by_class(group, "ar-pbox") do
-			if not Fake.has_class(card, "is-repos") and not Fake.has_class(card, "is-repo") and Fake.by_key(card, "head").c ~= nil then
+			if not Fake.has_class(card, "is-other") then
 				local name = Fake.by_key(Fake.by_key(card, "head"), "name")
 				if name and name.p.text == project then return Fake.by_key(group, "head").c[1].p.text end
 			end
@@ -114,49 +119,45 @@ local function node_path(root, target)
 	end)
 	return path
 end
+local function plus_target(label, card)
+	local plus = Fake.by_key(card, "plus")
+	local overlay = Fake.by_class(card, "ar-pnew")[1]
+	if not plus then
+		check(label .. ": no tap field without a plus", overlay == nil)
+		return nil
+	end
+	local act = Fake.act(plus)
+	local cwd = string.match(act, "^new%-here=(.+)$")
+	check(label .. ": the tap field names the button's folder",
+		cwd ~= nil and overlay and overlay.p.key == U.action_field("", act).p.key and Fake.by_key(overlay, "editor"))
+	return cwd
+end
+
 -- Every scenario checks uniqueness, nonempty headers and actual reveal paths.
 local function inspect(label, ctx)
 	local root = tree(ctx)
-	local seen, repos, n = {}, {}, 0
+	local seen, folders, n = {}, {}, 0
 	for _, group in Fake.by_class(root, "ar-pgroup") do
 		local cards = Fake.by_class(group, "ar-pbox")
 		check(label .. ": no empty header " .. group.p.key, #cards > 0)
 		local count = 0
 		for _, card in cards do
-			if not Fake.has_class(card, "is-repos") and not Fake.has_class(card, "is-repo") then
+			if not Fake.has_class(card, "is-other") then
 				check(label .. ": unique card " .. card.p.key, not seen[card.p.key])
 				seen[card.p.key], count, n = true, count + 1, n + 1
-				local editor = Fake.by_key(Fake.by_key(card, "new"), "editor")
-				if editor then
-					local index = tonumber(string.match(node_path(root, editor), "%.p(%d+)%.new%.editor$"))
-					check(label .. ": plus index resolves", index ~= nil and Projects.cwd_of(ctx.list, index, NOW, ctx) ~= nil)
-				end
+				local cwd = plus_target(label, card)
+				if cwd then folders[cwd] = true end
 			end
 		end
 		check(label .. ": project count", Fake.by_key(Fake.by_key(group, "head"), "count").p.text == tostring(count) .. (if count == 1 then " project" else " projects"))
-		-- In each column a repo's card never comes before a project card.
-		for _, column in Fake.by_class(group, "ar-pcol") do
-			local repo_seen = false
-			for _, card in column.c or {} do
-				if Fake.has_class(card, "is-repo") then repo_seen = true
-				else check(label .. ": repos follow projects", not repo_seen) end
-			end
-		end
-		for _, row in Fake.by_class(group, "ar-rline") do
-			local path = node_path(root, Fake.by_key(row, "editor"))
-			local cwd = Projects.repo_cwd_of_path(ctx, path)
-			check(label .. ": repo exact editor path", cwd ~= nil and Projects.repo_cwd_of_path(ctx, path .. ".other") == nil)
-			check(label .. ": repo once", not repos[cwd])
-			repos[cwd] = true
-		end
 	end
 	local expected = 0
-	for _, project in Model.projects(ctx.list, NOW) do
+	for _, project in Model.projects(ctx.list, NOW, ctx.repo_projects) do
 		if ctx.matched_projects == nil or ctx.matched_projects[project.name] ~= nil then expected += 1 end
 	end
 	check(label .. ": every project once", n == expected)
 	for _, entry in Projects.order(ctx) do check(label .. ": reveal resolves", Fake.path(root, entry.path) ~= nil) end
-	return root, repos
+	return root, folders
 end
 
 local overridden = fixture({"dev"})
@@ -179,20 +180,10 @@ check("union of agent memberships", placement(root, "union") == "dev")
 check("past-only uses folder", placement(root, "past-only") == "dev")
 check("worktree uses poll membership", placement(root, "worktree") == "dev")
 check("no-area and remote are last", placement(root, "scratch") == "No area" and placement(root, "remote") == "No area")
-check("repo excludes existing project", not repos["/work/shared"])
-check("all repo groups present", repos["/work/repo"] and repos["/oss/repo"] and repos["/personal/repo"] and repos["/unlisted"])
-local function repo_group(root, cwd)
-	for _, group in Fake.by_class(root, "ar-pgroup") do
-		if Fake.find(group, function(node) return Fake.act(node) == "git=" .. cwd end) then
-			return Fake.by_key(group, "head").c[1].p.text
-		end
-	end
-	return nil
-end
-check("repo shared membership follows areas file order", repo_group(root, "/work/shared/repo") == "dev")
-check("repo own area", repo_group(root, "/oss/repo") == "oss")
-check("repo no area", repo_group(root, "/unlisted") == "No area")
-check("an old repo is quiet: no card and no area header of its own", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
+check("an existing project does not gain a duplicate card", #Fake.all(root, function(node) return Fake.act(node) == "fold=p:shared" end) == 1)
+check("selected repo projects use the first matching area", placement(root, "repo-shared") == "dev" and placement(root, "repo-oss") == "oss")
+check("a repository outside all areas has no project", not repos["/unlisted"])
+check("an old unselected repository adds no project or area header", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
 
 for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 	local f = fixture(view)
@@ -203,7 +194,7 @@ for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 		check("first matching areas file area in view", placement(focused, "shared") == (if #view == 1 then "oss" else "dev"))
 		check("past folder follows view", placement(focused, "past-only") == (if #view == 1 then "oss" else "dev"))
 		check("focused no-area cards stay", placement(focused, "scratch") == "No area" and placement(focused, "remote") == "No area")
-		check("focused repo outside view hides, no-area repo stays", not shown["/personal/repo"] and shown["/unlisted"])
+		check("focus hides nonmember repositories and keeps members", not shown["/personal/repo"] and shown["/oss/repo"])
 	else
 		check("only personal group and no area", names(focused) == "pim,No area" and placement(focused, "shared") == nil)
 	end
@@ -234,7 +225,10 @@ check("engaged unknown stays in no area", placement(inspect("engaged no area", e
 local filtered = fixture(nil)
 filtered.ui.search = { text = "past-only", cursor = 9 }
 local searched = inspect("search", filtered.context())
-check("search omits empty area headers and repo cards", names(searched) == "dev" and #Fake.by_class(searched, "is-repo") == 0)
+check("search omits empty area headers", names(searched) == "dev" and placement(searched, "repo-dev") == nil)
+filtered.ui.search.text = "repo-personal"
+local matched = inspect("repository project search", filtered.context())
+check("search finds a repository without agents", names(matched) == "pim" and placement(matched, "repo-personal") == "pim")
 filtered.ui.search.text = "nothing-matches"
 local no_match = inspect("empty search", filtered.context())
 check("empty search retains existing empty state", string.find(Fake.text(no_match), "The filter hides projects", 1, true) ~= nil)
@@ -275,15 +269,15 @@ local reordered = fixture(nil)
 reordered.list.focus_areas_file = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
 check("areas file reorder changes first match", placement(inspect("areas file reorder", reordered.context()), "shared") == "oss")
 
--- A repeated layer row cannot duplicate a repo, its key or its plus editor.
+-- Duplicate discoveries cannot duplicate a project card or its editor.
 local duplicates = fixture(nil)
 table.insert(duplicates.layers.repos, copy(duplicates.layers.repos[2]))
 inspect("duplicate repo input", duplicates.context())
 
--- Areas file areas without cards never acquire a header just by existing.
+-- An obsolete chip setting does not change the selected repositories.
 local cards_only = fixture(nil)
 cards_only.ui.layers.repos = nil
-check("empty areas file area omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,No area")
+check("obsolete chip has no effect", equal(root, inspect("no repos chip", cards_only.context())))
 
 -- Group ownership comes from all the live rows, not the project's folder.
 -- Repos and past-only cards use the prepared folder cache, not the poll's
@@ -295,8 +289,7 @@ cached_ctx.focus_folders["/work/shared/past"] = { "pim" }
 cached_ctx.focus_folders["/work/repo"] = { "pim" }
 local cached_root = inspect("prepared folder cache", cached_ctx)
 check("prepared past folder wins", placement(cached_root, "past-only") == "pim")
-local pim = Fake.by_key(cached_root, "g-pim")
-check("prepared repo folder wins", Fake.find(pim, function(node) return Fake.act(node) == "git=/work/repo" end) ~= nil)
+check("prepared repo folder wins", placement(cached_root, "repo-dev") == "pim")
 check("live rows do not use folder fallback", placement(cached_root, "remote") == "No area")
 
 local per_group = fixture(nil)
@@ -332,12 +325,6 @@ check("off exact navigation parity", equal(old_order, Projects.order(off_ctx)))
 for _, entry in Projects.order(off_ctx) do
 	check("off navigation resolves in rendered tree", Fake.path(off_tree, entry.path) ~= nil)
 end
-for _, row in Fake.by_class(off_tree, "ar-rline") do
-	local path = node_path(off_tree, Fake.by_key(row, "editor"))
-	local action = Fake.act(Fake.by_key(row, "row"))
-	check("off repo editor resolves exact folder", Projects.repo_cwd_of_path(off_ctx, path) == string.sub(action, 5))
-	check("off repo rejects extended path", Projects.repo_cwd_of_path(off_ctx, path .. ".other") == nil)
-end
 check("off no headers", #Fake.by_class(off_tree, "ar-pgroup") == 0)
 check("off no areas file read or lookup", reads == 0 and which == 0)
 Areas.read, Areas.which = original_read, original_which
@@ -348,8 +335,6 @@ flat.settings.pins = { personal = true }
 local flat_ctx = flat.context()
 check("area grouping defaults on", Projects.GROUP_BY_AREA == true)
 local grouped_tree = tree(flat_ctx)
-local grouped_repo = Fake.by_class(grouped_tree, "ar-rline")[1]
-local grouped_repo_path = node_path(grouped_tree, Fake.by_key(grouped_repo, "editor"))
 local flat_baseline = table.clone(flat_ctx)
 flat_baseline.settings = table.clone(flat_ctx.settings)
 flat_baseline.settings.domain_focus = false
@@ -368,21 +353,15 @@ for _, entry in flat_order do
 end
 for _, pane in { 1, 2, 3, 4, 5, 6, 8 } do check("flat focus keeps member or no-area " .. pane, shown[pane] == true) end
 check("flat focus hides nonmember 7", shown[7] == nil)
-check("flat repos each get their own card", #Fake.all(flat_tree, function(node)
-	return Fake.has_class(node, "ar-pbox") and Fake.has_class(node, "is-repo")
-end) == 4)
-local flat_repos = {}
-for _, row in Fake.by_class(flat_tree, "ar-rline") do
-	local path = node_path(flat_tree, Fake.by_key(row, "editor"))
-	local cwd = string.sub(Fake.act(Fake.by_key(row, "row")), 5)
-	flat_repos[cwd] = true
-	check("flat repo uses ordinary column path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.g%x+%.new%.editor$") ~= nil)
-	check("flat repo editor resolves exact folder", Projects.repo_cwd_of_path(flat_ctx, path) == cwd)
-	check("flat repo rejects extended path", Projects.repo_cwd_of_path(flat_ctx, path .. ".other") == nil)
+local folders = {}
+for _, card in Fake.by_class(flat_tree, "ar-pbox") do
+	local cwd = plus_target("flat focus", card)
+	local path = node_path(flat_tree, Fake.by_key(Fake.by_class(card, "ar-pnew")[1], "editor"))
+	check("flat editor uses an ordinary project path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.p%d+%.keep%-new%-here=[^.]+%.editor$") ~= nil)
+	folders[cwd] = true
 end
-check("flat repos retain focused members and no-area repos", flat_repos["/work/repo"] and flat_repos["/work/shared/repo"] and flat_repos["/personal/repo"] and flat_repos["/unlisted"])
-check("flat repos hide nonmembers", not flat_repos["/oss/repo"])
-check("flat repos reject obsolete grouped paths", Projects.repo_cwd_of_path(flat_ctx, grouped_repo_path) == nil)
+check("flat focus keeps selected repository projects", folders["/work/repo"] and folders["/work/shared/repo"] and folders["/personal/repo"])
+check("flat focus hides nonmembers and unselected repositories", not folders["/oss/repo"] and not folders["/unlisted"])
 Projects.GROUP_BY_AREA = true
 check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))
 

@@ -24,7 +24,6 @@ end
 local tracker = { id = "tracker", place = "row", own_rows = false, view = { shape = "table", facts = { "open", "p0" } } }
 local git = { id = "git", place = "row", own_rows = false, view = { shape = "list", facts = { "branch", "changed", "push" } } }
 local agents = { id = "agents", place = "row", own_rows = true, view = { shape = "list", facts = { "needs", "working", "idle" } } }
-local repos = { id = "repos", place = "cards", own_rows = false, view = { shape = "list" } }
 local ALL = { "list", "table", "bars" }
 local function list(t: { string }): string return table.concat(t, ",") end
 
@@ -48,7 +47,6 @@ do
 		local off = LayerViews.slots(ui, { id = "x", place = "row", view = { facts = { "a" }, place = "off" } })
 		return #off.head == 0 and #off.row == 0
 	end)())
-	check("repos has no slots", #LayerViews.slots(ui, repos).head == 0 and #LayerViews.slots(ui, repos).row == 0)
 	check("a fact can be in the header and the row at once", LayerViews.set(ui, "git", "head", "changed,push") and list(LayerViews.slots(ui, git).head) == "changed,push"
 		and list(LayerViews.slots(ui, git).row) == "branch,changed,push" and LayerViews.slots(ui, git).mine)
 	check("an emptied slot stays empty", LayerViews.set(ui, "git", "row", "") and #LayerViews.slots(ui, git).row == 0)
@@ -77,7 +75,7 @@ do
 	check("the first cannot go earlier, the last not later", LayerViews.moved(ids, "agents", -1) == nil and LayerViews.moved(ids, "forge", 1) == nil)
 	LayerViews.set(ui, "tracker", "order", up)
 	check("your order holds; a layer it does not name comes after, in its own order",
-		list(LayerViews.ordered(ui, { "agents", "history", "git", "tracker", "forge", "repos" })) == "agents,history,tracker,git,forge,repos")
+		list(LayerViews.ordered(ui, { "agents", "history", "git", "tracker", "forge", "ci" })) == "agents,history,tracker,git,forge,ci")
 	check("a layer that is gone drops out of the order", list(LayerViews.ordered(ui, { "git", "forge" })) == "git,forge")
 	check("a saved order reads back; junk reads as nil", list(LayerViews.read_order({ "git", "Bad id", "forge" }) :: { string }) == "git,forge" and LayerViews.read_order("x") == nil)
 end
@@ -124,12 +122,12 @@ end
 
 do
 	-- The phone's floating button and docked sheet, drawn from a view context.
-	local layers = { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = false } }
+	local layers = { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = true } }
 	local function ctx(ui: any): any
 		ui.view = "projects"
 		return { ui = ui, settings = {}, logos = {}, layers = layers, now = 0, list = nil, past = {} }
 	end
-	local phone = ctx({ settings_cols = 48, settings_rows = 51, layers = { git = true } })
+	local phone = ctx({ settings_cols = 48, settings_rows = 51, layers = { git = true, repos = true }, layer_order = { "repos" } })
 	local nodes = Sheet.floating(phone)
 	local root = U.div("app", nodes, "app")
 	local button = Fake.by_key(root, "button") :: Fake.Node
@@ -143,7 +141,8 @@ do
 	phone.ui.layers_open = true
 	root = U.div("app", Sheet.floating(phone), "app")
 	local git_chip = Fake.by_key(root, "git") :: Fake.Node
-	local forge_chip = Fake.by_key(root, "repos") :: Fake.Node
+	check("a saved Repos choice and order do not add a chip", Fake.by_key(root, "repos") == nil)
+	local forge_chip = Fake.by_key(root, "forge") :: Fake.Node
 	check("an on chip has a switch and a pen; an off chip only its switch",
 		Fake.act(Fake.by_key(git_chip, "t") :: Fake.Node) == "layer=git" and Fake.act(Fake.by_key(git_chip, "e") :: Fake.Node) == "layer-edit=git"
 			and Fake.by_key(forge_chip, "e") == nil)
@@ -158,10 +157,10 @@ do
 	side = U.div("app", Sheet.floating(mac), "app")
 	local git_row = Fake.by_key(side, "git") :: Fake.Node
 	check("in reorder mode each chip keeps its switch and pen and gets ↑ and ↓ beside it",
-		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:agents,git,history,health,context,repos"
-			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,history,health,git,context,repos")
+		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:agents,git,history,health,context,forge"
+			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,history,health,git,context,forge")
 	check("the first chip cannot go up, the last not down",
-		Fake.act(Fake.by_key(Fake.by_key(side, "agents") :: Fake.Node, "Up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(side, "repos") :: Fake.Node, "Down") :: Fake.Node) == nil)
+		Fake.act(Fake.by_key(Fake.by_key(side, "agents") :: Fake.Node, "Up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(side, "forge") :: Fake.Node, "Down") :: Fake.Node) == nil)
 	check("Done ends reorder mode and keeps the chips up", Fake.act(Fake.by_key(side, "Reorder") :: Fake.Node) == "layers=done" and Sheet.act(mac.ui, "layers", "done") == nil
 		and mac.ui.layers_reorder == nil and mac.ui.layers_open == true)
 	Sheet.act(mac.ui, "layers", "reorder")

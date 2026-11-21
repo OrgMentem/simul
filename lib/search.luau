@@ -78,7 +78,7 @@ end
 
 -- `keep(cwd)`: whether a closed session's folder is in the areas in view (nil:
 -- every folder).
-function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?, names: { [string]: string }?): Result?
+function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?, names: { [string]: string }?, repos: { C.LayerRepo }?): Result?
 	list = Search.Focus.list(list, view, ui)
 	if list == nil or not Search.active(ui) then
 		-- A cleared search ends a refusal of the closed sessions that came by themselves.
@@ -94,7 +94,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	local sessions: { [string]: { C.PastSession } } = {}
 	local matched: { [number]: boolean } = {}
 	local crews: { [number]: boolean } = {}
-	for _, project in Model.projects(list, now) do
+	for _, project in Model.projects(list, now, repos) do
 		if project.cwd ~= nil then cards[project.cwd] = project.name end
 		local terms = project_terms(project.name, names)
 		if archive_labels and project.cwd and names and names[project.name] then
@@ -186,11 +186,22 @@ end
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
 	local list, ui = roster.list, roster.ui
 	local names = if roster.settings then roster.settings.display_names else nil
+	-- Assign names against all projects before focus can hide a conflicting
+	-- name. A change of focus or search must not change the repository a pin opens.
+	local chosen, cache = roster.raw_repo_projects, roster.repo_names
+	if list == nil or chosen == nil then
+		cache = nil
+	elseif cache == nil or cache.list ~= list or cache.chosen ~= chosen then
+		cache = { list = list, chosen = chosen, named = Model.named_repos(list, chosen) }
+	end
+	roster.repo_names = cache
+	local repos = if cache then cache.named else nil
 	Search.Focus.resolve(roster)
 	if roster.focus_view == nil then
 		roster.focus_scope, roster.focus_past, roster.focus_layers, roster.focus_folders = nil, nil, nil, nil
 		roster.focus_others = nil
-		roster.filtered = Search.derive(list, past, ui, now, nil, nil, names)
+		roster.repo_projects = repos
+		roster.filtered = Search.derive(list, past, ui, now, nil, nil, names, roster.repo_projects)
 		return
 	end
 	-- The closed sessions' folders get their areas too (lib/archive.luau), so
@@ -213,10 +224,11 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_others = if view ~= nil then roster.focus_scope.facts.others else Search.Focus.others(list.facts.others, view)
 	roster.focus_past = Search.Focus.past(past, folders, view, ui)
 	roster.focus_layers = Search.Focus.layers(layers, folders, view)
-	roster.focus_counts = Search.Counts.build(roster, now)
+	roster.repo_projects = Search.Focus.repos(repos, folders, view, ui.page)
+	roster.focus_counts = Search.Counts.build(roster, now, repos)
 	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now, nil, if view == nil then nil else function(cwd: string): boolean
 		return C.in_view(if folders ~= nil then folders[cwd] else nil, view)
-	end, names)
+	end, names, roster.repo_projects)
 end
 
 function Search.current(roster: any, now: number): C.List?

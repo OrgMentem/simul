@@ -197,7 +197,6 @@ Use the git block to review the graph and diffs, stage changes, or commit. On th
 
 - In a wide pane, right-click the agent card and choose **Open in git block**. You can also press `g` on the selected card. The git block opens beside the agent, or in a tab for another window's agent.
 - Click a project card's git facts, or choose **Open in the git block** from its menu, to open a tab.
-- Click a repository's card (the repos layer in Projects) to open it in a tab.
 
 An existing git block for the folder comes forward. Outside a repository, the roster shows an error instead.
 The phone hides the git controls. Its menu command still opens the block on the Mac.

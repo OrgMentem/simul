@@ -148,13 +148,9 @@ local function option_row(ui: any, col: any, o: any): any
 	return U.el("div", { key = "opt-" .. o.id, class = "ar-lrowe is-opt", title = "An option of this layer" }, kids)
 end
 
--- A layer's rows: its facts (a layer whose folders get cards of their own,
--- repos, has none) and its options.
+-- A layer's facts and options.
 function Values.rows(ui: any, col: any): { any }
-	local out: { any } = {}
-	if col.place ~= "cards" then
-		for _, node in grid(col) do table.insert(out, node) end
-	end
+	local out = grid(col)
 	for _, o in col.options or {} do
 		table.insert(out, option_row(ui, col, o))
 	end

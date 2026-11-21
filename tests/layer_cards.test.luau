@@ -1,8 +1,7 @@
 --!strict
 -- Run with: luau tests/layer_cards.test.luau
 -- Cards by layer (lib/v_layer_cards.luau): a card per column with facts,
--- lines heaviest first, the folders the layer calls quiet on one line, the
--- repos layer like any other.
+-- lines heaviest first, the folders the layer calls quiet on one line.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Facts = require("../lib/facts")
@@ -24,19 +23,16 @@ end
 local NOW = 1000000000
 local ctx = { settings = {}, logos = {}, ui = {} } :: any
 local layers: C.Layers = {
-	git = {},
+	git = { ["/r/fresh"] = { b = "main", def = true, d = 1, a = 0, t = NOW } },
 	forge = { ["/w/a"] = { pr = 0, is = 2 }, ["/w/b"] = { pr = 3, is = 0 } },
-	repos = {
-		{ n = "a", c = "/w/a", t = NOW },
-		{ n = "fresh", c = "/r/fresh", t = NOW - 60 },
-		{ n = "stale", c = "/r/stale", t = NOW - 90 * 86400 },
-	},
+	repos = {},
 	providers = {},
 	have = { forge = true },
 }
 local cols = Facts.columns({
 	layers = layers,
-	on = { forge = true, repos = true },
+	on = { forge = true, git = true },
+	ui = { layer_order = { "forge", "git" } },
 	working = function() return 0 end,
 	age = function(t: number): string return tostring(t) end,
 	short_age = function(t: number): string return tostring(NOW - t) .. "s" end,
@@ -47,8 +43,7 @@ local cols = Facts.columns({
 local rows: { LayerCards.Row } = {
 	{ cwd = "/w/a", name = "a", act = "page-open=a" },
 	{ cwd = "/w/b", name = "b", act = "page-open=b" },
-	{ cwd = "/r/fresh", name = "fresh", act = "git=/r/fresh" },
-	{ cwd = "/r/stale", name = "stale", act = "git=/r/stale" },
+	{ cwd = "/r/fresh", name = "fresh", act = "page-open=fresh" },
 }
 local function bits(cell: Facts.Cell): { any }
 	local out = {}
@@ -58,17 +53,16 @@ end
 
 local root = U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any }, "projects")
 local forge = Fake.by_key(root, "l-forge") :: Fake.Node
-local repos = Fake.by_key(root, "l-repos") :: Fake.Node
-check("a card per layer with facts", forge ~= nil and repos ~= nil)
+local git = Fake.by_key(root, "l-git") :: Fake.Node
+check("a card per layer with facts", forge ~= nil and git ~= nil)
 local function lines(card: Fake.Node): { string }
 	local out = {}
 	for _, n in Fake.by_class(card, "ar-lline") do table.insert(out, Fake.act(n) or "") end
 	return out
 end
 check("forge: the PR folder is a line; issues alone are quiet", table.concat(lines(forge), ",") == "page-open=b" and Fake.text(Fake.by_key(forge, "quiet") :: Fake.Node):find("1 quiet", 1, true) ~= nil)
-check("repos: a repo with a card is no line; a recent repo is a line; an old one is quiet",
-	table.concat(lines(repos), ",") == "git=/r/fresh" and Fake.text(Fake.by_key(repos, "quiet") :: Fake.Node):find("stale", 1, true) ~= nil)
-check("the head counts every folder with facts", Fake.text(Fake.by_key(repos, "head") :: Fake.Node):find("2", 1, true) ~= nil)
+check("git: a repository project's line opens its project page", table.concat(lines(git), ",") == "page-open=fresh")
+check("the head counts every folder with facts", Fake.text(Fake.by_key(forge, "head") :: Fake.Node):find("2", 1, true) ~= nil)
 check("no layer on: nothing to draw", LayerCards.render(ctx, {}, rows, 3, bits) == nil)
 
 local Route = require("../lib/route")
@@ -89,7 +83,7 @@ do
 		table.insert(acts, s.act)
 	end
 	check("stops: one per loud line, in the cards' order, quiet folders left out",
-		table.concat(ids, ",") == "layer:forge:/w/b,layer:repos:/r/fresh" and table.concat(acts, ",") == "page-open=b,git=/r/fresh", table.concat(ids, ","))
+		table.concat(ids, ",") == "layer:forge:/w/b,layer:git:/r/fresh" and table.concat(acts, ",") == "page-open=b,page-open=fresh", table.concat(ids, ","))
 	local path = LayerCards.stops[1].path
 	check("stops: the path names the line's node under its card", string.find(path, "%.l%-forge%." .. Shapes.folder_key("/w/b") .. "$") ~= nil, path)
 	check("stops: a folder with dots keeps a path without them", string.find(Shapes.folder_key("/a.b/c"), ".", 1, true) == nil)
@@ -108,9 +102,9 @@ end
 do
 	local by: { [string]: Facts.Column } = {}
 	for _, c in cols do by[c.id] = c end
-	LayerCards.render(ctx, { by.repos, by.forge }, rows, 3, bits)
-	check("the first card takes the first column, the next the next", LayerCards.where.repos == "c1" and LayerCards.where.forge == "c2")
-	check("j/k start with the first card's lines", LayerCards.stops[1].file == "layer:repos:/r/fresh", LayerCards.stops[1].file)
+	LayerCards.render(ctx, { by.git, by.forge }, rows, 3, bits)
+	check("the first card takes the first column, the next the next", LayerCards.where.git == "c1" and LayerCards.where.forge == "c2")
+	check("j/k start with the first card's lines", LayerCards.stops[1].file == "layer:git:/r/fresh", LayerCards.stops[1].file)
 end
 
 -- A table's columns and the bars follow the facts picked for the row.

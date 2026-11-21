@@ -310,16 +310,45 @@ function Cases.boundaries(R)
 	Past.set({["/work/empty-dev"]={{file="visible.jsonl",title="visible history",at=1}},
 		["/personal/empty-pim"]={{file="hidden.jsonl",title="hidden history",at=1}}})
 	Layers.set({git={},forge={},providers={},have={forge=false},repos={
-		{n="visible-repo",c="/work/repo",t=os.time()},{n="hidden-repo",c="/personal/repo",t=os.time()}}})
+		{n="visible-repo",c="/work/repo",t=0},{n="left-out",c="/work/out",t=os.time()},
+		{n="hidden-repo",c="/personal/repo",t=os.time()}}})
 	local r,u=fresh()
 	u.editing=102; R.ctx(r)
 	check("engagement refresh rebuilds scoped keyboard order",#r.order.needs==3)
 	u.editing=nil
 	local ctx=R.ctx(r)
 	check("ctx past hides excluded folder",ctx.past["/personal/empty-pim"]==nil and ctx.past["/work/empty-dev"]~=nil)
-	u.view="projects"; u.layers={repos=true}
+	local AreasEditor=require("../../lib/areas_editor")
+	local file=r.list.focus_areas_file
+	AreasEditor.use({getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."})
+	local saved=H.values.settings
+	H.values.settings={domain_focus=true}
+	u.view="projects"; u.layers={repos=true,git=true}
+	R.look(r)
+	check("the old Repos chip alone does not request discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
+	u.sheet=Route.sheet("settings"); Route.extra(u.sheet).page=3
+	R.look(r)
+	check("Areas requests all discovered repositories even with active focus",Layers.wanted().repos and #R.ctx(r).layers.repos==3)
+	local actions=#r.outbox
+	act(r,"bx-start")
+	local setup=Route.extra(u.sheet).form
+	check("Start opens a draft in home without sending it",u.sheet.kind=="new" and setup.cwd=="/test"
+		and string.find(setup.prompt.text,"areas.json",1,true)~=nil and #r.outbox==actions)
+	u.sheet=nil
+	R.look(r)
+	check("leaving Areas stops discovery when no area is on",not Layers.wanted().repos)
+	file=string.sub(file,1,-2)..',"editors":{"simul":{"repos:dev":true,"repos:pim":true,"repo-in:/work/repo":true,"repo-out:/work/out":true}}}'
+	H.clock+=2000
+	R.look(r)
+	ctx=R.ctx(r)
+	local on,dirs=Layers.wanted()
+	check("chosen repositories get facts; excluded ones do not",on.repos and table.find(dirs,"/work/repo") and not table.find(dirs,"/work/out"))
+	check("the context contains the chosen repository in focus",#ctx.repo_projects==1 and ctx.repo_projects[1].n=="visible-repo")
 	local text=Fake.text(Projects.render(ctx))
-	check("repo consumer hides excluded card",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true))
+	check("repo projects respect focus and the folder switches",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true) and not string.find(text,"left-out",1,true))
+	check("the repo project page opens",Page.project(ctx,"visible-repo").cwd=="/work/repo")
+	H.values.settings=saved
+	AreasEditor.use(nil)
 	u.sheet=Sessions.open({ui=u,past=Past.view(os.time())},"/personal/empty-pim")
 	check("sessions consumer keeps engaged folder",#Sessions.list(R.ctx(r),u.sheet)==1)
 	u.sheet=nil
@@ -360,11 +389,48 @@ function Cases.boundaries(R)
 	check("restart review excludes hidden outdated agent",#Route.extra(u.sheet).targets==0)
 	r,u=fresh(); act(r,"fold","p:papyrus")
 	check("fold cannot target excluded project",not u.folded or not u.folded.papyrus)
-	r,u=fresh(); u.view="projects"
-	for index,p in Model.projects(R.ctx(r).list,os.time()) do
+	do
+		r,u=fresh()
+		u.view="projects"
+		local target={n="target",c="/work/target.v2 %",t=0}
+		local earlier={n="aaa",c="/work/earlier",t=0}
+		local function publish(mode,repos)
+			local list=scene(mode)
+			list.folder_areas[target.c],list.folder_areas[earlier.c]={"dev"},{"dev"}
+			r.raw_repo_projects=repos
+			R.adopt(r,list,os.time())
+		end
+		local function plus_event()
+			local root=Projects.render(R.ctx(r))
+			for _,card in Fake.by_class(root,"ar-pbox") do
+				local plus=Fake.by_key(card,"plus")
+				if plus and Fake.act(plus)=="new-here="..target.c then
+					local overlay=Fake.by_class(card,"ar-pnew")[1]
+					return Fake.event_id(root,Fake.by_key(overlay,"editor"),"main.app.body.projects")
+				end
+			end
+			return nil
+		end
+		publish("Work",{target})
+		local event=assert(plus_event())
+		publish("Work",{earlier,target})
+		local moved=assert(plus_event())
+		check("discovery moves the tapped card to a different index",string.match(event,"%.p(%d+)%.")~=string.match(moved,"%.p(%d+)%."))
+		R.focus(r,event)
+		check("delayed focus opens the tapped folder after reorder",u.sheet and Route.extra(u.sheet).form.cwd==target.c)
 		u.sheet=nil
-		R.focus(r,"main.app.body.projects.inner.c1.p"..index..".new.editor")
-		check("project plus resolves visible index "..index,u.sheet~=nil and Route.extra(u.sheet).form.cwd==p.cwd)
+		publish("Work",{earlier})
+		R.focus(r,event)
+		check("delayed focus ignores a removed repository",not u.sheet)
+		publish("Personal",{earlier,target})
+		R.focus(r,event)
+		check("delayed focus ignores a repository outside the visible area",not u.sheet)
+		publish("Work",{earlier,target})
+		u.search_open=true
+		TextEdit.set(Search.buffer(u),"ledger-app")
+		R.refilter(r)
+		R.focus(r,event)
+		check("delayed focus leaves search open when it hides the target",not u.sheet and u.search_open)
 	end
 
 	do

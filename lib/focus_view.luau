@@ -244,13 +244,22 @@ function V.past(past: any, folders: any, view: { string }?, ui: C.Ui?): any
 	return out
 end
 
+-- A project's page keeps its folder while an edit is open, just as places do.
+function V.repos(repos: { C.LayerRepo }?, folders: any, view: { string }?, page: any?): { C.LayerRepo }?
+	if view == nil or repos == nil then return repos end
+	local out = {}
+	for _, repo in repos do
+		if C.in_view(if folders ~= nil then folders[repo.c] else nil, view) or (page and page.edit and page.name == repo.n) then
+			table.insert(out, repo)
+		end
+	end
+	return out
+end
+
 function V.layers(layers: any, folders: any, view: { string }?): any
 	if view == nil or layers == nil then return layers end
 	local out = table.clone(layers)
-	out.repos = {}
-	for _, repo in layers.repos or {} do
-		if C.in_view(if folders ~= nil then folders[repo.c] else nil, view) then table.insert(out.repos, repo) end
-	end
+	out.repos = V.repos(layers.repos, folders, view, nil)
 	return out
 end
 

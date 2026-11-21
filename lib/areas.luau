@@ -576,6 +576,7 @@ function Areas.remove(tree: any, name: string): (any, number?)
 	if node == nil or i == nil then
 		return nil, nil
 	end
+	require("./repo_projects").rename_area(tree, name, nil)
 	table.remove(area_nodes(tree), i)
 	if Areas.editor_value(tree, "pattern-kept:" .. name) ~= nil then
 		Areas.set_editor(tree, "pattern-kept:" .. name, nil)
@@ -609,6 +610,7 @@ function Areas.rename(tree: any, old: string, new: string): string?
 	if Areas.find(tree, new) ~= nil then
 		return "another area is called " .. new
 	end
+	require("./repo_projects").rename_area(tree, old, new)
 	J.set(node, "name", new)
 	J.del(node, "from")
 	local retained = Areas.editor_value(tree, "pattern-kept:" .. old)
@@ -690,6 +692,7 @@ function Areas.sync_pattern(tree: any, folders: { string }, home: string): ({ st
 				end
 			end
 			if own and #strings(J.get(node, "paths")) <= 1 then
+				if type(name) == "string" then require("./repo_projects").rename_area(tree, name, nil) end
 				table.remove(items, i)
 				table.insert(removed, J.get(node, "name"))
 				continue

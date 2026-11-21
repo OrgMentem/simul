@@ -4,16 +4,13 @@
 -- in-memory areas file and home folder: the pending seed, "+ folder", the projects folder
 -- used last, renames, the read-only state, pattern mode over Simul's walk
 -- (no hidden folder, no ~/Library, no repository's inside), the repos
--- layer's folders, and the agent button's prompt and command (no tools, the
--- walk in the prompt, ages by day).
+-- discovery roots and repository switches.
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
 local Store = require("../lib/areas_file")
 local B = require("../lib/areas_editor")
-local Agent = require("../lib/areas_agent")
-local Walk = require("../lib/walk")
 local TextEdit = require("../lib/textedit")
 
 U.use(Fake.ui)
@@ -184,13 +181,39 @@ local function has_path(tree: any, id: string): boolean
 	local rest = string.match(full, "%.inner%.(row%-.*)$")
 	return Fake.path(tree, "body." .. rest) ~= nil
 end
-check("each field's path names its editor in the page", has_path(body, "name-1") and has_path(body, "path-2") and has_path(body, "add") and has_path(body, "describe"))
-check("the field paths are the rows' editors", B.field_path("name-2") == "layer.scrim.sheet.content.body.inner.row-1012.r.pair.bxf-name-2.editor" and B.field_path("describe") == "layer.scrim.sheet.content.body.inner.row-1003.r.a.bxf-describe.editor")
+check("each field's path names its editor in the page", has_path(body, "name-1") and has_path(body, "path-2") and has_path(body, "add"))
+check("the field paths are the rows' editors", B.field_path("name-2") == "layer.scrim.sheet.content.body.inner.row-1012.r.pair.bxf-name-2.editor")
+-- The area switch includes active repositories. Both the row and switch write the same choice.
+ctx.layers = { repos = {
+	{ n = "current", c = HOME .. "/@research/current", t = 1 },
+	{ n = "older", c = HOME .. "/@research/older", t = 0 },
+} }
+body = page(ctx)
+check("the area counts active repositories", string.find(Fake.text(body), "1 active in the last 30 days, of 2", 1, true) ~= nil)
+local area_key = "bxsw-area-research"
+check("the area switch handles a native change", B.change(ctx, { id = "row." .. area_key .. ".sw", value = true }))
+body = page(ctx)
+check("the repository list starts folded", string.find(Fake.text(body), "1 of 2 are projects", 1, true) ~= nil and Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end) == nil)
+B.act(ctx, nil, "bx-fold", "research", function() end)
+body = page(ctx)
+local repo_switch = Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end)
+check("an older repository starts off", repo_switch ~= nil and repo_switch.p.on == false)
+local old_row = Fake.find(body, function(n) return n.p.key == "text" and Fake.text(n):find("older", 1, true) ~= nil end)
+B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
+check("the row includes an older repository", Areas.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true and Fake.text(page(ctx)):find("2 of 2 are projects", 1, true) ~= nil)
+-- The same tap can arrive after another roster already included the repository.
+B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
+check("a stale row applies its drawn target instead of reversing a newer choice", Areas.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true)
+-- A poll can also replace the repository snapshot before the tap arrives.
+ctx.layers.repos[2] = { n = "older", c = HOME .. "/@research/older", t = 1 }
+B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
+check("a newly active repository needs no inclusion override", Areas.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == nil and Areas.editor_value(tree(), "repo-out:" .. HOME .. "/@research/older") == nil)
 -- Rename: the from mark goes, and `last` follows.
 B.field_begin(ctx, "name-2")
 TextEdit.set(B.S.field.buf, "papers")
 check("a rename commits", B.field_commit(ctx))
 local t2 = tree()
+check("the area switch follows its new name", Areas.editor_value(t2, "repos:papers") == true and Areas.editor_value(t2, "repos:research") == nil)
 check("a rename is written; its from mark goes; last follows", Areas.find(t2, "papers") ~= nil and J.get(Areas.find(t2, "papers"), "from") == nil and Areas.editor_value(t2, "last") == "papers")
 B.field_begin(ctx, "name-1")
 TextEdit.set(B.S.field.buf, "Not Valid")
@@ -219,7 +242,7 @@ end
 local listed = table.concat(names, " ")
 check("the walk leaves out hidden folders, ~/Library and node_modules", string.find(listed, ".ssh", 1, true) == nil and string.find(listed, "Library", 1, true) == nil and string.find(listed, "node_modules", 1, true) == nil and string.find(listed, ".omp", 1, true) == nil, listed)
 check("the walk does not go into a git repository", string.find(listed, "~/@dev/alpha", 1, true) ~= nil and string.find(listed, "alpha/src", 1, true) == nil, listed)
-check("the walk counts omp sessions by folder, the newest by day", walk.by_path["/Users/u/@dev/alpha"].sessions == 2 and walk.by_path["/Users/u/@dev/alpha"].newest == "2026-11-10")
+check("the walk counts omp sessions by folder and below each area", walk.by_path["/Users/u/@dev/alpha"].sessions == 2 and walk.by_path["/Users/u/@dev"].all_sessions == 2)
 local c = B.check(ctx, "~/@[^/]+", walk)
 check("a pattern matches folders, never a repository", c.ok and table.concat(c.matches, ",") == "~/@dev,~/@pim,~/@research", table.concat(c.matches, ","))
 check("a pattern that matches only repositories is refused", not B.check(ctx, "~/@dev/[^/]+", walk).ok)
@@ -239,62 +262,12 @@ local pbody = page(ctx)
 check("pattern mode: the pattern field's path names its editor", has_path(pbody, "pattern"))
 check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Valid: 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
 
--- The repos layer reads every projects folder.
-check("the repos layer reads every area's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
+-- Repository discovery reads the area folders.
+check("repository discovery reads every area's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
 
--- The agent's prompt and command.
-local prompt = B.prompt(ctx, "list", nil)
-check("the prompt carries the walk, repositories marked, sessions by day", string.find(prompt, "~/@dev: alpha* [2, 2026-11-10], beta*", 1, true) ~= nil, prompt)
-local lines = table.concat((Agent.walk_lines(walk)), "\n")
-check("the prompt names no hidden file or folder and nothing in ~/Library", string.find(prompt, ".ssh", 1, true) == nil and string.find(prompt, "zsh_history", 1, true) == nil and string.find(prompt, "Caches", 1, true) == nil and string.find(lines, "Library", 1, true) == nil and string.find(prompt, ".omp", 1, true) == nil, lines)
-check("the prompt has no relative age (it stays the same all day)", string.find(prompt, " ago", 1, true) == nil and string.find(prompt, "just now", 1, true) == nil)
-check("the prompt says the agent has no tools", string.find(prompt, "You have no tools", 1, true) ~= nil)
-check("the prompt totals the folders that hold projects", string.find(prompt, "- ~/@dev: 2 projects, 2 omp sessions, newest started 2026-11-10", 1, true) ~= nil, prompt)
-local argv = table.concat(Agent.argv("/p/tools/areas-agent.sh", "/d/bases-agent", "/d/1.pid", "/d/p.md", "hi"), " ")
-check("the run has no tools, no extensions, skills, rules or context files", string.find(argv, "--no-tools --no-extensions --no-skills --no-rules --no-context-files", 1, true) ~= nil and string.find(argv, "--tools", 1, true) == nil)
-check("the run asks for every approval and starts in an empty folder of Simul's", string.find(argv, "--approval-mode always-ask", 1, true) ~= nil and string.find(argv, "--cwd /d/bases-agent/cwd", 1, true) ~= nil and string.find(argv, "--allow-home", 1, true) == nil)
-check("the overlay makes every folder restricted, memory and autolearn off", string.find(Agent.OVERLAY, "restrictedFolders:\n    - /", 1, true) ~= nil and string.find(Agent.OVERLAY, 'backend: "off"', 1, true) ~= nil)
-check("the run is capped", string.find(argv, "--max-time 120 --max-cost 0.25", 1, true) ~= nil)
-local pane = Agent.pane_command("/opt/homebrew/bin/omp", "/d/bases-agent", "01a1-x", "/d/p.md")
-check("the pane resumes the session with write only, asking first", string.find(pane, "--resume '01a1-x'", 1, true) ~= nil and string.find(pane, "--tools write", 1, true) ~= nil and string.find(pane, "--approval-mode always-ask", 1, true) ~= nil)
-check("a session id is checked before it goes in a command", Agent.safe_id("01a1ce8e-c688") and not Agent.safe_id("x; rm -rf ~") and not Agent.safe_id(nil))
-local stream = table.concat({
-	'{"type":"session","version":3,"id":"01a1-s","cwd":"/d"}',
-	'{"type":"message_end","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":0.11}},"requestControls":{"tools":{"active":[]}},"content":[{"type":"text","text":"{\\"mode\\":\\"list\\",\\"list\\":[\\"~/@dev\\"],\\"why\\":\\"w\\"}"}]}}',
-}, "\n")
-local function decode(text: string): any
-	return require("./helpers/json").decode(text)
-end
-local st = Agent.read_stream(stream, decode)
-check("the json stream gives the session, cost, tools offered and the reply", st.session == "01a1-s" and math.abs(st.cost - 0.11) < 1e-9 and type(st.offered) == "table" and #st.offered == 0 and Agent.parse(st.text, decode).list[1] == "~/@dev")
-
--- "put the old list back" undoes only the reply's own changes: a area or a
--- key another tool wrote after the reply stays (review of 29c966b).
-do
-	local function names(): string
-		local out = {}
-		for _, node in J.get(tree(), "areas").items do
-			table.insert(out, J.get(node, "name"))
-		end
-		return table.concat(out, ",")
-	end
-	local before = names()
-	local mode_before = Areas.editor_value(tree(), "mode")
-	check("a list reply applies", B.apply(ctx, { mode = "list", list = { "~/@newone", "~/@pim" }, why = "w" }) == nil)
-	check("the reply's folders come first, the new one added, mode list", string.sub(names(), 1, 11) == "newone,pim," and Areas.editor_value(tree(), "mode") == "list", names())
-	-- Another tool writes after the reply.
-	local t = tree()
-	Areas.add(t, "~/@other", HOME)
-	J.set(Areas.find(t, "other"), "allow", J.arr({ "g" }))
-	J.set(Areas.find(t, "pim"), "deny", J.arr({ "l" }))
-	files[REG] = J.encode(t)
-	Store.forget()
-	B.act(ctx, nil, "bx-restore", nil, function() return true end)
-	local after = tree()
-	check("restore: the area the reply added goes", Areas.find(after, "newone") == nil)
-	check("restore: another tool's area and keys stay", Areas.find(after, "other") ~= nil and J.get(Areas.find(after, "other"), "allow") ~= nil and J.get(Areas.find(after, "pim"), "deny") ~= nil, files[REG])
-	check("restore: the old areas are back in their order, the mode too", names() == before .. ",other" and Areas.editor_value(after, "mode") == mode_before, names())
-end
+local opened
+B.act(ctx, nil, "bx-start", nil, function(cwd, brief) opened = { cwd, brief } end)
+check("Start opens the home composer with the shared file in its brief", opened[1] == HOME and string.find(opened[2], REG, 1, true) ~= nil)
 
 -- Each roster has its own drafts, choice and undo (review of 29c966b).
 do
@@ -307,23 +280,13 @@ do
 	check("the step's choice is per roster", B.state(other.ui).sel == nil)
 end
 
--- The user's text cannot become an option or a file mention (review of 29c966b).
-do
-	local args = Agent.argv("/p/s.sh", "/d", "/d/1.pid", "/d/p.md", "@~/.ssh/id_ed25519")
-	check("the argv has -- right before the user's text", args[#args - 1] == "--")
-	check("a leading @ gets a word joiner, so omp reads no file", args[#args] == Agent.WORD_JOINER .. "@~/.ssh/id_ed25519")
-	local dash = Agent.argv("/p/s.sh", "/d", "/d/1.pid", "/d/p.md", "--help me")
-	check("a text that starts with - comes after --", dash[#dash - 1] == "--" and dash[#dash] == "--help me")
-	check("an @ inside a word stays as typed; one after a space or a bracket gets the joiner", Agent.user_text("~/@dev and (@x) a@b") == "~/@dev and (" .. Agent.WORD_JOINER .. "@x) a@b")
-end
-
 -- owner hand: read only, says why, offers no change.
 files[REG] = '{\n  "version": 1,\n  "owner": "hand",\n  "areas": [\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'
 Store.forget()
 local before = files[REG]
 local hbody = page(ctx)
 check("owner hand: the page says read only and why", string.find(Fake.text(hbody), "Read only", 1, true) ~= nil and string.find(Fake.text(hbody), "hand", 1, true) ~= nil)
-check("owner hand: no mode switch, no remove, no add line, no agent", Fake.find(hbody, function(n) return Fake.act(n) == "bx-del=1" end) == nil and Fake.by_key(hbody, "bxf-add") == nil and Fake.by_key(hbody, "go") == nil and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
+check("owner hand: no mode switch, no remove, no add line, Start still opens the composer", Fake.find(hbody, function(n) return Fake.act(n) == "bx-del=1" end) == nil and Fake.by_key(hbody, "bxf-add") == nil and Fake.act(Fake.by_key(hbody, "go")) == "bx-start" and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
 B.act(ctx, nil, "bx-del", "1", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
 check("owner hand: its areas are still areas for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)

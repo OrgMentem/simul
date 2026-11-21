@@ -3590,18 +3590,15 @@ end
 -- (no store, or the answers are already on their way).
 local function form_change(roster: Roster, agent: C.Agent, change: { [string]: any }): string?
 	if Model.answering(roster.ui, agent) ~= nil then
-		tern.log.warn("simul probe: form_change refused (answering)", tern.json.encode(change))
 		notice(roster, "The answers are on their way")
 		return nil
 	end
 	local state = form_store(roster, agent)
 	if state == nil then
-		tern.log.warn("simul probe: form_change no store", tern.json.encode(change))
 		return nil
 	end
 	local FormAnswers = require("./lib/form_answers")
 	local said = FormAnswers.apply(state, change)
-	tern.log.warn("simul probe: form_change", tern.json.encode(change), tostring(said))
 	FormAnswers.show(state, agent)
 	if said == "ready" then
 		form_submit(roster, agent, state)
@@ -6404,10 +6401,6 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
-		if ev.ev ~= "action" or ev.act ~= C.WAKE_ACT then
-			local e = ev :: any
-			tern.log.warn("simul probe: event", tostring(e.ev), tostring(e.id), tostring(e.item), tostring(e.act), "editing", tostring(roster.ui.editing), "input", if roster.ui.answer_input ~= nil then tostring(roster.ui.answer_input.key) else "nil")
-		end
 		-- The home window stored this roster's list or acks: look now. Not
 		-- input: no double tap, scroll restore or settle changes.
 		if ev.ev == "action" and ev.act == C.WAKE_ACT then

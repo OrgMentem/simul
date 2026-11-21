@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.190.2
+
+- **The probe log lines from 0.190.1 are gone.** Two iPhone tests
+  (2026-11-20 and 2026-11-21) logged each tap after Other: an empty or
+  typed Other, in the same question or another one, then a row, the Notes
+  field and Submit. Every row tap closed the open Other field, kept its
+  text, and took the pick. The stuck card of 0.190.0 did not come back, so
+  its cause stays unknown.
+
 ## Changes in 0.190.1
 
 - **Probe: a tap after Other in the ask card** (user, 2026-11-20, on

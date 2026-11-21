@@ -2623,6 +2623,10 @@ local function run_layers(now: number)
 				table.insert(git_args, dir)
 			end
 			spawn_layers(git_args, function(raw: any)
+				-- The git chip came on meanwhile: its own read owns the facts.
+				if (Layers.wanted()).git then
+					return
+				end
 				Layers.merge(raw, { git = true, forge = false, repos = false, dirs = dirs })
 			end, context_git)
 		end

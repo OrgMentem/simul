@@ -96,6 +96,34 @@ do
 	value.turn.prompt_env.reply_to = nil
 	check("maximum id and absent reply validate", Feed.validate(value, PATH) ~= nil)
 end
+
+-- A writer that folds another agent's steer into the running turn sends
+-- `turn.steers` and names the prompt that began the turn in `start_env`;
+-- its `prompt_env` is the newest envelope, for older readers. An older
+-- writer's `prompt_env` began the turn (omp/FEED.md §4.3).
+do
+	local steer = { id = "st_1", from_pane = 4, from_title = "Lead", expects_reply = true }
+	local value = sample()
+	value.turn.prompt_env, value.turn.steers = steer, { steer }
+	check("a steering writer's feed validates", Feed.validate(value, PATH) ~= nil)
+	local facts = Feed.facts(value, NOW)
+	check("a steer is delivered but does not begin the turn", facts.prompt_env == nil and facts.steers ~= nil and facts.steers[1] == steer)
+	local opened = { id = "h_1", from_pane = 9, from_title = "Parent", expects_reply = true }
+	value.turn.start_env = opened
+	check("start_env names the turn's sender", Feed.facts(value, NOW).prompt_env == opened)
+	value.turn.steers, value.turn.start_env = nil, nil
+	local older = Feed.facts(value, NOW)
+	check("an older writer's prompt_env began the turn", older.prompt_env == steer and older.steers == nil)
+	value.turn.steers = { { id = "bad id", from_pane = 4, from_title = "Lead", expects_reply = true } }
+	check("an invalid steer rejects the feed", Feed.validate(value, PATH) == nil)
+	value.turn.steers, value.turn.start_env = {}, { id = "h_1", from_pane = 0, from_title = "Parent", expects_reply = true }
+	check("an invalid start_env rejects the feed", Feed.validate(value, PATH) == nil)
+	-- A steering writer's absent start_env is the answer: earlier facts of the
+	-- turn (an older reader took the steer's envelope) are not carried over.
+	value.turn.steers, value.turn.start_env = { steer }, nil
+	local earlier = { at = NOW - 1, turn_started = value.turn.started_at, prompt_env = steer }
+	check("a steering writer's turn carries no earlier sender", Feed.facts(value, NOW, earlier).prompt_env == nil)
+end
 do
 	check("work: absent optional tally validates", Feed.validate(sample(), PATH) ~= nil)
 	local value: any = sample()

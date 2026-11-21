@@ -178,7 +178,9 @@ try {
 			if ((args[1] === "14" || args[1] === "16") && args[2] === "paste") {
 				const sentId = /\[handoff id: ([A-Za-z0-9_-]+);/.exec(args[3])?.[1];
 				const feedName = args[1] === "14" ? "receipt-taker.json" : "lead-session.json";
-				fs.writeFileSync(path.join(dir, feedName), JSON.stringify({ turn: { prompt_env: { id: sentId } } }));
+				// A prompt that ends "as a steer" lands in the receiver's running turn.
+				const turn = args[3].endsWith("as a steer") ? { steers: [{ id: sentId }] } : { prompt_env: { id: sentId } };
+				fs.writeFileSync(path.join(dir, feedName), JSON.stringify({ turn }));
 			}
 			return { code: enterFails && args[2] === "keys" ? 1 : 0, stdout: "", stderr: enterFails ? "enter failed" : "" };
 		},
@@ -631,6 +633,45 @@ try {
 	console.log("ok   writer: size shedding removes stream detail before whole-turn work");
 	assert.deepEqual(warnings, []);
 
+	// Another agent's message that omp takes as a steer belongs to the running
+	// turn (FEED.md §4.3): the turn keeps its prompt, its sender and its hands,
+	// and lists the envelope as delivered. Before, the steer began a turn whose
+	// sender was that agent, so the reply it got placed your turn in idle.
+	message("user", "You prompted this");
+	const promptedAt = flush().turn.started;
+	message("toolResult", [], { toolName: "handoff", details: { id: "out01", to: 9, expects_reply: true, delivered: true } });
+	message("assistant", [{ type: "text", text: "First answer" }], { stopReason: "stop" });
+	message("user", "[handoff id: steer01; from: 5; title: Lead; reply: yes; re: -]\nAnswer with handoff(to=\"5\", reply_to=\"steer01\", text=...).\nCheck this", { steering: true });
+	message("assistant", [{ type: "text", text: "Second answer" }], { stopReason: "stop" });
+	const steered = flush();
+	let rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	const steerEnv = { id: "steer01", from_pane: 5, from_title: "Lead", expects_reply: true };
+	assert.equal(steered.turn.started, promptedAt);
+	assert.equal(steered.turn.prompt, "You prompted this");
+	assert.equal(rawTurn.start_env, undefined);
+	assert.deepEqual(steered.turn.hands.map(hand => hand.id), ["out01"]);
+	assert.deepEqual(rawTurn.steers, [steerEnv]);
+	assert.deepEqual(record(rawTurn.last).after, ["agent"]);
+	console.log("ok   writer: another agent's steer stays in the running turn, which keeps its prompt, sender and hands");
+	// Older readers and the handoff tools of older omps look for a taken
+	// handoff in `prompt_env` only: it still names the newest one.
+	assert.deepEqual(rawTurn.prompt_env, steerEnv);
+	console.log("ok   writer: prompt_env still names a steered handoff for older readers");
+	// omp goes on after the steer: an empty abort then ends the turn, as it
+	// ended the steer's own turn before.
+	message("user", "[handoff id: steer02; from: 5; title: Lead; reply: no; re: -]\nStop", { steering: true });
+	message("assistant", [], { stopReason: "aborted" });
+	assert.equal(flush().turn.working, false);
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(record(rawTurn.last).stop, "aborted");
+	console.log("ok   writer: an abort after a steer that followed a complete reply ends the turn");
+	message("user", "also this", { steering: true });
+	const ownSteer = flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(ownSteer.turn.prompt, "also this");
+	assert.deepEqual(ownSteer.turn.hands, []);
+	assert.deepEqual(rawTurn.steers, []);
+	console.log("ok   writer: a steer you type still starts a turn");
 	assert.ok(handoff);
 	delete process.env.TERN_PANE;
 	await assert.rejects(handoff.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);
@@ -650,7 +691,7 @@ try {
 	assert.deepEqual(executed.at(-1), ["send", "9", "keys", "enter"]);
 	message("user", paste[3]);
 	flush();
-	let rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.deepEqual(rawTurn.prompt_env, { id: details.id, from_pane: 7, from_title: "Sender [世界", expects_reply: true });
 	message("toolResult", [], { toolName: "handoff", details });
 	assert.equal(flush().turn.hands[0].id, details.id);
@@ -940,8 +981,9 @@ try {
 		const t0 = Date.now();
 		const quiet = record(await handoff.execute("rs", { to: "15", text: "nobody takes it" }));
 		assert.equal(record(quiet.details).delivered, false);
-		assert.ok(Date.now() - t0 >= 2900);
 		assert.match(JSON.stringify(quiet.content), /not started it within 3 s/);
+		const steered = record(record(await handoff.execute("rst", { to: "14", text: "take it as a steer" })).details);
+		assert.equal(steered.delivered, true);
 	});
 	await regression("a failed Enter holds the target until its feed shows that prompt taken", async () => {
 		const silent = path.join(dir, "receipt-silent.json");

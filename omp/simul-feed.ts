@@ -53,6 +53,7 @@ const LIMIT = {
 	tool_full: 600,
 	tools: 8,
 	stream_items: 60,
+	steers: 16, // turn.steers: another agent's messages omp took into the running turn, the newest kept (LIMIT.steers)
 	stream_text: 2000,
 	stream_think: 1200,
 	stream_title: 120,
@@ -334,6 +335,22 @@ function promptEnv(text: string): PromptEnv | undefined {
 		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
 }
 
+// Another agent's message that omp took into the running turn as a steer
+// (omp marks such a user message `steering`; the handoff tool types it into
+// a busy omp's prompt): its envelope, else undefined. It belongs to the turn
+// that runs, so the turn keeps the prompt that began it and that prompt's
+// sender (FEED.md §4.3).
+function agentSteer(message: Obj): PromptEnv | undefined {
+	return message.steering === true ? promptEnv(textOf(message.content)) : undefined;
+}
+
+// Whether a feed's `turn` shows the handoff `id` taken: the prompt that began
+// the turn, or a steer it took while it ran.
+function tookPrompt(turn: Obj | undefined, id: string): boolean {
+	if (obj(turn?.prompt_env)?.id === id) return true;
+	return Array.isArray(turn?.steers) && turn.steers.some(steer => obj(steer)?.id === id);
+}
+
 // The receiver's current turn, as its own feed file has it; undefined when
 // the file is missing or unreadable.
 async function receiverTurn(file: string): Promise<Obj | undefined> {
@@ -342,12 +359,13 @@ async function receiverTurn(file: string): Promise<Obj | undefined> {
 }
 
 // Whether the receiver's feed shows the prompt `id` taken, within `ms`: its
-// writer records `turn.prompt_env` when the prompt's turn starts. A busy omp
-// queues the prompt, so false means "not yet", never "lost".
+// writer records `turn.prompt_env` when the prompt's turn starts, and
+// `turn.steers` when a running turn takes it. A busy omp can also queue it,
+// so false means "not yet", never "lost".
 async function promptStarted(file: string, id: string, signal?: AbortSignal, ms = 3000): Promise<boolean> {
 	const until = Date.now() + ms;
 	while (Date.now() < until && signal?.aborted !== true) {
-		if (obj((await receiverTurn(file))?.prompt_env)?.id === id) return true;
+		if (tookPrompt(await receiverTurn(file), id)) return true;
 		const { promise, resolve } = Promise.withResolvers<void>();
 		setTimeout(resolve, 250);
 		await promise;
@@ -1198,6 +1216,7 @@ class Feed {
 	working = true;
 	promptFrom: string | null = null;
 	promptEnv: PromptEnv | undefined;
+	steers: PromptEnv[] = [];
 	bashHands = new Map<string, Hand[]>();
 	say: string | null = null;
 	hands: Hand[] = [];
@@ -1315,6 +1334,7 @@ class Feed {
 		this.working = true;
 		this.promptFrom = null;
 		this.promptEnv = undefined;
+		this.steers = [];
 		this.bashHands.clear();
 		this.say = null;
 		this.hands = [];
@@ -1392,10 +1412,23 @@ class Feed {
 
 	// A prompt typed or sent (not one omp or another agent injected) starts a
 	// turn: what the last turn handed over and asked ends. An injected one is
-	// a hidden message.
+	// a hidden message, and so is another agent's message that omp took as a
+	// steer while a turn ran: the turn keeps its prompt, its sender and its
+	// hands, and the message counts as delivered (`turn.steers`).
 	#foldUser(message: Obj, at: number): void {
 		if (message.synthetic === true || message.attribution === "agent") {
 			this.#wentOn(message.attribution === "agent" ? "agent" : "custom");
+			return;
+		}
+		const steer = this.turnStarted !== null ? agentSteer(message) : undefined;
+		if (steer !== undefined) {
+			this.steers = this.steers.filter(item => item.id !== steer.id);
+			this.steers.push(steer);
+			if (this.steers.length > LIMIT.steers) this.steers.shift();
+			// omp goes on with it, also after a complete reply: the turn works
+			// again, so an abort that follows ends it (as a prompt would).
+			this.working = true;
+			this.#wentOn("agent");
 			return;
 		}
 		this.#newReplies();
@@ -1411,6 +1444,7 @@ class Feed {
 		this.hands = [];
 		this.bashHands.clear();
 		this.promptEnv = promptEnv(textOf(message.content));
+		this.steers = [];
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
@@ -1636,8 +1670,9 @@ class Feed {
 					} else if (message.role === "developer") kinds.push("developer");
 					else if (message.role === "custom") kinds.push(message.customType);
 					else if (message.role === "user") {
-						if (message.synthetic !== true && message.attribution !== "agent") return null;
-						kinds.push(message.attribution === "agent" ? "agent" : "custom");
+						const agent = message.attribution === "agent" || agentSteer(message) !== undefined;
+						if (message.synthetic !== true && !agent) return null;
+						kinds.push(agent ? "agent" : "custom");
 					}
 				}
 				const parent = str(entry.parentId);
@@ -2394,7 +2429,14 @@ class Feed {
 				started_at: round3(this.turnStarted),
 				working: this.working,
 				prompt_from: this.promptFrom,
-				prompt_env: this.promptEnv,
+				// `prompt_env` keeps its meaning for older readers and senders:
+				// the newest envelope this turn took (a steer's, else the one
+				// that began it). `start_env` is the one that began it, and
+				// `steers`, always sent, tells a reader that this writer folds
+				// steers into the turn (FEED.md §4.3).
+				prompt_env: this.steers.at(-1) ?? this.promptEnv,
+				start_env: this.promptEnv,
+				steers: this.steers.map(steer => ({ ...steer })),
 				prompt: this.prompt,
 				// Always an array: an absent one tells the reader this writer predates answers.
 				answers: this.answers ?? [],
@@ -2678,7 +2720,7 @@ export default function simulFeed(pi: FeedApi) {
 					const held = handoffPending.get(params.to);
 					if (held !== undefined) {
 						const feedFile = receiverId === undefined ? undefined : path.join(FEED_DIR, `${receiverId}.json`);
-						if (feedFile !== undefined && obj((await receiverTurn(feedFile))?.prompt_env)?.id === held) {
+						if (feedFile !== undefined && tookPrompt(await receiverTurn(feedFile), held)) {
 							handoffPending.delete(params.to);
 						} else {
 							throw new Error(`Pane ${params.to} has not taken the earlier handoff ${held}, whose Enter failed, so this one was not sent. `

@@ -329,6 +329,9 @@ Contracts.LIMIT = {
 	-- newest after it. The feed sends the end of each (reply_tail).
 	replies = 4,
 	after_kinds = 4, -- what came between two replies, as omp's kinds of hidden message
+	-- Another agent's messages that omp took into a running turn as steers
+	-- (TurnFacts.steers), the newest kept.
+	steers = 16,
 	-- The classifier (Contracts.CLASSIFY): the turn's visible text it reads,
 	-- the end kept when longer, and the requests a reason keeps.
 	classify_text = 20000,
@@ -927,6 +930,7 @@ export type Agent = {
 	closed_hands: { [string]: boolean }?, -- reconciliation-only suppression; hands retain completion evidence
 	prompt_from: string?,
 	prompt_env: PromptEnv?,
+	steers: { PromptEnv }?, -- TurnFacts.steers: messages that came into this turn, not its sender's
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	crew: number?,
@@ -1167,7 +1171,11 @@ export type TurnFacts = {
 	turn_started: number?, -- epoch s of the current/last prompt
 	handoffs: { Hand }?, -- every handoff in this turn, oldest first
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
-	prompt_env: PromptEnv?,
+	prompt_env: PromptEnv?, -- the envelope of the prompt that began the turn
+	-- Another agent's messages that omp took while this turn ran (`steering`,
+	-- an envelope): part of the turn, so its sender stays the prompt's
+	-- (omp/FEED.md, `turn.steers`). Each one counts as delivered.
+	steers: { PromptEnv }?,
 	-- The feed's `session_id` and `lineage`; kept while the feed is away
 	-- (a transcript read carries them over for the same session).
 	omp_session: string?,

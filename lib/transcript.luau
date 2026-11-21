@@ -1437,6 +1437,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.turn_started = prev.turn_started
 		facts.prompt_from = prev.prompt_from
 		facts.prompt_env = prev.prompt_env
+		facts.steers = if prev.steers then table.clone(prev.steers) else nil
 		-- The lineage entry sits at the session's start, out of a tail read:
 		-- keep what the feed last said (a read that starts over has none).
 		facts.omp_session, facts.lineage = prev.omp_session, prev.lineage
@@ -1482,6 +1483,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
+		facts.steers = nil
 		-- The last turn's finished list is not this turn's progress.
 		if Progress.closed(facts.progress) then
 			facts.progress = nil
@@ -1511,6 +1513,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn_started = nil
 				facts.prompt_from = nil
 				facts.prompt_env = nil
+				facts.steers = nil
 				table.clear(memo.pending_hands)
 				facts.dialog = nil
 				memo.ask = nil
@@ -1584,10 +1587,30 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		local stamped = entry_time(entry, message) -- nil when the entry carries no time
 		local at = stamped or now
 		if role == "user" then
-			if message.synthetic ~= true and message.attribution ~= "agent" then
-				prompted(text_of(message.content), at)
-			else
+			if message.synthetic == true or message.attribution == "agent" then
 				went_on(fold, if message.attribution == "agent" then "agent" else "custom")
+			else
+				local text = text_of(message.content)
+				-- Another agent's message that omp took as a steer while a turn
+				-- ran belongs to that turn (omp/FEED.md §4.3): the turn keeps its
+				-- prompt, its sender and its hands, and the message counts as
+				-- delivered (`steers`, the newest LIMIT.steers kept).
+				local steer = if message.steering == true and facts.turn_started ~= nil then Transcript.envelope(text) else nil
+				if steer ~= nil then
+					local steers = facts.steers or {}
+					for i = #steers, 1, -1 do
+						if steers[i].id == steer.id then table.remove(steers, i) end
+					end
+					table.insert(steers, steer)
+					if #steers > C.LIMIT.steers then table.remove(steers, 1) end
+					facts.steers = steers
+					-- omp goes on with it, also after a complete reply: the turn
+					-- works again, so an abort that follows ends it.
+					memo.working = true
+					went_on(fold, "agent")
+				else
+					prompted(text, at)
+				end
 			end
 		elseif role == "developer" then
 			went_on(fold, "developer")

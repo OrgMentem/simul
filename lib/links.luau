@@ -45,9 +45,23 @@ local function origin(a: C.Agent, agents: Agents, edges: { SavedEdge }): number?
 	return if best then best.from else nil
 end
 
+-- `e` began `receiver`'s turn: the prompt's envelope names it. Only that makes
+-- `e.from` the turn's sender (`origin`, the driver in `place_all`).
 local function delivered(e: SavedEdge, receiver: C.Agent): boolean
 	local env = receiver.prompt_env
 	return env ~= nil and env.id == e.id and env.from_pane == e.from
+end
+
+-- The envelope of handoff `id` from pane `from` that `receiver` took: the
+-- prompt that began its turn, or a message that turn took as a steer while it
+-- ran (TurnFacts.steers). Nil when it took neither.
+local function took(receiver: C.Agent, id: string?, from: number): C.PromptEnv?
+	local env = receiver.prompt_env
+	if env ~= nil and env.id == id and env.from_pane == from then return env end
+	for _, steer in receiver.steers or {} do
+		if steer.id == id and steer.from_pane == from then return steer end
+	end
+	return nil
 end
 
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
@@ -57,7 +71,7 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
 	if e.id then
 		if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then return "closed" end
-		if delivered(e, r) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end
+		if took(r, e.id, e.from) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end
 		if e.to_turn then return "taken" end
 		if busy(r) then return "queued" end
 		return if now - e.at < L.GRACE then "pending" else "not_taken"
@@ -115,14 +129,18 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		if e.id then
 			-- An exact reply closes only its request, never another handoff to this pane.
 			local env = a.prompt_env
-			if answered[e.id] or (env and env.from_pane == e.to and env.reply_to == e.id) then continue end
-			if delivered(e, r) then
-				local incoming = r.prompt_env :: C.PromptEnv
+			local replied = env ~= nil and env.from_pane == e.to and env.reply_to == e.id
+			for _, steer in a.steers or {} do
+				if steer.from_pane == e.to and steer.reply_to == e.id then replied = true end
+			end
+			if answered[e.id] or replied then continue end
+			local incoming = took(r, e.id, e.from)
+			if incoming then
 				e.to_turn, e.expects_reply, e.reply_to = r.turn_started, incoming.expects_reply, incoming.reply_to
 			end
 			e.awaits = e.expects_reply == true
 			-- Delivery finishes a reply unless it explicitly asks another question.
-			if e.reply_to and not e.awaits and (e.to_turn or delivered(e, r)) then continue end
+			if e.reply_to and not e.awaits and (e.to_turn or incoming) then continue end
 			if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then continue end
 			if e.to_turn and not busy(r) and not e.awaits then continue end
 			e.root = e.root or e.from
@@ -220,7 +238,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				if receiver and not busy(receiver) and receiver.turn_started then
 					for _, hand in a.hands or {} do
 						if hand.to == a.prompt_sender and (if hand.id then
-							hand.reply_to ~= nil and receiver.prompt_env ~= nil and receiver.prompt_env.id == hand.id
+							hand.reply_to ~= nil and took(receiver, hand.id, pane) ~= nil
 							else receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
 					end
 				end
@@ -443,14 +461,18 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		local same = type(prev) == "table" and prev.started == started
 		local after = if same then prev.after elseif type(prev) == "table" then prev.started else nil
 		local prior_cut = if same then prev.prior_cut elseif type(prev) == "table" then prev.cut else nil
-		if a.prompt_env == nil and same then a.prompt_env = prev.env end
+		-- A steer never began the turn: the provenance that an older reader took
+		-- from one (the feed's newest envelope, omp/FEED.md §4.3) is not restored.
+		local stale = same and a.prompt_env == nil and type(prev.env) == "table"
+			and took(a, prev.env.id, prev.env.from_pane) ~= nil
+		if a.prompt_env == nil and same and not stale then a.prompt_env = prev.env end
 		if a.prompt_env then
 			a.prompt_sender, a.user_prompt_at = a.prompt_env.from_pane, prior_cut
 			turn.started, turn.from, turn.cut = started, a.prompt_sender, prior_cut
 			turn.env, turn.after, turn.prior_cut = a.prompt_env, after, prior_cut
 			continue
 		end
-		if same and prev.from ~= nil then
+		if same and prev.from ~= nil and not stale then
 			a.prompt_sender, a.user_prompt_at = prev.from, prev.cut
 			turn.started, turn.from, turn.cut = started, prev.from, prev.cut
 			turn.after, turn.prior_cut = prev.after, prev.prior_cut
@@ -516,7 +538,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
-			prompt_from = f.prompt_from, prompt_env = f.prompt_env, reason = f.reason,
+			prompt_from = f.prompt_from, prompt_env = f.prompt_env, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
 			omp_session = f.omp_session, lineage = f.lineage,
 		}
 	end

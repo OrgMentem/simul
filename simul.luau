@@ -90,6 +90,7 @@ export type Agent = {
 	turn_started: number?,
 	prompt_from: string?,
 	prompt_env: Contracts.PromptEnv?,
+	steers: { Contracts.PromptEnv }?,
 	omp_session: string?,
 	lineage: Contracts.Lineage?,
 	-- Whom it reports to now and the lead's messages your leave cancelled
@@ -905,7 +906,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn,
-			prompt_env = a.prompt_env,
+			prompt_env = a.prompt_env, steers = a.steers,
 			omp_session = a.omp_session, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
 		}

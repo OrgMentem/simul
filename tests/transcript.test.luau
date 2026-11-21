@@ -446,6 +446,37 @@ do
 	check("failed shell result retracts hand across reads", facts.handoffs == nil)
 end
 
+-- Another agent's message that omp took as a steer belongs to the running
+-- turn (omp/FEED.md §4.3): before, it began a turn whose sender was that
+-- agent. A steer you type still starts a turn.
+do
+	local pane = 5054
+	local function entry(message)
+		return { type = "message", message = message }
+	end
+	local facts = Transcript.parse(pane, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "toolResult", toolName = "handoff", toolCallId = "h", isError = false, details = { id = "out_1", to = 7, expects_reply = true } }),
+		entry({ role = "user", content = "[handoff id: st_1; from: 4; title: Lead; reply: yes; re: -]\nCheck this", steering = true, timestamp = 1006000 }),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1009000 }),
+	}, nil, 1010)
+	check("an agent's steer keeps the turn's start, sender and hands", facts.turn_started == 1000 and facts.prompt_env == nil
+		and facts.handoffs ~= nil and #facts.handoffs == 1 and facts.handoffs[1].id == "out_1")
+	check("an agent's steer counts as delivered", facts.steers ~= nil and #facts.steers == 1
+		and facts.steers[1].id == "st_1" and facts.steers[1].from_pane == 4 and facts.steers[1].expects_reply == true)
+	local typed = Transcript.parse(pane, { entry({ role = "user", content = "also this", steering = true, timestamp = 1011000 }) }, facts, 1011)
+	check("a steer you type starts a turn", typed.turn_started == 1011 and typed.steers == nil and typed.handoffs == nil)
+	-- omp goes on after a steer that came after a complete reply: an empty
+	-- abort then ends the turn, as it ended the steer's own turn before.
+	local aborted = Transcript.parse(5055, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1009000 }),
+		entry({ role = "user", content = "[handoff id: st_2; from: 4; title: Lead; reply: no; re: -]\nStop", steering = true, timestamp = 1012000 }),
+		entry({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1013000 }),
+	}, nil, 1013)
+	check("an abort after a steer that followed a complete reply ends the turn", aborted.turn_at == 1013 and aborted.turn_started == 1000)
+end
+
 do
 	local lines = lines_of(handoffs)
 	local pane = 51

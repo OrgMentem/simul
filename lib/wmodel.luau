@@ -429,6 +429,7 @@ function WModel.build(input: Input): C.List
 			hands = agent.hands,
 			prompt_from = agent.prompt_from,
 			prompt_env = agent.prompt_env,
+			steers = agent.steers,
 			omp_session = agent.omp_session,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,

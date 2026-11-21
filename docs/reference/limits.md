@@ -32,6 +32,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - The bar follows one window: the one with the longest queue. It does not add their queues together.
 - A newly started, unrecognized agent can stay out of the roster until it replies or reports a model.
 - Some Tern status details appear only in the pane. Simul cannot show an agent that Tern does not list.
+- Another agent's message that omp takes while a turn runs is part of that turn, so a turn you started stays yours. An omp loads Simul's feed writer when it starts, so an omp that started before this rule keeps the old one until it restarts: there such a message starts a new turn, and your finished turn can show in idle. A message you type during a turn still starts a new one.
 
 ## Display and alerts
 

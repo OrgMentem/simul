@@ -337,6 +337,45 @@ do
 	check("reply envelope alone closes its exact request", #L.read(closed) == 0)
 end
 
+-- Another agent's message that omp took as a steer into a turn you prompted
+-- (user, 2026-11-21: "looks like Simul just lost track of the LAYER
+-- agent?"): the turn stays yours, so the finished receiver needs you although
+-- the steering agent took its reply, and each steered message is delivered.
+do
+	local agents = {
+		agent(1, "idle", 10, "HEALTH", { { to = 2, at = 30, id = "ask", expects_reply = true } }, "awaits"),
+		agent(2, "working", 20, "LAYER"),
+	}
+	agents[2].steers = { envelope("ask", 1, true) }
+	local saved, placed = step(agents, nil, 31)
+	check("a steered request is taken: its sender waits under the receiver",
+		exact(saved, "ask").to_turn == 20 and placed[1].lane == "working" and placed[1].under == 2)
+	check("a steer does not make its sender the turn's sender", agents[2].prompt_sender == nil)
+	agents[2].hands = { { to = 1, at = 32, id = "answer", expects_reply = false, reply_to = "ask" } }
+	agents[1].turn_started, agents[1].prompt_env, agents[1].hands = 33, envelope("answer", 2, false, "ask"), {}
+	agents[2].state, agents[2].lane = "idle", "needs"
+	local closed, finished = step(agents, saved, 200)
+	check("the receiver of a steer whose sender took its reply still needs you", finished[2].lane == "needs" and #L.read(closed) == 0)
+	local notes = { [3] = agent(3, "idle", 10, "NOTE", { { to = 4, at = 30, id = "fyi", expects_reply = false } }, "done"), [4] = agent(4, "working", 20, "BUSY") }
+	notes[4].steers = { envelope("fyi", 3, false) }
+	local kept = step(notes, nil, 31)
+	notes[4].state, notes[4].lane = "idle", "needs"
+	local _, later = step(notes, kept, 200)
+	check("a one-way steer is taken, never 'not taken' once its receiver idles", later[3].lane == "needs" and later[3].kind == nil)
+	-- An older reader (a rollback) saved a steer's envelope as the turn's
+	-- provenance: once a steer-aware feed lists it as a steer, it is not
+	-- restored, so the steering agent taking the reply does not hide your turn.
+	local rolled = {
+		[20] = agent(20, "idle", 10, "MINE", { { to = 30, at = 14, id = "r", expects_reply = false, reply_to = "a" } }, "done"),
+		[30] = agent(30, "idle", 15, "ASKER"),
+	}
+	rolled[20].steers = { envelope("a", 30, true), envelope("fyi", 40, false) }
+	rolled[30].prompt_env = envelope("r", 20, false, "a")
+	local old_ledger = { schema = 1, panes = {}, turns = { ["20"] = { started = 10, env = envelope("a", 30, true), from = 30, cut = 5 } } }
+	local _, back = step(rolled, old_ledger, 100)
+	check("a steer an older reader saved as the turn's sender is not restored", rolled[20].prompt_sender == nil and back[20].lane == "needs")
+end
+
 -- The host persists closures and exact provenance through missing-fact reloads.
 do
 	local ledger

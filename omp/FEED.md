@@ -131,7 +131,19 @@ value it stands in for.
 
 A **turn** starts at a user prompt that is neither `synthetic` nor
 `attribution = "agent"`, and ends at an assistant message whose `stopReason`
-is not `"toolUse"` (or that has no tool call). These are the transcript fold's
+is not `"toolUse"` (or that has no tool call). Another agent's message that
+omp takes while a turn runs starts none either: omp marks it `steering: true`
+(the handoff tool types it into a busy omp's prompt, and omp delivers it after
+the running tool), and with a handoff envelope it is part of the running turn.
+That turn keeps its prompt, its sender (`turn.start_env`), its stream and
+its `turn.hands`, and it works again (an abort that follows ends it);
+`turn.steers` lists the message's envelope. Before
+0.195.1 such a steer started a turn, so the steering agent became the sender
+of the rest of a turn you had prompted: when it took the receiver's reply,
+the finished receiver went to idle, not to Needs you. A steer you type (no
+envelope) still starts a turn. `turn.prompt_env` keeps its older meaning, the
+newest envelope the turn took, so older readers and the handoff tools of
+older omps still see a steered handoff as taken. These are the transcript fold's
 rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
@@ -142,7 +154,7 @@ A turn can hold several **replies** (complete ended messages, `stopReason`
 one of omp's `developer` reminders) or a stop hook can, with no entry at all.
 The writer keeps each later reply's **kinds**: the `customType` of each
 `custom` message or `custom_message` entry, `developer`, `agent` for a user
-message attributed to another agent and `custom` for any other injected one,
+message attributed to another agent or another agent's steer, and `custom` for any other injected one,
 seen between the reply before and this one; each kind once, at most 4 of at
 most 40 code points. omp writes many hidden messages (its to-do reminder,
 custom message entries) to the session with no message event, so when a
@@ -154,14 +166,16 @@ part of the work, not a kind.
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
 | `turn.started_at` | T? | Time of the current turn's prompt. | `Transcript.turn_start(pane)` |
-| `turn.working` | B | A prompt, tool call or tool result came after the last ended turn, or no turn ended yet. | `not Transcript.finished(pane)` |
+| `turn.working` | B | A prompt, another agent's steer, a tool call or a tool result came after the last ended turn, or no turn ended yet. | `not Transcript.finished(pane)` |
 | `turn.prompt_from` | S? | NAME of a prompt that starts with `[NAME session]` (NAME ≤ 40 bytes). | `TurnFacts.prompt_from` |
-| `turn.prompt_env` | object? | Parsed handoff envelope at the start of this prompt; absent for ordinary or legacy prompts. | `TurnFacts.prompt_env` |
+| `turn.prompt_env` | object? | Parsed handoff envelope of the newest prompt this turn took: the newest of `turn.steers`, else the prompt that began the turn; absent for ordinary or legacy prompts. Readers before 0.195.1 and the handoff tool's receipt read it. A reader that sees `turn.steers` takes the turn's sender from `turn.start_env` instead. | `TurnFacts.prompt_env` from writers before 0.195.1 |
 | `turn.prompt_env.id` | S | Handoff id, 1–64 ASCII letters, digits, `_` or `-`. | exact crew edge |
 | `turn.prompt_env.from_pane` | N | Positive integer sender pane id. | exact prompt sender |
 | `turn.prompt_env.from_title` | S | Readable sender title from the envelope. Both sending and receiving parsers clip it to 200 code points. | sender label |
 | `turn.prompt_env.expects_reply` | B | Whether the sender requests a reply. False never implies waiting. | edge `awaits` |
 | `turn.prompt_env.reply_to` | S? | Id of the handoff this message answers, with the same id syntax. | closes that edge |
+| `turn.start_env` | object? | The envelope of the prompt that began this turn, with the keys of `turn.prompt_env`; absent when that prompt had none (you began the turn). A steer never replaces it. Written with `turn.steers`. | `TurnFacts.prompt_env` |
+| `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.prompt_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. Always sent, `[]` when there are none; writers before 0.195.1 omit it, and their `turn.prompt_env` began the turn. Resets with `turn.hands`. | `TurnFacts.steers` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
 | `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points. | `Transcript.stream(pane).prompt` |
@@ -189,9 +203,12 @@ part of the work, not a kind.
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
 | `tools_full_omitted` | B? | `true` when the size guard set every `tools[].full` to `null` (or emptied `tools`); `false` otherwise, so a `null` `full` means the call has no full argument. Writers before 0.185.3 omit it. | `Transcript.feed_needs_detail` |
 
-`turn.hands` resets at the next user prompt and stays after the turn finishes.
+`turn.hands` resets at the next prompt that starts a turn and stays after the turn finishes.
 Legacy entries record calls, not delivery receipts. Tool entries appear only after
-both paste and Enter succeed. A busy receiver can hold the prompt for a later turn.
+both paste and Enter succeed. A busy receiver can hold the prompt for a later turn,
+or take it into the running turn as a steer (`turn.steers`). The tool's receipt
+("it started") waits up to 3 s for the receiver's `turn.prompt_env.id` or a
+`turn.steers[].id` to name the handoff.
 The process serializes paste and Enter together per target across all extension bindings.
 Successful subagent deliveries join the owning main session's `turn.hands`, deduplicated by envelope id.
 The array is optional in schema 1: older writers,

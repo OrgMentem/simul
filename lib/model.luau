@@ -376,6 +376,16 @@ local function read_prompt_env(v: any): C.PromptEnv?
 		expects_reply = v.expects_reply, reply_to = v.reply_to }
 end
 
+local function read_steers(v: any): { C.PromptEnv }?
+	if type(v) ~= "table" then return nil end
+	local out = {}
+	for _, item in v do
+		local env = read_prompt_env(item)
+		if env ~= nil then table.insert(out, env) end
+	end
+	return if #out > 0 then out else nil
+end
+
 local function read_omp(v: any): C.Omp?
 	local t = tbl(v)
 	if t == nil then
@@ -438,6 +448,7 @@ local function read_agent(v: any): C.Agent?
 		hands = read_hands(t.hands),
 		prompt_from = str(t.prompt_from),
 		prompt_env = read_prompt_env(t.prompt_env),
+		steers = read_steers(t.steers),
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,

@@ -1,5 +1,29 @@
 # Simul changelog
 
+## Changes in 0.195.1
+
+- **Another agent's message no longer takes over your turn** (user,
+  2026-11-21: "looks like Simul just lost track of the LAYER agent?"). A
+  handoff that reaches a working omp lands in its running turn as a steer
+  (omp marks it `steering`). Simul took it for the start of a new turn
+  whose sender was that agent, so when that agent took the receiver's
+  reply, the receiver's finished turn went to idle, not to needs you:
+  LAYER's report on the work you had asked for ("Simul 0.195.0 is live …
+  ready for you to look at") sat in idle because HEALTH's request came six
+  minutes into that turn and LAYER answered it. Now another agent's steer
+  is part of the running turn: the turn keeps its prompt, its sender, its
+  stream and its hands, and the feed lists the message in `turn.steers`
+  (omp/FEED.md §4.3), where it counts as delivered (a request is taken, a
+  one-way message is never "not started", a reply closes its request). A
+  steer you type still starts a turn. The transcript fold has the same
+  rule, and the handoff tool's receipt ("it started") counts a steer.
+- The feed names the turn's sender in a new `turn.start_env`;
+  `turn.prompt_env` still names the newest handoff the turn took, so the
+  handoff tools of omps that started before this release, and Simul after
+  a rollback, still see a steered handoff as taken.
+- An omp that started before this release keeps the old feed writer until
+  it restarts (docs/reference/limits.md).
+
 ## Changes in 0.195.0
 
 - **Context for layer providers** (step 2 of the layer seam,

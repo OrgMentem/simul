@@ -1,11 +1,11 @@
-/* The one row (lib/v_row.luau), top on wide, foot on narrow (0.93.0); the other-window note; project layers. */
+/* The one row (lib/v_row.luau), at the foot at every size (0.197.0; on top on a wide window from 0.93.0); the other-window note; project layers. */
 
 .ar-fill {
 	flex: 1 1 0;
 	min-width: 0;
 }
 
-/* The other-window note sits under the bar, above the body. */
+/* The other-window note sits above the body. */
 .ar-note {
 	display: flex;
 	flex: none;
@@ -72,31 +72,31 @@
 .ar-lchip .sf-icon { width: 13px; height: 13px; }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
-/* Wide: Mac set on top, 34px. Narrow: phone set at foot, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
-.ar-row { display: flex; flex: none; order: -1; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--l1); }
+/* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
+.ar-row { display: flex; flex: none; align-items: center; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--l1); }
 .ar-app.has-new-form > .ar-row { display: none; }
 /* Step 1's search in the row (a narrow pane, even in a wide window). */
 .ar-app.has-new-form.has-row-field > .ar-row { display: flex; }
 .sf-region[data-surface='plugin.simul.roster'] {
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
-	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 22px; background: var(--ar-surface); color: var(--t1); }
+	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); color: var(--t1); }
 	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
 	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-primary); color: var(--sf-c-accent); }
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
-	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 22px; background: var(--ar-surface); }
+	& .ar-row-find { position: relative; display: flex; flex: 9 1 0; align-items: center; min-width: 0; max-width: 420px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); }
 	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--accent) 60%, var(--l2)); }
-	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; color: var(--t3); font: 14.5px/1 var(--sans); }
+	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; color: var(--t3); font: 13px/1 var(--sans); }
 	& .ar-row-find.is-active .ar-row-look .sf-icon { color: var(--t2); }
 	& .ar-row-still { width: 1.2em; color: var(--t3); font: 15px/1 var(--sans); text-align: center; }
 	& .ar-row-find.is-active:not(.is-open) .ar-row-look { padding: 0 2px 0 12px; }
 	& .ar-row-ph { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	& .ar-row-ph.is-q { color: var(--t1); }
 	& .ar-row-field { display: flex; flex: 1 1 0; min-width: 0; height: 100%; }
-	& .ar-row-field .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 11px 16px; border: 0; border-radius: 22px; background: none; color: var(--t1); font: 14.5px/1.4 var(--sans); outline: none; box-shadow: none; }
+	& .ar-row-field .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 7px 14px; border: 0; border-radius: 17px; background: none; color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none; }
 	& .ar-row-field.is-closed { position: absolute; inset: 0; opacity: 0; z-index: 1; }
 	& .ar-row-field.is-closed .sf-input { padding: 0; }
-	& .ar-row-x { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; color: var(--t3); }
+	& .ar-row-x { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--t3); }
 	& .ar-row-find.is-active:not(.is-open) .ar-row-x { width: 30px; margin-right: 3px; }
 	/* The lane toggle: the lane shown, lit, and the one a tap goes to. */
 	& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--l2); border-radius: 22px; background: var(--ar-surface); }
@@ -116,15 +116,9 @@
 }
 /* The Mac's set. */
 .ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: none; }
-.ar-app .ar-row .sf-icon { width: 15px; height: 15px; }
-.ar-app .ar-row .ar-row-btn { width: 34px; height: 34px; border-radius: 17px; }
 .ar-app .ar-row .ar-row-cfg { border-color: transparent; background: none; color: var(--t2); }
 .ar-app .ar-row .ar-row-cfg:hover { background: var(--sf-shade); color: var(--t1); }
 .ar-app .ar-row .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
-.ar-app .ar-row .ar-row-find { flex: 9 1 0; max-width: 420px; height: 34px; border-radius: 17px; }
-.ar-app .ar-row .ar-row-look { font-size: 13px; }
-.ar-app .ar-row .ar-row-field .sf-input { padding: 7px 14px; border-radius: 17px; font-size: 13px; }
-.ar-app .ar-row .ar-row-x { width: 30px; height: 30px; }
 .ar-app .ar-row .ar-row-tabs { height: 34px; padding: 2px; border-radius: 17px; }
 .ar-app .ar-row .ar-row-tab { height: auto; gap: 7px; padding: 0 11px; border-radius: 15px; background: none; font-size: 13px; }
 .ar-app .ar-row .ar-row-tab:hover { color: var(--t1); }
@@ -133,28 +127,27 @@
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--t3); font-size: 11px; }
 .ar-app .ar-row .ar-layers { flex: 0 1 auto; }
-/* Grouped projects keep the find field legible at the narrow desk width.
-   The new-agent control keeps its existing plus and accessible name. */
+/* The projects view's row (its pivot and Layers button) keeps the find
+   field legible at the narrow desk width: New agent and Layers drop their
+   words. Each keeps its icon and accessible name. */
 @media (max-width: 900px) {
-	.ar-app:where(:has(.ar-projects.is-grouped)) .ar-row .ar-row-new { width: 34px; padding: 0; }
-	.ar-app:where(:has(.ar-projects.is-grouped)) .ar-row .ar-row-new .ar-row-wl,
-	.ar-app:where(:has(.ar-projects.is-grouped)) .ar-row .ar-row-new .ar-row-wk { display: none; }
+	.ar-app:where(:has(.ar-layers)) .ar-row .ar-row-new { width: 34px; padding: 0; }
+	.ar-app:where(:has(.ar-layers)) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk, .ar-lchip-t) { display: none; }
 }
 /* pane copy (tools/pane_css.py) */
-.ar-app:where(:has(.ar-projects.is-grouped)):where(.pw-900) .ar-row .ar-row-new { width: 34px; padding: 0; }
-.ar-app:where(:has(.ar-projects.is-grouped)):where(.pw-900) .ar-row .ar-row-new .ar-row-wl, .ar-app:where(:has(.ar-projects.is-grouped)):where(.pw-900) .ar-row .ar-row-new .ar-row-wk { display: none; }
+.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row .ar-row-new { width: 34px; padding: 0; }
+.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk, .ar-lchip-t) { display: none; }
 /* end pane copy */
 
 /* Narrow: the phone's set at the foot. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-app > .ar-note { display: none; }
-	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
+	.ar-app > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
 	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
-	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
@@ -166,12 +159,11 @@
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app > .ar-note { display: none; }
-	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
+	.ar-app > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
 	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
-	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }

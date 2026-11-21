@@ -495,10 +495,11 @@ end
 
 -- The row ----------------------------------------------------------------------------
 
--- `main.app.row`, after the new-agent form. Every control of both sets, in
--- one order; top.css shows the Mac's on a wide window and the phone's on a
--- narrow one. The search open makes the phone's row ‹ and the field (the
--- Mac keeps its other controls), and so does the form at step 1 (`row`).
+-- `main.app.row`, after the new-agent form, at the foot at every size.
+-- Every control of both sets, in one order; top.css shows the Mac's on a
+-- wide window and the phone's on a narrow one. The search open makes the
+-- phone's row ‹ and the field (the Mac keeps its other controls), and so
+-- does the form at step 1 (`row`).
 function Row.render(ctx: C.ViewCtx): any
 	local ui = ctx.ui
 	local sheet = ui.sheet

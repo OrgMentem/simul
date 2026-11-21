@@ -3,11 +3,12 @@
 -- "Layer views"; user, 2026-11-21, of the layer-views prototype: "3", and
 -- of the layer-order prototype, design A after three rounds).
 --
--- The chips live behind one Layers button: on the Mac the top row's (Top.
+-- The chips live behind one Layers button: on the Mac the foot row's (Top.
 -- layers), on a narrow or short pane a floating button over the cards, just
 -- above the thumb row on the thumb's side. Either way they are one column
--- on the right, in the layers' order, with no dimming: the cards stay in
--- sight, so each toggle shows its effect. A chip is two parts: its switch
+-- at the bottom right, over the foot row, in the layers' order, with no
+-- dimming: the cards stay in sight, so each toggle shows its effect. A chip
+-- is two parts: its switch
 -- (a tap turns the layer on or off), then, while the layer is on, a pen.
 -- Under the chips, Reorder puts ↑ and ↓ in a short grey stub out of each
 -- chip's edge end (a phone: the thumb's side); the chip keeps its place
@@ -159,9 +160,10 @@ local function editing(ctx: C.ViewCtx): (Top.Layer?, any?)
 end
 
 -- The nodes after the one row in the projects view. The Mac: while the top
--- row's button has them up, the chips (or the open sheet) in a column on the
--- right. A phone: the docked sheet, or the floating button with its chips
--- rising over it while they are up, over a clear scrim that closes them.
+-- row's button has them up, the chips (or the open sheet) in a column at the
+-- bottom right (layers.css). A phone: the docked sheet, or the floating
+-- button with its chips rising over it while they are up, over a clear
+-- scrim that closes them.
 function Sheet.floating(ctx: C.ViewCtx): { any }
 	local ui = ctx.ui
 	if ui.view ~= "projects" then return {} end

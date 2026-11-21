@@ -113,8 +113,8 @@ Simul. A [layer provider](../reference/layer-providers.md) that you
 install adds its own layer. Only available sources have a layer, and
 Simul remembers your choices.
 
-Select **Layers** in the top row to see the layers' chips. They stand in a
-column on the right, in the layers' order, and the cards stay in sight.
+Select **Layers** in the bottom row to see the layers' chips. They stand in a
+column at the bottom right, over that row, in the layers' order, and the cards stay in sight.
 On a narrow screen, select the floating layers button above the bottom
 row; its number counts the layers that are on, and the chips rise above
 it. Select a chip's name to turn its layer on or off. Agents and History
@@ -169,19 +169,19 @@ layer's sheet. Its rows:
 
 Each layer suggests its own facts and card, and your choice replaces it.
 The cards change as you choose. In cards by layer, the layer's card scrolls
-into view. On the Mac the sheet takes the chips' place on the right; on a
+into view. On the Mac the sheet takes the chips' place at the bottom right; on a
 phone it sits above the bottom row. Both leave the cards visible. Select
 `‹` to go back to the chips, or `×` to close. On the Mac, `Esc` goes back,
 and a second `Esc` closes the chips.
 
-![A layer's sheet on the Mac, on the right under the Layers button](../assets/screenshots/projects-layer-sheet-wide-dark.png)
+![A layer's sheet on the Mac, at the bottom right](../assets/screenshots/projects-layer-sheet-wide-dark.png)
 
 ![A layer's sheet on a phone, above the bottom row](../assets/screenshots/phone-layer-sheet.png){ width="320" }
 
 ### Cards by project or by layer
 
 The pivot chooses what each card stands for. It is a toggle with two
-halves: the lit half shows its word, and the other half shows its icon.
+halves: the lit half shows its word (**by Area** or **by Layer**), and the other half shows its icon.
 Click or tap either half to switch. On the Mac, the toggle is before the
 Layers button. On a narrow screen, it is at the opposite end of the row
 from the lane toggle. From Agents, a tap opens Projects as you left it.

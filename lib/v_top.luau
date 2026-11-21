@@ -73,10 +73,12 @@ end
 -- show it as one toggle in the lane toggle's look (user, 2026-11-21: "on
 -- desktop, the projects/layers is not a toggle. it should look more like
 -- mobile"): two halves, the lit one with its word, the other its icon, and
--- a tap anywhere switches to the other.
+-- a tap anywhere switches to the other. The words are "by Area" and "by
+-- Layer" (user, 2026-11-21), so the lit half never reads as the Layers
+-- button beside it.
 Top.PIVOTS = {
-	{ id = "project", icon = "folder", title = "Cards by project", label = "Projects" },
-	{ id = "layer", icon = "columns", title = "Cards by layer", label = "Layers" },
+	{ id = "project", icon = "folder", title = "Cards by project", label = "by Area" },
+	{ id = "layer", icon = "columns", title = "Cards by layer", label = "by Layer" },
 }
 
 -- The toggle's halves, its tap and its name. `lit` false (the phone's row

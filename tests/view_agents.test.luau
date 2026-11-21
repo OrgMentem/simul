@@ -1767,7 +1767,7 @@ do
 	check("the layer chips are behind the button, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
 	local pivot = Fake.by_key(other, "Pivot") :: Fake.Node
 	check("the pivot toggle leads the layers: cards by project lit with its word, a tap goes to cards by layer", Fake.act(pivot) == "pivot=layer"
-		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "Projects"
+		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "by Area"
 		and not Fake.has_class(Fake.by_key(pivot, "layer"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")

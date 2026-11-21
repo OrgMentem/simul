@@ -4,13 +4,13 @@ Press `1` for **Agents** or `2` for [**Projects**](projects-view.md).
 The tabs show how many agents and projects the roster includes.
 Use Agents to see who needs you. Use Projects to see agents grouped by folder.
 
-The top bar has **Find** (`/`), **New agent** (`n`), and **Settings** (`,`).
+The row at the bottom has **Find** (`/`), **New agent** (`n`), and **Settings** (`,`).
 Use **Find** in either view to filter the roster or include closed sessions.
 See [Find and resume sessions](find-sessions.md).
-The dock at the bottom shows the keys that work now. Click a shortcut to use it,
+The dock under it shows the keys that work now. Click a shortcut to use it,
 or choose **? keys** for the [keyboard reference](../reference/keys.md).
 
-A note below the top bar tells you when another window has an agent that needs you.
+A note at the top tells you when another window has an agent that needs you.
 If the window is open, open its roster. If it is closed, click the note to find its agents.
 `The bar follows window 2` tells you which window supplies the bar item.
 To include those agents here, use [**Settings → General → List the agents of every Tern window**](settings.md).

@@ -6108,8 +6108,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if roster.list ~= nil then
 		require("./lib/form_answers").kinds(roster.list)
 	end
-	-- The one row is the header on a wide window and the foot row on a
-	-- narrow one (lib/v_row.luau, 0.93.0); the CSS moves it.
+	-- The one row is the foot row at every size (lib/v_row.luau; 0.197.0,
+	-- the header on a wide window from 0.93.0).
 	local children: { any } = {}
 	local note = Top.note(ctx)
 	if note ~= nil then

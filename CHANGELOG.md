@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.197.0
+
+- **The Mac's row is at the bottom, as on the phone** (user, 2026-11-21:
+  "the desktop navrow should be bottom screen, like mobile"). The view
+  tabs, **Find**, the pivot, **Layers**, **New agent** and **Settings**
+  sit at the foot of the roster at every size, over the dock. The other
+  window's note stays at the top. The areas panel of **Find** opens
+  upward, out of the row.
+- **On the Mac the layer chips stand at the bottom right**, over the row
+  (user, 2026-11-21: "more likely to clear the cards on the screen"), as
+  a phone's rise over its button. A layer's sheet opens there too.
+  Before, they hung from the top right, under the **Layers** button.
+- **The pivot's words are by Area and by Layer** (user, 2026-11-21).
+  The lit half of the pivot toggle said **Layers** beside the **Layers**
+  button; now it says **by Area** or **by Layer**, on the Mac and on the
+  phone.
+- **A narrow Mac pane keeps Find usable in Projects.** At 900 px or less,
+  **New agent** and **Layers** drop their words there and keep their
+  icons, so the find field keeps about 160 px at 760 px instead of 17 px.
+- The row's styles are shorter: the Mac's sizes are the base, and the
+  phone's block alone sets its own.
+
 ## Changes in 0.196.2
 
 - **The Mac's projects pivot is a toggle** (user, 2026-11-21: "on

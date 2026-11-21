@@ -2406,8 +2406,9 @@ local layers_at = -math.huge
 local forge_at = -math.huge
 local have_at = -math.huge
 local layers_seen = ""
--- Whether the last layers read read git (for the chip or a provider).
-local layers_git_seen = false
+-- A provider's git read while the git chip is off (Layers.wants_git): a job
+-- of its own, so a bad git row never refuses the forge or repos read.
+local context_git = { busy = false, at = -math.huge, seen = "" }
 
 -- The repos layer's folders: every projects folder (the areas of the agent-areas
 -- areas file, lib/areas_editor.luau), else the new projects folder setting (0.92.0),
@@ -2427,15 +2428,20 @@ local function layer_roots(): string
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
-local function spawn_layers(args: { string }, take: (raw: any) -> ())
+-- `job`: the busy flag of a job of its own (context_git), else the layers
+-- read's `layers_busy`.
+local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { busy: boolean }?)
+	local function busy(v: boolean)
+		if job ~= nil then job.busy = v else layers_busy = v end
+	end
 	local argv = { "/bin/sh", tern.plugin.dir .. "/tools/layers.sh" }
 	for _, arg in args do
 		table.insert(argv, arg)
 	end
-	layers_busy = true
+	busy(true)
 	local started, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			layers_busy = false
+			busy(false)
 			if result.status ~= 0 or result.timed_out then
 				warn_once("layers", "reading the layers failed", result.status, result.timed_out, result.stderr)
 				return
@@ -2453,7 +2459,7 @@ local function spawn_layers(args: { string }, take: (raw: any) -> ())
 		end)
 	end)
 	if not started then
-		layers_busy = false
+		busy(false)
 		warn_once("layers-spawn", "cannot run tools/layers.sh", tostring(err))
 	end
 end
@@ -2603,6 +2609,24 @@ local function run_layers(now: number)
 	if not ok_providers then
 		warn_once("providers-step", "cannot run the layer providers", tostring(failure_providers))
 	end
+	-- A provider that wants git while the git chip is off gets the git read
+	-- of its own (context_git).
+	local git_wanted = not on.git and #dirs > 0 and Layers.wants_git(on)
+	if not git_wanted then
+		context_git.seen = ""
+	elseif not context_git.busy then
+		local git_key = table.concat(dirs, "\n")
+		if git_key ~= context_git.seen or now - context_git.at >= LAYERS_S then
+			context_git.seen, context_git.at = git_key, now
+			local git_args = { "1", "0", "0", "" }
+			for _, dir in dirs do
+				table.insert(git_args, dir)
+			end
+			spawn_layers(git_args, function(raw: any)
+				Layers.merge(raw, { git = true, forge = false, repos = false, dirs = dirs })
+			end, context_git)
+		end
+	end
 	if layers_busy then
 		return
 	end
@@ -2611,11 +2635,7 @@ local function run_layers(now: number)
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	-- Git is read for the git chip and for a provider that asks for it (with
-	-- folders to ask about). The provider's demand stays out of the key, so it
-	-- never moves the forge read.
-	local git = on.git == true or (#dirs > 0 and Layers.wants_git(on))
-	if not (git or on.forge or on.repos) then
+	if not (on.git or on.forge or on.repos) then
 		layers_seen = ""
 		return
 	end
@@ -2628,19 +2648,16 @@ local function run_layers(now: number)
 	local roots = layer_roots()
 	local key = tostring(on.git == true) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
 	local changed = key ~= layers_seen
-	local due = changed or (git and not layers_git_seen) or ((git or on.repos) and now - layers_at >= LAYERS_S)
+	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
 	local forge = on.forge == true and (now - forge_at >= FORGE_S or changed)
 	if not due and not forge then
 		return
 	end
-	-- A provider's git demand never rides along a forge read: one bad git row
-	-- would refuse the forge counts too. Git then reads on the next step.
-	local read_git = git and (on.git == true or not forge)
-	layers_seen, layers_at, layers_git_seen = key, now, read_git
+	layers_seen, layers_at = key, now
 	if forge then
 		forge_at = now
 	end
-	local asked: Contracts.LayersAsk = { git = read_git, forge = forge, repos = on.repos == true, dirs = dirs }
+	local asked: Contracts.LayersAsk = { git = on.git == true, forge = forge, repos = on.repos == true, dirs = dirs }
 	local args = {
 		if asked.git then "1" else "0",
 		if asked.forge then "1" else "0",

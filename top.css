@@ -108,8 +108,11 @@
 	& .is-working:not(.is-zero) .ar-row-n { color: var(--sf-c-accent); }
 	& .is-idle.is-due .ar-row-n { color: var(--sf-c-error); }
 	& .is-zero .ar-row-n { color: var(--t3); }
-	/* A lane's count that went up pops once (keyed by the count). */
+	/* A lane's count that went up pops once. The count keeps its key, so the
+	   pop takes turns between two names by the count's parity: a second rise
+	   before the first `is-up` goes still starts it again. */
 	& .ar-row-n.is-up { animation: ar-count-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+	& .ar-row-n.is-up.is-even { animation-name: ar-count-up-b; }
 }
 /* The Mac's set. */
 .ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: none; }
@@ -182,11 +185,27 @@
 /* Narrow, nothing found: find is a round magnifier like ＋. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}
+	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1;margin-left:-8px}}
+	/* The row never runs past the pane's edge (user, 2026-11-21: the lane
+	   toggle was clipped at the phone's edge with wide counts). The fill
+	   gives back the gap it adds (the margin above), and the lane toggle
+	   shrinks its halves down to a half's 40 px: a half centres its
+	   content, so the shrink takes its side padding first, both sides
+	   alike. The projects toggle holds two icons at 40 px already. */
+	.ar-app .ar-row .ar-row-lt:not(.ar-row-pt) { flex: 0 1 auto; min-width: 0; }
+	.ar-app .ar-row .ar-row-lt:not(.ar-row-pt) > .ar-row-half { flex: 0 1 auto; overflow: hidden; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}
+	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1;margin-left:-8px}}
+	/* The row never runs past the pane's edge (user, 2026-11-21: the lane
+	   toggle was clipped at the phone's edge with wide counts). The fill
+	   gives back the gap it adds (the margin above), and the lane toggle
+	   shrinks its halves down to a half's 40 px: a half centres its
+	   content, so the shrink takes its side padding first, both sides
+	   alike. The projects toggle holds two icons at 40 px already. */
+	.ar-app .ar-row .ar-row-lt:not(.ar-row-pt) { flex: 0 1 auto; min-width: 0; }
+	.ar-app .ar-row .ar-row-lt:not(.ar-row-pt) > .ar-row-half { flex: 0 1 auto; overflow: hidden; }
 }
 /* end short copy */
 
@@ -195,8 +214,13 @@
 	35% { transform: scale(1.45); color: var(--accent); }
 	100% { transform: none; }
 }
+@keyframes ar-count-up-b {
+	0% { transform: scale(1); color: var(--accent); }
+	35% { transform: scale(1.45); color: var(--accent); }
+	100% { transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-row-n.is-up { animation: none; }
+	.sf-region[data-surface='plugin.simul.roster'] .ar-row-n.is-up, .sf-region[data-surface='plugin.simul.roster'] .ar-row-n.is-up.is-even { animation: none; }
 }
 /* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
 @media (max-width: 520px) and (max-height: 500px) {

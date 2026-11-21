@@ -187,7 +187,11 @@ end
 
 -- Two halves: the lane shown, lit, with its word and the open card's place
 -- (`2/6`, ticking as the carousel rolls), and the lane a tap goes to, its
--- glyph and count. A count that went up pops (keyed by the count).
+-- glyph and count. A count that went up pops (`is-up`, with `is-even` by
+-- the count's parity so a second rise restarts it; top.css). The count
+-- keeps one key: keyed by the count (to 0.195.1), the iPhone kept the old
+-- node's text once the key went back to `n`, so the working half showed
+-- its spinner and accent colour beside a stale `0` (user, 2026-11-21).
 local function lane_toggle(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
 	local counts = Top.counts(list, Top.background(ctx, list))
@@ -206,7 +210,7 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
 		table.insert(kids, U.div(class, {
 			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, n),
-			U.text("ar-row-n" .. (if up then " is-up" else "") .. (if on then Carousel.tick(ctx, lane) else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")),
+			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else "") .. (if on then Carousel.tick(ctx, lane) else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n"),
 		}, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"

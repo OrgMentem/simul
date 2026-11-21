@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.195.2
+
+- **The lane toggle's count no longer goes stale on the iPhone** (user,
+  2026-11-21: "the working lane lost its count"). The working half showed
+  Tern's spinner in the accent colour, so it knew an agent worked, beside
+  a `0`. A count that went up was a new node keyed by the count (`n1`),
+  and went back to the key `n` once its pop ended; the iPhone kept the old
+  `n` node's text. The count now keeps one key, and the pop is a class
+  that takes turns between two animation names by the count's parity, so
+  a second rise pops again. Proven on the Mac sandbox (classes and text
+  after 0 → 1 → 3 rises); the iPhone itself is unchecked.
+- **The phone row no longer runs past the screen's edge** (user,
+  2026-11-21: "sometimes the needs/working toggle gets clipped on the
+  mobile edge"). With wide counts (`Needs 2/3`, `✳ 0`) the row needed a
+  few pixels more than the pane, and the lane toggle at the edge lost its
+  rim. The fill between find and the toggles gives back the gap it adds,
+  and the lane toggle's halves give up their side padding (down to 40 px
+  each) before the row overflows. In a 402 px phone sandbox nothing moves;
+  at 350 px the row now fits with `Needs 4` whole.
+
 ## Changes in 0.195.1
 
 - **Another agent's message no longer takes over your turn** (user,

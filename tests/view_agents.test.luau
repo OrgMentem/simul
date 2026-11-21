@@ -1815,11 +1815,20 @@ do
 	local toggle = Fake.path(app_of(ctx_of({ lane = "idle" })), "main.app.row.lane")
 	check("the toggle's lit half says its lane and its count", Fake.by_key(Fake.by_key(toggle, "idle"), "l").p.text == "Idle" and Fake.by_key(Fake.by_key(toggle, "idle"), "n").p.text == "3")
 	check("the root carries the lane class the CSS chooses by", string.find(Fake.by_key(app_of(ctx_of({ lane = "idle" })), "app").p.class, "is-lane-idle", 1, true) ~= nil)
-	-- A count that went up is a new node that pops (keyed by the count).
+	-- A count that went up pops by its class, in the same node: a key that
+	-- changes with the count left a stale number on the iPhone.
 	local bumped = ctx_of({ lane = "idle" })
 	bumped.bumped = { idle = true }
 	local up = Fake.path(app_of(bumped), "main.app.row.lane")
-	check("a lane whose count went up pops a count node keyed by it", Fake.has_class(Fake.by_key(Fake.by_key(up, "idle"), "n3"), "is-up") and Fake.by_key(Fake.by_key(up, "needs"), "n") ~= nil and Fake.by_key(Fake.by_key(toggle, "idle"), "n3") == nil)
+	local n_up = Fake.by_key(Fake.by_key(up, "idle"), "n")
+	check("a lane whose count went up pops its count node, same key, same text", n_up ~= nil and Fake.has_class(n_up, "is-up") and n_up.p.text == "3" and not Fake.has_class(Fake.by_key(Fake.by_key(up, "needs"), "n"), "is-up") and not Fake.has_class(Fake.by_key(Fake.by_key(toggle, "idle"), "n"), "is-up"))
+	-- The next rise takes the other animation name, so it plays again even
+	-- when the last `is-up` never left the node.
+	local idle_one = table.clone(Model.lane(bumped.list, "idle")[1])
+	idle_one.pane = 9901
+	table.insert(bumped.list.agents, idle_one)
+	local n_next = Fake.by_key(Fake.by_key(Fake.path(app_of(bumped), "main.app.row.lane"), "idle"), "n")
+	check("a second rise pops again under the other name", n_next.p.text == "4" and Fake.has_class(n_next, "is-even") and not Fake.has_class(n_up, "is-even"))
 end
 
 -- What changed a moment ago plays once as its node appears: a card that came

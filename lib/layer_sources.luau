@@ -119,7 +119,7 @@ end
 -- Agents: the counts by lane. Quiet: nothing needs you and nothing works.
 -- Nil with no agent. `new` is no count: the button that opens the new-agent
 -- form in the project's primary folder (lib/v_projects.luau draws it in the
--- header or as the last agent line), off until you place it.
+-- header or as the last agent line), in the header by default.
 local AGENT_FACTS = { "needs", "working", "idle" }
 Sources.NEW_AGENT = "new"
 local function agents_fact(n: Lanes): Fact?
@@ -213,7 +213,8 @@ local AGENTS: Source = {
 		return {
 			cols = cols,
 			fact_cols = fact_cols,
-			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS },
+			-- The new-agent button starts in the header (user, 2026-11-22).
+			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = { Sources.NEW_AGENT } },
 			dirs = dirs,
 		}
 	end,

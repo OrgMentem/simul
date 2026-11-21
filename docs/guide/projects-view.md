@@ -15,12 +15,12 @@ such as `app (work)`. If that name also exists, Simul adds a number.
 
 ## Read a project card
 
-The header shows the project's mark and name, a small spanner that opens
-the project's page, then the facts that your layers place in the header,
-aligned to the right. The name comes from the
+The header shows the project's mark and name, then the facts that your
+layers place in the header, aligned to the right, and the plus at its
+right end. The name comes from the
 nearest Git repository, or from the agent's folder if it has no repository.
 Agents without a folder share the **Unknown project** card. It has no
-mark, spanner, new-agent button, or project page.
+mark, plus, or project page.
 
 Each agent has a line with a status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. A parked agent has a
@@ -55,7 +55,7 @@ Simul remembers which projects you folded when you reload.
 
 ## The project's page
 
-Select the spanner, mark, or name in the project header to open its page.
+Select the mark or name in the project header to open its page.
 Press `esc` or select the back arrow to return to Projects.
 
 ### Change the name or mark
@@ -105,14 +105,15 @@ or the folder name. The folder and Tern session keep their original names.
 
 ## Start an agent
 
-Press `n` on the project in the roster, or select the plus on the project's
-page. The [new-agent form](new-agent.md) opens at the message step with the
-primary folder selected. No agent starts until you send.
+Select the plus at the right end of a project header, select the plus on
+the project's page, or press `n` on the project in the roster. The
+[new-agent form](new-agent.md) opens at the message step with the
+primary folder selected. The plus also works on a folded card. No agent
+starts until you send.
 
-A project card has no new-agent button until you place one. Open the
-**Agents** layer's sheet and check **New agent**: **Header** puts a plus at
-the right end of each project header, and it also works on a folded card.
-**Row** adds a **New agent** line after the agent lines.
+The plus is the **Agents** layer's **New agent** fact. In that layer's
+sheet, uncheck **Header** to remove it, or check **Row** for a
+**New agent** line after the agent lines.
 
 ## Layers
 

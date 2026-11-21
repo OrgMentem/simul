@@ -137,7 +137,7 @@
 	min-width: 0;
 	min-height: 40px;
 	box-sizing: border-box;
-	padding: 6px 8px 6px 10px;
+	padding: 6px 10px;
 	background-color: var(--ar-surface);
 	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well));
 }
@@ -222,16 +222,14 @@
 	color: var(--t2);
 	font-weight: 400;
 }
-.ar-phead .ar-ibtn:is(.is-plus,.is-tool):hover {
+.ar-phead .ar-ibtn.is-plus:hover {
 	background: var(--l2);
 	color: var(--t1);
 }
-/* The name keeps its own width, so the spanner sits right after it; the
-   widgets take the rest, right-aligned, then the plus at the right end. */
+/* The name keeps its own width; the widgets take the rest, right-aligned,
+   then the plus at the right end. Its glyph lines up with the padding. */
 .ar-phead > .ar-pname { flex: 0 1 auto; }
-.ar-phead > .ar-ibtn.is-plus { margin-left: auto; }
-.ar-app .ar-phead > .ar-ibtn.is-tool { width: 20px; height: 28px; margin: 0 -2px; }
-.ar-phead > .ar-ibtn.is-tool .sf-icon { width: 13px; height: 13px; }
+.ar-phead > .ar-ibtn.is-plus { margin-left: auto; margin-right: -8px; }
 /* Agents' `New agent` line, after the agent lines. */
 .ar-app .ar-pnewline.ar-prow { color: var(--t2); }
 /* Folded summary; cut first when narrow. */
@@ -313,7 +311,7 @@
 	position: absolute;
 	z-index: 3;
 	top: 6px;
-	right: 8px;
+	right: 2px;
 	width: 28px;
 	height: 28px;
 	min-height: 0;
@@ -477,11 +475,11 @@
 	}
 	.ar-phead {
 		min-height: 44px;
-		padding: 4px 4px 4px 10px;
+		padding: 4px 10px;
 	}
 	.ar-pnew.is-closed {
 		top: 4px;
-		right: 4px;
+		right: 2px;
 	}
 	.sf-region[data-surface='plugin.simul.roster'] .ar-prow {
 		min-height: 36px;

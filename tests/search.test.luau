@@ -24,8 +24,7 @@ check("project alone matches", matches("papyrus", "Publish", "papyrus", "/work")
 check("folder alone matches", matches("work", "Publish", "papyrus", "/work"))
 check("patterns are literal", not matches(".*", "Publish", "papyrus", "/work"))
 check("blank query matches all", matches(" \t", "Publish", nil, nil))
--- Agents places its new-agent button in the header (off by default).
-local ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 1, layer_views = { agents = { head = { "new" } } } }
+local ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 1 }
 local ctx = { list = sample.list, ui = ui, now = sample.now, settings = { quick = {} } }
 local function derive(query)
 	TextEdit.set(Search.buffer(ui), query)

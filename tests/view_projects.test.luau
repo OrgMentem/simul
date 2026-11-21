@@ -36,8 +36,7 @@ local SETTINGS: C.Settings = {
 	actions = C.default_actions(),
 }
 
--- The cards here place Agents' new-agent button in the header (it is off
--- by default; "plus: none by default" checks that).
+-- Agents' new-agent button is in the header by default.
 local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 	local ui: C.Ui = {
 		view = "projects",
@@ -46,7 +45,6 @@ local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 		drafts = {},
 		gen = "g",
 		counter = 0,
-		layer_views = { agents = { head = { "new" } } },
 	}
 	return { list = list, ui = ui, settings = SETTINGS, now = NOW, detail = nil }
 end
@@ -267,8 +265,8 @@ do
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
 
--- Agents' new agent is off by default; its sheet places it in the header
--- (above) or as a line after the agent lines.
+-- Agents' new agent is in the header by default; its sheet can take it
+-- out or put it as a line after the agent lines.
 do
 	local function keys_of(node: Fake.Node): string
 		local keys = {}
@@ -279,15 +277,19 @@ do
 	ctx.ui.layer_views = nil
 	local root = tree(ctx)
 	local raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
-	check("plus: none by default, and no tap field", keys_of(raven) == "head,a104,a105" and #Fake.by_class(root, "ar-pnew") == 0
+	check("plus: in the header by default", Fake.by_key(raven, "plus") ~= nil and Projects.has_plus(ctx, "/work/raven-kit"))
+	ctx.ui.layer_views = { agents = { head = { "-none" } } }
+	root = tree(ctx)
+	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
+	check("plus: taken out of the header, no tap field", keys_of(raven) == "head,a104,a105" and #Fake.by_class(root, "ar-pnew") == 0
 		and #Fake.by_class(root, "ar-pnewline") == 0 and not Projects.has_plus(ctx, "/work/raven-kit"), keys_of(raven))
-	ctx.ui.layer_views = { agents = { row = { "-lines", "new" } } }
+	ctx.ui.layer_views = { agents = { head = { "-none" }, row = { "-lines", "new" } } }
 	root = tree(ctx)
 	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
 	local line = Fake.by_key(raven, "new")
 	check("new agent line: last after the agent lines, with no plus in the header", keys_of(raven) == "head,a104,a105,new" and Fake.by_key(raven, "plus") == nil, keys_of(raven))
 	check("new agent line: its tap field opens the form in the project's folder", line ~= nil and Fake.by_key(line, "keep-new-here=%2Fwork%2Fraven-kit") ~= nil and Projects.has_plus(ctx, "/work/raven-kit"))
-	ctx.ui.layer_views = { agents = { row = { "new" } } }
+	ctx.ui.layer_views = { agents = { head = { "-none" }, row = { "new" } } }
 	root = tree(ctx)
 	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
 	local stops = 0
@@ -872,10 +874,7 @@ do
 	local names = box_names(root)
 	local at = table.find(names, "raven-kit") :: number
 	local head = Fake.path(root, box_path(root, at) .. ".head") :: Fake.Node
-	local icon = Fake.by_key(head, "page") :: Fake.Node
-	local name_at = table.find(head.c, Fake.by_key(head, "name"))
-	check("page: a spanner right after the name opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=raven-kit" and icon.p.title == "Settings for raven-kit"
-		and name_at ~= nil and head.c[name_at + 1] == icon and Fake.has_class(icon, "is-tool") and Fake.find(icon, function(n) return n.k == "icon" and n.p.name == "wrench" end) ~= nil)
+	check("page: no settings button; the name opens the page", Fake.by_key(head, "page") == nil)
 	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=raven-kit")
 	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=raven-kit")
 	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:raven-kit")

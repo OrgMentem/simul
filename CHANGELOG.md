@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.208.0
+
+- **Project headers.** The settings button is gone: select the project's
+  mark or name to open its page. The plus for a new agent is in each
+  header again by default (the Agents layer's **New agent** fact; uncheck
+  **Header** in its sheet to remove it). The header has the same padding
+  on both sides.
+
 ## Changes in 0.207.0
 
 - **Project headers.** A small spanner after the project name opens the

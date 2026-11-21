@@ -6,17 +6,18 @@
 --
 -- One card per project (0.20.0; the user: "the cards should be projects, with a
 -- line for each agent in that project"). A card is a header (the project's
--- mark, its name, the spanner that opens the project's page, and its layer
+-- mark and its name, both of which open the project's page, and its layer
 -- widgets, right-aligned) over one line per agent: the lamp or spinner, the
 -- title, and the state, progress or why it needs you. No state counts, no care
 -- notes: each line says its own state. The unknown project has no directory,
--- so no spanner, no new-agent button and no mark.
+-- so no new-agent button and no mark.
 --
 -- The new-agent button is Agents' `new` fact (0.207.0; user, 2026-11-22:
 -- "remove the + by default - the new agent can be a widget/item itself under
--- the agents provider/layer"): off until its sheet places it, in the header
--- (the plus, `ar-ibtn is-plus`, at its right end) or in the row (a `New
--- agent` line after the agent lines), each opening the new-agent form in the
+-- the agents provider/layer"; 0.208.0: "make new agent on in header by
+-- default"): in the header (the plus, `ar-ibtn is-plus`, at its right end)
+-- unless its sheet takes it out, and in the row (a `New agent` line after
+-- the agent lines) when the sheet adds it, each opening the new-agent form in the
 -- project's primary folder.
 --
 -- A tap on a card's header (act `fold=p:<project name>`, not on its buttons)
@@ -626,7 +627,7 @@ function Projects.summary(agents: { C.Agent }): any?
 end
 
 -- The header folds the card to itself and unfolds it again: a tap anywhere
--- on it but its buttons (the spanner and the plus keep their own acts). It
+-- on it but its buttons (the plus keeps its own act). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
 -- never meets the fold alone. `new_here`: the plus's act, nil while Agents
 -- does not place it in the header.
@@ -651,14 +652,9 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 		name_node.p.actions = { click = page }
 		name_node.p.title = "Open the project's page"
 	end
+	-- No settings button (user, 2026-11-22: "users can just tap the project
+	-- name"): the mark and the name open the page.
 	table.insert(children, name_node)
-	-- The page's spanner, small and right after the name (user,
-	-- 2026-11-22: "relocate the settings icon to the right, near the project
-	-- name, and use a spanner icon, and taking little width"); the unknown
-	-- project has no page.
-	if page ~= nil then
-		table.insert(children, U.ibutton("page", "wrench", "Settings for " .. label, page, "is-tool"))
-	end
 	if fold then
 		local summary = Projects.summary(box.rows)
 		if summary ~= nil then

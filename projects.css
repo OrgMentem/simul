@@ -201,12 +201,6 @@
 	color: var(--t2);
 	font-weight: 400;
 }
-.ar-pdl {
-	flex: none;
-	font-size: 11.5px;
-	color: var(--t2);
-	white-space: nowrap;
-}
 .ar-phead .ar-ibtn.is-plus:hover {
 	background: var(--l2);
 	color: var(--t1);

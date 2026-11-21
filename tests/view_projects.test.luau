@@ -290,12 +290,7 @@ do
 		local node = Fake.path(root, box_path(root, i) .. ".head." .. key)
 		return if node then node.p.text else nil
 	end
-	check("deadline: a past one shows nothing (cold is the normal state)", header_text(sample_root, 1, "deadline") == nil, tostring(header_text(sample_root, 1, "deadline")))
-	check("deadline: under a minute reads 1m", header_text(sample_root, 2, "deadline") == "Cold in 1m", tostring(header_text(sample_root, 2, "deadline")))
-	check("deadline: none known shows nothing", header_text(sample_root, 3, "deadline") == nil)
-	local in_four = list_of({ needs(1, "alpha", 1, 240) })
-	local four_root = tree(ctx_of(in_four))
-	check("deadline: cold in 4m", header_text(four_root, 1, "deadline") == "Cold in 4m", tostring(header_text(four_root, 1, "deadline")))
+	check("header: no cache deadline (layers choose the header's facts)", header_text(sample_root, 2, "deadline") == nil)
 
 	check("header: unknown project is named so", header_text(many_root, box_count(many_root), "name") == "Unknown project")
 end
@@ -657,7 +652,7 @@ do
 	local said = Fake.text(Fake.by_key(head, "fold"))
 	check("fold: its header counts the agents it hides and those that need you", string.find(said, "3 agents", 1, true) ~= nil and string.find(said, "1 needs you", 1, true) ~= nil, said)
 	check("fold: the warning colour is the need's alone", #Fake.by_class(head, "ar-pfold-need") == 1 and Fake.text(Fake.by_class(head, "ar-pfold-need")[1]) == "1 needs you")
-	check("fold: a tap on the folded header unfolds it; the plus and the deadline stay", Fake.act(head) == "fold=p:alpha" and Fake.by_key(head, "plus") ~= nil and Fake.by_key(head, "deadline") ~= nil)
+	check("fold: a tap on the folded header unfolds it; the plus stays", Fake.act(head) == "fold=p:alpha" and Fake.by_key(head, "plus") ~= nil)
 	check("fold: the folded card's menu has no fold entry (the header click does it)", (function(): boolean
 		for _, entry in head.p.actions.menu or {} do
 			if type(entry) == "table" and entry.id == "fold=p:alpha" then
@@ -705,7 +700,7 @@ do
 	check("acts: every act is in the wave 2 table", #bad == 0 and seen > 0, table.concat(bad, "; "))
 
 	-- Labels use sentence case; literal ages, agent titles and project names keep their case.
-	local classes = { "ar-chip", "ar-pdl", "ar-pstate", "ar-btn-l", "ar-reason-l" }
+	local classes = { "ar-chip", "ar-pstate", "ar-btn-l", "ar-reason-l" }
 	local upper: { string } = {}
 	-- Kit C9 exception: a reason state (the classifier's word) stays lowercase.
 	local STATES = { asks = true, offers = true, failed = true, dialog = true, blocked = true, awaits = true, waiting = true, done = true, unsure = true, finished = true, unanswered = true }

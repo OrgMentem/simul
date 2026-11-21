@@ -15,14 +15,11 @@ such as `app (work)`. If that name also exists, Simul adds a number.
 
 ## Read a project card
 
-The header shows the project's mark and name. The name comes from the
+The header shows the project's mark and name, then the facts that your
+layers place in the header. The name comes from the
 nearest Git repository, or from the agent's folder if it has no repository.
 Agents without a folder share the **Unknown project** card. It has no
 mark, plus, or project page.
-
-While a cache is warm, the header shows the earliest deadline, such as
-`cold in 4m`. When that deadline passes, the countdown disappears.
-See [The prompt cache](../concepts/prompt-cache.md).
 
 Each agent has a line with a status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. A parked agent has a

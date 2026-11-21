@@ -6,9 +6,8 @@
 --
 -- One card per project (0.20.0; the user: "the cards should be projects, with a
 -- line for each agent in that project, and a plus icon on top right of each
--- project card"). A card is a header (the project's mark, its name, the
--- earliest cache deadline while it is warm, and the plus, `ar-ibtn is-plus`,
--- which opens the new-agent form in the
+-- project card"). A card is a header (the project's mark, its name, its
+-- layer facts, and the plus, `ar-ibtn is-plus`, which opens the new-agent form in the
 -- project's directory) over one line per agent: the lamp or spinner, the
 -- title, and the state, progress or why it needs you. No state counts, no care
 -- notes and no `+ new` button: each line says its own state. The unknown
@@ -502,17 +501,6 @@ end
 
 -- Header --------------------------------------------------------------------------
 
--- "cold in 4m" from the earliest deadline while the cache is warm; under a
--- minute reads "1m", never "now". Once it has passed, nothing: cold is the
--- normal state, and six headers saying it said nothing (user, 2026-11-01).
-local function deadline_label(deadline: number, now: number): string?
-	local left = deadline - now
-	if left <= 0 then
-		return nil
-	end
-	return "Cold in " .. Model.age(math.max(left, 60))
-end
-
 -- What the project's right-click menus (menus.luau) offer.
 local function facts_of(box: Box, settings: C.Settings): Menus.ProjectFacts
 	local needs = 0
@@ -580,10 +568,6 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 		if summary ~= nil then
 			table.insert(children, summary)
 		end
-	end
-	local left = if project.deadline ~= nil then deadline_label(project.deadline, ctx.now) else nil
-	if left ~= nil then
-		table.insert(children, U.text("ar-pdl", left, "deadline"))
 	end
 	-- The page's icon (user, 2026-11-09: "you haven't put the settings icon
 	-- on the project UI"), then the plus, which opens the form in the primary

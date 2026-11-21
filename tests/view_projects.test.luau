@@ -36,6 +36,8 @@ local SETTINGS: C.Settings = {
 	actions = C.default_actions(),
 }
 
+-- The cards here place Agents' new-agent button in the header (it is off
+-- by default; "plus: none by default" checks that).
 local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 	local ui: C.Ui = {
 		view = "projects",
@@ -44,6 +46,7 @@ local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 		drafts = {},
 		gen = "g",
 		counter = 0,
+		layer_views = { agents = { head = { "new" } } },
 	}
 	return { list = list, ui = ui, settings = SETTINGS, now = NOW, detail = nil }
 end
@@ -262,6 +265,36 @@ do
 	check("plus: the closed editor already exists at the stable path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
 	check("an unfolded card: no counts and no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
+end
+
+-- Agents' new agent is off by default; its sheet places it in the header
+-- (above) or as a line after the agent lines.
+do
+	local function keys_of(node: Fake.Node): string
+		local keys = {}
+		for _, child in node.c or {} do table.insert(keys, child.p.key) end
+		return table.concat(keys, ",")
+	end
+	local ctx = ctx_of(sample.list)
+	ctx.ui.layer_views = nil
+	local root = tree(ctx)
+	local raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
+	check("plus: none by default, and no tap field", keys_of(raven) == "head,a104,a105" and #Fake.by_class(root, "ar-pnew") == 0
+		and #Fake.by_class(root, "ar-pnewline") == 0 and not Projects.has_plus(ctx, "/work/raven-kit"), keys_of(raven))
+	ctx.ui.layer_views = { agents = { row = { "-lines", "new" } } }
+	root = tree(ctx)
+	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
+	local line = Fake.by_key(raven, "new")
+	check("new agent line: last after the agent lines, with no plus in the header", keys_of(raven) == "head,a104,a105,new" and Fake.by_key(raven, "plus") == nil, keys_of(raven))
+	check("new agent line: its tap field opens the form in the project's folder", line ~= nil and Fake.by_key(line, "keep-new-here=%2Fwork%2Fraven-kit") ~= nil and Projects.has_plus(ctx, "/work/raven-kit"))
+	ctx.ui.layer_views = { agents = { row = { "new" } } }
+	root = tree(ctx)
+	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
+	local stops = 0
+	for _, entry in Projects.order(ctx) do
+		if entry.pane == 104 or entry.pane == 105 then stops += 1 end
+	end
+	check("new agent line: without agent lines the card keeps only the line, and j/k skips the agents", keys_of(raven) == "head,new" and stops == 0, keys_of(raven))
 end
 
 -- The plus overlay never becomes an inline composer, including with a form open.
@@ -840,7 +873,9 @@ do
 	local at = table.find(names, "raven-kit") :: number
 	local head = Fake.path(root, box_path(root, at) .. ".head") :: Fake.Node
 	local icon = Fake.by_key(head, "page") :: Fake.Node
-	check("page: the header has a sliders icon that opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=raven-kit" and icon.p.title == "Settings for raven-kit")
+	local name_at = table.find(head.c, Fake.by_key(head, "name"))
+	check("page: a spanner right after the name opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=raven-kit" and icon.p.title == "Settings for raven-kit"
+		and name_at ~= nil and head.c[name_at + 1] == icon and Fake.has_class(icon, "is-tool") and Fake.find(icon, function(n) return n.k == "icon" and n.p.name == "wrench" end) ~= nil)
 	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=raven-kit")
 	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=raven-kit")
 	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:raven-kit")
@@ -1170,7 +1205,7 @@ do
 	ctx.ui.folded = { alpha = true }
 	ctx.ui.layer_views = { git = { head = { "changed" } } }
 	check("layers: a folded card keeps a short widget actionable", Fake.act(Fake.by_key(head(), "preview-git")) == "git=/work/alpha")
-	ctx.ui.layer_views = nil
+	ctx.ui.layer_views = { agents = { head = { "new" } } }
 	ctx.ui.folded = nil
 	tracker.dirs = {}
 	forge.pr, forge.is = 0, 0

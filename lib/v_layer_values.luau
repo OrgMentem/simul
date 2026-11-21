@@ -43,10 +43,11 @@ local function facts_of(col: any): { any }
 end
 
 -- Whether fact `f` can go in `what`: lines have no header form, and a
--- layer with lines of its own has only them in its row.
+-- layer with lines of its own has only them and its buttons (Agents' new
+-- agent, as the last line) in its row.
 local function fits(col: any, f: any, what: string): boolean
 	if what == "head" then return not f.lines end
-	return not col.own_rows or f.lines == true
+	return not col.own_rows or f.lines == true or f.kind == "action"
 end
 
 -- Apply one click to the slot as it stands now, not as it was drawn.

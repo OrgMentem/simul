@@ -5,13 +5,19 @@
 -- and which projects have no working agent.
 --
 -- One card per project (0.20.0; the user: "the cards should be projects, with a
--- line for each agent in that project, and a plus icon on top right of each
--- project card"). A card is a header (the project's mark, its name, its
--- layer facts, and the plus, `ar-ibtn is-plus`, which opens the new-agent form in the
--- project's directory) over one line per agent: the lamp or spinner, the
+-- line for each agent in that project"). A card is a header (the project's
+-- mark, its name, the spanner that opens the project's page, and its layer
+-- widgets, right-aligned) over one line per agent: the lamp or spinner, the
 -- title, and the state, progress or why it needs you. No state counts, no care
--- notes and no `+ new` button: each line says its own state. The unknown
--- project has no directory, so no plus and no mark.
+-- notes: each line says its own state. The unknown project has no directory,
+-- so no spanner, no new-agent button and no mark.
+--
+-- The new-agent button is Agents' `new` fact (0.207.0; user, 2026-11-22:
+-- "remove the + by default - the new agent can be a widget/item itself under
+-- the agents provider/layer"): off until its sheet places it, in the header
+-- (the plus, `ar-ibtn is-plus`, at its right end) or in the row (a `New
+-- agent` line after the agent lines), each opening the new-agent form in the
+-- project's primary folder.
 --
 -- A tap on a card's header (act `fold=p:<project name>`, not on its buttons)
 -- folds the card to its header, and a tap on the folded header unfolds it
@@ -23,11 +29,12 @@
 -- A Tern session's project with no agent is a card too (0.23.0; user,
 -- 2026-11-01: "what about projects with no active agents? perhaps derive from
 -- tern's own session list?", lib/places.luau): its header and its past
--- sessions, after the cards with agents. Its plus and its resumes go into that
--- session.
+-- sessions, after the cards with agents. Its new-agent button and its
+-- resumes go into that session.
 --
--- The plus keeps an invisible editor so a phone tap raises the keyboard.
--- The form takes the message while this editor keeps its stable path.
+-- The header's plus keeps an invisible editor over it so a phone tap raises
+-- the keyboard; the form takes the message while this editor keeps its
+-- stable path. The `New agent` line carries its own (U.keep_tap).
 --
 -- The last line is the project's last closed session (0.22.0; the user: "the last
 -- line of each card show the last closed session (via omp session history?) and
@@ -39,11 +46,12 @@
 -- at the top of the lines until its agent is listed.
 --
 -- Node keys: `projects` > `c<k>` (a column, Projects.COLUMNS of them) > `p<i>`
--- (one per Model.projects entry) > `head` and the folder-keyed plus field
--- (`keep-new-here=….editor`), `r<n>` (a session being resumed), `a<pane>`
--- (Contracts.path_project_agent), `past` (with its `older` button;
--- Contracts.path_past); a folded card keeps `head` and the plus overlay,
--- with `fold` (what it hides) in the header. A tap
+-- (one per Model.projects entry) > `head` and, with the plus in the header,
+-- the folder-keyed plus field (`keep-new-here=….editor`), `r<n>` (a session
+-- being resumed), `a<pane>` (Contracts.path_project_agent), `new` (the
+-- `New agent` line), `past` (with its `older` button; Contracts.path_past);
+-- a folded card keeps `head` and the plus overlay, with `fold` (what it
+-- hides) in the header. A tap
 -- on an agent's line (act `card=<pane>`) opens the agent's full card in place
 -- of the line, under the same key (Card.render); the view stays. A tap on the
 -- open card's header closes it back to its line, a tap on its text jumps
@@ -69,6 +77,7 @@ local Facts = require("./facts")
 local LayerCards = require("./v_layer_cards")
 local Shapes = require("./v_layer_shapes")
 local LayerViews = require("./layer_views")
+local Sources = require("./layer_sources")
 
 local Page = require("./v_page")
 local Search = require("./search")
@@ -213,6 +222,21 @@ local function column(ctx: C.ViewCtx, id: string): Facts.Column?
 	return nil
 end
 
+-- Where Agents places its new-agent button (Sources.NEW_AGENT): the
+-- header, the row (after the agent lines), both or neither. Neither while
+-- Agents is off.
+local function new_agent_slots(ctx: C.ViewCtx): (boolean, boolean)
+	local col = column(ctx, "agents")
+	if col == nil then return false, false end
+	return table.find(col.slots.head, Sources.NEW_AGENT) ~= nil, table.find(col.slots.row, Sources.NEW_AGENT) ~= nil
+end
+
+-- Whether a lines section draws the agent lines (its row may hold only the
+-- new-agent line).
+local function agent_lines(col: Facts.Column): boolean
+	return table.find(col.slots.row, LayerViews.LINES) ~= nil
+end
+
 -- A cell's facts: each bit's class names its kind (`is-branch`, `is-dirty`,
 -- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
 -- `is-accent`, `is-strong`). The built-ins keep their node keys.
@@ -319,7 +343,7 @@ local function sections(cwd: string?, ctx: C.ViewCtx): { Section }
 	local out: { Section } = {}
 	for _, col in columns(ctx) do
 		if col.slots == nil then continue end
-		if col.own_rows and table.find(col.slots.row, LayerViews.LINES) ~= nil then
+		if col.own_rows and (agent_lines(col) or table.find(col.slots.row, Sources.NEW_AGENT) ~= nil) then
 			table.insert(out, { col = col, lines = true })
 			continue
 		end
@@ -423,9 +447,12 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 				h += (count + (if more then 1 else 0)) * HEIGHT.item
 			end
 		elseif s.col.id == "agents" then
-			for _, agent in box.rows do
-				h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
+			if agent_lines(s.col) then
+				for _, agent in box.rows do
+					h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
+				end
 			end
+			if cwd ~= nil and table.find(s.col.slots.row, Sources.NEW_AGENT) ~= nil then h += HEIGHT.line end
 		else
 			h += past_count(box.project, ctx) * HEIGHT.line
 		end
@@ -599,9 +626,10 @@ function Projects.summary(agents: { C.Agent }): any?
 end
 
 -- The header folds the card to itself and unfolds it again: a tap anywhere
--- on it but its buttons (the plus keeps its own act). It
+-- on it but its buttons (the spanner and the plus keep their own acts). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
--- never meets the fold alone.
+-- never meets the fold alone. `new_here`: the plus's act, nil while Agents
+-- does not place it in the header.
 local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?, widgets: any?): any
 	local project = box.project
 	local fold = folded(project, ctx)
@@ -624,24 +652,24 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 		name_node.p.title = "Open the project's page"
 	end
 	table.insert(children, name_node)
-	if widgets ~= nil then table.insert(children, widgets) end
+	-- The page's spanner, small and right after the name (user,
+	-- 2026-11-22: "relocate the settings icon to the right, near the project
+	-- name, and use a spanner icon, and taking little width"); the unknown
+	-- project has no page.
+	if page ~= nil then
+		table.insert(children, U.ibutton("page", "wrench", "Settings for " .. label, page, "is-tool"))
+	end
 	if fold then
 		local summary = Projects.summary(box.rows)
 		if summary ~= nil then
 			table.insert(children, summary)
 		end
 	end
-	-- The page's icon (user, 2026-11-09: "you haven't put the settings icon
-	-- on the project UI"), then the plus, which opens the form in the primary
-	-- folder; the unknown project has no page and no directory.
-	if page ~= nil then
-		table.insert(children, U.ibutton("page", "sliders", "Settings for " .. label, page, "is-plus"))
-	end
+	-- The widgets stand right-aligned (projects.css), then the plus at the
+	-- right end, under its tap field (`ar-pnew`).
+	if widgets ~= nil then table.insert(children, widgets) end
 	if new_here ~= nil then
-		table.insert(
-			children,
-			U.ibutton("plus", "plus", "New agent in " .. label, new_here, "is-plus")
-		)
+		table.insert(children, U.ibutton("plus", "plus", "New agent in " .. label, new_here, "is-plus"))
 	end
 	local node = U.el("div", {
 		class = "ar-phead",
@@ -773,6 +801,21 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 	return if ctx.ui.search_open then U.keep_tap(node, "resume=" .. session.file) else node
 end
 
+-- Agents' `New agent` line, after the agent lines: opens the new-agent form
+-- in the project's primary folder. Its tap field raises the phone keyboard,
+-- as the header plus's does.
+local function new_line(act: string, label: string): any
+	return U.keep_tap(U.el("button", {
+		key = "new",
+		class = "ar-prow ar-pnewline",
+		title = "New agent in " .. label,
+		actions = { click = act },
+	}, {
+		U.el("span", { class = "ar-picon" }, { U.icon("plus") }),
+		U.text("ar-ptitle", "New agent"),
+	}), act)
+end
+
 -- The card's menu on each part outside its fields and lines, its copy row
 -- named after that part: Tern copies only the held part, the header, one
 -- line (the work line of provider and forge facts, a session being resumed) or
@@ -805,8 +848,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
 	local primary = Page.primary(ctx, project)
 	local new_here = if primary ~= nil then "new-here=" .. primary else nil
+	local new_head, new_row = new_agent_slots(ctx)
 	local summary, details = header_facts(project, ctx)
-	local children: { any } = { header(box, ctx, menu, new_here, summary) }
+	local children: { any } = { header(box, ctx, menu, if new_head then new_here else nil, summary) }
 	if details ~= nil then table.insert(children, details) end
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))
@@ -818,7 +862,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
 		end
 	end
-	if new_here ~= nil then
+	if new_here ~= nil and new_head then
 		table.insert(children, U.action_field("ar-pnew is-closed", new_here))
 	end
 	if folded(project, ctx) then
@@ -840,15 +884,20 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local after_agents = false
 	for _, s in sections(cwd, ctx) do
 		if s.lines and s.col.id == "agents" then
-			for i, agent in box.rows do
-				local d = if at ~= nil then i - at else nil
-				if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
-					table.insert(children, Card.render(ctx, agent, d))
-				else
-					table.insert(children, row(agent, ctx, d))
+			if agent_lines(s.col) then
+				for i, agent in box.rows do
+					local d = if at ~= nil then i - at else nil
+					if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
+						table.insert(children, Card.render(ctx, agent, d))
+					else
+						table.insert(children, row(agent, ctx, d))
+					end
 				end
+				after_agents = true
 			end
-			after_agents = true
+			if new_row and new_here ~= nil then
+				table.insert(children, new_line(new_here, C.project_label(ctx.settings, project.name)))
+			end
 		elseif s.lines then
 			-- The last line's distance: past the card's last agent line.
 			local sessions = past_of(project, ctx)
@@ -1018,6 +1067,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		local cwd = box.project.cwd
 		for _, s in sections(cwd, ctx) do
 			if s.lines and s.col.id == "agents" then
+				if not agent_lines(s.col) then continue end
 				for _, agent in box.rows do
 					table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
 				end
@@ -1040,10 +1090,13 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 end
 
 -- Focus can arrive after the card moved or disappeared. Only accept a
--- folder that a visible card's plus still offers.
+-- folder that a visible card's new-agent button (the header's plus or the
+-- `New agent` line) still offers.
 function Projects.has_plus(ctx: C.ViewCtx, cwd: string): boolean
 	if ctx.ui.view ~= "projects" or ctx.ui.page ~= nil or ctx.ui.sheet ~= nil
 		or Projects.pivot(ctx) ~= "project" or ctx.list == nil then return false end
+	local head, row = new_agent_slots(ctx)
+	if not head and not row then return false end
 	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
 		if matched_rows(ctx, project) ~= nil and Page.primary(ctx, project) == cwd then return true end
 	end

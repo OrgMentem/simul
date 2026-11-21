@@ -4,8 +4,9 @@ In Agents, press `n` or choose **＋ new agent** (**＋** on a narrow screen).
 The form replaces the roster while you choose where omp runs and what it should do.
 
 To start in a project you already have in view, skip straight to the message:
-use the project's plus button, the repo's plus button, `n` in Projects,
-or **new agent in this project** on a card.
+press `n` in Projects, use the repo's plus button or the plus on the project's page,
+use the project card's new-agent button once you place it (the **Agents**
+layer's **New agent** fact), or choose **new agent in this project** on a card.
 
 ## Step 1: Choose where to work
 

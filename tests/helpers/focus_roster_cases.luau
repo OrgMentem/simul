@@ -392,6 +392,7 @@ function Cases.boundaries(R)
 	do
 		r,u=fresh()
 		u.view="projects"
+		u.layer_views={agents={head={"new"}}} -- Agents' plus, off by default
 		local target={n="target",c="/work/target.v2 %",t=0}
 		local earlier={n="aaa",c="/work/earlier",t=0}
 		local function publish(mode,repos)

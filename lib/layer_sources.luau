@@ -117,8 +117,11 @@ local function bits_of(parts: { [string]: Bit }, order: { string }): { Bit }
 end
 
 -- Agents: the counts by lane. Quiet: nothing needs you and nothing works.
--- Nil with no agent.
+-- Nil with no agent. `new` is no count: the button that opens the new-agent
+-- form in the project's primary folder (lib/v_projects.luau draws it in the
+-- header or as the last agent line), off until you place it.
 local AGENT_FACTS = { "needs", "working", "idle" }
+Sources.NEW_AGENT = "new"
 local function agents_fact(n: Lanes): Fact?
 	local parts: { [string]: Bit } = {}
 	if n.needs > 0 then parts.needs = { text = tostring(n.needs) .. " need you", tone = "warn" } end
@@ -204,8 +207,12 @@ local AGENTS: Source = {
 		for cwd, n in ctx.lanes or {} do
 			dirs[cwd] = agents_fact(n)
 		end
+		local cols = { { id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" } }
+		local fact_cols = table.clone(cols)
+		table.insert(fact_cols, { id = Sources.NEW_AGENT, label = "New agent", kind = "action" })
 		return {
-			cols = { { id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" } },
+			cols = cols,
+			fact_cols = fact_cols,
 			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS },
 			dirs = dirs,
 		}

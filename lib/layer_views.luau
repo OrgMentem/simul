@@ -126,24 +126,27 @@ function LayerViews.slots(ui: any, col: any): Slots
 	}
 end
 
--- The facts on a layer card: the row's picks except its lines, else the
--- layer's suggestions. Lists and tables with neither show all non-trend
--- values (a bits-only layer: its own facts); bars keep the suggested bar.
+-- The facts on a layer card: the row's picks except its lines and buttons
+-- (a col of kind `action`: Agents' new agent), else the layer's
+-- suggestions. Lists and tables with neither show all non-trend values (a
+-- bits-only layer: its own facts); bars keep the suggested bar.
 function LayerViews.row_facts(row: { string }, suggested: { string }?, cols: { any }, every: boolean?): { string }
-	if table.find(row, LayerViews.LINES) then
-		local facts: { string } = {}
-		for _, id in row do
-			if id ~= LayerViews.LINES then table.insert(facts, id) end
-		end
-		row = facts
+	local skip: { [string]: boolean } = { [LayerViews.LINES] = true }
+	for _, c in cols do
+		if c.kind == "action" then skip[c.id] = true end
 	end
+	local facts: { string } = {}
+	for _, id in row do
+		if not skip[id] then table.insert(facts, id) end
+	end
+	row = facts
 	if #row > 0 then return row end
 	if suggested ~= nil then return suggested end
 	if not every then return row end
 	if #cols == 0 then return { LayerViews.OWN } end
 	local all: { string } = {}
 	for _, c in cols do
-		if c.kind ~= "trend" then table.insert(all, c.id) end
+		if c.kind ~= "trend" and c.kind ~= "action" then table.insert(all, c.id) end
 	end
 	return all
 end

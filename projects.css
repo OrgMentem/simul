@@ -222,10 +222,18 @@
 	color: var(--t2);
 	font-weight: 400;
 }
-.ar-phead .ar-ibtn.is-plus:hover {
+.ar-phead .ar-ibtn:is(.is-plus,.is-tool):hover {
 	background: var(--l2);
 	color: var(--t1);
 }
+/* The name keeps its own width, so the spanner sits right after it; the
+   widgets take the rest, right-aligned, then the plus at the right end. */
+.ar-phead > .ar-pname { flex: 0 1 auto; }
+.ar-phead > .ar-ibtn.is-plus { margin-left: auto; }
+.ar-app .ar-phead > .ar-ibtn.is-tool { width: 20px; height: 28px; margin: 0 -2px; }
+.ar-phead > .ar-ibtn.is-tool .sf-icon { width: 13px; height: 13px; }
+/* Agents' `New agent` line, after the agent lines. */
+.ar-app .ar-pnewline.ar-prow { color: var(--t2); }
 /* Folded summary; cut first when narrow. */
 .ar-pbox.is-folded .ar-pname {
 	flex: 0 1 auto;
@@ -509,7 +517,7 @@
 /* Picked facts share one line. Only the overflow gets a disclosure. */
 .ar-phead:has(.ar-pfact-preview) .ar-pname { flex: none; max-width: 36%; }
 .ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--ar-rp); background: var(--chip-bg); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
-.ar-pfact-preview { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 6px; font-size: 11.5px; }
+.ar-pfact-preview { display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: flex-end; gap: 6px; font-size: 11.5px; }
 .ar-pfact-preview .ar-hwidget { min-width: 0; }
 .ar-pfact-preview .ar-lbits { flex-wrap: nowrap; overflow: hidden; }
 .ar-pfact-preview .ar-lb { min-width: 0; }

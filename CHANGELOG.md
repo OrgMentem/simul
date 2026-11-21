@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.207.0
+
+- **Project headers.** A small spanner after the project name opens the
+  project's page, in place of the sliders at the right end. The widgets
+  in a header now align to the right.
+- **New agent is an Agents fact.** Project cards have no plus by default.
+  In the Agents layer's sheet, check **New agent** under **Header** for a
+  plus at the right end of each header, or under **Row** for a
+  **New agent** line after the agent lines. `n` still starts an agent in
+  the cursor's project.
+  [Start an agent](docs/guide/projects-view.md#start-an-agent)
+
 ## Changes in 0.206.0
 
 - Every installed layer program and pushed file can have a chip. Simul runs

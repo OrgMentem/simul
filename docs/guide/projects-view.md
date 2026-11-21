@@ -5,7 +5,7 @@ window the cards fill three columns. Named Tern sessions with a known
 project still get a card when no agent runs there.
 Choose repositories in [Settings › Areas](settings.md#areas) to show them
 as projects even when they have no agent. Select the project name to open
-its page, or select the plus to start an agent in that folder.
+its page, or press `n` to start an agent in that folder.
 If a project already uses the repository's folder, you see one card. If only
 the name matches, Simul adds the parent folder to the repository's name,
 such as `app (work)`. If that name also exists, Simul adds a number.
@@ -15,11 +15,12 @@ such as `app (work)`. If that name also exists, Simul adds a number.
 
 ## Read a project card
 
-The header shows the project's mark and name, then the facts that your
-layers place in the header. The name comes from the
+The header shows the project's mark and name, a small spanner that opens
+the project's page, then the facts that your layers place in the header,
+aligned to the right. The name comes from the
 nearest Git repository, or from the agent's folder if it has no repository.
 Agents without a folder share the **Unknown project** card. It has no
-mark, plus, or project page.
+mark, spanner, new-agent button, or project page.
 
 Each agent has a line with a status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. A parked agent has a
@@ -46,7 +47,7 @@ Opening a card in Agents does not open it in Projects.
 
 Select an empty part of the header to fold the card. Select it again to
 unfold it. The folded header shows the agent count and how many need you.
-A project without agents shows no counts. The deadline and plus stay visible.
+A project without agents shows no counts. The deadline and header facts stay visible.
 
 Folding closes the open agent card. If the cursor was inside the project,
 it moves to the next line below. The `j` and `k` keys skip folded lines.
@@ -54,7 +55,7 @@ Simul remembers which projects you folded when you reload.
 
 ## The project's page
 
-Select the sliders, mark, or name in the project header to open its page.
+Select the spanner, mark, or name in the project header to open its page.
 Press `esc` or select the back arrow to return to Projects.
 
 ### Change the name or mark
@@ -104,10 +105,14 @@ or the folder name. The folder and Tern session keep their original names.
 
 ## Start an agent
 
-Select the plus on a project card or its page, or press `n` on the
-project in the roster. The [new-agent form](new-agent.md) opens at the
-message step with the primary folder selected. The plus also works on a
-folded card without unfolding it. No agent starts until you send.
+Press `n` on the project in the roster, or select the plus on the project's
+page. The [new-agent form](new-agent.md) opens at the message step with the
+primary folder selected. No agent starts until you send.
+
+A project card has no new-agent button until you place one. Open the
+**Agents** layer's sheet and check **New agent**: **Header** puts a plus at
+the right end of each project header, and it also works on a folded card.
+**Row** adds a **New agent** line after the agent lines.
 
 ## Layers
 
@@ -134,6 +139,8 @@ an order of their own, use the [layout file](../reference/layout-file.md).
 
 - **agents** shows the project's agents: on a card, one line for each agent
   (as above). Its facts count the agents that need you, work, or are idle.
+  Its **New agent** fact is a button, not a count (see
+  [Start an agent](#start-an-agent)).
 - **history** shows the last past session and how many are older.
 - **git** shows a non-default branch, `●N` changed files (including
   untracked files), and `↑N` commits to push. Zero counts stay hidden.

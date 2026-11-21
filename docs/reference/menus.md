@@ -27,7 +27,7 @@ compaction. See [Cold agents and compaction](../guide/cold-returns.md).
 
 | Entry | What opens |
 | --- | --- |
-| **New agent here** | The new-agent sheet for this agent's folder. In Projects, use the plus on the project header. |
+| **New agent here** | The new-agent sheet for this agent's folder. In Projects, press `n`, or place the **Agents** layer's **New agent** button on the project card. |
 | **Open terminal here** | A new shell tab in the agent's, project's or past session's folder. Tern focuses it. A missing folder gives an error. |
 | **Open in git block** | The repository in Tern's git block, even when the git chip is off or the repository is clean. |
 | **Show in Files pane** | The agent's folder in Tern's file tree, even outside a repository. |

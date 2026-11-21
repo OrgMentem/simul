@@ -37,6 +37,10 @@ bash tests/run.sh
 The runner runs `tests/*.test.luau` with Luau and `tests/*.test.sh` with
 bash. It exits with status 1 if a test fails.
 
+To run one shell test, run its file: `tests/layers.test.sh`. Do not run
+`bash tests/layers.test.sh` from an omp agent. omp runs a bare `bash` in its
+own shell, which skips the test's EXIT trap and leaves its temporary files.
+
 - Model and reader tests cover queue order, progress, transcripts, past
   sessions in temporary folders, and the projects that Tern sessions remember.
 - Classifier tests cover the prompt, parser, and `tools/classify.sh`. They

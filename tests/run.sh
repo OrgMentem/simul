@@ -15,9 +15,13 @@ for t in tests/*.test.luau; do
 		echo "ok $t ($(printf '%s\n' "$out" | grep -c '^ok') checks)"
 	fi
 done
+# Run each test with bash by its path: omp's agent shell runs a bare `bash`
+# itself, and that shell skips a script's EXIT trap when the script ends, so
+# every test that cleans up with a trap would leave its temporary files.
+bash_path=$(type -P bash)
 for t in tests/*.test.sh; do
 	[ -e "$t" ] || continue
-	if out=$(bash "$t" 2>&1); then
+	if out=$("$bash_path" "$t" 2>&1); then
 		echo "ok $t"
 	else
 		echo "FAIL $t"

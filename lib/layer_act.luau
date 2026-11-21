@@ -20,10 +20,22 @@ export type Hooks = {
 	open_file: (path: string) -> (),
 }
 
+local function unescape(s: string): string
+	return (string.gsub(s, "%%(%x%x)", function(hex: string): string return string.char(tonumber(hex, 16) :: number) end))
+end
+
 -- The action `value` names, its column and its folder (nil: the header's).
+-- The last field is the action's place, or `k` and its key (an action that
+-- has one is found by it alone, so a stale view cannot pick a neighbour).
 function LayerAct.find(columns: { any }, value: string): (any?, any?, string?)
-	local layer, cwd, item, n = string.match(value, "^([^|]*)|([^|]*)|([^|]*)|(%d+)$")
-	if layer == nil then
+	local raw_layer, raw_cwd, raw_item, which = string.match(value, "^([^|]*)|([^|]*)|([^|]*)|([^|]+)$")
+	if raw_layer == nil then
+		return nil, nil, nil
+	end
+	local layer, cwd, item = unescape(raw_layer), unescape(raw_cwd :: string), unescape(raw_item :: string)
+	local key = if string.sub(which :: string, 1, 1) == "k" then unescape(string.sub(which :: string, 2)) else nil
+	local n = if key == nil then tonumber(which) else nil
+	if key == nil and n == nil then
 		return nil, nil, nil
 	end
 	for _, col in columns do
@@ -43,7 +55,15 @@ function LayerAct.find(columns: { any }, value: string): (any?, any?, string?)
 				end
 			end
 		end
-		local a = if list ~= nil then list[tonumber(n) or 0] else nil
+		local a: any = nil
+		if list ~= nil and key ~= nil then
+			for _, candidate in list do
+				if candidate.key == key then a = candidate end
+			end
+		elseif list ~= nil then
+			a = list[n :: number]
+			if a ~= nil and a.key ~= nil then a = nil end
+		end
 		return a, col, if cwd ~= "" then cwd else nil
 	end
 	return nil, nil, nil

@@ -33,8 +33,9 @@ export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [st
 -- (else the folder's) with `prompt` and never sends; `open` opens the file
 -- `path`; `refresh` runs the source now (Source.refresh) for `cwd`, the
 -- folder, or every folder of the card when on its header. `label` may be
--- empty (an icon button); `title` is its tooltip.
-export type Action = { kind: string, label: string, icon: string?, title: string?, prompt: string?, cwd: string?, path: string? }
+-- empty (an icon button); `title` is its tooltip. `key`: found by it, not
+-- its place, when the act comes back (a leftover worktree's path).
+export type Action = { kind: string, label: string, icon: string?, title: string?, prompt: string?, cwd: string?, path: string?, key: string? }
 -- A line under a folder: its text, an optional second line, a tone and its
 -- own actions. `key` is stable while the item stands (the act names it).
 export type Item = { key: string, text: string, sub: string?, tone: string?, actions: { Action }? }

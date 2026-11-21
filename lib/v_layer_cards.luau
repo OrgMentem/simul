@@ -127,12 +127,18 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	-- table stays one table.
 	local runs: { { name: string?, lines: { Facts.Line } } } = {}
 	if #groups > 0 and view.shape ~= "table" then
-		for _, g in groups do
-			local mine: { Facts.Line } = {}
-			for _, l in loud do
-				if (by[l.cwd].group or "") == g then table.insert(mine, l) end
+		local by_group: { [string]: { Facts.Line } } = {}
+		for _, l in loud do
+			local g = by[l.cwd].group or ""
+			local mine = by_group[g]
+			if mine == nil then
+				mine = {}
+				by_group[g] = mine
 			end
-			if #mine > 0 then table.insert(runs, { name = g, lines = mine }) end
+			table.insert(mine, l)
+		end
+		for _, g in groups do
+			if by_group[g] ~= nil then table.insert(runs, { name = g, lines = by_group[g] }) end
 		end
 	else
 		table.insert(runs, { name = nil, lines = loud })

@@ -160,40 +160,47 @@ end
 do
 	HealthLayers.reset()
 	store = {}
-	local places: { any } = {}
-	for i = 1, 12 do table.insert(places, { name = "p" .. i, cwd = "/work/p" .. i }) end
-	local list: any = { agents = {}, places = places }
+	local folders: { string } = {}
+	for i = 1, 12 do table.insert(folders, "/work/p" .. i) end
+	table.insert(folders, "/private/tmp/q")
+	HealthLayers.HEALTH.answer({ folders = folders, probes = {}, now = NOW })
 	local probes: { [string]: any } = {
 		["/work/p1"] = { at = NOW - 60, ok = true },
 		["/work/p2"] = { at = NOW - 2 * 86400, ok = true },
 		["/work/p3"] = { at = NOW - 2 * 86400, busy = true },
+		["/tmp/q"] = { at = NOW - 60, ok = true },
 	}
-	HealthLayers.ask(probes, list, NOW)
-	local asked: { [string]: any } = store.probe_requests or {}
+	HealthLayers.ask(probes, NOW)
+	local first: { [string]: any } = store.probe_requests or {}
 	local n = 0
-	for _ in asked do n += 1 end
+	for _ in first do n += 1 end
 	check("ask: a stale or missing probe is asked for; a fresh or running one is not",
-		asked["/work/p2"] ~= nil and asked["/work/p4"] ~= nil and asked["/work/p1"] == nil and asked["/work/p3"] == nil)
+		first["/work/p2"] ~= nil and first["/work/p4"] ~= nil and first["/work/p1"] == nil and first["/work/p3"] == nil)
+	check("ask: macOS's /private/tmp folder finds its /tmp probe", first["/tmp/q"] == nil and first["/private/tmp/q"] == nil)
 	check("ask: at most ASK_MAX at a time", n == HealthLayers.ASK_MAX, tostring(n))
 	store = {}
-	HealthLayers.ask(probes, list, NOW + 1)
-	local again: { [string]: any } = store.probe_requests or {}
+	HealthLayers.ask(probes, NOW + 1)
+	check("ask: nothing more while the batch is on its way (the host clears the map it reads)", store.probe_requests == nil)
+	for cwd in first do probes[cwd] = { at = NOW + 2, ok = true } end
+	HealthLayers.ask(probes, NOW + 3)
+	local second: { [string]: any } = store.probe_requests or {}
 	local overlap, rest = 0, 0
-	for cwd in again do
-		if asked[cwd] ~= nil then overlap += 1 else rest += 1 end
+	for cwd in second do
+		if first[cwd] ~= nil then overlap += 1 else rest += 1 end
 	end
-	check("ask: the next look asks for the rest, not again for the first ones", overlap == 0 and rest == 12 - 2 - HealthLayers.ASK_MAX, string.format("%d %d", overlap, rest))
+	check("ask: once it landed, the next batch asks for the rest", overlap == 0 and rest == 12 - 2 - HealthLayers.ASK_MAX, string.format("%d %d", overlap, rest))
 	store = {}
-	HealthLayers.ask(probes, list, NOW + HealthLayers.ASK_AGAIN_S + 2)
-	local later: { [string]: any } = store.probe_requests or {}
-	check("ask: a folder whose probe never came is asked for again later", later["/work/p2"] ~= nil)
+	HealthLayers.refresh({ "/work/p1", "/private/tmp/q" })
+	HealthLayers.ask(probes, NOW + HealthLayers.BATCH_S + 10)
+	local forced: { [string]: any } = store.probe_requests or {}
+	check("ask: a refresh goes out after a batch that never landed, fresh or not, by the probes' key", forced["/work/p1"] ~= nil and forced["/tmp/q"] ~= nil)
 end
 
 do
 	local drafted: { string } = {}
 	local opened: { string } = {}
 	local refreshed: { string } = {}
-	local cols = {
+	local cols: { any } = {
 		{
 			id = "health",
 			actions = { { kind = "refresh", label = "Probe all" } },
@@ -219,6 +226,19 @@ do
 	LayerAct.run("layer-act", "health|||1", hooks)
 	check("act: the header's refresh runs it for every folder of the card", table.concat(refreshed, ",") == "/a,/b")
 	check("act: an action that is gone does nothing", LayerAct.run("layer-act", "health|/a|gone|1", hooks) and #drafted == 1)
+
+	local Shapes = require("../lib/v_layer_shapes")
+	local odd = "/tmp/team|tools%x"
+	cols[1].cells[odd] = { actions = { { kind = "draft", label = "Fix", prompt = "odd" } } }
+	LayerAct.run("layer-act", string.sub(Shapes.act_of("health", odd, nil, 1), #"layer-act=" + 1), hooks)
+	check("act: a folder with | and % in its path still finds its action", drafted[2] == odd .. ":odd", tostring(drafted[2]))
+	local wt = { key = "worktrees", actions = { { kind = "draft", label = "", prompt = "rm A", key = "/wt/A" }, { kind = "draft", label = "", prompt = "rm B", key = "/wt/B" } } }
+	cols[1].cells["/a"].items = { wt }
+	local stale = string.sub(Shapes.act_of("health", "/a", "worktrees", 1, "/wt/A"), #"layer-act=" + 1)
+	table.remove(wt.actions, 1)
+	LayerAct.run("layer-act", stale, hooks)
+	check("act: a Remove drawn before its worktree went does nothing, not the next one's", #drafted == 2)
+	check("act: a keyed action is not found by its place", LayerAct.run("layer-act", "health|/a|worktrees|1", hooks) and #drafted == 2)
 end
 
 if failures > 0 then

@@ -182,10 +182,18 @@ end
 -- Actions, items and stacked bars (0.198.0; dev/composable-projects-view.md
 -- rows 16 to 18) ----------------------------------------------------------------
 -- An action's act: `layer-act=<layer>|<folder>|<item key>|<n>` (an empty
--- folder: the card header's; an empty key: the folder line's). The roster
--- finds the action again in the fact table (lib/layer_act.luau).
-function Shapes.act_of(layer: string, cwd: string?, item: string?, n: number): string
-	return string.format("layer-act=%s|%s|%s|%d", layer, cwd or "", item or "", n)
+-- folder: the card header's; an empty key: the folder line's), each field
+-- with `%` and `|` escaped as `%25` and `%7C`. `<n>` is the action's place,
+-- or `k` and its own `key` when it has one (a leftover worktree's Remove:
+-- its path), so a click from a view drawn before the facts changed never
+-- runs another action. The roster finds the action again in the fact table
+-- (lib/layer_act.luau).
+local function escape(s: string): string
+	return (string.gsub(s, "[%%|]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end))
+end
+function Shapes.act_of(layer: string, cwd: string?, item: string?, n: number, key: string?): string
+	return "layer-act=" .. escape(layer) .. "|" .. escape(cwd or "") .. "|" .. escape(item or "") .. "|"
+		.. (if key ~= nil then "k" .. escape(key) else tostring(n))
 end
 
 -- A `refresh` the source cannot run is left out.
@@ -201,7 +209,7 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 			key = "a" .. tostring(n),
 			class = "ar-lact" .. (if a.label == "" then " is-icon" else ""),
 			title = a.title or a.label,
-			actions = { click = Shapes.act_of(col.id, cwd, item, n) },
+			actions = { click = Shapes.act_of(col.id, cwd, item, n, a.key) },
 		}, kids))
 	end
 	if #out == 0 then return nil end
@@ -361,13 +369,22 @@ function Shapes.order(shape: string, col: Facts.Column, lines: { Facts.Line }): 
 	return sorted
 end
 
+-- A bars card's value and scale, once per column (a card with area groups
+-- draws its bars in several runs on one scale). Weak keys: a render's
+-- columns go with it.
+local scales: { [any]: { c: C.LayerCol, top: number, hi: number } } = setmetatable({}, { __mode = "k" }) :: any
 local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): { any }
-	local c = Shapes.bar_col(col)
-	if c == nil then return {} end
-	local top = Shapes.max_of(col, c.id)
-	-- A stacked bar shares one scale with the mark, so the budget shows
-	-- even over the longest bar.
-	local hi = math.max(top, if col.view.mark ~= nil then col.view.mark.value else 0) * 1.04
+	local scale = scales[col]
+	if scale == nil then
+		local found = Shapes.bar_col(col)
+		if found == nil then return {} end
+		local most = Shapes.max_of(col, found.id)
+		-- A stacked bar shares one scale with the mark, so the budget shows
+		-- even over the longest bar.
+		scale = { c = found, top = most, hi = math.max(most, if col.view.mark ~= nil then col.view.mark.value else 0) * 1.04 }
+		scales[col] = scale
+	end
+	local c, top, hi = scale.c, scale.top, scale.hi
 	local out: { any } = {}
 	for _, l in Shapes.order("bars", col, lines) do
 		local row = by[l.cwd]

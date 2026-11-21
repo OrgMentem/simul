@@ -32,40 +32,83 @@ local HealthLayers = {}
 HealthLayers.STALE_S = 86400
 -- A folder is asked for again after this long if no probe came.
 HealthLayers.ASK_AGAIN_S = 600
--- Folders asked for at once (the host queues at most 16 probes).
+-- Folders asked for at once. The host queues at most 16 probes and clears
+-- the whole request map when it reads it, so a batch goes only when the
+-- last one has landed (or BATCH_S passed), and 8 leave room for the page's.
 HealthLayers.ASK_MAX = 8
+HealthLayers.BATCH_S = 300
 -- Failing checks a folder shows before "N more on the page".
 HealthLayers.ITEMS_MAX = 3
 
+-- The probes' key for a folder: the page's (Probe.canon), so `/private/tmp`
+-- and `/tmp` are one folder.
+local function key(cwd: string): string
+	return Probe.canon(cwd)
+end
+
+function HealthLayers.probe_of(probes: { [string]: any }?, cwd: string): any
+	return if probes ~= nil then probes[key(cwd)] else nil
+end
+
+-- The card folders the last Health or Context answer saw (the view's
+-- filtered list), by key; the folders a refresh asked for, in order; the
+-- batch on its way, and when each folder was last asked for.
+local folders: { string } = {}
+local queued: { string } = {}
+local inflight: { [string]: number } = {}
 local asked: { [string]: number } = {}
 
--- Asks the host for a probe of each card folder of `list` with no probe, or
--- a probe older than STALE_S, that was not asked for in the last
--- ASK_AGAIN_S; at most ASK_MAX at a time, the rest at a later look.
-function HealthLayers.ask(probes: { [string]: any }?, list: any, now: number)
-	if list == nil then
+local function remember(cwds: { string })
+	local out: { string } = {}
+	for _, cwd in cwds do table.insert(out, key(cwd)) end
+	folders = out
+end
+
+-- Asks for these folders now, whatever their probes' age (a `refresh`
+-- action: one folder, or every folder of a card); they go first, in
+-- batches.
+function HealthLayers.refresh(cwds: { string })
+	for _, cwd in cwds do
+		local k = key(cwd)
+		if table.find(queued, k) == nil then table.insert(queued, k) end
+	end
+end
+
+-- Asks the host for the next batch: the folders a refresh queued, then each
+-- card folder with no probe or a stale one that was not asked for in the
+-- last ASK_AGAIN_S. Nothing while the last batch is on its way.
+function HealthLayers.ask(probes: { [string]: any }?, now: number)
+	for k, at in inflight do
+		local probe = if probes ~= nil then probes[k] else nil
+		local landed = type(probe) == "table" and probe.busy ~= true and type(probe.at) == "number" and probe.at >= at
+		if landed or now - at > HealthLayers.BATCH_S then inflight[k] = nil end
+	end
+	if next(inflight) ~= nil then
 		return
 	end
 	local want: { string } = {}
-	local seen: { [string]: boolean } = {}
-	for _, project in Model.projects(list, now) do
-		local cwd = project.cwd
-		if cwd == nil or seen[cwd] then
-			continue
-		end
-		seen[cwd] = true
-		local probe = if probes ~= nil then probes[cwd] else nil
+	while #queued > 0 and #want < HealthLayers.ASK_MAX do
+		table.insert(want, table.remove(queued, 1) :: string)
+	end
+	for _, k in folders do
+		if #want >= HealthLayers.ASK_MAX then break end
+		local probe = if probes ~= nil then probes[k] else nil
 		local fresh = type(probe) == "table" and (probe.busy == true or (type(probe.at) == "number" and now - probe.at <= HealthLayers.STALE_S))
-		if not fresh and now - (asked[cwd] or 0) > HealthLayers.ASK_AGAIN_S and #want < HealthLayers.ASK_MAX then
-			table.insert(want, cwd)
-			asked[cwd] = now
+		if not fresh and now - (asked[k] or 0) > HealthLayers.ASK_AGAIN_S and table.find(want, k) == nil then
+			table.insert(want, k)
 		end
+	end
+	for _, k in want do
+		asked[k] = now
+		inflight[k] = now
 	end
 	Page.ask(want)
 end
 
--- Forgets which folders were asked for (tests).
+-- Forgets the folders, the queue and what was asked for (tests).
 function HealthLayers.reset()
+	folders, queued = {}, {}
+	table.clear(inflight)
 	table.clear(asked)
 end
 
@@ -94,6 +137,7 @@ local function actions_of(check: Checks.Check, cwd: string): { any }
 				title = fix.label,
 				prompt = "Remove the leftover worktree " .. tostring(fix.path) .. " of this repo. Check first that no live task or agent owns it; then remove it with git worktree remove and tell me what you did.",
 				cwd = cwd,
+				key = fix.path,
 			})
 		elseif fix.kind == "open-file" and fix.path ~= nil then
 			table.insert(out, { kind = "open", label = "", icon = "file", title = "Open " .. Probe.short(fix.path, cwd), path = fix.path })
@@ -192,7 +236,7 @@ local function area_notes(probes: { [string]: any }?, folders: { string }, area_
 	local high: { [string]: number } = {}
 	for _, cwd in folders do
 		local area = area_of(cwd)
-		local probe = if probes ~= nil then probes[cwd] else nil
+		local probe = HealthLayers.probe_of(probes, cwd)
 		if area == nil or type(probe) ~= "table" or probe.ok ~= true or type(probe.total) ~= "number" then
 			continue
 		end
@@ -228,11 +272,12 @@ HealthLayers.HEALTH = {
 	own_rows = false,
 	wants = { "probes", "folders", "budget" },
 	shown = always,
-	refresh = Page.ask,
+	refresh = HealthLayers.refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
+		remember(ctx.folders or {})
 		for _, cwd in ctx.folders or {} do
-			dirs[cwd] = HealthLayers.health_fact((ctx.probes or {})[cwd], cwd, ctx.now, ctx.budget)
+			dirs[cwd] = HealthLayers.health_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.now, ctx.budget)
 		end
 		return {
 			cols = { { id = "failing", label = "Failing" }, { id = "passes", label = "Passing" } },
@@ -253,12 +298,13 @@ HealthLayers.CONTEXT = {
 	own_rows = false,
 	wants = { "probes", "folders", "budget", "area" },
 	shown = always,
-	refresh = Page.ask,
+	refresh = HealthLayers.refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
 		local folders: { string } = ctx.folders or {}
+		remember(folders)
 		for _, cwd in folders do
-			dirs[cwd] = HealthLayers.context_fact((ctx.probes or {})[cwd], cwd, ctx.budget)
+			dirs[cwd] = HealthLayers.context_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.budget)
 		end
 		local budget: number? = ctx.budget
 		return {

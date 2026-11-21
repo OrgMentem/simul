@@ -128,6 +128,7 @@ type Roster = {
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
 	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open or Health or Context is on
 	probes_sig: string?, -- what Page.poll last saw of them
+	probes_look: number?, -- the second the Health and Context layers last read them (os.time)
 	-- What changed a moment ago (tern.now() ms), for the animations that play
 	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
 	arrived_at: { [number]: number },
@@ -2130,15 +2131,17 @@ local function look(roster: Roster): boolean
 		due = true
 	end
 	-- The probes the open project page shows (lib/v_page.luau), and the
-	-- Health and Context layers while on, which also ask for a probe of
-	-- each card folder that has none or an old one (lib/health_layers.luau).
+	-- Health and Context layers while on: they read them once a second (the
+	-- host looks every two) and ask for the next batch of probes
+	-- (lib/health_layers.luau).
 	local layers_on: { [string]: boolean } = roster.ui.layers or {}
-	local probes_wanted = layers_on.health == true or layers_on.context == true
+	local probes_wanted = (layers_on.health == true or layers_on.context == true) and roster.probes_look ~= now
+	if probes_wanted then roster.probes_look = now end
 	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
 		due = true
 	end
 	if probes_wanted then
-		require("./lib/health_layers").ask(roster.probes, roster.list, now)
+		require("./lib/health_layers").ask(roster.probes, now)
 	end
 	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes

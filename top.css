@@ -21,16 +21,18 @@
 	color: var(--t3);
 }
 /* A closed window's line: a tap finds its agents (lib/v_top.luau). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-note-l.is-closed {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-note-l.is-closed {
 	padding: 0;
 	background: none;
 	color: var(--t2);
 	font: inherit;
 	text-align: left;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-note-l.is-closed:hover {
+& .ar-note-l.is-closed:hover {
 	color: var(--t1);
 	text-decoration: underline;
+}
 }
 
 /* Project layers sit after the view tabs (the one row's view switch lists
@@ -51,7 +53,8 @@
 .ar-layers > .ar-row-pivot { margin-right: 2px; }
 .ar-row-pt.has-dot { position: relative; }
 .ar-row-pt.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lchip {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-lchip {
 	gap: 6px;
 	height: 30px;
 	padding: 0 11px;
@@ -61,13 +64,14 @@
 	font-size: 12px;
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lchip:hover {
+& .ar-lchip:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lchip.is-on {
+& .ar-lchip.is-on {
 	background: var(--ar-sel);
 	color: var(--t1);
+}
 }
 .ar-lchip .sf-icon { width: 13px; height: 13px; }
 
@@ -225,14 +229,16 @@
 :root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.simul.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }
 
 /* Find's closed sessions (0.134.0, lib/v_row.luau closed_chip): a chip in the open field before ×, "+6 closed" off, lit "6 closed" on; narrow and short keep icon and number (no new row). The closed pill's funnel gets a history mark while on. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-app .ar-row-closed {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-app .ar-row-closed {
 	position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: 5px;
 	height: 26px; margin: 0 2px 0 4px; padding: 0 9px 0 8px; box-sizing: border-box;
 	border: 1px solid var(--l2); border-radius: 13px; background: none;
 	color: var(--t3); font: 500 12px/1 var(--sans); white-space: nowrap;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-app .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-app .ar-row-closed.is-lit { border-color: transparent; background: var(--ar-primary); color: var(--sf-c-accent); }
+& .ar-app .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
+& .ar-app .ar-row-closed.is-lit { border-color: transparent; background: var(--ar-primary); color: var(--sf-c-accent); }
+}
 .ar-app .ar-row .ar-row-closed .sf-icon, .ar-app .ar-row .ar-row-hist .sf-icon { width: 13px; height: 13px; }
 .ar-row-closed-n { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ar-app .ar-row .ar-row-hist { display: flex; flex: none; align-items: center; color: var(--sf-c-accent); }

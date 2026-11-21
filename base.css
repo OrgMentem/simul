@@ -98,21 +98,18 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
    open find pill, the new-agent search, the new-agent message's box. A find
    filter kept after its field closes keeps its accent edge (top.css): it is a
    state, not the typing. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply.is-active .sf-editor,
-.sf-region[data-surface='plugin.simul.roster'] .ar-field.is-active .sf-editor,
-.sf-region[data-surface='plugin.simul.roster'] .ar-row .ar-row-find.is-open,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-field.is-filter.is-active .sf-input,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-field.is-message.is-active {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-reply.is-active .sf-editor, & .ar-field.is-active .sf-editor, & .ar-row .ar-row-find.is-open, & .ar-naf-field.is-filter.is-active .sf-input, & .ar-naf-field.is-message.is-active {
 	border-color: var(--ar-field-on);
 }
 /* The editor always draws a caret: only the active field shows it. */
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
+& :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
 	visibility: visible;
 	opacity: 1;
 	background: var(--t1);
 	animation: sf-blink 1.06s steps(2) infinite;
 }
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
+& :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
 	visibility: hidden;
 }
 /* Tern rings every focused editor and input with an inset accent line (0,2,0:
@@ -120,9 +117,10 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
    Inside the field's own edge it showed as a faint blue second edge (user,
    2026-11-18, 0.158.0). The find field's input drops it in top.css, with its
    other resets. */
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
+& :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
 	outline: none;
 	box-shadow: none;
+}
 }
 
 /* Project colour slots; each view owns the tile's wash. */
@@ -267,7 +265,8 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 }
 
 /* Region prefix: the (0,2,1) reset above would strip padding, border, colour. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-btn {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -279,19 +278,19 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-primary {
+& .ar-btn.is-primary {
 	background: var(--ar-primary);
 	border-color: transparent;
 	color: var(--sf-c-accent);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-danger {
+& .ar-btn.is-danger {
 	color: var(--sf-c-error);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-off {
+& .ar-btn.is-off {
 	opacity: 0.45;
 }
 
-.sf-region[data-surface='plugin.simul.roster'] .ar-ibtn {
+& .ar-ibtn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -302,29 +301,31 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	color: var(--t2);
 }
 
-.sf-region[data-surface='plugin.simul.roster'] .ar-btn:hover {
+& .ar-btn:hover {
 	background: var(--sf-shade);
 }
-.sf-region[data-surface='plugin.simul.roster'] button:focus-visible {
+& button:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .sf-list .sf-item.sel::after,
-.sf-region[data-surface='plugin.simul.roster'] .pk-selbar::before {
+& .sf-list .sf-item.sel::after, & .pk-selbar::before {
 	display: none;
+}
 }
 
 /* Include editor carets and all motion. */
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] * {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& * {
 		animation: none !important;
 		transition: none !important;
 	}
 	/* With no slide, Tern's starburst shows frame 1, a dot: Simul's "nothing
 	   to say". Hold frame 3, `✳`, so a working agent still reads as working. */
-	.sf-region[data-surface='plugin.simul.roster'] .sf-spin.starburst .strip {
+	& .sf-spin.starburst .strip {
 		transform: translateY(-20%);
 	}
+}
 }
 
 /* A state lamp: idle agents show their project dot, a working one Tern's
@@ -401,23 +402,27 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ibtn {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-ibtn {
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-btn {
+	& .ar-btn {
 		min-height: 34px;
 	}
 }
+}
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ibtn {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-ibtn {
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-btn {
+	& .ar-btn {
 		min-height: 34px;
 	}
+}
 }
 /* end short copy */
 

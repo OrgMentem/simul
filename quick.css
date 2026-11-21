@@ -6,8 +6,9 @@
 	display: flex; flex-wrap: nowrap; gap: 6px; flex: 1 1 auto; min-width: 0;
 	overflow-x: auto; overflow-y: hidden; padding: 9px 14px 6px 12px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-scroll > .ar-quick { flex: none; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.has-corner { position: relative; overflow: visible; }
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-qa-scroll > .ar-quick { flex: none; }
+& .ar-quick.has-corner { position: relative; overflow: visible; }
 
 /* The ask button: the ask tray's open and fold control on every screen
    (lib/v_quick.luau; user, 2026-11-14, prototype askpin A/5, and
@@ -22,7 +23,7 @@
    it to the tray's tail. The row draws over the ask bubble's rail
    (cards.css). min-width beats the phone's 56 px for quick replies
    (cards.css). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-qa-asks {
+& .ar-quick.ar-qa-asks {
 	display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
 	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
 	color: var(--pt-t, var(--warn));
@@ -30,7 +31,8 @@
 	   button never shows through it. */
 	background: linear-gradient(rgb(from var(--pt, var(--warn)) r g b / 22%), rgb(from var(--pt, var(--warn)) r g b / 22%)) var(--ar-surface);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
+& .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
+}
 .ar-qa-asks-c { font: 600 14px/1 var(--mono); }
 .ar-quicks.ar-qa-row.has-asks { position: relative; z-index: 3; }
 .ar-qa-row.has-asks > .ar-qa-scroll {
@@ -76,12 +78,12 @@
 	font: 11.5px var(--sans); white-space: nowrap;
 }
 .ar-qa-pill-t.is-more, .ar-qa-pill-t.is-none { color: var(--t3); border-style: dashed; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-move,
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-del,
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-info { width: 26px; height: 26px; flex: none; color: var(--t3); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-del:hover { color: var(--sf-c-error); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-info.is-on { color: var(--sf-c-accent); }
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
+& .ar-qa-move, & .ar-qa-del, & .ar-qa-info { width: 26px; height: 26px; flex: none; color: var(--t3); }
+& .ar-qa-del:hover { color: var(--sf-c-error); }
+& .ar-qa-info.is-on { color: var(--sf-c-accent); }
+}
 .ar-qa-move.is-off { opacity: 0.3; }
 .ar-qa-line-warn { display: flex; color: var(--sf-c-warning); }
 .ar-qa-line-warn .sf-icon { width: 14px; height: 14px; }
@@ -135,11 +137,13 @@
 .ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
 .ar-qa-minis { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-mini {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-qa-mini {
 	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;
 	background: var(--chip-bg); color: var(--t1); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-mini:hover { background: var(--sf-shade); }
+& .ar-qa-mini:hover { background: var(--sf-shade); }
+}
 .ar-qa-mini-k { font: 10.5px var(--mono); color: var(--t3); }
 .ar-qa-mini-none { font: 12px var(--sans); color: var(--t3); font-style: italic; }
 

@@ -40,7 +40,8 @@
    at y 192.08pt and the bar at 195pt, 0.92pt below it, a dark line (2026-11-18); the Mac rounds both alike. */
 .ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache .sf-mt-track { top: -1px; height: 5px; }
 
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-main {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-card-main {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
@@ -49,8 +50,9 @@
 	padding: 10px var(--ar-inset);
 	box-sizing: border-box;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-main:hover {
+& .ar-card-main:hover {
 	background: var(--sf-shade);
+}
 }
 .ar-card-head {
 	display: flex;
@@ -59,13 +61,15 @@
 	min-width: 0;
 }
 /* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-main > .ar-card-head {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-card-main > .ar-card-head {
 	margin: -10px calc(-1 * var(--ar-inset)) 0;
 	padding: 10px var(--ar-inset) 8px;
 	background: var(--ar-head);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row {
+& .ar-card.is-idle.is-open > .ar-card-main.is-row {
 	background: var(--ar-head);
+}
 }
 .ar-card-title {
 	flex: 1 1 auto;
@@ -80,25 +84,27 @@
 	color: var(--t2);
 }
 /* Corner icon; header keeps its height. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-x {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-card-x {
 	width: 26px;
 	height: 26px;
 	margin: -5px -7px -5px 0;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-x:hover {
+& .ar-card-x:hover {
 	background: var(--l2);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-x.is-close:hover {
+& .ar-card-x.is-close:hover {
 	color: var(--sf-c-error);
 }
 /* Window tag (`all_windows`). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-win {
+& .ar-card-win {
 	flex: none;
 	padding: 0 7px;
 	font-size: 11.5px;
 	color: var(--t2);
+}
 }
 .ar-card-meta {
 	display: flex;
@@ -172,12 +178,14 @@
 	height: 9px;
 	line-height: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-hd-tile.has-badge > .ar-hd-badge :is(.sf-icon, svg) {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-hd-tile.has-badge > .ar-hd-badge :is(.sf-icon, svg) {
 	width: 9px;
 	height: 9px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-hd-tile.has-badge > .ar-hd-badge .ar-hd-ri.is-dot {
+& .ar-hd-tile.has-badge > .ar-hd-badge .ar-hd-ri.is-dot {
 	margin: 0;
+}
 }
 /* A working agent's spinner on the same corner (0.189.0; user, 2026-11-20,
    prototype work-badge design D): bare, in the accent colour in both
@@ -251,7 +259,8 @@
 	flex: 1 1 auto;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-origin {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-origin {
 	display: inline-flex;
 	align-items: center;
 	gap: 2px;
@@ -261,11 +270,12 @@
 	font-size: 11.5px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] button.ar-origin:hover {
+& button.ar-origin:hover {
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-origin.is-loose {
+& .ar-origin.is-loose {
 	color: var(--sf-c-warning);
+}
 }
 /* The context mark at a card's line end (0.133.0; lib/v_marks.luau
    Marks.context): 85 % and over, in the error tone. */
@@ -850,8 +860,8 @@
 	min-width: 0;
 	max-width: 100%;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-fold,
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-think {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-s-fold, & .ar-s-think {
 	display: block;
 	white-space: normal;
 	max-width: 100%;
@@ -866,10 +876,9 @@
 	text-align: left;
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-fold:hover,
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-think:hover,
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-call:hover {
+& .ar-s-fold:hover, & .ar-s-think:hover, & .ar-s-call:hover {
 	background: var(--sf-shade);
+}
 }
 .ar-s-fold-t {
 	margin-right: 4px;
@@ -901,15 +910,17 @@
 
 /* A thought: one italic line, its title cut before the chevron; open, it wraps
    whole. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-think {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-s-think {
 	display: flex;
 	align-items: center;
 	width: 100%;
 	min-width: 0;
 	box-sizing: content-box;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-think.is-open {
+& .ar-s-think.is-open {
 	align-items: flex-start;
+}
 }
 .ar-s-think-t {
 	flex: 0 1 auto;
@@ -1067,7 +1078,8 @@
 	bottom: 8px;
 	right: 16px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-seg {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-s-seg {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
@@ -1080,10 +1092,10 @@
 	font: inherit;
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-seg:hover,
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-seg.is-on {
+& .ar-s-seg:hover, & .ar-s-seg.is-on {
 	background: var(--l1);
 	color: var(--t1);
+}
 }
 .ar-s-seg + .ar-s-seg::before {
 	content: '';
@@ -1165,7 +1177,8 @@
 	text-overflow: ellipsis;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-hc-x {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-s-hc-x {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1177,9 +1190,10 @@
 	color: var(--t3);
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-hc-x:hover {
+& .ar-s-hc-x:hover {
 	background: var(--l1);
 	color: var(--t1);
+}
 }
 .ar-s-hc-body {
 	display: flex;
@@ -1212,7 +1226,8 @@
 	flex-direction: column;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-hub-row {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-s-hub-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -1230,11 +1245,12 @@
 	text-align: left;
 	box-sizing: content-box;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-hub-row.sf-act {
+& .ar-s-hub-row.sf-act {
 	cursor: pointer;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-hub-row:hover {
+& .ar-s-hub-row:hover {
 	background: var(--l1);
+}
 }
 .ar-s-hub-t {
 	flex: none;
@@ -1356,7 +1372,8 @@
 	gap: 6px;
 	padding: 0 var(--ar-inset) 8px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -1368,8 +1385,9 @@
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick:hover {
+& .ar-quick:hover {
 	background: var(--sf-shade);
+}
 }
 .ar-quick .kbds {
 	color: var(--t3);
@@ -1439,19 +1457,20 @@
 	background-clip: content-box;
 }
 /* Clear × (same in sheets.css). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-reply > .ar-reply-clear {
 	order: -1;
 	position: relative;
 	z-index: 1;
 	margin: 0 -32px 0 4px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear:hover {
+& .ar-reply > .ar-reply-clear:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
 /* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover the × alone. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
+& .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
 	flex: none;
 	align-self: auto;
 	width: 100%;
@@ -1461,8 +1480,7 @@
 	border: none;
 }
 /* Send arrow; Stop when empty and working. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send,
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
+& .ar-reply > .ar-reply-send, & .ar-reply > .ar-reply-stop {
 	order: 1;
 	position: relative;
 	z-index: 1;
@@ -1473,30 +1491,31 @@
 	background: var(--accent);
 	color: #fff;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send:hover {
+& .ar-reply > .ar-reply-send:hover {
 	background: rgb(from var(--accent) r g b / 85%);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-off {
+& .ar-reply > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
+& .ar-reply > .ar-reply-stop {
 	background: var(--t1);
 	color: var(--ar-surface);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop:hover {
+& .ar-reply > .ar-reply-stop:hover {
 	background: rgb(from var(--t1) r g b / 80%);
 }
 /* Send shown on the arrow (user, 2026-11-04: "quick sending animation"). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
+& .ar-reply > .ar-reply-send.is-flying {
 	opacity: 1;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying.is-held {
+& .ar-reply > .ar-reply-send.is-flying.is-held {
 	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-sent {
+& .ar-reply > .ar-reply-send.is-sent {
 	pointer-events: none;
 	animation: ar-send-off 420ms cubic-bezier(0.4, 0, 1, 1) both;
+}
 }
 @keyframes ar-send-wait {
 	0%, 100% { transform: translateY(0); opacity: 1; }
@@ -1511,15 +1530,16 @@
 	to { transform: translateY(-18px) scale(0.7); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying.is-held {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-reply > .ar-reply-send.is-flying, & .ar-reply > .ar-reply-send.is-flying.is-held {
 		animation: none;
 		opacity: 0.45;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-sent {
+	& .ar-reply > .ar-reply-send.is-sent {
 		animation: none;
 		opacity: 0;
 	}
+}
 }
 /* The reply's field fills its row; the two buttons take no width. */
 [data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) .sf-editor {
@@ -1650,26 +1670,28 @@
 	color: var(--sf-c-error);
 	white-space: normal;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-qbtn {
 	flex: none;
 	width: 26px;
 	height: 26px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn:hover {
+& .ar-qbtn:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
 
 /* omp's guessed reply, unedited: italic, muted, dashed (user, 2026-11-04). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply.is-predicted .sf-editor {
+& .ar-reply.is-predicted .sf-editor {
 	border-style: dashed;
 	font-style: italic;
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply.is-predicted .sf-editor * {
+& .ar-reply.is-predicted .sf-editor * {
 	font-style: italic;
 	color: var(--t2);
+}
 }
 .ar-draft-state {
 	font-size: 12px;
@@ -1828,7 +1850,8 @@
 	padding: 4px var(--ar-inset) 6px;
 }
 
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-ask-opt {
 	display: flex;
 	align-items: center;
 	gap: 9px;
@@ -1840,17 +1863,18 @@
 	background: color-mix(in srgb, var(--t1) 8%, transparent);
 	line-height: 1.4;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt:hover {
+& .ar-ask-opt:hover {
 	background: color-mix(in srgb, var(--t1) 14%, transparent);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt.is-off {
+& .ar-ask-opt.is-off {
 	opacity: 0.45;
 }
 /* The dialog keys' cursor (lib/ask_keys.luau): an option, a field of your own, or the button. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask .is-keyed {
+& .ar-ask .is-keyed {
 	outline: 1.5px solid var(--accent);
 	outline-offset: 1px;
 	border-radius: var(--ar-ri);
+}
 }
 .ar-ask-mark {
 	display: inline-flex;
@@ -1991,29 +2015,33 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask > .ar-btn {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-ask > .ar-btn {
 	align-self: flex-start;
 	margin: 4px 0 0;
 }
 /* The back button beside Next or Submit (v_card.luau `nav_row`). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav {
+& .ar-ask-nav {
 	display: flex;
 	gap: 8px;
 	align-self: flex-start;
 	margin: 4px 0 0;
+}
 }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {
 	.ar-app { --ar-inset: 10px; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card-main {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-card-main {
 		padding: 9px var(--ar-inset);
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card-main > .ar-card-head {
+	& .ar-card-main > .ar-card-head {
 		margin: -9px calc(-1 * var(--ar-inset)) 0;
 		padding: 9px var(--ar-inset) 8px;
 	}
+}
 	.ar-card-body,
 	.ar-quicks,
 	.ar-reply,
@@ -2026,12 +2054,14 @@
 }
 /* pane copy (tools/pane_css.py) */
 .ar-app:where(.pw-1100) { --ar-inset: 10px; }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card-main {
+.sf-region[data-surface='plugin.simul.roster'] {
+& :where(.pw-1100) .ar-card-main {
 	padding: 9px var(--ar-inset);
 }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card-main > .ar-card-head {
+& :where(.pw-1100) .ar-card-main > .ar-card-head {
 	margin: -9px calc(-1 * var(--ar-inset)) 0;
 	padding: 9px var(--ar-inset) 8px;
+}
 }
 :where(.pw-1100) .ar-card-body, :where(.pw-1100) .ar-quicks, :where(.pw-1100) .ar-reply, :where(.pw-1100) .ar-undrawn, :where(.pw-1100) .ar-ask-head, :where(.pw-1100) .ar-ask {
 	padding-left: var(--ar-inset);
@@ -2065,7 +2095,8 @@
 		display: none;
 	}
 	/* Compact quick replies share the upright touch size. */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick {
 		justify-content: center;
 		min-height: 34px;
 		padding: 3px 12px;
@@ -2073,10 +2104,11 @@
 		border-radius: var(--ar-ri);
 		font-size: 13px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt {
+	& .ar-ask-opt {
 		min-height: 40px;
 		padding: 8px 12px;
 	}
+}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
@@ -2093,7 +2125,8 @@
 		display: none;
 	}
 	/* Compact quick replies share the upright touch size. */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick {
 		justify-content: center;
 		min-height: 34px;
 		padding: 3px 12px;
@@ -2101,10 +2134,11 @@
 		border-radius: var(--ar-ri);
 		font-size: 13px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-opt {
+	& .ar-ask-opt {
 		min-height: 40px;
 		padding: 8px 12px;
 	}
+}
 }
 /* end short copy */
 
@@ -2135,15 +2169,16 @@
 		gap: 8px;
 	}
 	/* Compact, wrapping quick replies (user, 2026-11-04: "smaller"). */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick {
 		flex: 0 1 auto;
 		min-width: 56px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply .ar-btn,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-undrawn .ar-btn {
+	& .ar-reply .ar-btn, & .ar-undrawn .ar-btn {
 		min-height: 40px;
 		padding: 0 16px;
 	}
+}
 	/* One line, as tall as the 40 px buttons, and a touch target. */
 	[data-surface^='plugin.simul.'] .ar-reply .sf-editor {
 		padding-top: 9px;
@@ -2179,18 +2214,19 @@
 	/* 34 px touch targets inside the one-line field (the new-agent prompt's
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
 		margin: 0 -37px 0 3px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
+	& .ar-reply > .ar-reply-send, & .ar-reply > .ar-reply-stop {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
 		margin: 0 3px 0 -37px;
 	}
+}
 	[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
 		padding-left: 42px;
 	}
@@ -2203,18 +2239,19 @@
 	/* 34 px touch targets inside the one-line field (the new-agent prompt's
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-clear {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
 		margin: 0 -37px 0 3px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-stop {
+	& .ar-reply > .ar-reply-send, & .ar-reply > .ar-reply-stop {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
 		margin: 0 3px 0 -37px;
 	}
+}
 	[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
 		padding-left: 42px;
 	}
@@ -2233,20 +2270,21 @@
 	.ar-ask {
 		gap: 8px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask > .ar-btn,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav > .ar-btn {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-ask > .ar-btn, & .ar-ask-nav > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
 		min-height: 40px;
 		margin: 4px 0 0;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav {
+	& .ar-ask-nav {
 		align-self: stretch;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav > .ar-btn {
+	& .ar-ask-nav > .ar-btn {
 		flex: 1;
 		margin: 0;
 	}
+}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
@@ -2270,15 +2308,16 @@
 	.ar-quicks {
 		gap: 6px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick {
 		flex: 1 1 20%;
 		min-width: 0;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply .ar-btn,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-undrawn .ar-btn {
+	& .ar-reply .ar-btn, & .ar-undrawn .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;
 	}
+}
 	[data-surface^='plugin.simul.'] .ar-reply .sf-editor {
 		padding-top: 8px;
 		padding-bottom: 8px;
@@ -2340,16 +2379,18 @@
 /* One-shot motion (user, 2026-11-04: "all of them"). Only fresh changes play (`arrived`, `leaving`, `fresh`), so a reload plays nothing. Reduced motion: none. */
 
 /* Quick reply pulse and flash. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
 /* A quick reply omp holds waits in place: it fades, no rise (user, 2026-11-19). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying.is-held {
+& .ar-quick.is-flying.is-held {
 	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-sent {
+& .ar-quick.is-sent {
 	animation: ar-chip-sent 700ms ease-out;
+}
 }
 @keyframes ar-chip-sent {
 	0% { background: rgb(from var(--accent) r g b / 45%); border-color: var(--accent); transform: translateY(-3px); }
@@ -2412,19 +2453,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-flying.is-held,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-quick.is-sent,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-arrived,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-qitem.is-new,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-btw.is-new,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-attach.is-new {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-quick.is-flying, & .ar-quick.is-flying.is-held, & .ar-quick.is-sent, & .ar-card.is-arrived, & .ar-qitem.is-new, & .ar-btw.is-new, & .ar-attach.is-new {
 		animation: none;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-leaving {
+	& .ar-card.is-leaving {
 		animation: none;
 		display: none;
 	}
+}
 }
 
 /* ------------------------------------------- feedback glyphs (C11, 0.75.0) */
@@ -2444,15 +2481,17 @@
 	width: 13px;
 	height: 13px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-wait {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-wait {
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
 /* A held clock fades in place, no rise (user, 2026-11-19). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-wait.is-held {
+& .ar-wait.is-held {
 	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-fail.is-shake {
+& .ar-fail.is-shake {
 	animation: ar-shake 80ms ease-in-out 3;
+}
 }
 @keyframes ar-shake {
 	0%, 100% { transform: none; }
@@ -2486,12 +2525,14 @@
    field, not away, so it fades in place (user, 2026-11-19). */
 .ar-qitem > .ar-wait,
 .ar-qitem > .ar-fail { margin-right: -2px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn.is-flying {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-qbtn.is-flying {
 	pointer-events: none;
 	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-reply-send.is-flying {
+& .ar-reply > .ar-reply-send.is-flying {
 	pointer-events: none;
+}
 }
 /* A failed side question's word follows its x-circle. */
 .ar-btw-state.is-bad {
@@ -2534,18 +2575,15 @@
 	100% { opacity: 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-wait,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-wait.is-held,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn.is-flying {
+	.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-wait, & .ar-wait.is-held, & .ar-qbtn.is-flying {
 		animation: none;
 		opacity: 0.45;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-fail.is-shake,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-started,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-prow.is-started,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-copied {
+	& .ar-fail.is-shake, & .ar-card.is-started, & .ar-prow.is-started, & .ar-copied {
 		animation: none;
 	}
+}
 }
 
 /* ------------------------------------- the turn's prompt, above the response */
@@ -2637,11 +2675,13 @@
 .ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
 /* A loose worker's close and land, under the tabs. */
 .ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-crew-act {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-crew-act {
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
 	border-radius: var(--ar-rp); background: var(--l2); font-size: 12px; color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-crew-act:hover { background: var(--sf-shade); }
+& .ar-crew-act:hover { background: var(--sf-shade); }
+}
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
@@ -2712,10 +2752,12 @@
    ask is a highlight, numbered when the turn asks two or more things; a step
    a quiet underline with no number (`is-quiet`), filled only while hovered
    or open. An answered one takes the success colour. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk{padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--pt,var(--warn)) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--pt,var(--warn)) r g b/70%)}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk.is-quiet{background:none;box-shadow:inset 0 -1.5px 0 rgb(from var(--pt,var(--warn)) r g b/60%)}
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk:hover,.ar-mk.is-open){background:rgb(from var(--pt,var(--warn)) r g b/30%)}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk.is-done{--pt:var(--sf-c-success)}
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-mk {padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--pt,var(--warn)) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--pt,var(--warn)) r g b/70%)}
+& .ar-mk.is-quiet {background:none;box-shadow:inset 0 -1.5px 0 rgb(from var(--pt,var(--warn)) r g b/60%)}
+& :is(.ar-mk:hover,.ar-mk.is-open) {background:rgb(from var(--pt,var(--warn)) r g b/30%)}
+& .ar-mk.is-done {--pt:var(--sf-c-success)}
+}
 .ar-mk-n{display:inline-block;margin-left:4px;padding:0 5px;border-radius:9px;font:600 10.5px/16px var(--mono);vertical-align:1px;color:#161616;background:var(--pt,var(--warn))}
 .ar-mk-n.is-done{display:inline-flex;align-items:center;gap:3px;font-family:var(--sans);font-weight:500;background:var(--sf-c-success)}
 /* The ask bubble (lib/v_asks.luau VAsks.tray, lib/ask_bubble.luau; user,
@@ -2739,8 +2781,10 @@
 .ar-mk-top,.ar-mk-steps{display:flex;align-items:center;gap:8px;min-width:0}
 .ar-mk-top{align-items:baseline;gap:6px}
 .ar-mk-steps{justify-content:center}
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-mk-need,.ar-mk-link){padding:0;border:0;background:none;text-align:left;cursor:pointer}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-link{color:var(--sf-c-accent);font:12px var(--sans)}
+.sf-region[data-surface='plugin.simul.roster'] {
+& :is(.ar-mk-need,.ar-mk-link) {padding:0;border:0;background:none;text-align:left;cursor:pointer}
+& .ar-mk-link {color:var(--sf-c-accent);font:12px var(--sans)}
+}
 .ar-mk-foot{display:flex;justify-content:flex-end;gap:14px}
 .ar-mk-sub{font:11.5px var(--sans);color:var(--t3)}
 .ar-mk-items{display:flex;flex-direction:column;gap:14px;max-height:196px;overflow-y:auto}
@@ -2751,8 +2795,10 @@
 .sf-region[data-surface='plugin.simul.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
 .ar-mk-quote{padding-left:8px;border-left:2px solid var(--pt,var(--warn));font:italic 12px/1.4 var(--sans);color:var(--t2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick{gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-pick.is-on{border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-mk-pick {gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer}
+& .ar-mk-pick.is-on {border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
+}
 .ar-mk-pop{display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px}
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--t3)}
 .ar-mk-step.is-off{opacity:.3}
@@ -2870,31 +2916,32 @@
    line (Tern matches no `~`). 0.132.3: the working stream uses the same text
    box as every other card, so these rules cover it with no copies. */
 /* No strip under any open card's header (user, 2026-11-06: "no bottom border"). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main:not(.is-row) {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-card.is-open > .ar-card-main:not(.is-row) {
 	padding-bottom: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) {
+& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) {
 	padding-top: 0;
 	padding-bottom: 0;
 	mask-image: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view {
+& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view {
 	padding-top: 8px;
 	padding-bottom: 16px;
 }
 /* The HUD pill sits 4px over the band; the stream's foot clears both. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-s-body.has-pill > [data-role=ar-card-text] > .sf-scroll-view {
+& .ar-card.is-open > .ar-s-body.has-pill > [data-role=ar-card-text] > .sf-scroll-view {
 	padding-bottom: 54px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-s-box .ar-s-pill {
+& .ar-card.is-open > .ar-s-box .ar-s-pill {
 	bottom: 22px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main {
+& .ar-card.is-open > .ar-card-main {
 	position: relative;
 	z-index: 3;
 	overflow: visible;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main::after {
+& .ar-card.is-open > .ar-card-main::after {
 	content: "";
 	position: absolute;
 	left: 0;
@@ -2904,7 +2951,7 @@
 	pointer-events: none;
 	background: linear-gradient(180deg, var(--ar-surface), color-mix(in srgb, var(--ar-surface) 0%, transparent));
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] {
+& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] {
 	height: 18px;
 	margin-top: -18px;
 	margin-bottom: 0;
@@ -2912,11 +2959,12 @@
 	pointer-events: none;
 	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
+& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
 	top: 4px;
 }
 /* 9px keeps the top edge of the `btw` corners on the quick replies (0.132.1:
    7px cut it off). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .sf-meter[data-role^='ar.context'] + .ar-quicks > .ar-qa-scroll {
+& .ar-card.is-open > .sf-meter[data-role^='ar.context'] + .ar-quicks > .ar-qa-scroll {
 	padding-top: 9px;
+}
 }

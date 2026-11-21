@@ -168,7 +168,8 @@
 	min-width: 0;
 	margin-top: auto;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-card {
 	display: flex;
 	flex: 0 0 calc(33.333% - 4px);
 	align-items: center;
@@ -183,13 +184,14 @@
 	text-align: left;
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card:hover {
+& .ar-naf-card:hover {
 	border-color: var(--l2);
 	background: color-mix(in srgb, var(--t1) 5%, var(--ar-surface));
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card.is-cursor {
+& .ar-naf-card.is-cursor {
 	border-color: var(--accent);
 	background: color-mix(in srgb, var(--accent) 12%, var(--ar-surface));
+}
 }
 .ar-naf-card-text {
 	display: flex;
@@ -292,7 +294,8 @@
 	gap: 8px;
 	padding-left: 54px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-pill {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -306,9 +309,10 @@
 	font: 500 13px/1 var(--sans);
 	white-space: nowrap;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill:hover {
+& .ar-naf-pill:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
+}
 }
 .ar-app .ar-naf-pill > .sf-icon { flex: none; width: 15px; height: 15px; }
 
@@ -345,9 +349,8 @@
 	min-height: 44px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-back,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-lead,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-next {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-back, & .ar-naf-lead, & .ar-naf-next {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -356,16 +359,16 @@
 	padding: 0;
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-back {
+& .ar-naf-back {
 	width: 44px;
 	height: 44px;
 	border: 1px solid var(--l2);
 	border-radius: 22px;
 	background: var(--ar-surface);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-back:hover,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-lead:hover {
+& .ar-naf-back:hover, & .ar-naf-lead:hover {
 	background: color-mix(in srgb, var(--t1) 7%, var(--ar-surface));
+}
 }
 .ar-app .ar-naf-back > .sf-icon { width: 17px; height: 17px; }
 .ar-app .ar-naf-field.is-filter .sf-input {
@@ -402,7 +405,8 @@
 	font: 11px/1.2 var(--sans);
 }
 /* The next arrow carries a field: its tap keeps the phone's keyboard up. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-next {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-next {
 	position: absolute;
 	top: 5px;
 	right: 5px;
@@ -413,9 +417,10 @@
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-next.is-on {
+& .ar-naf-next.is-on {
 	background: var(--accent);
 	color: var(--ar-surface);
+}
 }
 .ar-app .ar-naf-next > .sf-icon { width: 16px; height: 16px; }
 
@@ -506,7 +511,8 @@
 	gap: 2px;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-line {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -519,8 +525,9 @@
 	text-align: left;
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line:hover {
+& .ar-naf-line:hover {
 	background: var(--sf-shade);
+}
 }
 .ar-app .ar-naf-line > .sf-icon {
 	flex: none;
@@ -607,7 +614,8 @@
 	overflow-x: auto;
 	scrollbar-width: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-opt {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -620,15 +628,16 @@
 	background: transparent;
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt:hover {
+& .ar-naf-opt:hover {
 	border-color: var(--l2);
 	background: var(--sf-shade);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt.is-on {
+& .ar-naf-opt.is-on {
 	border-color: transparent;
 	background: var(--ar-primary);
 	color: var(--sf-c-accent);
+}
 }
 .ar-app .ar-naf-opt > .sf-icon {
 	flex: none;
@@ -707,7 +716,8 @@
 	flex: 0 1 auto;
 	font: 12px/1 var(--sans);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-send {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -718,21 +728,22 @@
 	border-radius: 17px;
 	background: var(--accent);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send .sf-icon {
+& .ar-naf-send .sf-icon {
 	width: 16px;
 	height: 16px;
 	color: var(--ar-surface);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-off {
+& .ar-naf-send.is-off {
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-off .sf-icon {
+& .ar-naf-send.is-off .sf-icon {
 	color: var(--t3);
 }
 /* Start: arrow breathes; failure shakes once. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-flying {
+& .ar-naf-send.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
+}
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-flying {

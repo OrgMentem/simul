@@ -41,12 +41,11 @@ fi
 total=$(echo "$sizes" | sed -n 's/^total //p')
 limit=$((256 * 1024))
 # A margin under the limit: the next feature must not find it used up.
-# 4 KiB since 0.198.0 (user, 2026-11-21, was 8 KiB): Health and Context
-# took the last of the 8; the roster prefix `.sf-region[data-surface=…]`,
-# about 17 KB over 398 selectors, is the next cleanup.
-margin=$((252 * 1024))
+# 8 KiB again since 0.199.1: runs of rules under the roster prefix
+# `.sf-region[data-surface=…]` are nested blocks (about 7 KB less).
+margin=$((248 * 1024))
 if [ "$total" -ge "$margin" ]; then
-	echo "FAIL the styles total $total bytes as loaded: less than 4 KiB left under Tern's limit of $limit"
+	echo "FAIL the styles total $total bytes as loaded: less than 8 KiB left under Tern's limit of $limit"
 	fail=1
 else
 	echo "ok   the styles total $total bytes as loaded, under $limit"

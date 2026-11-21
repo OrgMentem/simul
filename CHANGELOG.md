@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.199.1
+
+- **Shorter styles, same look.** Runs of rules under the roster's region
+  prefix (`.sf-region[data-surface='plugin.simul.roster']`) are now one
+  nested block each, with the same specificity and order: about 7 KB less
+  as loaded (247,527 bytes). The styles test keeps 8 KiB free again.
+  `carousel.css` stays as `tools/carousel-css.py` writes it. The docs
+  screenshots before and after matched, but for clocks and one capture
+  whose step did not run in the base.
+
 ## Changes in 0.199.0
 
 - **Git repositories become projects; the Repos layer goes** (user,

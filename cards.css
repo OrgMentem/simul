@@ -361,10 +361,11 @@
 .ar-card-progress {
 	font-size: 11.5px;
 }
-/* Need sentence: italic behind a needs rule (user, 2026-11-04: "styled differently from the actual response"). */
+/* Need sentence: italic behind a needs rule (user, 2026-11-04: "styled differently from the actual response"),
+   in the reason's palette tone (`is-t-<tone>`, rail.css). */
 .ar-card-need {
 	padding-left: 8px;
-	border-left: 2px solid var(--warn);
+	border-left: 2px solid var(--pt, var(--warn));
 	font-style: italic;
 }
 
@@ -2817,15 +2818,16 @@
 @keyframes ar-mk-rail-out{0%{transform:none}100%{transform:translate(0,100%)}}
 /* The options of a pick (0.128.0): a chip may shrink to the row and cuts
    its words with … (its title holds them all); the one the agent recommends
-   carries a star in the decisions' orange. Beside options, "your call",
+   carries a star and an edge in its request's palette tone (`is-t-<tone>`
+   on the pop-out or the button, rail.css). Beside options, "your call",
    "advise me" and "write" are no options: muted, with a dashed edge. */
 .ar-ao-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sf-region[data-surface='plugin.simul.roster']{
 & .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
-& :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--warn) r g b/55%)}
+& :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--pt,var(--warn)) r g b/55%)}
 & .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
 }
-.ar-ao-star{display:inline-flex;flex:none;color:var(--warn)}
+.ar-ao-star{display:inline-flex;flex:none;color:var(--pt-t,var(--sf-c-warning))}
 .ar-ao-star .sf-icon{width:11px;height:11px}
 
 /* Tern's icons in place of Unicode marks (0.98.0). */

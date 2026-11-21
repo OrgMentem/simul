@@ -50,7 +50,9 @@
 .ar-reason.is-t-stuck {
 	color: var(--sf-c-error);
 }
-.ar-reason[class*='is-t-'] > .ar-reason-i {
+/* A class selector: Tern's CSS ignores `[class*=…]`, so until 0.190.3 every
+   projects glyph took base.css's warning colour. */
+.ar-reason > .ar-reason-i {
 	color: var(--pt-t);
 }
 

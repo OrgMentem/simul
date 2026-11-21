@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.190.3
+
+- **Kind colours follow the palette everywhere** (user, 2026-11-21: "simul
+  kind colours are inconsistent. i see both orange and purple given to
+  'decide'"). An audit in a sandbox with the Multicolour palette found three
+  places that drew a kind in the warning colour:
+  - The projects view's reason glyph was orange for every kind, in every
+    palette (decide, tell, do, wait, blocked …). Its rule picked the tone
+    with `[class*='is-t-']`, which Tern's CSS ignores; it is a class
+    selector now (rail.css). Sandbox pixels: decide and tell violet, do
+    blue, wait grey, blocked red, dialog orange.
+  - The star and edge of the option the agent recommends, and "Pick some…",
+    were always orange. They take the request's palette tone now: the quick
+    row's buttons and the mark's pop-out carry `is-t-<tone>` (violet for a
+    decide in Multicolour, the warning colour in Signal, grey in Mono).
+  - The need sentence's rule took the warning colour when no reason words
+    led it (a card opened in the projects view). It carries its reason's
+    tone now (a blocked card's rule is red).
+
 ## Changes in 0.190.2
 
 - **The probe log lines from 0.190.1 are gone.** Two iPhone tests

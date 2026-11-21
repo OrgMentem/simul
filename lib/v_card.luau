@@ -1524,7 +1524,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		-- tray at its foot, not over the text (lib/v_asks.luau).
 		local in_tray = open and VAsks.active(ctx, agent)
 		if need ~= nil and not in_tray then
-			table.insert(main_kids, U.text("ar-card-need", need, "need"))
+			-- The rule takes the reason's palette tone (rail.css --pt), also
+			-- where no reason words lead it (the projects view's cards).
+			local tone = Palette.mark(ctx.settings.palette, reason).tone
+			table.insert(main_kids, U.text("ar-card-need is-t-" .. tone, need, "need"))
 		end
 		-- A classified turn's other requests, under the main one: the open
 		-- card lists each with its group word.
@@ -1550,7 +1553,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- with no need line under its header has the tile's badge alone.
 	local words = if parts ~= nil then parts.words else nil
 	local after = main_kids[2]
-	if words ~= nil and after ~= nil and type(after.p) == "table" and after.p.class == "ar-card-need" then
+	if words ~= nil and after ~= nil and type(after.p) == "table" and string.match(after.p.class or "", "^ar%-card%-need ") ~= nil then
 		local tone = string.match(words.p.class, "is%-t%-%a+") or ""
 		main_kids[2] = U.div("ar-card-lead " .. tone, { words, after }, "lead")
 	end

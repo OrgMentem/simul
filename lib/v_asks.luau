@@ -531,7 +531,7 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 			anchor = { node = Bubble.ctx_path(path, agent.pane), side = "below" },
 			size = "sm",
 			head = "",
-		}, { U.div("ar-mk-pop", kids, "pop") }),
+		}, { U.div("ar-mk-pop is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group), kids, "pop") }),
 	})
 end
 

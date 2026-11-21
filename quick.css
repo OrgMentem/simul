@@ -164,7 +164,7 @@
 .sf-region[data-surface='plugin.simul.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 240px; min-width: 0; }
 .ar-quick.ar-ao-q .ar-ao-l { display: block; }
 .ar-ao-tag { flex: none; font-weight: 600; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-ao-choose { color: var(--warn); }
+.sf-region[data-surface='plugin.simul.roster'] .ar-quick.ar-ao-choose { color: var(--pt-t, var(--sf-c-warning)); }
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
 	.sf-region[data-surface='plugin.simul.roster'] .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 180px; }

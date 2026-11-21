@@ -67,6 +67,9 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 	local one = if #asked == 1 and not working and asked[1].options ~= nil and (asked[1].answer == "choice" or asked[1].answer == "several") then asked[1] else nil
 	if one ~= nil then
 		local it = one :: Asks.Item
+		-- The star, its edge and "Pick some…" take the request's palette
+		-- tone (quick.css, cards.css), as its mark does.
+		local tone = " is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group)
 		local tagged = true
 		for _, o in it.options :: { string } do
 			if Asks.tag(o) == nil then
@@ -89,7 +92,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			end
 			return U.el("button", {
 				key = "o" .. k,
-				class = "ar-quick ar-ao-q" .. (if it.rec == k then " is-rec" else "") .. (if tagged then " is-tagged" else ""),
+				class = "ar-quick ar-ao-q" .. (if it.rec == k then " is-rec" .. tone else "") .. (if tagged then " is-tagged" else ""),
 				title = "Sends: " .. o .. (if it.rec == k then " · the agent recommends it" else ""),
 				-- The pick it was drawn for: a tap that comes after the card
 				-- asks another sends nothing (roster.luau `quick-opt`).
@@ -105,7 +108,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			local act = if require("./v_asks").has_mark(ctx, agent, it.n) then string.format("ask-open=%d:%d", agent.pane, it.n) else "ask-show=" .. agent.pane
 			table.insert(buttons, U.el("button", {
 				key = "choose",
-				class = "ar-quick ar-ao-choose",
+				class = "ar-quick ar-ao-choose" .. tone,
 				title = "Show the items to pick",
 				actions = { click = act },
 			}, { U.text("ar-quick-l", "Pick some…", "l") }))

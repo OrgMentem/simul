@@ -170,7 +170,7 @@ do
 		["/work/p3"] = { at = NOW - 2 * 86400, busy = true },
 		["/tmp/q"] = { at = NOW - 60, ok = true },
 	}
-	HealthLayers.ask(probes, NOW)
+	HealthLayers.ask(probes, NOW, true)
 	local first: { [string]: any } = store.probe_requests or {}
 	local n = 0
 	for _ in first do n += 1 end
@@ -179,10 +179,10 @@ do
 	check("ask: macOS's /private/tmp folder finds its /tmp probe", first["/tmp/q"] == nil and first["/private/tmp/q"] == nil)
 	check("ask: at most ASK_MAX at a time", n == HealthLayers.ASK_MAX, tostring(n))
 	store = {}
-	HealthLayers.ask(probes, NOW + 1)
+	HealthLayers.ask(probes, NOW + 1, true)
 	check("ask: nothing more while the batch is on its way (the host clears the map it reads)", store.probe_requests == nil)
 	for cwd in first do probes[cwd] = { at = NOW + 2, ok = true } end
-	HealthLayers.ask(probes, NOW + 3)
+	HealthLayers.ask(probes, NOW + 3, true)
 	local second: { [string]: any } = store.probe_requests or {}
 	local overlap, rest = 0, 0
 	for cwd in second do
@@ -190,10 +190,13 @@ do
 	end
 	check("ask: once it landed, the next batch asks for the rest", overlap == 0 and rest == 12 - 2 - HealthLayers.ASK_MAX, string.format("%d %d", overlap, rest))
 	store = {}
-	HealthLayers.refresh({ "/work/p1", "/private/tmp/q" })
-	HealthLayers.ask(probes, NOW + HealthLayers.BATCH_S + 10)
+	local running = next(second) :: string
+	HealthLayers.refresh({ "/work/p1", "/private/tmp/q", running })
+	check("ask: a refresh, or a batch on its way, keeps the asking going after the layers turn off", HealthLayers.pending())
+	HealthLayers.ask(probes, NOW + HealthLayers.BATCH_S + 10, false)
 	local forced: { [string]: any } = store.probe_requests or {}
 	check("ask: a refresh goes out after a batch that never landed, fresh or not, by the probes' key", forced["/work/p1"] ~= nil and forced["/tmp/q"] ~= nil)
+	check("ask: a refresh does not ask again for a folder on its way; with the layers off, nothing else goes", forced[running] == nil and forced["/work/p4"] == nil)
 end
 
 do

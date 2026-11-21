@@ -2135,13 +2135,15 @@ local function look(roster: Roster): boolean
 	-- host looks every two) and ask for the next batch of probes
 	-- (lib/health_layers.luau).
 	local layers_on: { [string]: boolean } = roster.ui.layers or {}
-	local probes_wanted = (layers_on.health == true or layers_on.context == true) and roster.probes_look ~= now
+	local HealthLayers = require("./lib/health_layers")
+	local auto = layers_on.health == true or layers_on.context == true
+	local probes_wanted = (auto or HealthLayers.pending()) and roster.probes_look ~= now
 	if probes_wanted then roster.probes_look = now end
 	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
 		due = true
 	end
 	if probes_wanted then
-		require("./lib/health_layers").ask(roster.probes, now)
+		HealthLayers.ask(roster.probes, now, auto)
 	end
 	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes

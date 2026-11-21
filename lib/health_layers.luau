@@ -34,9 +34,14 @@ HealthLayers.STALE_S = 86400
 HealthLayers.ASK_AGAIN_S = 600
 -- Folders asked for at once. The host queues at most 16 probes and clears
 -- the whole request map when it reads it, so a batch goes only when the
--- last one has landed (or BATCH_S passed), and 8 leave room for the page's.
+-- last one has landed, and 8 leave room for the page's. BATCH_S: when a
+-- batch counts as lost (a host restart); longer than 8 of the host's
+-- longest probes (about 90 s each), so the host's queue is empty by then.
 HealthLayers.ASK_MAX = 8
-HealthLayers.BATCH_S = 300
+HealthLayers.BATCH_S = 900
+-- A card folder stays a candidate this long after a roster last drew it
+-- (each roster draws its own folders; one VM may hold several rosters).
+HealthLayers.SEEN_S = 3600
 -- Failing checks a folder shows before "N more on the page".
 HealthLayers.ITEMS_MAX = 3
 
@@ -50,34 +55,40 @@ function HealthLayers.probe_of(probes: { [string]: any }?, cwd: string): any
 	return if probes ~= nil then probes[key(cwd)] else nil
 end
 
--- The card folders the last Health or Context answer saw (the view's
--- filtered list), by key; the folders a refresh asked for, in order; the
--- batch on its way, and when each folder was last asked for.
-local folders: { string } = {}
+-- The card folders the Health or Context answers drew (each roster's
+-- view, its filtered list), by key, with when; the folders a refresh asked
+-- for, in order; the batch on its way, and when each folder was last asked
+-- for.
+local seen: { [string]: number } = {}
 local queued: { string } = {}
 local inflight: { [string]: number } = {}
 local asked: { [string]: number } = {}
 
-local function remember(cwds: { string })
-	local out: { string } = {}
-	for _, cwd in cwds do table.insert(out, key(cwd)) end
-	folders = out
+local function remember(cwds: { string }, now: number)
+	for _, cwd in cwds do seen[key(cwd)] = now end
 end
 
 -- Asks for these folders now, whatever their probes' age (a `refresh`
 -- action: one folder, or every folder of a card); they go first, in
--- batches.
+-- batches. A folder already waiting or on its way is not asked twice.
 function HealthLayers.refresh(cwds: { string })
 	for _, cwd in cwds do
 		local k = key(cwd)
-		if table.find(queued, k) == nil then table.insert(queued, k) end
+		if table.find(queued, k) == nil and inflight[k] == nil then table.insert(queued, k) end
 	end
 end
 
--- Asks the host for the next batch: the folders a refresh queued, then each
--- card folder with no probe or a stale one that was not asked for in the
--- last ASK_AGAIN_S. Nothing while the last batch is on its way.
-function HealthLayers.ask(probes: { [string]: any }?, now: number)
+-- Whether a refresh or a batch is still to be delivered: the roster keeps
+-- asking for them after the layers turn off.
+function HealthLayers.pending(): boolean
+	return #queued > 0 or next(inflight) ~= nil
+end
+
+-- Asks the host for the next batch: the folders a refresh queued, then
+-- (`auto`: while Health or Context is on) each card folder with no probe
+-- or a stale one that was not asked for in the last ASK_AGAIN_S. Nothing
+-- while the last batch is on its way.
+function HealthLayers.ask(probes: { [string]: any }?, now: number, auto: boolean)
 	for k, at in inflight do
 		local probe = if probes ~= nil then probes[k] else nil
 		local landed = type(probe) == "table" and probe.busy ~= true and type(probe.at) == "number" and probe.at >= at
@@ -90,8 +101,12 @@ function HealthLayers.ask(probes: { [string]: any }?, now: number)
 	while #queued > 0 and #want < HealthLayers.ASK_MAX do
 		table.insert(want, table.remove(queued, 1) :: string)
 	end
-	for _, k in folders do
-		if #want >= HealthLayers.ASK_MAX then break end
+	for k, at in seen do
+		if now - at > HealthLayers.SEEN_S then
+			seen[k] = nil
+			continue
+		end
+		if not auto or #want >= HealthLayers.ASK_MAX then continue end
 		local probe = if probes ~= nil then probes[k] else nil
 		local fresh = type(probe) == "table" and (probe.busy == true or (type(probe.at) == "number" and now - probe.at <= HealthLayers.STALE_S))
 		if not fresh and now - (asked[k] or 0) > HealthLayers.ASK_AGAIN_S and table.find(want, k) == nil then
@@ -107,7 +122,7 @@ end
 
 -- Forgets the folders, the queue and what was asked for (tests).
 function HealthLayers.reset()
-	folders, queued = {}, {}
+	seen, queued = {}, {}
 	table.clear(inflight)
 	table.clear(asked)
 end
@@ -275,7 +290,7 @@ HealthLayers.HEALTH = {
 	refresh = HealthLayers.refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
-		remember(ctx.folders or {})
+		remember(ctx.folders or {}, ctx.now)
 		for _, cwd in ctx.folders or {} do
 			dirs[cwd] = HealthLayers.health_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.now, ctx.budget)
 		end
@@ -302,7 +317,7 @@ HealthLayers.CONTEXT = {
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
 		local folders: { string } = ctx.folders or {}
-		remember(folders)
+		remember(folders, ctx.now)
 		for _, cwd in folders do
 			dirs[cwd] = HealthLayers.context_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.budget)
 		end

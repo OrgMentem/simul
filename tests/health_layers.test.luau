@@ -1,0 +1,226 @@
+--!strict
+-- Run with: luau tests/health_layers.test.luau
+-- lib/health_layers.luau, lib/layer_act.luau and the parts they rest on: a
+-- start's three parts by where its files live (Probe.split), the budget
+-- check, the Health and Context facts from a probe, the probes the roster
+-- asks for, and the one act every layer action goes through.
+local Checks = require("../lib/checks")
+local HealthLayers = require("../lib/health_layers")
+local LayerAct = require("../lib/layer_act")
+local Page = require("../lib/v_page")
+local Probe = require("../lib/probe")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+-- A kv in memory: Page.ask writes the host's `probe_requests` there.
+local store: { [string]: any } = {}
+Page.api = {
+	kv = {
+		get = function(key: string): any return store[key] end,
+		set = function(key: string, value: any) store[key] = value end,
+	},
+	log = { warn = function(...: any) end },
+}
+
+local NOW = 1000000
+local CWD = "/work/dev/ledger"
+local MINE = CWD .. "/.omp/AGENTS.md"
+local AREA = "/work/dev/AGENTS.md"
+local AREA_OMP = "/work/.omp/AGENTS.md"
+local USER = "/Users/me/.omp/agent/AGENTS.md"
+local SIBLING = "/work/dev/ledger-old/AGENTS.md"
+
+local function probe(change: ((any) -> ())?): any
+	local value: any = {
+		at = NOW - 3600,
+		ok = true,
+		total = 26000,
+		files = {
+			loaded = { USER, AREA, AREA_OMP, MINE },
+			shadowed = {},
+			tokens = { [USER] = 1100, [AREA] = 1500, [AREA_OMP] = 400, [MINE] = 2000 },
+		},
+		orphans = {},
+	}
+	if change ~= nil then change(value) end
+	return value
+end
+
+do
+	local split = Probe.split(probe(), CWD) :: Probe.Split
+	check("split: the project's own files, the folders above (and their .omp), the rest shared",
+		split.own == 2000 and split.above == 1900 and split.shared == 26000 - 2000 - 1900,
+		string.format("%d %d %d", split.own, split.above, split.shared))
+	local sib = Probe.split(probe(function(v: any)
+		v.files.loaded = { SIBLING }
+		v.files.tokens = { [SIBLING] = 900 }
+	end), CWD) :: Probe.Split
+	check("split: a sibling folder whose name starts like the project's is not above it", sib.above == 0 and sib.own == 0 and sib.shared == 26000)
+	local private = Probe.split(probe(function(v: any)
+		v.files.loaded = { "/tmp/x/.omp/AGENTS.md" }
+		v.files.tokens = { ["/tmp/x/.omp/AGENTS.md"] = 700 }
+	end), "/private/tmp/x") :: Probe.Split
+	check("split: macOS's /private folder is the same folder", private.own == 700)
+	check("split: no total, no split", Probe.split(probe(function(v: any) v.total = nil end), CWD) == nil)
+end
+
+do
+	local function budget_check(list: { Checks.Check }): Checks.Check?
+		for _, c in list do
+			if c.id == "budget" then return c end
+		end
+		return nil
+	end
+	check("budget: none while the budget is off", budget_check(Checks.of(probe(), CWD, nil)) == nil)
+	local over = budget_check(Checks.of(probe(), CWD, 24000)) :: Checks.Check
+	check("budget: a start over it fails, with the parts and a fix that asks first",
+		over ~= nil and not over.ok and over.text == "The start is 26k, 2k over the 24k budget"
+			and over.sub == "This project adds 2k · folders above 1.9k · every project 22.1k"
+			and over.fixes[1].kind == "agent" and string.find(over.fixes[1].brief or "", "wait for my go-ahead", 1, true) ~= nil,
+		if over ~= nil then over.text .. " / " .. tostring(over.sub) else nil)
+	local under = budget_check(Checks.of(probe(), CWD, 32000)) :: Checks.Check
+	check("budget: a start under it passes", under ~= nil and under.ok)
+	check("budget: a failed probe has no budget check", budget_check(Checks.of(probe(function(v: any) v.ok = false; v.error = "x" end), CWD, 24000)) == nil)
+end
+
+do
+	local none = HealthLayers.health_fact(nil, CWD, NOW, nil)
+	check("health: no probe reads Not probed, with Probe", none.bits[1].text == "Not probed" and none.actions[1].kind == "refresh" and none.actions[1].cwd == CWD)
+	local busy = HealthLayers.health_fact(probe(function(v: any) v.busy = true end), CWD, NOW, nil)
+	check("health: a running probe reads Probing…, with no button", busy.bits[1].text == "Probing…" and busy.actions == nil)
+	local failed = HealthLayers.health_fact(probe(function(v: any) v.ok = false; v.error = "omp took too long" end), CWD, NOW, nil)
+	check("health: a failed probe says why, with Again", failed.bits[1].tone == "bad" and string.find(failed.title, "omp took too long", 1, true) ~= nil and failed.actions[1].label == "Again")
+	local good = HealthLayers.health_fact(probe(), CWD, NOW, nil)
+	check("health: all passing is quiet, with no items", good.quiet == true and good.items == nil and good.bits[1].text == "3 checks pass", good.bits[1].text)
+	local old = HealthLayers.health_fact(probe(function(v: any) v.at = NOW - 3 * 86400 end), CWD, NOW, nil)
+	check("health: a stale probe that passes says its age, not quiet, with Probe", old.quiet == nil and old.bits[1].text == "Probed 3d ago" and old.actions[1].kind == "refresh", old.bits[1].text)
+
+	local bad = HealthLayers.health_fact(probe(function(v: any)
+		v.files.shadowed = { { path = CWD .. "/CLAUDE.md", by = MINE } }
+		v.orphans = { { path = "/wt/a", reason = "leftover" } }
+	end), CWD, NOW, 24000)
+	check("health: failing checks count in red; each is an item", bad.bits[1].text == "3 failing" and bad.bits[1].tone == "bad" and #bad.items == 3, bad.bits[1].text)
+	local by: { [string]: any } = {}
+	for _, item in bad.items do by[item.key] = item end
+	local fix = by.budget.actions[1]
+	check("health: an agent fix is a draft in the folder, never a send", fix.kind == "draft" and fix.cwd == CWD and fix.label == "Fix" and string.find(fix.prompt, "budget of 24k", 1, true) ~= nil)
+	local remove = by.worktrees.actions[1]
+	check("health: one leftover worktree's Remove is a draft that asks an agent", remove.kind == "draft" and remove.label == "Remove" and string.find(remove.prompt, "/wt/a", 1, true) ~= nil)
+	local shadow: any = nil
+	for key, item in by do
+		if string.find(key, "shadowed", 1, true) ~= nil or string.find(item.text, "CLAUDE.md", 1, true) ~= nil then shadow = item end
+	end
+	local opens = false
+	for _, a in if shadow ~= nil then shadow.actions else {} do
+		if a.kind == "open" and a.path ~= nil then opens = true end
+	end
+	check("health: a file fix opens the file", opens)
+
+	local many = HealthLayers.health_fact(probe(function(v: any)
+		v.orphans = { { path = "/wt/a", reason = "x" }, { path = "/wt/b", reason = "x" } }
+		v.files.shadowed = { { path = CWD .. "/CLAUDE.md", by = MINE }, { path = CWD .. "/.cursorrules" } }
+	end), CWD, NOW, 24000)
+	check("health: past three failing checks, a last item points to the page", #many.items == 4 and many.items[4].key == "more" and many.items[4].text == "1 more on the page")
+	for _, item in many.items do
+		if item.key == "worktrees" then
+			check("health: several worktrees get icon-only Remove buttons", item.actions[1].label == "" and item.actions[2].label == "")
+		end
+	end
+end
+
+do
+	local fact = HealthLayers.context_fact(probe(), CWD, 24000)
+	check("context: the start and its parts as values in tokens", fact.vals.start == 26000 and fact.vals.own == 2000 and fact.vals.above == 1900 and fact.vals.shared == 22100)
+	check("context: a start over the budget is strong and weighs more", fact.bits[1].tone == "strong" and fact.weight == 2 and fact.bits[1].text == "26k")
+	check("context: no budget, no tone", HealthLayers.context_fact(probe(), CWD, nil).bits[1].tone == nil)
+	local answer = HealthLayers.CONTEXT.answer({ folders = { CWD }, probes = { [CWD] = probe() }, budget = nil, now = NOW })
+	check("context: no budget, no mark; the start is a stack of its three parts", answer.view.mark == nil and answer.cols[1].kind == "tokens" and table.concat(answer.cols[1].stack, ",") == "shared,above,own")
+	local other = "/work/dev/kiln"
+	local grouped = HealthLayers.CONTEXT.answer({
+		folders = { CWD, other, "/work/ops/mail" },
+		probes = { [CWD] = probe(), [other] = probe(function(v: any) v.files.loaded = { USER } end), ["/work/ops/mail"] = probe(function(v: any) v.files.loaded = { USER } end) },
+		budget = 24000,
+		now = NOW,
+		area = function(cwd: string): string? return if string.find(cwd, "/work/dev/", 1, true) then "dev" else "ops" end,
+	})
+	check("context: the budget is the mark", grouped.view.mark.value == 24000 and grouped.view.mark.label == "Budget 24k")
+	check("context: an area's note gives the range the folders above add, or nothing",
+		grouped.notes.dev == "folders above add 0 to 1.9k" and grouped.notes.ops == "folders above add nothing", tostring(grouped.notes.dev))
+	check("context: no areas, no notes", HealthLayers.CONTEXT.answer({ folders = { CWD }, probes = {}, now = NOW }).notes == nil)
+end
+
+do
+	HealthLayers.reset()
+	store = {}
+	local places: { any } = {}
+	for i = 1, 12 do table.insert(places, { name = "p" .. i, cwd = "/work/p" .. i }) end
+	local list: any = { agents = {}, places = places }
+	local probes: { [string]: any } = {
+		["/work/p1"] = { at = NOW - 60, ok = true },
+		["/work/p2"] = { at = NOW - 2 * 86400, ok = true },
+		["/work/p3"] = { at = NOW - 2 * 86400, busy = true },
+	}
+	HealthLayers.ask(probes, list, NOW)
+	local asked: { [string]: any } = store.probe_requests or {}
+	local n = 0
+	for _ in asked do n += 1 end
+	check("ask: a stale or missing probe is asked for; a fresh or running one is not",
+		asked["/work/p2"] ~= nil and asked["/work/p4"] ~= nil and asked["/work/p1"] == nil and asked["/work/p3"] == nil)
+	check("ask: at most ASK_MAX at a time", n == HealthLayers.ASK_MAX, tostring(n))
+	store = {}
+	HealthLayers.ask(probes, list, NOW + 1)
+	local again: { [string]: any } = store.probe_requests or {}
+	local overlap, rest = 0, 0
+	for cwd in again do
+		if asked[cwd] ~= nil then overlap += 1 else rest += 1 end
+	end
+	check("ask: the next look asks for the rest, not again for the first ones", overlap == 0 and rest == 12 - 2 - HealthLayers.ASK_MAX, string.format("%d %d", overlap, rest))
+	store = {}
+	HealthLayers.ask(probes, list, NOW + HealthLayers.ASK_AGAIN_S + 2)
+	local later: { [string]: any } = store.probe_requests or {}
+	check("ask: a folder whose probe never came is asked for again later", later["/work/p2"] ~= nil)
+end
+
+do
+	local drafted: { string } = {}
+	local opened: { string } = {}
+	local refreshed: { string } = {}
+	local cols = {
+		{
+			id = "health",
+			actions = { { kind = "refresh", label = "Probe all" } },
+			refresh = function(cwds: { string }) refreshed = cwds end,
+			cells = {
+				["/a"] = { actions = { { kind = "refresh", label = "Probe" } }, items = { { key = "k1", actions = { { kind = "draft", label = "Fix", prompt = "do it" }, { kind = "open", label = "", path = "/a/f.md" } } } } },
+				["/b"] = {},
+			},
+		},
+	}
+	local hooks: LayerAct.Hooks = {
+		columns = function(): { any } return cols end,
+		open_new = function(cwd: string, prompt: string?) table.insert(drafted, cwd .. ":" .. tostring(prompt)) end,
+		open_file = function(path: string) table.insert(opened, path) end,
+	}
+	check("act: another act is not a layer action", LayerAct.run("page-open", "x", hooks) == false)
+	LayerAct.run("layer-act", "health|/a|k1|1", hooks)
+	check("act: an item's draft opens the new-agent sheet in its folder with the prompt", drafted[1] == "/a:do it")
+	LayerAct.run("layer-act", "health|/a|k1|2", hooks)
+	check("act: an open action opens its file", opened[1] == "/a/f.md")
+	LayerAct.run("layer-act", "health|/a||1", hooks)
+	check("act: a folder's refresh runs the source for that folder", table.concat(refreshed, ",") == "/a")
+	LayerAct.run("layer-act", "health|||1", hooks)
+	check("act: the header's refresh runs it for every folder of the card", table.concat(refreshed, ",") == "/a,/b")
+	check("act: an action that is gone does nothing", LayerAct.run("layer-act", "health|/a|gone|1", hooks) and #drafted == 1)
+end
+
+if failures > 0 then
+	error(tostring(failures) .. " check(s) failed")
+end

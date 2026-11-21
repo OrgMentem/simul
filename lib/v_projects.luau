@@ -143,7 +143,7 @@ end
 -- (`display: contents`), where `ar-ord-<i>` puts the cards back in their
 -- own order.
 Projects.COLUMNS = 3
-local HEIGHT = { head = 41, line = 28, open = 330, gap = 14 }
+local HEIGHT = { head = 41, line = 28, open = 330, gap = 14, item = 30 }
 
 -- A chip counts while it is on and while this machine has its source: forge
 -- a forge read (Layers `have`), a provider's chip that provider, as the bar
@@ -164,11 +164,19 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 	if columns_ctx == ctx then return columns_of end
 	local working: { [string]: number } = {}
 	local carded: { [string]: boolean } = {}
+	local folders: { string } = {}
+	local areas: { [string]: string } = {}
 	local lanes: { [string]: { needs: number, working: number, idle: number } } = {}
+	local reg = if grouped(ctx) then group_areas_file(ctx) else nil
 	if ctx.list ~= nil then
 		for _, project in Model.projects(ctx.list, ctx.now) do
 			if project.cwd ~= nil then
 				working[project.cwd] = (working[project.cwd] or 0) + project.working
+				if not carded[project.cwd] then
+					table.insert(folders, project.cwd)
+					-- The card's area, as layer_render groups its lines.
+					if reg ~= nil then areas[project.cwd] = project_group(ctx, reg, { project = project } :: any) end
+				end
 				carded[project.cwd] = true
 				local n = lanes[project.cwd] or { needs = 0, working = 0, idle = 0 }
 				n.needs += project.needs
@@ -178,6 +186,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 			end
 		end
 	end
+	table.sort(folders)
 	columns_ctx = ctx
 	-- Agents and History are on until their chip turns them off.
 	local on: { [string]: boolean } = table.clone(ctx.ui.layers or {})
@@ -194,6 +203,9 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		lanes = lanes,
 		past = ctx.past,
 		probes = ctx.probes,
+		folders = folders,
+		budget = C.budget(ctx.settings),
+		area = if reg ~= nil then function(cwd: string): string? return areas[cwd] end else nil,
 		ui = ctx.ui,
 	})
 	return columns_of
@@ -300,13 +312,21 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name:
 		U.text("ar-lrow-name", col.label, "name"),
 	}
 	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
+	-- The folder's actions, then its items under the row (Health's failing
+	-- checks).
+	local acts = Shapes.actions(col, cwd, nil, cell.actions)
+	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
-	return U.el("div", {
+	local items = Shapes.items(col, cwd, cell, row_act(cell, name))
+	local node = U.el("div", {
 		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
-		key = "lr-" .. col.id,
+		key = if #items > 0 then "row" else "lr-" .. col.id,
 		title = cell.title,
 		actions = { click = row_act(cell, name) },
 	}, kids)
+	if #items == 0 then return node end
+	table.insert(items, 1, node)
+	return U.div("ar-lblock", items, "lr-" .. col.id)
 end
 
 -- The past sessions a card shows: its directory's, newest first; none for the
@@ -359,7 +379,7 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	local cwd = box.project.cwd
 	for _, s in sections(cwd, ctx) do
 		if not s.lines then
-			h += HEIGHT.line
+			h += HEIGHT.line + #(if s.cell ~= nil then s.cell.items or {} else {}) * HEIGHT.item
 		elseif s.col.id == "agents" then
 			for _, agent in box.rows do
 				h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
@@ -981,18 +1001,22 @@ local function layer_render(ctx: C.ViewCtx): any
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
+	-- Each folder's area while the view groups by area (the layer cards
+	-- group their lines by it).
+	local reg = if grouped(ctx) then group_areas_file(ctx) else nil
 	for _, box in layout(ctx) do
 		local cwd = box.project.cwd
 		if cwd ~= nil and box.project.name ~= "" and not shown[cwd] then
 			shown[cwd] = true
-			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name })
+			local group = if reg ~= nil then project_group(ctx, reg, box) else nil
+			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group })
 		end
 	end
 	if layer_on(ctx, "repos") and ctx.layers ~= nil and not Search.active(ctx.ui) then
 		for _, repo in ctx.layers.repos do
 			if not shown[repo.c] then
 				shown[repo.c] = true
-				table.insert(rows, { cwd = repo.c, name = repo.n, act = "git=" .. repo.c })
+				table.insert(rows, { cwd = repo.c, name = repo.n, act = "git=" .. repo.c, group = if reg ~= nil then folder_group(ctx, reg, repo.c) else nil })
 			end
 		end
 	end

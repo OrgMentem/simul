@@ -158,8 +158,8 @@ do
 	side = U.div("app", Sheet.floating(mac), "app")
 	local git_row = Fake.by_key(side, "git") :: Fake.Node
 	check("in reorder mode each chip keeps its switch and pen and gets ↑ and ↓ beside it",
-		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:agents,git,history,repos"
-			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,history,repos,git")
+		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:agents,git,history,health,context,repos"
+			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,history,health,git,context,repos")
 	check("the first chip cannot go up, the last not down",
 		Fake.act(Fake.by_key(Fake.by_key(side, "agents") :: Fake.Node, "Up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(side, "repos") :: Fake.Node, "Down") :: Fake.Node) == nil)
 	check("Done ends reorder mode and keeps the chips up", Fake.act(Fake.by_key(side, "Reorder") :: Fake.Node) == "layers=done" and Sheet.act(mac.ui, "layers", "done") == nil

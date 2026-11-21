@@ -857,7 +857,7 @@ end
 -- believable numbers in the shape of lib/probe.luau's `Probe`. Its parts add up
 -- to its total, as real ones do. The folder has a CLAUDE.md that does not load
 -- and one leftover worktree, so the page shows a failing check and a fix.
-function fixture.probe(cwd: string, now: number): any
+local function base_probe(cwd: string, now: number): any
 	local mine = cwd .. "/.omp/AGENTS.md"
 	local user = "/Users/me/.omp/agent/AGENTS.md"
 	local day = 86400
@@ -898,6 +898,94 @@ function fixture.probe(cwd: string, now: number): any
 			{ path = "/Users/me/.omp/wt/t012345678", reason = "task-isolation leftover (no live task owns it)" },
 		},
 	}
+end
+
+-- Each fixture project's own probe (0.197.0), so Health and Context show
+-- every case they draw: checks that fail or pass, a stale or failed probe,
+-- one never probed, and starts over and under a 24k budget. `above`: a
+-- context file in /work (the folder above every fixture project) that the
+-- project's area would add; `own`: the project's own .omp/AGENTS.md.
+-- `seed`: what the host has when it starts (Probing.poll): ok, none or
+-- failed. `age` in days.
+local PROBES: { [string]: { seed: string, age: number?, above: string?, own: number?, shadowed: boolean?, lost: boolean?, orphans: number?, error: string? } } = {
+	release = { seed = "ok", age = 0.1, above = "dev", own = 1190, shadowed = true, orphans = 1 },
+	["ledger-app"] = { seed = "ok", age = 1.2, above = "dev", own = 6240 },
+	papyrus = { seed = "ok", age = 0.4, above = "writing", own = 900 },
+	["atlas-docs"] = { seed = "none", above = "writing" },
+	mailroom = { seed = "failed", age = 0.2, own = 1700, error = "omp did not answer within 30 s" },
+	["raven-kit"] = { seed = "ok", age = 0.3, above = "dev", own = 2100, orphans = 3 },
+	["pixel-forge"] = { seed = "ok", age = 0.6, own = 0 },
+	["kiln-tools"] = { seed = "ok", age = 3, above = "dev", own = 1500 },
+	["quill-notes"] = { seed = "ok", age = 9, above = "writing", own = 3600 },
+	["harbor-ci"] = { seed = "ok", age = 0.8, above = "dev", own = 2900, lost = true },
+	["orbit-maps"] = { seed = "ok", age = 0.5, own = 1300 },
+}
+local PROBE_SHARED = 19800
+local PROBE_ABOVE: { [string]: { path: string, tokens: number } } = {
+	dev = { path = "/work/AGENTS.md", tokens = 1850 },
+	writing = { path = "/work/.claude/CLAUDE.md", tokens = 420 },
+}
+
+function fixture.probe(cwd: string, now: number): any
+	local base = base_probe(cwd, now)
+	local spec = PROBES[string.match(cwd, "([^/]+)/*$") or cwd]
+	if spec == nil then
+		return base
+	end
+	local day = 86400
+	local p = table.clone(base)
+	p.at = now - math.floor((spec.age or 0) * day)
+	local own = spec.own or 1190
+	local above = if spec.above ~= nil then PROBE_ABOVE[spec.above] else nil
+	local total = PROBE_SHARED + own + (if above ~= nil then above.tokens else 0)
+	local scale = total / base.total
+	p.total = total
+	local parts = {}
+	for _, part in base.parts do
+		local copy = table.clone(part)
+		copy.tokens = math.floor(part.tokens * scale + 0.5)
+		table.insert(parts, copy)
+	end
+	p.parts = parts
+	local mine = cwd .. "/.omp/AGENTS.md"
+	local user = "/Users/me/.omp/agent/AGENTS.md"
+	local loaded = { user, mine }
+	local tokens = { [user] = 1102, [mine] = own }
+	if above ~= nil then
+		table.insert(loaded, 2, above.path)
+		tokens[above.path] = above.tokens
+	end
+	local shadowed: { { path: string, by: string? } } = {}
+	if spec.shadowed then
+		table.insert(shadowed, { path = cwd .. "/CLAUDE.md", by = mine })
+	end
+	if spec.lost then
+		table.insert(shadowed, { path = cwd .. "/.cursorrules" })
+	end
+	p.files = { loaded = loaded, shadowed = shadowed, tokens = tokens }
+	local orphans = {}
+	local ids = { "t012345678", "t91bb03c7e", "t0c5d7719a" }
+	for i = 1, spec.orphans or 0 do
+		table.insert(orphans, { path = "/Users/me/.omp/wt/" .. ids[i], reason = "task-isolation leftover (no live task owns it)" })
+	end
+	p.orphans = orphans
+	if spec.seed == "failed" then
+		p.ok = false
+		p.error = spec.error
+	end
+	return p
+end
+
+-- The probes the fixture host has when it starts (host.luau Probing.poll):
+-- every fixture project's but the ones never probed.
+function fixture.probe_seeds(now: number): { [string]: any }
+	local out: { [string]: any } = {}
+	for name, spec in PROBES do
+		if spec.seed ~= "none" then
+			out["/work/" .. name] = fixture.probe("/work/" .. name, now)
+		end
+	end
+	return out
 end
 
 function fixture.layers(now: number): C.Layers

@@ -22,14 +22,29 @@ local Sources = {}
 export type Bit = { text: string, tone: string?, kind: string? }
 -- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
 -- tones), plus what only a built-in gives: `act` (what a tap does; nil: the
--- project's page), `weight` (nil: from the worst tone, Facts.weight) and
+-- project's page), `weight` (nil: from the worst tone, Facts.weight),
 -- `parts` (its facts by id, ready to draw: you pick them as a provider's
--- values).
-export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }? }
+-- values), `items` (lines under the folder: Health's failing checks) and
+-- `actions` (buttons at its line). Items and actions are built-in only
+-- until `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17,
+-- the plan's step 3).
+export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, items: { Item }?, actions: { Action }? }
+-- A button (lib/layer_act.luau): `draft` opens the new-agent sheet in `cwd`
+-- (else the folder's) with `prompt` and never sends; `open` opens the file
+-- `path`; `refresh` runs the source now (Source.refresh) for `cwd`, the
+-- folder, or every folder of the card when on its header. `label` may be
+-- empty (an icon button); `title` is its tooltip.
+export type Action = { kind: string, label: string, icon: string?, title: string?, prompt: string?, cwd: string?, path: string? }
+-- A line under a folder: its text, an optional second line, a tone and its
+-- own actions. `key` is stable while the item stands (the act names it).
+export type Item = { key: string, text: string, sub: string?, tone: string?, actions: { Action }? }
 -- A source's answer: a provider's answer without its chip fields, and the
 -- options it offers (its describe answer's). `fact_cols`: the facts you can
--- pick when they are not its `cols` (a built-in's parts).
-export type Answer = { cols: { C.LayerCol }?, totals: { C.LayerTotal }?, view: C.LayerView?, dirs: { [string]: Fact }, options: { C.LayerOption }?, fact_cols: { C.LayerCol }? }
+-- pick when they are not its `cols` (a built-in's parts). `actions`: the
+-- buttons on its card's header (Health's Probe all). `notes`: a short note
+-- for each area group of its card in cards by layer (Context: what the
+-- folders above add), by area name (Context.area).
+export type Answer = { cols: { C.LayerCol }?, totals: { C.LayerTotal }?, view: C.LayerView?, dirs: { [string]: Fact }, options: { C.LayerOption }?, fact_cols: { C.LayerCol }?, actions: { Action }?, notes: { [string]: string }? }
 
 -- An agent count by lane for one folder (lib/v_projects.luau sums them).
 export type Lanes = C.LayerLanes
@@ -56,9 +71,16 @@ export type Context = {
 	lanes: { [string]: Lanes }?,
 	past: { [string]: { C.PastSession } }?,
 	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), as the
-	-- roster holds them: today only while a project's page is open. Health
-	-- and Context will read them (the HEALTH session, 2026-11-21).
+	-- roster holds them: while a project's page is open or Health or
+	-- Context is on.
 	probes: { [string]: any }?,
+	-- The folders that have a project card, sorted (the carded ones).
+	folders: { string }?,
+	-- The start budget in tokens (Contracts.budget), nil when it is off.
+	budget: number?,
+	-- A folder's area while the view groups by area (Answer.notes' keys);
+	-- nil when it does not.
+	area: ((cwd: string) -> string?)?,
 	-- The roster's ui: your choices of each layer's facts and of the
 	-- layers' order (lib/layer_views.luau); nil: the layers' own.
 	ui: any?,
@@ -69,9 +91,11 @@ export type Context = {
 -- (`ui.layers_off`); else off until turned on (`ui.layers`). `own_rows`: as
 -- a row, the layer draws lines of its own (agent lines, the last-session
 -- line), not a fact row (LayerViews.LINES). `wants`: the context it reads
--- (Context: lanes, past, carded). `shown`: whether its chip shows (forge:
--- this machine can read one). `answer`: its facts, or nil while it has none
--- to give (no store yet).
+-- (Context: lanes, past, carded, probes, folders, budget, area). `shown`:
+-- whether its chip shows (forge: this machine can read one). `answer`: its
+-- facts, or nil while it has none to give (no store yet). `refresh`: runs
+-- the source now for these folders (a `refresh` action, lib/layer_act.luau);
+-- nil when it cannot.
 export type Source = {
 	id: string,
 	label: string,
@@ -83,6 +107,7 @@ export type Source = {
 	wants: { string },
 	shown: (layers: C.Layers?) -> boolean,
 	answer: (ctx: Context) -> Answer?,
+	refresh: ((cwds: { string }) -> ())?,
 }
 
 local function always(): boolean
@@ -319,8 +344,15 @@ local REPOS: Source = {
 	end,
 }
 
+-- Health and Context (0.197.0): the project page's checks and start, from
+-- the host's probes (lib/health_layers.luau, which cannot require this
+-- module: it would be a cycle).
+local HealthLayers = require("./health_layers")
+local HEALTH = HealthLayers.HEALTH :: Source
+local CONTEXT = HealthLayers.CONTEXT :: Source
+
 -- The built-ins, in their order; their ids are no provider's to take.
-Sources.BUILTIN = { AGENTS, HISTORY, GIT, FORGE, REPOS } :: { Source }
+Sources.BUILTIN = { AGENTS, HISTORY, GIT, HEALTH, CONTEXT, FORGE, REPOS } :: { Source }
 
 -- A provider as a source: its chip and its checked facts as they came
 -- (lib/layers.luau).
@@ -342,12 +374,14 @@ function Sources.provider(p: C.LayerProvider): Source
 end
 
 -- Every layer in the order the chips and the views show them: agents,
--- history, git, the providers by id, forge, repos.
+-- history, git, the providers by id, health, context, forge, repos.
 function Sources.list(layers: C.Layers?): { Source }
 	local out: { Source } = { AGENTS, HISTORY, GIT }
 	for _, p in if layers ~= nil then layers.providers else {} do
 		table.insert(out, Sources.provider(p))
 	end
+	table.insert(out, HEALTH)
+	table.insert(out, CONTEXT)
 	table.insert(out, FORGE)
 	table.insert(out, REPOS)
 	return out

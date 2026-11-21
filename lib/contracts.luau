@@ -1475,6 +1475,12 @@ export type Settings = {
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,
+	-- The start budget (0.197.0; user, 2026-11-21: one global number): the
+	-- tokens a new agent should start with at most, `off` (default) or a
+	-- count (Contracts.CHOICES, Contracts.budget). A start over it is a
+	-- failing check (lib/checks.luau), and the Context layer draws it as a
+	-- mark across every bar (lib/health_layers.luau).
+	start_budget: string?,
 	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
 	actions: { QuickAction },
 	-- The original PNG path stays even when the project uses an initial or icon.
@@ -1507,7 +1513,14 @@ Contracts.CHOICES = {
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 	tern_banners = { { "hide", "Hide" }, { "fallback", "When Simul's can't" }, { "show", "Show" } },
+	start_budget = { { "off", "Off" }, { "16000", "16k" }, { "24000", "24k" }, { "32000", "32k" }, { "48000", "48k" } },
 } :: { [string]: { { string } } }
+
+-- The start budget in tokens, nil when it is off (Settings.start_budget).
+function Contracts.budget(settings: any): number?
+	local value = if type(settings) == "table" then Contracts.read_choice("start_budget", settings.start_budget) else nil
+	return if value ~= nil and value ~= "off" then tonumber(value) else nil
+end
 
 -- `value` when it is one of the choice's values, else its default; nil for a
 -- name that is not a choice.
@@ -2061,9 +2074,13 @@ export type LayerBit = { text: string, tone: string? }
 -- `tones` a tone per col for the facts drawn from values.
 -- LayerOption: a choice the provider offers (`window`: 24h, 7d, 30d); the
 -- sheet shows it and the request carries what you chose.
-export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string? }
+-- Built-in only until `simul_layer: 2` (0.197.0; dev/composable-projects-view.md
+-- row 18): a col's `stack`, the cols whose values add up to this one, drawn
+-- as one stacked bar; `view.mark`, a line across every bar at `value` (the
+-- start budget), named `label` in the card's legend.
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
-export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }? }
+export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, mark: { value: number, label: string }? }
 export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }?, tones: { [string]: string }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {

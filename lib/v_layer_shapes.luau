@@ -179,8 +179,113 @@ function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cel
 	return out
 end
 
--- The layer's totals as Tern's stats tiles, or nil.
-local function stats(col: Facts.Column): any?
+-- Actions, items and stacked bars (0.197.0; dev/composable-projects-view.md
+-- rows 16 to 18) ----------------------------------------------------------------
+-- An action's act: `layer-act=<layer>|<folder>|<item key>|<n>` (an empty
+-- folder: the card header's; an empty key: the folder line's). The roster
+-- finds the action again in the fact table (lib/layer_act.luau).
+function Shapes.act_of(layer: string, cwd: string?, item: string?, n: number): string
+	return string.format("layer-act=%s|%s|%s|%d", layer, cwd or "", item or "", n)
+end
+
+-- A `refresh` the source cannot run is left out.
+function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions: { any }?): any?
+	if actions == nil or #actions == 0 then return nil end
+	local out: { any } = {}
+	for n, a in actions do
+		if a.kind == "refresh" and col.refresh == nil then continue end
+		local kids: { any } = {}
+		if a.icon ~= nil then table.insert(kids, U.icon(a.icon)) end
+		if a.label ~= "" then table.insert(kids, U.text("ar-lact-l", a.label, "l")) end
+		table.insert(out, U.el("button", {
+			key = "a" .. tostring(n),
+			class = "ar-lact" .. (if a.label == "" then " is-icon" else ""),
+			title = a.title or a.label,
+			actions = { click = Shapes.act_of(col.id, cwd, item, n) },
+		}, kids))
+	end
+	if #out == 0 then return nil end
+	return U.div("ar-lacts", out, "acts")
+end
+
+-- A cell's items, each a line: a tone glyph, its text and second line, its
+-- actions. A tap on an item does what a tap on its folder's line does (`act`).
+local TONE_ICON: { [string]: string } = { bad = "x-circle", warn = "octagon-alert", ok = "check" }
+function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: string): { any }
+	local out: { any } = {}
+	for _, item in cell.items or {} do
+		local glyph = TONE_ICON[item.tone or ""]
+		local kids: { any } = {
+			U.el("span", { class = "ar-lico" .. (if item.tone ~= nil then " is-" .. item.tone else ""), key = "i" }, if glyph ~= nil then { U.icon(glyph) } else {}),
+			U.el("span", { class = "ar-litem-b", key = "b", title = item.text .. (if item.sub ~= nil then "\n" .. item.sub else ""), actions = { click = act } }, {
+				U.text("ar-litem-t", item.text, "t"),
+				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
+			}),
+		}
+		local acts = Shapes.actions(col, cwd, item.key, item.actions)
+		if acts ~= nil then table.insert(kids, acts) end
+		table.insert(out, U.div("ar-prow ar-litem", kids, "i-" .. item.key))
+	end
+	return out
+end
+
+-- A `stack` value as one stacked bar on the card's scale (0..`hi`), with
+-- the view's mark across it.
+local function grow(n: number, hi: number): number
+	if n <= 0 or hi <= 0 then return 0 end
+	return math.clamp(math.floor(n / (hi / 50) + 0.5), 1, 50)
+end
+
+local function seg(key: string, class: string, n: number, hi: number): any?
+	local g = grow(n, hi)
+	if g == 0 then return nil end
+	return U.el("span", { key = key, class = "ar-lpart " .. class .. " ar-pg-g" .. tostring(g) })
+end
+
+function Shapes.stacked(col: Facts.Column, c: C.LayerCol, vals: { [string]: any }, hi: number): any
+	local bars: { any } = {}
+	local total = num(vals[c.id])
+	for i, id in c.stack or {} do
+		local node = seg("p" .. tostring(i), "is-p" .. tostring(i), num(vals[id]), hi)
+		if node ~= nil then table.insert(bars, node) end
+	end
+	local rest = seg("r", "is-rest", hi - total, hi)
+	if rest ~= nil then table.insert(bars, rest) end
+	local kids: { any } = { U.div("ar-lbars", bars, "bars") }
+	local mark = col.view.mark
+	if mark ~= nil then
+		local m: { any } = {}
+		local before = seg("b", "is-gap", mark.value, hi)
+		if before ~= nil then table.insert(m, before) end
+		table.insert(m, U.el("span", { key = "l", class = "ar-lmark-l" }))
+		local after = seg("e", "is-gap", hi - mark.value, hi)
+		if after ~= nil then table.insert(m, after) end
+		table.insert(kids, U.div("ar-lmark", m, "mark"))
+	end
+	return U.div("ar-ltrack", kids, "bar")
+end
+
+-- The bars card's legend: each part's label, then the mark's.
+function Shapes.legend(col: Facts.Column): any?
+	local c = Shapes.bar_col(col)
+	if c == nil or c.stack == nil then return nil end
+	local labels: { [string]: string } = {}
+	for _, other in col.cols do labels[other.id] = other.label end
+	local kids: { any } = {}
+	for i, id in c.stack or {} do
+		table.insert(kids, U.el("span", { key = "d" .. tostring(i), class = "ar-ldot is-p" .. tostring(i) }))
+		table.insert(kids, U.text("ar-ldot-l", labels[id] or id, "t" .. tostring(i)))
+	end
+	if col.view.mark ~= nil then
+		table.insert(kids, U.el("span", { key = "dm", class = "ar-ldot is-mark" }))
+		table.insert(kids, U.text("ar-ldot-l", col.view.mark.label, "tm"))
+	end
+	return U.div("ar-llegend", kids, "legend")
+end
+
+-- The layer's totals as Tern's stats tiles, or nil (a card draws them once,
+-- above its area groups).
+function Shapes.stats(col: Facts.Column): any?
 	if col.totals == nil or #col.totals == 0 then return nil end
 	return U.div("ar-lstats", { ui().stats(col.totals) }, "stats")
 end
@@ -262,6 +367,9 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 	local c = Shapes.bar_col(col)
 	if c == nil then return {} end
 	local top = Shapes.max_of(col, c.id)
+	-- A stacked bar shares one scale with the mark, so the budget shows
+	-- even over the longest bar.
+	local hi = math.max(top, if col.view.mark ~= nil then col.view.mark.value else 0) * 1.04
 	local out: { any } = {}
 	for _, l in Shapes.order("bars", col, lines) do
 		local row = by[l.cwd]
@@ -275,7 +383,11 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 		if tile ~= nil then table.insert(kids, tile) end
 		table.insert(kids, U.text("ar-pname", label, "name"))
-		table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, { U.el("span", { class = "ar-bar-fill is-w" .. tostring(w) }) }))
+		if c.stack ~= nil then
+			table.insert(kids, Shapes.stacked(col, c, l.cell.vals or {}, hi))
+		else
+			table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, { U.el("span", { class = "ar-bar-fill is-w" .. tostring(w) }) }))
+		end
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
 		local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
 		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = row.act } }, kids))
@@ -283,13 +395,11 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 	return out
 end
 
--- The card body of a shape other than a list: totals first, then the table
--- or the bars of the lines given (the layer's quiet ones are folded by the
--- caller).
+-- The card body of a shape other than a list: the table or the bars of the
+-- lines given (the layer's quiet ones are folded by the caller; its totals,
+-- Shapes.stats, come first).
 function Shapes.body(shape: string, col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): { any }
 	local out: { any } = {}
-	local s = stats(col)
-	if s ~= nil then table.insert(out, s) end
 	if shape == "table" then
 		table.insert(out, table_body(col, lines, by, ctx))
 	elseif shape == "bars" then

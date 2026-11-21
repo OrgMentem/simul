@@ -225,16 +225,16 @@ local function check_row(page: C.PageUi, check: any, i: number): any
 	}, "c" .. i)
 end
 
--- Checks.of(probe, cwd) for the probe of the primary folder; `none` says why
--- there are none.
-function Page.checks(probe: any, cwd: string?): { any }
+-- Checks.of(probe, cwd, budget) for the probe of the primary folder; `none`
+-- says why there are none. `budget`: Contracts.budget of the settings.
+function Page.checks(probe: any, cwd: string?, budget: number?): { any }
 	if type(probe) ~= "table" or probe.ok ~= true or cwd == nil then
 		return {}
 	end
-	return Checks.of(probe, cwd)
+	return Checks.of(probe, cwd, budget)
 end
 
-local function checks_card(page: C.PageUi, probe: any, cwd: string?): any
+local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?): any
 	local rows: { any } = {}
 	local passes = 0
 	local shown: { any } = {}
@@ -243,7 +243,7 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?): any
 	elseif probe.ok ~= true then
 		table.insert(rows, U.text("ar-pg-m", "The probe failed: " .. tostring(probe.error or "no reason given"), "none"))
 	else
-		local checks = Page.checks(probe, cwd)
+		local checks = Page.checks(probe, cwd, budget)
 		local failing = 0
 		for i, check in checks do
 			if check.ok then
@@ -388,7 +388,7 @@ function Page.render(ctx: C.ViewCtx): any?
 	local cwd = folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings)), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", { look_card(ctx, page), folders_card(folders), omp_card(cwd) }, "side"),
 	}, "cols")
 	local dismiss = if page.edit then U.el("button", {
@@ -425,8 +425,12 @@ local function append(key: string, put: (current: any) -> any)
 	end
 end
 
--- Asks the host to probe `cwd`.
-function Page.request(roster: any, cwd: string)
+-- Asks the host to probe each of `cwds` (kv `probe_requests`; the page's
+-- Probe and the Health and Context layers, lib/health_layers.luau).
+function Page.ask(cwds: { string })
+	if #cwds == 0 then
+		return
+	end
 	append("probe_requests", function(current: any): any
 		local out: { [string]: number } = {}
 		if type(current) == "table" then
@@ -436,22 +440,26 @@ function Page.request(roster: any, cwd: string)
 				end
 			end
 		end
-		out[cwd] = os.time()
+		for _, cwd in cwds do
+			out[cwd] = os.time()
+		end
 		return out
 	end)
+end
+
+-- Asks the host to probe `cwd` for the open page.
+function Page.request(roster: any, cwd: string)
+	Page.ask({ cwd })
 	local page = roster.ui.page
 	if page ~= nil then
 		page.asked = os.time()
 	end
 end
 
--- Reads the host's probes while the page is open; true when the probe of the
--- page's folder changed (the page draws again).
+-- Reads the host's probes (the roster calls it while a page is open or the
+-- Health or Context layer is on); true when a probe changed (the view draws
+-- again).
 function Page.poll(roster: any): boolean
-	local page = roster.ui.page
-	if page == nil then
-		return false
-	end
 	local ok, raw = pcall((Page.api or tern).kv.get, "probes_v1")
 	local map: any = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else nil
 	local parts: { string } = {}
@@ -558,7 +566,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 	elseif act == "page-fix" then
 		local i, j = string.match(value or "", "^(%d+)%.(%d+)$")
 		local probe: any = if cwd ~= nil and roster.probes ~= nil then roster.probes[cwd] else nil
-		local check = Page.checks(probe, cwd)[tonumber(i) or 0]
+		local check = Page.checks(probe, cwd, C.budget(settings))[tonumber(i) or 0]
 		local fix = if check ~= nil then check.fixes[tonumber(j) or 0] else nil
 		if fix == nil or cwd == nil then
 			return true

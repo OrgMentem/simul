@@ -124,8 +124,43 @@ local function big_file_check(path: string, tokens: number, total: number?, cwd:
 	}
 end
 
+-- The start's three parts in words (Probe.split), for the budget check and
+-- its fix.
+function Checks.split_text(split: Probe.Split): string
+	return "This project adds " .. Probe.k(split.own)
+		.. (if split.above > 0 then " · folders above " .. Probe.k(split.above) else "")
+		.. " · every project " .. Probe.k(split.shared)
+end
+
+-- The start over the budget (Settings.start_budget, 0.197.0): what each part
+-- adds, and a fix that asks an agent to cut what this project adds.
+local function budget_check(total: number, budget: number, split: Probe.Split?): Check
+	if total <= budget then
+		return { id = "budget", ok = true, text = "The start is under the " .. Probe.k(budget) .. " budget", fixes = {} }
+	end
+	local over = total - budget
+	local parts = if split ~= nil then Checks.split_text(split) else nil
+	return {
+		id = "budget",
+		ok = false,
+		text = "The start is " .. Probe.k(total) .. ", " .. Probe.k(over) .. " over the " .. Probe.k(budget) .. " budget",
+		sub = parts,
+		fixes = {
+			{
+				kind = "agent",
+				label = "Tighten with agent",
+				brief = "A new agent in this repo starts with " .. Probe.k(total) .. " tokens, " .. Probe.k(over)
+					.. " over my budget of " .. Probe.k(budget) .. "."
+					.. (if parts ~= nil then " " .. parts .. "." else "")
+					.. " Find what this repo adds (its context files and project skills) that agents do not need at the start, and propose cuts that bring it under the budget without losing a rule. Show me the diff and wait for my go-ahead before you write anything.",
+			},
+		},
+	}
+end
+
 -- The checks for the folder `cwd`. No probe yet: one failing "not probed yet".
-function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
+-- `budget`: the start budget in tokens (Contracts.budget), nil when it is off.
+function Checks.of(probe: Probe.ProbeValue?, cwd: string, budget: number?): { Check }
 	local out: { Check } = {}
 	if probe == nil or (probe.total == nil and probe.error == nil) then
 		table.insert(out, { id = "probe", ok = false, text = "Not probed yet", fixes = { { kind = "probe", label = "Probe" } } })
@@ -174,6 +209,11 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
 		if big == 0 then
 			table.insert(passing, { id = "big-file", ok = true, text = "No context file over 4k tokens", fixes = {} })
 		end
+	end
+
+	if budget ~= nil and probe.ok ~= false and probe.total ~= nil then
+		local check = budget_check(probe.total, budget, Probe.split(probe, cwd))
+		table.insert(if check.ok then passing else out, check)
 	end
 
 	for _, check in passing do

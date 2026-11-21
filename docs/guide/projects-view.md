@@ -80,9 +80,10 @@ or the folder name. The folder and Tern session keep their original names.
 
 - **Checks** lists each problem beside its fixes. Choose **show N passing**
   to see checks that passed. Checks flag context files that do not load,
-  files over 4,000 tokens or 20% of the starting context, and failures
-  to read the starting context. **Fix with agent** prepares a message in
-  the project folder for you to review before sending.
+  files over 4,000 tokens or 20% of the starting context, a start over
+  your [start budget](settings.md), and failures to read the starting
+  context. **Fix with agent** prepares a message in the project folder for
+  you to review before sending.
 - For leftover Git worktrees and confirmed task clones, select **Remove**
   twice to confirm. Checkouts and task folders that another storage
   system manages have no Remove action.
@@ -108,10 +109,10 @@ folded card without unfolding it. No agent starts until you send.
 ## Layers
 
 A layer is one kind of fact about every project, such as its Git state or
-its open pull requests. Agents, History, Git, Forge and Repos come with
-Simul. A [layer provider](../reference/layer-providers.md) that you
-install adds its own layer. Only available sources have a layer, and
-Simul remembers your choices.
+its open pull requests. Agents, History, Git, Health, Context, Forge and
+Repos come with Simul. A [layer provider](../reference/layer-providers.md)
+that you install adds its own layer. Only available sources have a layer,
+and Simul remembers your choices.
 
 Select **Layers** in the bottom row to see the layers' chips. They stand in a
 column at the bottom right, over that row, in the layers' order, and the cards stay in sight.
@@ -142,11 +143,41 @@ card, the cards by layer and the chips.
   provider that supplies the counts. For Forgejo or Gitea, put the token
   on one line in `$XDG_CONFIG_HOME/simul/forgejo/<host>` (usually
   `~/.config/simul/forgejo/<host>`).
+- **health** and **context** show each project's checks and its start;
+  see [Health and Context](#health-and-context).
 - **repos** shows Git repositories that have no project card. Simul looks
   one level under the folders in [Settings → Areas](settings.md#areas). If
   no area has a projects folder, Simul uses your saved new-projects folder.
   If you have not set one, it searches each folder in `SIMUL_ROOTS`, or
   your home folder if the list is empty. A search filter hides them.
+
+### Health and Context
+
+Health and Context bring the checks and the start of each project's page
+into the view, so you can compare every project at once. Both are off
+until you turn them on. While one is on, Simul asks omp for a new reading
+of each project card's folder that has none or a reading older than a
+day, one folder at a time.
+
+- **health** is a row on each project card. It counts the failing checks
+  in red ("2 failing"), and each failing check stands under the row with
+  its fixes as buttons: **Fix** opens the new-agent form with a message
+  in the project folder, the file button opens the file, and **Remove** on
+  a leftover worktree opens a message that asks an agent to remove it. No
+  fix runs until you send. After three checks, a last line points to the
+  page. A project whose checks all pass is quiet. A reading older than a
+  day shows its age and a **Probe** button. Its card in cards by layer has
+  **Probe all**.
+- **context** shows what a new agent starts with, as one bar for each
+  project in cards by layer. Each bar has three parts: what every project
+  starts with (omp's prompt, tools, skills and your own files), what the
+  folders above the project add (an area's `AGENTS.md`), and what the
+  project adds itself. With a [start budget](settings.md) set, a line
+  across every bar marks it, and a start over it is bold. While projects
+  are grouped by area, each area's group says what its folders above add.
+
+The parts are estimates, as on the page: omp gives one count for the whole
+start.
 
 ### Place a layer and shape its card
 
@@ -201,9 +232,11 @@ project card. Repositories without a commit in the last 30 days get no card.
 a line for every project the layer has facts about, the most urgent first.
 A table card has a column for each fact in the layer's row, in that order,
 then its trends as charts. A bars card draws the first number among those
-facts as a bar for each project, and its title names that fact. Both change
-as you check and uncheck facts. Totals, when the layer gives them, sit
-above.
+facts as a bar for each project, and its title names that fact (Context's
+legend names its three parts instead). Both change as you check and
+uncheck facts. Totals, when the layer gives them, sit above. While
+projects are grouped by area, a list or bars card groups its lines by area
+too.
 Select a line to open the project's page; select a repository's line to
 open its Git block. Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts

@@ -28,7 +28,7 @@ config folder, so you keep it when Simul updates.
 The provider's **id** is its file name up to the first dot: `ci.sh` is `ci`.
 An id starts with a lower-case letter or a digit, then has lower-case
 letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
-`history`, `git`, `forge` or `repos`. Simul ignores folders in the layers
+`history`, `git`, `health`, `context`, `forge` or `repos`. Simul ignores folders in the layers
 folder and reads at most 8 providers. The block remembers which chips are
 on, by id.
 

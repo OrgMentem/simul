@@ -48,6 +48,7 @@ Sheets.SETTINGS = {
 	{ name = "arrival_banner", label = "Simul's arrival banner", hint = "A banner on the needs-you lane names each agent that comes into it; off, the card's sheen, badge and rail pulse still show", default = true },
 	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While Simul is the pane you are on: hide Tern's banners for a finished, failed or waiting agent, show them only when Simul's banner can't (the needs-you lane not in view, a reply or sheet open, its banner off), or show them; a bell and a failed shell command always show", default = "hide" },
 	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
+	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "off" },
 	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
 } :: { Setting }
 

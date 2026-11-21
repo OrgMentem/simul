@@ -20,13 +20,16 @@ export type Bit = Sources.Bit
 -- `vals`: the layer's values for its `cols`. `head`: the facts of its
 -- widget beside the project name (nil: no widget). `parts`: a built-in's
 -- facts by id (the sheet's examples). `own`: the source's own facts as it
--- gave them (a table's column of them).
-export type Cell = { bits: { Bit }, title: string, act: string?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }? }
+-- gave them (a table's column of them). `items` and `actions`: the
+-- source's (Sources.Item, Sources.Action), as it gave them.
+export type Cell = { bits: { Bit }, title: string, act: string?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, actions: { Sources.Action }? }
 -- `place` and `own_rows`: the source's (Sources.Source). `cols`, `totals`
 -- and `view`: the values its card's shapes draw and the card the layer
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
 -- `options`: the choices a provider offers. `fact_cols`: the facts you can
 -- pick (a provider's cols, a built-in's parts); `slots`: where each shows.
+-- `actions`: the buttons on its card's header; `notes`: a note per area
+-- group; `refresh`: the source's (a `refresh` action needs it).
 export type Column = {
 	id: string,
 	label: string,
@@ -41,6 +44,9 @@ export type Column = {
 	options: { C.LayerOption }?,
 	fact_cols: { C.LayerCol },
 	slots: LayerViews.Slots,
+	actions: { Sources.Action }?,
+	notes: { [string]: string }?,
+	refresh: ((cwds: { string }) -> ())?,
 }
 
 export type Lanes = Sources.Lanes
@@ -162,6 +168,8 @@ local function cell_of(src: Sources.Source, fact: Sources.Fact, cols: { C.LayerC
 		head = if #head > 0 then picked_bits(head, cols, fact, now) else nil,
 		parts = fact.parts,
 		own = fact.bits,
+		items = fact.items,
+		actions = fact.actions,
 	}
 end
 
@@ -231,6 +239,9 @@ function Facts.columns(input: Inputs): { Column }
 			options = answer.options,
 			fact_cols = fact_cols,
 			slots = slots,
+			actions = answer.actions,
+			notes = answer.notes,
+			refresh = src.refresh,
 		}
 		table.insert(out, column)
 	end

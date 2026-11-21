@@ -21,6 +21,7 @@ wide pane and below it on a narrow or short pane. Settings persist across window
 | Thumb | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
 | Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
 | Show areas (experimental) | Off | Adds area choices to Find, groups projects by area and shows the Focus tab. See [Shown areas and Focus](areas-and-focus.md). |
+| Start budget | Off | Sets the most tokens a new agent should start with: **16k**, **24k**, **32k** or **48k**. A project over it gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
 
 ### Banners
 

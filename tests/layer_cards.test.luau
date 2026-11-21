@@ -140,6 +140,54 @@ do
 	check("bars: such a layer keeps its own view.bar", (Shapes.bar_col(bare) :: C.LayerCol).id == "b")
 end
 
+-- Health and Context (lib/health_layers.luau): items and actions under a
+-- line, a stacked bar with its legend and mark, and area groups with the
+-- layer's notes while the view groups by area.
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	local function probe(own: number, failing: boolean): any
+		return {
+			at = NOW - 60,
+			ok = true,
+			total = 20000 + own,
+			files = { loaded = { "/w/a/x", "/w/b/x" }, shadowed = if failing then { { path = "/w/a/CLAUDE.md" } } else {}, tokens = { ["/w/a/x"] = own, ["/w/b/x"] = own } },
+			orphans = {},
+		}
+	end
+	local area: { [string]: string } = { ["/w/a"] = "dev", ["/w/b"] = "ops" }
+	local hcols = Facts.columns({
+		layers = layers,
+		on = { health = true, context = true },
+		working = function() return 0 end,
+		age = function(t: number): string return tostring(t) end,
+		short_age = function(t: number): string return tostring(t) end,
+		carded = function(): boolean return true end,
+		now = NOW,
+		recent_s = 30 * 86400,
+		probes = { ["/w/a"] = probe(3000, true), ["/w/b"] = probe(500, false) },
+		folders = { "/w/a", "/w/b" },
+		budget = 22000,
+		area = function(cwd: string): string? return area[cwd] end,
+	})
+	local grouped: { LayerCards.Row } = {
+		{ cwd = "/w/a", name = "a", act = "page-open=a", group = "dev" },
+		{ cwd = "/w/b", name = "b", act = "page-open=b", group = "ops" },
+	}
+	local drawn = U.div("root", LayerCards.render({ settings = {}, logos = {}, ui = { layer_views = { health = { shape = "list" } } } } :: any, hcols, grouped, 3, bits) :: { any }, "projects")
+	local health = Fake.by_key(drawn, "l-health") :: Fake.Node
+	local acts: { string } = {}
+	for _, n in Fake.by_class(health, "ar-lact") do table.insert(acts, Fake.act(n) or "") end
+	check("health: the header's Probe all, then a failing check's buttons under its folder",
+		acts[1] == Shapes.act_of("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
+	local context = Fake.by_key(drawn, "l-context") :: Fake.Node
+	local head = Fake.text(Fake.by_key(context, "head") :: Fake.Node)
+	check("context: the legend names the parts and the budget, not the fact", head:find("Every project", 1, true) ~= nil and head:find("Budget 22k", 1, true) ~= nil and head:find("Start", 1, true) == nil, head)
+	check("context: each folder's bar is a stack with the mark", #Fake.by_class(context, "ar-ltrack") == 2 and #Fake.by_class(context, "ar-lmark-l") == 2)
+	local groups = Fake.by_class(context, "ar-larea")
+	check("context: a group per area, each with its note", #groups == 2 and Fake.text(groups[1]):find("dev", 1, true) ~= nil and Fake.text(groups[1]):find("folders above add nothing", 1, true) ~= nil)
+	check("context: a bar's figure is in tokens", Fake.text(context):find("23k", 1, true) ~= nil, Fake.text(context))
+end
+
 if failures > 0 then
 	print(tostring(failures) .. " failed")
 	error("layer cards tests failed")

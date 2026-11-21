@@ -36,25 +36,33 @@ export type Stop = { file: string, path: string, act: string }
 LayerCards.stops = {} :: { Stop }
 
 -- One row of the table: a folder, the name its tile and label come from,
--- and what a tap on its line does.
-export type Row = { cwd: string, name: string, act: string }
+-- what a tap on its line does, and its area while the view groups by area
+-- (`group`; dev/composable-projects-view.md row 19).
+export type Row = { cwd: string, name: string, act: string, group: string? }
 
-local HEIGHT = { head = 41, line = 28, gap = 14 }
+local HEIGHT = { head = 41, line = 28, gap = 14, item = 30, group = 26, legend = 20 }
 
 -- A stop before its card has its place: its id, act and path below the card.
 type CardStop = { file: string, act: string, suffix: string }
 
 -- A folder's line: its tile and name, then the cell's facts as cards by
 -- project draw them on the layer's own row (Shapes.facts).
-local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): any
+local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any, number)
 	local label = C.project_label(ctx.settings, row.name)
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
 	table.insert(kids, U.text("ar-pname", label, "name"))
 	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
+	-- The folder's actions, then its items under the line.
+	local acts = Shapes.actions(col, row.cwd, nil, cell.actions)
+	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
-	return U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(row.cwd), title = cell.title, actions = { click = row.act } }, kids)
+	local items = Shapes.items(col, row.cwd, cell, row.act)
+	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = { click = row.act } }, kids)
+	if #items == 0 then return node, HEIGHT.line end
+	table.insert(items, 1, node)
+	return U.div("ar-lblock", items, Shapes.folder_key(row.cwd)), HEIGHT.line + (#items - 1) * HEIGHT.item
 end
 
 -- The quiet folders: a count, then their names.
@@ -70,41 +78,88 @@ end
 local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any?, number, { CardStop })
 	local by: { [string]: Row } = {}
 	local order: { string } = {}
+	local groups: { string } = {}
+	local seen: { [string]: boolean } = {}
 	for _, row in rows do
 		by[row.cwd] = row
 		table.insert(order, row.cwd)
+		if row.group ~= nil and not seen[row.group] then
+			seen[row.group] = true
+			table.insert(groups, row.group)
+		end
 	end
+	if #groups > 0 and not seen[""] then table.insert(groups, "") end
 	local lines = Facts.lines(col, order)
 	if #lines == 0 then return nil, 0, {} end
 	local available = Shapes.available(col)
 	local view = LayerViews.view(ctx.ui, col, available)
-	-- Bars name the fact they draw (Shapes.bar_col: your first number fact).
+	-- Bars name the fact they draw (Shapes.bar_col: your first number fact);
+	-- a stacked bar names it by its legend instead, on a line of its own
+	-- under the header's name, count and the layer's own actions (Health's
+	-- Probe all).
 	local bar = if view.shape == "bars" then Shapes.bar_col(col) else nil
-	local head = U.div("ar-phead is-static", {
+	local legend = if bar ~= nil then Shapes.legend(col) else nil
+	local head_kids: { any } = {
 		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
-		U.text("ar-pname", col.label .. (if bar ~= nil then " · " .. bar.label else ""), "name"),
+		U.text("ar-pname", col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else ""), "name"),
 		U.text("ar-pstate", tostring(#lines), "n"),
-	}, "head")
-	local kids: { any } = { head }
+	}
+	local head_acts = Shapes.actions(col, nil, nil, col.actions)
+	if head_acts ~= nil then table.insert(head_kids, head_acts) end
+	if legend ~= nil then table.insert(head_kids, legend) end
+	local kids: { any } = { U.div("ar-phead is-static" .. (if legend ~= nil then " has-legend" else ""), head_kids, "head") }
 	local quiet: { Row } = {}
 	local loud: { Facts.Line } = {}
 	-- A list line with none of the facts you picked joins the quiet ones.
 	for _, l in lines do
 		if l.cell.quiet or (view.shape == "list" and #l.cell.bits == 0) then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
 	end
-	local height = HEIGHT.head + HEIGHT.gap
+	local height = HEIGHT.head + HEIGHT.gap + (if legend ~= nil then HEIGHT.legend else 0)
 	local stops: { CardStop } = {}
-	for _, l in Shapes.order(view.shape, col, loud) do
-		table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = by[l.cwd].act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
+	-- A table or bars card's totals, once above any area group.
+	local totals = if view.shape ~= "list" then Shapes.stats(col) else nil
+	if totals ~= nil then
+		table.insert(kids, totals)
+		height += 90
 	end
-	if view.shape == "list" then
-		for _, l in loud do
-			table.insert(kids, line(by[l.cwd], col, l.cell, ctx, bit_nodes))
+	-- While the view groups by area, a list or bars card draws each area's
+	-- lines under its name and the layer's note for it (Answer.notes); a
+	-- table stays one table.
+	local runs: { { name: string?, lines: { Facts.Line } } } = {}
+	if #groups > 0 and view.shape ~= "table" then
+		for _, g in groups do
+			local mine: { Facts.Line } = {}
+			for _, l in loud do
+				if (by[l.cwd].group or "") == g then table.insert(mine, l) end
+			end
+			if #mine > 0 then table.insert(runs, { name = g, lines = mine }) end
 		end
-		height += #loud * HEIGHT.line
 	else
-		for _, node in Shapes.body(view.shape, col, loud, by, ctx) do table.insert(kids, node) end
-		height += #loud * HEIGHT.line + (if col.totals ~= nil then 90 else 0) + (if view.shape == "table" then 30 else 0)
+		table.insert(runs, { name = nil, lines = loud })
+	end
+	for _, run in runs do
+		if run.name ~= nil then
+			local g = run.name :: string
+			local note = if col.notes ~= nil then col.notes[g] else nil
+			table.insert(kids, U.div("ar-larea", {
+				U.text("ar-larea-n", if g == "" then "No area" else g, "n"),
+				if note ~= nil then U.text("ar-larea-w", note, "w") else nil,
+			}, "g-" .. g))
+			height += HEIGHT.group
+		end
+		for _, l in Shapes.order(view.shape, col, run.lines) do
+			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = by[l.cwd].act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
+		end
+		if view.shape == "list" then
+			for _, l in run.lines do
+				local node, h = line(by[l.cwd], col, l.cell, ctx, bit_nodes)
+				table.insert(kids, node)
+				height += h
+			end
+		else
+			for _, node in Shapes.body(view.shape, col, run.lines, by :: any, ctx) do table.insert(kids, node) end
+			height += #run.lines * HEIGHT.line + (if view.shape == "table" then 30 else 0)
+		end
 	end
 	if #quiet > 0 then
 		table.insert(kids, quiet_line(quiet, ctx))

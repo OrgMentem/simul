@@ -126,7 +126,7 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
-	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open
+	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open or Health or Context is on
 	probes_sig: string?, -- what Page.poll last saw of them
 	-- What changed a moment ago (tern.now() ms), for the animations that play
 	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
@@ -349,6 +349,7 @@ local function read_settings(raw: any): C.Settings
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
 		active_card = base.active_card,
+		start_budget = base.start_budget,
 		project_root = base.project_root,
 		actions = C.read_actions(raw),
 		pins = C.read_pins(if type(raw) == "table" then raw.pins else nil),
@@ -385,6 +386,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.classify_model),
 		tostring(s.project_root),
 		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
+		tostring(s.start_budget),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
 	}, "\2") -- project names and labels can contain "|", but not control characters
@@ -2127,9 +2129,16 @@ local function look(roster: Roster): boolean
 	if sync_settings(roster, now) then
 		due = true
 	end
-	-- The probes the open project page shows (lib/v_page.luau).
-	if roster.ui.page ~= nil and require("./lib/v_page").poll(roster) then
+	-- The probes the open project page shows (lib/v_page.luau), and the
+	-- Health and Context layers while on, which also ask for a probe of
+	-- each card folder that has none or an old one (lib/health_layers.luau).
+	local layers_on: { [string]: boolean } = roster.ui.layers or {}
+	local probes_wanted = layers_on.health == true or layers_on.context == true
+	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
 		due = true
+	end
+	if probes_wanted then
+		require("./lib/health_layers").ask(roster.probes, roster.list, now)
 	end
 	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes
@@ -6528,6 +6537,14 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/layer_act").run(ev.act, ev.value, {
+			columns = function(): { any } return Projects.columns(ctx_of(roster)) end,
+			open_new = function(cwd: string, prompt: string?) open_sheet(roster, "new", cwd, prompt) end,
+			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
+		}) then
+			cx:render()
+			return
+		end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
 			return

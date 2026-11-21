@@ -1123,6 +1123,8 @@ export type Settings = {
 	tern_banners: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
 	active_card: string?,
+	-- 0.197.0 (Contracts.CHOICES): the start budget, `off` or a token count.
+	start_budget: string?,
 	-- 0.92.0: the folder a new project goes in and the repos layer reads
 	-- (lib/new_folder.luau `read_setting`); nil: SIMUL_ROOTS, else `~`.
 	project_root: string?,
@@ -1131,7 +1133,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1142,6 +1144,7 @@ function simul.settings(raw: any): Settings
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
 	out.active_card = Contracts.read_choice("active_card", raw.active_card)
+	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
 	out.tern_banners = if raw.tern_banners == nil and raw.banner_hide == false then "show" else Contracts.read_choice("tern_banners", raw.tern_banners)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound

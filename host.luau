@@ -3119,7 +3119,9 @@ function Probing.fixture_probe(cwd: string, done: () -> ())
 		if not primary.owns() then Probing.reset(); return end
 		local ok, failure = pcall(function()
 			local projects = Probing.projects()
-			projects[cwd] = fixture.probe(cwd, os.time())
+			local value = fixture.probe(cwd, os.time())
+			value.at = os.time() -- a new probe, whatever age the seed had
+			projects[cwd] = value
 			Probing.publish(projects)
 		end)
 		if not ok then
@@ -3291,6 +3293,15 @@ function Probing.poll()
 	if not primary.owns() then return end
 	if not Probing.loaded then
 		Probing.clear_busy()
+		if fixture.enabled then
+			-- Every fixture project's probe as if earlier sessions ran them
+			-- (Health and Context show each case at once).
+			local projects = Probing.projects()
+			for cwd, value in fixture.probe_seeds(os.time()) do
+				if projects[cwd] == nil then projects[cwd] = value end
+			end
+			Probing.publish(projects)
+		end
 		Probing.loaded = true
 	end
 	Probing.take()

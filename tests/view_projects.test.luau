@@ -1124,15 +1124,15 @@ do
 		return table.concat(out, ",")
 	end
 	ctx.ui.layers.git = true
-	check("layers: the list leaves out a provider that is gone", names() == "agents,history,git,forge,repos")
+	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,history,git,forge,repos,health,context", names())
 	ctx.layers.providers = { tracker }
-	check("layers: the list follows your order; the rest keep theirs", names() == "agents,history,git,forge,tracker,repos", names())
+	check("layers: the list follows your order; the rest keep theirs", names() == "agents,history,git,forge,tracker,repos,health,context", names())
 	ctx.ui.layer_order = nil
-	check("layers: agents and history lead, a provider sits after git, before forge", names() == "agents,history,git,tracker,forge,repos")
+	check("layers: agents and history lead, a provider sits after git, before health, context and forge", names() == "agents,history,git,tracker,health,context,forge,repos", names())
 	local button = Fake.by_key(Top.layers(ctx), "Layers") :: Fake.Node
 	check("layers: the top row has one layers button, which counts the layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("6", 1, true) ~= nil)
 	ctx.layers.have = { forge = false }
-	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,repos")
+	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,health,context,repos", names())
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
 	ctx.ui.layer_views = { git = { head = { "branch" } } }

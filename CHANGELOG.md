@@ -1,5 +1,33 @@
 # Simul changelog
 
+## Changes in 0.198.0
+
+- **Health and Context layers** (user, 2026-11-20: "toggle on in the
+  project's view a column for each project for the health report that is
+  currently only accessible under project settings"; five prototype rounds,
+  then the decisions of 2026-11-21: keep the row, one global budget). Two
+  new chips bring the checks and the start of each project's page into the
+  projects view. **Health** is a row on each project card ("2 failing"),
+  with each failing check under it and its fixes as buttons; a project
+  whose checks all pass is quiet, and its card in cards by layer has
+  **Probe all**. **Context** draws what a new agent starts with as one bar
+  per project in three parts: every project, the folders above it, and the
+  project itself. Both are off until you turn them on; while one is on,
+  Simul asks for a reading of each card folder that has none or a day-old
+  one. A fix never runs by itself: **Fix**, and **Remove** for a leftover
+  worktree, open the new-agent form with a message you send yourself.
+- **Start budget** (Settings → General): the most tokens a new agent
+  should start with, 32k by default (omp's own start is about 20k), or
+  16k, 24k, 48k or off. A project over it gets a failing check with a
+  **Tighten with agent** fix, on its page and in Health, and Context marks
+  it across every bar.
+- **Cards by layer group by area** while projects are grouped by area: a
+  list or bars card puts each area's lines under its name. A table or bars
+  card draws its totals once, above the groups.
+- Layer providers can no longer use the ids `health` and `context`.
+- The styles test keeps 4 KiB free under Tern's limit, not 8 KiB (user,
+  2026-11-21).
+
 ## Changes in 0.197.0
 
 - **The Mac's row is at the bottom, as on the phone** (user, 2026-11-21:

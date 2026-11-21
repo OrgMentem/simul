@@ -145,6 +145,38 @@ function Probe.short(full: string, folder: string): string
 	return path
 end
 
+-- The start in three parts by where its context files live (0.197.0, the
+-- Context layer and the budget check): `own` the files inside `cwd`, `above`
+-- the files of a folder above it (an area's or a parent folder's AGENTS.md,
+-- also in its `.omp` or `.claude`), `shared` the rest: omp's prompt, the
+-- tools, the skill list and your own files, which every project starts
+-- with. Nil without a total. Estimates, as the parts are (above).
+export type Split = { shared: number, above: number, own: number }
+function Probe.split(probe: ProbeValue, cwd: string): Split?
+	local total = probe.total
+	if total == nil then
+		return nil
+	end
+	local own, above = 0, 0
+	local files = probe.files
+	if files ~= nil then
+		local root = Probe.canon(cwd) .. "/"
+		for _, path in files.loaded do
+			local tokens = files.tokens[path] or 0
+			local full = Probe.canon(path)
+			local dir = string.match(full, "^(.*)/[^/]*$") or ""
+			dir = string.gsub(dir, "/%.omp$", "")
+			dir = string.gsub(dir, "/%.claude$", "")
+			if string.sub(full, 1, #root) == root then
+				own += tokens
+			elseif dir ~= "" and string.sub(root, 1, #dir + 1) == dir .. "/" then
+				above += tokens
+			end
+		end
+	end
+	return { shared = math.max(total - own - above, 0), above = above, own = own }
+end
+
 -- The text of `omp --version` ("omp/18.18.3") as a version, or nil.
 function Probe.version(text: string): string?
 	return string.match(text, "(%d+%.%d+%.%d+[%w%.%-]*)")

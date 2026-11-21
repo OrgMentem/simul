@@ -135,6 +135,7 @@ export type State = {
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
 	guess: boolean?, -- the reply field being typed in is empty and offers omp's guess for ⇥ (Reply.ghost)
 	past: boolean, -- the projects cursor is on a past session's line
+	stop: boolean, -- the projects cursor is on a layer's line or row (⏎ does its act)
 	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
 	-- The dialog of the selected agent's pane (Model.live), with no answer to
 	-- it on its way: its options take ⌃1..⌃8 (`dialog`), its button ⌥⏎ (a
@@ -195,11 +196,14 @@ function Route.selected(ctx: C.ViewCtx): C.Agent?
 end
 
 -- The directory of the project card that holds the projects cursor: the card
--- of its past session's line, or of its agent's line. nil outside a card.
+-- of its past session's line, or of its agent's line; a layer stop's folder
+-- (`layer:<id>:<cwd>`, in either pivot). nil outside a card.
 function Route.cursor_cwd(ctx: C.ViewCtx): string?
+	local file = ctx.ui.cursor_file
+	local stop = if file ~= nil then string.match(file, "^layer:[^:]+:(.+)$") else nil
+	if stop ~= nil then return stop end
 	-- Cards by layer show no session line: no shortcut acts on a hidden one.
 	if ctx.ui.view == "projects" and ctx.ui.pivot == "layer" then return nil end
-	local file = ctx.ui.cursor_file
 	if file ~= nil then
 		for cwd, sessions in ctx.past or {} do
 			for _, session in sessions do
@@ -374,7 +378,8 @@ function Route.state(ctx: C.ViewCtx): State
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
 		guess = replying and not answer_line and not ui.search_open and draft ~= nil and Reply.ghost(draft) ~= nil,
-		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
+		past = projects and ui.cursor_file ~= nil and cwd ~= nil and string.sub(ui.cursor_file, 1, 6) ~= "layer:",
+		stop = projects and ui.cursor_file ~= nil and string.sub(ui.cursor_file, 1, 6) == "layer:",
 		older = sessions ~= nil and #sessions > 1,
 		-- ⌃n answers a dialog's options; a form's are taps (lib/v_card.luau).
 		dialog = step == "question" and live ~= nil and not live.form,
@@ -453,6 +458,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.undrawn
 	elseif when == "past" then
 		return state.past
+	elseif when == "stop" then
+		return state.stop
 	elseif when == "older" then
 		return state.older
 	elseif when == "dialog" then
@@ -911,8 +918,9 @@ local function view_key(state: State, key: any): Command?
 	elseif k == "k" or name == "up" then
 		return { act = "step-card", n = -1 }
 	elseif name == "enter" then
-		-- On a past session's line ⏎ resumes it; on an agent's it jumps.
-		act = if state.past then "resume" else "jump"
+		-- On a past session's line ⏎ resumes it; on a layer's line or row it
+		-- does that line's act; on an agent's it jumps.
+		act = if state.past then "resume" elseif state.stop then "stop-go" else "jump"
 	elseif k == "n" then
 		-- A new agent: in the projects view the plus of the cursor's project card,
 		-- elsewhere the new-agent sheet.

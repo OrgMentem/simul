@@ -26,6 +26,26 @@ local function ui(): any
 	return (tern :: any).ui
 end
 
+-- A folder's node key on a layer card (a line or a bar): hex, as a folder
+-- can hold dots, which a node path cannot.
+function Shapes.folder_key(cwd: string): string
+	return "f" .. (string.gsub(cwd, ".", function(char: string): string
+		return string.format("%02x", string.byte(char))
+	end))
+end
+
+-- The projects cursor's id for one layer's facts about one folder: its line
+-- in cards by layer and its row on the project card share it, so the cursor
+-- keeps its place across the pivot (`ui.cursor_file`, Projects.order).
+function Shapes.stop_id(layer: string, cwd: string): string
+	return "layer:" .. layer .. ":" .. cwd
+end
+
+-- Whether `id` is such a stop (not a past session's file).
+function Shapes.is_stop(id: string?): boolean
+	return id ~= nil and string.sub(id, 1, 6) == "layer:"
+end
+
 -- The shapes a column can take: a list always; a table with values; bars
 -- with a number to draw.
 function Shapes.available(col: Facts.Column): { string }
@@ -168,23 +188,37 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 		end
 		table.insert(rows, { id = l.cwd, cells = cells, title = l.cell.title })
 	end
-	return U.div("ar-ltable", { ui().table(heads, rows) }, "table")
+	-- The cursor on one of its rows draws it selected; a click on a row
+	-- sends `select` (roster: the row's own act).
+	local selected: string? = nil
+	for _, l in lines do
+		if ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd) then selected = l.cwd end
+	end
+	return U.div("ar-ltable", { ui().table(heads, rows, { selectable = true, selected = selected }) }, "table")
 end
 
-local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): { any }
-	local c = Shapes.bar_col(col)
-	if c == nil then return {} end
+-- The order a shape draws its lines in (and so the order j/k steps them):
+-- a bar chart reads largest first, whatever the lines' weight; the others
+-- keep the weight's order.
+function Shapes.order(shape: string, col: Facts.Column, lines: { Facts.Line }): { Facts.Line }
+	local c = if shape == "bars" then Shapes.bar_col(col) else nil
+	if c == nil then return lines end
 	local id = c.id
-	local top = Shapes.max_of(col, id)
-	-- A bar chart reads largest first, whatever the lines' weight.
 	local sorted = table.clone(lines)
 	table.sort(sorted, function(a: Facts.Line, b: Facts.Line): boolean
 		local va, vb = num((a.cell.vals or {})[id]), num((b.cell.vals or {})[id])
 		if va ~= vb then return va > vb end
 		return a.rank < b.rank
 	end)
+	return sorted
+end
+
+local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): { any }
+	local c = Shapes.bar_col(col)
+	if c == nil then return {} end
+	local top = Shapes.max_of(col, c.id)
 	local out: { any } = {}
-	for _, l in sorted do
+	for _, l in Shapes.order("bars", col, lines) do
 		local row = by[l.cwd]
 		local v = num((l.cell.vals or {})[c.id])
 		local w = if top > 0 then math.floor(v / top * 20 + 0.5) else 0
@@ -196,7 +230,8 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		table.insert(kids, U.text("ar-pname", label, "name"))
 		table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, { U.el("span", { class = "ar-bar-fill is-w" .. tostring(w) }) }))
 		table.insert(kids, U.text("ar-bar-v", Shapes.text(c, v), "v"))
-		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar", key = "b" .. l.cwd, title = l.cell.title, actions = { click = row.act } }, kids))
+		local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
+		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = row.act } }, kids))
 	end
 	return out
 end

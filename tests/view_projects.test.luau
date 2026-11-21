@@ -1059,6 +1059,19 @@ do
 		return Fake.by_key(tree(ctx), "lr-" .. id)
 	end
 	check("layers: the provider and forge are rows by default, with no header line", row_of("tracker") ~= nil and row_of("forge") ~= nil and Fake.by_key(tree(ctx), "work") == nil)
+	do
+		-- Its rows are j/k stops after the card's agents, each with the act ⏎ does.
+		local ids, acts = {}, {}
+		for _, entry in Projects.order(ctx) do
+			table.insert(ids, entry.file or tostring(entry.pane))
+			if entry.act ~= nil then table.insert(acts, entry.act) end
+		end
+		check("layers: a card's rows are stops after its agents", table.concat(ids, ",") == "1,layer:tracker:/work/alpha,layer:forge:/work/alpha", table.concat(ids, ","))
+		check("layers: ⏎ on a row opens the project's page", table.concat(acts, ",") == "page-open=alpha,page-open=alpha")
+		ctx.ui.cursor_file = "layer:tracker:/work/alpha"
+		check("layers: the cursor's row draws as the cursor", Fake.has_class(row_of("tracker") :: Fake.Node, "is-cursor") and not Fake.has_class(row_of("forge") :: Fake.Node, "is-cursor"))
+		ctx.ui.cursor_file = nil
+	end
 	check("layers: a provider's facts keep its order", labels_of(row_of("tracker")) == "P0 1|P1 2|7 open")
 	check("layers: a provider's tone is the fact's class", Fake.has_class((Fake.by_key(row_of("tracker") :: Fake.Node, "bits") :: Fake.Node).c[1], "is-bad"))
 	check("layers: forge shows PRs, then issues", labels_of(row_of("forge")) == "4 PRs|5 issues")

@@ -284,9 +284,16 @@ local function work_line(cwd: string?, ctx: C.ViewCtx): any?
 	return U.el("div", { class = "ar-player is-work", key = "work", title = table.concat(titles, " · ") }, groups)
 end
 
+-- What a layer's row on a project card does, tapped or under ⏎: its cell's
+-- own act (git: the git block), else the project's page, as its line in
+-- cards by layer does.
+local function row_act(cell: Facts.Cell, name: string): string
+	return cell.act or ("page-open=" .. name)
+end
+
 -- A row for each layer placed `row`: the same facts as the folder's line in
 -- cards by layer, with the layer's icon and name in place of the project's.
-local function layer_rows(cwd: string?, ctx: C.ViewCtx): { any }
+local function layer_rows(cwd: string?, name: string, ctx: C.ViewCtx): { any }
 	local out: { any } = {}
 	for _, item in line_cells(cwd, ctx, "row") do
 		local kids: { any } = {
@@ -294,7 +301,13 @@ local function layer_rows(cwd: string?, ctx: C.ViewCtx): { any }
 			U.text("ar-lrow-name", item.col.label, "name"),
 		}
 		for _, node in Shapes.facts(item.col, item.cell, bit_nodes, true) do table.insert(kids, node) end
-		table.insert(out, U.el("div", { class = "ar-prow ar-lrow", key = "lr-" .. item.col.id, title = item.cell.title }, kids))
+		local cursor = ctx.ui.cursor_file == Shapes.stop_id(item.col.id, cwd :: string)
+		table.insert(out, U.el("div", {
+			class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
+			key = "lr-" .. item.col.id,
+			title = item.cell.title,
+			actions = { click = row_act(item.cell, name) },
+		}, kids))
 	end
 	return out
 end
@@ -845,7 +858,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			table.insert(children, row(agent, ctx, d))
 		end
 	end
-	for _, r in layer_rows(project.cwd, ctx) do table.insert(children, r) end
+	for _, r in layer_rows(project.cwd, project.name, ctx) do table.insert(children, r) end
 	local sessions = if own_lines(ctx, "history") then past_of(project, ctx) else {}
 	local cwd = project.cwd
 	-- The last line's distance: past the card's last agent line.
@@ -1026,16 +1039,24 @@ function Projects.render(ctx: C.ViewCtx): any
 	return U.keep_scroll("ar-projects", children, "projects", ctx.ui.search_open == true)
 end
 
--- A line j/k can move to: an agent's (`pane`) or a past session's (`file`),
--- with its node path, so roster.luau can reveal the cursor, and its card.
-export type Entry = { pane: number?, file: string?, path: string, box: number }
+-- A line j/k can move to, with its node path, so roster.luau can reveal the
+-- cursor, and its card: an agent's (`pane`), a past session's (`file`) or a
+-- layer stop (`file` its Shapes.stop_id, `act` what ⏎ does).
+export type Entry = { pane: number?, file: string?, path: string, box: number, act: string? }
 
--- The lines in reading order: each card's agents, then its last line (the
--- last closed session). A folded card has none.
+-- The lines in reading order. Cards by project: each card's agents, then
+-- its layers' rows, then its last line (the last closed session); a folded
+-- card has none. Cards by layer: each card's lines as LayerCards.render
+-- placed them (LayerCards.stops).
 function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
-	-- Cards by layer have no agent or session lines yet.
-	if Projects.pivot(ctx) == "layer" then return out end
+	if Projects.pivot(ctx) == "layer" then
+		layer_render(ctx)
+		for _, s in LayerCards.stops do
+			table.insert(out, { file = s.file, path = s.path, box = 0, act = s.act })
+		end
+		return out
+	end
 	local boxes = layout(ctx)
 	for _, box in boxes do
 		if folded(box.project, ctx) then
@@ -1045,6 +1066,15 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 			for _, agent in box.rows do
 				table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
 			end
+		end
+		local cwd = box.project.cwd
+		for _, item in line_cells(cwd, ctx, "row") do
+			table.insert(out, {
+				file = Shapes.stop_id(item.col.id, cwd :: string),
+				path = box_path(box, string.format("main.app.body.projects.inner.c%d.p%d.lr-%s", box.col, box.index, item.col.id)),
+				box = box.index,
+				act = row_act(item.cell, box.project.name),
+			})
 		end
 		local last = if own_lines(ctx, "history") then past_of(box.project, ctx)[1] else nil
 		if last ~= nil then

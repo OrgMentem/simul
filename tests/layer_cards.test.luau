@@ -78,6 +78,31 @@ check("cards by layer select no agent, so no agent shortcut acts on a hidden car
 check("cards by layer give no session row a directory, so Enter resumes no hidden session",
 	Route.cursor_cwd({ ui = { view = "projects", pivot = "layer", cursor_file = "/s/a.jsonl", cursor = {} }, past = { ["/w"] = { { file = "/s/a.jsonl" } } } } :: any) == nil)
 
+-- j/k stops (LayerCards.stops): each card's loud lines in reading order,
+-- with the node path to reveal and the tap's act; the quiet line is none.
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	LayerCards.render(ctx, cols, rows, 3, bits)
+	local ids, acts = {}, {}
+	for _, s in LayerCards.stops do
+		table.insert(ids, s.file)
+		table.insert(acts, s.act)
+	end
+	check("stops: one per loud line, in the cards' order, quiet folders left out",
+		table.concat(ids, ",") == "layer:forge:/w/b,layer:repos:/r/fresh" and table.concat(acts, ",") == "page-open=b,git=/r/fresh", table.concat(ids, ","))
+	local path = LayerCards.stops[1].path
+	check("stops: the path names the line's node under its card", string.find(path, "%.l%-forge%." .. Shapes.folder_key("/w/b") .. "$") ~= nil, path)
+	check("stops: a folder with dots keeps a path without them", string.find(Shapes.folder_key("/a.b/c"), ".", 1, true) == nil)
+	ctx.ui.cursor_file = "layer:forge:/w/b"
+	local drawn = U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any }, "projects")
+	check("the cursor's line draws as the cursor", Fake.has_class(Fake.by_key(Fake.by_key(drawn, "l-forge") :: Fake.Node, Shapes.folder_key("/w/b")) :: Fake.Node, "is-cursor"))
+	ctx.ui.cursor_file = nil
+	local stop_ctx = { ui = { view = "projects", pivot = "layer", cursor_file = "layer:forge:/w/b", cursor = {}, drafts = {} }, past = {}, settings = { actions = C.default_actions() }, now = NOW } :: any
+	check("a stop gives its folder to the folder's shortcuts, in either pivot", Route.cursor_cwd(stop_ctx) == "/w/b")
+	local state = Route.state(stop_ctx)
+	check("on a stop ⏎ does the line's act, not a resume", state.stop and not state.past and (Route.key(state, { name = "enter" }) :: any).act == "stop-go")
+end
+
 if failures > 0 then
 	print(tostring(failures) .. " failed")
 	error("layer cards tests failed")

@@ -738,7 +738,7 @@ do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
-						draft = true, guess = true, past = true, older = true, crew = true, held = true,
+						draft = true, guess = true, past = true, stop = true, older = true, crew = true, held = true,
 						domain_focus = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true,
 						search = kind == "keys", page = true, page_edit = false,

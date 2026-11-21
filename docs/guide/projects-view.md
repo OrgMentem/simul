@@ -194,8 +194,15 @@ projects with only idle agents there; History puts projects without a
 session in the last 30 days there; Git puts a
 branch alone, or changes an agent is working on, there; Forge puts issues
 without a pull request there; Repos puts repositories without a recent
-commit there. A provider marks its own quiet projects. The lines of these
-cards are not `j`/`k` stops yet.
+commit there. A provider marks its own quiet projects.
+
+`j` and `k` (or `↓` and `↑`) step through every line of these cards, as
+they step through agents' lines: across the wide cards first, then each
+column from the top. In a table card the cursor selects a row. `⏎` does
+what a tap on the line does: it opens the project's page, or a repository's
+Git block. On a project card, `j` and `k` also stop on each layer's row,
+after the agents' lines, and `⏎` on a row opens the project's page (Git's
+row: the Git block). The quiet line is not a stop.
 
 ![Cards by layer: Agents, omp usage as bars, History, Git, Tracker as a table, Forge and Repos](../assets/screenshots/projects-layers-wide-light.png#only-light)
 ![Cards by layer: Agents, omp usage as bars, History, Git, Tracker as a table, Forge and Repos](../assets/screenshots/projects-layers-wide-dark.png#only-dark)

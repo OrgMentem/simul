@@ -69,6 +69,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `j` `k` | Line (also ↑ ↓) |
 | `⏎` | Jump to the agent |
 | `⏎` | Resume the session |
+| `⏎` | Open the line's project or git block |
 | `n` | New agent in this project |
 | `o` | Explore the past sessions of this project |
 

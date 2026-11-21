@@ -1,5 +1,29 @@
 # Simul changelog
 
+## Changes in 0.194.0
+
+- **Layer lines and rows are `j`/`k` stops** (user, 2026-11-21: "make the
+  layer card lines and rows j/k stops"). In cards by layer, `j` and `k` step
+  through every card's lines in reading order: the wide cards' band first
+  (in the layers' order), then each column from the top; the quiet line is
+  none. A bars card steps its bars largest first, as drawn; a table card
+  selects its row (Tern's `selected`, which keeps the row in view). On a
+  project card the layers' rows are stops after the agents' lines and
+  before the last session's line. `⏎` does what a tap does: the project's
+  page, or the git block for a repository's line or Git's row. A line and
+  its row share one cursor id (`layer:<layer>:<folder>`), so the cursor
+  keeps its place when the pivot changes and both are drawn; `n` and `o`
+  act on the cursor's folder.
+- **A tap on a table row** opens its line, as a tap on a list's line does.
+- A layer's row on a project card takes a tap too (the project's page; Git's
+  row the git block).
+- Bars now key their lines by folder in hex, as list lines do, so a folder
+  with a dot keeps a valid node path.
+- Checked in a sandbox at 1280 × 860: `j` from the top went Agents, then
+  omp usage's bars, then the columns; the Tracker table selected its row;
+  `⏎` on a line opened the project's page. A tap on a table row was not
+  checked (it needs Tern's `select` event, which the sandbox click missed).
+
 ## Changes in 0.193.0
 
 - **Layer views** (user, 2026-11-21, after six rounds of the layer-views

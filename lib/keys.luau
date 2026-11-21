@@ -87,6 +87,7 @@ local KEYS: { Key } = {
 	{ scope = "projects", keys = { "j", "k" }, label = "Line (also ↑ ↓)", when = "always" },
 	{ scope = "projects", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "card" },
 	{ scope = "projects", keys = { "⏎" }, label = "Resume the session", act = "resume", when = "past" },
+	{ scope = "projects", keys = { "⏎" }, label = "Open the line's project or git block", act = "stop-go", when = "stop" },
 	{ scope = "projects", keys = { "n" }, label = "New agent in this project", act = "new-here", when = "always" },
 	{ scope = "projects", keys = { "o" }, label = "Explore the past sessions of this project", act = "older", when = "older" },
 

@@ -1008,8 +1008,9 @@ end
 
 local function repair_projects(roster: Roster)
 	local ui = roster.ui
-	-- Cards by layer have no agent lines: the cursor waits for the way back.
-	if ui.view ~= "projects" or Projects.pivot(ctx_of(roster)) == "layer" then
+	-- Cards by layer keep an agent's cursor for the way back; a cursor on a
+	-- layer's line that is gone (its layer turned off) moves to the first.
+	if ui.view ~= "projects" or (Projects.pivot(ctx_of(roster)) == "layer" and string.sub(ui.cursor_file or "", 1, 6) ~= "layer:") then
 		return
 	end
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
@@ -5403,6 +5404,22 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "resume" then
 		-- A past session's line (`resume=<file>`), or ⏎ with the cursor on one.
 		resume_session(roster, if value ~= nil and value ~= "" then value else ui.cursor_file)
+	elseif act == "stop-go" then
+		-- A layer's line or row (Projects.order): ⏎ on the cursor, or a tap on
+		-- a table row (`stop-go=<stop id>`, which moves the cursor there too),
+		-- does the line's own act: the project's page or the git block.
+		local id = if value ~= nil and value ~= "" then value else ui.cursor_file
+		for _, entry in Projects.order(ctx_of(roster)) do
+			if id ~= nil and entry.file == id and entry.act ~= nil then
+				if value ~= nil and value ~= "" then
+					ui.cursor_file = id
+					ui.cursor.projects = nil
+				end
+				local name, rest = string.match(entry.act, "^([^=]+)=(.*)$")
+				if name ~= nil and name ~= "stop-go" then perform(roster, name, rest, nil, nil) end
+				break
+			end
+		end
 	elseif act == "older" then
 		-- The `N older ›` button (`older=<directory>`), or `o` for the cursor's
 		-- card: the session explorer.
@@ -6504,6 +6521,13 @@ tern.block.define("roster", {
 			return
 		elseif ev.ev == "select" and string.find(ev.id or "", "crew-tabs", 1, true) ~= nil then
 			perform(roster, "crew-pick", (ev :: any).item, nil, nil)
+			cx:render()
+			return
+		elseif ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
+			-- A row of a layer's table card (lib/v_layer_shapes.luau): its
+			-- folder's line, as a tap on a list's line.
+			local layer = string.match(ev.id or "", "%.l%-([^%.]+)%.table") :: string
+			perform(roster, "stop-go", "layer:" .. layer .. ":" .. (ev :: any).item, nil, nil)
 			cx:render()
 			return
 		elseif ev.ev == "select" and require("./lib/drawer").select(roster, ev) then

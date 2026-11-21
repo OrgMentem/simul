@@ -2633,11 +2633,14 @@ local function run_layers(now: number)
 	if not due and not forge then
 		return
 	end
-	layers_seen, layers_at, layers_git_seen = key, now, git
+	-- A provider's git demand never rides along a forge read: one bad git row
+	-- would refuse the forge counts too. Git then reads on the next step.
+	local read_git = git and (on.git == true or not forge)
+	layers_seen, layers_at, layers_git_seen = key, now, read_git
 	if forge then
 		forge_at = now
 	end
-	local asked: Contracts.LayersAsk = { git = git, forge = forge, repos = on.repos == true, dirs = dirs }
+	local asked: Contracts.LayersAsk = { git = read_git, forge = forge, repos = on.repos == true, dirs = dirs }
 	local args = {
 		if asked.git then "1" else "0",
 		if asked.forge then "1" else "0",

@@ -566,6 +566,7 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 	local key: { string } = {}
 	local past_now: { [string]: { C.PastSession } } = if table.find(p.wants, "past") ~= nil then past(os.time()) else {}
 	for _, kind in p.wants do
+		table.insert(key, kind)
 		local part: { [string]: any } = {}
 		for _, dir in dirs do
 			if kind == "lanes" then

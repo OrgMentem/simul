@@ -97,7 +97,7 @@ The program writes one JSON object to standard output and exits 0:
 | `icon` | no | A Tern icon name, for example `list-checks`, `bug`, `flag` or `box`: lower-case letters, digits, `-` and `:`, at most 40 characters. Default `plug`. |
 | `title` | no | The chip's tooltip, at most 200 characters. Default: the label. |
 | `every` | no | Seconds between runs while Simul asks for the provider: 30 to 3600, default 180. |
-| `wants` | no | The context Simul adds to each run's request: any of `lanes`, `git` and `past` (see [Context](#context)). Simul ignores other names. |
+| `wants` | no | The context Simul adds to each run's request: any of `lanes`, `git` and `past` (see [Context](#context)). Simul reads it from the describe answer and ignores other names. |
 | `dirs` | no | Facts by absolute folder. Simul keeps every folder in the answer; a card shows the facts of its own folder. A run replaces all the facts of the last run. |
 | `dirs.*.bits` | yes | One to four short facts, in the order they show. Each `text` has at most 24 characters. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |

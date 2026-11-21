@@ -2406,6 +2406,8 @@ local layers_at = -math.huge
 local forge_at = -math.huge
 local have_at = -math.huge
 local layers_seen = ""
+-- Whether the last layers read read git (for the chip or a provider).
+local layers_git_seen = false
 
 -- The repos layer's folders: every projects folder (the areas of the agent-areas
 -- areas file, lib/areas_editor.luau), else the new projects folder setting (0.92.0),
@@ -2609,8 +2611,10 @@ local function run_layers(now: number)
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	-- Git is read for the git chip and for a provider that asks for it.
-	local git = on.git == true or Layers.wants_git(on)
+	-- Git is read for the git chip and for a provider that asks for it (with
+	-- folders to ask about). The provider's demand stays out of the key, so it
+	-- never moves the forge read.
+	local git = on.git == true or (#dirs > 0 and Layers.wants_git(on))
 	if not (git or on.forge or on.repos) then
 		layers_seen = ""
 		return
@@ -2622,14 +2626,14 @@ local function run_layers(now: number)
 	end
 	-- The roots are in the key: a changed new projects folder reads at once.
 	local roots = layer_roots()
-	local key = tostring(git) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
+	local key = tostring(on.git == true) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
 	local changed = key ~= layers_seen
-	local due = changed or ((git or on.repos) and now - layers_at >= LAYERS_S)
+	local due = changed or (git and not layers_git_seen) or ((git or on.repos) and now - layers_at >= LAYERS_S)
 	local forge = on.forge == true and (now - forge_at >= FORGE_S or changed)
 	if not due and not forge then
 		return
 	end
-	layers_seen, layers_at = key, now
+	layers_seen, layers_at, layers_git_seen = key, now, git
 	if forge then
 		forge_at = now
 	end

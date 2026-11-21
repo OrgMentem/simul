@@ -350,6 +350,8 @@ do
 	local _, moved = Layers.context("ctx", { "/work/a", "/work/b" }, past)
 	check("context: the key stays for the same context and moves with it", same == key and moved ~= key)
 	check("context: a provider that wants git and is on makes the host read git", Layers.wants_git({ ctx = true }) and not Layers.wants_git({ plain = true }))
+	Layers.provider_take("ctx", { simul_layer = 1, label = "Ctx", dirs = {} }, true)
+	check("context: a run without wants keeps what the describe answer asked for", table.concat(Layers.provider("ctx").wants :: { string }, ",") == "git,lanes,past")
 end
 
 Layers.reset()

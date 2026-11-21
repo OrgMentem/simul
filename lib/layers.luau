@@ -453,7 +453,8 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		cols = cols,
 		totals = totals_of(raw.totals),
 		view = view_of(raw.view, cols),
-		wants = wants_of(raw.wants),
+		-- The context is the describe answer's to set; a run keeps it.
+		wants = if full and old ~= nil then old.wants else wants_of(raw.wants),
 	}
 	if full and type(raw.dirs) == "table" then
 		local dirs: { [string]: C.LayerFacts } = {}
@@ -588,7 +589,7 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 				local last = if sessions ~= nil then sessions[1] else nil
 				if last ~= nil then
 					part[dir] = { sessions = #sessions, last_at = last.at, last_title = text_of(last.title, Layers.MAX_PAST_TITLE) }
-					table.insert(key, string.format("p%s|%d|%d", dir, #(sessions :: any), last.at))
+					table.insert(key, string.format("p%s|%d|%d|%s", dir, #(sessions :: any), last.at, last.title))
 				end
 			end
 		end

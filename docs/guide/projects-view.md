@@ -180,11 +180,11 @@ and a second `Esc` closes the chips.
 
 ### Cards by project or by layer
 
-The pivot chooses what each card stands for. On the Mac, choose the folder
-chip (cards by project) or the columns chip (cards by layer) before the
-Layers button. On a narrow screen, use the projects toggle at the opposite
-end of the row from the lane toggle. Tap either half to switch. From
-Agents, a tap opens Projects as you left it.
+The pivot chooses what each card stands for. It is a toggle with two
+halves: the lit half shows its word, and the other half shows its icon.
+Click or tap either half to switch. On the Mac, the toggle is before the
+Layers button. On a narrow screen, it is at the opposite end of the row
+from the lane toggle. From Agents, a tap opens Projects as you left it.
 
 **Cards by project** is the view described above. Each layer shows the
 facts you put in its header widget and its row, as you set them. Folding

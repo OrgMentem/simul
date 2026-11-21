@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.196.2
+
+- **The Mac's projects pivot is a toggle** (user, 2026-11-21: "on
+  desktop, the projects/layers is not a toggle. it should look more like
+  mobile"). The folder and columns chips before **Layers** are now one
+  toggle in the look of the view tabs, as on the phone: the lit half
+  shows its word (**Projects** or **Layers**), the other half its icon,
+  and a click on either half switches.
+
 ## Changes in 0.196.1
 
 - **Reorder's arrows are easy to see** (user, 2026-11-21, design D of

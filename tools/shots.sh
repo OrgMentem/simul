@@ -585,12 +585,12 @@ if [ "${1:-}" = layers ]; then
 	# The chips stay up beside the cards until the button closes them.
 	t click '.ar-lchip.is-lbutton'
 	sleep 0.6
-	t click '.ar-lchip.is-pivot[title="Cards by layer"]'
+	t click '.ar-row-pivot[title="Cards by layer"]'
 	shot projects-layers-wide-dark
 	t theme light
 	shot projects-layers-wide-light
 	t theme dark
-	t click '.ar-lchip.is-pivot[title="Cards by project"]'
+	t click '.ar-row-pivot[title="Cards by project"]'
 	t ctl move 640 600
 	t ctl wheel 0 3000
 	shot projects-repos-wide-dark
@@ -600,7 +600,7 @@ if [ "${1:-}" = layers ]; then
 	shot projects-layer-sheet-wide-dark
 	t click '.ar-lchip.is-lbutton'
 	sleep 0.6
-	t click '.ar-lchip.is-pivot[title="Cards by layer"]'
+	t click '.ar-row-pivot[title="Cards by layer"]'
 	t size 390 844
 	t ctl phone on
 	shot phone-projects-layers

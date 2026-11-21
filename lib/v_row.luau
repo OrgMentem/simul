@@ -272,22 +272,12 @@ end
 -- "the projects and agents toggles stick to their respective sides"): where
 -- the view switch was, as the lane toggle is on the other side, and it works
 -- as the lane toggle does ("so it doesn't matter which side you click it will
--- always toggle"): one button with two halves, cards by project and cards by
--- layer. In Projects the shown pivot is lit and a tap anywhere switches to
--- the other; from Agents nothing is lit and a tap opens Projects as it was
--- left. It holds the view switch's hold.
+-- always toggle"): Top.pivot_toggle's halves. In Projects the shown pivot is
+-- lit and a tap anywhere switches to the other; from Agents nothing is lit
+-- and a tap opens Projects as it was left. It holds the view switch's hold.
 local function projects_toggle(ctx: C.ViewCtx): any
 	local projects = ctx.ui.view == "projects"
-	local current = require("./v_projects").pivot(ctx)
-	local other = if current == "layer" then "project" else "layer"
-	local kids: { any } = {}
-	-- The lit half shows its word, the other its icon, as the lane toggle does.
-	for _, p in Top.PIVOTS do
-		local on = projects and current == p.id
-		table.insert(kids, U.div("ar-row-half is-pivot" .. (if on then " is-on" else ""), { if on then U.text("ar-row-l", p.label, "l") else U.icon(p.icon) }, p.id))
-	end
-	local act = if projects then "pivot=" .. other else "pivot=" .. current
-	local title = if projects then (if other == "layer" then "Cards by layer" else "Cards by project") else "Projects"
+	local kids, act, title = Top.pivot_toggle(ctx, projects, "ar-row-half is-pivot")
 	return U.el("button", {
 		key = "views",
 		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil then " has-dot" else ""),

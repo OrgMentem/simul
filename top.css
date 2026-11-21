@@ -44,11 +44,11 @@
 	min-width: 0;
 	overflow-x: auto;
 }
-/* The pivot (cards by project, cards by layer): two icon chips before the
-   layer chips; the one row's projects toggle (lib/v_row.luau) is the pair
-   on a narrow screen, with the view switch's dot. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-lchip.is-pivot { padding: 0 9px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lchip.is-pivot + .ar-lchip:not(.is-pivot) { margin-left: 8px; }
+/* The pivot (cards by project, cards by layer): one toggle in the view
+   tabs' look before the Layers button (lib/v_top.luau); the one row's
+   projects toggle is the same pair on a narrow screen, with the view
+   switch's dot. */
+.ar-layers > .ar-row-pivot { margin-right: 2px; }
 .ar-row-pt.has-dot { position: relative; }
 .ar-row-pt.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
 .sf-region[data-surface='plugin.simul.roster'] .ar-lchip {

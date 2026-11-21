@@ -1765,7 +1765,10 @@ do
 	local layers = Fake.by_key(other, "layers")
 	check("the layers button appears in projects only", Fake.by_key(top, "layers") == nil and layers ~= nil and Fake.act(Fake.by_key(layers :: Fake.Node, "Layers")) == "layers=toggle")
 	check("the layer chips are behind the button, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
-	check("the pivot chips lead the layers, cards by project lit", Fake.act(Fake.by_key(other, "Pivot-layer")) == "pivot=layer" and Fake.has_class(Fake.by_key(other, "Pivot-project"), "is-on"))
+	local pivot = Fake.by_key(other, "Pivot") :: Fake.Node
+	check("the pivot toggle leads the layers: cards by project lit with its word, a tap goes to cards by layer", Fake.act(pivot) == "pivot=layer"
+		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "Projects"
+		and not Fake.has_class(Fake.by_key(pivot, "layer"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")
 	check("the settings button is last and named for screen readers", Fake.act(cfg) == "sheet-settings" and top.c[#top.c] == cfg and cfg.p.attrs["aria-label"] ~= nil)

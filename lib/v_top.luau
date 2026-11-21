@@ -69,29 +69,43 @@ function Top.layer_list(ctx: C.ViewCtx): { Layer }
 end
 
 -- The pivot (dev/composable-projects-view.md): what a projects card stands
--- for, cards by project or cards by layer (`pivot=project|layer`). Each is
--- an icon chip, the current one lit; the narrow row's lane toggle has the
--- same pair (lib/v_row.luau).
+-- for, cards by project or cards by layer (`pivot=project|layer`). Both rows
+-- show it as one toggle in the lane toggle's look (user, 2026-11-21: "on
+-- desktop, the projects/layers is not a toggle. it should look more like
+-- mobile"): two halves, the lit one with its word, the other its icon, and
+-- a tap anywhere switches to the other.
 Top.PIVOTS = {
 	{ id = "project", icon = "folder", title = "Cards by project", label = "Projects" },
 	{ id = "layer", icon = "columns", title = "Cards by layer", label = "Layers" },
 }
 
-function Top.layers(ctx: C.ViewCtx): any
-	local chips: { any } = {}
+-- The toggle's halves, its tap and its name. `lit` false (the phone's row
+-- in Agents): no half is lit and the tap opens Projects as it was left.
+-- `half`: the halves' classes.
+function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string): ({ any }, string, string)
 	local current = require("./v_projects").pivot(ctx)
+	local other = if current == "layer" then "project" else "layer"
+	local kids: { any } = {}
 	for _, p in Top.PIVOTS do
-		local act = "pivot=" .. p.id
-		local node = U.el("button", {
-			-- Upper case: no provider id can take this key (Layers.valid_id).
-			key = "Pivot-" .. p.id,
-			class = "ar-lchip is-pivot" .. (if current == p.id then " is-on" else ""),
-			title = p.title,
-			attrs = { ["aria-label"] = p.title },
-			actions = { click = act },
-		}, { U.icon(p.icon) })
-		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, act) else node)
+		local on = lit and current == p.id
+		table.insert(kids, U.div(half .. (if on then " is-on" else ""), { if on then U.text("ar-row-l", p.label, "l") else U.icon(p.icon) }, p.id))
 	end
+	local act = "pivot=" .. (if lit then other else current)
+	local title = if not lit then "Projects" elseif other == "layer" then "Cards by layer" else "Cards by project"
+	return kids, act, title
+end
+
+function Top.layers(ctx: C.ViewCtx): any
+	local kids, act, title = Top.pivot_toggle(ctx, true, "ar-row-half ar-row-tab")
+	local toggle = U.el("button", {
+		-- Upper case: no provider id can take this key (Layers.valid_id).
+		key = "Pivot",
+		class = "ar-row-lane ar-row-tabs ar-row-pivot",
+		title = title,
+		attrs = { ["aria-label"] = title },
+		actions = { click = act },
+	}, kids)
+	local chips: { any } = { if ctx.ui.search_open then U.keep_tap(toggle, act) else toggle }
 	-- The layers button (lib/v_layer_sheet.luau): its chips stand in a
 	-- column on the right; a chip's pen opens that layer's sheet. A phone
 	-- has the floating button instead (top.css hides this row's set there).

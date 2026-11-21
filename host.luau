@@ -3042,9 +3042,11 @@ function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why
 	local now = os.time()
 	local projects = Probing.projects()
 	local shadowed: { Probe.Shadowed }? = nil
+	local config_here: boolean? = nil
 	local changes: { Probe.Change }? = nil
 	if parsed ~= nil then
 		shadowed = Probe.shadowed(cwd, parsed.loaded, tern.fs.exists)
+		config_here = Probe.config_here(cwd, tern.fs.exists)
 		local recorded, changed = Probe.record(Probing.history(cwd), Probe.snapshot(parsed, now, version))
 		if changed then
 			Probing.save_history(cwd, recorded)
@@ -3056,6 +3058,7 @@ function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why
 		error = why,
 		shadowed = shadowed,
 		changes = changes,
+		config_here = config_here,
 		orphans = if leftovers ~= nil then Probe.public_orphans(leftovers) else nil,
 	}, projects[cwd])
 	Probing.publish(projects)

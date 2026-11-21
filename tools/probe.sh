@@ -4,7 +4,10 @@
 # prints). One mode per call:
 #
 #   state BIN                    omp's version, then one RPC `get_state` call (no
-#                                model turn): the start of a new agent here.
+#                                model turn): the start of a new agent here; then
+#                                the same call in an empty folder outside every
+#                                project ("@@ baseline"): what every project
+#                                starts with.
 #   worktrees BIN                the folder's repo identity, git's worktree
 #                                list and omp's list of leftover task folders.
 #   owners PATH...               the repo identity of each path (an omp task
@@ -42,6 +45,14 @@ state)
 	printf '@@ version %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"
 	printf '@@ state\n'
 	printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null
+	# The baseline: no context file, skill folder, MCP file or agent-areas
+	# area reaches an empty folder under TMPDIR (outside the home folder), so
+	# its start holds only what every project gets. Same moment, same omp.
+	if base=$(mktemp -d "${TMPDIR:-/tmp}/simul-baseline.XXXXXX" 2>/dev/null); then
+		printf '@@ baseline\n'
+		(cd "$base" && printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null)
+		rm -rf -- "$base"
+	fi
 	;;
 worktrees)
 	bin=$1

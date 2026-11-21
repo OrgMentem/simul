@@ -28,6 +28,13 @@ export type ProbeValue = {
 	model: string?,
 	window: number?,
 	total: number?,
+	-- The start in an empty folder (tools/probe.sh "@@ baseline"): what every
+	-- project starts with. Nil in a probe from before 0.203.0 or when that
+	-- call failed.
+	baseline: number?,
+	-- The folder has agent config of its own (Probe.CONFIG): what the start
+	-- holds beyond the baseline and the context files is the project's.
+	config_here: boolean?,
 	parts: { Part }?,
 	largest: { Largest }?,
 	files: Files?,
@@ -44,6 +51,7 @@ export type Parsed = {
 	model: string?,
 	window: number?,
 	total: number,
+	baseline: number?,
 	parts: { Part },
 	largest: { Largest },
 	loaded: { string },
@@ -145,12 +153,35 @@ function Probe.short(full: string, folder: string): string
 	return path
 end
 
--- The start in three parts by where its context files live (0.198.0, the
--- Context layer and the budget check): `own` the files inside `cwd`, `above`
--- the files of a folder above it (an area's or a parent folder's AGENTS.md,
--- also in its `.omp` or `.claude`), `shared` the rest: omp's prompt, the
--- tools, the skill list and your own files, which every project starts
--- with. Nil without a total. Estimates, as the parts are (above).
+-- Paths in a folder that bring a new agent skills, rules, MCP servers or
+-- extensions (omp's project discovery, and an agent-areas bundle, which is the
+-- area folder's `.agents`). A bare `.agents/bin` or `.omp/AGENTS.md` is not one.
+Probe.CONFIG = {
+	".agents/skills", ".agents/rules", ".agents/mcp.json", ".agents/extensions",
+	".agent/skills", ".agent/rules",
+	".omp/skills", ".omp/rules", ".omp/mcp.json", ".omp/.mcp.json", ".omp/extensions",
+	".claude/skills", ".mcp.json",
+}
+
+function Probe.config_here(cwd: string, exists: (string) -> boolean): boolean
+	for _, name in Probe.CONFIG do
+		if exists(cwd .. "/" .. name) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The start in three parts (0.198.0, the Context layer and the budget check):
+-- `shared` what every project starts with, `above` what the folders above add,
+-- `own` what the project adds. Context files go by where they live: inside
+-- `cwd` is `own`, in a folder above it (an area's or a parent folder's
+-- AGENTS.md, also in its `.omp` or `.claude`) is `above`. Since 0.203.0
+-- `shared` is the baseline, the start of an empty folder; the rest (skills, MCP
+-- servers and rules from the folder's own config or an area's bundle) is `own`
+-- when the folder has config of its own, else `above`. A probe without a
+-- baseline counts all of the rest as `shared`, as before. Nil without a
+-- total. Estimates, as the parts are (above).
 export type Split = { shared: number, above: number, own: number }
 function Probe.split(probe: ProbeValue, cwd: string): Split?
 	local total = probe.total
@@ -174,7 +205,18 @@ function Probe.split(probe: ProbeValue, cwd: string): Split?
 			end
 		end
 	end
-	return { shared = math.max(total - own - above, 0), above = above, own = own }
+	local rest = math.max(total - own - above, 0)
+	local baseline = probe.baseline
+	if baseline == nil then
+		return { shared = rest, above = above, own = own }
+	end
+	local shared = math.min(math.max(baseline, 0), rest)
+	if probe.config_here then
+		own += rest - shared
+	else
+		above += rest - shared
+	end
+	return { shared = shared, above = above, own = own }
 end
 
 -- The text of `omp --version` ("omp/18.18.3") as a version, or nil.
@@ -268,19 +310,42 @@ local function number_of(value: any): number?
 	return if type(value) == "number" and value == value then value else nil
 end
 
--- Reads the output of `omp --mode rpc` for one `get_state` call (id "1").
--- Returns the facts, or nil and why not. `cwd` names the files in the largest list.
-function Probe.parse(stdout: string, json: Json, cwd: string): (Parsed?, string?)
-	local response: any = nil
-	for line in string.gmatch(stdout, "[^\n]+") do
+-- The first answer to a `get_state` call (id "1") in `text`, or nil.
+local function answer(text: string, json: Json): any
+	for line in string.gmatch(text, "[^\n]+") do
 		if string.find(line, '"response"', 1, true) ~= nil and string.sub(line, 1, 1) == "{" then
 			local ok, decoded = pcall(json.decode, line)
 			if ok and type(decoded) == "table" and decoded.type == "response" and decoded.id == "1" then
-				response = decoded
-				break
+				return decoded
 			end
 		end
 	end
+	return nil
+end
+
+-- The token count of the baseline answer (tools/probe.sh "@@ baseline"), or
+-- nil when that call gave none.
+local function baseline_of(text: string, json: Json): number?
+	local response: any = answer(text, json)
+	if type(response) ~= "table" or response.success == false or type(response.data) ~= "table" then
+		return nil
+	end
+	local usage: any = response.data.contextUsage
+	local tokens = if type(usage) == "table" then number_of(usage.tokens) else nil
+	return if tokens ~= nil then math.floor(tokens + 0.5) else nil
+end
+
+-- Reads the output of `omp --mode rpc` for one `get_state` call (id "1"), and
+-- the baseline call that tools/probe.sh prints after a "@@ baseline" line.
+-- Returns the facts, or nil and why not. `cwd` names the files in the largest list.
+function Probe.parse(stdout: string, json: Json, cwd: string): (Parsed?, string?)
+	local baseline: number? = nil
+	local mark = string.find(stdout, "\n@@ baseline\n", 1, true)
+	if mark ~= nil then
+		baseline = baseline_of(string.sub(stdout, mark + 13), json)
+		stdout = string.sub(stdout, 1, mark)
+	end
+	local response: any = answer(stdout, json)
 	if response == nil then
 		return nil, "omp did not answer get_state"
 	end
@@ -410,6 +475,7 @@ function Probe.parse(stdout: string, json: Json, cwd: string): (Parsed?, string?
 		model = model,
 		window = if type(usage) == "table" then number_of(usage.contextWindow) else nil,
 		total = counted,
+		baseline = baseline,
 		parts = parts,
 		largest = largest,
 		loaded = loaded,
@@ -742,7 +808,7 @@ end
 
 -- The `Probe` for kv `probes_v1`. `fresh` holds what this attempt found; a
 -- failed attempt keeps `before`'s numbers (and says it failed).
-function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: string?, shadowed: { Shadowed }?, changes: { Change }?, orphans: { Orphan }? }, before: ProbeValue?): ProbeValue
+function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: string?, shadowed: { Shadowed }?, changes: { Change }?, orphans: { Orphan }?, config_here: boolean? }, before: ProbeValue?): ProbeValue
 	local out: ProbeValue
 	if fresh.parsed ~= nil then
 		local parsed = fresh.parsed
@@ -753,6 +819,8 @@ function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: s
 			model = parsed.model,
 			window = parsed.window,
 			total = parsed.total,
+			baseline = parsed.baseline,
+			config_here = fresh.config_here,
 			parts = parsed.parts,
 			largest = parsed.largest,
 			files = { loaded = parsed.loaded, shadowed = fresh.shadowed or {}, tokens = parsed.tokens },

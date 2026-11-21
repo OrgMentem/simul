@@ -70,6 +70,27 @@ do
 	end), "/private/tmp/x") :: Probe.Split
 	check("split: macOS's /private folder is the same folder", private.own == 700)
 	check("split: no total, no split", Probe.split(probe(function(v: any) v.total = nil end), CWD) == nil)
+	-- 26000 in all: own files 2000, files above 1900, so 22100 is neither;
+	-- an empty folder starts with 20000, which leaves 2100 of skills and MCP
+	-- servers that came with this folder's config or an area's bundle.
+	local mine = Probe.split(probe(function(v: any)
+		v.baseline, v.config_here = 20000, true
+	end), CWD) :: Probe.Split
+	check("split: with a baseline, what lies beyond it is the project's when the folder has config of its own",
+		mine.shared == 20000 and mine.own == 4100 and mine.above == 1900,
+		string.format("%d %d %d", mine.own, mine.above, mine.shared))
+	local bundle = Probe.split(probe(function(v: any)
+		v.baseline = 20000
+	end), CWD) :: Probe.Split
+	check("split: with a baseline and no config of its own, the folders above add it (an area's bundle)",
+		bundle.shared == 20000 and bundle.own == 2000 and bundle.above == 4000,
+		string.format("%d %d %d", bundle.own, bundle.above, bundle.shared))
+	local big = Probe.split(probe(function(v: any)
+		v.baseline, v.config_here = 30000, true
+	end), CWD) :: Probe.Split
+	check("split: a baseline over what the files leave takes only that; the files keep their parts",
+		big.shared == 22100 and big.own == 2000 and big.above == 1900,
+		string.format("%d %d %d", big.own, big.above, big.shared))
 end
 
 do

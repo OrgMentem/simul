@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.203.0
+
+- **Context counts skills and MCP servers where they come from.** A
+  folder's start was split by its context files only, so the skills and
+  MCP servers of a project's own config, or of an area's `.agents` bundle
+  (agent-areas), counted as every project's: `~/@pim` read "This project
+  adds 0 · every project 34.5k" while its bundle added about 11.9k. Each
+  reading now also runs `get_state` in an empty folder under `TMPDIR`
+  (tools/probe.sh `@@ baseline`), and that start is every project's part.
+  The rest beyond the context files is the project's when the folder has
+  agent config of its own (`.agents/skills`, `.omp/mcp.json` and the rest
+  of `Probe.CONFIG`), else the folders above's. A reading from before
+  keeps the old split until the next one. The budget fix's message now
+  names skills and MCP servers too. Tested on real readings: `~/@pim`
+  reads own 5.2k · every project 23.9k (was own 0 · every project 29.1k).
+  Limit: a folder with config of its own inside an area with a bundle
+  counts the bundle as its own (omp names no source for a skill or MCP
+  tool).
+
 ## Changes in 0.202.0
 
 - **The layout file.** `~/.config/simul/layout.json` (under

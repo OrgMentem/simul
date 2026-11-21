@@ -202,6 +202,19 @@ do
 	check("no count from omp: about four characters a token", without ~= nil and (without :: Probe.Parsed).total == 25, tostring(why_without or (without :: Probe.Parsed).total))
 	check("a prompt with no file lists none", #(without :: Probe.Parsed).loaded == 0)
 	check("a model given as a string", (Probe.parse(line({ main }, 10):gsub('"dumpTools"', '"model":"opus","dumpTools"'), json, "/x") :: Probe.Parsed).model == "opus")
+	-- tools/probe.sh prints the empty folder's call after a "@@ baseline" line.
+	local folder = line({ main .. skills, other }, 300)
+	local based = Probe.parse(folder .. "@@ baseline\n" .. line({ main }, 120.4), json, "/x")
+	check("baseline: the empty folder's count is read, and the folder's answer stays the folder's",
+		based ~= nil and (based :: Probe.Parsed).baseline == 120 and (based :: Probe.Parsed).total == 300
+			and #(based :: Probe.Parsed).loaded == 1)
+	check("baseline: none without the line", r.baseline == nil)
+	local refused = Probe.parse(folder .. "@@ baseline\n" .. '{"id":"1","type":"response","success":false,"error":"x"}\n', json, "/x")
+	check("baseline: a refused baseline call gives none, and the folder's probe stands",
+		refused ~= nil and (refused :: Probe.Parsed).baseline == nil and (refused :: Probe.Parsed).total == 300)
+	local only, why_only = Probe.parse("@@ version 19.0.1\n@@ state\n@@ baseline\n" .. line({ main }, 120), json, "/x")
+	check("baseline: the empty folder's answer never stands in for a folder that gave none",
+		only == nil and why_only == "omp did not answer get_state", tostring(why_only))
 end
 
 -- Failures ---------------------------------------------------------------------
@@ -400,6 +413,17 @@ do
 	check("make: a first probe that failed has no numbers", not fresh.ok and fresh.total == nil and fresh.parts == nil and fresh.at == 7000)
 	local rescanned = Probe.make(8000, "18.18.3", { parsed = p, orphans = {} }, made)
 	check("make: a new orphan list replaces the old", #(rescanned.orphans :: any) == 0)
+	local based = Probe.make(9000, "19.0.1", { parsed = (function(): Probe.Parsed
+		local copy = Probe.copy(p)
+		copy.baseline = 9000
+		return copy
+	end)(), config_here = true }, nil)
+	check("make: the baseline and whether the folder has config of its own", based.baseline == 9000 and based.config_here == true)
+	check("config: a folder's own skills or MCP file is config of its own",
+		Probe.config_here("/p", function(path: string): boolean return path == "/p/.omp/mcp.json" end)
+			and Probe.config_here("/p", function(path: string): boolean return path == "/p/.agents/skills" end))
+	check("config: a bare .agents/bin or .omp/AGENTS.md is not",
+		not Probe.config_here("/p", function(path: string): boolean return path == "/p/.agents/bin" or path == "/p/.omp/AGENTS.md" end))
 end
 
 if failures > 0 then

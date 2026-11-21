@@ -152,7 +152,7 @@ local function budget_check(total: number, budget: number, split: Probe.Split?):
 				brief = "A new agent in this repo starts with " .. Probe.k(total) .. " tokens, " .. Probe.k(over)
 					.. " over my budget of " .. Probe.k(budget) .. "."
 					.. (if parts ~= nil then " " .. parts .. "." else "")
-					.. " Find what this repo adds (its context files and project skills) that agents do not need at the start, and propose cuts that bring it under the budget without losing a rule. Show me the diff and wait for my go-ahead before you write anything.",
+					.. " Find what this repo adds (its context files, and the skills and MCP servers of its own config or its area's `.agents` bundle) that agents do not need at the start, and propose cuts that bring it under the budget without losing a rule. Show me the diff and wait for my go-ahead before you write anything.",
 			},
 		},
 	}

@@ -169,14 +169,22 @@ day, one folder at a time.
   cards by layer has a button that takes a new reading of every project.
 - **context** shows what a new agent starts with, as one bar for each
   project in cards by layer. Each bar has three parts: what every project
-  starts with (omp's prompt, tools, skills and your own files), what the
-  folders above the project add (an area's `AGENTS.md`), and what the
-  project adds itself. With a [start budget](settings.md) set, a line
-  across every bar marks it, and a start over it is bold. While projects
-  are grouped by area, each area's group says what its folders above add.
+  starts with (the start of a new agent in an empty folder: omp's prompt,
+  tools, your own skills, MCP servers and files), what the folders above
+  the project add (an area's `AGENTS.md`, and the skills and MCP servers of
+  an area's `.agents` bundle), and what the project adds itself (its context
+  files, and the skills and MCP servers of its own config). With a
+  [start budget](settings.md) set, a line across every bar marks it, and a
+  start over it is bold. While projects are grouped by area, each area's
+  group says what its folders above add.
 
 The parts are estimates, as on the page: omp gives one count for the whole
-start.
+start. Each reading runs omp twice, once in the project folder and once in
+an empty folder. Skills and MCP servers count as the project's when the
+folder has agent config of its own (such as `.agents/skills` or
+`.omp/mcp.json`); else they count as what the folders above add. A reading
+without the empty folder's count shows them as every project's until the
+next reading.
 
 ### Place a layer and shape its card
 

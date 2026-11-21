@@ -73,6 +73,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A Tern session with several projects supplies one agentless card: its namesake or the project with the most panes.
 - An unseen session needs a local repository beside a known project's folder. Simul remembers at most 32 sessions per window.
 - Missing Tern details can leave only the pane title or command as a name and allow duplicate notices.
+- Context's parts are estimates. omp names no source for a skill or an MCP tool, so a folder with agent config of its own counts an area bundle's skills and MCP servers as its own. Each reading runs omp twice.
 
 ## Tern runtime and background updates
 

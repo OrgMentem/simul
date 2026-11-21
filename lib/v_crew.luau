@@ -4,7 +4,14 @@ local C = require("./contracts")
 local U = require("./ui")
 local Menus = require("./menus")
 local Model = require("./model")
+local Palette = require("./palette")
 local Crew = {}
+
+-- The span style token nearest each palette tone, for the member tabs (a
+-- native `tabs` label is spans, and Tern keeps only its own tokens). The ask
+-- and do hues and the muted tone have none: those draw "strong", the text
+-- colour, apart from the muted grey of an idle member.
+local TONE_SPAN: { [string]: string } = { stuck = "error", you = "warning", now = "warning", done = "success" }
 
 function Crew.find(list: C.List?, root: number?): C.Crew?
 	for _, crew in if list ~= nil then list.crews or {} else {} do
@@ -97,9 +104,13 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			local member = Crew.agent(ctx.list, pane)
 			if member ~= nil then
 				local needs = table.find(crew.needs, pane) ~= nil
+				-- A member that needs you: its reason's tone as near as a span
+				-- style token can say it (TONE_SPAN; Tern drops other tokens).
+				local style = if needs then TONE_SPAN[Palette.mark(ctx.settings.palette, member.reason).tone] or "strong"
+					elseif member.state == "working" then "accent" else "muted"
 				table.insert(items, { id = root.pane .. ":" .. pane, label = {
-					{ t = "● ", s = if needs then "warning" elseif member.state == "working" then "accent" else "muted" },
-					{ t = Crew.short(member) }, { t = if needs then " · 1" elseif member.loose then " · loose" else "", s = "warning" },
+					{ t = "● ", s = style },
+					{ t = Crew.short(member) }, { t = if needs then " · 1" elseif member.loose then " · loose" else "", s = if needs then style else "warning" },
 				} })
 			end
 		end
@@ -143,8 +154,10 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 	return shell
 end
 
--- The crew header's right end: a lamp per worker in its own lane's colour,
--- their count, and first a loose worker by name (CONTEXT.md: loose child).
+-- The crew header's right end: a lamp per worker in its own lane's colour (one
+-- that needs you in its reason's palette tone, U.lane_class, and its reason
+-- in the title), their count, and first a loose worker by name (CONTEXT.md:
+-- loose child).
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew): any
 	local kids, loose = {}, {}
 	for _, pane in crew.members do
@@ -152,7 +165,8 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew): any
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil then
 			local lane = member.own_lane or member.lane
-			table.insert(kids, U.el("span", { key = "d" .. pane, class = "ar-crew-dot is-" .. lane, title = Crew.short(member) .. ": " .. lane }))
+			local said = if lane == "needs" then Model.reason_label(member) or lane else lane
+			table.insert(kids, U.el("span", { key = "d" .. pane, class = "ar-crew-dot " .. U.lane_class(lane, member, ctx.settings.palette), title = Crew.short(member) .. ": " .. said }))
 			if member.loose then table.insert(loose, Crew.short(member)) end
 		end
 	end

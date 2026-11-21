@@ -42,14 +42,15 @@ local function mark(ctx: C.ViewCtx, p: New.Project, class: string): any
 	return U.div(class .. " is-c" .. U.tile_color(p.name, ctx.settings, p.color), if tile then { tile } else { U.icon("folder") }, "mark")
 end
 
--- The agents' lamps, at most six and a count.
-local function lamps(p: New.Project): any
+-- The agents' lamps, at most six and a count; one that needs you in its
+-- reason's palette tone (U.lane_class).
+local function lamps(ctx: C.ViewCtx, p: New.Project): any
 	local out: { any } = {}
 	for j, a in p.agents do
 		if j > 6 then
 			break
 		end
-		table.insert(out, U.div("ar-naf-dot is-" .. a.lane, nil, "d" .. j))
+		table.insert(out, U.div("ar-naf-dot " .. U.lane_class(a.lane, a, ctx.settings.palette), nil, "d" .. j))
 	end
 	if #p.agents > 6 then
 		table.insert(out, U.text("ar-naf-more", "+" .. (#p.agents - 6), "more"))
@@ -80,7 +81,7 @@ end
 local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, inert: boolean): any
 	local top: { any } = { U.text("ar-naf-card-name", if p.custom then p.cwd else p.label or p.name, "name") }
 	if not p.custom and #p.agents > 0 then
-		table.insert(top, lamps(p))
+		table.insert(top, lamps(ctx, p))
 	end
 	if p.needs > 0 then
 		table.insert(top, U.text("ar-naf-card-needs", p.needs .. " needs you", "needs"))
@@ -154,7 +155,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 			end
 			table.insert(rows, U.el("button", {
 				key = "a" .. a.pane,
-				class = "ar-naf-line is-" .. a.lane,
+				class = "ar-naf-line " .. U.lane_class(a.lane, a, ctx.settings.palette),
 				title = "Open " .. a.title .. " instead",
 			}, kids))
 		end

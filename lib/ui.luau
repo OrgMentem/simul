@@ -362,6 +362,16 @@ function U.reason(agent: C.Agent, palette: string?): any?
 	})
 end
 
+-- A lamp's lane class (`is-<lane>`), and for one agent that needs you its
+-- reason's palette tone too (`is-t-<tone>`, rail.css): a mark that stands for
+-- one agent says its kind; totals of the lane keep the warning colour.
+function U.lane_class(lane: string, agent: C.Agent, palette: string?): string
+	if lane ~= "needs" then
+		return "is-" .. lane
+	end
+	return "is-needs is-t-" .. Palette.mark(palette, agent.reason).tone
+end
+
 -- The cache line, a needs-you card's top edge (user, 2026-10-31 and
 -- 2026-11-01): the context line's look for the prompt cache, its rail in place
 -- of the card's top border. It fills to the share of the lifetime left, with

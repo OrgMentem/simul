@@ -156,6 +156,9 @@ In Needs you, a bright pip means you have not seen the card since it began waiti
 Idle keeps its rail visible, with a gap between the warm and cold groups.
 
 [**Settings → General → Palette**](settings.md) changes the rail tones, the reason badges, and the project view's reason icons.
+It also colours each mark that stands for one agent that needs you: a crew card's worker lamps and member tabs, and the lamps and reason words in the new-agent form.
+When the palette mutes that agent's reason, its mark uses the text colour, so it still stands apart from an idle agent.
+Lane counts and "needs you" totals keep the warning tone, because they count every kind.
 
 | Palette | How to read it |
 | --- | --- |

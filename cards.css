@@ -2609,12 +2609,15 @@
 .ar-crew-heading .ar-card-title { flex: 1; min-width: 0; }
 .ar-crew-title { display: flex; align-items: center; gap: 6px; }
 /* The header's right end: a loose worker by name, then a lamp per worker in
-   its own lane's colour and their count. */
+   its own lane's colour and their count. A worker that needs you takes its
+   reason's palette tone (U.lane_class, rail.css), the text colour when that
+   tone is muted, so it still stands apart from an idle worker's grey. */
 .ar-crew-count { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--t3); font-size: 11.5px; }
 .ar-crew-lamps { display: inline-flex; align-items: center; gap: 3px; }
 .ar-crew-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
 .ar-crew-dot.is-working { background: var(--accent); }
-.ar-crew-dot.is-needs { background: var(--warn); }
+.ar-crew-dot.is-needs { background: var(--pt, var(--warn)); }
+.ar-crew-dot.is-needs.is-t-mute { background: var(--t1); }
 .ar-crew-n { margin-left: 2px; }
 .ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
 /* A loose worker's close and land, under the tabs. */

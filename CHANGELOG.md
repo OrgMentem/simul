@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.191.0
+
+- **A mark for one agent that needs you shows its kind** (user, 2026-11-21,
+  option B of the kind-colour audit: "B"). Orange meant both "needs you"
+  (any kind) and the dialog and waiting kinds, so a decide agent was violet
+  on its card and orange in its crew's lamps. Now a mark that stands for one
+  agent takes its reason's palette tone (`U.lane_class`, rail.css): a crew
+  card's worker lamps (with the reason in the lamp's title), the lamps of
+  each project in the new-agent form, and the reason words of its "Running
+  here" lines. A muted tone draws the text colour, so the mark still stands
+  apart from an idle agent's grey. Totals keep the warning colour: lane and
+  row counts, "N needs you", the widget, Focus counts and SketchyBar.
+- A crew card's member tabs are native spans, which take only Tern's own
+  style tokens (a sandbox probe: `warning ar-probe-tone` drew `sf-t-warning`
+  alone). So a member that needs you draws the nearest token: error (stuck),
+  warning (dialog, waiting, and the Signal palette's asks), success (done),
+  and "strong" for the ask and do hues and muted reasons.
+- A closed window's agent keeps the warning lamp: its row carries no reason
+  (`C.Background`), so it has no kind to show.
+
 ## Changes in 0.190.3
 
 - **Kind colours follow the palette everywhere** (user, 2026-11-21: "simul

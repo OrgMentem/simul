@@ -247,7 +247,10 @@
 	border-radius: 3px;
 	background: var(--t3);
 }
-.ar-naf-dot.is-needs { background: var(--warn); }
+/* One that needs you in its reason's palette tone (U.lane_class; muted: the
+   text colour, apart from an idle agent's grey). */
+.ar-naf-dot.is-needs { background: var(--pt, var(--warn)); }
+.ar-naf-dot.is-needs.is-t-mute { background: var(--t1); }
 .ar-naf-dot.is-working { background: var(--accent); }
 .ar-naf-more {
 	color: var(--t3);
@@ -543,7 +546,8 @@
 	color: var(--t3);
 	font: 11.5px/1.35 var(--sans);
 }
-.ar-naf-line.is-needs .ar-naf-line-state { color: var(--sf-c-warning); }
+.ar-naf-line.is-needs .ar-naf-line-state { color: var(--pt-t, var(--sf-c-warning)); }
+.ar-naf-line.is-needs.is-t-mute .ar-naf-line-state { color: var(--t1); }
 .ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
 .sf-region[data-surface='plugin.simul.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 

@@ -1123,7 +1123,8 @@ export type Settings = {
 	tern_banners: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
 	active_card: string?,
-	-- 0.197.0 (Contracts.CHOICES): the start budget, `off` or a token count.
+	-- 0.197.0 (Contracts.CHOICES): the start budget, a token count (32000
+	-- default) or `off`.
 	start_budget: string?,
 	-- 0.92.0: the folder a new project goes in and the repos layer reads
 	-- (lib/new_folder.luau `read_setting`); nil: SIMUL_ROOTS, else `~`.
@@ -1133,7 +1134,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "off" }
+	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "32000" }
 	if type(raw) ~= "table" then
 		return out
 	end

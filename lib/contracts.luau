@@ -1475,11 +1475,13 @@ export type Settings = {
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,
-	-- The start budget (0.197.0; user, 2026-11-21: one global number): the
-	-- tokens a new agent should start with at most, `off` (default) or a
-	-- count (Contracts.CHOICES, Contracts.budget). A start over it is a
-	-- failing check (lib/checks.luau), and the Context layer draws it as a
-	-- mark across every bar (lib/health_layers.luau).
+	-- The start budget (0.197.0; user, 2026-11-21: one global number, on
+	-- with a sensible default): the tokens a new agent should start with at
+	-- most, `32000` (default; omp's own start is about 20k, so a project
+	-- trips it when it adds about 10k), another count or `off`
+	-- (Contracts.CHOICES, Contracts.budget). A start over it is a failing
+	-- check (lib/checks.luau), and the Context layer draws it as a mark
+	-- across every bar (lib/health_layers.luau).
 	start_budget: string?,
 	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
 	actions: { QuickAction },
@@ -1513,7 +1515,7 @@ Contracts.CHOICES = {
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 	tern_banners = { { "hide", "Hide" }, { "fallback", "When Simul's can't" }, { "show", "Show" } },
-	start_budget = { { "off", "Off" }, { "16000", "16k" }, { "24000", "24k" }, { "32000", "32k" }, { "48000", "48k" } },
+	start_budget = { { "32000", "32k" }, { "16000", "16k" }, { "24000", "24k" }, { "48000", "48k" }, { "off", "Off" } },
 } :: { [string]: { { string } } }
 
 -- The start budget in tokens, nil when it is off (Settings.start_budget).

@@ -166,8 +166,8 @@ day, one folder at a time.
   a leftover worktree opens a message that asks an agent to remove it. No
   fix runs until you send. After three checks, a last line points to the
   page. A project whose checks all pass is quiet. A reading older than a
-  day shows its age and a **Probe** button. Its card in cards by layer has
-  **Probe all**.
+  day shows its age and a button that takes a new reading. Its card in
+  cards by layer has a button that takes a new reading of every project.
 - **context** shows what a new agent starts with, as one bar for each
   project in cards by layer. Each bar has three parts: what every project
   starts with (omp's prompt, tools, skills and your own files), what the

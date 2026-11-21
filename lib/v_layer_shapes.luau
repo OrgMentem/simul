@@ -208,15 +208,13 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 	return U.div("ar-lacts", out, "acts")
 end
 
--- A cell's items, each a line: a tone glyph, its text and second line, its
--- actions. A tap on an item does what a tap on its folder's line does (`act`).
-local TONE_ICON: { [string]: string } = { bad = "x-circle", warn = "octagon-alert", ok = "check" }
+-- A cell's items, each a line under its folder: its text and second line,
+-- then its actions; `is-<tone>` names its tone. A tap on an item does what
+-- a tap on its folder's line does (`act`).
 function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: string): { any }
 	local out: { any } = {}
 	for _, item in cell.items or {} do
-		local glyph = TONE_ICON[item.tone or ""]
 		local kids: { any } = {
-			U.el("span", { class = "ar-lico" .. (if item.tone ~= nil then " is-" .. item.tone else ""), key = "i" }, if glyph ~= nil then { U.icon(glyph) } else {}),
 			U.el("span", { class = "ar-litem-b", key = "b", title = item.text .. (if item.sub ~= nil then "\n" .. item.sub else ""), actions = { click = act } }, {
 				U.text("ar-litem-t", item.text, "t"),
 				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
@@ -224,7 +222,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: str
 		}
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
-		table.insert(out, U.div("ar-prow ar-litem", kids, "i-" .. item.key))
+		table.insert(out, U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else ""), kids, "i-" .. item.key))
 	end
 	return out
 end

@@ -309,7 +309,9 @@ local kicks: { [string]: boolean } = {}
 
 -- A provider as a source: its chip and its checked facts as they came
 -- (lib/layers.luau). A refresh, for one folder or all, runs it now for all
--- its folders (a run replaces all its facts).
+-- its folders (a run replaces all its facts). A pushed layer has no program
+-- to run, so no refresh (lib/v_layer_shapes.luau leaves its refresh
+-- buttons out).
 function Sources.provider(p: C.LayerProvider): Source
 	return {
 		id = p.id,
@@ -323,7 +325,7 @@ function Sources.provider(p: C.LayerProvider): Source
 		answer = function(): Answer?
 			return { cols = p.cols, totals = p.totals, view = p.view, dirs = p.dirs :: any, options = p.options, actions = p.actions }
 		end,
-		refresh = function(_cwds: { string })
+		refresh = if p.pushed then nil else function(_cwds: { string })
 			kicks[p.id] = true
 		end,
 	}

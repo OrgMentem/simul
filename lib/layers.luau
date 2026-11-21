@@ -696,9 +696,12 @@ end
 -- the old ones, and, when `forge_dirs` was asked, its forge counts for those
 -- folders. `facts`: the run asked for project facts (folders in `dirs`);
 -- then an answer without `dirs` leaves none, so no stale action stays
--- callable. A forge-only run without `dirs` keeps them. Returns nil, or
--- why the answer was refused (the old facts stay).
-function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: { string }?, facts: boolean?): string?
+-- callable. A forge-only run without `dirs` keeps them. `pushed`: the
+-- answer came from a file in the pushed layers folder, not from a run
+-- (Simul runs nothing for it): it takes no context, options or forge, and
+-- its source cannot refresh. Returns nil, or why the answer was refused
+-- (the old facts stay).
+function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: { string }?, facts: boolean?, pushed: boolean?): string?
 	if not Layers.valid_id(id) then
 		return "not a provider id"
 	end
@@ -717,6 +720,11 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	if old == nil and #store.providers >= Layers.MAX_PROVIDERS then
 		return "more than " .. tostring(Layers.MAX_PROVIDERS) .. " providers"
 	end
+	-- A program and a pushed file with one id are two layers: one never
+	-- inherits the other's facts, values or actions (its place stays).
+	if old ~= nil and (old.pushed == true) ~= (pushed == true) then
+		old = nil
+	end
 	-- A describe call keeps the last run's values (cols, totals, view) with
 	-- its folders, which hold values by those cols, and its header actions,
 	-- until the next run.
@@ -728,16 +736,17 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		icon = icon,
 		title = text_of(raw.title, Layers.MAX_TITLE) or label,
 		every = math.clamp(every, Layers.EVERY_MIN, Layers.EVERY_MAX),
-		forge = type(raw.forge) == "table",
+		forge = not pushed and type(raw.forge) == "table",
 		dirs = if old ~= nil then old.dirs else {},
 		cols = cols,
 		totals = if keep then (old :: C.LayerProvider).totals else totals_of(raw.totals),
 		view = if keep then (old :: C.LayerProvider).view else view_of(raw.view, cols, v2),
 		-- The context is the describe answer's to set; a run keeps it.
-		wants = if full and old ~= nil then old.wants else wants_of(raw.wants),
+		wants = if pushed then nil elseif full and old ~= nil then old.wants else wants_of(raw.wants),
 		-- The options too.
-		options = if full and old ~= nil then old.options else options_of(raw.options),
+		options = if pushed then nil elseif full and old ~= nil then old.options else options_of(raw.options),
 		actions = if keep then (old :: C.LayerProvider).actions elseif v2 then actions_of(raw.actions, true) else nil,
+		pushed = if pushed then true else nil,
 	}
 	if full and (type(raw.dirs) == "table" or facts) then
 		local dirs: { [string]: C.LayerFacts } = {}

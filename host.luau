@@ -2610,6 +2610,110 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 	end
 end
 
+-- Pushed layers (docs/reference/layer-providers.md, "Push a layer through
+-- a file"): `<id>.json` files in `$XDG_STATE_HOME/simul/layers` (else
+-- `~/.local/state/simul/layers`) that another program writes, each in a
+-- provider's answer shape. Simul runs nothing for them: it lists the folder
+-- every LIST_S and reads each file with `head` in a child process (a
+-- stalled disk cannot hold the host; a symbolic link works). A file that
+-- did not change is not parsed again; a refused one keeps the last facts;
+-- a file that goes takes its chip with it. A program provider with the
+-- same id wins.
+Providers.pushed = {} :: { [string]: { busy: boolean, text: string? } }
+Providers.pushed_at = -math.huge
+function Providers.push_step(now: number)
+	if now - Providers.pushed_at < Providers.LIST_S then
+		return
+	end
+	Providers.pushed_at = now
+	local xdg = tern.getenv("XDG_STATE_HOME")
+	local dir = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.local/state") .. "/simul/layers"
+	local ok, names = pcall(tern.fs.list, dir)
+	if not ok then
+		-- A folder that is there but cannot be listed now keeps the chips;
+		-- no folder means no pushed layers.
+		local looked, there = pcall(tern.fs.exists, dir)
+		if not looked or there == true then
+			warn_once("pushed-list", "cannot list", dir, tostring(names))
+			return
+		end
+	end
+	local found: { [string]: string } = {}
+	for _, name in if ok and type(names) == "table" then names else {} do
+		local id = string.match(name, "^([^.]+)%.json$")
+		if id == nil or not Layers.valid_id(id) then
+			continue
+		end
+		if Providers.known[id] ~= nil then
+			warn_once("pushed-taken:" .. id, "layer file", name, "ignored: the layer provider", id, "has that id")
+			continue
+		end
+		found[id] = dir .. "/" .. name
+	end
+	for id in Providers.pushed do
+		if found[id] == nil then
+			Providers.pushed[id] = nil
+			local p = Layers.provider(id)
+			if p ~= nil and p.pushed then Layers.provider_drop(id) end
+		end
+	end
+	for id, path in found do
+		local entry = Providers.pushed[id]
+		if entry == nil then
+			entry = { busy = false, text = nil }
+			Providers.pushed[id] = entry
+		end
+		if entry.busy then
+			continue
+		end
+		entry.busy = true
+		local started, err = pcall(tern.process.run, { "/usr/bin/head", "-c", tostring(Providers.MAX_OUT + 1), path }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+			entry.busy = false
+			if Providers.pushed[id] ~= entry then
+				return
+			end
+			if result.timed_out or result.status ~= 0 then
+				warn_once("pushed-read:" .. id, "layer file", path, "cannot be read:", result.timed_out, string.sub(result.stderr, 1, 200))
+				return
+			end
+			if #result.stdout > Providers.MAX_OUT then
+				warn_once("pushed-size:" .. id, "layer file", path, "is larger than 1 MiB")
+				return
+			end
+			if result.stdout == entry.text then
+				return
+			end
+			-- A program provider with this id came since the listing: it wins.
+			if Providers.known[id] ~= nil then
+				return
+			end
+			-- A program provider that has not answered yet keeps its slot: a
+			-- new pushed layer takes only a slot no program waits for.
+			local waiting = 0
+			for program in Providers.known do
+				if Layers.provider(program) == nil then waiting += 1 end
+			end
+			if Layers.provider(id) == nil and #Layers.view().providers + waiting >= Layers.MAX_PROVIDERS then
+				warn_once("pushed-full:" .. id, "layer file", path, "waits: all", Layers.MAX_PROVIDERS, "layer slots are taken")
+				return
+			end
+			local decoded, raw = pcall(tern.json.decode, result.stdout)
+			local why = if decoded then Layers.provider_take(id, raw, true, nil, true, true) else "no JSON object"
+			if why ~= nil then
+				-- Not remembered: the same file is tried again at the next
+				-- listing (a slot may have opened).
+				warn_once("pushed-answer:" .. id .. ":" .. why, "layer file", path, "refused:", why)
+			else
+				entry.text = result.stdout
+			end
+		end)
+		if not started then
+			entry.busy = false
+			warn_once("pushed-spawn", "cannot run head:", tostring(err))
+		end
+	end
+end
+
 -- A disabled reader forgets its key so enabling it always reads at once.
 local function layer_due(poll: { at: number, key: string? }, key: string?, now: number, interval: number): boolean
 	local changed = key ~= poll.key
@@ -2671,6 +2775,10 @@ local function run_layers(now: number)
 	local ok_providers, failure_providers = pcall(Providers.step, now, on, dirs)
 	if not ok_providers then
 		warn_once("providers-step", "cannot run the layer providers", tostring(failure_providers))
+	end
+	local ok_pushed, failure_pushed = pcall(Providers.push_step, now)
+	if not ok_pushed then
+		warn_once("pushed-step", "cannot read the pushed layers", tostring(failure_pushed))
 	end
 	-- A provider that wants git while the git chip is off gets the git read
 	-- of its own (context_git).

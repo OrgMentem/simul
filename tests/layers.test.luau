@@ -518,6 +518,27 @@ do
 	check("v2: a run for folders without dirs leaves no facts, so no old action can run", next((Layers.provider("rumen") :: C.LayerProvider).dirs) == nil)
 end
 
+-- A pushed layer (a file, not a program): no context, options or forge,
+-- and its source has no refresh, so its refresh buttons are left out.
+do
+	Layers.reset()
+	local Sources = require("../lib/layer_sources")
+	local raw = {
+		simul_layer = 2, label = "CI", wants = { "lanes" }, forge = {},
+		options = { window = { values = { "1d", "7d" } } },
+		actions = { { kind = "refresh", label = "Run" }, { kind = "draft", label = "Triage", prompt = "x", cwd = "/work" } },
+		dirs = { ["/work/a"] = { bits = { { text = "red", tone = "bad" } } } },
+	}
+	check("pushed: a file's answer is taken", Layers.provider_take("ci", raw, true, nil, true, true) == nil)
+	local p = Layers.provider("ci") :: C.LayerProvider
+	check("pushed: it takes no context, options or forge", p.pushed == true and p.wants == nil and p.options == nil and p.forge == false)
+	check("pushed: its facts and actions stay", p.dirs["/work/a"] ~= nil and #(p.actions or {}) == 2)
+	check("pushed: its source cannot refresh", Sources.provider(p).refresh == nil)
+	Layers.provider_take("ci", { simul_layer = 1, label = "CI program" }, false)
+	local program = Layers.provider("ci") :: C.LayerProvider
+	check("pushed: a program with the same id inherits none of the file's facts or actions", program.pushed == nil and next(program.dirs) == nil and program.actions == nil and Sources.provider(program).refresh ~= nil)
+end
+
 Layers.reset()
 if failures > 0 then
 	error(failures .. " check(s) failed")

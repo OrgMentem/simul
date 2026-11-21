@@ -2118,6 +2118,9 @@ export type LayerProvider = {
 	options: { LayerOption }?,
 	-- The buttons on its card's header (a run's answer `actions`).
 	actions: { LayerAction }?,
+	-- It came from a file in the pushed layers folder (Simul runs nothing
+	-- for it, so it has no refresh).
+	pushed: boolean?,
 }
 export type LayersHave = { forge: boolean }
 export type Layers = {

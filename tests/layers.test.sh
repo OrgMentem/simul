@@ -52,7 +52,7 @@ local Layers = {
 	wanted = function() return on, dirs end,
 	wants_git = function() return context_wanted end,
 }
-local Providers = { step = function() end }
+local Providers = { step = function() end, push_step = function() end }
 local function layer_roots() return roots end
 local function spawn_layers(args)
 	assert(last == nil, "unexpected second layers call")

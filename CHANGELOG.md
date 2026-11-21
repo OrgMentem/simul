@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.204.0
+
+- **Push a layer through a file.** A program that runs on its own schedule
+  (a CI job, a cron task, a long check) can write its layer as
+  `<id>.json` in `~/.local/state/simul/layers` (under `$XDG_STATE_HOME`
+  when it is set), in a provider's answer shape, version 1 or 2. Simul
+  runs nothing for it: it reads the folder every 30 seconds, gives each
+  file a chip like a provider's, and drops the chip when the file goes. A
+  pushed layer has no request, so no context, options or forge, and no
+  `refresh` buttons; `draft` and `open` work. A file that cannot be read
+  or is refused keeps the last facts; a provider program with the same id
+  wins
+  ([Layer providers](docs/reference/layer-providers.md#push-a-layer-through-a-file)).
+- **An example provider: omp usage.** `omp/stats-layer.sh` sends, for each
+  project folder omp ran in, every value from omp's stats index as a col
+  (cost, sessions, failed share, change on the window before, tokens,
+  requests, last request, spend per hour or day) with totals, and reads
+  the **Window** option (24h, 7d, 30d). Install it with one symbolic link
+  to the live release
+  ([Example: omp usage](docs/reference/layer-providers.md#example-omp-usage)).
+  `OMP_STATS_NO_SYNC=1` skips its index update.
+
 ## Changes in 0.203.0
 
 - **Context counts skills and MCP servers where they come from.** A

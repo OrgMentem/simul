@@ -14,8 +14,12 @@ give lines under a folder and buttons that fill in the new-agent form, open
 a file or run the provider again (see [Items and actions](#items-and-actions)).
 
 Simul runs no provider code in its own process. A slow or broken provider
-loses only its own facts. Simul ships no providers; a provider lives in your
-config folder, so you keep it when Simul updates.
+loses only its own facts. Simul installs no providers; a provider lives in
+your config folder, so you keep it when Simul updates. Simul comes with one
+example that you can install (see [Example: omp usage](#example-omp-usage)).
+A program that Simul cannot run, or that runs on its own schedule, can
+write its layer to a file instead (see
+[Push a layer through a file](#push-a-layer-through-a-file)).
 
 ## Install a provider
 
@@ -309,6 +313,50 @@ failed run keeps the last facts, so exit with a status other than 0 when a
 read fails. Simul writes the first failure of each kind to Tern's log
 (`simul host: layer provider …`).
 
+## Push a layer through a file
+
+A program that runs on its own schedule (a CI job, a cron task, a long
+check) can write its layer to a file. Simul then runs nothing: it reads the
+file.
+
+1. Make the folder `$XDG_STATE_HOME/simul/layers` (default
+   `~/.local/state/simul/layers`).
+2. Write `<id>.json` there, with the same id rules as a provider. The
+   content is one answer, as in [The answer](#the-answer), version `1` or
+   `2`. Give it facts for every folder you want to show.
+3. To change the facts, write the file again. Write a temporary file in
+   the same folder and rename it over the old one, so Simul never reads a
+   half-written file.
+
+Simul looks at the folder every 30 seconds and reads each file again (a
+symbolic link works). A file that did not change is not read as new facts.
+Its layer gets a chip like a provider's. The 8 layers include these, and a
+provider program that has not answered yet keeps its place: a new file
+waits until a place is free. When you delete the file, its chip goes.
+
+A pushed layer differs from a provider in these ways:
+
+- It gets no request, so it has no `context` and no `options`, and `every`
+  and `wants` do nothing.
+- It cannot fill the **forge** chip.
+- Simul cannot run it again, so it shows no `refresh` actions. `draft` and
+  `open` actions work.
+- Its facts stay until you write the file again or delete it. Write the
+  file again when your facts change.
+
+If the file is over 1 MiB, cannot be read within 5 seconds, or is not an
+answer Simul accepts, Simul keeps the last facts it took from that file and
+writes the reason to Tern's log once. If a provider program has the same
+id, the program wins and Simul ignores the file.
+
+```sh
+d="${XDG_STATE_HOME:-$HOME/.local/state}/simul/layers"
+mkdir -p "$d"
+jq -n '{ simul_layer: 1, label: "CI", icon: "flag",
+  dirs: { "/Users/me/code/app": { bits: [{ text: "build red", tone: "bad" }] } } }' >"$d/.ci.tmp"
+mv "$d/.ci.tmp" "$d/ci.json"
+```
+
 ## Example: TODO markers
 
 This provider counts the `TODO` and `FIXME` lines in each git folder. It
@@ -332,3 +380,34 @@ Test a provider before you install it:
 ```sh
 echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | ./todo.sh | jq .
 ```
+
+## Example: omp usage
+
+Simul comes with a provider for omp's usage, from omp's stats index
+(`~/.omp/stats.db`). For each project folder that omp ran in, it sends
+every value it has as a col: the cost, sessions, the share of failed
+requests, the change in cost on the window before, tokens, requests, the
+last request, and the spend per hour or per day. It also sends the totals
+over all folders. Its card is bars of the cost, and its row shows the cost
+and the sessions until you pick other values in its sheet. Its option
+**Window** (`24h`, `7d` or `30d`, default `7d`) is a row of buttons in the
+sheet.
+
+It needs `sqlite3` and `jq`. Each run first brings omp's index up to date
+(`omp stats --summary`, at most 20 seconds; this needs `omp` and `timeout`
+on the `PATH`, else the facts are as old as the index), then reads it
+read-only. A folder's sessions are the ones omp stored for that exact
+folder: a session started in a subfolder or in a worktree elsewhere counts
+there.
+
+Install it with one symbolic link to the live release, so that it follows
+Simul's updates:
+
+```sh
+d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
+mkdir -p "$d"
+ln -s ~/.local/share/tern-plugins/simul/current/omp/stats-layer.sh "$d/omp"
+```
+
+The chip **omp 7d** shows within 30 seconds. To remove the layer, delete
+the link.

@@ -72,6 +72,10 @@ local own_have_forge = false
 local own_forge_dirs: { [string]: boolean } = {}
 -- Each provider's forge counts, by provider id, then folder.
 local provider_forge: { [string]: { [string]: C.LayerForge } } = {}
+-- The git facts of the providers' own git read (the host's context_git,
+-- while the git chip is off); never the git chip's facts, so neither read
+-- overwrites the other.
+local context_git: { [string]: C.LayerGit } = {}
 
 -- Whether `name` can be a provider's id: its file name before the first dot,
 -- lower case, not a built-in chip's name.
@@ -565,6 +569,8 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 	local out: { [string]: any } = {}
 	local key: { string } = {}
 	local past_now: { [string]: { C.PastSession } } = if table.find(p.wants, "past") ~= nil then past(os.time()) else {}
+	-- The git chip's facts while it is on, else the providers' own read.
+	local git_facts = if (Layers.wanted()).git then store.git else context_git
 	for _, kind in p.wants do
 		table.insert(key, kind)
 		local part: { [string]: any } = {}
@@ -580,7 +586,7 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 				part[dir] = n
 				table.insert(key, string.format("l%s|%d|%d|%d", dir, n.needs, n.working, n.idle))
 			elseif kind == "git" then
-				local g = store.git[dir]
+				local g = git_facts[dir]
 				if g ~= nil then
 					part[dir] = { branch = g.b, default = g.def, changed = g.d, ahead = g.a, last_commit = g.t }
 					table.insert(key, string.format("g%s|%s|%s|%d|%d|%d", dir, g.b, tostring(g.def), g.d, g.a, g.t))
@@ -641,6 +647,23 @@ function Layers.reset()
 	wants = {}
 	own_forge, own_have_forge, own_forge_dirs = {}, false, {}
 	provider_forge = {}
+	context_git = {}
+end
+
+-- Takes the providers' own git read (tools/layers.sh asked for git only):
+-- its entries, checked, replace the last read's.
+function Layers.set_context_git(raw: any)
+	if type(raw) ~= "table" or type(raw.git) ~= "table" then
+		return
+	end
+	local git: { [string]: C.LayerGit } = {}
+	for dir, entry in raw.git do
+		local g = if type(dir) == "string" then git_of(entry) else nil
+		if g ~= nil then
+			git[dir] = g
+		end
+	end
+	context_git = git
 end
 
 return Layers

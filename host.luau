@@ -2622,13 +2622,7 @@ local function run_layers(now: number)
 			for _, dir in dirs do
 				table.insert(git_args, dir)
 			end
-			spawn_layers(git_args, function(raw: any)
-				-- The git chip came on meanwhile: its own read owns the facts.
-				if (Layers.wanted()).git then
-					return
-				end
-				Layers.merge(raw, { git = true, forge = false, repos = false, dirs = dirs })
-			end, context_git)
+			spawn_layers(git_args, Layers.set_context_git, context_git)
 		end
 	end
 	if layers_busy then

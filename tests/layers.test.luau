@@ -334,7 +334,8 @@ do
 	check("context: a provider that wants nothing gets none", Layers.context("plain", { "/work/a" }, past) == nil and Layers.provider("plain").wants == nil)
 	Layers.provider_take("ctx", { simul_layer = 1, label = "Ctx", wants = { "past", "lanes", "weather", "git", "lanes", 3 } }, false)
 	check("context: known kinds only, once each, sorted", table.concat(Layers.provider("ctx").wants :: { string }, ",") == "git,lanes,past")
-	Layers.merge({ git = { ["/work/a"] = { b = "topic", def = false, d = 2, a = 1, t = 400 } } }, { git = true, forge = false, repos = false })
+	Layers.set_context_git({ git = { ["/work/a"] = { b = "topic", def = false, d = 2, a = 1, t = 400 } } })
+	Layers.merge({ git = { ["/work/a"] = { b = "chip", def = false, d = 9, a = 0, t = 1 } } }, { git = true, forge = false, repos = false })
 	Layers.want(1, { ctx = true }, { "/work/a", "/work/b" }, { ["/work/a"] = { needs = 1, working = 0, idle = 2 } })
 	Layers.want(2, { ctx = true }, { "/work/a" }, { ["/work/a"] = { needs = 0, working = 3, idle = 1 } })
 	local ctx, key = Layers.context("ctx", { "/work/a", "/work/b" }, past)
@@ -343,6 +344,10 @@ do
 		a.needs == 1 and a.working == 3 and a.idle == 2 and (ctx :: any).lanes["/work/b"].needs == 0)
 	local g = (ctx :: any).git["/work/a"]
 	check("context: git names its fields", g.branch == "topic" and g.default == false and g.changed == 2 and g.ahead == 1 and g.last_commit == 400 and (ctx :: any).git["/work/b"] == nil)
+	Layers.want(3, { git = true }, {})
+	local chip = Layers.context("ctx", { "/work/a" }, past)
+	check("context: with the git chip on, git comes from the chip's read; else from the providers' own", (chip :: any).git["/work/a"].branch == "chip")
+	Layers.want(3, nil)
 	local p = (ctx :: any).past["/work/a"]
 	check("context: past gives the count and the last session", p.sessions == 2 and p.last_at == 500 and p.last_title == "Fix the build")
 	local _, same = Layers.context("ctx", { "/work/a", "/work/b" }, past)

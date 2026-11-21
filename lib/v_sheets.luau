@@ -304,14 +304,14 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.button("close", "Close", "settings-close", { class = "ar-pref-close" }),
 		}
 		else { U.button("close", "Close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
+	-- Only an open field says its keys (what esc does to the text you typed
+	-- is not visible). Browsing needs no words: the rows, tabs and Close say it.
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
 		elseif areas_field then "⏎ saves · esc stops editing"
 		elseif model_field then "↑↓ choose · ⏎ picks · esc stops"
-		elseif page == 3 then "A tap edits a line · esc closes"
-		elseif page == 4 then "esc closes"
-		else "↑↓ choose · ⏎ changes · esc closes"
-	table.insert(buttons, 1, U.text("ar-sheet-note", note, "note"))
+		else nil
+	if note ~= nil then table.insert(buttons, 1, U.text("ar-sheet-note", note, "note")) end
 	local tabs = {}
 	for i, title in Sheets.pages(ctx) do
 		local children = {}
@@ -327,7 +327,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local side = if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then "bottom" else "right"
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == 4 then 1 else 0.85) else "lg",
-		head = "Settings", icon = "sliders", meta = if page == 4 then nil else "Shared by every window; a change applies within a few seconds",
+		head = "Settings", icon = "sliders",
 		foot = "layer.scrim.sheet.foot",
 	}, {
 		U.div("ar-pref-content", {

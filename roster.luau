@@ -400,6 +400,7 @@ end
 
 
 local refilter: (Roster) -> ()
+local want_layers: (Roster) -> ()
 local remove_record: (Roster, string) -> ()
 
 -- Reads the shared settings; a change the user just made shows at once and
@@ -578,6 +579,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	if (roster :: any).focus_order then
 		(roster :: any).focus_order = nil
 		roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else list)
+		want_layers(roster)
 	end
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
@@ -1119,7 +1121,7 @@ end
 -- The host polls only the layers and project folders an open roster needs.
 -- The agents in each folder by lane go with them, for the providers that
 -- ask for them (Layers.context).
-local function want_layers(roster: Roster)
+function want_layers(roster: Roster)
 	local on: { [string]: boolean } = {}
 	for name, v in roster.ui.layers or {} do
 		on[name] = v == true
@@ -1139,7 +1141,12 @@ local function want_layers(roster: Roster)
 	local dirs: { string } = {}
 	local repo_dirs: { [string]: boolean }?
 	local lanes: { [string]: C.LayerLanes } = {}
-	for _, project in Model.projects(list, os.time(), if roster.repo_names then roster.repo_names.named else nil) do
+	local now = os.time()
+	local raw = Model.projects(list, now, if roster.repo_names then roster.repo_names.named else nil)
+	local focus = (roster :: any).focus_folders
+	local area_ctx: Projects.AreaCtx = { list = list, focus_view = roster.focus_view, focus_folders = if focus then focus.folders else nil, focus_areas_file = if focus then focus.reg else nil }
+	local areas: { [string]: string } = {}
+	for _, project in raw do
 		local cwd = project.cwd
 		if cwd ~= nil and cwd ~= "" then
 			table.insert(dirs, cwd)
@@ -1154,8 +1161,19 @@ local function want_layers(roster: Roster)
 			lanes[cwd] = n
 		end
 	end
+	-- Keep polling all folders, but describe the cards the area focus shows.
+	local scope: C.List? = (roster :: any).focus_scope
+	local shown = if scope ~= nil and scope ~= list then Model.projects(scope, now, roster.repo_projects) else raw
+	local carded: { [string]: boolean } = {}
+	for _, project in shown do
+		local cwd = project.cwd
+		if cwd ~= nil and cwd ~= "" then
+			if areas[cwd] == nil then areas[cwd] = Projects.area_for(area_ctx, project) end
+			if not project.repo then carded[cwd] = true end
+		end
+	end
 	Past.want(roster.pane, dirs)
-	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs)
+	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs, areas, carded)
 end
 
 -- A session being resumed gives way to its agent's own line once the list
@@ -4727,6 +4745,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if Search.Focus.change(roster, act, value) then
 			Lanes.release(ui)
 			refilter(roster)
+			want_layers(roster)
 		end
 		return
 	end
@@ -6568,9 +6587,25 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/layer_act").run(ev.act, ev.value, {
-			columns = function(): { any } return Projects.columns(ctx_of(roster)) end,
-			open_new = function(cwd: string, prompt: string?) open_sheet(roster, "new", cwd, prompt) end,
+			columns = function(): { any }
+				return if rosters[roster.pane] == roster then Projects.columns(ctx_of(roster)) else {}
+			end,
+			open_new = function(cwd: string, prompt: string?, deferred: boolean?)
+				if deferred and (rosters[roster.pane] ~= roster or roster.excess or roster.ui.view ~= "projects"
+					or roster.ui.sheet ~= nil or roster.ui.page ~= nil or roster.ui.editing ~= nil) then return end
+				open_sheet(roster, "new", cwd, prompt)
+				if deferred then roster.cx:render() end
+			end,
 			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
+			-- The cards this roster shows (its area focus applied).
+			shown = function(cwd: string): boolean
+				local scope: C.List? = (roster :: any).focus_scope or roster.list
+				if scope == nil then return false end
+				for _, project in Model.projects(scope, os.time(), roster.repo_projects) do
+					if project.cwd == cwd then return true end
+				end
+				return false
+			end,
 		}) then
 			cx:render()
 			return

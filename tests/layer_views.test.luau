@@ -104,7 +104,7 @@ do
 	Sheet.act(mac, "layers", "toggle")
 	check("on the Mac a pen turns the chips into that layer's sheet, and names it for the scroll", Sheet.act(mac, "layer-edit", "tracker") == "tracker" and mac.layer_edit == "tracker" and mac.layers_open == true)
 	check("a choice in the open sheet is stored and scrolls its card", Sheet.act(mac, "layer-view", "tracker:shape:table") == "tracker" and mac.layer_views.tracker.shape == "table")
-	check("a choice for another layer scrolls nothing", Sheet.act(mac, "layer-view", "git:head:changed") == nil and mac.layer_views.git.head[1] == "changed")
+	check("a choice for another layer scrolls nothing", Sheet.act(mac, "layer-view", "git:shape:table") == nil and mac.layer_views.git.shape == "table")
 	check("a malformed choice is ignored", Sheet.act(mac, "layer-view", "tracker:shape") == nil and Sheet.act(mac, "layer-view", "tracker:shape:pie") == nil and mac.layer_views.tracker.shape == "table")
 	check("Esc goes back to the chips, then closes them", Sheet.escape(mac) and mac.layer_edit == nil and mac.layers_open == true and Sheet.escape(mac) and mac.layers_open == nil and not Sheet.escape(mac))
 	Sheet.act(mac, "layers", "toggle")
@@ -167,6 +167,83 @@ do
 	check("Esc ends reorder mode before it closes the chips", Sheet.escape(mac.ui) and mac.ui.layers_reorder == nil and mac.ui.layers_open == true)
 	Sheet.act(mac.ui, "layers", "reorder")
 	check("closing the chips ends reorder mode", Sheet.act(mac.ui, "layers", "close") == nil and mac.ui.layers_reorder == nil)
+end
+
+do
+	local Layers = require("../lib/layers")
+	Layers.provider_take("usage", {
+		simul_layer = 1, label = "Usage", options = { window = { values = { "24h", "7d", "30d" }, default = "7d" } },
+	}, false)
+	local ui = { layer_views = { usage = { opts = { window = "30d" } } } }
+	local col = { id = "usage", cols = {}, view = {}, slots = { head = {}, row = {} }, fact_cols = {}, cells = {}, options = (Layers.provider("usage") :: any).options }
+	local function highlight(): string
+		local root = U.div("root", Sheet.rows(ui, col), "root")
+		return Fake.text(Fake.by_class(Fake.by_key(root, "opt-window"), "is-on")[1])
+	end
+	local function start_run()
+		local sent = Layers.options("usage")
+		Layers.run_started("usage", sent)
+	end
+	check("no full run yet: no button claims its value was sent", highlight() == "")
+	start_run()
+	Layers.want(12, { usage = true }, {}, nil, { usage = ui.layer_views.usage.opts })
+	Layers.want(3, { usage = true }, {}, nil, { usage = { window = "24h" } })
+	check("during the 7d run a queued 24h does not light up in another sheet", highlight() == "7d")
+	Layers.want(3, { usage = true }, {}, nil, { usage = { window = "30d" } })
+	check("replacing the queued choice does not change the last run", highlight() == "7d")
+	start_run()
+	check("both panes can now show the dispatched 30d instead of the skipped 24h", highlight() == "30d")
+	Layers.want(3, { usage = true }, {}, nil, { usage = { window = "24h" } })
+	start_run()
+	check("the higher pane highlights the value sent for the lower pane, not its saved value", highlight() == "24h")
+	Layers.want(3, nil)
+	check("closing the lower pane does not claim a new run", highlight() == "24h")
+	start_run()
+	check("the next run uses the surviving pane's choice", highlight() == "30d")
+	Layers.provider_drop("usage")
+	check("a reinstalled provider cannot inherit an old highlight", Layers.last_options("usage") == nil)
+end
+
+do
+	local ui: any = {}
+	local col: any = { id = "p", view = { facts = { "b", "c" } }, cols = {}, cells = {}, fact_cols = {} }
+	for _, id in { "a", "b", "c", "d", "e" } do table.insert(col.fact_cols, { id = id, label = id }) end
+	col.slots = LayerViews.slots(ui, col)
+	local root = U.div("root", Sheet.rows(ui, col), "root")
+	local function click(id: string, box: string)
+		local button = Fake.by_key(Fake.by_key(root, "f-" .. id), box) :: Fake.Node
+		local act, value = string.match(Fake.act(button) :: string, "^([^=]+)=(.*)$")
+		Sheet.act(ui, act :: string, value :: string)
+	end
+	click("b", "r")
+	click("a", "r")
+	check("two row clicks from one frame preserve the removal and the addition", list(LayerViews.slots(ui, col).row) == "a,c")
+	for _, id in { "e", "d", "c", "b", "a" } do click(id, "h") end
+	check("header clicks from one frame keep the first four choices in fact order", list(LayerViews.slots(ui, col).head) == "b,c,d,e")
+	click("b", "h")
+	click("b", "h")
+	check("two clicks on the same box restore its state", list(LayerViews.slots(ui, col).head) == "b,c,d,e")
+	LayerViews.set(ui, "p", "head", "a")
+	col.slots = LayerViews.slots(ui, col)
+	root = U.div("root", Sheet.rows(ui, col), "root")
+	-- Keep the click from the old tree as a new describe drops checked A.
+	table.remove(col.fact_cols, 1)
+	Sheet.rows(ui, col)
+	click("b", "h")
+	check("clicking B after the provider drops saved A preserves A and B", list(LayerViews.slots(ui, col).head) == "a,b")
+end
+
+do
+	local col: any = { id = "git", view = {}, cols = {}, slots = { head = {}, row = {} }, fact_cols = { { id = "push", label = "To push" } },
+		cells = { ["/a"] = { vals = { push = 0 }, parts = {} }, ["/b"] = { vals = { push = 2 }, parts = { push = { text = "↑2" } } } } }
+	local function example(): string
+		return Fake.text(Fake.by_key(Fake.by_key(U.div("root", Sheet.rows({}, col), "root"), "f-push"), "x"))
+	end
+	check("a built-in example skips raw zeros for a part another folder draws", example() == "↑2")
+	col.cells["/b"] = nil
+	check("a built-in with no drawable part leaves the example blank", example() == "")
+	col.cells["/a"].parts = nil
+	check("a provider's explicit numeric zero is still a valid example", example() == "0")
 end
 
 if failures > 0 then

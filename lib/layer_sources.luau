@@ -8,22 +8,20 @@
 -- Pure: no tern, no I/O.
 --
 -- What the built-ins still do that the provider contract cannot say yet:
--- a fact's `act`, `kind` and `weight`; ready facts by id (`parts`);
--- `default_on` and `own_rows` (agents, history); an answer's `notes`.
--- lib/layers.luau drops those fields from a provider's answer.
+-- a fact's `act`; ready facts by id (`parts`); `default_on` and `own_rows`
+-- (agents, history); an answer's `notes`.
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
 
 local Sources = {}
 
--- `kind`: a built-in fact's own look (branch, dirty, push, pr, issue, age),
--- as the CSS class `is-<kind>`; `tone` as a provider's (bad, warn, accent,
--- strong).
-export type Bit = { text: string, tone: string?, kind: string? }
+-- `kind`: a named fact look (branch, dirty, push, pr, issue, age);
+-- `tone`: bad, warn, accent or strong.
+export type Bit = C.LayerBit
 -- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
--- tones, items, actions), plus what only a built-in gives: `act` (what a
--- tap does; nil: the project's page), `weight` (nil: from the worst tone,
--- Facts.weight) and `parts` (its facts by id, ready to draw: you pick them
+-- tones, weight, items, actions), plus what only a built-in gives: `act`
+-- (what a tap does; nil: the project's page) and `parts` (its facts by id,
+-- ready to draw: you pick them
 -- as a provider's values). `items`: lines under the folder (Health's
 -- failing checks); `actions`: buttons at its line. A provider gives them
 -- since `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17).

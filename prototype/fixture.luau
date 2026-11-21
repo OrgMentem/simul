@@ -847,6 +847,7 @@ function fixture.layer_tick(Layers: any)
 	local opts, key = Layers.options("omp")
 	if key == omp_seen then return end
 	omp_seen = key
+	Layers.run_started("omp", opts)
 	local dirs: { string } = {}
 	for name in OMP_USE do table.insert(dirs, "/work/" .. name) end
 	table.sort(dirs)

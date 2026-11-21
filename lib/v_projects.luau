@@ -91,7 +91,8 @@ type Group = { name: string, boxes: { Box }, other: { C.ClosedSession }? }
 -- deepest-first membership. Reuse the roster cache when it is available.
 local areas_file_text: string? = nil
 local areas_file: Areas.AreasFile? = nil
-local function group_areas_file(ctx: C.ViewCtx): Areas.AreasFile
+export type AreaCtx = { list: C.List?, focus_areas_file: any?, focus_view: C.RosterFocus?, focus_folders: { [string]: { string } }? }
+local function group_areas_file(ctx: AreaCtx): Areas.AreasFile
 	if ctx.focus_areas_file ~= nil then return ctx.focus_areas_file end
 	local text = if ctx.list ~= nil then ctx.list.focus_areas_file else nil
 	if areas_file == nil or areas_file_text ~= text then
@@ -100,7 +101,7 @@ local function group_areas_file(ctx: C.ViewCtx): Areas.AreasFile
 	return areas_file :: Areas.AreasFile
 end
 
-local function group_of(ctx: C.ViewCtx, reg: Areas.AreasFile, areas: { [string]: boolean }): string
+local function group_of(ctx: AreaCtx, reg: Areas.AreasFile, areas: { [string]: boolean }): string
 	local view = if ctx.focus_view ~= nil then ctx.focus_view.areas else nil
 	local first: string? = nil
 	for _, area in reg.areas do
@@ -114,22 +115,30 @@ local function group_of(ctx: C.ViewCtx, reg: Areas.AreasFile, areas: { [string]:
 	return first or ""
 end
 
-local function folder_group(ctx: C.ViewCtx, reg: Areas.AreasFile, cwd: string?): string
+local function folder_group(ctx: AreaCtx, reg: Areas.AreasFile, cwd: string?): string
 	local folders = ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_areas else nil)
 	local areas: { [string]: boolean } = {}
 	for _, name in if folders ~= nil and cwd ~= nil then folders[cwd] or {} else {} do areas[name] = true end
 	return group_of(ctx, reg, areas)
 end
 
-local function project_group(ctx: C.ViewCtx, reg: Areas.AreasFile, box: Box): string
+local function project_group(ctx: AreaCtx, reg: Areas.AreasFile, project: Model.Project): string
 	-- Only a card with no live agents takes its folder's membership. In
 	-- particular, a remote agent's empty membership must not become local.
-	if #box.project.agents == 0 then return folder_group(ctx, reg, box.project.cwd) end
+	if #project.agents == 0 then return folder_group(ctx, reg, project.cwd) end
 	local areas: { [string]: boolean } = {}
-	for _, agent in box.project.agents do
+	for _, agent in project.agents do
 		for _, name in agent.areas or {} do areas[name] = true end
 	end
 	return group_of(ctx, reg, areas)
+end
+
+-- The provider request uses the same area as the card, without the empty
+-- name the card uses to draw its "No area" group.
+function Projects.area_for(ctx: AreaCtx, project: Model.Project): string?
+	if ctx.focus_areas_file == nil and (ctx.list == nil or ctx.list.focus_areas_file == nil) then return nil end
+	local name = project_group(ctx, group_areas_file(ctx), project)
+	return if name ~= "" then name else nil
 end
 
 -- Cards go into COLUMNS columns, each into the shortest so far (user,
@@ -161,7 +170,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 				if not carded[project.cwd] then
 					table.insert(folders, project.cwd)
 					-- The card's area, as layer_render groups its lines.
-					if reg ~= nil then areas[project.cwd] = project_group(ctx, reg, { project = project } :: any) end
+					if reg ~= nil then areas[project.cwd] = project_group(ctx, reg, project) end
 				end
 				carded[project.cwd] = true
 				local n = lanes[project.cwd] or { needs = 0, working = 0, idle = 0 }
@@ -213,7 +222,13 @@ local function bit_nodes(cell: Facts.Cell): { any }
 	local out: { any } = {}
 	for i, b in cell.bits do
 		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "")
-		table.insert(out, U.text(class, b.text, BIT_KEY[b.kind or ""] or tostring(i)))
+		local key = BIT_KEY[b.kind or ""]
+		if key ~= nil then
+			for j = 1, i - 1 do
+				if cell.bits[j].kind == b.kind then key = nil; break end
+			end
+		end
+		table.insert(out, U.text(class, b.text, key or tostring(i)))
 	end
 	return out
 end
@@ -440,7 +455,7 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 		local reg = group_areas_file(ctx)
 		local by: { [string]: { Box } } = {}
 		for _, box in boxes do
-			local name = project_group(ctx, reg, box)
+			local name = project_group(ctx, reg, box.project)
 			box.group = name
 			if by[name] == nil then by[name] = {} end
 			table.insert(by[name], box)
@@ -900,7 +915,7 @@ local function layer_render(ctx: C.ViewCtx): any
 		local cwd = box.project.cwd
 		if cwd ~= nil and box.project.name ~= "" and not shown[cwd] then
 			shown[cwd] = true
-			local group = if reg ~= nil then project_group(ctx, reg, box) else nil
+			local group = if reg ~= nil then project_group(ctx, reg, box.project) else nil
 			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group })
 		end
 	end

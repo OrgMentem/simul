@@ -2475,7 +2475,7 @@ end
 -- provider at a time. A provider runs outside Simul, so a slow or broken one
 -- costs only its own facts. User, 2026-11-19: rumen leaves Simul for such a
 -- provider, "so its not there for anyone else".
-type ProviderEntry = { path: string, busy: boolean, described_at: number, at: number, seen: string, context_seen: string }
+type ProviderEntry = { path: string, busy: boolean, described_at: number, at: number, seen: string, context_seen: string, context_at: number? }
 local Providers = {
 	LIST_S = 30,
 	TIMEOUT_MS = 30000,
@@ -2496,7 +2496,7 @@ end
 -- values of the options it offers (Layers.options), or nil. Any failure of
 -- a describe call removes the chip until a describe works again; a failed
 -- run keeps the last facts.
-function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?, options: { [string]: string }?)
+function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?, options: { [string]: string }?, draft: Layers.PromptRun?)
 	local forge_list = forge_dirs or {}
 	local request = {
 		simul_layer = Layers.REQUEST,
@@ -2504,10 +2504,13 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 		forge = table.move(forge_list, 1, #forge_list, 1, tern.json.array()),
 		context = context,
 		options = options,
+		act = if draft ~= nil then draft.act else nil,
 	}
 	local function refused(key: string, ...: any)
-		warn_once("provider-" .. key .. ":" .. id, "layer provider", id, ...)
-		if not full then
+		warn_once("provider-" .. (if draft then "prompt-" else "") .. key .. ":" .. id, "layer provider", id, ...)
+		if draft ~= nil then
+			Layers.finish_prompt(id, draft, nil)
+		elseif not full then
 			Layers.provider_drop(id)
 		end
 	end
@@ -2524,13 +2527,16 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 				refused("size", "answered more than 1 MiB")
 			else
 				local ok, raw = pcall(tern.json.decode, result.stdout)
-				local why = if ok then Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0) else "no JSON object"
+				local why = if not ok then "no JSON object"
+					elseif draft ~= nil then Layers.finish_prompt(id, draft, raw)
+					else Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0)
 				if why ~= nil then
 					refused("answer", "refused:", why)
 				end
 			end
 		end)
 	end)
+	if started and full then Layers.run_started(id, options) end
 	if not started then
 		entry.busy = false
 		refused("spawn", "cannot run:", tostring(err))
@@ -2570,6 +2576,10 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 			end
 		end
 	end
+	-- Read the stored probes only for providers that ask. Do not start
+	-- background probes: one folder can occupy the work queue for 90 s.
+	local probes: { [string]: any }? = nil
+	local budget: number? = nil
 	for id, entry in Providers.known do
 		if entry.busy then
 			continue
@@ -2583,27 +2593,44 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		end
 		local forge_dirs = if p ~= nil and on.forge and p.forge then Layers.forge_missing(dirs) else nil
 		local facts_dirs = if p ~= nil and on[id] then dirs else nil
+		local draft = Layers.pending_prompt(id, facts_dirs ~= nil)
 		-- A refresh action (lib/layer_act.luau) runs it at once; one asked
 		-- while nothing is asked is dropped.
-		local kicked = Layers.kicked(id)
-		if facts_dirs == nil and (forge_dirs == nil or #forge_dirs == 0) then
+		local kicked = draft == nil and Layers.kicked(id)
+		if draft == nil and facts_dirs == nil and (forge_dirs == nil or #forge_dirs == 0) then
 			-- Nothing asked: the next ask runs at once.
 			entry.seen = ""
 			continue
 		end
+		local options, options_key = Layers.options(id)
+		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n") .. "\n\n" .. options_key
+		local due = kicked or key ~= entry.seen or now - entry.at >= (p :: any).every
+		local has_probes = p ~= nil and p.wants ~= nil and table.find(p.wants, "checks") ~= nil
+		-- A summary computes the page checks. Sample it at most every 30 s
+		-- between runs. Providers with cheaper context keep the tick cadence.
+		local since = if has_probes then entry.context_at or entry.at else entry.at
+		if not due and draft == nil and (p == nil or p.wants == nil or now - since < Layers.EVERY_MIN) then continue end
 		-- A change of context alone (an agent starts, a commit lands) runs it
 		-- again, but not sooner than EVERY_MIN after the last run.
 		local context: { [string]: any }?, context_key = nil, ""
 		if facts_dirs ~= nil then
+			if has_probes and probes == nil then
+				local ok, raw = pcall(tern.kv.get, "probes_v1")
+				probes = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else {}
+				local read, settings = pcall(tern.kv.get, "settings")
+				budget = Contracts.budget(if read and type(settings) == "table" then settings else {})
+			end
 			context, context_key = Layers.context(id, facts_dirs, function(now: number)
 				return require("./lib/archive").histories(Past.view(now), now)
-			end)
+			end, probes, budget)
 		end
-		-- A changed option runs it at once, as changed folders do.
-		local options, options_key = Layers.options(id)
-		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n") .. "\n\n" .. options_key
+		if draft ~= nil then
+			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options, draft)
+			continue
+		end
+		entry.context_at = now
 		local moved = context_key ~= entry.context_seen and now - entry.at >= Layers.EVERY_MIN
-		if kicked or key ~= entry.seen or moved or now - entry.at >= (p :: any).every then
+		if due or moved then
 			entry.seen, entry.context_seen, entry.at = key, context_key, now
 			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options)
 		end

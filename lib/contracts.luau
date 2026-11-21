@@ -2060,7 +2060,7 @@ export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number, s: number?, l: string? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
-export type LayerBit = { text: string, tone: string? }
+export type LayerBit = { text: string, tone: string?, kind: string? }
 -- What a layer can give besides its bits (docs/reference/layer-providers.md,
 -- "Values and views"), for the
 -- shapes its card can take. LayerCol: a value per folder in `vals`, `kind`
@@ -2093,12 +2093,12 @@ export type LayerBit = { text: string, tone: string? }
 -- LayerItem: a line under a folder: its text, an optional second line, a
 -- tone and its own actions. `key` is stable while the item stands (the act
 -- names it).
-export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, cwd: string?, path: string?, key: string? }
+export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, key: string? }
 export type LayerItem = { key: string, text: string, sub: string?, tone: string?, actions: { LayerAction }? }
 export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, mark: { value: number, label: string }? }
-export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, actions: { LayerAction }? }
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, actions: { LayerAction }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {
 	id: string,

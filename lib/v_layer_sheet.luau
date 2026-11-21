@@ -25,6 +25,7 @@
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
 local Shapes = require("./v_layer_shapes")
+local Values = require("./v_layer_values")
 local Top = require("./v_top")
 local U = require("./ui")
 
@@ -69,7 +70,7 @@ function Sheet.rows(ui: any, col: any): { any }
 	if #kids > 1 then
 		table.insert(out, U.el("div", { key = "card", class = "ar-lrowe", title = "Its card in cards by layer" }, kids))
 	end
-	for _, row in require("./v_layer_values").rows(ui, col) do table.insert(out, row) end
+	for _, row in Values.rows(ui, col) do table.insert(out, row) end
 	return out
 end
 
@@ -226,6 +227,9 @@ function Sheet.act(ui: any, act: string, value: string): string?
 	if act == "layer-view" then
 		local id, what, arg = string.match(value, "^([^:]+):(%a+):(.*)$")
 		if id == nil or what == nil or arg == nil then return nil end
+		if what == "head" or what == "row" then
+			return if Values.toggle(ui, id, what, arg) and ui.layer_edit == id then id else nil
+		end
 		if LayerViews.set(ui, id, what, arg) and ui.layer_edit == id then return id end
 		return nil
 	end

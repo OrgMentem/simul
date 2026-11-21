@@ -417,6 +417,78 @@ do
 	check("context: a run without wants keeps what the describe answer asked for", table.concat(Layers.provider("ctx").wants :: { string }, ",") == "git,lanes,past")
 end
 
+do
+	Layers.reset()
+	local app, repo = "/private/tmp/app", "/work/repo"
+	local dirs = { app, repo }
+	local probe: any = { total = 100, at = 77, ok = true, baseline = 70, config_here = true }
+	local probes = { ["/tmp/app"] = probe }
+	Layers.provider_take("ctx", { simul_layer = 2, label = "Ctx", wants = { "areas", "checks", "carded" } }, false)
+	Layers.want(1, { ctx = true }, dirs, nil, nil, { [repo] = true }, { [app] = "apps" })
+	local function snapshot(budget: number?): (any, string)
+		return Layers.context("ctx", dirs, function() error("unexpected past read") end, probes, budget)
+	end
+	local ctx, key = snapshot(nil)
+	local summary = ctx.checks[app]
+	check("context: only completed probe summaries, keyed by the request folder", summary ~= nil and summary.total == 100
+		and summary.shared == 70 and summary.own == 30 and summary.above == 0 and summary.at == 77
+		and summary.failing == 0 and summary.baseline == nil and summary.config_here == nil and ctx.checks[repo] == nil)
+	check("context: a repo-only folder is not carded; omit folders with no area", ctx.carded[app] == true and ctx.carded[repo] == false
+		and ctx.areas[app] == "apps" and ctx.areas[repo] == nil)
+	local over, budget_key = snapshot(99)
+	check("context: a changed check count changes the key without a new probe", over.checks[app].failing == 1 and budget_key ~= key)
+	probe.busy = true
+	local busy, busy_key = snapshot(nil)
+	check("context: a running probe gives no summary", busy.checks[app] == nil and busy_key ~= key)
+	probe.busy = nil
+	Layers.want(2, { ctx = true }, { repo }, nil, nil, nil, { [app] = "other" })
+	local promoted, promoted_key = snapshot(nil)
+	check("context: a card on another roster takes priority", promoted.carded[repo] and promoted_key ~= key)
+	Layers.want(1, { ctx = true }, dirs, nil, nil, { [repo] = true }, { [app] = "tools" })
+	local moved, moved_key = snapshot(nil)
+	check("context: the lowest roster's named area wins and a move changes the key", moved.areas[app] == "tools" and moved_key ~= promoted_key)
+end
+
+do
+	Layers.reset()
+	local raw = answer()
+	raw.simul_layer = 2
+	local a = raw.dirs["/work/a"]
+	a.weight = 0
+	a.bits = { { text = "first", kind = "branch" }, { text = "second", kind = "branch", tone = "bad" }, { text = "plain", kind = "nonsense" } }
+	raw.dirs["/work/b"] = { bits = { { text = "review", kind = "pr" } }, weight = 3 }
+	local run = { kind = "draft", key = "explain", prompt_from = "run" }
+	raw.actions = { run }
+	a.actions = { { kind = "draft", prompt_from = "run" }, run }
+	a.items = { { key = "issue", text = "Issue", actions = { run } } }
+	Layers.provider_take("tracker", raw, true)
+	local p = Layers.provider("tracker") :: any
+	local Facts = require("../lib/facts")
+	local col = Facts.columns({ layers = Layers.view(), on = { agents = false, history = false, tracker = true }, now = 1 } :: any)[1]
+	local lines = Facts.lines(col, { "/work/a", "/work/b" })
+	check("v2: an explicit weight, even zero, takes priority over a bit tone", lines[1].cwd == "/work/b" and lines[2].cell.weight == 0)
+	require("../lib/ui").use(require("./helpers/fake_ui").ui)
+	local nodes = require("../lib/v_projects").bit_nodes(col.cells["/work/a"])
+	check("v2: repeated looks draw both bits with distinct keys; an unknown look stays plain",
+		nodes[1].p.class == "ar-lb is-branch" and nodes[2].p.class == "ar-lb is-branch is-bad"
+		and nodes[1].p.key == "br" and nodes[2].p.key ~= "br" and nodes[3].p.class == "ar-lb")
+	check("v2: a deferred draft needs a key, even on a folder", #p.dirs["/work/a"].actions == 1 and p.dirs["/work/a"].actions[1].key == "explain"
+		and p.actions[1].prompt_from == "run" and p.dirs["/work/a"].items[1].actions[1].prompt_from == "run")
+	for _, bad in { 0.5, -1, 4, "3" } do
+		a.weight = bad
+		Layers.provider_take("tracker", raw, true)
+		check("v2: an invalid weight falls back to the tone: " .. tostring(bad), (Layers.provider("tracker") :: any).dirs["/work/a"].weight == nil)
+	end
+	Layers.provider_take("tracker", raw, true, nil, true, true)
+	local pushed = Layers.provider("tracker") :: any
+	check("pushed: a deferred draft is absent at every level", pushed.actions == nil and pushed.dirs["/work/a"].actions == nil
+		and pushed.dirs["/work/a"].items[1].actions == nil)
+	raw.simul_layer = 1
+	Layers.provider_take("tracker", raw, true)
+	local legacy = (Layers.provider("tracker") :: any).dirs["/work/b"]
+	check("v1: kind and weight do not change the legacy look or order", legacy.bits[1].kind == nil and legacy.weight == nil)
+end
+
 -- Version 2: items, actions, a stacked col and a mark; version 1 drops them.
 do
 	Layers.reset()

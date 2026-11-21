@@ -146,17 +146,10 @@ local function picked_bits(pick: { string }, cols: { C.LayerCol }, fact: Sources
 	return if #out > 0 then out else nil
 end
 
--- One folder's facts as a cell; with no weight, the worst tone's. `pick`:
--- the facts of its row and line, else its own bits; a folder with none of
--- them has no row facts (a built-in's or a provider's with values), unless
--- it gives only bits. `head`: the facts of its widget beside the name, else
--- none.
-local function cell_of(src: Sources.Source, fact: Sources.Fact, cols: { C.LayerCol }, pick: { string }?, head: { string }, now: number): Cell
-	local bits = fact.bits
-	if pick ~= nil then
-		local picked = picked_bits(pick, cols, fact, now)
-		bits = picked or (if fact.parts ~= nil or fact.vals ~= nil then {} else fact.bits)
-	end
+-- One folder's facts. Both project rows and list cards draw these exact
+-- bits; an unrelated own bit cannot stand in for a missing picked value.
+local function cell_of(src: Sources.Source, fact: Sources.Fact, cols: { C.LayerCol }, pick: { string }, head: { string }, now: number): Cell
+	local bits = picked_bits(pick, cols, fact, now) or {}
 	return {
 		bits = bits,
 		title = fact.title or default_title(src.label, bits),
@@ -173,15 +166,6 @@ local function cell_of(src: Sources.Source, fact: Sources.Fact, cols: { C.LayerC
 end
 
 local LIST_VIEW: C.LayerView = { shape = "list" }
-
--- The facts of `slot` but the pseudo one (LayerViews.LINES).
-local function real(slot: { string }): { string }
-	local out: { string } = {}
-	for _, id in slot do
-		if id ~= LayerViews.LINES then table.insert(out, id) end
-	end
-	return out
-end
 
 -- Every source in your order (LayerViews.ordered), else the sources' own
 -- (Sources.list): agents, history, git, the providers by id, forge.
@@ -216,10 +200,9 @@ function Facts.columns(input: Inputs): { Column }
 		local cols = answer.cols or {}
 		local view = answer.view or LIST_VIEW
 		local slots = LayerViews.slots(ui, { id = src.id, own_rows = src.own_rows, view = view })
-		-- A layer only in the header (or off) keeps its own facts on its line.
-		local row = real(slots.row)
-		local pick = if #row > 0 then row else view.facts
+		-- An empty project row does not hide the layer card's facts.
 		local fact_cols = answer.fact_cols or cols
+		local pick = LayerViews.row_facts(slots.row, view.facts, fact_cols, true)
 		local cells: { [string]: Cell } = {}
 		for cwd, fact in answer.dirs do
 			cells[cwd] = cell_of(src, fact, fact_cols, pick, slots.head, input.now)

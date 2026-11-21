@@ -265,6 +265,57 @@ do
 	check("act: a keyed action is not found by its place", LayerAct.run("layer-act", "health|/a|worktrees|1", hooks) and #drafted == 2)
 end
 
+do
+	local Layers = require("../lib/layers")
+	local opened: { string } = {}
+	local run = { kind = "draft", prompt_from = "run", key = "fix" }
+	local actions = { run }
+	local provider = { simul_layer = 2, label = "CI" }
+	Layers.provider_take("ci", provider, true)
+	local hooks: LayerAct.Hooks = {
+		columns = function() return { { id = "ci", cells = { ["/work/a"] = { items = { { key = "a|b", actions = actions } } } } } } end,
+		open_new = function(cwd, prompt) table.insert(opened, cwd .. ":" .. tostring(prompt)) end,
+		open_file = function() error("unexpected open") end,
+	}
+	local function tap(): Layers.PromptRun
+		LayerAct.run("layer-act", "ci|/work/a|a%7Cb|kfix", hooks)
+		return assert(Layers.pending_prompt("ci", true))
+	end
+	local first = tap()
+	check("act: a double tap asks once and carries the decoded item, folder and action key",
+		tap() == first and first.act.item == "a|b" and first.act.dir == "/work/a" and first.act.key == "fix" and #opened == 0)
+	actions = {}
+	check("act: a facts run that removed the keyed draft cancels the queued tap", Layers.pending_prompt("ci", true) == nil)
+	actions = { run }
+	check("act: adding the draft back does not revive the old tap", Layers.pending_prompt("ci", true) == nil)
+	tap()
+	check("act: turning the chip off drops the tap even if its old facts remain",
+		Layers.pending_prompt("ci", false) == nil and Layers.pending_prompt("ci", true) == nil and #opened == 0)
+	for _, raw in { {}, { simul_layer = 2, prompt = "  " }, { simul_layer = 2, prompt = "yes", cwd = "relative" } } do
+		check("act: a refused answer opens nothing and frees the provider", Layers.finish_prompt("ci", tap(), raw) ~= nil and #opened == 0 and Layers.pending_prompt("ci", true) == nil)
+	end
+	Layers.finish_prompt("ci", tap(), { simul_layer = 2, prompt = "  one\r\ntwo\003three  " })
+	check("act: a deferred draft uses the tapped folder and validates the prompt", opened[1] == "/work/a:one\ntwo three")
+	local gone = tap()
+	Layers.provider_drop("ci")
+	Layers.provider_take("ci", provider, true)
+	local active = tap()
+	Layers.finish_prompt("ci", gone, { simul_layer = 2, prompt = "stale" })
+	Layers.finish_prompt("ci", active, { simul_layer = 2, prompt = "fresh", cwd = "/work/b" })
+	check("act: a late answer cannot deliver or consume another request; an absolute answer cwd wins", #opened == 2 and opened[2] == "/work/b:fresh")
+	local card = true
+	hooks.shown = function(cwd) return card and cwd == "/work/a" end
+	local hidden = tap()
+	card = false
+	check("act: a waiting draft whose card a focus change hid is dropped", Layers.pending_prompt("ci", true) == nil and hidden ~= nil)
+	card = true
+	local late = tap()
+	actions = {}
+	Layers.finish_prompt("ci", late, { simul_layer = 2, prompt = "late" })
+	check("act: an answer that lands after its action went opens nothing", #opened == 2)
+	actions = { run }
+end
+
 if failures > 0 then
 	error(tostring(failures) .. " check(s) failed")
 end

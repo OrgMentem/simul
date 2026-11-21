@@ -54,9 +54,8 @@ standard input:
 }
 ```
 
-- `simul_layer`: the request's version, `1`. The request has the same
-  shape in both contract versions. A provider may answer with version `1`
-  or `2`.
+- `simul_layer`: the request's version, `1`. A provider may answer with
+  version `1` or `2`. A [draft request](#request-a-draft-on-tap) also has `act`.
 - `dirs`: up to 64 project folders across all open rosters, as absolute paths.
   Folders with an agent or a named Tern session come first. Folders added
   through Settings › Areas come next. Simul sorts each group by path.
@@ -107,15 +106,17 @@ The program writes one JSON object to standard output and exits 0:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `simul_layer` | yes | The contract version: `1` or `2`. Version 2 adds items, actions, stacked bars and a mark (Simul drops them from a version 1 answer). Simul refuses another number. |
+| `simul_layer` | yes | The contract version: `1` or `2`. Only version 2 supports bit looks, weights, items, actions, stacked bars and a mark. Simul refuses another number. |
 | `label` | yes | The chip's text, at most 16 characters. |
 | `icon` | no | A Tern icon name, for example `list-checks`, `bug`, `flag` or `box`: lower-case letters, digits, `-` and `:`, at most 40 characters. Default `plug`. |
 | `title` | no | The chip's tooltip, at most 200 characters. Default: the label. |
 | `every` | no | Seconds between runs while Simul asks for the provider: 30 to 3600, default 180. |
-| `wants` | no | The context Simul adds to each run's request: any of `lanes`, `git` and `past` (see [Context](#context)). Simul reads it from the describe answer and ignores other names. |
+| `wants` | no | The context Simul adds to each run's request: `lanes`, `git`, `past`, `checks`, `areas` or `carded` (see [Context](#context)). Simul reads it from the describe answer and ignores other names. |
 | `dirs` | no | Facts by absolute folder. Simul keeps every folder in the answer; a card shows the facts of its own folder. A run replaces all the facts of the last run. |
 | `dirs.*.bits` | yes, unless the folder has `vals` | One to four short facts, in the order they show. Each `text` has at most 24 characters. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
+| `dirs.*.bits[].kind` | no | Version 2. Use a built-in look: `branch`, `dirty`, `push`, `pr`, `issue` or `age`. For example, `branch` uses monospaced text. Simul ignores other names. |
+| `dirs.*.weight` | no | Version 2. An integer from 0 to 3. Cards by layer list heavier lines first, except bars, which sort by value. Without a valid weight, the strongest tone sets the weight: `bad` 3, `warn` 2, `accent` 1, otherwise 0. |
 | `dirs.*.title` | no | The line's tooltip for this provider, at most 200 characters. Default: the label and the facts. |
 | `dirs.*.quiet` | no | `true` when these facts need no look now. With cards by layer, the quiet folders share one line at the foot of the provider's card. Default `false`. |
 | `forge` | no | Its presence says the provider can fill the **forge** chip. Its values (`pr` open pull requests, `is` open issues) count only for the folders the request listed in `forge`. Simul's own forge count always wins. |
@@ -219,6 +220,14 @@ kinds in `wants` in the describe answer. Each run's request then has a
 | `lanes` | The agents in the folder by lane: `needs` (needs you), `working`, `idle`. Every folder of `dirs` has an entry. |
 | `git` | `branch`, `default` (whether it is the default branch), `changed` (changed files), `ahead` (commits to push) and `last_commit` (epoch seconds, 0 with no commit). Only git folders. While a provider that wants `git` is on, Simul reads git as if the **git** chip were on. |
 | `past` | `sessions` (past omp sessions in the folder), `last_at` (epoch seconds) and `last_title` (at most 120 characters) of the newest. Only folders with a past session. |
+| `carded` | `true` if a roster's area focus includes a project card from an agent or a session in this folder. `false` if all rosters hide the card or only a repository choice in Settings › Areas adds the folder. Every request folder has an entry. |
+| `areas` | The area's name, as the roster groups the project. Simul omits folders without a known area. When rosters have different names, the lowest pane with a name wins. |
+| `checks` | What a new agent starts with: `total` tokens and the `shared`, `above` and `own` parts. `failing` counts the checks that failed. `at` gives the time of the check in epoch seconds. Simul omits a folder if its check has not run, is running or failed to finish. |
+
+`shared` counts tokens common to projects. `above` counts what parent folders
+add, and `own` counts what this folder adds. The failing count includes the
+start budget when it is on. Asking for `checks` does not start a project
+check. Open the project page or turn on **Health** or **Context** to run one.
 
 When the context changes (an agent starts, a commit lands), Simul runs the
 provider again, but not sooner than 30 seconds after its last run.
@@ -271,7 +280,7 @@ Each action has a `kind`:
 
 | Kind | What a tap does | Fields |
 | --- | --- | --- |
-| `draft` | Opens the new-agent form in a folder with `prompt` in its field. It never sends: you read the prompt and start the agent yourself, so a draft can ask for a change that needs care. | `prompt` (at most 8000 characters; line breaks stay), `cwd` (an absolute folder; default: the folder of the line or item; required on the header). |
+| `draft` | Opens the new-agent form. You review the prompt and start the agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
 | `open` | Opens the file in Tern's editor, beside the roster. | `path` (an absolute path). Required. |
 | `refresh` | Runs the provider again at once, for all its folders. | None. |
 
@@ -289,9 +298,38 @@ Every action can also have:
   before the change never runs another action.
 
 Simul drops an action of another kind, an `open` without an absolute path,
-a `draft` whose `cwd` is not absolute, and a header `draft` without a
-`cwd`. An action with the key of an action before it in the same list is
-dropped too.
+a `draft` whose `cwd` is not absolute, and a header `draft` with an inline
+prompt but no `cwd`. It also drops a duplicate action key in the same list.
+
+#### Request a draft on tap
+
+Use `{"kind":"draft","prompt_from":"run","key":"fix","label":"Fix"}` to
+prepare the prompt when someone taps **Fix**. The key is required. Simul
+adds `act` to the usual request:
+
+```json
+{
+  "simul_layer": 1,
+  "dirs": ["/Users/me/code/app"],
+  "forge": [],
+  "act": { "key": "fix", "dir": "/Users/me/code/app", "item": "lint" }
+}
+```
+
+`dir` names the tapped folder, even if the action gives a different `cwd`.
+`item` is the item's key, or `""` on a folder line. On a card header, both
+are `""`. Return a prompt instead of a layer answer:
+
+```json
+{ "simul_layer": 2, "prompt": "Fix the lint errors.\nRun the linter after.", "cwd": "/Users/me/code/app" }
+```
+
+The reply's `cwd` overrides the action's folder. Omit it to keep that
+folder. Simul applies the same length and text rules as for an inline
+prompt, and rejects an empty reply prompt or a relative `cwd`.
+The form opens only in the roster that requested it. Simul never sends
+the prompt. It ignores repeat taps while the provider prepares one draft.
+A failed call or a timeout after 30 seconds opens nothing and keeps the facts.
 
 ## When Simul calls it
 
@@ -339,8 +377,8 @@ A pushed layer differs from a provider in these ways:
 - It gets no request, so it has no `context` and no `options`, and `every`
   and `wants` do nothing.
 - It cannot fill the **forge** chip.
-- Simul cannot run it again, so it shows no `refresh` actions. `draft` and
-  `open` actions work.
+- Simul cannot run it, so it shows no `refresh` actions or drafts with
+  `prompt_from: "run"`. Inline drafts and `open` actions work.
 - Its facts stay until you write the file again or delete it. Write the
   file again when your facts change.
 

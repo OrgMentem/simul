@@ -1,5 +1,32 @@
 # Simul changelog
 
+## Changes in 0.205.0
+
+- **More for layer providers.** A provider can ask in `wants` for
+  `checks` (what a new agent starts with in each folder, and its failing
+  check count, as the project page has them; Simul sends what it has and
+  starts no check for it), `areas` (each folder's area) and `carded`
+  (whether a window shows the folder's card). A version 2 answer can give
+  a fact a built-in look (`kind`: branch, dirty, push, pr, issue, age), a
+  folder a `weight` (its place in a list card), and a `draft` with
+  `prompt_from: "run"`: a tap runs the provider with the action and opens
+  the new-agent form with the prompt it answers, never sending it. A
+  queued draft whose button went or whose chip turned off is dropped; a
+  pushed layer cannot use it
+  ([Layer providers](docs/reference/layer-providers.md)).
+- **Layer sheets and cards, four fixes.** Every window highlights the
+  option a provider last ran with (one run serves every window); a choice
+  that waits and is then replaced never shows as active. Each Header or
+  Row box click changes one fact, so two quick clicks both stay. The
+  sheet's examples show a built-in's facts as it draws them, not raw
+  zeros. List cards draw and fold the same picked facts as tables, and a
+  folder with buttons, items, a weight, or a bad or warn fact never folds
+  into the quiet line only because its picked facts are empty.
+- **Settings without hint lines.** The sheet no longer says under its
+  title that every window shares it, and its pages no longer end in a key
+  line; the key bar, the tabs and Close (esc) say the same. Only a field
+  open for editing still names its keys (what esc does to its text).
+
 ## Changes in 0.204.0
 
 - **Push a layer through a file.** A program that runs on its own schedule

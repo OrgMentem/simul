@@ -202,8 +202,11 @@ layer's sheet. Its rows:
 - The columns row sets the layer's card in cards by layer: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card
   is one column wide.
-- A provider can offer options, such as the time window of its numbers.
-  Each option is a row of buttons. A new choice runs the provider again.
+- A provider can offer options, such as a time window. Every roster
+  highlights the value Simul sent in the last run. Before the first run,
+  no value is highlighted. If rosters choose different values, the choice
+  from the lowest pane number wins. Undo clears only this roster's choice.
+  If a run is busy, the latest choice applies when the next run starts.
 
 Each layer suggests its own facts and card, and your choice replaces it.
 The cards change as you choose. In cards by layer, the layer's card scrolls

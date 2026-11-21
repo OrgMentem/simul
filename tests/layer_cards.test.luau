@@ -134,6 +134,36 @@ do
 	check("bars: such a layer keeps its own view.bar", (Shapes.bar_col(bare) :: C.LayerCol).id == "b")
 end
 
+do
+	local data = table.clone(layers) :: any
+	data.providers = { { id = "build", label = "Build", icon = "box", title = "Builds", cols = { { id = "n", label = "Builds", unit = "builds" } },
+		dirs = { ["/w/a"] = { bits = {}, vals = { n = 0 }, tones = { n = "warn" } }, ["/w/b"] = { bits = { { text = "unpicked" } } } } } }
+	local function card_for(row: { string }): Fake.Node
+		local cols = Facts.columns({ layers = data, ui = { layer_views = { build = { row = row } } }, on = { build = true, agents = false, history = false }, now = NOW } :: any)
+		return Fake.by_key(U.div("root", LayerCards.render(ctx, cols, rows, 1, bits) :: { any }, "projects"), "l-build") :: Fake.Node
+	end
+	for _, row in { { "-none" }, { "n" } } do
+		local card = card_for(row)
+		check("list uses the table's picked facts for " .. row[1] .. ": zero counts; unrelated own bits do not",
+			table.concat(lines(card), ",") == "page-open=a" and Fake.text(card):find("0 builds", 1, true) ~= nil
+				and Fake.text(card):find("unpicked", 1, true) == nil and Fake.text(Fake.by_key(card, "quiet")):find("b", 1, true) ~= nil)
+	end
+	check("the own-facts pick still draws the bits-only folder", table.concat(lines(card_for({ "-own" })), ",") == "page-open=b")
+	local b = data.providers[1].dirs["/w/b"]
+	b.actions = { { kind = "refresh", label = "Check" } }
+	check("a weightless folder with no picked value keeps its action", Fake.text(card_for({ "n" })):find("Check", 1, true) ~= nil)
+	b.actions = nil
+	b.items = { { key = "job", text = "Job failed" } }
+	check("a weightless folder with no picked value keeps its item", Fake.text(card_for({ "n" })):find("Job failed", 1, true) ~= nil)
+	b.items, b.quiet = nil, false
+	for _, tone in { "bad", "warn" } do
+		b.bits = { { text = "Build needs attention", tone = tone } }
+		local card = card_for({ "n" })
+		check("a missing picked value cannot hide a provider's " .. tone .. " fact",
+			Fake.text(card):find("Build needs attention", 1, true) ~= nil and Fake.by_key(card, "quiet") == nil)
+	end
+end
+
 -- Health and Context (lib/health_layers.luau): items and actions under a
 -- line, a stacked bar with its legend and mark, and area groups with the
 -- layer's notes while the view groups by area.
@@ -180,6 +210,18 @@ do
 	local groups = Fake.by_class(context, "ar-larea")
 	check("context: a group per area, each with its note", #groups == 2 and Fake.text(groups[1]):find("dev", 1, true) ~= nil and Fake.text(groups[1]):find("folders above add nothing", 1, true) ~= nil)
 	check("context: a bar's figure is in tokens", Fake.text(context):find("23k", 1, true) ~= nil, Fake.text(context))
+end
+
+do
+	local cols = Facts.columns({
+		on = { health = true, agents = false, history = false }, ui = { layer_views = { health = { row = { "-none" } } } },
+		now = NOW, folders = { "/w/a", "/w/b" }, probes = { ["/w/a"] = { ok = false }, ["/w/b"] = { busy = true } },
+	} :: any)
+	local card = Fake.by_key(U.div("root", LayerCards.render(ctx, cols, rows, 1, bits) :: { any }, "projects"), "l-health")
+	local failed = Fake.by_key(card, require("../lib/v_layer_shapes").folder_key("/w/a"))
+	check("an emptied Health row keeps Probe failed and its Again button", Fake.text(failed):find("Probe failed", 1, true) ~= nil
+		and Fake.act(Fake.by_class(failed, "ar-lact")[1]) == "layer-act=health|/w/a||1")
+	check("the running probe stays visible by weight alone", Fake.text(card):find("Probing…", 1, true) ~= nil and Fake.by_key(card, "quiet") == nil)
 end
 
 if failures > 0 then

@@ -53,6 +53,13 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
 	table.insert(kids, U.text("ar-pname", label, "name"))
+	-- Keep the source's status (for example "Probe failed") with a line
+	-- that still needs attention but has none of the picked values.
+	if #cell.bits == 0 and cell.own ~= nil and #cell.own > 0 then
+		local shown = table.clone(cell)
+		shown.bits = cell.own
+		cell = shown
+	end
 	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
 	-- The folder's actions, then its items under the line.
 	local acts = Shapes.actions(col, row.cwd, nil, cell.actions)
@@ -110,9 +117,13 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	local kids: { any } = { U.div("ar-phead is-static" .. (if legend ~= nil then " has-legend" else ""), head_kids, "head") }
 	local quiet: { Row } = {}
 	local loud: { Facts.Line } = {}
-	-- A list line with none of the facts you picked joins the quiet ones.
+	-- cell.bits holds exactly the layer card's picked facts (LayerViews.row_facts).
 	for _, l in lines do
-		if l.cell.quiet or (view.shape == "list" and #l.cell.bits == 0) then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
+		local cell = l.cell
+		local empty = view.shape == "list" and #cell.bits == 0 and cell.weight <= 0
+			and (cell.actions == nil or #cell.actions == 0) and (cell.items == nil or #cell.items == 0)
+			and (cell.own == nil or Facts.weight(cell.own) == 0)
+		if cell.quiet or empty then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
 	end
 	local height = HEIGHT.head + HEIGHT.gap + (if legend ~= nil then HEIGHT.legend else 0)
 	local stops: { CardStop } = {}

@@ -751,6 +751,28 @@ function Cases.override_actions(R)
 	check("settings sync clears override before another render",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
 	H.values.settings={domain_focus=true}; R.sync(r,os.time())
 	check("settings off/on starts follow",R.ctx(r).focus_view.kind=="follow")
+	do
+		local shared, personal = "/test/shared", "/test/personal"
+		local roster, projects = R.init(H.cx,nil), scene("Work")
+		projects.places = { { name = "shared", cwd = shared }, { name = "personal", cwd = personal } }
+		projects.folder_areas[shared], projects.folder_areas[personal] = { "dev", "pim" }, { "pim" }
+		Layers.provider_take("focusctx", { simul_layer = 2, label = "Focus", wants = { "carded", "areas" } }, false)
+		roster.ui.layers = { focusctx = true }
+		R.adopt(roster, projects, os.time())
+		local function request()
+			local _, dirs = Layers.wanted()
+			return Layers.context("focusctx", dirs, function() return {} end)
+		end
+		local work, old_key = request()
+		check("provider sees the shared card in dev and no card for the hidden personal folder",
+			work.areas[shared] == "dev" and work.carded[shared] == true and work.carded[personal] == false)
+		R.perform(roster, "focus-all", nil, nil, nil)
+		R.perform(roster, "focus-area", "dev", nil, nil)
+		local home, new_key = request()
+		check("changing focus updates the provider area and card without a poll",
+			home.areas[shared] == "pim" and home.carded[shared] == true and home.carded[personal] == true and old_key ~= new_key)
+		Layers.provider_drop("focusctx")
+	end
 	H.values.settings=settings
 end
 

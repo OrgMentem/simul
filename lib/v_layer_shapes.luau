@@ -66,11 +66,7 @@ end
 -- columns; the bars then keep the provider's `view.bar`).
 local OWN_COL: C.LayerCol = { id = LayerViews.OWN, label = "Facts" }
 function Shapes.picked(col: Facts.Column, every: boolean?): { C.LayerCol }
-	local ids: { string } = {}
-	for _, id in (if col.slots ~= nil then col.slots.row else {}) :: { string } do
-		if id ~= LayerViews.LINES then table.insert(ids, id) end
-	end
-	if #ids == 0 then ids = col.view.facts or {} end
+	local ids = LayerViews.row_facts(if col.slots ~= nil then col.slots.row else {}, col.view.facts, col.fact_cols, every)
 	local out: { C.LayerCol } = {}
 	for _, id in ids do
 		if id == OWN_COL.id then
@@ -79,11 +75,6 @@ function Shapes.picked(col: Facts.Column, every: boolean?): { C.LayerCol }
 		end
 		for _, c in col.fact_cols do
 			if c.id == id and c.kind ~= "trend" then table.insert(out, c) end
-		end
-	end
-	if #ids == 0 and every then
-		for _, c in col.fact_cols do
-			if c.kind ~= "trend" then table.insert(out, c) end
 		end
 	end
 	return out

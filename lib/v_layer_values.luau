@@ -13,15 +13,19 @@
 --   options a provider's options, each a segmented row
 --
 -- Acts (lib/v_layer_sheet.luau Sheet.act, lib/layer_views.luau set):
--- `layer-view=<id>:head:<a,b>`, `…:row:<a,b>`, `…:reset:slots`,
+-- `layer-view=<id>:head:<fact>`, `…:row:<fact>`, `…:reset:slots`,
 -- `…:opt:<name>=<value>`, `…:reset:opt.<name>`.
 local Facts = require("./facts")
 local LayerViews = require("./layer_views")
+local Layers = require("./layers")
 local U = require("./ui")
 
 local Values = {}
 
 local LINES = LayerViews.LINES
+-- The last grid for each roster. A click uses the schema it was drawn
+-- against, but the current saved slots. Do not retain the folder cells.
+local grids: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
 local function act(id: string, what: string, arg: string): string
 	return "layer-view=" .. id .. ":" .. what .. ":" .. arg
@@ -45,31 +49,43 @@ local function fits(col: any, f: any, what: string): boolean
 	return not col.own_rows or f.lines == true
 end
 
--- `slot` with `id` in or out, in the facts' order (an emptied slot is sent
--- empty).
-local function toggled(slot: { string }, id: string, facts: { any }): string
-	local on: { [string]: boolean } = {}
-	for _, x in slot do on[x] = true end
-	on[id] = not on[id]
-	local out: { string } = {}
-	for _, f in facts do
-		if on[f.id] then table.insert(out, f.id) end
+-- Apply one click to the slot as it stands now, not as it was drawn.
+function Values.toggle(ui: any, layer: string, what: string, id: string): boolean
+	local grid = grids[ui]
+	if grid == nil or grid.id ~= layer then return false end
+	local slots = LayerViews.slots(ui, grid)
+	local current = if what == "head" then slots.head else slots.row
+	for i, f in grid.facts do
+		if f.id ~= id then continue end
+		if not fits(grid, f, what) then return false end
+		local out = table.clone(current)
+		local at = table.find(out, id)
+		if at ~= nil then
+			table.remove(out, at)
+		else
+			-- Keep even saved ids that this describe answer no longer offers.
+			local pos = #out + 1
+			for j = i + 1, #grid.facts do
+				pos = math.min(pos, table.find(out, grid.facts[j].id) or pos)
+			end
+			table.insert(out, pos, id)
+		end
+		return LayerViews.set(ui, layer, what, table.concat(out, ","))
 	end
-	return table.concat(out, ",")
+	return false
 end
 
 -- An example of a fact: the first folder (by path) that has it.
 local function example(col: any, f: any): string
 	if f.lines or f.own then return "" end
-	local dirs: { string } = {}
+	local first: string? = nil
 	for cwd, cell in col.cells do
-		if (cell.parts ~= nil and cell.parts[f.id] ~= nil) or (cell.vals ~= nil and cell.vals[f.id] ~= nil) then table.insert(dirs, cwd) end
+		local has = if cell.parts ~= nil then cell.parts[f.id] ~= nil else cell.vals ~= nil and cell.vals[f.id] ~= nil
+		if has and (first == nil or cwd < first) then first = cwd end
 	end
-	table.sort(dirs)
-	local cell = if dirs[1] ~= nil then col.cells[dirs[1]] else nil
-	if cell == nil then return "" end
-	if cell.parts ~= nil and cell.parts[f.id] ~= nil then return cell.parts[f.id].text end
-	return Facts.value_text(f, cell.vals[f.id], os.time())
+	if first == nil then return "" end
+	local cell = col.cells[first]
+	return if cell.parts ~= nil then cell.parts[f.id].text else Facts.value_text(f, cell.vals[f.id], os.time())
 end
 
 local function reset_button(id: string, what: string, title: string): any
@@ -99,20 +115,21 @@ end
 
 -- A fact's box for `what` (head or row): off where it cannot go; a box for
 -- an unchecked fact takes no tap while its slot holds MAX_FACTS.
-local function slot_box(col: any, f: any, facts: { any }, what: string, key: string, place: string): any
+local function slot_box(col: any, f: any, what: string, key: string, place: string): any
 	if not fits(col, f, what) then return box(key, false, "Not in the " .. place, nil) end
 	local slot: { string } = col.slots[what]
 	local label = string.lower(f.label)
-	if table.find(slot, f.id) ~= nil then return box(key, true, "Take " .. label .. " out of the " .. place, act(col.id, what, toggled(slot, f.id, facts))) end
+	if table.find(slot, f.id) ~= nil then return box(key, true, "Take " .. label .. " out of the " .. place, act(col.id, what, f.id)) end
 	if not f.lines and count(slot) >= LayerViews.MAX_FACTS then
 		return box(key, false, "The " .. place .. " holds " .. tostring(LayerViews.MAX_FACTS) .. " facts", nil, true)
 	end
-	return box(key, false, "Show " .. label .. " in the " .. place, act(col.id, what, toggled(slot, f.id, facts)))
+	return box(key, false, "Show " .. label .. " in the " .. place, act(col.id, what, f.id))
 end
 
-local function grid(col: any): { any }
+local function grid(ui: any, col: any): { any }
 	local slots = col.slots
 	local facts = facts_of(col)
+	grids[ui] = { id = col.id, view = col.view, own_rows = col.own_rows, facts = facts }
 	if #facts == 0 then return {} end
 	local head_kids: { any } = { U.icon("list"), U.text("ar-lvname", "Facts", "name"), U.text("ar-lvcol", "Header", "h"), U.text("ar-lvcol", "Row", "r") }
 	table.insert(head_kids, if slots.mine then reset_button(col.id, "slots", "Back to the layer's own") else U.el("span", { key = "reset", class = "ar-lvpad" }))
@@ -121,8 +138,8 @@ local function grid(col: any): { any }
 		table.insert(kids, U.el("div", { key = "f-" .. f.id, class = "ar-lvgrid" }, {
 			U.text("ar-lvl", f.label, "l"),
 			U.text("ar-lvx", example(col, f), "x"),
-			slot_box(col, f, facts, "head", "h", "header"),
-			slot_box(col, f, facts, "row", "r", "row"),
+			slot_box(col, f, "head", "h", "header"),
+			slot_box(col, f, "row", "r", "row"),
 			U.el("span", { key = "pad", class = "ar-lvpad" }),
 		}))
 	end
@@ -130,10 +147,8 @@ local function grid(col: any): { any }
 end
 
 -- One option: its name and a segmented row of its values.
-local function option_row(ui: any, col: any, o: any): any
+local function option_row(ui: any, col: any, o: any, value: string?): any
 	local mine = LayerViews.opts(ui, col.id)
-	local chosen = if mine ~= nil and mine[o.id] ~= nil and table.find(o.values, mine[o.id]) then mine[o.id] else nil
-	local value = chosen or o.default
 	local segs: { any } = {}
 	for _, v in o.values do
 		table.insert(segs, U.el("button", {
@@ -144,15 +159,16 @@ local function option_row(ui: any, col: any, o: any): any
 		}, { U.text("ar-lseg-l", v, "l") }))
 	end
 	local kids: { any } = { U.icon("sliders"), U.text("ar-lvname", o.label, "name"), U.div("ar-lseg", segs, "seg") }
-	if chosen ~= nil and chosen ~= o.default then table.insert(kids, reset_button(col.id, "opt." .. o.id, "Back to " .. o.default)) end
+	if mine ~= nil and mine[o.id] ~= nil then table.insert(kids, reset_button(col.id, "opt." .. o.id, "Clear this roster's choice")) end
 	return U.el("div", { key = "opt-" .. o.id, class = "ar-lrowe is-opt", title = "An option of this layer" }, kids)
 end
 
 -- A layer's facts and options.
 function Values.rows(ui: any, col: any): { any }
-	local out = grid(col)
+	local out = grid(ui, col)
+	local sent = Layers.last_options(col.id)
 	for _, o in col.options or {} do
-		table.insert(out, option_row(ui, col, o))
+		table.insert(out, option_row(ui, col, o, if sent ~= nil then sent[o.id] else nil))
 	end
 	return out
 end

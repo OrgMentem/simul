@@ -14,6 +14,8 @@
 
 local C = require("./contracts")
 local Sources = require("./layer_sources")
+local Checks = require("./checks")
+local Probe = require("./probe")
 
 local Layers = {}
 
@@ -50,11 +52,10 @@ Layers.API = 2
 Layers.REQUEST = 1
 local VERSIONS: { [number]: boolean } = { [1] = true, [2] = true }
 local TONES: { [string]: boolean } = { bad = true, warn = true, accent = true, strong = true }
+local BIT_LOOKS = { branch = true, dirty = true, push = true, pr = true, issue = true, age = true } :: { [string]: boolean }
 -- The context a provider may ask for in its describe answer (`wants`), and
--- that Simul then adds to its request for its folders
--- (docs/reference/layer-providers.md, "Context"): the agents by lane, the
--- git state, the past sessions.
-Layers.CONTEXT = { lanes = true, git = true, past = true } :: { [string]: boolean }
+-- that Simul then adds to its request for its folders.
+Layers.CONTEXT = { lanes = true, git = true, past = true, checks = true, areas = true, carded = true } :: { [string]: boolean }
 -- A past session's title in the context is cut to this many characters.
 Layers.MAX_PAST_TITLE = 120
 
@@ -66,7 +67,7 @@ local store: C.Layers = empty()
 local revision = 0
 -- What each roster shows: its chips, its cards' folders, the agents in
 -- each folder by lane, and the options it chose by layer id.
-type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
+type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
 local wants: { [number]: Want } = {}
 -- The forge facts and source that Simul reads itself (tools/layers.sh). The
 -- store's `forge` and `have.forge` add what the providers fill
@@ -81,6 +82,7 @@ local provider_forge: { [string]: { [string]: C.LayerForge } } = {}
 -- while the git chip is off); never the git chip's facts, so neither read
 -- overwrites the other.
 local context_git: { [string]: C.LayerGit } = {}
+local last_options: { [string]: { [string]: string } } = {}
 
 -- Provider ids cannot take a built-in name or the host's `repos` poll flag.
 function Layers.valid_id(name: any): boolean
@@ -321,7 +323,7 @@ end
 -- unknown kind, an open with no absolute `path`, a `cwd` that is not
 -- absolute. A refresh runs the provider for all its folders, so it takes
 -- no `cwd`.
-local function action_of(raw: any, header: boolean): C.LayerAction?
+local function action_of(raw: any, header: boolean, runnable: boolean): C.LayerAction?
 	if type(raw) ~= "table" or type(raw.kind) ~= "string" or ACTION_ICONS[raw.kind] == nil then
 		return nil
 	end
@@ -335,10 +337,12 @@ local function action_of(raw: any, header: boolean): C.LayerAction?
 	}
 	if kind == "draft" then
 		a.cwd = path_of(raw.cwd)
-		if (raw.cwd ~= nil and a.cwd == nil) or (header and a.cwd == nil) then
+		local deferred = raw.prompt_from ~= nil
+		if deferred and (raw.prompt_from ~= "run" or not runnable or a.key == nil) then return nil end
+		if (raw.cwd ~= nil and a.cwd == nil) or (header and not deferred and a.cwd == nil) then
 			return nil
 		end
-		a.prompt = prompt_of(raw.prompt)
+		if deferred then a.prompt_from = "run" else a.prompt = prompt_of(raw.prompt) end
 	elseif kind == "open" then
 		a.path = path_of(raw.path)
 		if a.path == nil then
@@ -353,13 +357,13 @@ end
 
 -- At most MAX_ACTIONS actions, in order; one with a key another already
 -- has is dropped (a key finds one action).
-local function actions_of(raw: any, header: boolean): { C.LayerAction }?
+local function actions_of(raw: any, header: boolean, runnable: boolean): { C.LayerAction }?
 	if type(raw) ~= "table" then return nil end
 	local out: { C.LayerAction } = {}
 	local keys: { [string]: boolean } = {}
 	for _, entry in raw do
 		if #out >= Layers.MAX_ACTIONS then break end
-		local a = action_of(entry, header)
+		local a = action_of(entry, header, runnable)
 		if a == nil or (a.key ~= nil and keys[a.key]) then continue end
 		if a.key ~= nil then keys[a.key] = true end
 		table.insert(out, a)
@@ -370,7 +374,7 @@ end
 -- A folder's items (version 2): at most MAX_ITEMS, each with its text;
 -- `key` defaults to the text, and an item whose key another already has is
 -- dropped.
-local function items_of(raw: any): { C.LayerItem }?
+local function items_of(raw: any, runnable: boolean): { C.LayerItem }?
 	if type(raw) ~= "table" then return nil end
 	local out: { C.LayerItem } = {}
 	local keys: { [string]: boolean } = {}
@@ -386,7 +390,7 @@ local function items_of(raw: any): { C.LayerItem }?
 			text = text,
 			sub = text_of(entry.sub, Layers.MAX_ITEM),
 			tone = if TONES[entry.tone] then entry.tone else nil,
-			actions = actions_of(entry.actions, false),
+			actions = actions_of(entry.actions, false, runnable),
 		})
 	end
 	return if #out > 0 then out else nil
@@ -533,7 +537,7 @@ local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 	return if next(out) ~= nil then out else nil
 end
 
-local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean): C.LayerFacts?
+local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: boolean): C.LayerFacts?
 	if type(raw) ~= "table" then
 		return nil
 	end
@@ -544,7 +548,7 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean): C.LayerFa
 		end
 		local text = if type(bit) == "table" then text_of(bit.text, Layers.MAX_BIT) else nil
 		if text ~= nil then
-			table.insert(bits, { text = text, tone = if TONES[bit.tone] then bit.tone else nil })
+			table.insert(bits, { text = text, tone = if TONES[bit.tone] then bit.tone else nil, kind = if v2 and BIT_LOOKS[bit.kind] then bit.kind else nil })
 		end
 	end
 	local vals = vals_of(raw.vals, cols)
@@ -563,10 +567,11 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean): C.LayerFa
 		bits = bits,
 		title = text_of(raw.title, Layers.MAX_TITLE),
 		quiet = if raw.quiet == true then true else nil,
+		weight = if v2 and type(raw.weight) == "number" and raw.weight >= 0 and raw.weight <= 3 and raw.weight % 1 == 0 then raw.weight else nil,
 		vals = vals,
 		tones = if next(tones) ~= nil then tones else nil,
-		items = if v2 then items_of(raw.items) else nil,
-		actions = if v2 then actions_of(raw.actions, false) else nil,
+		items = if v2 then items_of(raw.items, runnable) else nil,
+		actions = if v2 then actions_of(raw.actions, false, runnable) else nil,
 	}
 end
 
@@ -690,6 +695,47 @@ function Layers.provider(id: string): C.LayerProvider?
 	return if i ~= nil then store.providers[i] else nil
 end
 
+-- Host and rosters share this module. Keep the callback of the roster
+-- that tapped, never its event context. Ignore repeat taps until the
+-- first call finishes. Dropping the program also drops its pending draft.
+export type PromptRun = {
+	act: { key: string, dir: string, item: string },
+	cwd: string?,
+	current: () -> boolean,
+	deliver: (string, string) -> (),
+}
+local prompts: { [string]: PromptRun } = {}
+
+function Layers.ask_prompt(id: string, run: PromptRun)
+	local p = Layers.provider(id)
+	if p ~= nil and not p.pushed and prompts[id] == nil then prompts[id] = run end
+end
+
+function Layers.pending_prompt(id: string, enabled: boolean): PromptRun?
+	local run = prompts[id]
+	if run ~= nil and (not enabled or not run.current()) then
+		prompts[id] = nil
+		return nil
+	end
+	return run
+end
+
+-- Only the matching call can finish a request. A removed program's late
+-- answer must never reach the roster, even if its id has been reused.
+function Layers.finish_prompt(id: string, run: PromptRun, raw: any): string?
+	if prompts[id] ~= run then return nil end
+	prompts[id] = nil
+	if type(raw) ~= "table" or raw.simul_layer ~= 2 then return "expected a version 2 prompt answer" end
+	local prompt = prompt_of(raw.prompt)
+	if prompt == nil then return "no prompt" end
+	local cwd = if raw.cwd ~= nil then path_of(raw.cwd) else run.cwd
+	if cwd == nil then return "no absolute draft folder" end
+	-- The tap's action, its chip and its card may have gone during the run.
+	if not run.current() then return nil end
+	run.deliver(cwd, prompt)
+	return nil
+end
+
 -- Takes provider `id`'s answer (decoded JSON). Its label, icon, title,
 -- `every` and whether it fills forge always replace the old ones. With
 -- `full` (a run for folders, not the describe call) its `dirs` facts replace
@@ -745,13 +791,13 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		wants = if pushed then nil elseif full and old ~= nil then old.wants else wants_of(raw.wants),
 		-- The options too.
 		options = if pushed then nil elseif full and old ~= nil then old.options else options_of(raw.options),
-		actions = if keep then (old :: C.LayerProvider).actions elseif v2 then actions_of(raw.actions, true) else nil,
+		actions = if keep then (old :: C.LayerProvider).actions elseif v2 then actions_of(raw.actions, true, not pushed) else nil,
 		pushed = if pushed then true else nil,
 	}
 	if full and (type(raw.dirs) == "table" or facts) then
 		local dirs: { [string]: C.LayerFacts } = {}
 		for dir, entry in if type(raw.dirs) == "table" then raw.dirs else {} do
-			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry, cols, v2) else nil
+			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry, cols, v2, not pushed) else nil
 			if facts ~= nil then
 				dirs[dir] = facts
 			end
@@ -794,12 +840,14 @@ end
 
 -- Forgets provider `id` (its file went, or it stopped answering).
 function Layers.provider_drop(id: string)
+	prompts[id] = nil
 	local i = provider_index(id)
 	if i == nil then
 		return
 	end
 	table.remove(store.providers, i)
 	provider_forge[id] = nil
+	last_options[id] = nil
 	rebuild_forge()
 	revision += 1
 end
@@ -809,6 +857,7 @@ function Layers.set(data: C.Layers)
 	store = data
 	own_forge, own_have_forge, own_forge_dirs = data.forge, data.have.forge, {}
 	provider_forge = {}
+	table.clear(last_options)
 	revision += 1
 end
 
@@ -826,12 +875,19 @@ end
 -- What roster `owner` shows: its chips, its cards' folders, the agents in
 -- each folder by lane and the options it chose by layer id; nil forgets it.
 -- `repo_dirs` marks folders present only because an area selected a repository.
-function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?)
+function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }?)
 	if on == nil then
 		wants[owner] = nil
 		return
 	end
-	wants[owner] = { on = on, dirs = dirs or {}, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs }
+	local folders = dirs or {}
+	local cards = carded or {}
+	if carded == nil then
+		for _, dir in folders do
+			if repo_dirs == nil or not repo_dirs[dir] then cards[dir] = true end
+		end
+	end
+	wants[owner] = { on = on, dirs = folders, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs, areas = areas, carded = cards }
 end
 
 -- The options provider `id`'s next run carries: for each option it offers,
@@ -865,6 +921,18 @@ function Layers.options(id: string): ({ [string]: string }?, string)
 	return out, table.concat(key, "&")
 end
 
+-- What every sheet highlights: options sent in a full run, never a
+-- pending choice that another click can supersede before dispatch.
+function Layers.run_started(id: string, options: { [string]: string }?)
+	if same(options, last_options[id]) then return end
+	last_options[id] = options
+	revision += 1
+end
+
+function Layers.last_options(id: string): { [string]: string }?
+	return last_options[id]
+end
+
 -- Whether a provider whose chip is on asks for the git state: the host then
 -- reads git as when the git chip is on.
 function Layers.wants_git(on: C.LayersOn): boolean
@@ -881,16 +949,20 @@ end
 -- sessions by folder (Past.view), read only when asked. Lanes take the most
 -- any roster counts (two rosters can show the same agents); git and past
 -- list only the folders that have some.
-function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [string]: { C.PastSession } }): ({ [string]: any }?, string)
+function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [string]: { C.PastSession } }, probes: { [string]: any }?, budget: number?): ({ [string]: any }?, string)
 	local p = Layers.provider(id)
 	if p == nil or p.wants == nil or #dirs == 0 then
 		return nil, ""
 	end
 	local out: { [string]: any } = {}
 	local key: { string } = {}
+	for _, dir in dirs do table.insert(key, tostring(#dir) .. ":" .. dir) end
 	local past_now: { [string]: { C.PastSession } } = if table.find(p.wants, "past") ~= nil then past(os.time()) else {}
 	-- The git chip's facts while it is on, else the providers' own read.
-	local git_facts = if (Layers.wanted()).git then store.git else context_git
+	local git_facts = context_git
+	for _, want in wants do
+		if want.on.git then git_facts = store.git; break end
+	end
 	for _, kind in p.wants do
 		table.insert(key, kind)
 		local part: { [string]: any } = {}
@@ -917,6 +989,34 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 				if last ~= nil then
 					part[dir] = { sessions = #sessions, last_at = last.at, last_title = text_of(last.title, Layers.MAX_PAST_TITLE) }
 					table.insert(key, string.format("p%s|%d|%d|%s", dir, #(sessions :: any), last.at, last.title))
+				end
+			elseif kind == "carded" then
+				part[dir] = false
+				for _, want in wants do
+					if want.carded[dir] then part[dir] = true; break end
+				end
+				table.insert(key, if part[dir] then "1" else "0")
+			elseif kind == "areas" then
+				local first = math.huge
+				for owner, want in wants do
+					local name = if want.areas ~= nil then want.areas[dir] else nil
+					if name ~= nil and owner < first then first, part[dir] = owner, name end
+				end
+				local name = part[dir] or ""
+				table.insert(key, tostring(#name) .. ":" .. name)
+			elseif kind == "checks" then
+				local probe = if probes ~= nil then probes[Probe.canon(dir)] else nil
+				if type(probe) == "table" and probe.ok == true and not probe.busy and type(probe.at) == "number" and type(probe.total) == "number" then
+					local at, total = probe.at, probe.total
+					local split = Probe.split(probe, dir) :: Probe.Split
+					local failing = 0
+					for _, check in Checks.of(probe, dir, budget) do
+						if not check.ok then failing += 1 end
+					end
+					part[dir] = { at = at, total = total, shared = split.shared, above = split.above, own = split.own, failing = failing }
+					table.insert(key, table.concat({ at, total, split.shared, split.above, split.own, failing }, ":"))
+				else
+					table.insert(key, "-")
 				end
 			end
 		end
@@ -975,9 +1075,11 @@ function Layers.reset()
 	store = empty()
 	revision = 0
 	wants = {}
+	table.clear(prompts)
 	own_forge, own_have_forge, own_forge_dirs = {}, false, {}
 	provider_forge = {}
 	context_git = {}
+	table.clear(last_options)
 end
 
 -- Takes the providers' own git read (tools/layers.sh asked for git only):

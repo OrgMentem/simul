@@ -9,7 +9,7 @@
 --
 -- What the built-ins still do that the provider contract cannot say yet:
 -- a fact's `act`, `kind` and `weight`; ready facts by id (`parts`);
--- `default_on` and `own_rows` (agents, history).
+-- `default_on` and `own_rows` (agents, history); an answer's `notes`.
 -- lib/layers.luau drops those fields from a provider's answer.
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
@@ -21,24 +21,17 @@ local Sources = {}
 -- strong).
 export type Bit = { text: string, tone: string?, kind: string? }
 -- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
--- tones), plus what only a built-in gives: `act` (what a tap does; nil: the
--- project's page), `weight` (nil: from the worst tone, Facts.weight),
--- `parts` (its facts by id, ready to draw: you pick them as a provider's
--- values), `items` (lines under the folder: Health's failing checks) and
--- `actions` (buttons at its line). Items and actions are built-in only
--- until `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17,
--- the plan's step 3).
+-- tones, items, actions), plus what only a built-in gives: `act` (what a
+-- tap does; nil: the project's page), `weight` (nil: from the worst tone,
+-- Facts.weight) and `parts` (its facts by id, ready to draw: you pick them
+-- as a provider's values). `items`: lines under the folder (Health's
+-- failing checks); `actions`: buttons at its line. A provider gives them
+-- since `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17).
 export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, items: { Item }?, actions: { Action }? }
--- A button (lib/layer_act.luau): `draft` opens the new-agent sheet in `cwd`
--- (else the folder's) with `prompt` and never sends; `open` opens the file
--- `path`; `refresh` runs the source now (Source.refresh) for `cwd`, the
--- folder, or every folder of the card when on its header. `label` may be
--- empty (an icon button); `title` is its tooltip. `key`: found by it, not
--- its place, when the act comes back (a leftover worktree's path).
-export type Action = { kind: string, label: string, icon: string?, title: string?, prompt: string?, cwd: string?, path: string?, key: string? }
--- A line under a folder: its text, an optional second line, a tone and its
--- own actions. `key` is stable while the item stands (the act names it).
-export type Item = { key: string, text: string, sub: string?, tone: string?, actions: { Action }? }
+-- A button and a line under a folder (lib/contracts.luau LayerAction and
+-- LayerItem).
+export type Action = C.LayerAction
+export type Item = C.LayerItem
 -- A source's answer: a provider's answer without its chip fields, and the
 -- options it offers (its describe answer's). `fact_cols`: the facts you can
 -- pick when they are not its `cols` (a built-in's parts). `actions`: the
@@ -310,8 +303,13 @@ local CONTEXT = HealthLayers.CONTEXT :: Source
 -- The built-ins, in their order; their ids are no provider's to take.
 Sources.BUILTIN = { AGENTS, HISTORY, GIT, HEALTH, CONTEXT, FORGE } :: { Source }
 
+-- The providers a `refresh` action asked to run now, by id (the host runs
+-- each at once: Layers.kicked).
+local kicks: { [string]: boolean } = {}
+
 -- A provider as a source: its chip and its checked facts as they came
--- (lib/layers.luau).
+-- (lib/layers.luau). A refresh, for one folder or all, runs it now for all
+-- its folders (a run replaces all its facts).
 function Sources.provider(p: C.LayerProvider): Source
 	return {
 		id = p.id,
@@ -323,9 +321,19 @@ function Sources.provider(p: C.LayerProvider): Source
 		wants = {},
 		shown = always,
 		answer = function(): Answer?
-			return { cols = p.cols, totals = p.totals, view = p.view, dirs = p.dirs :: any, options = p.options }
+			return { cols = p.cols, totals = p.totals, view = p.view, dirs = p.dirs :: any, options = p.options, actions = p.actions }
+		end,
+		refresh = function(_cwds: { string })
+			kicks[p.id] = true
 		end,
 	}
+end
+
+-- Whether a refresh asked provider `id` to run now; asking clears it.
+function Sources.kicked(id: string): boolean
+	local was = kicks[id] == true
+	kicks[id] = nil
+	return was
 end
 
 -- Every layer in the order the chips and the views show them: agents,

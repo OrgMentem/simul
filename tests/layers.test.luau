@@ -417,6 +417,107 @@ do
 	check("context: a run without wants keeps what the describe answer asked for", table.concat(Layers.provider("ctx").wants :: { string }, ",") == "git,lanes,past")
 end
 
+-- Version 2: items, actions, a stacked col and a mark; version 1 drops them.
+do
+	Layers.reset()
+	local Sources = require("../lib/layer_sources")
+	local function v2(version: number): any
+		return {
+			simul_layer = version,
+			label = "Rumen",
+			cols = {
+				{ id = "total", label = "Total", kind = "tokens", stack = { "own", "above" } },
+				{ id = "own", label = "Own", kind = "tokens" },
+				{ id = "above", label = "Above", kind = "tokens" },
+				{ id = "days", label = "Days", kind = "trend" },
+				{ id = "bad", label = "Bad", stack = { "own", "days" } },
+				{ id = "many", label = "Many", stack = { "own", "above", "total", "days" } },
+			},
+			view = { shape = "bars", bar = "total", mark = { value = 24000, label = "Budget 24k" } },
+			actions = {
+				{ kind = "refresh", label = "Run all" },
+				{ kind = "draft", label = "No folder", prompt = "x" },
+				{ kind = "draft", label = "Triage", prompt = "Triage\n\tall", cwd = "/work" },
+			},
+			dirs = {
+				["/work/a"] = {
+					bits = { { text = "2 open", tone = "bad" } },
+					vals = { total = 3000, own = 1000, above = 2000 },
+					actions = { { kind = "open", path = "/work/a/RUMEN.md" }, { kind = "open", path = "RUMEN.md" }, { kind = "launch", label = "x" } },
+					items = {
+						{ key = "f1", text = "Fix the flaky test", sub = "tests/a.sh", tone = "bad", actions = {
+							{ kind = "draft", label = "Fix", prompt = "Fix f1", key = "fix" },
+							{ kind = "draft", label = "Again", prompt = "dup", key = "fix" },
+							{ kind = "draft", label = "Elsewhere", prompt = "x", cwd = "work/b" },
+						} },
+						{ text = "Read the log" },
+						{ key = "f1", text = "Same key" },
+						{ key = "nothing" },
+					},
+				},
+			},
+		}
+	end
+	check("v2: simul_layer 3 is refused", Layers.provider_take("rumen", (function() local r = v2(1); r.simul_layer = 3; return r end)(), true) ~= nil)
+	check("v2: a version 2 answer is taken", Layers.provider_take("rumen", v2(2), true) == nil)
+	local p = Layers.provider("rumen") :: C.LayerProvider
+	local cols = p.cols :: { C.LayerCol }
+	check("v2: a stack of two amounts is kept", table.concat(cols[1].stack or {}, ",") == "own,above")
+	check("v2: a stack with a trend part or more than three parts is dropped", cols[5].stack == nil and cols[6].stack == nil)
+	check("v2: the mark comes with a stacked col", p.view ~= nil and p.view.mark ~= nil and p.view.mark.value == 24000 and p.view.mark.label == "Budget 24k")
+	local head = p.actions or {}
+	check("v2: the header keeps a refresh and a draft with its own folder, not one without", #head == 2 and head[1].kind == "refresh" and head[1].icon == "refresh" and head[2].cwd == "/work")
+	check("v2: a draft's prompt keeps its line breaks and tabs", head[2].prompt == "Triage\n\tall")
+	local cell = p.dirs["/work/a"]
+	local acts = cell.actions or {}
+	check("v2: an open needs an absolute path; an unknown kind is dropped", #acts == 1 and acts[1].path == "/work/a/RUMEN.md" and acts[1].icon == "file" and acts[1].title == "Open /work/a/RUMEN.md")
+	local items = cell.items or {}
+	check("v2: items keep their order, a key defaults to the text, a taken key or no text drops one", #items == 2 and items[1].key == "f1" and items[1].tone == "bad" and items[1].sub == "tests/a.sh" and items[2].key == "Read the log")
+	local item_acts = items[1].actions or {}
+	check("v2: an item's second action with the same key and a draft with a relative folder are dropped", #item_acts == 1 and item_acts[1].key == "fix")
+	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen" }, false)
+	check("v2: a describe answer keeps the last run's header actions", #((Layers.provider("rumen") :: C.LayerProvider).actions or {}) == 2)
+	local many: any = v2(2)
+	many.dirs["/work/a"].items = {}
+	for n = 1, 12 do table.insert(many.dirs["/work/a"].items, { text = "item " .. n }) end
+	many.dirs["/work/a"].actions = { { kind = "refresh" }, { kind = "refresh" }, { kind = "refresh" }, { kind = "refresh" } }
+	Layers.provider_take("rumen", many, true)
+	local big = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"]
+	check("v2: at most 8 items and 3 actions", #(big.items or {}) == 8 and #(big.actions or {}) == 3)
+	Layers.provider_take("rumen", v2(1), true)
+	local old = Layers.provider("rumen") :: C.LayerProvider
+	local old_cell = old.dirs["/work/a"]
+	check("v2: a version 1 answer drops items, actions, stacks and the mark", old.actions == nil and old_cell.items == nil and old_cell.actions == nil and (old.cols :: { C.LayerCol })[1].stack == nil and (old.view :: C.LayerView).mark == nil)
+	local src = Sources.provider(old)
+	check("v2: a provider's refresh is asked for once", not Layers.kicked("rumen") and (function() (src.refresh :: any)({ "/work/a" }); return true end)() and Layers.kicked("rumen") and not Layers.kicked("rumen"))
+	local odd: any = v2(2)
+	local spaces = string.rep(" ", 200000)
+	odd.dirs["/work/a"].vals = { total = 10, own = -10, above = 20 }
+	odd.view.mark = { value = 1.75e308, label = "Huge" }
+	odd.dirs["/work/a"].items = { { key = "fix", text = "One", actions = {
+		{ kind = "draft", label = "Old", prompt = "a" .. spaces .. "b" .. spaces, key = " fix" },
+		{ kind = "draft", label = "New", prompt = "c", key = "fix" },
+	} } }
+	local t0 = os.clock()
+	Layers.provider_take("rumen", odd, true)
+	local spent = os.clock() - t0
+	local cell_odd = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"]
+	local acts_odd = ((cell_odd.items or {})[1] or {} :: any).actions or {}
+	check("v2: a prompt with a long run of spaces is cut, then trimmed, fast", spent < 0.5 and acts_odd[1] ~= nil and acts_odd[1].prompt == "a…", tostring(spent))
+	check("v2: keys that differ only in spaces stay two actions", #acts_odd == 2 and acts_odd[1].key == " fix" and acts_odd[2].key == "fix")
+	check("v2: a stacked col whose part is below 0 shows no part and no total", (cell_odd.vals or {}).own == nil and (cell_odd.vals or {}).above == nil and (cell_odd.vals or {}).total == nil)
+	check("v2: a mark too large for the bars' scale is dropped", ((Layers.provider("rumen") :: C.LayerProvider).view :: C.LayerView).mark == nil)
+	local sums: any = v2(2)
+	sums.dirs["/work/a"].vals = { total = 5000, own = 1000, above = 2000 }
+	Layers.provider_take("rumen", sums, true, nil, true)
+	local sums_vals = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"].vals or {}
+	check("v2: a stacked total its parts do not add up to goes with its parts", sums_vals.total == nil and sums_vals.own == nil and sums_vals.above == nil)
+	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen", forge = {} }, true, { "/work/b" }, false)
+	check("v2: a forge-only run without dirs keeps the project facts", (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"] ~= nil)
+	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen" }, true, nil, true)
+	check("v2: a run for folders without dirs leaves no facts, so no old action can run", next((Layers.provider("rumen") :: C.LayerProvider).dirs) == nil)
+end
+
 Layers.reset()
 if failures > 0 then
 	error(failures .. " check(s) failed")

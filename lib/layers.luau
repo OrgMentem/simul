@@ -41,7 +41,14 @@ Layers.MAX_TITLE = 200
 Layers.EVERY_DEFAULT = 180
 Layers.EVERY_MIN = 30
 Layers.EVERY_MAX = 3600
-Layers.API = 1
+-- The contract versions a provider may answer. Version 2 adds items,
+-- actions, a col's `stack` and `view.mark`; a version 1 answer's are
+-- dropped. The request's shape did not change, so it still names 1
+-- (`REQUEST`): a provider that refuses another request version keeps
+-- working.
+Layers.API = 2
+Layers.REQUEST = 1
+local VERSIONS: { [number]: boolean } = { [1] = true, [2] = true }
 local TONES: { [string]: boolean } = { bad = true, warn = true, accent = true, strong = true }
 -- The context a provider may ask for in its describe answer (`wants`), and
 -- that Simul then adds to its request for its folders
@@ -195,34 +202,191 @@ Layers.MAX_TREND = 30
 Layers.MAX_OPTIONS = 4
 Layers.MAX_OPTION_VALUES = 6
 Layers.MAX_OPTION_VALUE = 12
+-- Version 2: at most MAX_ITEMS items per folder of at most MAX_ITEM
+-- characters (text and second line), MAX_ACTIONS actions at each level, a
+-- key of at most MAX_KEY characters, a prompt of at most MAX_PROMPT and a
+-- path of at most MAX_PATH; a stack of 2 to MAX_STACK parts (layers.css
+-- has three part shades).
+Layers.MAX_ITEMS = 8
+Layers.MAX_ITEM = 80
+Layers.MAX_ACTIONS = 3
+Layers.MAX_KEY = 80
+Layers.MAX_PROMPT = 8000
+Layers.MAX_PATH = 1024
+Layers.MAX_STACK = 3
 local KINDS: { [string]: boolean } = { num = true, money = true, meter = true, trend = true, percent = true, delta = true, tokens = true, age = true }
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
 local PLACES: { [string]: boolean } = { line = true, row = true, off = true }
+-- The kinds a stacked bar and its parts may have: amounts that add up.
+local SUMS: { [string]: boolean } = { num = true, money = true, tokens = true }
+-- An action's kinds (lib/layer_act.luau), each with its icon and tooltip
+-- when the answer gives none.
+local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", refresh = "refresh" }
+local ACTION_TITLES: { [string]: string } = { draft = "Start a new agent with this prompt", open = "Open the file", refresh = "Ask the layer again" }
+
+local function icon_of(v: any): string?
+	return if type(v) == "string" and #v <= 40 and string.match(v, "^[a-z0-9][a-z0-9:-]*$") then v else nil
+end
 
 local function finite(v: any): number?
 	return if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then v else nil
 end
 
 -- A provider's `cols`: an id (a-z, 0-9, _; Simul's own slot entries start
--- with `-`, lib/layer_views.luau), a label, a kind and a unit each.
-local function cols_of(raw: any): { C.LayerCol }?
+-- with `-`, lib/layer_views.luau), a label, a kind and a unit each. With
+-- `v2`, a col may be a `stack` of 2 to MAX_STACK others: amounts (SUMS),
+-- each once, none a stack itself.
+local function cols_of(raw: any, v2: boolean): { C.LayerCol }?
 	if type(raw) ~= "table" then return nil end
 	local out: { C.LayerCol } = {}
-	local seen: { [string]: boolean } = {}
+	local by: { [string]: C.LayerCol } = {}
+	local stacks: { [C.LayerCol]: any } = {}
 	for _, c in raw do
 		if #out >= Layers.MAX_COLS then break end
-		if type(c) ~= "table" or type(c.id) ~= "string" or not string.match(c.id, "^[a-z0-9_]+$") or #c.id > 16 or seen[c.id] then continue end
+		if type(c) ~= "table" or type(c.id) ~= "string" or not string.match(c.id, "^[a-z0-9_]+$") or #c.id > 16 or by[c.id] ~= nil then continue end
 		local label = text_of(c.label, Layers.MAX_LABEL)
 		if label == nil then continue end
-		seen[c.id] = true
 		local kind = if KINDS[c.kind] and c.kind ~= "num" then c.kind else nil
 		local has_unit = kind == nil or kind == "tokens"
-		table.insert(out, {
+		local col: C.LayerCol = {
 			id = c.id,
 			label = label,
 			kind = kind,
 			unit = if has_unit then text_of(c.unit, Layers.MAX_LABEL) else nil,
 			unit_one = if has_unit then text_of(c.unit_one, Layers.MAX_LABEL) else nil,
+		}
+		by[c.id] = col
+		table.insert(out, col)
+		if v2 and type(c.stack) == "table" and SUMS[kind or "num"] then stacks[col] = c.stack end
+	end
+	for col, ids in stacks do
+		local parts: { string } = {}
+		local ok = true
+		for _, id in ids do
+			local part = if type(id) == "string" then by[id] else nil
+			if part == nil or part == col or stacks[part] ~= nil or not SUMS[part.kind or "num"] or table.find(parts, id) or #parts >= Layers.MAX_STACK then
+				ok = false
+				break
+			end
+			table.insert(parts, id)
+		end
+		if ok and #parts >= 2 then col.stack = parts end
+	end
+	return if #out > 0 then out else nil
+end
+
+-- An absolute path: no control characters, UTF-8, at most MAX_PATH bytes.
+local function path_of(v: any): string?
+	if type(v) ~= "string" or string.sub(v, 1, 1) ~= "/" or #v > Layers.MAX_PATH or string.find(v, "%c") or utf8.len(v) == nil then
+		return nil
+	end
+	return v
+end
+
+-- A draft's prompt: tabs and line breaks stay, other control characters
+-- become spaces, the ends are trimmed, and past MAX_PROMPT characters it is
+-- cut with an ellipsis. Linear: the cut comes first, and the trim scans
+-- from each end once (a `^%s*(.-)%s*$` match is quadratic in a long run of
+-- spaces).
+local function prompt_of(v: any): string?
+	local n = if type(v) == "string" then utf8.len(v) else nil
+	if n == nil then
+		return nil
+	end
+	local cut = n > Layers.MAX_PROMPT
+	local s = if cut then string.sub(v, 1, (utf8.offset(v, Layers.MAX_PROMPT + 1) :: number) - 1) else v
+	s = string.gsub(s, "\r\n", "\n")
+	s = string.gsub(s, "[\0-\8\11-\31\127]", " ")
+	local first = string.find(s, "%S")
+	if first == nil then
+		return nil
+	end
+	local last = #s
+	while string.find(string.sub(s, last, last), "^%s$") do
+		last -= 1
+	end
+	return string.sub(s, first, last) .. (if cut then "…" else "")
+end
+
+-- An action's or an item's key, as it came: a string of 1 to MAX_KEY
+-- characters with no control characters (no trim, so two keys that differ
+-- only in spaces stay two keys).
+local function key_of(v: any): string?
+	local n = if type(v) == "string" and not string.find(v, "%c") then utf8.len(v) else nil
+	return if n ~= nil and n >= 1 and n <= Layers.MAX_KEY then v else nil
+end
+
+-- One action (version 2) of a header (`header`: a draft needs its own
+-- `cwd`), a folder's line or an item. Nil when it is out of shape: an
+-- unknown kind, an open with no absolute `path`, a `cwd` that is not
+-- absolute. A refresh runs the provider for all its folders, so it takes
+-- no `cwd`.
+local function action_of(raw: any, header: boolean): C.LayerAction?
+	if type(raw) ~= "table" or type(raw.kind) ~= "string" or ACTION_ICONS[raw.kind] == nil then
+		return nil
+	end
+	local kind = raw.kind :: string
+	local a: C.LayerAction = {
+		kind = kind,
+		label = text_of(raw.label, Layers.MAX_LABEL) or "",
+		icon = icon_of(raw.icon) or ACTION_ICONS[kind],
+		title = text_of(raw.title, Layers.MAX_TITLE),
+		key = key_of(raw.key),
+	}
+	if kind == "draft" then
+		a.cwd = path_of(raw.cwd)
+		if (raw.cwd ~= nil and a.cwd == nil) or (header and a.cwd == nil) then
+			return nil
+		end
+		a.prompt = prompt_of(raw.prompt)
+	elseif kind == "open" then
+		a.path = path_of(raw.path)
+		if a.path == nil then
+			return nil
+		end
+	end
+	if a.title == nil then
+		a.title = if a.label ~= "" then a.label elseif kind == "open" then "Open " .. (a.path :: string) else ACTION_TITLES[kind]
+	end
+	return a
+end
+
+-- At most MAX_ACTIONS actions, in order; one with a key another already
+-- has is dropped (a key finds one action).
+local function actions_of(raw: any, header: boolean): { C.LayerAction }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.LayerAction } = {}
+	local keys: { [string]: boolean } = {}
+	for _, entry in raw do
+		if #out >= Layers.MAX_ACTIONS then break end
+		local a = action_of(entry, header)
+		if a == nil or (a.key ~= nil and keys[a.key]) then continue end
+		if a.key ~= nil then keys[a.key] = true end
+		table.insert(out, a)
+	end
+	return if #out > 0 then out else nil
+end
+
+-- A folder's items (version 2): at most MAX_ITEMS, each with its text;
+-- `key` defaults to the text, and an item whose key another already has is
+-- dropped.
+local function items_of(raw: any): { C.LayerItem }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.LayerItem } = {}
+	local keys: { [string]: boolean } = {}
+	for _, entry in raw do
+		if #out >= Layers.MAX_ITEMS then break end
+		local text = if type(entry) == "table" then text_of(entry.text, Layers.MAX_ITEM) else nil
+		if text == nil then continue end
+		local key = key_of(entry.key) or text
+		if keys[key] then continue end
+		keys[key] = true
+		table.insert(out, {
+			key = key,
+			text = text,
+			sub = text_of(entry.sub, Layers.MAX_ITEM),
+			tone = if TONES[entry.tone] then entry.tone else nil,
+			actions = actions_of(entry.actions, false),
 		})
 	end
 	return if #out > 0 then out else nil
@@ -276,9 +440,22 @@ local function totals_of(raw: any): { C.LayerTotal }?
 	return if #out > 0 then out else nil
 end
 
+-- A view's `mark` (version 2): a value and its label, a line across each
+-- stacked bar, so only an answer with a stacked col keeps it.
+local function mark_of(raw: any, cols: { C.LayerCol }?): { value: number, label: string }?
+	local stacked = false
+	for _, c in cols or {} do
+		stacked = stacked or c.stack ~= nil
+	end
+	local value = if stacked and type(raw) == "table" then finite(raw.value) else nil
+	-- Bounded, so the bars' scale (1.04 times the mark) stays finite.
+	local label = if value ~= nil and value >= 0 and value < 1e15 then text_of(raw.label, Layers.MAX_BIT) else nil
+	return if label ~= nil then { value = value :: number, label = label } else nil
+end
+
 -- A provider's `view`: the card and place it suggests; `bar` names one of
 -- its cols.
-local function view_of(raw: any, cols: { C.LayerCol }?): C.LayerView?
+local function view_of(raw: any, cols: { C.LayerCol }?, v2: boolean): C.LayerView?
 	if type(raw) ~= "table" then return nil end
 	local bar: string? = nil
 	for _, c in cols or {} do
@@ -290,6 +467,7 @@ local function view_of(raw: any, cols: { C.LayerCol }?): C.LayerView?
 		place = if PLACES[raw.place] then raw.place else nil,
 		facts = facts_pick_of(raw.facts, cols),
 		head = facts_pick_of(raw.head, cols),
+		mark = if v2 then mark_of(raw.mark, cols) else nil,
 	}
 	return if next(out :: any) ~= nil then out else nil
 end
@@ -309,9 +487,15 @@ local function wants_of(raw: any): { string }?
 end
 
 -- A folder's `vals` for the provider's cols: numbers (a meter clamped to
--- 0-1), a trend a list of numbers, oldest first.
+-- 0-1), a trend a list of numbers, oldest first. A stacked col and its
+-- parts drop a value below 0 (a bar in parts cannot draw one).
 local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 	if type(raw) ~= "table" or cols == nil then return nil end
+	local stacked: { [string]: boolean } = {}
+	for _, c in cols do
+		for _, id in c.stack or {} do stacked[id] = true end
+		if c.stack ~= nil then stacked[c.id] = true end
+	end
 	local out: { [string]: any } = {}
 	for _, c in cols do
 		local v = raw[c.id]
@@ -327,13 +511,29 @@ local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 			if #points > 0 then out[c.id] = points end
 		else
 			local x = finite(v)
+			if x ~= nil and stacked[c.id] and x < 0 then x = nil end
 			if x ~= nil then out[c.id] = if c.kind == "meter" then math.clamp(x, 0, 1) else x end
+		end
+	end
+	-- A stacked col's value draws only when its parts can show it: every
+	-- part there and the parts adding up to it (within 1%). Else the
+	-- folder's value and its parts go, so its bar is empty, not wrong.
+	for _, c in cols do
+		if c.stack == nil then continue end
+		local total = out[c.id]
+		local sum = 0
+		for _, id in c.stack do
+			sum += out[id] or math.huge
+		end
+		if total == nil or math.abs(sum - total) > math.max(total * 0.01, 1e-9) then
+			out[c.id] = nil
+			for _, id in c.stack do out[id] = nil end
 		end
 	end
 	return if next(out) ~= nil then out else nil
 end
 
-local function facts_of(raw: any, cols: { C.LayerCol }?): C.LayerFacts?
+local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean): C.LayerFacts?
 	if type(raw) ~= "table" then
 		return nil
 	end
@@ -359,7 +559,15 @@ local function facts_of(raw: any, cols: { C.LayerCol }?): C.LayerFacts?
 	end
 	-- `quiet`: the provider says these facts need no look now (cards by
 	-- layer fold them into one line).
-	return { bits = bits, title = text_of(raw.title, Layers.MAX_TITLE), quiet = if raw.quiet == true then true else nil, vals = vals, tones = if next(tones) ~= nil then tones else nil }
+	return {
+		bits = bits,
+		title = text_of(raw.title, Layers.MAX_TITLE),
+		quiet = if raw.quiet == true then true else nil,
+		vals = vals,
+		tones = if next(tones) ~= nil then tones else nil,
+		items = if v2 then items_of(raw.items) else nil,
+		actions = if v2 then actions_of(raw.actions, false) else nil,
+	}
 end
 
 -- Rebuilds the store's forge facts and source from Simul's own and the
@@ -471,6 +679,12 @@ local function provider_index(id: string): number?
 	return nil
 end
 
+-- Whether a `refresh` action asked provider `id` to run now (its source's
+-- refresh, lib/layer_sources.luau); asking clears it.
+function Layers.kicked(id: string): boolean
+	return Sources.kicked(id)
+end
+
 function Layers.provider(id: string): C.LayerProvider?
 	local i = provider_index(id)
 	return if i ~= nil then store.providers[i] else nil
@@ -480,19 +694,23 @@ end
 -- `every` and whether it fills forge always replace the old ones. With
 -- `full` (a run for folders, not the describe call) its `dirs` facts replace
 -- the old ones, and, when `forge_dirs` was asked, its forge counts for those
--- folders. Returns nil, or why the answer was refused (the old facts stay).
-function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: { string }?): string?
+-- folders. `facts`: the run asked for project facts (folders in `dirs`);
+-- then an answer without `dirs` leaves none, so no stale action stays
+-- callable. A forge-only run without `dirs` keeps them. Returns nil, or
+-- why the answer was refused (the old facts stay).
+function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: { string }?, facts: boolean?): string?
 	if not Layers.valid_id(id) then
 		return "not a provider id"
 	end
-	if type(raw) ~= "table" or raw.simul_layer ~= Layers.API then
-		return "no simul_layer = " .. tostring(Layers.API)
+	if type(raw) ~= "table" or not VERSIONS[raw.simul_layer] then
+		return "no simul_layer = 1 or 2"
 	end
+	local v2 = raw.simul_layer == 2
 	local label = text_of(raw.label, Layers.MAX_LABEL)
 	if label == nil then
 		return "no label"
 	end
-	local icon = if type(raw.icon) == "string" and #raw.icon <= 40 and string.match(raw.icon, "^[a-z0-9][a-z0-9:-]*$") then raw.icon else "plug"
+	local icon = icon_of(raw.icon) or "plug"
 	local every = count(raw.every) or Layers.EVERY_DEFAULT
 	local i = provider_index(id)
 	local old = if i ~= nil then store.providers[i] else nil
@@ -500,9 +718,10 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		return "more than " .. tostring(Layers.MAX_PROVIDERS) .. " providers"
 	end
 	-- A describe call keeps the last run's values (cols, totals, view) with
-	-- its folders, which hold values by those cols, until the next run.
+	-- its folders, which hold values by those cols, and its header actions,
+	-- until the next run.
 	local keep = not full and old ~= nil
-	local cols = if keep then (old :: C.LayerProvider).cols else cols_of(raw.cols)
+	local cols = if keep then (old :: C.LayerProvider).cols else cols_of(raw.cols, v2)
 	local p: C.LayerProvider = {
 		id = id,
 		label = label,
@@ -513,16 +732,17 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		dirs = if old ~= nil then old.dirs else {},
 		cols = cols,
 		totals = if keep then (old :: C.LayerProvider).totals else totals_of(raw.totals),
-		view = if keep then (old :: C.LayerProvider).view else view_of(raw.view, cols),
+		view = if keep then (old :: C.LayerProvider).view else view_of(raw.view, cols, v2),
 		-- The context is the describe answer's to set; a run keeps it.
 		wants = if full and old ~= nil then old.wants else wants_of(raw.wants),
 		-- The options too.
 		options = if full and old ~= nil then old.options else options_of(raw.options),
+		actions = if keep then (old :: C.LayerProvider).actions elseif v2 then actions_of(raw.actions, true) else nil,
 	}
-	if full and type(raw.dirs) == "table" then
+	if full and (type(raw.dirs) == "table" or facts) then
 		local dirs: { [string]: C.LayerFacts } = {}
-		for dir, entry in raw.dirs do
-			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry, cols) else nil
+		for dir, entry in if type(raw.dirs) == "table" then raw.dirs else {} do
+			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry, cols, v2) else nil
 			if facts ~= nil then
 				dirs[dir] = facts
 			end

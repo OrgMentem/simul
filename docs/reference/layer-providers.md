@@ -4,12 +4,14 @@ A layer provider adds your own facts to the projects view. Each provider is
 one program. Simul gives it the folders of the project cards on screen, and
 the program answers a few short facts for each folder. Its layer gets a
 chip behind the **Layers** button, next to the layers that come with
-Simul: **Agents**, **History**, **Git** and **Forge**. When you
-turn the layer on, each project card shows its facts on a row of their
-own, and cards by layer give it a card of its own. The pen on its chip
-opens the layer's sheet, where you can move the facts to the card's header
-line or hide them on project cards (see
-[Projects view](../guide/projects-view.md#layers)).
+Simul: **Agents**, **History**, **Git**, **Health**, **Context** and
+**Forge**. When you turn the layer on, each project card shows its facts
+on a row of their own, and cards by layer give it a card of its own. The
+pen on its chip opens the layer's sheet, where you can move the facts to
+the card's header line or hide them on project cards (see
+[Projects view](../guide/projects-view.md#layers)). A provider can also
+give lines under a folder and buttons that fill in the new-agent form, open
+a file or run the provider again (see [Items and actions](#items-and-actions)).
 
 Simul runs no provider code in its own process. A slow or broken provider
 loses only its own facts. Simul ships no providers; a provider lives in your
@@ -48,6 +50,9 @@ standard input:
 }
 ```
 
+- `simul_layer`: the request's version, `1`. The request has the same
+  shape in both contract versions. A provider may answer with version `1`
+  or `2`.
 - `dirs`: up to 64 project folders across all open rosters, as absolute paths.
   Folders with an agent or a named Tern session come first. Folders added
   through Settings › Areas come next. Simul sorts each group by path.
@@ -75,7 +80,7 @@ The program writes one JSON object to standard output and exits 0:
 
 ```json
 {
-  "simul_layer": 1,
+  "simul_layer": 2,
   "label": "Tracker",
   "icon": "list-checks",
   "title": "Open tickets and their priorities",
@@ -98,7 +103,7 @@ The program writes one JSON object to standard output and exits 0:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `simul_layer` | yes | The contract version. Today it is `1`. Simul refuses another number. |
+| `simul_layer` | yes | The contract version: `1` or `2`. Version 2 adds items, actions, stacked bars and a mark (Simul drops them from a version 1 answer). Simul refuses another number. |
 | `label` | yes | The chip's text, at most 16 characters. |
 | `icon` | no | A Tern icon name, for example `list-checks`, `bug`, `flag` or `box`: lower-case letters, digits, `-` and `:`, at most 40 characters. Default `plug`. |
 | `title` | no | The chip's tooltip, at most 200 characters. Default: the label. |
@@ -154,16 +159,18 @@ view in the layer's sheet
 
 | Field | Meaning |
 | --- | --- |
-| `cols` | Up to 6 values that each folder can have: `id` (lower-case letters, digits and `_`, at most 16 characters, unique), `label` (at most 16 characters) and `kind`. |
+| `cols` | Up to 8 values that each folder can have: `id` (lower-case letters, digits and `_`, at most 16 characters, unique), `label` (at most 16 characters) and `kind`. |
 | `cols[].kind` | `num` (the default, `14`), `money` (dollars, `$41.20`), `percent` (`8%`), `delta` (a change in percent, `+43%`), `tokens` (`1.2B`), `age` (epoch seconds, `4m ago`), `meter` (0 to 1, `84%`, drawn as a bar) or `trend` (a list of numbers, oldest first, drawn as a small chart; never a fact). |
 | `cols[].unit` | For a `num` or `tokens` col: the word after the value in a fact (`14 sessions`), at most 16 characters. A table or bars leave it out, as the column names it. |
 | `cols[].unit_one` | The word when the value is 1 (`1 session`). Default: `unit`. |
+| `cols[].stack` | Version 2. The 2 or 3 cols whose values add up to this col's value, in order. Bars draw such a col as one bar in parts, with a legend of the parts' labels. The col and its parts must be `num`, `money` or `tokens`; a part cannot be a stack itself. A folder draws an empty bar when a part has no value, a part is below 0, or the parts do not add up to the col's value (within 1%). |
 | `totals` | Up to 4 figures over all folders, shown above a table or bars: `label` and `value` (each at most 16 characters), `sub` (at most 48) and `tone`. |
 | `view.facts` | The cols whose values make the layer's facts, in order (at most 4): its row on a project card and its line in cards by layer. Default: the folder's `bits`. |
 | `view.head` | The cols whose values sit beside the project's name, in a widget with the provider's icon (at most 4). Default: none. |
 | `view.shape` | The card the provider suggests in cards by layer: `list`, `table` or `bars`. A table needs `cols`; bars need a number col. |
 | `view.span` | Older answers only: Simul ignores it; every card is one column wide. |
 | `view.bar` | The col whose value the bars draw when the row's facts hold no number col. Default: the first number col (`num`, `money` or `tokens`). |
+| `view.mark` | Version 2. A line across each stacked bar at `value` (a number on the bars' scale), named `label` (at most 24 characters) in the legend: a budget or a limit. Simul keeps it only when a col has a `stack`. |
 | `view.place` | Older answers: `line` puts the facts beside the name and gives no row, `off` keeps the layer off project cards. Use `view.head` and `view.facts` in new providers. |
 | `options` | Up to 4 choices by id (lower-case letters, digits and `_`, at most 16 characters): `label` (default: the id), `values` (2 to 6, each at most 12 characters) and `default` (default: the first value). Simul reads them from the describe answer. The layer's sheet shows each as a row of buttons. |
 | `dirs.*.vals` | The folder's values by col `id`. A meter is clamped to 0–1. A trend keeps its last 30 points. A folder with values needs no `bits`. |
@@ -212,6 +219,76 @@ kinds in `wants` in the describe answer. Each run's request then has a
 When the context changes (an agent starts, a commit lands), Simul runs the
 provider again, but not sooner than 30 seconds after its last run.
 
+### Items and actions
+
+A version 2 answer can give lines under a folder (items) and buttons
+(actions). Cards by project draw a folder's items under the provider's row,
+and cards by layer under the folder's line in a list card. Buttons sit at
+the end of their line.
+
+```json
+{
+  "simul_layer": 2,
+  "label": "Checks",
+  "actions": [{ "kind": "refresh", "label": "Run all" }],
+  "dirs": {
+    "/Users/me/code/app": {
+      "bits": [{ "text": "2 failing", "tone": "bad" }],
+      "actions": [{ "kind": "refresh", "title": "Run the checks again" }],
+      "items": [
+        {
+          "key": "lint",
+          "text": "Lint fails in two files",
+          "sub": "3 errors",
+          "tone": "bad",
+          "actions": [
+            { "kind": "draft", "label": "Fix", "prompt": "Fix the lint errors.\nRun the linter after." },
+            { "kind": "open", "path": "/Users/me/code/app/lint.log" }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `actions` | Up to 3 buttons on the layer's card header in cards by layer. |
+| `dirs.*.actions` | Up to 3 buttons at the end of the folder's line. |
+| `dirs.*.items` | Up to 8 lines under the folder, in order. |
+| `items[].text` | The line's text, at most 80 characters. Required. |
+| `items[].key` | The item's name, at most 80 characters. Keep it the same while the item stands. Default: the text. An item with the key of an item before it is dropped. |
+| `items[].sub` | A second line, at most 80 characters. |
+| `items[].tone` | `bad`, `warn`, `accent` or `strong`. |
+| `items[].actions` | Up to 3 buttons at the end of the item's line. |
+
+Each action has a `kind`:
+
+| Kind | What a tap does | Fields |
+| --- | --- | --- |
+| `draft` | Opens the new-agent form in a folder with `prompt` in its field. It never sends: you read the prompt and start the agent yourself, so a draft can ask for a change that needs care. | `prompt` (at most 8000 characters; line breaks stay), `cwd` (an absolute folder; default: the folder of the line or item; required on the header). |
+| `open` | Opens the file in Tern's editor, beside the roster. | `path` (an absolute path). Required. |
+| `refresh` | Runs the provider again at once, for all its folders. | None. |
+
+Every action can also have:
+
+- `label`: the button's text, at most 16 characters. Without it the button
+  shows only its icon.
+- `icon`: a Tern icon name. Default: `sparkle` for a draft, `file` for an
+  open, `refresh` for a refresh.
+- `title`: the tooltip, at most 200 characters. Default: the label, else a
+  short text for the kind.
+- `key`: a name for the action, at most 80 characters. A tap finds an
+  action with a key by its key, else by its place. Give a key when the
+  list of actions can change between two runs, so a tap on a view drawn
+  before the change never runs another action.
+
+Simul drops an action of another kind, an `open` without an absolute path,
+a `draft` whose `cwd` is not absolute, and a header `draft` without a
+`cwd`. An action with the key of an action before it in the same list is
+dropped too.
+
 ## When Simul calls it
 
 - **Describe.** When the file appears, again every 10 minutes, and every 30
@@ -221,6 +298,10 @@ provider again, but not sooner than 30 seconds after its last run.
 - **Run.** While its chip is on, or while the forge chip is on and Simul has
   folders for it to fill: at once when that starts or the folders change,
   then every `every` seconds.
+- **Refresh.** When you tap one of its `refresh` actions: within a few
+  seconds. If a call to the provider is running, or a describe call is due,
+  the run comes after that call. A refresh while the provider's chip is off
+  does nothing.
 
 A failed describe (exit status not 0, a timeout, an answer over 1 MiB, or an
 answer Simul refuses) removes the chip until the next describe works. A

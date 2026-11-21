@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.200.0
+
+- **Layer providers get items, actions and stacked bars** (step 3 of the
+  composable projects view). A provider may answer `simul_layer: 2`; the
+  request still names 1, and version 1 answers work as before. Version 2
+  opens to providers what Health and Context have had since 0.198.0, with
+  the same field names: lines under a folder (`dirs.*.items`, at most 8),
+  buttons on the card header, the folder's line and each item (`actions`,
+  at most 3 each), a col drawn as one bar in 2 or 3 parts (`cols[].stack`)
+  and a line across those bars (`view.mark`). An action fills the
+  new-agent form with a prompt in a folder and never sends (`draft`), opens
+  a file in Tern's editor (`open`), or runs the provider again at once for
+  all its folders (`refresh`). Simul drops what is out of shape and keeps
+  the rest
+  ([Layer providers](docs/reference/layer-providers.md#items-and-actions)).
+  A run for folders that answers without `dirs` now clears the provider's
+  facts, as that page always said; before, the last facts stayed.
+  Tested in a fixture sandbox with a version 2 provider: its row, items
+  and buttons on a project card, a Fix that opened the new-agent form with
+  the two-line prompt, a refresh on the line and Run all on the card that
+  each ran it again, and its stacked bars with a legend and a limit line
+  in cards by layer.
 ## Changes in 0.199.2
 
 - **The project page's bar is at the foot.** Back, the mark, the name and

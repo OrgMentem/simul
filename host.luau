@@ -2498,7 +2498,7 @@ end
 function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?, options: { [string]: string }?)
 	local forge_list = forge_dirs or {}
 	local request = {
-		simul_layer = Layers.API,
+		simul_layer = Layers.REQUEST,
 		dirs = table.move(dirs, 1, #dirs, 1, tern.json.array()),
 		forge = table.move(forge_list, 1, #forge_list, 1, tern.json.array()),
 		context = context,
@@ -2523,7 +2523,7 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 				refused("size", "answered more than 1 MiB")
 			else
 				local ok, raw = pcall(tern.json.decode, result.stdout)
-				local why = if ok then Layers.provider_take(id, raw, full, forge_dirs) else "no JSON object"
+				local why = if ok then Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0) else "no JSON object"
 				if why ~= nil then
 					refused("answer", "refused:", why)
 				end
@@ -2582,6 +2582,9 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		end
 		local forge_dirs = if p ~= nil and on.forge and p.forge then Layers.forge_missing(dirs) else nil
 		local facts_dirs = if p ~= nil and on[id] then dirs else nil
+		-- A refresh action (lib/layer_act.luau) runs it at once; one asked
+		-- while nothing is asked is dropped.
+		local kicked = Layers.kicked(id)
 		if facts_dirs == nil and (forge_dirs == nil or #forge_dirs == 0) then
 			-- Nothing asked: the next ask runs at once.
 			entry.seen = ""
@@ -2597,7 +2600,7 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		local options, options_key = Layers.options(id)
 		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n") .. "\n\n" .. options_key
 		local moved = context_key ~= entry.context_seen and now - entry.at >= Layers.EVERY_MIN
-		if key ~= entry.seen or moved or now - entry.at >= (p :: any).every then
+		if kicked or key ~= entry.seen or moved or now - entry.at >= (p :: any).every then
 			entry.seen, entry.context_seen, entry.at = key, context_key, now
 			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options)
 		end

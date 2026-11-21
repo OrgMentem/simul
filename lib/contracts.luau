@@ -2077,14 +2077,28 @@ export type LayerBit = { text: string, tone: string? }
 -- `tones` a tone per col for the facts drawn from values.
 -- LayerOption: a choice the provider offers (`window`: 24h, 7d, 30d); the
 -- sheet shows it and the request carries what you chose.
--- Built-in only until `simul_layer: 2` (0.198.0; dev/composable-projects-view.md
--- row 18): a col's `stack`, the cols whose values add up to this one, drawn
--- as one stacked bar; `view.mark`, a line across every bar at `value` (the
--- start budget), named `label` in the card's legend.
+-- Since `simul_layer: 2` a provider's too, the built-ins' since 0.198.0
+-- (dev/composable-projects-view.md rows 16 to 18): a col's `stack`, the cols
+-- whose values add up to this one, drawn as one stacked bar; `view.mark`, a
+-- line across every stacked bar at `value` (the start budget), named
+-- `label` in the card's legend; a folder's `items` and `actions`, and the
+-- layer card header's `actions` (LayerProvider.actions).
+-- LayerAction: a button (lib/layer_act.luau): `draft` opens the new-agent
+-- sheet in `cwd` (else the folder's) with `prompt` and never sends; `open`
+-- opens the file `path`; `refresh` runs the source now (Source.refresh) for
+-- `cwd`, the folder, or every folder of the card when on its header.
+-- `label` may be empty (an icon button); `title` is its tooltip. `key`:
+-- found by it, not its place, when the act comes back (a leftover
+-- worktree's path).
+-- LayerItem: a line under a folder: its text, an optional second line, a
+-- tone and its own actions. `key` is stable while the item stands (the act
+-- names it).
+export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, cwd: string?, path: string?, key: string? }
+export type LayerItem = { key: string, text: string, sub: string?, tone: string?, actions: { LayerAction }? }
 export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, mark: { value: number, label: string }? }
-export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }?, tones: { [string]: string }? }
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, actions: { LayerAction }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {
 	id: string,
@@ -2102,6 +2116,8 @@ export type LayerProvider = {
 	wants: { string }?,
 	-- The choices it offers, in id order (describe answer `options`).
 	options: { LayerOption }?,
+	-- The buttons on its card's header (a run's answer `actions`).
+	actions: { LayerAction }?,
 }
 export type LayersHave = { forge: boolean }
 export type Layers = {

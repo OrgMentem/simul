@@ -1,5 +1,40 @@
 # Simul changelog
 
+## Changes in 0.193.0
+
+- **Layer views** (user, 2026-11-21, after six rounds of the layer-views
+  prototype: "3", then "keep width, drop the menus"). Each layer now
+  chooses how it shows, and you can change it:
+  - **Agents and History are layers.** Their chips come first and are on
+    until you turn them off. On a project card the Agents layer is the agent
+    lines, and History is the last-session line. Each can also be a widget
+    on the header line ("2 need you · 1 working"; idle agents are left out)
+    or be hidden. Cards by layer give each its own card.
+  - **One Layers button.** The layer chips left the top row: on the Mac,
+    **Layers N** opens them in a popover; on a phone, a floating layers
+    button above the bottom bar raises them. The projects toggle's hold no
+    longer lists the layers.
+  - **A pen on each chip** opens that layer's sheet: where project cards
+    show it (beside the name for Git, a header-line widget, a row of its
+    own, or off) and its card in cards by layer (list, table or bars, and
+    on the Mac 1 to 3 columns wide). On a phone the sheet docks above the
+    bottom bar with no scrim, so the cards answer each tap; in cards by
+    layer the layer's card scrolls into view. Your choices are saved.
+  - **Providers can send values and a view** (optional fields in
+    `simul_layer: 1`): `cols`, `totals`, `view` and `dirs.*.vals`, checked
+    and capped (6 cols, 4 totals, 30 trend points). See
+    [Values and views](docs/reference/layer-providers.md#values-and-views).
+    `agents` and `history` are now reserved ids.
+  - Providers and Forge default to a row of their own on project cards; a
+    provider's `view.place` or your sheet can put them on the header line.
+- The right-click menus on layer chips, card heads, rows and widgets are
+  gone; the sheet replaces them.
+- The styles shed about 8 KB with no change on screen (the carousel's
+  generated rules share their selectors), so the new `layers.css` fits
+  under Tern's 256 KiB limit with the 8 KiB margin.
+- Known gaps: the lines of a layer card and a layer's rows are not `j`/`k`
+  stops; a tap on a table row does nothing yet.
+
 ## Changes in 0.192.0
 
 - **A pasted image shows a spinning tile until it arrives** (user,

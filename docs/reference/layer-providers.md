@@ -100,6 +100,54 @@ Simul cuts longer text with an ellipsis, turns control characters into
 spaces, and drops a folder that is not absolute or has no facts. An answer
 over 1 MiB is refused.
 
+### Values and views
+
+A provider can also send numbers for each folder, figures over all its
+folders, and the view it suggests. Simul uses them to draw the provider's
+card as a table or bars in cards by layer, and a small trend after its
+facts. All of these fields are optional; a provider without them works as
+before. You can change the suggested view in the layer's sheet
+([Place a layer and shape its card](../guide/projects-view.md#place-a-layer-and-shape-its-card)).
+
+```json
+{
+  "simul_layer": 1,
+  "label": "omp usage",
+  "icon": "gauge",
+  "cols": [
+    { "id": "cost", "label": "7 days", "kind": "money" },
+    { "id": "cache", "label": "Cache", "kind": "meter" },
+    { "id": "days", "label": "Spend per day", "kind": "trend" }
+  ],
+  "totals": [
+    { "label": "Today", "value": "$17.20", "sub": "+56% on yesterday", "tone": "warn" }
+  ],
+  "view": { "shape": "bars", "span": 2, "bar": "cost", "place": "line" },
+  "dirs": {
+    "/Users/me/code/app": {
+      "bits": [{ "text": "$41.20" }],
+      "vals": { "cost": 41.2, "cache": 0.84, "days": [3.1, 5.4, 2.2, 7.9, 9.6, 4.8, 8.2] }
+    }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `cols` | Up to 6 values that each folder can have: `id` (lower-case letters, digits and `_`, at most 16 characters, unique), `label` (at most 16 characters) and `kind`. |
+| `cols[].kind` | `num` (the default), `money` (shown in dollars), `meter` (0 to 1, drawn as a bar) or `trend` (a list of numbers, oldest first, drawn as a small chart). |
+| `totals` | Up to 4 figures over all folders, shown above a table or bars: `label` and `value` (each at most 16 characters), `sub` (at most 48) and `tone`. |
+| `view.shape` | The card the provider suggests in cards by layer: `list`, `table` or `bars`. A table needs `cols`; bars need a number col. |
+| `view.span` | The card's width, 1 to 3 columns. A narrow screen always shows one column. |
+| `view.bar` | The col whose value the bars draw. Default: the first number col. |
+| `view.place` | Where project cards show the provider: `line` (a widget on the line under the header, with the first fact and the trend), `row` (a row of its own, the default) or `off`. |
+| `dirs.*.vals` | The folder's values by col `id`. A meter is clamped to 0–1. A trend keeps its last 30 points. |
+
+Simul drops a col, total or view field that is out of shape, and a value
+for a col the answer does not list. It does not refuse the answer for them.
+The names `agents` and `history` belong to Simul's own layers; no provider
+can take them.
+
 ## When Simul calls it
 
 - **Describe.** When the file appears, again every 10 minutes, and every 30

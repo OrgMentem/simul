@@ -17,7 +17,7 @@ for their order from left to right.
 
 | Control | Tap | Touch and hold |
 | --- | --- | --- |
-| Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, open Settings, switch thumbs, or review **Restart older omp**. In Projects, you can also choose layers. |
+| Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, open Settings, switch thumbs, or review **Restart older omp**. |
 | Find | Open the keyboard and type to filter. Tap **‹** or press Return to keep the filter and open the first match. Tap **×** to clear it. | Opens the pane menu. |
 | **＋** | Open the project search to start an agent. | Focuses the field. |
 | Lane toggle | Switch between Needs you and Working, or return from Idle to Needs you. From Projects, return to Agents. The lit lane shows the open card's position, such as `2/6`. The other lane shows its count. The working icon spins while agents work. | Open a recent agent, or go to the first Idle, warm, or cold card. |
@@ -35,6 +35,10 @@ See [Find and resume sessions](find-sessions.md).
 The view menu lists windows with agents that need you. An open window's row shows its count but does not switch windows.
 For a closed window, see [An agent is in a closed window](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).
 A narrow Mac window has the same bottom bar but no hold menus; use the [keys](../reference/keys.md).
+
+In Projects, a floating layers button sits above the bar on your thumb's
+side. Tap it to raise the layers' chips; tap a chip's pen to open that
+layer's sheet above the bar. See [Layers](projects-view.md#layers).
 
 ## Browse and open cards
 

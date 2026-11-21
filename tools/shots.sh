@@ -567,18 +567,24 @@ if [ "${1:-}" = case ]; then
 	exit
 fi
 
-# Layers and the pivot: Git, Tracker, Forge and Repos on, cards by layer at
-# the Mac's size (dark and light) and on the phone, then cards by project
-# with the repos' own cards.
+# Layers and the pivot: Agents, History, Git, Tracker, omp usage, Forge and
+# Repos on, cards by layer at the Mac's size (dark and light) and on the
+# phone, cards by project with the repos' own cards, then a layer's sheet on
+# the Mac (the popover under the layers button) and on the phone (docked
+# over the thumb row).
 if [ "${1:-}" = layers ]; then
 	start
 	scenario baseline
 	t theme dark
 	t size 1280 860
 	t key 2
-	for chip in 'Branch, changed' 'Open tickets' 'Open pull' 'Repositories'; do
-		t click ".ar-lchip[title^=\"$chip\"]"
+	t click '.ar-lchip.is-lbutton'
+	for chip in 'Git' 'Tracker' 'omp usage' 'Forge' 'Repos'; do
+		t click ".ar-lsplit-t[title^=\"Turn on $chip:\"]"
 	done
+	# The popover's backdrop takes clicks until the next frame drops it.
+	t click '.ar-lp-bg'
+	sleep 0.6
 	t click '.ar-lchip.is-pivot[title="Cards by layer"]'
 	shot projects-layers-wide-dark
 	t theme light
@@ -589,10 +595,18 @@ if [ "${1:-}" = layers ]; then
 	t ctl wheel 0 3000
 	shot projects-repos-wide-dark
 	t ctl wheel 0 -3000
+	t click '.ar-lchip.is-lbutton'
+	t click '.ar-lsplit-e[title^="Tracker"]'
+	shot projects-layer-sheet-wide-dark
+	t click '.ar-lp-bg'
+	sleep 0.6
 	t click '.ar-lchip.is-pivot[title="Cards by layer"]'
 	t size 390 844
 	t ctl phone on
 	shot phone-projects-layers
+	t click '.ar-lfab'
+	t click '.ar-lsplit-e[title^="Tracker"]'
+	shot phone-layer-sheet
 	t log
 	exit
 fi

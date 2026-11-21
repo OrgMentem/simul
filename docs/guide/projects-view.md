@@ -108,12 +108,19 @@ folded card without unfolding it. No agent starts until you send.
 ## Layers
 
 A layer is one kind of fact about every project, such as its Git state or
-its open pull requests. Git and Forge come with Simul. A
-[layer provider](../reference/layer-providers.md) that you install adds
-its own layer. Turn a layer on with its chip beside the view tabs. On a
-narrow screen, hold the projects toggle to see the chips. Only available
-sources have chips, and Simul remembers your choices.
+its open pull requests. Agents, History, Git, Forge and Repos come with
+Simul. A [layer provider](../reference/layer-providers.md) that you
+install adds its own layer. Only available sources have a layer, and
+Simul remembers your choices.
 
+Select **Layers** in the top row to see the layers' chips. On a narrow
+screen, select the floating layers button above the bottom row; its number
+counts the layers that are on. Select a chip's name to turn its layer on or
+off. Agents and History are on until you turn them off.
+
+- **agents** shows the project's agents: on a card, one line for each agent
+  (as above). As a widget, it shows only what needs you and what works.
+- **history** shows the last past session and how many are older.
 - **git** shows a non-default branch, `●N` changed files (including
   untracked files), and `↑N` commits to push. Zero counts stay hidden.
   Changes take the warning colour when no agent works in the project.
@@ -132,17 +139,42 @@ sources have chips, and Simul remembers your choices.
   If you have not set one, it searches each folder in `SIMUL_ROOTS`, or
   your home folder if the list is empty. A search filter hides them.
 
+### Place a layer and shape its card
+
+A layer that is on has a pen on its chip. Select the pen to open the
+layer's sheet. Each row of the sheet starts with the icon of the pivot that
+it changes:
+
+- The folder row sets where the layer shows on a project card: **Header**
+  (a small widget on the line under the header, with the layer's first fact
+  and trend), **Row** (a row of its own), or **Off**. Git shows **Name**
+  in place of **Header**, beside the project's name.
+- The columns row sets the layer's card in cards by layer: **List**,
+  **Table** or **Bars**, when the layer gives values for them. On the Mac,
+  `1×`, `2×` and `3×` set how many columns the card spans.
+
+Each layer suggests its own place and card, and your choice replaces it.
+The cards change as you choose. In cards by layer, the layer's card scrolls
+into view. On a phone, the sheet sits above the bottom row and leaves the
+cards visible. Select `‹` to go back to the chips, or `×` to close. On the
+Mac, `Esc` goes back, and a second `Esc` closes the chips.
+
+![A layer's sheet on the Mac, under the Layers button](../assets/screenshots/projects-layer-sheet-wide-dark.png)
+
+![A layer's sheet on a phone, above the bottom row](../assets/screenshots/phone-layer-sheet.png){ width="320" }
+
 ### Cards by project or by layer
 
 The pivot chooses what each card stands for. On the Mac, choose the folder
 chip (cards by project) or the columns chip (cards by layer) before the
-layer chips. On a narrow screen, use the projects toggle at the opposite
+Layers button. On a narrow screen, use the projects toggle at the opposite
 end of the row from the lane toggle. Tap either half to switch. From
 Agents, a tap opens Projects as you left it.
 
 **Cards by project** is the view described above. Git facts sit beside the
-project's name. The other layers share the line under the header. Folding
-hides that line but leaves the Git facts visible. Each repository from the
+project's name. The other layers each have a row, a widget on the line under
+the header, or nothing, as you set them. Folding hides them but leaves the
+Git facts visible. Each repository from the
 repos layer gets a card of its own. Its line shows the name, Git facts, last
 commit age, and a plus. Select the line to open the Git block, or the plus
 to start an agent there. When the agent starts, the repository gets a
@@ -150,15 +182,20 @@ project card. Repositories without a commit in the last 30 days get no card.
 
 ![Cards by project with a card for each repository at the end](../assets/screenshots/projects-repos-wide-dark.png)
 
-**Cards by layer** shows one card for each layer that is on. Each card has
+**Cards by layer** shows one card for each layer that is on. A list card has
 a line for every project the layer has facts about, the most urgent first.
+A table card has a column for each of the layer's values; a bars card draws
+one value as a bar for each project. Totals, when the layer gives them, sit
+above. A card wider than one column takes a band across the columns.
 Select a line to open the project's page; select a repository's line to
 open its Git block. Each layer decides which projects need no look now.
-Those projects share one quiet line at the foot of its card: Git puts a
+Those projects share one quiet line at the foot of its card: Agents puts
+projects with only idle agents there; History puts projects without a
+session in the last 30 days there; Git puts a
 branch alone, or changes an agent is working on, there; Forge puts issues
 without a pull request there; Repos puts repositories without a recent
 commit there. A provider marks its own quiet projects. The lines of these
 cards are not `j`/`k` stops yet.
 
-![Cards by layer: Git, Tracker, Forge and Repos, each with its quiet line](../assets/screenshots/projects-layers-wide-light.png#only-light)
-![Cards by layer: Git, Tracker, Forge and Repos, each with its quiet line](../assets/screenshots/projects-layers-wide-dark.png#only-dark)
+![Cards by layer: Agents, omp usage as bars, History, Git, Tracker as a table, Forge and Repos](../assets/screenshots/projects-layers-wide-light.png#only-light)
+![Cards by layer: Agents, omp usage as bars, History, Git, Tracker as a table, Forge and Repos](../assets/screenshots/projects-layers-wide-dark.png#only-dark)

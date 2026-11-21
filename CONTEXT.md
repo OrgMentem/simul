@@ -124,10 +124,11 @@ _Avoid_: ownership, responsibility (alone)
 
 **Layer**:
 One kind of fact about every project, with two sides: a source supplies it
-(Git, Forge, or a layer provider that you install), and you turn it on with
-its chip to see it, as a line on each project card or as its own card. As
-in a map, you add layers from sources and choose which ones show. Repos is a
-chip too, but it adds folders, not facts about them.
+(Simul's own agents and past sessions, Git, Forge, or a layer provider that
+you install), and you turn it on with its chip to see it, as a row or a
+widget on each project card or as its own card. As in a map, you add layers
+from sources and choose which ones show. Repos is a chip too, but it adds
+folders, not facts about them.
 _Avoid_: lens (Tern's command lenses), integration, source (alone), plugin
 
 **Fact**:
@@ -152,3 +153,14 @@ A layer's own call that its facts about one folder need no look from you
 now. Cards by layer put the quiet folders together on one line; the layer
 decides, not Simul.
 _Avoid_: hidden, muted, snoozed (you snooze agents)
+
+**Layer view**:
+How one layer shows: its place on a project card (beside the name, a widget
+on the header line, a row of its own, or off) and its card in cards by layer
+(a list, table or bars, one to three columns wide). The layer suggests it;
+your choice in the layer's sheet replaces it.
+_Avoid_: style, layout, mode
+
+**Sheet** (of a layer):
+The small panel a chip's pen opens, with the layer's view choices.
+_Avoid_: settings (Simul's own sheet), config, menu

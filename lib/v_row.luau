@@ -13,7 +13,7 @@
 --           a hold lists other windows whose agents need you (a closed
 --           one's row finds its agents), settings, the restart of agents on
 --           an older omp (0.133.0: the fleet's care card, which went) and
---           the other thumb (the layers: the floating button, 0.192.0)
+--           the other thumb (the layers: the floating button, 0.193.0)
 --   find    the search's field in the row (Search.ROW): a tap raises the
 --           keyboard and typing filters the lanes; ‹ or ⏎ keeps the filter
 --           and opens the first match. No hold: it is a field, and a hold in

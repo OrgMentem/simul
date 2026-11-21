@@ -2031,6 +2031,8 @@ export type Work = {
 export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
 export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number }
+-- LayerLanes: the agents of one folder by lane, as a roster counts them.
+export type LayerLanes = { needs: number, working: number, idle: number }
 export type LayerBit = { text: string, tone: string? }
 -- What a layer can give besides its bits (docs/reference/layer-providers.md,
 -- "Values and views"), for the
@@ -2055,6 +2057,9 @@ export type LayerProvider = {
 	cols: { LayerCol }?,
 	totals: { LayerTotal }?,
 	view: LayerView?,
+	-- The context it asks for in its describe answer (Layers.CONTEXT),
+	-- sorted; nil for none.
+	wants: { string }?,
 }
 export type LayersHave = { forge: boolean }
 export type Layers = {

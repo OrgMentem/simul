@@ -2466,7 +2466,7 @@ end
 -- provider at a time. A provider runs outside Simul, so a slow or broken one
 -- costs only its own facts. User, 2026-11-19: rumen leaves Simul for such a
 -- provider, "so its not there for anyone else".
-type ProviderEntry = { path: string, busy: boolean, described_at: number, at: number, seen: string }
+type ProviderEntry = { path: string, busy: boolean, described_at: number, at: number, seen: string, context_seen: string }
 local Providers = {
 	LIST_S = 30,
 	TIMEOUT_MS = 30000,
@@ -2482,15 +2482,17 @@ function Providers.dir(): string
 end
 
 -- Runs provider `id` with the request; `full`: a run for folders, which
--- replaces its facts (the describe call only takes its chip). Any failure of
--- a describe call removes the chip until a describe works again; a failed
+-- replaces its facts (the describe call only takes its chip). `context`:
+-- what it asked for in `wants` (Layers.context), or nil. Any failure of a
+-- describe call removes the chip until a describe works again; a failed
 -- run keeps the last facts.
-function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean)
+function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?)
 	local forge_list = forge_dirs or {}
 	local request = {
 		simul_layer = Layers.API,
 		dirs = table.move(dirs, 1, #dirs, 1, tern.json.array()),
 		forge = table.move(forge_list, 1, #forge_list, 1, tern.json.array()),
+		context = context,
 	}
 	local function refused(key: string, ...: any)
 		warn_once("provider-" .. key .. ":" .. id, "layer provider", id, ...)
@@ -2553,7 +2555,7 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 		end
 		for id, path in found do
 			if Providers.known[id] == nil then
-				Providers.known[id] = { path = path, busy = false, described_at = -math.huge, at = -math.huge, seen = "" }
+				Providers.known[id] = { path = path, busy = false, described_at = -math.huge, at = -math.huge, seen = "", context_seen = "" }
 			end
 		end
 	end
@@ -2575,10 +2577,17 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string })
 			entry.seen = ""
 			continue
 		end
+		-- A change of context alone (an agent starts, a commit lands) runs it
+		-- again, but not sooner than EVERY_MIN after the last run.
+		local context: { [string]: any }?, context_key = nil, ""
+		if facts_dirs ~= nil then
+			context, context_key = Layers.context(id, facts_dirs, Past.view)
+		end
 		local key = table.concat(facts_dirs or {}, "\n") .. "\n\n" .. table.concat(forge_dirs or {}, "\n")
-		if key ~= entry.seen or now - entry.at >= (p :: any).every then
-			entry.seen, entry.at = key, now
-			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true)
+		local moved = context_key ~= entry.context_seen and now - entry.at >= Layers.EVERY_MIN
+		if key ~= entry.seen or moved or now - entry.at >= (p :: any).every then
+			entry.seen, entry.context_seen, entry.at = key, context_key, now
+			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context)
 		end
 	end
 end
@@ -2600,7 +2609,9 @@ local function run_layers(now: number)
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	if not (on.git or on.forge or on.repos) then
+	-- Git is read for the git chip and for a provider that asks for it.
+	local git = on.git == true or Layers.wants_git(on)
+	if not (git or on.forge or on.repos) then
 		layers_seen = ""
 		return
 	end
@@ -2611,9 +2622,9 @@ local function run_layers(now: number)
 	end
 	-- The roots are in the key: a changed new projects folder reads at once.
 	local roots = layer_roots()
-	local key = tostring(on.git == true) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
+	local key = tostring(git) .. tostring(on.forge == true) .. tostring(on.repos == true) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
 	local changed = key ~= layers_seen
-	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
+	local due = changed or ((git or on.repos) and now - layers_at >= LAYERS_S)
 	local forge = on.forge == true and (now - forge_at >= FORGE_S or changed)
 	if not due and not forge then
 		return
@@ -2622,7 +2633,7 @@ local function run_layers(now: number)
 	if forge then
 		forge_at = now
 	end
-	local asked: Contracts.LayersAsk = { git = on.git == true, forge = forge, repos = on.repos == true, dirs = dirs }
+	local asked: Contracts.LayersAsk = { git = git, forge = forge, repos = on.repos == true, dirs = dirs }
 	local args = {
 		if asked.git then "1" else "0",
 		if asked.forge then "1" else "0",

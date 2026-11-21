@@ -46,6 +46,13 @@ Layers.EVERY_MIN = 30
 Layers.EVERY_MAX = 3600
 Layers.API = 1
 local TONES: { [string]: boolean } = { bad = true, warn = true, accent = true, strong = true }
+-- The context a provider may ask for in its describe answer (`wants`), and
+-- that Simul then adds to its request for its folders
+-- (docs/reference/layer-providers.md, "Context"): the agents by lane, the
+-- git state, the past sessions.
+Layers.CONTEXT = { lanes = true, git = true, past = true } :: { [string]: boolean }
+-- A past session's title in the context is cut to this many characters.
+Layers.MAX_PAST_TITLE = 120
 
 local function empty(): C.Layers
 	return { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = false } }
@@ -53,7 +60,9 @@ end
 
 local store: C.Layers = empty()
 local revision = 0
-local wants: { [number]: { on: C.LayersOn, dirs: { string } } } = {}
+-- What each roster shows: its chips, its cards' folders and the agents in
+-- each folder by lane.
+local wants: { [number]: { on: C.LayersOn, dirs: { string }, lanes: { [string]: C.LayerLanes } } } = {}
 -- The forge facts and source that Simul reads itself (tools/layers.sh). The
 -- store's `forge` and `have.forge` add what the providers fill
 -- (`rebuild_forge`): Simul's own count wins for a folder.
@@ -228,6 +237,20 @@ local function view_of(raw: any, cols: { C.LayerCol }?): C.LayerView?
 		place = if PLACES[raw.place] then raw.place else nil,
 	}
 	return if next(out :: any) ~= nil then out else nil
+end
+
+-- A provider's `wants`: the known context kinds (Layers.CONTEXT), each
+-- once, sorted; nil for none. Unknown kinds are dropped, not refused.
+local function wants_of(raw: any): { string }?
+	if type(raw) ~= "table" then return nil end
+	local out: { string } = {}
+	for _, kind in raw do
+		if type(kind) == "string" and Layers.CONTEXT[kind] and not table.find(out, kind) then
+			table.insert(out, kind)
+		end
+	end
+	table.sort(out)
+	return if #out > 0 then out else nil
 end
 
 -- A folder's `vals` for the provider's cols: numbers (a meter clamped to
@@ -430,6 +453,7 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		cols = cols,
 		totals = totals_of(raw.totals),
 		view = view_of(raw.view, cols),
+		wants = wants_of(raw.wants),
 	}
 	if full and type(raw.dirs) == "table" then
 		local dirs: { [string]: C.LayerFacts } = {}
@@ -506,13 +530,71 @@ function Layers.set_have(raw: any)
 	end
 end
 
--- What roster `owner` shows: its chips and its cards' folders; nil forgets it.
-function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?)
+-- What roster `owner` shows: its chips, its cards' folders and the agents
+-- in each folder by lane; nil forgets it.
+function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?)
 	if on == nil then
 		wants[owner] = nil
 		return
 	end
-	wants[owner] = { on = on, dirs = dirs or {} }
+	wants[owner] = { on = on, dirs = dirs or {}, lanes = lanes or {} }
+end
+
+-- Whether a provider whose chip is on asks for the git state: the host then
+-- reads git as when the git chip is on.
+function Layers.wants_git(on: C.LayersOn): boolean
+	for _, p in store.providers do
+		if on[p.id] and p.wants ~= nil and table.find(p.wants, "git") ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+-- The context provider `id` asked for, for `dirs`, and a key that changes
+-- when it does; nil and "" when it asked for none. `past(now)`: the past
+-- sessions by folder (Past.view), read only when asked. Lanes take the most
+-- any roster counts (two rosters can show the same agents); git and past
+-- list only the folders that have some.
+function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [string]: { C.PastSession } }): ({ [string]: any }?, string)
+	local p = Layers.provider(id)
+	if p == nil or p.wants == nil or #dirs == 0 then
+		return nil, ""
+	end
+	local out: { [string]: any } = {}
+	local key: { string } = {}
+	local past_now: { [string]: { C.PastSession } } = if table.find(p.wants, "past") ~= nil then past(os.time()) else {}
+	for _, kind in p.wants do
+		local part: { [string]: any } = {}
+		for _, dir in dirs do
+			if kind == "lanes" then
+				local n = { needs = 0, working = 0, idle = 0 }
+				for _, want in wants do
+					local l = want.lanes[dir]
+					if l ~= nil then
+						n.needs, n.working, n.idle = math.max(n.needs, l.needs), math.max(n.working, l.working), math.max(n.idle, l.idle)
+					end
+				end
+				part[dir] = n
+				table.insert(key, string.format("l%s|%d|%d|%d", dir, n.needs, n.working, n.idle))
+			elseif kind == "git" then
+				local g = store.git[dir]
+				if g ~= nil then
+					part[dir] = { branch = g.b, default = g.def, changed = g.d, ahead = g.a, last_commit = g.t }
+					table.insert(key, string.format("g%s|%s|%s|%d|%d|%d", dir, g.b, tostring(g.def), g.d, g.a, g.t))
+				end
+			elseif kind == "past" then
+				local sessions = past_now[dir]
+				local last = if sessions ~= nil then sessions[1] else nil
+				if last ~= nil then
+					part[dir] = { sessions = #sessions, last_at = last.at, last_title = text_of(last.title, Layers.MAX_PAST_TITLE) }
+					table.insert(key, string.format("p%s|%d|%d", dir, #(sessions :: any), last.at))
+				end
+			end
+		end
+		out[kind] = part
+	end
+	return out, table.concat(key, "\n")
 end
 
 -- Every roster's chips (on when any roster has it on) and folders, sorted,

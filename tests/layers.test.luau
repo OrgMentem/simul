@@ -324,6 +324,34 @@ do
 	check("values: agents and history are no provider's to take", not Layers.valid_id("agents") and not Layers.valid_id("history"))
 end
 
+-- Context: what a provider asks for in `wants`, for its folders. ----------------
+do
+	Layers.reset()
+	local function past(): { [string]: { C.PastSession } }
+		return { ["/work/a"] = { { file = "x", title = "Fix\nthe build", at = 500 }, { file = "y", title = "Old", at = 100 } } }
+	end
+	Layers.provider_take("plain", { simul_layer = 1, label = "Plain" }, false)
+	check("context: a provider that wants nothing gets none", Layers.context("plain", { "/work/a" }, past) == nil and Layers.provider("plain").wants == nil)
+	Layers.provider_take("ctx", { simul_layer = 1, label = "Ctx", wants = { "past", "lanes", "weather", "git", "lanes", 3 } }, false)
+	check("context: known kinds only, once each, sorted", table.concat(Layers.provider("ctx").wants :: { string }, ",") == "git,lanes,past")
+	Layers.merge({ git = { ["/work/a"] = { b = "topic", def = false, d = 2, a = 1, t = 400 } } }, { git = true, forge = false, repos = false })
+	Layers.want(1, { ctx = true }, { "/work/a", "/work/b" }, { ["/work/a"] = { needs = 1, working = 0, idle = 2 } })
+	Layers.want(2, { ctx = true }, { "/work/a" }, { ["/work/a"] = { needs = 0, working = 3, idle = 1 } })
+	local ctx, key = Layers.context("ctx", { "/work/a", "/work/b" }, past)
+	local a = (ctx :: any).lanes["/work/a"]
+	check("context: lanes take the most any roster counts; a folder with no agent counts zero",
+		a.needs == 1 and a.working == 3 and a.idle == 2 and (ctx :: any).lanes["/work/b"].needs == 0)
+	local g = (ctx :: any).git["/work/a"]
+	check("context: git names its fields", g.branch == "topic" and g.default == false and g.changed == 2 and g.ahead == 1 and g.last_commit == 400 and (ctx :: any).git["/work/b"] == nil)
+	local p = (ctx :: any).past["/work/a"]
+	check("context: past gives the count and the last session", p.sessions == 2 and p.last_at == 500 and p.last_title == "Fix the build")
+	local _, same = Layers.context("ctx", { "/work/a", "/work/b" }, past)
+	Layers.want(2, { ctx = true }, { "/work/a" }, { ["/work/a"] = { needs = 0, working = 4, idle = 1 } })
+	local _, moved = Layers.context("ctx", { "/work/a", "/work/b" }, past)
+	check("context: the key stays for the same context and moves with it", same == key and moved ~= key)
+	check("context: a provider that wants git and is on makes the host read git", Layers.wants_git({ ctx = true }) and not Layers.wants_git({ plain = true }))
+end
+
 Layers.reset()
 if failures > 0 then
 	error(failures .. " check(s) failed")

@@ -54,7 +54,10 @@ standard input:
   provider for these folders even when the provider's own chip is off.
 
 The first call for a provider (the describe call) has empty lists. It asks
-only for the chip's label, icon, title and `every`.
+only for the chip's label, icon, title, `every` and `wants`.
+
+A run also has `context` when the provider asks for it (see
+[Context](#context)).
 
 The program runs with `PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:~/.local/bin`
 added to Tern's environment. It has 30 seconds. Simul runs one call per
@@ -94,6 +97,7 @@ The program writes one JSON object to standard output and exits 0:
 | `icon` | no | A Tern icon name, for example `list-checks`, `bug`, `flag` or `box`: lower-case letters, digits, `-` and `:`, at most 40 characters. Default `plug`. |
 | `title` | no | The chip's tooltip, at most 200 characters. Default: the label. |
 | `every` | no | Seconds between runs while Simul asks for the provider: 30 to 3600, default 180. |
+| `wants` | no | The context Simul adds to each run's request: any of `lanes`, `git` and `past` (see [Context](#context)). Simul ignores other names. |
 | `dirs` | no | Facts by absolute folder. Simul keeps every folder in the answer; a card shows the facts of its own folder. A run replaces all the facts of the last run. |
 | `dirs.*.bits` | yes | One to four short facts, in the order they show. Each `text` has at most 24 characters. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
@@ -152,6 +156,34 @@ Simul drops a col, total or view field that is out of shape, and a value
 for a col the answer does not list. It does not refuse the answer for them.
 The names `agents` and `history` belong to Simul's own layers; no provider
 can take them.
+
+### Context
+
+A provider can ask Simul for what it knows about each folder. List the
+kinds in `wants` in the describe answer. Each run's request then has a
+`context` object with one entry for each kind, by folder of `dirs`:
+
+```json
+{
+  "simul_layer": 1,
+  "dirs": ["/Users/me/code/app"],
+  "forge": [],
+  "context": {
+    "lanes": { "/Users/me/code/app": { "needs": 1, "working": 2, "idle": 0 } },
+    "git": { "/Users/me/code/app": { "branch": "topic", "default": false, "changed": 3, "ahead": 1, "last_commit": 1795200000 } },
+    "past": { "/Users/me/code/app": { "sessions": 12, "last_at": 1795203000, "last_title": "Fix the login form" } }
+  }
+}
+```
+
+| Kind | Per folder |
+| --- | --- |
+| `lanes` | The agents in the folder by lane: `needs` (needs you), `working`, `idle`. Every folder of `dirs` has an entry. |
+| `git` | `branch`, `default` (whether it is the default branch), `changed` (changed files), `ahead` (commits to push) and `last_commit` (epoch seconds, 0 with no commit). Only git folders. While a provider that wants `git` is on, Simul reads git as if the **git** chip were on. |
+| `past` | `sessions` (past omp sessions in the folder), `last_at` (epoch seconds) and `last_title` (at most 120 characters) of the newest. Only folders with a past session. |
+
+When the context changes (an agent starts, a commit lands), Simul runs the
+provider again, but not sooner than 30 seconds after its last run.
 
 ## When Simul calls it
 

@@ -29,7 +29,7 @@ export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [st
 export type Answer = { cols: { C.LayerCol }?, totals: { C.LayerTotal }?, view: C.LayerView?, dirs: { [string]: Fact } }
 
 -- An agent count by lane for one folder (lib/v_projects.luau sums them).
-export type Lanes = { needs: number, working: number, idle: number }
+export type Lanes = C.LayerLanes
 
 -- What a source may read besides its own data: Simul's state at this render.
 export type Context = {

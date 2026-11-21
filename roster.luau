@@ -1089,13 +1089,32 @@ local function project_dirs(list: C.List, now: number): { string }
 end
 
 -- The host polls only the layers and project folders an open roster needs.
+-- The agents in each folder by lane go with them, for the providers that
+-- ask for them (Layers.context).
 local function want_layers(roster: Roster)
 	local on: { [string]: boolean } = {}
 	for name, v in roster.ui.layers or {} do
 		on[name] = v == true
 	end
 	local list = roster.list
-	Layers.want(roster.pane, on, if list ~= nil then project_dirs(list, os.time()) else {})
+	if list == nil then
+		Layers.want(roster.pane, on, {})
+		return
+	end
+	local dirs: { string } = {}
+	local lanes: { [string]: C.LayerLanes } = {}
+	for _, project in Model.projects(list, os.time()) do
+		local cwd = project.cwd
+		if cwd ~= nil and cwd ~= "" then
+			table.insert(dirs, cwd)
+			local n = lanes[cwd] or { needs = 0, working = 0, idle = 0 }
+			n.needs += project.needs
+			n.working += project.working
+			n.idle += project.idle
+			lanes[cwd] = n
+		end
+	end
+	Layers.want(roster.pane, on, dirs, lanes)
 end
 
 -- A session being resumed gives way to its agent's own line once the list

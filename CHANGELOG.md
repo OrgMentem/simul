@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.195.0
+
+- **Context for layer providers** (step 2 of the layer seam,
+  `dev/composable-projects-view.md`). A provider lists in its describe
+  answer what it wants to know (`wants`: any of `lanes`, `git`, `past`),
+  and each run's request then carries a `context` object by folder: the
+  agents by lane, the git state (branch, default, changed, ahead, last
+  commit) and the past sessions (count, last time and title). A provider
+  that wants `git` makes Simul read git as if the git chip were on. A
+  change of context runs the provider again, at most every 30 seconds
+  (docs/reference/layer-providers.md, "Context"). No visible change.
+- Checked in a fixture sandbox with real providers (`SIMUL_LAYERS=real`):
+  a stub provider that wants all three got 11 folders with lanes and past;
+  git was `{}` because the fixture's folders are not repositories (git is
+  covered by the unit tests).
+
 ## Changes in 0.194.1
 
 - **One seam for every layer** (user, 2026-11-21: users bring their own

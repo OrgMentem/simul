@@ -232,7 +232,7 @@
 }
 
 /* One line per agent. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-prow,
+.ar-app .ar-prow.ar-prow,
 .ar-pres {
 	display: flex;
 	align-items: center;
@@ -243,18 +243,18 @@
 	padding: 3px 10px;
 	border-top: 1px solid var(--l1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-prow {
+.ar-app .ar-prow.ar-prow {
 	gap: 8px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-prow:hover {
+.ar-app .ar-prow.ar-prow:hover {
 	background: var(--chip-bg);
 }
 /* Active line ring (cards.css). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-prow.is-cursor {
+.ar-app .ar-prow.ar-prow.is-cursor {
 	background: none;
 	box-shadow: inset 0 0 0 1px var(--accent);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-spot .ar-prow.is-cursor {
+.ar-app.ar-app.ar-app.is-spot .ar-prow.is-cursor {
 	background: var(--ar-head);
 	box-shadow: none;
 }
@@ -336,13 +336,13 @@
 	color: var(--t3);
 }
 /* `N older ›` chip (0.53.0) opens the session explorer. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
+.ar-app .ar-pold.ar-pold {
 	gap: 3px;
 	padding: 0 6px 0 9px;
 	background: var(--l2);
 	color: var(--t1);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-pold:hover {
+.ar-app .ar-pold.ar-pold:hover {
 	background: var(--ar-sel);
 }
 .ar-pold .sf-icon {

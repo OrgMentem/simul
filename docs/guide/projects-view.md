@@ -121,7 +121,8 @@ it. Select a chip's name to turn its layer on or off. Agents and History
 are on until you turn them off.
 
 Select **Reorder** under the chips to change the order. Each chip gets `↑`
-and `↓` beside it; the chip stays where it is until you move it. Select
+and `↓` in a short grey part at its outer end (on a phone, on your
+thumb's side); the chip stays where it is until you move it. Select
 **Done** (or press `Esc`) when you finish. The one order sets the widgets
 beside the name, the agent lines, rows and last session line on a project
 card, the cards by layer and the chips.

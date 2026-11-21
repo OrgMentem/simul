@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.196.1
+
+- **Reorder's arrows are easy to see** (user, 2026-11-21, design D of
+  the reorder-look prototype, with the lighter grey). In reorder mode each
+  chip's `↑` and `↓` sit in a short grey part that comes out from under
+  the chip's outer end, so the chip keeps its place and its rounded end.
+  On a phone the part is on the thumb's side, as the Thumb setting says
+  (before, the arrows stayed on the left). An arrow at either end of the
+  order dims in place. **Reorder** and **Done** look like the chips. The
+  rail's and the project lines' selectors are shorter, with the same
+  weight, to keep the styles under Tern's limit.
+
 ## Changes in 0.196.0
 
 - **Pick each layer's facts, its options and its order** (user,

@@ -9,8 +9,9 @@
 -- on the right, in the layers' order, with no dimming: the cards stay in
 -- sight, so each toggle shows its effect. A chip is two parts: its switch
 -- (a tap turns the layer on or off), then, while the layer is on, a pen.
--- Under the chips, Reorder puts a bare ↑ and ↓ beside each chip, which
--- keeps its place and width; Done takes them away. The pen opens that
+-- Under the chips, Reorder puts ↑ and ↓ in a short grey stub out of each
+-- chip's edge end (a phone: the thumb's side); the chip keeps its place
+-- and its rounded end. Done takes them away. The pen opens that
 -- layer's sheet in the chips' place: its card in cards by layer, then where
 -- each of its facts shows on project cards and its options (lib/
 -- v_layer_values.luau). On a phone the sheet docks over the thumb row.
@@ -93,9 +94,10 @@ function Sheet.chip(layer: Top.Layer, editing: boolean): any
 	return U.div("ar-lsplit" .. (if layer.on then " is-on" else "") .. (if editing then " is-editing" else ""), kids, layer.name)
 end
 
--- A chip in reorder mode: a bare ↑ and ↓ before it (hidden at either end,
--- keeping their room), the chip as it is. Fixed controls have upper-case
--- keys, which no layer id can take (Layers.valid_id).
+-- A chip in reorder mode: the chip as it is, then its ↑ and ↓ in a short
+-- stub that starts under it (dimmed at either end; CSS turns the row for a
+-- left thumb). Fixed controls have upper-case keys, which no layer id can
+-- take (Layers.valid_id).
 local function order_row(layer: Top.Layer, ids: { string }): any
 	local function arrow(key: string, icon: string, word: string, step: number): any
 		local to = LayerViews.moved(ids, layer.name, step)
@@ -108,7 +110,7 @@ local function order_row(layer: Top.Layer, ids: { string }): any
 			actions = if to ~= nil then { click = "layer-view=" .. layer.name .. ":order:" .. to } else nil,
 		}, { U.icon(icon) })
 	end
-	return U.div("ar-lorow", { arrow("Up", "arrow-up", "up", -1), arrow("Down", "arrow-down", "down", 1), Sheet.chip(layer, false) }, layer.name)
+	return U.div("ar-lorow", { Sheet.chip(layer, false), U.div("ar-loext", { arrow("Up", "arrow-up", "up", -1), arrow("Down", "arrow-down", "down", 1) }, "Ext") }, layer.name)
 end
 
 -- The chips in the layers' order (with their arrows in reorder mode), then

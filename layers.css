@@ -57,15 +57,21 @@
 .ar-lside .ar-lsplit .ar-lsplit-t.ar-lsplit-t { gap: 8px; padding: 0 12px; font-size: 13px; }
 .ar-lside .ar-lsplit .ar-lsplit-e.ar-lsplit-e { width: 36px; }
 .ar-lside .ar-ledit { width: 380px; padding: 8px; box-sizing: border-box; border-radius: 16px; background-image: linear-gradient(var(--ar-surface), var(--ar-surface)); }
-/* Reorder: a bare ↑ and ↓ beside each chip, which keeps its place and width; a faint halo keeps them readable over the cards. */
-.ar-lorow { display: flex; align-items: center; gap: 2px; }
-.ar-lorow .ar-lorder.ar-lorder, .ar-lreorder.ar-lreorder.ar-lreorder { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--t2); font: 500 12.5px/1 var(--sans); filter: drop-shadow(0 0 2px var(--page)); }
-.ar-lreorder.ar-lreorder.ar-lreorder { width: auto; height: 32px; padding: 0 12px; }
-.ar-lreorder.is-done.is-done { color: var(--sf-c-accent); }
-.ar-lorow .ar-lorder.is-none { visibility: hidden; }
+/* Reorder: ↑ and ↓ in a shorter grey stub out of each chip's edge end (on a phone, the thumb's side); the chip keeps its place and its rounded end (user, 2026-11-21, design D of the reorder-look prototype, the lighter grey). Reorder and Done are chips. */
+.ar-lorow { display: flex; align-items: center; }
+.ar-lorow > .ar-lsplit { position: relative; z-index: 1; }
+.ar-loext { display: flex; flex: none; align-items: center; height: 28px; margin-left: -18px; padding: 0 2px 0 18px; box-sizing: border-box; border-radius: 0 14px 14px 0; }
+.ar-loext .ar-lorder.ar-lorder, .ar-app .ar-lreorder.ar-lreorder { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; width: 22px; height: 26px; padding: 0; color: var(--t1); font: 500 12.5px/1 var(--sans); }
+.ar-loext .ar-lorder.ar-lorder { border: 0; background: none; }
+.ar-app .ar-lreorder.ar-lreorder { width: auto; height: 36px; padding: 0 14px; border-radius: 18px; }
+.ar-app .ar-lreorder.is-done { color: var(--sf-c-accent); }
+.ar-lorder.is-none { opacity: .3; }
 :is(.ar-lorder, .ar-lreorder) .sf-icon { width: 14px; height: 14px; }
-.ar-ldial .ar-lorder.ar-lorder { width: 42px; height: 42px; }
-.ar-ldial .ar-lreorder.ar-lreorder { height: 42px; padding: 0 16px; font-size: 14px; }
+.ar-ldial .ar-loext { height: 32px; margin-left: -21px; padding-left: 21px; border-radius: 0 16px 16px 0; }
+.ar-ldial .ar-loext .ar-lorder.ar-lorder { width: 28px; height: 30px; }
+.ar-app .ar-ldial .ar-lreorder.ar-lreorder { height: 42px; padding: 0 16px; border-radius: 21px; font-size: 14px; }
+.ar-app.is-thumb-left .ar-ldial .ar-lorow { flex-direction: row-reverse; }
+.ar-app.is-thumb-left .ar-ldial .ar-loext { margin: 0 -21px 0 0; padding: 0 21px 0 2px; border-radius: 16px 0 0 16px; }
 /* A chip in two parts: its switch, then its pen while it is on. */
 .ar-lsplit { display: flex; flex: none; align-items: stretch; height: 28px; border-radius: 14px; background: var(--chip-bg); color: var(--t2); overflow: hidden; }
 .ar-lsplit.is-on { background: var(--ar-sel); color: var(--t1); }
@@ -102,9 +108,10 @@
 .ar-app .ar-ldial-bg.ar-ldial-bg { position: absolute; inset: 0; z-index: 5; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
 .ar-ldial { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .ar-app.is-thumb-left .ar-ldial { align-items: flex-start; }
-.ar-ldial .ar-lsplit, :is(.ar-lsheet, .ar-lside) .ar-ledit, .ar-lside .ar-lsplit { border: 1px solid var(--l2); background-color: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 6px 16px -8px rgb(0 0 0 / 40%); }
+.ar-ldial .ar-lsplit, :is(.ar-lsheet, .ar-lside) .ar-ledit, .ar-lside .ar-lsplit, .ar-loext, .ar-app .ar-lreorder.ar-lreorder { border: 1px solid var(--l2); background-color: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 6px 16px -8px rgb(0 0 0 / 40%); }
 .ar-ldial .ar-lsplit { height: 42px; border-radius: 21px; }
-:is(.ar-ldial, .ar-lside) .ar-lsplit { background-image: linear-gradient(var(--chip-bg), var(--chip-bg)); }
+:is(.ar-ldial, .ar-lside) :is(.ar-lsplit, .ar-lreorder) { background-image: linear-gradient(var(--chip-bg), var(--chip-bg)); }
+.ar-loext { background-image: linear-gradient(var(--chip-bg), var(--chip-bg)), linear-gradient(var(--l2), var(--l2)); }
 :is(.ar-ldial, .ar-lside) .ar-lsplit.is-on { background-image: linear-gradient(var(--ar-sel), var(--ar-sel)); }
 .ar-app .ar-ldial .ar-lsplit-t.ar-lsplit-t { gap: 9px; padding: 0 14px; font-size: 14px; }
 .ar-app .ar-ldial .ar-lsplit-e.ar-lsplit-e { width: 44px; }

@@ -93,7 +93,7 @@
 .ar-lane.has-rail {
 	position: relative;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
+.ar-app .ar-lane.has-rail .ar-lane-body.ar-lane-body {
 	scrollbar-width: none;
 }
 .ar-rail {
@@ -109,14 +109,14 @@
 	z-index: 6;
 }
 /* Auto margins centre without pushing pips above the top. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-rail > .ar-rail-pip:first-child {
+.ar-app .ar-rail.ar-rail > .ar-rail-pip:first-child {
 	margin-top: auto;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-rail > .ar-rail-pip:last-child {
+.ar-app .ar-rail.ar-rail > .ar-rail-pip:last-child {
 	margin-bottom: auto;
 }
 /* Pip padding fills the gap so taps always land. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip {
+.ar-app .ar-rail-pip.ar-rail-pip {
 	display: flex;
 	flex: 1 1 0;
 	justify-content: center;
@@ -130,7 +130,7 @@
 /* The idle lane's first pip of a tier (lib/snooze.luau Snooze.idle_rail): a
    gap marks where the cold tier starts. As specific as the pip's own rule
    above (`margin: 0`) plus the class, so it wins in every layout. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip.is-tier-start {
+.ar-app .ar-rail-pip.ar-rail-pip.is-tier-start {
 	margin-top: 6px;
 }
 .ar-rail-bar {
@@ -187,7 +187,7 @@
 		top: 0;
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip {
+	.ar-app .ar-rail-pip.ar-rail-pip {
 		width: 22px;
 	}
 }
@@ -197,21 +197,21 @@
 		top: 0;
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip {
+	.ar-app .ar-rail-pip.ar-rail-pip {
 		width: 22px;
 	}
 }
 /* end short copy */
 
 @media (max-width: 640px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
+	.ar-app .ar-lane.has-rail .ar-lane-body.ar-lane-body {
 		padding-right: 28px;
 	}
 	.ar-app.is-thumb-left .ar-rail {
 		right: auto;
 		left: 0;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+	.ar-app.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
 		padding-left: 28px;
 		padding-right: 8px;
 	}
@@ -221,11 +221,11 @@
    its back swipe, so the rail is wider and taps land at x 20 to 42. */
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip {
+	.ar-app .ar-rail-pip.ar-rail-pip {
 		justify-content: flex-end;
 		padding: 1.5px 3px 1.5px 0;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-rail-pip {
+	.ar-app.ar-app.is-thumb-left .ar-rail-pip {
 		width: 100%;
 		justify-content: flex-start;
 		padding: 1.5px 0 1.5px 3px;
@@ -233,11 +233,11 @@
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-rail-pip {
+	.ar-app .ar-rail-pip.ar-rail-pip {
 		justify-content: flex-end;
 		padding: 1.5px 3px 1.5px 0;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-rail-pip {
+	.ar-app.ar-app.is-thumb-left .ar-rail-pip {
 		width: 100%;
 		justify-content: flex-start;
 		padding: 1.5px 0 1.5px 3px;
@@ -246,13 +246,13 @@
 /* end short copy */
 
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
+	.ar-app .ar-lane.has-rail .ar-lane-body.ar-lane-body {
 		padding-right: 10px;
 	}
 	.ar-app.is-thumb-left .ar-rail {
 		width: 32px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+	.ar-app.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
 		padding-left: 10px;
 		padding-right: 0;
 	}
@@ -265,7 +265,7 @@
 	.ar-rail {
 		right: -8px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
+	.ar-app .ar-lane.has-rail .ar-lane-body.ar-lane-body {
 		padding-right: 4px;
 	}
 	.ar-app.is-thumb-left .ar-rail {
@@ -273,7 +273,7 @@
 		left: -8px;
 		width: 26px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+	.ar-app.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
 		padding-left: 4px;
 	}
 }
@@ -282,14 +282,14 @@
 	.ar-rail {
 		right: 0;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.has-rail .ar-lane-body {
+	.ar-app .ar-lane.has-rail .ar-lane-body.ar-lane-body {
 		padding-right: 10px;
 	}
 	.ar-app.is-thumb-left .ar-rail {
 		left: 0;
 		width: 32px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
+	.ar-app.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
 		padding-left: 10px;
 		padding-right: 0;
 	}

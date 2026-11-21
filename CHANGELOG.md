@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.194.1
+
+- **One seam for every layer** (user, 2026-11-21: users bring their own
+  layers without editing Simul code; step 1 of the plan in
+  `dev/composable-projects-view.md`, "The seam"). Each layer is now a
+  source (`lib/layer_sources.luau`) with one shape: its chip, its places on
+  project cards, and an answer of facts by folder in the shape of a layer
+  provider's JSON answer. The built-in layers (Agents, History, Git, Forge,
+  Repos) are in-process sources; a provider is a source whose answer is its
+  checked facts. The fact table (`Facts.columns`), the chips behind the
+  Layers button and the reserved provider ids all read the same list, so
+  `Facts.columns` has no code for a single layer left. No visible change:
+  the `tools/shots.sh layers` screenshots matched the 0.194.0 ones pixel for
+  pixel.
+- `dev/composable-projects-view.md` records what the built-ins still do
+  that a provider cannot (actions, context, folders of its own, push,
+  widget bits, the `head` place, limits) and the step that opens each.
+- The layer providers page now says where a provider's facts show since
+  0.193.0: a row on each project card by default, a chip behind the
+  Layers button. It also names `agents` and `history` among the ids a
+  provider cannot take.
+
 ## Changes in 0.194.0
 
 - **Layer lines and rows are `j`/`k` stops** (user, 2026-11-21: "make the

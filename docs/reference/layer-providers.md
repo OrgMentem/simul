@@ -2,10 +2,14 @@
 
 A layer provider adds your own facts to the projects view. Each provider is
 one program. Simul gives it the folders of the project cards on screen, and
-the program answers a few short facts for each folder. Simul shows them on
-the line under each card's header, or as a card of their own in cards by
-layer, with a chip of their own in the bar, next to **git**, **forge** and
-**repos** (see [Projects view](../guide/projects-view.md#layers)).
+the program answers a few short facts for each folder. Its layer gets a
+chip behind the **Layers** button, next to the layers that come with
+Simul: **Agents**, **History**, **Git**, **Forge** and **Repos**. When you
+turn the layer on, each project card shows its facts on a row of their
+own, and cards by layer give it a card of its own. The pen on its chip
+opens the layer's sheet, where you can move the facts to the card's header
+line or hide them on project cards (see
+[Projects view](../guide/projects-view.md#layers)).
 
 Simul runs no provider code in its own process. A slow or broken provider
 loses only its own facts. Simul ships no providers; a provider lives in your
@@ -18,14 +22,15 @@ config folder, so you keep it when Simul updates.
 2. Put the program there, or a symbolic link to it. Make it executable
    (`chmod +x`). It needs a `#!` line if it is a script.
 3. Simul looks at the folder every 30 seconds and then asks the new program
-   for its chip. The chip shows in the projects view when the program
-   answers. Tap it to turn it on.
+   for its chip. The chip shows behind the **Layers** button when the
+   program answers. Tap it to turn the layer on.
 
 The provider's **id** is its file name up to the first dot: `ci.sh` is `ci`.
 An id starts with a lower-case letter or a digit, then has lower-case
-letters, digits, `-` and `_`, at most 32 characters. It cannot be `git`,
-`forge` or `repos`. Simul ignores folders in the layers folder and reads at
-most 8 providers. The block remembers which chips are on, by id.
+letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
+`history`, `git`, `forge` or `repos`. Simul ignores folders in the layers
+folder and reads at most 8 providers. The block remembers which chips are
+on, by id.
 
 ## The request
 

@@ -131,6 +131,12 @@ from sources and choose which ones show. Repos is a chip too, but it adds
 folders, not facts about them.
 _Avoid_: lens (Tern's command lenses), integration, source (alone), plugin
 
+**Layer source**:
+What supplies one layer: Simul itself for Agents, History, Git, Forge and
+Repos, or a layer provider. Every source answers in one shape, facts by
+folder (`lib/layer_sources.luau`).
+_Avoid_: integration, plugin, provider (only for the programs you install)
+
 **Fact**:
 One short thing a layer says about one folder, such as `●3`, `2 PRs` or
 `P0 1`. A layer's facts about one folder are read together.

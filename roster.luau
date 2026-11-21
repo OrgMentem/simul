@@ -5905,9 +5905,9 @@ local function dump(roster: Roster): any
 	-- The chips that are on: the built-ins and the providers' ids (at most
 	-- 32). A provider that is gone keeps its chip on for when it is back, but
 	-- the chips Simul can show now come first, so the cap drops gone ones.
-	local live_chip: { [string]: boolean } = { git = true, forge = true, repos = true }
-	for _, p in Layers.view().providers do
-		live_chip[p.id] = true
+	local live_chip: { [string]: boolean } = {}
+	for _, src in require("./lib/layer_sources").list(Layers.view()) do
+		live_chip[src.id] = true
 	end
 	local layer_names: { string } = {}
 	for name, v in ui.layers or {} do

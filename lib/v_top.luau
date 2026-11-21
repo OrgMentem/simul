@@ -5,7 +5,7 @@
 -- on top of a wide window and at the foot of a narrow one.
 
 local C = require("./contracts")
-local Facts = require("./facts")
+local Sources = require("./layer_sources")
 local U = require("./ui")
 
 local Top = {}
@@ -46,38 +46,24 @@ function Top.counts(list: C.List?, background: { C.Background }?): { [string]: n
 	return out
 end
 
-local LAYERS = {
-	{ "git", "branch", "Branch, changed files, commits to push", "Git" },
-	{ "forge", "merge", "Open pull requests and issues", "Forge" },
-	{ "repos", "folder", "Repositories without a project card", "Repos" },
-}
-
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }
 
 -- Layers add project facts only; each roster remembers its own choices.
--- Agents and History come first, then git, the layer providers that
--- answered in id order (docs/reference/layer-providers.md), forge where
--- this machine can read one (gh, a Forgejo token or a provider that fills
--- it), repos. The chips live behind the layers button (Top.layers, and the
--- phone's floating button, lib/v_layer_sheet.luau).
+-- The chips follow the layers' order (lib/layer_sources.luau): Agents and
+-- History, git, the layer providers that answered in id order
+-- (docs/reference/layer-providers.md), forge where this machine can read
+-- one (gh, a Forgejo token or a provider that fills it), repos. Agents and
+-- History are on until turned off. The chips live behind the layers button
+-- (Top.layers, and the phone's floating button, lib/v_layer_sheet.luau).
 function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	local layers = ctx.layers
 	local on = ctx.ui.layers or {}
 	local off: { [string]: boolean } = ctx.ui.layers_off or {}
 	local out: { Layer } = {}
-	-- Agents and History lead the chips, on until turned off.
-	table.insert(out, { name = "agents", icon = Facts.AGENTS.icon, title = Facts.AGENTS.title, label = Facts.AGENTS.label, on = off.agents ~= true })
-	table.insert(out, { name = "history", icon = Facts.HISTORY.icon, title = Facts.HISTORY.title, label = Facts.HISTORY.label, on = off.history ~= true })
-	for _, spec in LAYERS do
-		if spec[1] == "forge" then
-			for _, p in if layers ~= nil then layers.providers else {} do
-				table.insert(out, { name = p.id, icon = p.icon, title = p.title, label = p.label, on = on[p.id] == true })
-			end
-			if layers == nil or not layers.have.forge then
-				continue
-			end
-		end
-		table.insert(out, { name = spec[1], icon = spec[2], title = spec[3], label = spec[4], on = on[spec[1]] == true })
+	for _, src in Sources.list(layers) do
+		if not src.shown(layers) then continue end
+		local is_on = if src.default_on then off[src.id] ~= true else on[src.id] == true
+		table.insert(out, { name = src.id, icon = src.icon, title = src.title, label = src.label, on = is_on })
 	end
 	return out
 end

@@ -14,16 +14,19 @@
 -- lib/past.luau.
 
 local C = require("./contracts")
+local Sources = require("./layer_sources")
 
 local Layers = {}
 
--- The chips Simul fills itself; no provider may take these names.
-Layers.BUILTIN = { "git", "forge", "repos" } :: { C.LayerName }
-local BUILTIN_SET: { [string]: boolean } = { git = true, forge = true, repos = true }
--- The layers drawn from Simul's own state (lib/facts.luau: the agents by
--- lane, the past sessions): on until their chip turns them off
--- (`ui.layers_off`), and no provider may take these names either.
-Layers.OWN = { agents = true, history = true } :: { [string]: boolean }
+-- The built-in layers (lib/layer_sources.luau); no provider may take their
+-- names. `OWN`: the ones drawn from Simul's own state (the agents by lane,
+-- the past sessions), on until their chip turns them off
+-- (`ui.layers_off`); the others are chips a roster turns on (`ui.layers`).
+local BUILTIN_SET: { [string]: boolean } = {}
+Layers.OWN = {} :: { [string]: boolean }
+for _, src in Sources.BUILTIN do
+	if src.default_on then Layers.OWN[src.id] = true else BUILTIN_SET[src.id] = true end
+end
 -- The repos card shows the repos with a commit in this many seconds; the
 -- others wait behind its `N more` line.
 Layers.RECENT_S = 30 * 86400

@@ -21,15 +21,16 @@ local function check(name: string, ok: boolean, detail: string?)
 	end
 end
 
-local tracker = { id = "tracker", place = "line", view = { shape = "table", span = 2, place = "line" } }
-local git = { id = "git", place = "head", view = { shape = "list", span = 1 } }
-local repos = { id = "repos", place = "cards", view = { shape = "list", span = 1 } }
+local LINE = { "line", "row", "off" }
+local tracker = { id = "tracker", place = "line", places = LINE, view = { shape = "table", span = 2, place = "line" } }
+local git = { id = "git", place = "head", places = { "head", "row", "off" }, view = { shape = "list", span = 1 } }
+local repos = { id = "repos", place = "cards", places = {}, view = { shape = "list", span = 1 } }
 local ALL = { "list", "table", "bars" }
 
 do
 	local ui: any = {}
 	check("the layer's suggestion holds until you choose", LayerViews.place(ui, tracker) == "line" and LayerViews.view(ui, tracker, ALL).shape == "table" and LayerViews.view(ui, tracker, ALL).span == 2)
-	check("a layer with no suggested place is a row; git sits beside the name", LayerViews.place(ui, { id = "x", place = "line", view = {} }) == "row" and LayerViews.place(ui, git) == "head")
+	check("a layer with no suggested place is a row; git sits beside the name", LayerViews.place(ui, { id = "x", place = "line", places = LINE, view = {} }) == "row" and LayerViews.place(ui, git) == "head")
 	check("a choice lies over the suggestion", LayerViews.set(ui, "tracker", "shape", "bars") and LayerViews.set(ui, "tracker", "place", "off") and LayerViews.set(ui, "tracker", "span", "3")
 		and LayerViews.view(ui, tracker, ALL).shape == "bars" and LayerViews.view(ui, tracker, ALL).span == 3 and LayerViews.place(ui, tracker) == "off")
 	check("a shape the layer's values do not allow falls back to a list", LayerViews.view(ui, tracker, { "list" }).shape == "list")

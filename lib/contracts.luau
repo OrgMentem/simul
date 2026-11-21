@@ -2028,7 +2028,6 @@ export type Work = {
 -- hover `title`, and `quiet` when the facts need no look now. `providers` is sorted by id.
 -- `have.forge`: whether this machine can fill the forge chip (gh, a Forgejo
 -- token or a provider); without it the chip is not shown.
-export type LayerName = "git" | "forge" | "repos"
 export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
 export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number }

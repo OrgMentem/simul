@@ -1,7 +1,8 @@
 --!strict
 -- Run with: luau tests/facts.test.luau
--- The fact table (lib/facts.luau): which columns are on and in what order,
--- each built-in's cells, provider cells, and a layer card's line order.
+-- The fact table (lib/facts.luau) over the layer sources
+-- (lib/layer_sources.luau): which columns are on and in what order, each
+-- built-in's cells, provider cells, and a layer card's line order.
 local C = require("../lib/contracts")
 local Facts = require("../lib/facts")
 
@@ -57,6 +58,15 @@ local function input(on: C.LayersOn, working: { [string]: number }?, l: C.Layers
 	}
 end
 
+-- One built-in's cells, from `lanes` or `past` (Simul's own state).
+local function cells_of(id: string, set: (Facts.Inputs) -> ()): { [string]: Facts.Cell }
+	local with = input({ [id] = true })
+	set(with)
+	local col = Facts.columns(with)[1]
+	assert(col ~= nil and col.id == id)
+	return col.cells
+end
+
 local function ids(cols: { Facts.Column }): string
 	local out = {}
 	for _, c in cols do table.insert(out, c.id) end
@@ -75,31 +85,43 @@ do
 	l.have.forge = false
 	check("forge needs a source", ids(Facts.columns(input({ forge = true, agents = false, history = false }, nil, l))) == "")
 	check("places: git head, providers and forge line, repos cards", all[1].place == "head" and all[2].place == "line" and all[4].place == "line" and all[5].place == "cards")
+	check("places a sheet offers: git beside the name, a provider the header line, repos none",
+		table.concat(all[1].places, ",") == "head,row,off" and table.concat(all[2].places, ",") == "line,row,off" and #all[5].places == 0)
 end
 
 do
 	-- Agents and History: built from Simul's own state.
 	local cols = Facts.columns(input({ agents = true, history = true, git = true }))
 	check("agents and history lead the order", cols[1].id == "agents" and cols[2].id == "history")
-	local a = Facts.agents_cell({ needs = 2, working = 1, idle = 3 }) :: Facts.Cell
+	local lanes = cells_of("agents", function(i: Facts.Inputs)
+		i.lanes = { ["/w/a"] = { needs = 2, working = 1, idle = 3 }, ["/w/b"] = { needs = 0, working = 0, idle = 2 }, ["/w/c"] = { needs = 0, working = 0, idle = 0 } }
+	end)
+	local a = lanes["/w/a"]
 	local texts: { string } = {}
 	for _, b in a.bits do table.insert(texts, b.text) end
 	local widget: { string } = {}
 	for _, b in a.widget :: { Facts.Bit } do table.insert(widget, b.text) end
 	check("agents: the bits count every lane; the widget leaves idle out",
 		table.concat(texts, "|") == "2 need you|1 working|3 idle" and table.concat(widget, "|") == "2 need you|1 working")
-	check("agents: only idle agents are quiet and have an empty widget", (function()
-		local idle = Facts.agents_cell({ needs = 0, working = 0, idle = 2 }) :: Facts.Cell
-		return idle.quiet and #(idle.widget :: { Facts.Bit }) == 0
-	end)())
-	check("agents: no agent, no cell", Facts.agents_cell({ needs = 0, working = 0, idle = 0 }) == nil)
+	check("agents: the worst tone weighs", a.weight == 2)
+	check("agents: only idle agents are quiet and have an empty widget", lanes["/w/b"].quiet and #(lanes["/w/b"].widget :: { Facts.Bit }) == 0)
+	check("agents: no agent, no cell", lanes["/w/c"] == nil)
 	local day = 86400
+	local function past(sessions: { C.PastSession }): Facts.Cell?
+		return cells_of("history", function(i: Facts.Inputs)
+			i.now, i.recent_s = 100 * day, 30 * day
+			i.short_age = function(): string return "1h" end
+			i.past = { ["/w/a"] = sessions }
+		end)["/w/a"]
+	end
 	local now = 100 * day
-	local h = Facts.history_cell({ { file = "a", title = "Last", at = now - 3600 }, { file = "b", title = "Old", at = now - 3 * day }, { file = "c", title = "Older", at = now - 20 * day } }, now, 30 * day, function(): string return "1h" end) :: Facts.Cell
-	check("history: the last session, then how many older", h.bits[2].text == "Last" and h.bits[3].text == "2 older" and not h.quiet)
+	local h = past({ { file = "a", title = "Last", at = now - 3600 }, { file = "b", title = "Old", at = now - 3 * day }, { file = "c", title = "Older", at = now - 20 * day } }) :: Facts.Cell
+	check("history: the last session, then how many older", h.bits[1].text == "1h" and h.bits[2].text == "Last" and h.bits[3].text == "2 older" and not h.quiet and h.weight == 0)
 	check("history: sessions per day over the last week, oldest first", table.concat(h.vals.week, ",") == "0,0,0,1,0,0,1", table.concat(h.vals.week, ","))
-	check("history: quiet when the last session is older than recent_s",
-		(Facts.history_cell({ { file = "a", title = "x", at = now - 40 * day } }, now, 30 * day, function(): string return "" end) :: Facts.Cell).quiet)
+	check("history: quiet when the last session is older than recent_s", (past({ { file = "a", title = "x", at = now - 40 * day } }) :: Facts.Cell).quiet)
+	check("history: only folders with a project card", cells_of("history", function(i: Facts.Inputs)
+		i.past = { ["/elsewhere"] = { { file = "a", title = "x", at = NOW } } }
+	end)["/elsewhere"] == nil)
 end
 
 do

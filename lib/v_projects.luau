@@ -234,10 +234,6 @@ local function header_facts(cwd: string?, ctx: C.ViewCtx): any?
 	})
 end
 
--- The layers drawn by their own lines, not as a fact row: the Agents
--- layer's agent lines, the History layer's last-session line.
-local OWN_LINES: { [string]: boolean } = { agents = true, history = true }
-
 -- The cells a card shows at `place` (lib/layer_views.luau): `line`, the
 -- widgets on the line under the header (the layers in column order), or
 -- `row`, a row each. Rows leave out the cells their layer calls quiet, and
@@ -249,7 +245,7 @@ local function line_cells(cwd: string?, ctx: C.ViewCtx, place: string?): { { col
 	local want = place or "line"
 	for _, col in columns(ctx) do
 		local cell = col.cells[cwd]
-		local hidden = cell ~= nil and ((want == "row" and (cell.quiet or OWN_LINES[col.id])) or (want == "line" and cell.widget ~= nil and #cell.widget == 0))
+		local hidden = cell ~= nil and ((want == "row" and (cell.quiet or col.own_rows)) or (want == "line" and cell.widget ~= nil and #cell.widget == 0))
 		if cell ~= nil and LayerViews.place(ctx.ui, col) == want and not hidden then
 			table.insert(out, { col = col, cell = cell })
 		end

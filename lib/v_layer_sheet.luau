@@ -61,7 +61,7 @@ function Sheet.rows(ui: any, col: any, phone: boolean): { any }
 		local opts: { { string } } = {}
 		for _, p in places do
 			local word = PLACE_WORD[p]
-			local label = if p == "row" and col.id == "agents" then "Rows" else word[1]
+			local label = if p == "row" and col.row_label ~= nil then col.row_label else word[1]
 			table.insert(opts, { p, label, word[2], "layer-view=" .. col.id .. ":place:" .. p })
 		end
 		table.insert(out, U.el("div", { key = "place", class = "ar-lrowe", title = "On project cards" }, {

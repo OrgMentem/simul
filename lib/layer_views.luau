@@ -20,13 +20,12 @@ export type View = { shape: string, span: number }
 local PLACES: { [string]: boolean } = { head = true, line = true, row = true, off = true }
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
 
--- The places a layer can take: git sits beside the name, the others on the
--- header line; every layer can have a row or be hidden. Repos (`cards`)
--- has a card of its own per folder and no place to choose.
+-- The places a layer can take: its source's (lib/layer_sources.luau). Git
+-- sits beside the name, the others on the header line; every layer can
+-- have a row or be hidden. Repos (`cards`) has a card of its own per folder
+-- and no place to choose.
 function LayerViews.places(col: any): { string }
-	if col.place == "cards" then return {} end
-	if col.id == "git" then return { "head", "row", "off" } end
-	return { "line", "row", "off" }
+	return col.places
 end
 
 -- The card a layer's column gets in cards by layer: its suggestion, your

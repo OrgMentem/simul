@@ -1,5 +1,5 @@
 --!strict
--- Health and Context (0.197.0; user, 2026-11-20: "toggle on in the
+-- Health and Context (0.198.0; user, 2026-11-20: "toggle on in the
 -- project's view a column for each project for the health report that is
 -- currently only accessible under project settings"; five prototype rounds
 -- in the HEALTH session, the last on branch `prototype/health-196`). Two

@@ -1,5 +1,5 @@
 --!strict
--- One act for every layer action (0.197.0; dev/composable-projects-view.md
+-- One act for every layer action (0.198.0; dev/composable-projects-view.md
 -- rows 16 and 24): `layer-act=<layer>|<folder>|<item key>|<n>`, the n-th
 -- action of a layer card's header (empty folder), of a folder's line (empty
 -- key) or of one of its items (lib/v_layer_shapes.luau Shapes.act_of). The

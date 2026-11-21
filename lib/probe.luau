@@ -145,7 +145,7 @@ function Probe.short(full: string, folder: string): string
 	return path
 end
 
--- The start in three parts by where its context files live (0.197.0, the
+-- The start in three parts by where its context files live (0.198.0, the
 -- Context layer and the budget check): `own` the files inside `cwd`, `above`
 -- the files of a folder above it (an area's or a parent folder's AGENTS.md,
 -- also in its `.omp` or `.claude`), `shared` the rest: omp's prompt, the

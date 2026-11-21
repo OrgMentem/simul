@@ -1123,7 +1123,7 @@ export type Settings = {
 	tern_banners: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
 	active_card: string?,
-	-- 0.197.0 (Contracts.CHOICES): the start budget, a token count (32000
+	-- 0.198.0 (Contracts.CHOICES): the start budget, a token count (32000
 	-- default) or `off`.
 	start_budget: string?,
 	-- 0.92.0: the folder a new project goes in and the repos layer reads

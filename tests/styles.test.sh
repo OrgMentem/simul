@@ -41,7 +41,7 @@ fi
 total=$(echo "$sizes" | sed -n 's/^total //p')
 limit=$((256 * 1024))
 # A margin under the limit: the next feature must not find it used up.
-# 4 KiB since 0.197.0 (user, 2026-11-21, was 8 KiB): Health and Context
+# 4 KiB since 0.198.0 (user, 2026-11-21, was 8 KiB): Health and Context
 # took the last of the 8; the roster prefix `.sf-region[data-surface=…]`,
 # about 17 KB over 398 selectors, is the next cleanup.
 margin=$((252 * 1024))

@@ -179,7 +179,7 @@ function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cel
 	return out
 end
 
--- Actions, items and stacked bars (0.197.0; dev/composable-projects-view.md
+-- Actions, items and stacked bars (0.198.0; dev/composable-projects-view.md
 -- rows 16 to 18) ----------------------------------------------------------------
 -- An action's act: `layer-act=<layer>|<folder>|<item key>|<n>` (an empty
 -- folder: the card header's; an empty key: the folder line's). The roster

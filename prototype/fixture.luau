@@ -900,7 +900,7 @@ local function base_probe(cwd: string, now: number): any
 	}
 end
 
--- Each fixture project's own probe (0.197.0), so Health and Context show
+-- Each fixture project's own probe (0.198.0), so Health and Context show
 -- every case they draw: checks that fail or pass, a stale or failed probe,
 -- one never probed, and starts over and under a 24k budget. `above`: a
 -- context file in /work (the folder above every fixture project) that the

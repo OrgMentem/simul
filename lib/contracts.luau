@@ -1475,7 +1475,7 @@ export type Settings = {
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,
-	-- The start budget (0.197.0; user, 2026-11-21: one global number, on
+	-- The start budget (0.198.0; user, 2026-11-21: one global number, on
 	-- with a sensible default): the tokens a new agent should start with at
 	-- most, `32000` (default; omp's own start is about 20k, so a project
 	-- trips it when it adds about 10k), another count or `off`
@@ -2076,7 +2076,7 @@ export type LayerBit = { text: string, tone: string? }
 -- `tones` a tone per col for the facts drawn from values.
 -- LayerOption: a choice the provider offers (`window`: 24h, 7d, 30d); the
 -- sheet shows it and the request carries what you chose.
--- Built-in only until `simul_layer: 2` (0.197.0; dev/composable-projects-view.md
+-- Built-in only until `simul_layer: 2` (0.198.0; dev/composable-projects-view.md
 -- row 18): a col's `stack`, the cols whose values add up to this one, drawn
 -- as one stacked bar; `view.mark`, a line across every bar at `value` (the
 -- start budget), named `label` in the card's legend.

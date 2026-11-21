@@ -152,7 +152,7 @@
 	.ar-ldial { flex: 0 1 auto; flex-direction: row; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: flex-end; min-width: 0; max-width: 600px; }
 	.ar-app .ar-lfab.ar-lfab { flex: none; }
 }
-/* Health and Context (0.197.0, lib/health_layers.luau): a layer's action buttons, items under a folder, a stacked bar with a
+/* Health and Context (0.198.0, lib/health_layers.luau): a layer's action buttons, items under a folder, a stacked bar with a
    mark and its legend, and area groups in a layer card. `.ar-lacts .x.x` (0,3,0) wins over Tern's button reset (0,2,1);
    `.ar-app .ar-litem.ar-litem` matches `.ar-app .ar-prow.ar-prow` (projects.css) and comes later. */
 .ar-lacts { display: flex; flex: none; gap: 4px; }

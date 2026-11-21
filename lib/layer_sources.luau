@@ -344,7 +344,7 @@ local REPOS: Source = {
 	end,
 }
 
--- Health and Context (0.197.0): the project page's checks and start, from
+-- Health and Context (0.198.0): the project page's checks and start, from
 -- the host's probes (lib/health_layers.luau, which cannot require this
 -- module: it would be a cycle).
 local HealthLayers = require("./health_layers")

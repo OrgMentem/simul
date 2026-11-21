@@ -132,7 +132,7 @@ function Checks.split_text(split: Probe.Split): string
 		.. " · every project " .. Probe.k(split.shared)
 end
 
--- The start over the budget (Settings.start_budget, 0.197.0): what each part
+-- The start over the budget (Settings.start_budget, 0.198.0): what each part
 -- adds, and a fix that asks an agent to cut what this project adds.
 local function budget_check(total: number, budget: number, split: Probe.Split?): Check
 	if total <= budget then

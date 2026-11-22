@@ -2654,6 +2654,47 @@ async function sweep(): Promise<void> {
 	} catch {}
 }
 
+// Tern loses a tab when two `tern new tab` or `tern split` calls run at the
+// same moment: one pane runs on in no tab, so Simul shows a new agent as
+// parked (a 0.9.30 sandbox on 2026-11-22: one pane of each of 40 parallel
+// pairs, tabs and splits alike; none of 20 calls in a row). So each spawn
+// runs its Tern call under an OS file lock, one lock per Tern daemon:
+// `plugin-data/simul/spawn.lock` in the real folder of the pane's daemon
+// socket. A shell opens the file on fd 9, locks it, and execs Tern, which
+// inherits fd 9: the kernel holds the lock exactly until that Tern process
+// exits, whoever is killed first, and the file stays. Linux's flock(1)
+// blocks until the deadline. macOS's lockf(1) on a descriptor retries
+// without sleeping (a busy core for each waiter), so the shell tries it
+// once every 50 ms instead.
+const SPAWN_LOCK_WAIT_S = 20;
+// The whole call: the longest wait plus the 5 s that a lone Tern call gets (`run`). A call that got the
+// lock at once can run longer than 5 s, and while it hangs other spawns wait and may give up.
+const SPAWN_LOCK_TIMEOUT_MS = (SPAWN_LOCK_WAIT_S + 5) * 1000;
+const EX_TEMPFAIL = 75; // the lock script's exit status when the wait ran out (lockf's, and flock's with `-E 75`)
+
+// The real folder of the daemon socket. realpath cannot open a socket on
+// macOS (Bun: EOPNOTSUPP), so links to the socket are followed by hand and
+// only its folder is resolved.
+function socketFolder(socket: string): string {
+	let target = socket;
+	for (let hop = 0; hop < 8 && fs.lstatSync(target).isSymbolicLink(); hop++) {
+		target = path.resolve(path.dirname(target), fs.readlinkSync(target));
+	}
+	return fs.realpathSync(path.dirname(target));
+}
+
+// The `/bin/sh` arguments that run the command after them under the lock, and the file.
+function spawnLock(socket: string): { args: string[]; file: string } {
+	const dir = path.join(socketFolder(socket), "plugin-data", "simul");
+	fs.mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, "spawn.lock");
+	const take = process.platform === "linux"
+		? `flock -E ${EX_TEMPFAIL} -w ${SPAWN_LOCK_WAIT_S} 9 || exit`
+		: `n=0; until lockf -s -t 0 9; do s=$?; [ "$s" -eq ${EX_TEMPFAIL} ] || exit "$s"; n=$((n + 1)); `
+			+ `[ "$n" -lt ${SPAWN_LOCK_WAIT_S * 20} ] || exit ${EX_TEMPFAIL}; sleep 0.05; done`;
+	return { args: ["-c", `exec 9>>"$1" || exit 73; shift; ${take}; exec "$@"`, "sh", file], file };
+}
+
 const reported = new Set<string>();
 
 // Logs a failure once per place, never throws.
@@ -2766,6 +2807,8 @@ export default function simulFeed(pi: FeedApi) {
 			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
 				const from = process.env.TERN_PANE;
 				if (!from || !/^[0-9]+$/.test(from)) throw new Error("spawn requires a Tern pane (TERN_PANE is missing).");
+				const socket = process.env.TERN_PANE_SOCKET;
+				if (!socket) throw new Error("spawn requires a Tern pane (TERN_PANE_SOCKET is missing).");
 				if (params.reports_to !== "me" && params.reports_to !== "user") throw new Error("spawn.reports_to must be \"me\" or \"user\".");
 				const prompt = String(params.prompt ?? "").trim();
 				if (prompt === "") throw new Error("spawn.prompt is empty.");
@@ -2792,8 +2835,14 @@ export default function simulFeed(pi: FeedApi) {
 				// A test feed folder (a sandbox's) goes with the child, so its feed
 				// lands where the lead and that sandbox's Simul read.
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
-				const out = await run([...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []), "--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`,
-					...feedDir, "omp", ...(params.model !== undefined ? ["--model", params.model] : []), `${envelope}${instruction}\n${prompt}`], signal);
+				const lock = spawnLock(socket);
+				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+				const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
+					"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir, "omp", ...(params.model !== undefined ? ["--model", params.model] : []),
+					`${envelope}${instruction}\n${prompt}`], { signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
+				if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
+				if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
+				const out = result.stdout;
 				const pane = num(obj(JSON.parse(out))?.block);
 				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);
 				inspected = undefined;

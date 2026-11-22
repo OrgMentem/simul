@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-test-"));
 const targetDir = path.join(root, "feed");
@@ -126,6 +126,10 @@ try {
 	let inspectFails = false;
 	// While set, `tern inspect` waits for it (a slow pane list).
 	let inspectHold: Promise<void> | undefined;
+	// The lock utility before each spawn's `tern` (command and its arguments).
+	const locks: string[][] = [];
+	// While set, a locked call runs this command under the real lock utility instead of `tern`.
+	let underRealLock: string[] | undefined;
 	let enterFails = false;
 	let effortNow: string | undefined = "high";
 	const api: Parameters<typeof install>[0] = {
@@ -156,6 +160,22 @@ try {
 			persist({ type: "custom", customType, data } as Entry);
 		},
 		async exec(command, args) {
+			if (command === "/bin/sh") {
+				// `sh -c <lock script> sh <lock file> tern …`
+				const tern = args.indexOf("tern");
+				locks.push(args.slice(0, tern));
+				if (underRealLock) {
+					// Asynchronous, so parallel spawns really overlap in time.
+					const held = Promise.withResolvers<{ code: number; stderr: string; stdout: string }>();
+					execFile(command, [...args.slice(0, tern), ...underRealLock], (err, _stdout, stderr) => {
+						const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
+						held.resolve(code === 0 ? { code, stderr: "", stdout: JSON.stringify({ session: 1, tab: 2, block: 21 }) } : { code, stderr, stdout: "" });
+					});
+					return held.promise;
+				}
+				command = "tern";
+				args = args.slice(tern + 1);
+			}
 			assert.equal(command, "tern");
 			executed.push(args);
 			if (args[0] === "new" || args[0] === "split") return { code: 0, stderr: "", stdout: JSON.stringify({ session: 1, tab: 2, block: 21 }) };
@@ -737,6 +757,14 @@ try {
 	console.log("ok   spawn guard: tern new, split, run and send that start omp are blocked; other commands pass");
 	assert.ok(spawn);
 	const spawnCtx = { ...ctx, cwd: dir, sessionManager: { ...ctx.sessionManager, getSessionId: () => "lead-session" } };
+	// The pane's daemon socket is a link to the daemon's socket; the lock goes beside the real one.
+	const spawnSocket = process.env.TERN_PANE_SOCKET;
+	fs.mkdirSync(path.join(root, "tern"));
+	fs.mkdirSync(path.join(root, "alias"));
+	fs.writeFileSync(path.join(root, "tern", "daemon.sock"), "");
+	fs.symlinkSync(path.join(root, "tern", "daemon.sock"), path.join(root, "alias", "daemon.sock"));
+	process.env.TERN_PANE_SOCKET = path.join(root, "alias", "daemon.sock");
+	const spawnLock = path.join(fs.realpathSync(path.join(root, "tern")), "plugin-data", "simul", "spawn.lock");
 	let start = executed.length;
 	const spawned = record(await spawn.execute("s1", { prompt: "Check the package", reports_to: "me" }, undefined, undefined, spawnCtx));
 	const argv = executed.slice(start).find(args => args[0] === "new")!;
@@ -763,6 +791,25 @@ try {
 	message("toolResult", [], { toolName: "spawn", details: spawnDetails });
 	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
+	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
+	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");
+	// Two spawns at once run their commands one after the other under the
+	// real lock utility. This needs real processes and a real overlap window:
+	// the command fails when another holder is inside, so a lock that does
+	// not hold fails the spawn, and a lock that holds can never fail it.
+	const inside = path.join(root, "inside");
+	const script = ["/bin/sh", "-c", 'mkdir "$1" || exit 9; sleep 0.3; rmdir "$1"', "sh", inside];
+	underRealLock = script;
+	await Promise.all([
+		spawn.execute("s6", { prompt: "One", reports_to: "me" }, undefined, undefined, spawnCtx),
+		spawn.execute("s7", { prompt: "Two", reports_to: "me", place: "down" }, undefined, undefined, spawnCtx),
+	]);
+	underRealLock = undefined;
+	assert.ok(fs.existsSync(spawnLock), "the lock file stays for the next spawn");
+	assert.ok(!fs.existsSync(inside));
+	if (spawnSocket === undefined) delete process.env.TERN_PANE_SOCKET;
+	else process.env.TERN_PANE_SOCKET = spawnSocket;
+	console.log("ok   spawn lock: parallel spawns run under the daemon's OS lock, one at a time");
 	// The report: this session (a worker of "lead-session", now in pane 16)
 	// ends a turn its lead started without messaging it: its last message goes
 	// to the lead as a handoff that answers the lead's request. The report runs

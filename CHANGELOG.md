@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.210.2
+
+- **Agents that start at the same time no longer start parked.** When an
+  agent spawned two agents at once, Tern sometimes lost one of the new
+  tabs. That agent kept running in no tab, so Simul showed it as parked.
+  The omp feed now lets only one spawn at a time open its tab or split in
+  a Tern, through an OS file lock beside Tern's daemon socket. The system
+  frees the lock when a spawn ends, also when its omp crashes. An omp
+  loads the feed when it starts, so an omp that started before this
+  release keeps the old behaviour until it restarts.
+
 ## Changes in 0.210.1
 
 - **An asking card shows the agent's posted note.** An agent can post its

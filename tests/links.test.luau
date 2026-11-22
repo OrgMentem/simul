@@ -432,6 +432,32 @@ do
 	check("closed reply keeps responder idle on later polls", completion_ok)
 end
 
+-- A worker's report to its lead does not need you (user, 2026-11-22: "a
+-- worker's done report to its lead shouldn't need me"). KATA replied while
+-- ARENA waited on an ask dialog, so the reply sat in ARENA's queue and the
+-- crew card stayed in needs you after the answer.
+do
+	local agents = {
+		agent(1, "waiting_input", 10, "ARENA", { { to = 2, at = 20, id = "build", expects_reply = true } }),
+		spawned(agent(2, "working", 21, "KATA"), 1),
+	}
+	agents[2].prompt_env = envelope("build", 1, true)
+	local saved = step(agents, nil, 30)
+	agents[2].state, agents[2].lane, agents[2].reason = "idle", "needs", { kind = "done", source = "rules" }
+	agents[2].hands = { { to = 1, at = 40, id = "built", expects_reply = false, reply_to = "build" } }
+	local queued, asking = step(agents, saved, 200)
+	check("a reply queued at a lead in a dialog idles the worker", exact(queued, "built") ~= nil and asking[2].lane == "idle")
+	agents[1].state, agents[1].lane = "working", "working"
+	local _, answered, after = step(agents, queued, 201)
+	check("answering the lead's dialog takes the crew out of needs you", answered[2].lane == "idle" and after.crews[1].lane == "working")
+	agents[1].steers = { envelope("built", 2, false, "build") }
+	local taken, steered = step(agents, queued, 202)
+	check("a reply the busy lead took as a steer idles the worker", exact(taken, "built") == nil and steered[2].lane == "idle")
+	agents[1].state, agents[1].lane, agents[1].steers = "idle", "needs", nil
+	local _, dropped = step(agents, queued, 300)
+	check("a reply the idle lead never took still needs you", dropped[2].lane == "needs" and dropped[2].kind == "not_taken")
+end
+
 check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
 check("handoff words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
 check("phrase rules reject an explicit refusal to wait", Reasons.rules({ { text = "I handed the check to VAULT but do not wait for its answer." } }, {}).kind == "done")

@@ -197,10 +197,12 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 			local taken, pending = {}, {}
 			local driver: number? = nil
 			local reply = false
+			local open: { [string]: boolean } = {}
 			local frm = origin(a, agents, edges)
 			for _, e in edges do
 				if e.from == pane then
 					local state = L.edge(e, agents, now)
+					if e.id then open[e.id] = true end
 					if state == "not_taken" then res = { lane = "needs", kind = "not_taken", target = e.to }; break end
 					if e.awaits or (e.id == nil and e.expects_reply == nil and (e.conversation or frm == e.to)) then
 						if state == "pending" or state == "queued" then table.insert(pending, e.to)
@@ -233,13 +235,18 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				end
 				if res == nil then res = if under then { lane = "idle", under = under } else { lane = "needs", kind = "unanswered", target = taken[1] } end
 			end
+			-- A worker that replied to the agent that prompted its turn reported
+			-- to that agent, not to you: it idles while the reply waits in the
+			-- busy sender's queue and after the sender took it, whether or not
+			-- the sender still works. A reply nobody took needs you (`not_taken`
+			-- above).
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
-				if receiver and not busy(receiver) and receiver.turn_started then
+				if receiver then
 					for _, hand in a.hands or {} do
 						if hand.to == a.prompt_sender and (if hand.id then
-							hand.reply_to ~= nil and took(receiver, hand.id, pane) ~= nil
-							else receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
+							hand.reply_to ~= nil and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
+							else receiver.turn_started ~= nil and receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
 					end
 				end
 			end

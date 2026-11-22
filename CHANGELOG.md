@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.210.4
+
+- **A worker's report to its lead no longer needs you.** A worker that
+  replied to the agent whose message started its turn moved to idle only
+  when that agent had taken the reply and was no longer busy. While the
+  lead worked, or waited on an ask dialog, the reply sat in its queue
+  and the worker's done report held the whole crew card in needs you,
+  also after you answered the lead. The worker now moves to idle while
+  its reply waits in the lead's queue and after the lead takes it,
+  whether or not the lead still works. A reply that nobody takes still
+  needs you as **not started**.
+
 ## Changes in 0.210.3
 
 - **A parked agent that lost its tab can come back.** When Tern loses a

@@ -11,7 +11,9 @@ bar item, and the widget follow the same order as the roster.
 
 Simul places crews first. An agent waiting for a working partner sits
 under that partner in **working**. If nobody took a handoff or the
-receiver finished without replying, the sender needs you.
+receiver finished without replying, the sender needs you. An agent that
+replied to the agent whose message started its turn moves to idle, also
+while that agent still works: the report went to that agent, not to you.
 
 | Lane | Who appears there | Order |
 | --- | --- | --- |

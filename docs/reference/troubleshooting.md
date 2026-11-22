@@ -26,6 +26,8 @@ Its row stays in its activity lane with a **Bring back** icon. A parked agent ca
 
 If the current window cannot bring it back, try the window that parked it. **Close** can still work from the roster.
 
+Tern can also lose a tab when two tabs open at the same moment. No window can then move that pane into a tab. For such an omp agent, **Bring back** in the first Tern window closes the pane and resumes the agent's session in a new tab. It does this only while the agent is idle, because the close would end a running turn. While the agent works, the notice says `out of reach while it works`: try again when it is idle. In another window the notice says `out of reach here`, because only the first window can tell a lost pane from one it parked itself. An omp that never finished a turn has no session to resume, so only **Close** works for it.
+
 ## An agent exited and disappeared
 
 When Tern closes its pane, the agent leaves the roster. Its session remains in history.

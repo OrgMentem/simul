@@ -4248,13 +4248,87 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 end
 
 -- Brings a parked agent back as the last tab of the current session. A
--- refusal raises, and the roster's notice says why (`bring_back`).
+-- refusal raises, and the roster's notice says why (`bring_back`). A pane
+-- that no window call reaches can still hold an omp: Tern 0.9.30 leaves a
+-- pane in no tab when two layout commands race, and `tern move`, `dock`,
+-- `focus`, the deck and a window restart all refuse it (sandbox,
+-- 2026-11-22). Its session comes here instead: the pane closes and omp
+-- resumes the session in a new tab, as a background agent is brought
+-- (`real_verbs.bring`, which toasts a later failure). The host half's look
+-- (kv `parked`, the first window's `tern inspect`) names the pane, its
+-- session file and whether it works; the close ends a running turn, so a
+-- fresh `tern inspect` of that window must still show the pane in no tab,
+-- idle, on the same file just before it. That leaves the time of one
+-- `tern inspect` for a turn to start; only Tern could close on a condition.
+-- Only the first window does it: a pane parked in its deck is listed in no
+-- tab as well, and only that window can unpark it with nothing lost, so
+-- another window's refusal is no proof that the pane is out of reach.
 local function unpark_agent(cx: WindowCx, pane: number): boolean
 	local moved: boolean
 	if fixture.enabled then
 		moved = fixture.verbs.unpark(pane)
 	else
-		moved = bring_back(cx, pane)
+		local ok, result = pcall(bring_back, cx, pane)
+		moved = ok and result == true
+		if not ok then
+			local got, raw = pcall(tern.kv.get, PARKED_KEY)
+			local entry = if got and type(raw) == "table" and type(raw.panes) == "table" then raw.panes[tostring(pane)] else nil
+			local file = if type(entry) == "table" and type(entry.file) == "string" and entry.file ~= "" then entry.file else nil
+			local cli = tern_cli()
+			if file == nil or type(entry.cwd) ~= "string" or cli == nil then
+				error(result, 0)
+			end
+			local in_first, key = pcall(function() return cx:window_key() end)
+			if not in_first or key ~= "" then
+				error("out of reach here · b in the first window, or X closes it", 0)
+			end
+			if entry.working == true then
+				error("out of reach while it works · b again when it is idle", 0)
+			end
+			-- omp writes its session file when its first turn ends: without one there is nothing to resume.
+			local found, on_disk = pcall(tern.fs.exists, file)
+			if not (found and on_disk == true) then
+				error(result, 0)
+			end
+			local cwd: string = entry.cwd
+			local started, err = pcall(tern.process.run, { cli, "inspect", "--window", "", "--json" }, { timeout_ms = 5000 },
+				function(look: ProcessResult, now_cx: WindowCx?)
+					local decoded, info = pcall(tern.json.decode, look.stdout or "")
+					local live = if look.status == 0 and decoded then simul.parked_panes(info)[pane] else nil
+					-- An omp that exited leaves only its pane's scrollback, which the close would lose.
+					local exited = false
+					if live ~= nil then
+						for _, row in info.panes do
+							if type(row) == "table" and row.pane == pane then
+								exited = row.exited ~= nil
+							end
+						end
+					end
+					local why = if live == nil or live.file ~= file then "it is no longer the parked agent"
+						elseif exited then "its omp has exited · X closes it"
+						elseif live.working then "it started working · b again when it is idle"
+						elseif now_cx == nil then "no window to resume it in"
+						else nil
+					if why == nil then
+						local brought, failure = real_verbs.bring(now_cx, pane, "", cwd, file)
+						why = if brought then nil else (failure or "could not restart it here")
+					end
+					if why ~= nil then
+						tern.log.warn("simul: cannot resume a parked agent", tostring(pane), why)
+						if now_cx ~= nil then
+							now_cx:toast("error", "Simul could not bring it back", why)
+						end
+						return
+					end
+					-- Its row stays out while the pane closes and omp resumes.
+					unparked[pane] = os.time()
+					dirty = true
+				end)
+			if not started then
+				error("cannot run tern inspect: " .. plain_error(err), 0)
+			end
+			moved = true
+		end
 	end
 	if not moved then
 		error("tern did not move it into a tab", 0)

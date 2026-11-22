@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.210.3
+
+- **A parked agent that lost its tab can come back.** When Tern loses a
+  new tab, no window can move its pane into a tab, so **Bring back** said
+  `out of reach`. For an idle omp agent, Bring back in the first Tern
+  window now closes that pane and resumes the agent's session in a new tab
+  of your session. Another window says `out of reach here · b in the first
+  window, or X closes it`, because it cannot tell a lost pane from one the
+  first window parked. While the agent works, the notice says `out of reach
+  while it works · b again when it is idle`, because the close would end
+  its turn. An omp that never finished a turn has no session yet, so the
+  notice stays `out of reach · X closes it`.
+
 ## Changes in 0.210.2
 
 - **Agents that start at the same time no longer start parked.** When an

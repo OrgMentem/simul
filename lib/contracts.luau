@@ -310,6 +310,7 @@ Contracts.LIMIT = {
 	answers = 8, -- a dialog review's rows
 	answer = 200, -- one review row's answer, or a question's name
 	full_text = 65536, -- the open card's whole message
+	posts = 8, -- the `out://` posts of a turn an asking card shows above the text it asked with (the newest kept)
 	list_bytes = 4194304, -- bounded file-backed roster list
 	out_records = 20,
 	out_bytes = 8192,
@@ -399,6 +400,7 @@ Contracts.TIME = {
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
+	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
 	-- A reload on a busy Mac makes the next load trip too, and every reload

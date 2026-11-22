@@ -1622,14 +1622,25 @@ end
 
 -- Acks -------------------------------------------------------------------------------------------
 
-local function local_text(pane: number): string?
+-- The open card's whole message from the host's own transcript read, when it
+-- has one: an idle agent's final message, or for an agent that waits on its
+-- dialog (`asking`) what the call showed with its form, `out://` posts
+-- included (Transcript.ask_text). The read can trail the pane: a call written
+-- well before this waiting began is an earlier one whose answer it has not
+-- read yet, so it does not count (TIME.ask_text_s). Nil sends the card to the
+-- window's read.
+local function local_text(pane: number, asking: C.Agent?): string?
 	if fixture.enabled then
 		return fixture.final_text(pane)
 	end
 	if Transcript.finished(pane) then
 		return Transcript.full_final_text(pane)
 	end
-	return nil
+	if asking == nil then
+		return nil
+	end
+	local said, at = Transcript.ask_text(pane)
+	return if said ~= nil and at ~= nil and asking.since <= at + C.TIME.ask_text_s then said else nil
 end
 
 -- Applies one new or changed ack. Returns whether the view changes.
@@ -2014,7 +2025,7 @@ end
 local function ensure_full(roster: Roster)
 	local ui = roster.ui
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, C.open_pane(ui))
-	if agent == nil or not shows_full(agent) or fixture.enabled or local_text(agent.pane) ~= nil or stale_now(roster) then
+	if agent == nil or not shows_full(agent) or fixture.enabled or local_text(agent.pane, if agent.state == "waiting_input" then agent else nil) ~= nil or stale_now(roster) then
 		return
 	end
 	local full = ui.full
@@ -2053,7 +2064,7 @@ local function build_detail(roster: Roster): C.Detail?
 	local earlier: { C.Reply }?, after: { string }? = nil, nil
 	local pending, unavailable, window_cut = false, false, false
 	if shows_full(agent) then
-		text = local_text(pane)
+		text = local_text(pane, if agent.state == "waiting_input" then agent else nil)
 		if fixture.enabled then
 			earlier, after = fixture.earlier(pane)
 		elseif Transcript.finished(pane) then

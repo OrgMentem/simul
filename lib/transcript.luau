@@ -688,6 +688,8 @@ local folds: { [number]: Fold } = {}
 -- false: it does not parse). `last`: that call's id, form and dialog, kept
 -- after its result: a resumed omp ends the call ("Ask input was cancelled")
 -- and then runs the same call again (`tool_start`), which opens it again.
+-- `said`: what the newest ask call showed with its form (`Transcript.ask_text`),
+-- `said_at`: when omp wrote that call.
 type Asked = {
 	passwords: { [string]: { [string]: boolean } },
 	answers: { C.Answer }?,
@@ -697,8 +699,35 @@ type Asked = {
 	html: string?,
 	form: any?,
 	last: { call: string, html: string?, dialog: C.Dialog? }?,
+	said: string?,
+	said_at: number?,
 }
 local asked: { [number]: Asked } = {}
+
+-- The current turn's posts since its last ask answer: each `write` to an
+-- `out://` path (omp shows that file in the chat without ending the turn),
+-- by call id; a failed write goes. An agent can put its findings in one and
+-- then ask about them with a form that has no text of its own (2026-11-22:
+-- "The post above this form holds the findings"), so the ask call takes them
+-- into its `said`. At most LIMIT.posts, the newest kept.
+type Post = { id: string?, text: string }
+local posts: { [number]: { Post } } = {}
+
+-- `said` stays under the roster's cut (roster.luau `cut_text` marks a text of
+-- LIMIT.full_text bytes or more as cut), so the ask's own text is never cut.
+local SAID_BYTES = C.LIMIT.full_text - 1
+
+-- At most `limit` bytes (4 or more), cut on a character boundary with "…".
+local function clip_bytes(text: string, limit: number): string
+	if #text <= limit then
+		return text
+	end
+	local at = limit - 3
+	while at > 0 and bit32.band(string.byte(text, at + 1) or 0, 0xC0) == 0x80 do
+		at -= 1
+	end
+	return string.sub(text, 1, at) .. "…"
+end
 
 local memos: { [number]: Memo } = {}
 
@@ -1097,6 +1126,21 @@ function Transcript.ask_form(pane: number): any?
 	return if seen.form == false then nil else seen.form
 end
 
+-- What `pane`'s newest ask call that has no answer yet showed with its form:
+-- the turn's `out://` posts since the last answer (oldest first), then the
+-- text of the message that holds the call whole, each apart by a blank line
+-- (at most Contracts.LIMIT.full_text), and when omp wrote the call (nil when
+-- its entry has no time). Nil when there is no open call or it showed
+-- nothing. The read can trail the pane: the caller checks the time against
+-- the dialog's.
+function Transcript.ask_text(pane: number): (string?, number?)
+	local seen = asked[pane]
+	if seen == nil or seen.call == nil then
+		return nil, nil
+	end
+	return seen.said, seen.said_at
+end
+
 -- The final message of `pane`'s last finished turn (at most
 -- Contracts.LIMIT.full_text), kept in memory for the open card's full text;
 -- nil when the turn wrote no text, it was not read, or its line was over the
@@ -1410,6 +1454,7 @@ function Transcript.forget(pane: number)
 	folds[pane] = nil
 	reads[pane] = nil
 	asked[pane] = nil
+	posts[pane] = nil
 	adopted[pane] = nil
 	Transcript.release(pane)
 end
@@ -1447,6 +1492,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		fold = folds[pane] or fold
 	else
 		reads[pane] = nil
+		posts[pane] = nil
 	end
 	memo.feed = nil
 	memo.jobs = nil
@@ -1471,6 +1517,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.dialog = nil
 		memo.ask = nil
 		asked[pane] = nil
+		posts[pane] = nil
 		memo.working = true
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
@@ -1531,6 +1578,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.working = true
 				fold = new_fold()
 				reads[pane] = nil
+				posts[pane] = nil
 			end
 			if gap == "todo" or gap == "read" then
 				facts.progress = { done = 0, total = 0, unavailable = true }
@@ -1681,6 +1729,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							if type(args.text) == "string" and Feed.hand(hand) then memo.pending_hands[part.id] = { hand :: C.Hand } end
 						elseif name == "task" then
 							subagents_of(memo.subs, part.arguments)
+						elseif name == "write" and type(part.arguments) == "table" and type(part.arguments.path) == "string"
+							and string.sub(part.arguments.path, 1, 6) == "out://" and type(part.arguments.content) == "string"
+							and string.find(part.arguments.content, "%S") ~= nil then
+							local list = posts[pane] or {}
+							posts[pane] = list
+							table.insert(list, { id = if type(part.id) == "string" then part.id else nil,
+								text = clip_bytes(part.arguments.content, SAID_BYTES) })
+							if #list > C.LIMIT.posts then table.remove(list, 1) end
 						elseif name == "ask" then
 							local dialog = dialog_of(part.arguments)
 							if type(part.id) == "string" then
@@ -1691,6 +1747,20 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								asked[pane].html = if type(html) == "string" then html else nil
 								asked[pane].form = nil
 								asked[pane].last = { call = part.id, html = asked[pane].html, dialog = dialog }
+								-- The call's own text stays whole; the posts take the room left.
+								local own = text_of(message.content)
+								own = if string.find(own, "%S") ~= nil then clip_bytes(own, SAID_BYTES) else ""
+								local shown: { string } = {}
+								for _, post in posts[pane] or {} do table.insert(shown, post.text) end
+								local said = table.concat(shown, "\n\n")
+								if own ~= "" then
+									local room = SAID_BYTES - #own - 2
+									said = if said ~= "" and room > 3 then clip_bytes(said, room) .. "\n\n" .. own else own
+								else
+									said = clip_bytes(said, SAID_BYTES)
+								end
+								asked[pane].said = if said ~= "" then said else nil
+								asked[pane].said_at = stamped
 							end
 							if dialog ~= nil then
 								facts.dialog = dialog
@@ -1792,6 +1862,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						break
 					end
 				end
+				local list = posts[pane]
+				if list ~= nil then
+					for i = #list, 1, -1 do
+						if list[i].id == message.toolCallId then table.remove(list, i) end
+					end
+				end
 			end
 			if message.toolName == "todo" then
 				local full = Progress.from_details(message.details, true)
@@ -1804,6 +1880,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					facts.progress = full
 				end
 			elseif message.toolName == "ask" then
+				-- Its posts were what it asked about; later ones go with the next call.
+				posts[pane] = nil
 				-- Only a call this turn showed: its form says which answers to mask.
 				local seen = asked[pane]
 				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil

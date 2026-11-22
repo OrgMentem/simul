@@ -1885,6 +1885,67 @@ do
 	Transcript.forget(pane)
 end
 
+-- An agent that posts its findings with `write out://…` and then asks with a
+-- form that has no text (2026-11-22, a real session: "The post above this
+-- form holds the findings"): the asking card shows the post, then any text
+-- of the ask's own message. A failed write, another path and an answered
+-- call's posts are not shown with the next call.
+do
+	local pane = 78
+	local form = '<form><fieldset><legend>Gate 1</legend><label><input type="radio" name="spine" value="keep" checked> Keep</label></fieldset></form>'
+	local function msg(content: { any }): any
+		return { type = "message", message = { role = "assistant", stopReason = "toolUse", content = content } }
+	end
+	local function call(id: string, name: string, args: any): any
+		return { type = "toolCall", id = id, name = name, arguments = args }
+	end
+	local function res(id: string, name: string, err: boolean?): any
+		return { type = "message", message = { role = "toolResult", toolCallId = id, toolName = name, isError = err } }
+	end
+	local findings = "## Findings\n\nThe spine holds."
+	local facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", content = "Run the gate." } },
+		msg({ call("w0", "write", { path = "/tmp/notes.md", content = "Not a post." }) }), res("w0", "write"),
+		msg({ call("w1", "write", { path = "out://gate-1.md", content = findings }) }), res("w1", "write"),
+		msg({ call("w2", "write", { path = "out://broken.md", content = "Never shown." }) }), res("w2", "write", true),
+		msg({ call("e1", "edit", { input = "x" }) }), res("e1", "edit"),
+		{ type = "message", timestamp = "2026-11-22T13:50:00.500Z", message = { role = "assistant", stopReason = "toolUse", content = { call("a1", "ask", { html = form }) } } },
+	}, nil, 100)
+	local said, said_at = Transcript.ask_text(pane)
+	check("ask posts: a textless ask shows the turn's out:// post", said == findings, show(said))
+	check("ask posts: the text carries when omp wrote the call", said_at ~= nil and math.abs((said_at :: number) - 1795355400.5) < 0.01, show(said_at))
+	facts = Transcript.parse(pane, { res("a1", "ask"), msg({ { type = "text", text = "One more choice." }, call("a2", "ask", { html = form }) }) }, facts, 101)
+	check("ask posts: an answered call's post does not come back with the next", Transcript.ask_text(pane) == "One more choice.", show(Transcript.ask_text(pane)))
+	facts = Transcript.parse(pane, {
+		res("a2", "ask"),
+		msg({ call("w3", "write", { path = "out://gate-2.md", content = "Second post." }) }), res("w3", "write"),
+		msg({ { type = "text", text = "See the post." }, call("a3", "ask", { html = form }) }),
+	}, facts, 102)
+	check("ask posts: the post comes first, then the ask's own text", Transcript.ask_text(pane) == "Second post.\n\nSee the post.", show(Transcript.ask_text(pane)))
+	facts = Transcript.parse(pane, { res("a3", "ask") }, facts, 103)
+	check("ask posts: an answered call shows nothing", Transcript.ask_text(pane) == nil)
+	facts = Transcript.parse(pane, {
+		msg({ call("w4", "write", { path = "out://old.md", content = "Old turn." }) }), res("w4", "write"),
+		{ type = "message", message = { role = "user", content = "Next." } },
+		msg({ call("a4", "ask", { html = form }) }),
+	}, facts, 104)
+	check("ask posts: a new prompt drops the last turn's posts", Transcript.ask_text(pane) == nil, show(Transcript.ask_text(pane)))
+	-- Posts past the card's limit lose their end; the ask's own text stays
+	-- whole, under the roster's cut, which counts bytes (two-byte "é").
+	local big = string.rep("é", 20000)
+	Transcript.parse(pane, {
+		res("a4", "ask"),
+		msg({ call("w5", "write", { path = "out://big1.md", content = big }) }), res("w5", "write"),
+		msg({ call("w6", "write", { path = "out://big2.md", content = big }) }), res("w6", "write"),
+		msg({ { type = "text", text = "Pick one of the two." }, call("a5", "ask", { html = form }) }),
+	}, facts, 105)
+	local clipped = Transcript.ask_text(pane) or ""
+	check("ask posts: long posts leave the ask's own text whole, under the card's byte limit",
+		string.sub(clipped, -#"…\n\nPick one of the two.") == "…\n\nPick one of the two." and #clipped < C.LIMIT.full_text
+		and utf8.len(clipped) ~= nil, show(#clipped))
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

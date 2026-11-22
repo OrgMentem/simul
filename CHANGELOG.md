@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.210.1
+
+- **An asking card shows the agent's posted note.** An agent can post its
+  findings with a `write` to an `out://` file and then ask about them with
+  a form that has no text of its own. The open card now shows each such
+  post of the turn since the last answer, oldest first, then the text the
+  agent asked with. Before, the card showed only the form. A failed write
+  does not show, and a post that came before an answer does not show
+  with the next question.
+
 ## Changes in 0.210.0
 
 - **A provider chooses what a tap on its line does.** A version 2 answer

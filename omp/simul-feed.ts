@@ -3028,9 +3028,14 @@ export default function simulFeed(pi: FeedApi) {
 				if (obj(err)?.code === "ENOENT") continue;
 				failure = `the message is unreadable (${err instanceof Error ? err.message : String(err)})`;
 			}
-			// Another live omp of this session (two panes resumed it) is its receiver.
+			// Another live omp that still serves this session (two panes resumed it; the session's
+			// feed names its pid) is its receiver. One that moved to another session is not.
 			const owner = num(value?.pid);
-			if (owner !== null && owner !== process.pid && pidAlive(owner)) continue;
+			if (owner !== null && owner !== process.pid && pidAlive(owner)) {
+				let feedPid: number | null = null;
+				try { feedPid = num(obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, `${session}.json`), "utf8")))?.pid); } catch {}
+				if (feedPid === owner) continue;
+			}
 			const id = str(value?.id);
 			const text = str(value?.text);
 			if (failure === undefined && (id === null || !ENVELOPE_ID.test(id) || text === null || promptEnv(text)?.id !== id))

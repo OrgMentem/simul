@@ -1117,7 +1117,11 @@ try {
 		fs.mkdirSync(inbox, { recursive: true });
 		const named = (n: number, id: string) => `${String(n).padStart(15, "0")}-0000001-000001-${id}.json`;
 		const post = (n: number, id: string, value: Record<string, unknown>) => fs.writeFileSync(path.join(inbox, named(n, id)), JSON.stringify(value));
-		// The oldest one names another live omp of this session: this one leaves it.
+		// The oldest one names another live omp that serves this session (the session's feed
+		// names its pid, as when two panes resumed it): this one leaves it.
+		const feedFile = path.join(dir, "fixture.json");
+		const ownFeed = fs.readFileSync(feedFile, "utf8");
+		fs.writeFileSync(feedFile, JSON.stringify({ session_id: "fixture", pid: process.ppid }));
 		post(0, "theirs", { id: "theirs", pid: process.ppid, text: `${envelope("theirs")}For the other omp` });
 		post(1, "in1", { id: "in1", pid: process.pid, text: `${envelope("in1")}First` });
 		post(2, "in2", { id: "in2", text: `${envelope("in2")}Second` });
@@ -1156,6 +1160,11 @@ try {
 		assert.match(fs.readFileSync(path.join(inbox, `${named(5, "in5")}.failed`), "utf8"),
 			/omp did not start it \(over the cost cap\); it may wait in that omp's editor/);
 		userMessageResult = async () => {};
+		// The other omp moved to another session: the feed names this one, which takes the message.
+		fs.writeFileSync(feedFile, ownFeed);
+		tick();
+		assert.deepEqual(userMessages.at(-1), `${envelope("theirs")}For the other omp`);
+		await turns();
 		fs.rmSync(inbox, { recursive: true });
 		warnings.length = 0;
 	});

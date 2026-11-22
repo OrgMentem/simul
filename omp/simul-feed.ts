@@ -32,6 +32,7 @@ const INBOX_DIR = path.join(FEED_DIR, "inbox");
 const INBOX_VERSION = 1; // the feed's `inbox`: this writer takes handoffs from its inbox
 const INBOX_POLL_MS = 250;
 const INBOX_MAX_BYTES = 1 << 20;
+const INBOX_KEEP_S = 24 * 3600; // an inbox of a session with no feed stays this long after its last change
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
 // with max_bytes 65536.
 const MAX_BYTES = 61440;
@@ -359,20 +360,50 @@ async function receiverTurn(file: string): Promise<Obj | undefined> {
 	catch { return undefined; }
 }
 
-// Sender side of the inbox (FEED.md §9). The message file goes into the
-// receiver's folder as a temp file and a rename in that folder, so the
-// receiver reads a whole message or none. Names sort in send order: the
-// time, this process, a counter, then the handoff id. Returns the file.
+// Sender side of the inbox (FEED.md §9). The live feed of the omp whose
+// session file Tern names, when that omp takes handoffs: the feed named by
+// the session id in the file name, else the feed that names this session
+// file (a session resumed from a file with another name).
+type InboxTarget = { feedFile: string; session: string; pid: number };
+function inboxTarget(sessionFile: string): InboxTarget | undefined {
+	const live = (feedFile: string): InboxTarget | undefined => {
+		try {
+			const value = obj(JSON.parse(fs.readFileSync(feedFile, "utf8")));
+			const session = str(value?.session_id);
+			const pid = num(value?.pid);
+			if (session === null || !/^[A-Za-z0-9._-]+$/.test(session) || path.basename(feedFile) !== `${session}.json`) return undefined;
+			if (value?.inbox !== INBOX_VERSION || value.session_file !== sessionFile || pid === null || !pidAlive(pid)) return undefined;
+			return { feedFile, session, pid };
+		} catch { return undefined; }
+	};
+	const id = sessionOfFile(sessionFile);
+	const named = id === undefined ? undefined : live(path.join(FEED_DIR, `${id}.json`));
+	if (named !== undefined) return named;
+	let names: string[] = [];
+	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json") && !name.startsWith(".")); } catch {}
+	for (const name of names) {
+		const found = live(path.join(FEED_DIR, name));
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+
+// The message file goes into the receiver's folder as a temp file and a
+// rename in that folder, so the receiver reads a whole message or none. It
+// names the receiving omp's pid: another live omp of the same session leaves
+// it. Names sort in send order: the time (monotonic in this process), this
+// process, a counter, then the handoff id. Returns the file.
 let inboxSerial = 0;
-function postToInbox(session: string, id: string, text: string): string {
-	const folder = path.join(INBOX_DIR, session);
+function postToInbox(target: InboxTarget, id: string, text: string): string {
+	const folder = path.join(INBOX_DIR, target.session);
 	fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
 	inboxSerial = (inboxSerial + 1) % 1_000_000;
-	const name = `${String(Date.now()).padStart(15, "0")}-${String(process.pid).padStart(7, "0")}-${String(inboxSerial).padStart(6, "0")}-${id}.json`;
+	const at = Math.floor(performance.timeOrigin + performance.now());
+	const name = `${String(at).padStart(15, "0")}-${String(process.pid).padStart(7, "0")}-${String(inboxSerial).padStart(6, "0")}-${id}.json`;
 	const file = path.join(folder, name);
 	const temp = path.join(folder, `.${name}.tmp`);
 	try {
-		fs.writeFileSync(temp, JSON.stringify({ id, text }), { mode: 0o600, flag: "wx" });
+		fs.writeFileSync(temp, JSON.stringify({ id, pid: target.pid, text }), { mode: 0o600, flag: "wx" });
 		fs.renameSync(temp, file);
 	} catch (err) {
 		removeQuietly(temp);
@@ -386,23 +417,32 @@ function postToInbox(session: string, id: string, text: string): string {
 // when a running turn takes it); `refused` when the receiver wrote
 // `<file>.failed`; else `queued` (omp took the file and holds the prompt
 // until it is free) or `unread` (the file still waits). An abort stops the
-// wait, not the delivery.
+// wait, not the delivery. The receiver writes `.failed` before it removes
+// the message, so the refusal is read after the look at the message: a
+// message seen gone with no refusal was taken.
 type InboxReceipt = { kind: "started" | "queued" | "unread" } | { kind: "refused"; reason: string };
 async function inboxReceipt(feedFile: string, file: string, id: string, signal?: AbortSignal, ms = 3000): Promise<InboxReceipt> {
 	const until = Date.now() + ms;
 	for (;;) {
 		if (tookPrompt(await receiverTurn(feedFile), id)) return { kind: "started" };
+		const waiting = fs.existsSync(file);
 		try {
 			const reason = fs.readFileSync(`${file}.failed`, "utf8");
 			removeQuietly(`${file}.failed`);
 			return { kind: "refused", reason: reason.trim() || "no reason given" };
 		} catch {}
-		if (Date.now() >= until || signal?.aborted === true) return { kind: fs.existsSync(file) ? "unread" : "queued" };
+		if (Date.now() >= until || signal?.aborted === true) return { kind: waiting ? "unread" : "queued" };
 		const { promise, resolve } = Promise.withResolvers<void>();
 		setTimeout(resolve, 250);
 		await promise;
 	}
 }
+
+// Receiver side: the message this process gave omp last, while it is on its
+// way (0: none; FEED.md §9). Module state, so an extension reload that
+// rebinds the main session keeps it.
+let inboxTaking = 0;
+let inboxSends = 0;
 
 // Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
 // as far as the cut, so a long text costs no more than a short one.
@@ -2694,10 +2734,16 @@ async function sweep(): Promise<void> {
 			} catch {}
 		}
 	} catch {}
+	// An inbox folder goes when its session has no feed file and nothing
+	// arrived for INBOX_KEEP_S: a session resumed within that time still finds
+	// its messages, and a message being written is never swept.
 	try {
 		for (const session of await fs.promises.readdir(INBOX_DIR)) {
 			if (fs.existsSync(path.join(FEED_DIR, `${session}.json`))) continue;
-			await fs.promises.rm(path.join(INBOX_DIR, session), { recursive: true, force: true }).catch(() => {});
+			const folder = path.join(INBOX_DIR, session);
+			const changed = (await fs.promises.stat(folder).catch(() => undefined))?.mtimeMs;
+			if (changed === undefined || Date.now() - changed < INBOX_KEEP_S * 1000) continue;
+			await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {});
 		}
 	} catch {}
 }
@@ -2801,22 +2847,19 @@ export default function simulFeed(pi: FeedApi) {
 				const expects = params.expects_reply === true;
 				const envelope = `[handoff id: ${id}; from: ${from}; title: ${title}; reply: ${expects ? "yes" : "no"}; re: ${params.reply_to ?? "-"}]`;
 				const instruction = expects ? `\nAnswer with handoff(to="${from}", reply_to="${id}", text=...).` : "";
-				// The receiver's feed file names its session: `<stamp>_<session id>.jsonl` -> `<session id>.json`.
 				// Only a live writer that announces an inbox takes handoffs (FEED.md §9).
-				const receiverId = sessionOfFile(target.omp_session_file);
-				const feedFile = receiverId === undefined ? undefined : path.join(FEED_DIR, `${receiverId}.json`);
-				let receiver: Obj | undefined;
-				try { receiver = feedFile === undefined ? undefined : obj(JSON.parse(fs.readFileSync(feedFile, "utf8"))); } catch {}
-				const receiverPid = num(receiver?.pid);
-				if (receiverId === undefined || feedFile === undefined || receiver?.session_id !== receiverId
-					|| receiver.inbox !== INBOX_VERSION || receiverPid === null || !pidAlive(receiverPid)) {
+				const receiver = inboxTarget(target.omp_session_file);
+				if (receiver === undefined) {
 					throw new Error(`Pane ${params.to} runs an omp without a Simul inbox (it started before Simul 0.212.0, or it does not load Simul's extension), `
 						+ `so the handoff was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
 				}
 				if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
-				const file = postToInbox(receiverId, id, `${envelope}${instruction}\n${params.text}`);
-				const outcome = await inboxReceipt(feedFile, file, id, signal);
-				if (outcome.kind === "refused") throw new Error(`Pane ${params.to} refused handoff ${id}: ${outcome.reason}. It was not delivered.`);
+				const file = postToInbox(receiver, id, `${envelope}${instruction}\n${params.text}`);
+				const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
+				if (outcome.kind === "refused") {
+					throw new Error(`Pane ${params.to} did not take handoff ${id}: ${outcome.reason}. `
+						+ `Check the pane (tern capture ${params.to}) before you send it again.`);
+				}
 				const receipt = outcome.kind === "started"
 					? `Sent handoff ${id} to pane ${params.to}; it started.`
 					: outcome.kind === "queued"
@@ -2958,48 +3001,60 @@ export default function simulFeed(pi: FeedApi) {
 	// starts a turn when omp is idle and queues a steer while it works (also
 	// while an `ask` form waits), so nothing reaches the editor or an open
 	// form. One message per tick, oldest first, and none while the last one is
-	// on its way: a prompt given to an idle omp holds the next one until its
-	// turn starts (`agent_start`), so two prompts never race to start a turn.
-	// The file goes before the prompt is sent: a crash loses a message rather
-	// than sending it twice.
-	let taking = false;
+	// on its way (`inboxTaking`): a prompt given to an idle omp holds the next
+	// one until its turn starts (`agent_start`), so two prompts never race to
+	// start a turn. The file goes before the prompt is sent: a crash loses a
+	// message rather than sending it twice.
 	const refuse = (file: string, reason: string) => {
 		try { fs.writeFileSync(`${file}.failed`, clip(reason, 300), { mode: 0o600 }); }
 		catch (err) { report(pi, "inbox refusal", err); }
 	};
 	const readInbox = (f: Feed) => {
-		if (f.closed || taking || pi.sendUserMessage === undefined) return;
+		if (f.closed || inboxTaking !== 0 || pi.sendUserMessage === undefined) return;
 		const session = str(f.ctx.sessionManager?.getSessionId?.());
 		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
 		const folder = path.join(INBOX_DIR, session);
 		let names: string[];
-		try { names = fs.readdirSync(folder); } catch { return; }
-		const name = names.filter(n => n.endsWith(".json") && !n.startsWith(".")).sort()[0];
-		if (name === undefined) return;
-		const file = path.join(folder, name);
-		let text: string | undefined;
-		let failure: string | undefined;
-		try {
-			if (fs.statSync(file).size > INBOX_MAX_BYTES) failure = "the message is larger than 1 MiB";
-			else {
-				const value = obj(JSON.parse(fs.readFileSync(file, "utf8")));
-				text = str(value?.text) ?? undefined;
-				if (text === undefined || promptEnv(text)?.id !== value?.id) failure = "the message has no handoff envelope with its id";
+		try { names = fs.readdirSync(folder).filter(name => name.endsWith(".json") && !name.startsWith(".")).sort(); } catch { return; }
+		for (const name of names) {
+			const file = path.join(folder, name);
+			let value: Obj | undefined;
+			let failure: string | undefined;
+			try {
+				if (fs.statSync(file).size > INBOX_MAX_BYTES) failure = "the message is larger than 1 MiB";
+				else value = obj(JSON.parse(fs.readFileSync(file, "utf8")));
+			} catch (err) {
+				// Another omp of this session took it first.
+				if (obj(err)?.code === "ENOENT") continue;
+				failure = `the message is unreadable (${err instanceof Error ? err.message : String(err)})`;
 			}
-		} catch (err) { failure = `the message is unreadable (${err instanceof Error ? err.message : String(err)})`; }
-		// The refusal is written before the file goes, so a sender that finds the file gone never misses it.
-		if (failure !== undefined) refuse(file, failure);
-		try { fs.rmSync(file); } catch (err) { report(pi, "inbox take", err); return; }
-		if (failure !== undefined || text === undefined) return;
-		taking = true;
-		const prompt = text;
-		void (async () => {
-			try { await pi.sendUserMessage!(prompt); }
+			// Another live omp of this session (two panes resumed it) is its receiver.
+			const owner = num(value?.pid);
+			if (owner !== null && owner !== process.pid && pidAlive(owner)) continue;
+			const id = str(value?.id);
+			const text = str(value?.text);
+			if (failure === undefined && (id === null || !ENVELOPE_ID.test(id) || text === null || promptEnv(text)?.id !== id))
+				failure = "the message has no handoff envelope with its id";
+			// The refusal is written before the file goes, so a sender that finds the file gone never misses it.
+			if (failure !== undefined) refuse(file, failure);
+			try { fs.rmSync(file); }
 			catch (err) {
-				report(pi, "inbox delivery", err);
-				refuse(file, `omp did not take it (${err instanceof Error ? err.message : String(err)})`);
-			} finally { taking = false; }
-		})();
+				if (obj(err)?.code !== "ENOENT") report(pi, "inbox take", err);
+				return;
+			}
+			if (failure !== undefined || text === null) return;
+			const token = ++inboxSends;
+			inboxTaking = token;
+			void (async () => {
+				try { await pi.sendUserMessage!(text); }
+				catch (err) {
+					report(pi, "inbox delivery", err);
+					// omp puts a prompt it drops back in its editor when the editor was empty.
+					refuse(file, `omp did not start it (${err instanceof Error ? err.message : String(err)}); it may wait in that omp's editor`);
+				} finally { if (inboxTaking === token) inboxTaking = 0; }
+			})();
+			return;
+		}
 	};
 
 	const on = (name: string, fn: (event: Obj, ctx: FeedCtx | undefined) => void) => {
@@ -3155,7 +3210,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			feed.agentActive = true;
 			// A prompt from the inbox started its turn: the next message may go (a steer now).
-			taking = false;
+			inboxTaking = 0;
 			feed.run = { started_at: nowS(), ended_at: null, will_continue: false };
 			feed.setState();
 			feed.dirty();
@@ -3215,8 +3270,16 @@ export default function simulFeed(pi: FeedApi) {
 			reportedTurns.add(env.id);
 			const cut = clip(last.raw, LIMIT.report);
 			const text = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${process.env.TERN_PANE}]`;
-			const sent = obj(await sendHandoff({ to: String(env.from_pane), text, expects_reply: false,
-				...(env.expects_reply ? { reply_to: env.id } : {}) }));
+			const to = String(env.from_pane);
+			let sent: Obj | undefined;
+			try {
+				sent = obj(await sendHandoff({ to, text, expects_reply: false, ...(env.expects_reply ? { reply_to: env.id } : {}) }));
+			} catch (err) {
+				// The turn counts as reported, so say here that the lead did not get it.
+				pi.sendMessage?.({ customType: "simul-report", display: true,
+					content: `Simul: your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}` }, { triggerTurn: false });
+				throw err;
+			}
 			// The turn it reports on, not one that began while it was delivered.
 			if (!f.closed && f.promptEnv?.id === env.id) {
 				f.recordHand(sent?.details, nowS());

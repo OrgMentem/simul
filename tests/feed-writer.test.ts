@@ -136,9 +136,12 @@ try {
 	// take each message as it arrives and their feeds name its id; a text that
 	// ends "as a steer" lands in the running turn. Pane 18 takes a message
 	// without starting it, and refuses one that ends "refuse me". Panes 9 and
-	// 15 never read their inbox.
+	// 15 never read their inbox. Pane 19 runs a session resumed from a file
+	// whose name holds no session id.
+	const sessionFiles: Record<string, string> = { "renamed-session": "/s/renamed.jsonl" };
 	const receiverFeed = (session: string, turn: Record<string, unknown> = {}) =>
-		fs.writeFileSync(path.join(dir, `${session}.json`), JSON.stringify({ session_id: session, pid: process.pid, inbox: 1, turn }));
+		fs.writeFileSync(path.join(dir, `${session}.json`), JSON.stringify({ session_id: session, pid: process.pid, inbox: 1, turn,
+			session_file: sessionFiles[session] ?? `/s/2026-11-07T00-00-00-000Z_${session}.jsonl` }));
 	const inboxFiles = (session: string) => {
 		const folder = path.join(dir, "inbox", session);
 		try { return fs.readdirSync(folder).filter(name => name.endsWith(".json") && !name.startsWith(".")).sort().map(name => path.join(folder, name)); }
@@ -223,19 +226,20 @@ try {
 					{ pane: 16, title: "LEAD: Ship it", omp_session_file: "/s/2026-11-07T00-00-00-000Z_lead-session.jsonl" },
 					{ pane: 17, title: "W1: Check the notes", omp_session_file: "/s/2026-11-07T00-00-00-000Z_w1-session.jsonl" },
 					{ pane: 18, title: "Queue", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-queue.jsonl" },
+					{ pane: 19, title: "Renamed", omp_session_file: "/s/renamed.jsonl" },
 				] }) };
 			}
 			return { code: 0, stdout: "", stderr: "" };
 		},
 	};
 
-	for (const session of ["receiver-b", "receipt-taker", "receipt-silent", "lead-session", "receipt-queue"]) {
+	const takers = ["receipt-taker", "lead-session", "receipt-queue", "renamed-session"];
+	for (const session of ["receiver-b", "receipt-silent", ...takers]) {
 		receiverFeed(session);
 		fs.mkdirSync(path.join(dir, "inbox", session), { recursive: true });
 	}
 	// The taking receivers react to their folder's changes, as a receiver's poll would.
-	for (const session of ["receipt-taker", "lead-session", "receipt-queue"])
-		watchers.push(fs.watch(path.join(dir, "inbox", session), () => takeInbox(session)));
+	for (const session of takers) watchers.push(fs.watch(path.join(dir, "inbox", session), () => takeInbox(session)));
 	install(api);
 	emit("session_start");
 	const opened = flush();
@@ -1071,15 +1075,20 @@ try {
 		const queued = record(await handoff.execute("rq", { to: "18", text: "hold it" }));
 		assert.equal(record(queued.details).delivered, false);
 		assert.match(JSON.stringify(queued.content), /took it and starts it when it is free/);
-		await assert.rejects(handoff.execute("rr", { to: "18", text: "refuse me" }), /refused handoff [a-f0-9]{16}: test refusal\. It was not delivered/);
+		await assert.rejects(handoff.execute("rr", { to: "18", text: "refuse me" }), /did not take handoff [a-f0-9]{16}: test refusal\. Check the pane/);
 		assert.deepEqual(fs.readdirSync(path.join(dir, "inbox", "receipt-queue")), [], "the sender removes the refusal it read");
 		const steered = record(record(await handoff.execute("rst", { to: "14", text: "take it as a steer" })).details);
 		assert.equal(steered.delivered, true);
+		// A session resumed from a file whose name holds no id: its feed names the file.
+		const renamed = record(record(await handoff.execute("rn", { to: "19", text: "renamed" })).details);
+		assert.equal(renamed.delivered, true);
+		assert.equal(taken.find(item => item.id === renamed.id)?.session, "renamed-session");
 	});
 	await regression("an omp without a live inbox gets no handoff", async () => {
 		const feedFile = path.join(dir, "w1-session.json");
 		const exited = spawnSync("true").pid;
-		for (const feed of [undefined, { session_id: "w1-session", pid: process.pid }, { session_id: "w1-session", pid: exited, inbox: 1 }]) {
+		const w1 = { session_id: "w1-session", session_file: "/s/2026-11-07T00-00-00-000Z_w1-session.jsonl" };
+		for (const feed of [undefined, { ...w1, pid: process.pid }, { ...w1, pid: exited, inbox: 1 }, { ...w1, pid: process.pid, inbox: 1, session_file: "/s/other.jsonl" }]) {
 			if (feed === undefined) fs.rmSync(feedFile, { force: true });
 			else fs.writeFileSync(feedFile, JSON.stringify(feed));
 			await assert.rejects(handoff.execute("old", { to: "17", text: "x" }), /without a Simul inbox/);
@@ -1087,16 +1096,33 @@ try {
 		assert.equal(fs.existsSync(path.join(dir, "inbox", "w1-session")), false);
 		fs.rmSync(feedFile, { force: true });
 	});
+	await regression("a report the lead cannot take shows in the worker's stream", async () => {
+		// The lead runs an omp without an inbox.
+		fs.writeFileSync(path.join(dir, "lead-session.json"), JSON.stringify({ session_id: "lead-session", pid: process.pid, turn: {} }));
+		const before = customs.length;
+		message("user", "[handoff id: ask7; from: 16; title: LEAD; reply: yes; re: -]\nOne more check.");
+		message("assistant", [{ type: "text", text: "Checked." }], { stopReason: "stop" });
+		emit("agent_end", {});
+		await until(() => customs.length > before);
+		const note = customs.at(-1)!;
+		assert.equal(note.message.customType, "simul-report");
+		assert.match(note.message.content, /^Simul: your report to pane 16 was not sent: Pane 16 runs an omp without a Simul inbox/);
+		assert.deepEqual(note.options, { triggerTurn: false });
+		receiverFeed("lead-session");
+	});
 	await regression("the inbox gives omp one handoff at a time as a prompt, and refuses a broken one", async () => {
 		const inbox = path.join(dir, "inbox", "fixture");
 		const tick = () => { for (const timer of intervals.values()) if (timer.ms === 250) timer.callback(); };
 		const envelope = (id: string) => `[handoff id: ${id}; from: 16; title: LEAD; reply: no; re: -]\n`;
 		fs.mkdirSync(inbox, { recursive: true });
-		const post = (n: number, id: string, text: string) =>
-			fs.writeFileSync(path.join(inbox, `${String(n).padStart(15, "0")}-0000001-000001-${id}.json`), JSON.stringify({ id, text }));
-		post(1, "in1", `${envelope("in1")}First`);
-		post(2, "in2", `${envelope("in2")}Second`);
-		post(3, "bad", `${envelope("other")}The id does not match`);
+		const named = (n: number, id: string) => `${String(n).padStart(15, "0")}-0000001-000001-${id}.json`;
+		const post = (n: number, id: string, value: Record<string, unknown>) => fs.writeFileSync(path.join(inbox, named(n, id)), JSON.stringify(value));
+		// The oldest one names another live omp of this session: this one leaves it.
+		post(0, "theirs", { id: "theirs", pid: process.ppid, text: `${envelope("theirs")}For the other omp` });
+		post(1, "in1", { id: "in1", pid: process.pid, text: `${envelope("in1")}First` });
+		post(2, "in2", { id: "in2", text: `${envelope("in2")}Second` });
+		post(3, "bad", { id: "bad", text: `${envelope("other")}The id does not match` });
+		post(4, "noid", { text: "No id and no envelope" });
 		fs.writeFileSync(path.join(inbox, ".0-partial.json.tmp"), "{");
 		userMessages.length = 0;
 		// An idle omp's prompt resolves when its turn ends.
@@ -1117,16 +1143,18 @@ try {
 		for (const end of turnEnds) end();
 		await turns();
 		tick();
-		assert.equal(userMessages.length, 2, "a message whose envelope names another id is not sent");
+		tick();
+		assert.equal(userMessages.length, 2, "a message without its own envelope id is not sent");
 		const left = fs.readdirSync(inbox).sort();
-		assert.deepEqual(left, [".0-partial.json.tmp", `${"3".padStart(15, "0")}-0000001-000001-bad.json.failed`]);
-		assert.match(fs.readFileSync(path.join(inbox, left[1]), "utf8"), /no handoff envelope with its id/);
+		assert.deepEqual(left, [".0-partial.json.tmp", named(0, "theirs"), `${named(3, "bad")}.failed`, `${named(4, "noid")}.failed`]);
+		for (const file of left.slice(2)) assert.match(fs.readFileSync(path.join(inbox, file), "utf8"), /no handoff envelope with its id/);
 		// omp drops the prompt (a cost cap, for example): the sender reads why.
 		userMessageResult = async () => { throw new Error("over the cost cap"); };
-		post(4, "in4", `${envelope("in4")}Fourth`);
+		post(5, "in5", { id: "in5", text: `${envelope("in5")}Fifth` });
 		tick();
 		await turns();
-		assert.match(fs.readFileSync(path.join(inbox, `${"4".padStart(15, "0")}-0000001-000001-in4.json.failed`), "utf8"), /omp did not take it \(over the cost cap\)/);
+		assert.match(fs.readFileSync(path.join(inbox, `${named(5, "in5")}.failed`), "utf8"),
+			/omp did not start it \(over the cost cap\); it may wait in that omp's editor/);
 		userMessageResult = async () => {};
 		fs.rmSync(inbox, { recursive: true });
 		warnings.length = 0;

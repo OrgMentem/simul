@@ -14,7 +14,8 @@
   (taken, starts when the agent is free), waiting in the inbox, or
   refused with the reason. An omp that started before this version has
   no inbox: a handoff to it fails with an error that asks for a restart
-  of that omp, and nothing is typed into it. `tools/inbox-check.sh`
+  of that omp, and nothing is typed into it. A worker whose report
+  cannot reach its lead says so in its own stream. `tools/inbox-check.sh`
   checks the path with a real omp and an open form
   ([FEED.md §9](omp/FEED.md)).
 

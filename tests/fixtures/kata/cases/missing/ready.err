@@ -1,0 +1,1 @@
+{"error":{"kind":"not_found","code":"project_not_initialized","hint":"run \"kata init\" in this workspace","message":"project ghost is not registered","exit_code":4,"data":{"project":"ghost"}}}

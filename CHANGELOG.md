@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.211.0
+
+- **A kata layer.** Simul comes with a layer provider for kata, a local
+  issue tracker: `layers/kata.sh`. For each project folder that a kata
+  project binds, it shows the counts of ready and open issues and lists
+  the ready issues, lowest priority number first, with the tone `bad` on
+  P0 and `warn` on P1. The option **Show** lists every open issue instead. A tap on
+  an issue opens the new-agent form in that folder with a first message:
+  read the issue, claim it if nobody owns it, close it with evidence. The
+  provider only reads; nothing claims an issue until the agent does. A
+  project that several folders share counts once in the totals. A read
+  that fails (the daemon is not available, a project kata does not know,
+  an answer out of shape, a run over 25 seconds) fails the run and names
+  the folder, so Simul keeps the last facts and never shows an empty
+  list for an unknown ledger. Install it with one link; it is also the
+  example to copy for another ledger
+  ([Layer providers](docs/reference/layer-providers.md#example-kata-work)).
+
 ## Changes in 0.210.4
 
 - **A worker's report to its lead no longer needs you.** A worker that

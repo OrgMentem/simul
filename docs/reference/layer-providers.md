@@ -15,8 +15,9 @@ a file or run the provider again (see [Items and actions](#items-and-actions)).
 
 Simul runs no provider code in its own process. A slow or broken provider
 loses only its own facts. Simul installs no providers; a provider lives in
-your config folder, so you keep it when Simul updates. Simul comes with one
-example that you can install (see [Example: omp usage](#example-omp-usage)).
+your config folder, so you keep it when Simul updates. Simul comes with two
+examples that you can install (see [Example: omp usage](#example-omp-usage)
+and [Example: kata work](#example-kata-work)).
 A program that Simul cannot run, or that runs on its own schedule, can
 write its layer to a file instead (see
 [Push a layer through a file](#push-a-layer-through-a-file)).
@@ -472,3 +473,61 @@ ln -s ~/.local/share/tern-plugins/simul/current/omp/stats-layer.sh "$d/omp"
 
 The chip **omp 7d** shows within 30 seconds. To remove the layer, delete
 the link.
+
+## Example: kata work
+
+Simul comes with a provider for [kata](https://github.com/kenn-io/kata), a
+local issue tracker. It is an example of a ledger as a layer: it reads and
+drafts, and it never writes to the ledger. For each project folder that a
+kata project binds, it sends two values, **Ready** (open issues that
+nothing blocks) and **Open**, and lists the ready issues as items. The
+lowest priority number comes first; issues with no priority come last.
+Each item shows the title, then the issue's id (`project#abc4`), its
+priority and its owner. A P0 issue has the tone `bad` and a P1 issue `warn`. Its
+option **Show** (`ready` or `open`, default `ready`) lists every open
+issue instead. Its card in cards by layer is a list, and its header has a
+refresh button.
+
+Select an item to open the new-agent form in that folder with a first
+message. The message tells the agent to read the issue with `kata show`,
+to claim it with `kata claim` if nobody owns it, and to close it with
+evidence when the work is verified. You review the message and start the
+agent yourself. Nothing claims the issue until the agent does.
+
+Kata finds a folder's project as it does for its own commands: a
+`.kata.toml` file in the folder or a folder above it, else a Git remote
+that kata knows. A folder without a project gets no line. A project that
+several folders share counts once in the totals. The provider needs `kata`
+(0.23) and `jq`, and makes two `kata` calls for each folder with a
+project.
+
+A failed read never shows as an empty list. The run fails, Simul keeps the
+last facts, and Tern's log names the folder, when one of these occurs:
+
+- The kata daemon is not available.
+- A folder names a project that kata does not know.
+- kata answers in a shape or a version that the provider does not know.
+- The run takes more than 25 seconds.
+- The answer is larger than 1 MiB.
+
+Install it with one symbolic link to the live release:
+
+```sh
+d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
+mkdir -p "$d"
+ln -s ~/.local/share/tern-plugins/simul/current/layers/kata.sh "$d/kata"
+```
+
+The chip **kata** shows within 30 seconds. To remove the layer, delete the
+link.
+
+To show another ledger, copy `layers/kata.sh` from Simul's folder and give
+the copy a new id. Keep the request, the deadline, the failure rules and
+the shape of the answer. Change two parts:
+
+- `fetch`: the commands that read one folder, and the answer that means
+  "this folder has no project".
+- `FOLDER_JQ`: the fields of an issue, its order, and the first message.
+
+Make the item key the ledger's stable id, not the short id that people
+read. Make a read that fails exit 1, so that Simul keeps the last facts.

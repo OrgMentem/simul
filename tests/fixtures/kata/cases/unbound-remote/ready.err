@@ -1,0 +1,1 @@
+{"error":{"kind":"not_found","code":"project_not_initialized","hint":"run \"kata init\" in this workspace","message":"alias github.com/example/nothing is not registered","exit_code":4,"data":{"alias":"github.com/example/nothing"}}}

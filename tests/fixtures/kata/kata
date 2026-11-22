@@ -1,0 +1,79 @@
+#!/bin/sh
+# A stub kata 0.23.0 for layers/kata.sh: its tests and its sandbox proof. It
+# never reaches a kata daemon or a ledger.
+#
+# It answers `ready` and `list` by the folder of --workspace. KATA_STUB_MAP
+# is a file of lines "<folder><TAB><case>"; a folder that it does not list
+# has no binding (exit 4, project_not_initialized, as kata says it). A case
+# is a folder: a name under KATA_STUB_CASES, or an absolute path. In it,
+# for a command C (ready or list):
+#   C.json   the answer on stdout, exit 0
+#   C.exit   an exit code instead, with C.err on stderr
+#   C.sleep  seconds to wait first
+# It takes only the flags that the provider needs, and refuses others, as
+# kata refuses a flag it does not know (exit 2). `list` stops at 200 rows
+# without --limit, as kata does. Each call is one line in KATA_STUB_LOG
+# (when set): the folder's case, then the arguments.
+set -u
+: "${KATA_STUB_MAP:?KATA_STUB_MAP is not set}"
+: "${KATA_STUB_CASES:?KATA_STUB_CASES is not set}"
+
+usage() {
+	printf '{"error":{"kind":"usage","code":"usage","message":"%s","exit_code":2}}\n' "$1" >&2
+	exit 2
+}
+
+cmd=${1:-}
+raw="$*"
+shift || :
+case "$cmd" in
+ready | list) ;;
+*) usage "the stub knows only ready and list, not ${cmd:-nothing}" ;;
+esac
+limit='' ws='' json='' status=open
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--limit) limit=${2:-}; shift 2 || usage "--limit needs a value" ;;
+	--workspace) ws=${2:-}; shift 2 || usage "--workspace needs a value" ;;
+	--json) json=1; shift ;;
+	--status)
+		[ "$cmd" = list ] || usage "unknown flag: --status"
+		status=${2:-}; shift 2 || usage "--status needs a value" ;;
+	*) usage "unknown flag: $1" ;;
+	esac
+done
+[ -n "$json" ] || usage "the stub answers only --json"
+[ -n "$ws" ] || usage "the stub needs --workspace"
+[ "$status" = open ] || usage "the stub knows only --status open"
+case "$limit" in
+'' | *[!0-9]*) [ -z "$limit" ] || usage "invalid --limit: $limit" ;;
+esac
+if [ -z "$limit" ] && [ "$cmd" = list ]; then limit=200; fi
+
+case_name=$(awk -F '\t' -v d="$ws" '$1 == d { print $2; exit }' "$KATA_STUB_MAP")
+if [ -n "${KATA_STUB_LOG:-}" ]; then
+	printf '%s\tkata %s\n' "${case_name:--}" "$raw" >>"$KATA_STUB_LOG"
+fi
+
+if [ -z "$case_name" ]; then
+	printf '%s\n' '{"error":{"kind":"not_found","code":"project_not_initialized","hint":"run \"kata init --project <name>\" in the workspace root, or pass --project <name>","message":"no .kata.toml ancestor and no git ancestor","exit_code":4}}' >&2
+	exit 4
+fi
+case "$case_name" in
+/*) dir=$case_name ;;
+*) dir=$KATA_STUB_CASES/$case_name ;;
+esac
+[ -d "$dir" ] || { echo "stub kata: no case $dir" >&2; exit 1; }
+[ -f "$dir/$cmd.sleep" ] && sleep "$(cat "$dir/$cmd.sleep")"
+if [ -f "$dir/$cmd.exit" ]; then
+	[ -f "$dir/$cmd.err" ] && cat "$dir/$cmd.err" >&2
+	exit "$(cat "$dir/$cmd.exit")"
+fi
+[ -f "$dir/$cmd.json" ] || { echo "stub kata: case $dir has no $cmd.json" >&2; exit 1; }
+if [ -n "$limit" ] && [ "$limit" != 0 ]; then
+	# Clip as kata does: a list that stops early says so.
+	jq -c --argjson n "$limit" 'if (.issues | type) == "array" and (.issues | length) > $n
+		then .issues |= .[0:$n] | if has("truncated") then .truncated = true | .complete = false else . end else . end' "$dir/$cmd.json"
+else
+	cat "$dir/$cmd.json"
+fi

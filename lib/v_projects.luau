@@ -242,7 +242,7 @@ end
 -- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
 -- `is-accent`, `is-strong`). The built-ins keep their node keys.
 local BIT_KEY: { [string]: string } = { branch = "br", dirty = "d", push = "a", pr = "pr", issue = "is" }
-local function fact_range(bits: { Facts.Bit }, first: number, last: number): { any }
+local function fact_range(bits: { Facts.Bit }, first: number, last: number, title: string?): { any }
 	local out: { any } = table.create(last - first + 1)
 	for i = first, last do
 		local b = bits[i]
@@ -253,25 +253,26 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number): { a
 				if bits[j].kind == b.kind then key = nil; break end
 			end
 		end
-		table.insert(out, U.el("span", { class = class, text = b.text, title = b.text, key = key or tostring(i) }))
+		table.insert(out, U.el("span", { class = class, text = b.text, title = title or b.text, key = key or tostring(i) }))
 	end
 	return out
 end
 local function bit_nodes(cell: Facts.Cell): { any }
-	return fact_range(cell.bits, 1, #cell.bits)
+	return fact_range(cell.bits, 1, #cell.bits, if cell.tap then cell.title else nil)
 end
 Projects.bit_nodes = bit_nodes
 Projects.column = column
 
-local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string): any
+local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string, name: string): any
+	local act = cell.act or (if Layers.valid_id(col.id) then "page-open=" .. name else nil)
 	return U.el("span", {
-		class = "ar-hwidget" .. (if cell.act ~= nil then " is-go" else ""),
+		class = "ar-hwidget" .. (if cell.act ~= nil and cell.tap == nil then " is-go" else ""),
 		key = prefix .. col.id,
-		title = col.label .. ": " .. cell.title,
-		actions = if cell.act ~= nil then { click = cell.act } else nil,
+		title = if cell.tap then cell.title else col.label .. ": " .. cell.title,
+		actions = if act ~= nil then { click = act } else nil,
 	}, {
 		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-		U.div("ar-lbits", fact_range(bits, first, last), "bits"),
+		U.div("ar-lbits", fact_range(bits, first, last, if cell.tap then cell.title else nil), "bits"),
 	})
 end
 
@@ -315,10 +316,10 @@ local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?
 		local bits = cell.head
 		if bits == nil or #bits == 0 then continue end
 		local shown = math.clamp(HEAD_FACTS - count, 0, #bits)
-		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-")) end
+		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-", name)) end
 		if open and shown < #bits then
 			if rest == nil then rest = {} end
-			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-"))
+			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-", name))
 		end
 		count += #bits
 	end
@@ -349,7 +350,7 @@ local function sections(cwd: string?, ctx: C.ViewCtx): { Section }
 			continue
 		end
 		local cell = if cwd ~= nil then col.cells[cwd] else nil
-		if cell == nil or (#cell.bits == 0 and not (cell.actions and #cell.actions > 0) and not (cell.items and #cell.items > 0)) then continue end
+		if cell == nil or (#cell.bits == 0 and cell.tap == nil and not (cell.actions and #cell.actions > 0) and not (cell.items and #cell.items > 0)) then continue end
 		for _, id in col.slots.row do
 			if id ~= LayerViews.LINES then
 				table.insert(out, { col = col, cell = cell, lines = false })
@@ -372,7 +373,7 @@ end
 local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name: string, ctx: C.ViewCtx): any
 	local kids: { any } = {
 		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-		U.el("span", { class = "ar-lrow-name", text = col.label, title = col.label, key = "name" }),
+		U.el("span", { class = "ar-lrow-name", text = col.label, title = if cell.tap then cell.title else col.label, key = "name" }),
 	}
 	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
 	-- The folder's actions, then its items under the row (Health's failing
@@ -380,7 +381,7 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name:
 	local acts = Shapes.actions(col, cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
-	local items = Shapes.items(col, cwd, cell, row_act(cell, name), ctx.ui)
+	local items = Shapes.items(col, cwd, cell, if cell.tap then "page-open=" .. name else row_act(cell, name), ctx.ui)
 	local node = U.el("div", {
 		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
 		key = if #items > 0 then "row" else "lr-" .. col.id,

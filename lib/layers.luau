@@ -324,16 +324,17 @@ end
 -- unknown kind, an open with no absolute `path`, a `cwd` that is not
 -- absolute. A refresh runs the provider for all its folders, so it takes
 -- no `cwd`.
-local function action_of(raw: any, header: boolean, runnable: boolean): C.LayerAction?
+local function action_of(raw: any, header: boolean, runnable: boolean, tap: boolean?): C.LayerAction?
 	if type(raw) ~= "table" or type(raw.kind) ~= "string" or ACTION_ICONS[raw.kind] == nil then
 		return nil
 	end
 	local kind = raw.kind :: string
+	if tap and kind == "refresh" and not runnable then return nil end
 	local a: C.LayerAction = {
 		kind = kind,
 		label = text_of(raw.label, Layers.MAX_LABEL) or "",
 		icon = icon_of(raw.icon) or ACTION_ICONS[kind],
-		title = text_of(raw.title, Layers.MAX_TITLE),
+		title = if tap then nil else text_of(raw.title, Layers.MAX_TITLE),
 		key = key_of(raw.key),
 	}
 	if kind == "draft" then
@@ -391,6 +392,7 @@ local function items_of(raw: any, runnable: boolean): { C.LayerItem }?
 			text = text,
 			sub = text_of(entry.sub, Layers.MAX_ITEM),
 			tone = if TONES[entry.tone] then entry.tone else nil,
+			tap = action_of(entry.tap, false, runnable, true),
 			actions = actions_of(entry.actions, false, runnable),
 		})
 	end
@@ -611,6 +613,7 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 		vals = vals,
 		tones = if next(tones) ~= nil then tones else nil,
 		items = if v2 then items_of(raw.items, runnable) else nil,
+		tap = if v2 then action_of(raw.tap, false, runnable, true) else nil,
 		actions = if v2 then actions_of(raw.actions, false, runnable) else nil,
 	}
 end

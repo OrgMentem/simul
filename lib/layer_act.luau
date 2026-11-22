@@ -2,7 +2,7 @@
 -- One act for every layer action (0.198.0; dev/composable-projects-view.md
 -- rows 16 and 24): `layer-act=<layer>|<folder>|<item key>|<n>`, the n-th
 -- action of a layer card's header (empty folder), of a folder's line (empty
--- key) or of one of its items (lib/v_layer_shapes.luau Shapes.act_of). The
+-- key) or of one of its items. A line tap uses a key or a content hash. The
 -- roster finds the action again in the fact table, so a node carries no
 -- prompt or path. Three kinds: `draft` fills a new agent's prompt in its
 -- folder and never sends; `open` opens a file; `refresh` runs the layer's
@@ -24,6 +24,46 @@ export type Hooks = {
 	shown: ((cwd: string) -> boolean)?,
 }
 
+local function escape(s: string): string
+	return (string.gsub(s, "[%%|]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end))
+end
+
+local function address(layer: string, cwd: string?, item: string?, slot: string): string
+	return "layer-act=" .. escape(layer) .. "|" .. escape(cwd or "") .. "|" .. escape(item or "") .. "|" .. slot
+end
+
+function LayerAct.id(layer: string, cwd: string?, item: string?, n: number, key: string?): string
+	return address(layer, cwd, item, if key ~= nil then "k" .. escape(key) else tostring(n))
+end
+
+-- Tests replace the native hash in the plain Luau CLI, as for Actions.sha256.
+LayerAct.sha256 = function(data: string): string return tern.sha256(data) end
+
+-- Cache the slot on each immutable parsed action. Equal answers can replace
+-- the objects without a redraw, so the slot must depend only on their fields.
+local slots: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+local function tap_slot(tap: any): string
+	local slot = slots[tap]
+	if slot == nil then
+		if tap.key ~= nil then
+			slot = "t" .. escape(tap.key)
+		else
+			-- The parser removes NUL from text and rejects it in paths.
+			local content = table.concat({
+				tap.kind, tap.cwd or "", tap.path or "", tap.prompt or "", tap.prompt_from or "",
+				tap.label or "", tap.icon or "", tap.title or "",
+			}, "\0")
+			slot = "u" .. LayerAct.sha256(content)
+		end
+		slots[tap] = slot
+	end
+	return slot
+end
+
+function LayerAct.tap_id(layer: string, cwd: string, item: string?, tap: any): string
+	return address(layer, cwd, item, tap_slot(tap))
+end
+
 local function unescape(s: string): string
 	return (string.gsub(s, "%%(%x%x)", function(hex: string): string return string.char(tonumber(hex, 16) :: number) end))
 end
@@ -37,35 +77,37 @@ function LayerAct.find(columns: { any }, value: string): (any?, any?, string?, s
 		return nil, nil, nil, nil
 	end
 	local layer, cwd, item = unescape(raw_layer), unescape(raw_cwd :: string), unescape(raw_item :: string)
-	local key = if string.sub(which :: string, 1, 1) == "k" then unescape(string.sub(which :: string, 2)) else nil
-	local n = if key == nil then tonumber(which) else nil
-	if key == nil and n == nil then
+	local tag = string.sub(which :: string, 1, 1)
+	local tap = tag == "t" or tag == "u"
+	local key = if tag == "k" then unescape(string.sub(which :: string, 2)) else nil
+	local n = if not tap and key == nil then tonumber(which) else nil
+	if not tap and key == nil and n == nil then
 		return nil, nil, nil, nil
 	end
 	for _, col in columns do
 		if col.id ~= layer then
 			continue
 		end
-		local list: { any }? = nil
-		if cwd == "" then
-			list = col.actions
-		else
-			local cell = col.cells[cwd]
-			if cell ~= nil and item == "" then
-				list = cell.actions
-			elseif cell ~= nil then
-				for _, it in cell.items or {} do
-					if it.key == item then list = it.actions end
+		local owner: any = col
+		if cwd ~= "" then
+			owner = col.cells[cwd]
+			if item ~= "" and owner ~= nil then
+				local items = owner.items
+				owner = nil
+				for _, it in items or {} do
+					if it.key == item then owner = it; break end
 				end
 			end
 		end
 		local a: any = nil
-		if list ~= nil and key ~= nil then
-			for _, candidate in list do
-				if candidate.key == key then a = candidate end
+		if tap then
+			if cwd ~= "" and owner ~= nil and owner.tap ~= nil and tap_slot(owner.tap) == which then a = owner.tap end
+		elseif owner ~= nil and owner.actions ~= nil and key ~= nil then
+			for _, candidate in owner.actions do
+				if candidate.key == key then a = candidate; break end
 			end
-		elseif list ~= nil then
-			a = list[n :: number]
+		elseif owner ~= nil and owner.actions ~= nil then
+			a = owner.actions[n :: number]
 			if a ~= nil and a.key ~= nil then a = nil end
 		end
 		return a, col, if cwd ~= "" then cwd else nil, if item ~= "" then item else nil

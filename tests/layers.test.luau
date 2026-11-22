@@ -5,6 +5,7 @@
 -- answers (docs/reference/layer-providers.md).
 local C = require("../lib/contracts")
 local Layers = require("../lib/layers")
+require("../lib/layer_act").sha256 = require("./helpers/fake_sha256")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -602,9 +603,18 @@ do
 	a.bits = { { text = "first", kind = "branch" }, { text = "second", kind = "branch", tone = "bad" }, { text = "plain", kind = "nonsense" } }
 	raw.dirs["/work/b"] = { bits = { { text = "review", kind = "pr" } }, weight = 3 }
 	local run = { kind = "draft", key = "explain", prompt_from = "run" }
+	a.tap = run
+	raw.dirs["/work/b"].tap = { kind = "refresh" }
 	raw.actions = { run }
 	a.actions = { { kind = "draft", prompt_from = "run" }, run }
-	a.items = { { key = "issue", text = "Issue", actions = { run } } }
+	a.items = {
+		{ key = "issue", text = "Issue", tap = { kind = "open", label = "Read issue", path = "/work/a/issue" }, actions = { run } },
+		{ text = "Missing key", tap = { kind = "draft", prompt_from = "run" } },
+		{ text = "Invalid path", tap = { kind = "open", path = "relative" } },
+		{ text = "Refresh", tap = { kind = "refresh" } },
+		{ text = "Explain", tap = run },
+		{ text = "Blank draft", tap = { kind = "draft", cwd = "/work/b" }, actions = {{ kind = "draft", cwd = "/work/b" }} },
+	}
 	Layers.provider_take("tracker", raw, true)
 	local p = Layers.provider("tracker") :: any
 	local Facts = require("../lib/facts")
@@ -618,6 +628,14 @@ do
 		and nodes[1].p.key == "br" and nodes[2].p.key ~= "br" and nodes[3].p.class == "ar-lb")
 	check("v2: a deferred draft needs a key, even on a folder", #p.dirs["/work/a"].actions == 1 and p.dirs["/work/a"].actions[1].key == "explain"
 		and p.actions[1].prompt_from == "run" and p.dirs["/work/a"].items[1].actions[1].prompt_from == "run")
+	local folder = p.dirs["/work/a"]
+	check("v2: a folder and item keep their tap without adding a button", folder.tap.key == "explain" and folder.tap.prompt_from == "run"
+		and folder.items[1].tap.path == "/work/a/issue" and folder.items[1].tap.title == "Read issue" and #folder.actions == 1)
+	check("v2: a refresh tap has a default tooltip", p.dirs["/work/b"].tap.title == "Ask the layer again")
+	check("v2: invalid taps do not remove the lines", folder.items[2].tap == nil and folder.items[3].tap == nil)
+	local blank = folder.items[6]
+	check("v2: a tap and a button can open a blank draft in another folder",
+		blank.tap.kind == "draft" and blank.tap.prompt == nil and blank.tap.cwd == "/work/b" and blank.actions[1].cwd == blank.tap.cwd)
 	for _, bad in { 0.5, -1, 4, "3" } do
 		a.weight = bad
 		Layers.provider_take("tracker", raw, true)
@@ -627,10 +645,14 @@ do
 	local pushed = Layers.provider("tracker") :: any
 	check("pushed: a deferred draft is absent at every level", pushed.actions == nil and pushed.dirs["/work/a"].actions == nil
 		and pushed.dirs["/work/a"].items[1].actions == nil)
+	local pushed_folder = pushed.dirs["/work/a"]
+	check("pushed: folder and item taps cannot ask the program to run", pushed_folder.tap == nil and pushed.dirs["/work/b"].tap == nil
+		and pushed_folder.items[4].tap == nil and pushed_folder.items[5].tap == nil and pushed_folder.items[1].tap.kind == "open")
 	raw.simul_layer = 1
 	Layers.provider_take("tracker", raw, true)
 	local legacy = (Layers.provider("tracker") :: any).dirs["/work/b"]
 	check("v1: kind and weight do not change the legacy look or order", legacy.bits[1].kind == nil and legacy.weight == nil)
+	check("v1: the folder and its items have no tap", legacy.tap == nil and (Layers.provider("tracker") :: any).dirs["/work/a"].items == nil)
 end
 
 -- Version 2: items, actions, a stacked col and a mark; version 1 drops them.

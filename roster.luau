@@ -4723,6 +4723,30 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "layer-act" then
+		require("./lib/layer_act").run(act, value, {
+			columns = function(): { any }
+				return if rosters[roster.pane] == roster then Projects.columns(ctx_of(roster)) else {}
+			end,
+			open_new = function(cwd: string, prompt: string?, deferred: boolean?)
+				if deferred and (rosters[roster.pane] ~= roster or roster.excess or roster.ui.view ~= "projects"
+					or roster.ui.sheet ~= nil or roster.ui.page ~= nil or roster.ui.editing ~= nil) then return end
+				open_sheet(roster, "new", cwd, prompt)
+				if deferred then roster.cx:render() end
+			end,
+			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
+			-- The cards this roster shows (its area focus applied).
+			shown = function(cwd: string): boolean
+				local scope: C.List? = (roster :: any).focus_scope or roster.list
+				if scope == nil then return false end
+				for _, project in Model.projects(scope, os.time(), roster.repo_projects) do
+					if project.cwd == cwd then return true end
+				end
+				return false
+			end,
+		})
+		return
+	end
 	-- omp's drawer in the open card (lib/drawer.luau).
 	if string.sub(act, 1, 7) == "drawer-" and require("./lib/drawer").act(roster, act, value) then return end
 	if act == "ask-tray" and tonumber(value) ~= nil then
@@ -5505,11 +5529,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		resume_session(roster, if value ~= nil and value ~= "" then value else ui.cursor_file)
 	elseif act == "stop-go" then
 		-- A layer's line or row (Projects.order): ⏎ on the cursor, or a tap on
-		-- a table row (`stop-go=<stop id>`, which moves the cursor there too),
-		-- does the line's own act: the project's page or the git block.
-		local id = if value ~= nil and value ~= "" then value else ui.cursor_file
+		-- a native table row. On a table click, match the rendered action too:
+		-- a newer provider answer may have changed the row under the pointer.
+		local id, expected = ui.cursor_file, nil
+		if value ~= nil then
+			local size, first = string.match(value, "^(%d+):()")
+			if size == nil then return end
+			local last = (first :: number) + (tonumber(size) :: number) - 1
+			if last >= #value then return end
+			id, expected = string.sub(value, first, last), string.sub(value, last + 1)
+		end
 		for _, entry in Projects.order(ctx_of(roster)) do
-			if id ~= nil and entry.file == id and entry.act ~= nil then
+			if id ~= nil and entry.file == id and entry.act ~= nil and (expected == nil or entry.act == expected) then
 				if value ~= nil and value ~= "" then
 					ui.cursor_file = id
 					ui.cursor.projects = nil
@@ -6575,30 +6606,6 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
-		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/layer_act").run(ev.act, ev.value, {
-			columns = function(): { any }
-				return if rosters[roster.pane] == roster then Projects.columns(ctx_of(roster)) else {}
-			end,
-			open_new = function(cwd: string, prompt: string?, deferred: boolean?)
-				if deferred and (rosters[roster.pane] ~= roster or roster.excess or roster.ui.view ~= "projects"
-					or roster.ui.sheet ~= nil or roster.ui.page ~= nil or roster.ui.editing ~= nil) then return end
-				open_sheet(roster, "new", cwd, prompt)
-				if deferred then roster.cx:render() end
-			end,
-			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
-			-- The cards this roster shows (its area focus applied).
-			shown = function(cwd: string): boolean
-				local scope: C.List? = (roster :: any).focus_scope or roster.list
-				if scope == nil then return false end
-				for _, project in Model.projects(scope, os.time(), roster.repo_projects) do
-					if project.cwd == cwd then return true end
-				end
-				return false
-			end,
-		}) then
-			cx:render()
-			return
-		end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
 			return
@@ -6626,8 +6633,7 @@ tern.block.define("roster", {
 		elseif ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
 			-- A row of a layer's table card (lib/v_layer_shapes.luau): its
 			-- folder's line, as a tap on a list's line.
-			local layer = string.match(ev.id or "", "%.l%-([^%.]+)%.table") :: string
-			perform(roster, "stop-go", "layer:" .. layer .. ":" .. (ev :: any).item, nil, nil)
+			perform(roster, "stop-go", (ev :: any).item, nil, nil)
 			cx:render()
 			return
 		elseif ev.ev == "select" and require("./lib/drawer").select(roster, ev) then
@@ -6696,7 +6702,7 @@ tern.block.define("roster", {
 			-- carousel's next or previous card). Any click ends the window; a
 			-- tap on a card starts a new one.
 			local tap = roster.tap
-			local second = Route.second_tap(tap, act, value, tern.now())
+			local second = if act == "layer-act" then nil else Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
 			if second ~= nil then
 				if tap ~= nil and tap.closed then

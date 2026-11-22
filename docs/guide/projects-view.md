@@ -258,7 +258,8 @@ legend names its three parts instead). Both change as you check and
 uncheck facts. Totals, when the layer gives them, sit above. While
 projects are grouped by area, a list or bars card groups its lines by area
 too.
-Select a line to open the project's page. Each layer decides which projects need no look now.
+Selecting a line opens the project page unless the provider chooses an action for that folder or item, such as opening a file.
+Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts
 projects with only idle agents there; History puts projects without a
 session in the last 30 days there; Git puts a
@@ -268,10 +269,10 @@ without a pull request there. A provider marks its own quiet projects.
 `j` and `k` (or `↓` and `↑`) step through every line of these cards, as
 they step through agents' lines: card by card in the layers' order, each
 card from the top. In a table card the cursor selects a row. `⏎` does
-what a tap on the line does: it opens the project's page.
+what a tap on the line does.
 On a project card, `j` and `k` also stop on each layer's row,
-in the layers' order, and `⏎` on a row opens the project's page (Git's
-row: the Git block). The quiet line is not a stop.
+in the layers' order, and `⏎` does what a tap on that row does (Git's
+row opens the Git block). The quiet line is not a stop.
 
 ![Cards by layer with omp usage as bars and Tracker as a table](../assets/screenshots/projects-layers-wide-light.png#only-light)
 ![Cards by layer with omp usage as bars and Tracker as a table](../assets/screenshots/projects-layers-wide-dark.png#only-dark)

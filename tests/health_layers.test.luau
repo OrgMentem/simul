@@ -251,14 +251,13 @@ do
 	check("act: the header's refresh runs it for every folder of the card", table.concat(refreshed, ",") == "/a,/b")
 	check("act: an action that is gone does nothing", LayerAct.run("layer-act", "health|/a|gone|1", hooks) and #drafted == 1)
 
-	local Shapes = require("../lib/v_layer_shapes")
 	local odd = "/tmp/team|tools%x"
 	cols[1].cells[odd] = { actions = { { kind = "draft", label = "Fix", prompt = "odd" } } }
-	LayerAct.run("layer-act", string.sub(Shapes.act_of("health", odd, nil, 1), #"layer-act=" + 1), hooks)
+	LayerAct.run("layer-act", string.sub(LayerAct.id("health", odd, nil, 1), #"layer-act=" + 1), hooks)
 	check("act: a folder with | and % in its path still finds its action", drafted[2] == odd .. ":odd", tostring(drafted[2]))
 	local wt = { key = "worktrees", actions = { { kind = "draft", label = "", prompt = "rm A", key = "/wt/A" }, { kind = "draft", label = "", prompt = "rm B", key = "/wt/B" } } }
 	cols[1].cells["/a"].items = { wt }
-	local stale = string.sub(Shapes.act_of("health", "/a", "worktrees", 1, "/wt/A"), #"layer-act=" + 1)
+	local stale = string.sub(LayerAct.id("health", "/a", "worktrees", 1, "/wt/A"), #"layer-act=" + 1)
 	table.remove(wt.actions, 1)
 	LayerAct.run("layer-act", stale, hooks)
 	check("act: a Remove drawn before its worktree went does nothing, not the next one's", #drafted == 2)
@@ -314,6 +313,15 @@ do
 	Layers.finish_prompt("ci", late, { simul_layer = 2, prompt = "late" })
 	check("act: an answer that lands after its action went opens nothing", #opened == 2)
 	actions = { run }
+	local item = { key = "a|b", tap = run, actions = actions }
+	hooks.columns = function() return { { id = "ci", cells = { ["/work/a"] = { items = { item } } } } } end
+	local line = string.sub(LayerAct.tap_id("ci", "/work/a", item.key, run), #"layer-act=" + 1)
+	LayerAct.run("layer-act", line, hooks)
+	local pending = assert(Layers.pending_prompt("ci", true))
+	check("act: a line requests the same deferred draft as its button", pending.act.item == item.key and pending.act.key == run.key)
+	item.tap = { kind = "draft", prompt_from = "run", key = "new" }
+	Layers.finish_prompt("ci", pending, { simul_layer = 2, prompt = "stale" })
+	check("act: a replaced line tap cannot deliver, even when its old key survives on a button", #opened == 2)
 end
 
 if failures > 0 then

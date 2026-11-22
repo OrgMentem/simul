@@ -19,13 +19,13 @@ local Sources = {}
 -- `tone`: bad, warn, accent or strong.
 export type Bit = C.LayerBit
 -- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
--- tones, weight, items, actions), plus what only a built-in gives: `act`
+-- tones, weight, items, tap, actions), plus what only a built-in gives: `act`
 -- (what a tap does; nil: the project's page) and `parts` (its facts by id,
 -- ready to draw: you pick them
 -- as a provider's values). `items`: lines under the folder (Health's
 -- failing checks); `actions`: buttons at its line. A provider gives them
 -- since `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17).
-export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, items: { Item }?, actions: { Action }? }
+export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, items: { Item }?, tap: Action?, actions: { Action }? }
 -- A button and a line under a folder (lib/contracts.luau LayerAction and
 -- LayerItem).
 export type Action = C.LayerAction

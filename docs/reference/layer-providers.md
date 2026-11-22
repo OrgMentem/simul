@@ -264,6 +264,7 @@ the end of their line.
   "dirs": {
     "/Users/me/code/app": {
       "bits": [{ "text": "2 failing", "tone": "bad" }],
+      "tap": { "kind": "draft", "label": "Review failures", "prompt": "Review the two failing checks." },
       "actions": [{ "kind": "refresh", "title": "Run the checks again" }],
       "items": [
         {
@@ -271,9 +272,9 @@ the end of their line.
           "text": "Lint fails in two files",
           "sub": "3 errors",
           "tone": "bad",
+          "tap": { "kind": "open", "path": "/Users/me/code/app/lint.log" },
           "actions": [
-            { "kind": "draft", "label": "Fix", "prompt": "Fix the lint errors.\nRun the linter after." },
-            { "kind": "open", "path": "/Users/me/code/app/lint.log" }
+            { "kind": "draft", "label": "Fix", "prompt": "Fix the lint errors.\nRun the linter after." }
           ]
         }
       ]
@@ -286,18 +287,25 @@ the end of their line.
 | --- | --- |
 | `actions` | Buttons on the layer's card header in cards by layer. |
 | `dirs.*.actions` | Buttons at the end of the folder's line. |
+| `dirs.*.tap` | One action for the folder's row on a project card, its header widget and its line in cards by layer. |
 | `dirs.*.items` | Lines under the folder, in order. Select **N more** to read past the first eight. |
 | `items[].text` | The line's text. Required. |
 | `items[].key` | The item's name. Keep it the same while the item stands. Default: the text. Simul drops later items with the same key. |
 | `items[].sub` | A second line. |
 | `items[].tone` | `bad`, `warn`, `accent` or `strong`. |
 | `items[].actions` | Buttons at the end of the item's line. |
+| `items[].tap` | One action for the item's line. The item does not inherit the folder's tap. |
+
+Use `tap` to run an action without adding a button. Its `label` sets the
+line's tooltip. Without a label, the tooltip describes the action. A line
+with no valid `tap` opens the project page.
+If a new answer changes a tap without a `key`, Simul ignores clicks from the old line.
 
 Each action has a `kind`:
 
 | Kind | What a tap does | Fields |
 | --- | --- | --- |
-| `draft` | Opens the new-agent form. You review the prompt and start the agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
+| `draft` | Opens the new-agent form. You review the prompt and start the agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). Omit both prompt fields to open a blank draft. `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
 | `open` | Opens the file in Tern's editor, beside the roster. | `path` (an absolute path). Required. |
 | `refresh` | Runs the provider again at once, for all its folders. | None. |
 

@@ -15,6 +15,7 @@ end
 H.tern = {
 	getenv = function(k) return if k == "HOME" then "/test" else nil end,
 	now = function() return H.clock end,
+	sha256 = require("./fake_sha256"),
 	runtime = { os = "macos" }, plugin = {dir="/tmp/focus-test"}, ui = Fake.ui,
 	kv = { get=function(k) return H.values[k] end, set=function(k,v) H.values[k]=v end },
 	json = { array=function(v) return v or {} end, null=newproxy(), encode=encode, decode=function() error("no serialized fixture") end },

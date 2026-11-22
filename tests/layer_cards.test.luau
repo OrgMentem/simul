@@ -168,7 +168,6 @@ end
 -- line, a stacked bar with its legend and mark, and area groups with the
 -- layer's notes while the view groups by area.
 do
-	local Shapes = require("../lib/v_layer_shapes")
 	local function probe(own: number, failing: boolean): any
 		return {
 			at = NOW - 60,
@@ -203,7 +202,7 @@ do
 	for _, n in Fake.by_class(health, "ar-lact") do table.insert(acts, Fake.act(n) or "") end
 	check("health: Probe all below the title, then a failing check's buttons under its folder",
 		#Fake.by_class(Fake.by_key(health, "head") :: Fake.Node, "ar-lact") == 0
-		and acts[1] == Shapes.act_of("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
+		and acts[1] == require("../lib/layer_act").id("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
 	local context = Fake.by_key(drawn, "l-context") :: Fake.Node
 	local legend = Fake.text(Fake.by_key(context, "legend") :: Fake.Node)
 	check("context: the legend names the parts and the budget, not the fact", legend:find("Every project", 1, true) ~= nil and legend:find("Budget 22k", 1, true) ~= nil and legend:find("Start", 1, true) == nil, legend)

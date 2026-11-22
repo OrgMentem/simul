@@ -16,6 +16,7 @@
 local C = require("./contracts")
 local Facts = require("./facts")
 local LayerViews = require("./layer_views")
+local LayerAct = require("./layer_act")
 local U = require("./ui")
 
 local Shapes = {}
@@ -171,7 +172,7 @@ end
 -- layer gives a tap, and at most one chart, the layer's first trend.
 function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cell) -> { any }, trends: boolean): { any }
 	local bits = U.div("ar-lbits", bit_nodes(cell), "bits")
-	if cell.act ~= nil then
+	if cell.act ~= nil and cell.tap == nil then
 		bits.p.actions = { click = cell.act }
 		bits.p.class ..= " is-go"
 	end
@@ -183,21 +184,6 @@ end
 
 -- Actions, items and stacked bars (0.198.0; dev/composable-projects-view.md
 -- rows 16 to 18) ----------------------------------------------------------------
--- An action's act: `layer-act=<layer>|<folder>|<item key>|<n>` (an empty
--- folder: the card header's; an empty key: the folder line's), each field
--- with `%` and `|` escaped as `%25` and `%7C`. `<n>` is the action's place,
--- or `k` and its own `key` when it has one (a leftover worktree's Remove:
--- its path), so a click from a view drawn before the facts changed never
--- runs another action. The roster finds the action again in the fact table
--- (lib/layer_act.luau).
-local function escape(s: string): string
-	return (string.gsub(s, "[%%|]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end))
-end
-function Shapes.act_of(layer: string, cwd: string?, item: string?, n: number, key: string?): string
-	return "layer-act=" .. escape(layer) .. "|" .. escape(cwd or "") .. "|" .. escape(item or "") .. "|"
-		.. (if key ~= nil then "k" .. escape(key) else tostring(n))
-end
-
 -- A `refresh` the source cannot run is left out.
 function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions: { any }?): any?
 	if actions == nil or #actions == 0 then return nil end
@@ -211,7 +197,7 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 			key = "a" .. tostring(n),
 			class = "ar-lact" .. (if a.label == "" then " is-icon" else ""),
 			title = a.title or a.label,
-			actions = { click = Shapes.act_of(col.id, cwd, item, n, a.key) },
+			actions = { click = LayerAct.id(col.id, cwd, item, n, a.key) },
 		}, kids))
 	end
 	if #out == 0 then return nil end
@@ -236,8 +222,7 @@ function Shapes.visible_items(id: string, cwd: string, count: number, ui_state: 
 end
 
 -- A cell's items, each a line under its folder: its text and second line,
--- then its actions; `is-<tone>` names its tone. A tap on an item does what
--- a tap on its folder's line does (`act`).
+-- then its buttons. Without its own tap, the item keeps the original `act`.
 function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: string, ui_state: any): { any }
 	local out: { any } = {}
 	local items = cell.items
@@ -245,15 +230,20 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: str
 	local count, more = Shapes.visible_items(col.id, cwd, #items, ui_state)
 	for i = 1, count do
 		local item = items[i]
+		local tap = item.tap
+		local click = if tap then LayerAct.tap_id(col.id, cwd, item.key, tap) else act
+		local title = (tap and tap.title) or item.text .. (if item.sub ~= nil then "\n" .. item.sub else "")
 		local kids: { any } = {
-			U.el("span", { class = "ar-litem-b", key = "b", title = item.text .. (if item.sub ~= nil then "\n" .. item.sub else ""), actions = { click = act } }, {
+			U.el("span", { class = "ar-litem-b", key = "b", title = title, actions = { click = click } }, {
 				U.text("ar-litem-t", item.text, "t"),
 				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
 			}),
 		}
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
-		table.insert(out, U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else ""), kids, "i-" .. item.key))
+		local node = U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else ""), kids, "i-" .. item.key)
+		if tap then node.p.title, node.p.actions = title, { click = click } end
+		table.insert(out, node)
 	end
 	if more then
 		table.insert(out, U.el("button", { key = "more", class = "ar-prow ar-other-more",
@@ -365,10 +355,11 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 		table.insert(heads, { id = c.id, head = c.label, align = align, priority = #shown - i, grow = 1 })
 	end
 	local rows: { any } = {}
+	local selected: string? = nil
 	for _, l in lines do
 		local row = by[l.cwd]
 		local name = C.project_label(ctx.settings, row.name)
-		local cells: { any } = { { text = name, title = name } }
+		local cells: { any } = { { text = name, title = if l.cell.tap then l.cell.title else name } }
 		local vals = l.cell.vals or {}
 		for _, c in shown do
 			local v = vals[c.id]
@@ -378,16 +369,16 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 				table.insert(cells, if type(v) == "table" then { spark = { values = v, max = tops[c.id] } } else "")
 			else
 				local text = fact_text(c, l.cell)
-				table.insert(cells, { text = text, title = c.label .. ": " .. text })
+				table.insert(cells, { text = text, title = if l.cell.tap then l.cell.title else c.label .. ": " .. text })
 			end
 		end
-		table.insert(rows, { id = l.cwd, cells = cells, title = l.cell.title })
-	end
-	-- The cursor on one of its rows draws it selected; a click on a row
-	-- sends `select` (roster: the row's own act).
-	local selected: string? = nil
-	for _, l in lines do
-		if ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd) then selected = l.cwd end
+		local stop = Shapes.stop_id(col.id, l.cwd)
+		local act = (l.cell.tap and l.cell.act) or row.act
+		-- A native select event carries only its row id. Keep both the stop
+		-- and the action we drew; either string can contain punctuation.
+		local id = tostring(#stop) .. ":" .. stop .. act
+		table.insert(rows, { id = id, cells = cells, title = l.cell.title })
+		if ctx.ui.cursor_file == stop then selected = id end
 	end
 	local native = ui().table(heads, rows, { selectable = true, selected = selected })
 	-- Give every column room before Tern chooses which columns to hide.
@@ -440,7 +431,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		local kids: { any } = {}
 		local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 		if tile ~= nil then table.insert(kids, tile) end
-		table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }))
+		table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = if l.cell.tap then l.cell.title else label, key = "name" }))
 		if c.stack ~= nil then
 			table.insert(kids, Shapes.stacked(col, c, l.cell.vals or {}, hi))
 		else
@@ -450,7 +441,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		end
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
 		local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
-		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = row.act } }, kids))
+		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = (l.cell.tap and l.cell.act) or row.act } }, kids))
 	end
 	return out
 end

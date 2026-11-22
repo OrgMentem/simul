@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.210.0
+
+- **A provider chooses what a tap on its line does.** A version 2 answer
+  can give a folder or an item a `tap`: one action of the same shape as a
+  button (draft a new agent's prompt, open a file, or refresh the layer).
+  A tap or ⏎ on that line, in a project card, a card by layer or a header
+  widget, runs it; the tooltip names it. A line without a valid `tap`
+  still opens the project page. A tap drawn before the provider changed
+  its action does nothing
+  ([Layer providers](docs/reference/layer-providers.md)).
+- **Layer folders no longer hold up the roster.** Simul lists the layer
+  programs and the pushed layer files in the background. A program wins
+  over a pushed file with the same id. If one folder cannot be read, its
+  chips stay as they were and the other folder still updates.
+
 ## Changes in 0.209.0
 
 - In cards by layer, each list line's facts align to the right, as a

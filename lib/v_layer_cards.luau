@@ -13,8 +13,8 @@
 --
 -- Node keys: `projects` > `c<k>` (a column) or `band<i>` > `l-<layer id>` >
 -- `head`, then one line per folder keyed by its folder (`f<hex>`) and
--- `quiet`. A tap on a line opens the project's page (a repo: the git block);
--- a tap on its facts does the cell's own act (git: the git block). The lines
+-- `quiet`. A line runs the provider's tap or opens the project's page;
+-- a tap on a built-in's facts does its own act (git: the git block). The lines
 -- are j/k stops (LayerCards.stops), ⏎ their tap; the quiet line is none.
 local C = require("./contracts")
 local Facts = require("./facts")
@@ -52,7 +52,7 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
-	table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }))
+	table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = if cell.tap then cell.title else label, key = "name" }))
 	-- Keep the source's status (for example "Probe failed") with a line
 	-- that still needs attention but has none of the picked values.
 	if #cell.bits == 0 and cell.own ~= nil and #cell.own > 0 then
@@ -66,7 +66,7 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
 	local items = Shapes.items(col, row.cwd, cell, row.act, ctx.ui)
-	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = { click = row.act } }, kids)
+	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = { click = (cell.tap and cell.act) or row.act } }, kids)
 	if #items == 0 then return node, HEIGHT.line end
 	table.insert(items, 1, node)
 	return U.div("ar-lblock", items, Shapes.folder_key(row.cwd)), HEIGHT.line + (#items - 1) * HEIGHT.item
@@ -120,7 +120,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	for _, l in lines do
 		local cell = l.cell
 		local empty = view.shape == "list" and #cell.bits == 0 and cell.weight <= 0
-			and (cell.actions == nil or #cell.actions == 0) and (cell.items == nil or #cell.items == 0)
+			and cell.tap == nil and (cell.actions == nil or #cell.actions == 0) and (cell.items == nil or #cell.items == 0)
 			and (cell.own == nil or Facts.weight(cell.own) == 0)
 		if cell.quiet or empty then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
 	end
@@ -165,7 +165,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 			height += HEIGHT.group
 		end
 		for _, l in Shapes.order(view.shape, col, run.lines) do
-			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = by[l.cwd].act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
+			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = (l.cell.tap and l.cell.act) or by[l.cwd].act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
 		end
 		if view.shape == "list" then
 			for _, l in run.lines do

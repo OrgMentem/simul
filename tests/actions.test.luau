@@ -3,18 +3,7 @@
 local Ask = require("../lib/ask")
 local C = require("../lib/contracts")
 local Actions = require("../lib/actions")
--- The plain `luau` CLI has no `tern.sha256`: a stand-in with 64 bits of two
--- 32-bit hashes over the whole text, padded to SHA-256's 64 hex digits.
-Actions.sha256 = function(data: string): string
-	local a, b = 2166136261, 5381
-	for i = 1, #data do
-		local c = string.byte(data, i)
-		local x = bit32.bxor(a, c)
-		a = (bit32.lshift(x, 24) + x * 403) % 4294967296
-		b = (b * 33 + c) % 4294967296
-	end
-	return string.format("%08x%08x", a, b) .. string.rep("0", 48)
-end
+Actions.sha256 = require("./helpers/fake_sha256")
 local json = require("./helpers/json")
 local surfaces = require("./samples/surfaces")
 

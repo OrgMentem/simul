@@ -242,6 +242,17 @@ print("ok   slow shown folders retain their facts without starving Git or provid
 LUA
 luau "$tmp/host.luau"
 echo 'ok   independent 64-folder git, provider-context and forge batches; merges and discovery survive a git timeout'
+# A non-directory ancestor counts as a missing folder, not a transient error.
+list_script=$(sed -n '/^function Providers.list(/,/^]]$/p' host.luau | sed '1,/local script = \[\[/d;$d')
+touch "$tmp/not-a-folder"
+/bin/sh -c "$list_script" simul-list "$tmp/not-a-folder/layers" "$tmp/missing" >"$tmp/list-output" 2>"$tmp/list-state"
+printf 'OK\0' | cmp - "$tmp/list-output"
+mkdir "$tmp/candidates"
+touch "$tmp/candidates/ci.sh" "$tmp/candidates/ci.json" "$tmp/candidates/bad!.json" "$tmp/candidates/abcdefghijklmnopqrstuvwxyz1234567.sh"
+/bin/sh -c "$list_script" simul-list "$tmp/candidates" "$tmp/candidates" >"$tmp/list-output" 2>"$tmp/list-state"
+tr '\0' '\n' <"$tmp/list-output" | sort >"$tmp/sorted"
+printf '%s\n' ./ci.json ./ci.sh OK | cmp - "$tmp/sorted"
+printf './ci.json\0OK\0' | cmp - "$tmp/list-state"
 
 # Drive provider callbacks separately from the clock. The host and layer store
 # are real; only directory listings, the JSON transport and child processes are fake.
@@ -265,11 +276,6 @@ Layers.context = function(...)
 end
 local tern = {
 	getenv = function() return nil end,
-	fs = { list = function(path)
-		if path == config then return programs end
-		if path == state then return files end
-		error("not a folder")
-	end },
 	json = {
 		array = function() return {} end,
 		encode = function(request) requests += 1; return request end,
@@ -280,7 +286,10 @@ local tern = {
 		end,
 	},
 	process = { run = function(argv, opts, cb)
-		if argv[1] == "/usr/bin/head" then
+		if argv[1] == "/bin/sh" then
+			assert(argv[5] == config and argv[6] == state and opts.timeout_ms == 5000)
+			cb({ stdout = "./" .. table.concat(programs, "\0./") .. "\0OK\0", stderr = "./" .. table.concat(files, "\0./") .. "\0OK\0", status = 0 })
+		elseif argv[1] == "/usr/bin/head" then
 			local id = assert(string.match(argv[4], "/([^/]+)%.json$"))
 			if id == fail_read then error("cannot start head") end
 			table.insert(reads, { id = id, argv = argv, opts = opts, cb = cb })
@@ -304,6 +313,7 @@ for now = 0, 2 do
 	Providers.step(now, on, dirs, dirs)
 	Providers.push_step(now)
 	assert(#jobs == 4 and #reads == 4)
+	for _, r in reads do assert(r.id ~= "p01", "a program and file discovered together must never publish the pushed chip") end
 	while #jobs > 0 do
 		local j = table.remove(jobs)
 		assert(#j.request.dirs == 0 and #j.request.forge == 0 and j.opts.timeout_ms == 30000)
@@ -516,6 +526,50 @@ assert(facts.id == "linebreak" and facts.request.dirs[1] == dirs[1], "the descri
 answer(facts, { simul_layer = 2, label = facts.id, dirs = { [dirs[1]] = { bits = { { text = "current" } } } } })
 assert(Layers.provider("linebreak").dirs["/latest"].bits[1].text == "current")
 print("ok   provider dispatch: a waiting facts run keeps its place across an earlier describe")
+
+-- A failed listing must not remove either kind of chip.
+local before = Layers.provider("linebreak")
+local pushed = Layers.provider("f12")
+assert(before and pushed)
+tern.process.run = function(argv, _, cb)
+	if argv[1] == "/bin/sh" then cb({ status = 1, timed_out = true, stdout = "", stderr = "" }) end
+end
+Providers.list(100000)
+assert(Layers.provider("linebreak") == before and Layers.provider("f12") == pushed)
+
+-- A pushed file with unchanged bytes returns when its program disappears.
+Providers.take_pushed(state, "./f12.json\0", 100001)
+Providers.take_programs(config, "./f12.sh\0", 100001)
+assert(not Layers.provider("f12"))
+Providers.take_pushed(state, "./f12.json\0", 100031)
+Providers.take_programs(config, "", 100031)
+local read_again
+tern.process.run = function(argv, _, cb)
+	assert(argv[1] == "/usr/bin/head")
+	read_again = cb
+end
+Providers.push_step(100001)
+tern.json.decode = function() return { simul_layer = 2, label = "updated" } end
+read_again({ status = 0, stdout = "updated" })
+assert(Layers.provider("f12").pushed and Layers.provider("f12").label == "updated")
+
+-- Even when the config read times out, the completed state listing applies.
+tern.process.run = function(argv, _, cb)
+	if argv[1] == "/bin/sh" then
+		cb({ status = -1, timed_out = true, stdout = "./partial.sh\0", stderr = "./independent.json\0OK\0" })
+	else
+		cb({ status = 0, stdout = "updated" })
+	end
+end
+Providers.push_step(100100)
+assert(Layers.provider("independent").pushed and not Providers.known.partial)
+
+-- Once the pushed file goes, a former directory link can register a program.
+Providers.folder_links.independent = config .. "/independent.sh"
+Providers.take_pushed(state, "", 100101)
+Providers.take_programs(config, "@./independent.sh\0", 100101)
+Providers.step(100101, {}, {}, {})
+assert(Layers.provider("independent") and not Layers.provider("independent").pushed)
 LUA
 luau "$tmp/providers.luau"
 echo 'ok   12 programs and 12 pushed layers, oldest due first, four concurrent runs, safe reads and failure recovery'

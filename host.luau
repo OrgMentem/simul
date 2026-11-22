@@ -2481,9 +2481,28 @@ local Providers = {
 	TIMEOUT_MS = 30000,
 	MAX_OUT = 1024 * 1024,
 	PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:" .. HOME .. "/.local/bin",
+	listing = false,
+	links = {} :: { [string]: string },
+	folder_links = {} :: { [string]: string },
 	listed_at = -math.huge,
 	known = {} :: { [string]: ProviderEntry },
 }
+
+-- A program link retargeted to a directory keeps precedence until its
+-- describe fails. Only inspect targets that conflict with a pushed file.
+function Providers.check_folder(id: string, path: string, entry: ProviderEntry?)
+	if not Providers.pushed[id] then return end
+	pcall(tern.process.run, { "/bin/sh", "-c", "test -d \"$1\"", "simul-target", path }, { timeout_ms = 1000 }, function(result: ProcessResult)
+		if result.timed_out or Providers.links[id] ~= path or Providers.known[id] ~= entry then return end
+		if result.status == 1 then Providers.folder_links[id] = nil end
+		if result.status ~= 0 or entry == nil then return end
+		Providers.folder_links[id] = path
+		Providers.known[id] = nil
+		Layers.provider_drop(id)
+		local pushed = Providers.pushed[id]
+		if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then table.insert(Providers.read_queue, id) end
+	end)
+end
 
 function Providers.dir(): string
 	local xdg = tern.getenv("XDG_CONFIG_HOME")
@@ -2516,67 +2535,141 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 	end
 	Providers.busy[id] = true
 	Providers.running += 1
+	local function finish(result: ProcessResult)
+		Providers.busy[id] = nil
+		Providers.running -= 1
+		if Providers.known[id] ~= entry then return end
+		if result.status ~= 0 or result.timed_out then
+			refused("run", "failed", result.status, result.timed_out, string.sub(result.stderr, 1, 400))
+			if not full and Providers.links[id] == entry.path then Providers.check_folder(id, entry.path, entry) end
+		elseif #result.stdout > Providers.MAX_OUT then
+			refused("size", "answered more than 1 MiB")
+		else
+			local ok, raw = pcall(tern.json.decode, result.stdout)
+			local why = if not ok then "no JSON object"
+				elseif draft ~= nil then Layers.finish_prompt(id, draft, raw)
+				else Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0)
+			if why ~= nil then refused("answer", "refused:", why) end
+		end
+	end
 	local started, err = pcall(function()
-		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, function(result: ProcessResult, _cx: any)
-			Providers.busy[id] = nil
-			Providers.running -= 1
-			if Providers.known[id] ~= entry then
-				return
-			end
-			if result.status ~= 0 or result.timed_out then
-				refused("run", "failed", result.status, result.timed_out, string.sub(result.stderr, 1, 400))
-			elseif #result.stdout > Providers.MAX_OUT then
-				refused("size", "answered more than 1 MiB")
-			else
-				local ok, raw = pcall(tern.json.decode, result.stdout)
-				local why = if not ok then "no JSON object"
-					elseif draft ~= nil then Layers.finish_prompt(id, draft, raw)
-					else Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0)
-				if why ~= nil then
-					refused("answer", "refused:", why)
-				end
-			end
-		end)
+		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, finish)
 	end)
 	if started and full then Layers.run_started(id, options) end
 	if not started then
 		Providers.busy[id] = nil
 		Providers.running -= 1
 		refused("spawn", "cannot run:", tostring(err))
+		if not full and Providers.links[id] == entry.path then Providers.check_folder(id, entry.path, entry) end
 	end
 end
 
--- Lists the providers folder (every LIST_S), then describes or runs each
--- provider that is due. A provider runs while its chip is on, and also
--- while only the forge chip is on when it fills forge and Simul's own read
--- left folders unanswered (then with no folders for facts: the user's rumen
--- fallback for forge did not need the rumen chip either).
-function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, fallback_dirs: { string })
-	if now - Providers.listed_at >= Providers.LIST_S then
-		Providers.listed_at = now
-		local dir = Providers.dir()
-		local ok, names = pcall(tern.fs.list, dir)
-		local found: { [string]: string } = {}
-		for _, name in if ok and type(names) == "table" then names else {} do
-			local id = string.match(name, "^([^.]+)")
-			local path = dir .. "/" .. name
-			-- A folder is no provider (tern.fs.list reads it).
-			if id ~= nil and Layers.valid_id(id) and found[id] == nil and not pcall(tern.fs.list, path) then
-				found[id] = path
-			end
+-- Each listing has its own pipe and completion marker. If one disk stalls,
+-- the process timeout still leaves the other completed listing available.
+function Providers.list(now: number)
+	if Providers.listing or now - Providers.listed_at < Providers.LIST_S then return end
+	Providers.listed_at, Providers.listing = now, true
+	local config = Providers.dir()
+	local xdg = tern.getenv("XDG_STATE_HOME")
+	local state = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.local/state") .. "/simul/layers"
+	local script = [[
+export LC_ALL=C
+list() (
+if ! error=$(ls -d -- "$1/." 2>&1 >/dev/null); then
+  case "$error" in
+    *": No such file or directory"|*": Not a directory") exit 0 ;;
+    *) printf '%s\n' "$error" >&2; exit 1 ;;
+  esac
+fi
+cd -P -- "$1" || exit 1
+find . -mindepth 1 -maxdepth 1 -name '[a-z0-9]*' -exec sh -c '
+mode=$0
+for path do
+  name=${path#./}
+  id=${name%%.*}
+  case "$id" in *[!a-z0-9_-]*) continue ;; esac
+  [ "${#id}" -le 32 ] || continue
+  if [ "$mode" = pushed ]; then
+    [ "$name" = "$id.json" ] || continue
+  elif [ -L "$path" ]; then
+    printf "@%s\0" "$path"; continue
+  elif [ -d "$path" ]; then
+    continue
+  fi
+  printf "%s\0" "$path"
+done' "$2" {} +
+)
+(list "$1" programs 2>/dev/null && printf 'OK\0') &
+pid=$!
+(list "$2" pushed 2>/dev/null && printf 'OK\0') >&2
+wait "$pid"
+]]
+	local function apply(dir: string, data: string, take: (string, string, number) -> ())
+		if data == "OK\0" or string.sub(data, -4) == "\0OK\0" or #data >= 16 * 1024 * 1024 then
+			take(dir, data, now)
+		else
+			warn_once("list:" .. dir, "cannot list", dir)
 		end
-		for id, entry in Providers.known do
-			if found[id] ~= entry.path then
-				Providers.known[id] = nil
-				Layers.provider_drop(id)
-			end
+	end
+	local ok, err = pcall(tern.process.run, { "/bin/sh", "-c", script, "simul-list", config, state }, { timeout_ms = 5000 }, function(result: ProcessResult)
+		Providers.listing = false
+		apply(config, result.stdout, Providers.take_programs)
+		apply(state, result.stderr, Providers.take_pushed)
+	end)
+	if not ok then
+		Providers.listing = false
+		warn_once("list-spawn", "cannot list layer folders:", tostring(err))
+	end
+end
+
+function Providers.take_programs(dir: string, names: string, now: number)
+	local found: { [string]: string } = {}
+	table.clear(Providers.links)
+	for record in string.gmatch(names, "([^%z]+)%z") do
+		local name = string.match(record, "^@?%./(.+)$")
+		if not name then continue end
+		local id = string.match(name, "^([^.]+)")
+		local path = dir .. "/" .. name
+		-- Never follow symlinks during discovery. A link to a folder can
+		-- therefore shadow a later program name with the same id.
+		if id ~= nil and Layers.valid_id(id) and (found[id] == nil or path < found[id]) then
+			found[id] = path
+			Providers.links[id] = if string.sub(record, 1, 1) == "@" then path else nil
 		end
-		for id, path in found do
-			if Providers.known[id] == nil then
-				Providers.known[id] = { path = path, describe_at = now, retry_at = now, at = -math.huge, context_seen = "" }
+	end
+	for id, path in Providers.folder_links do
+		if Providers.links[id] == path then
+			found[id] = nil
+			Providers.check_folder(id, path, nil)
+		else
+			Providers.folder_links[id] = nil
+		end
+	end
+	for id, entry in Providers.known do
+		if found[id] ~= entry.path then
+			Providers.known[id] = nil
+			Layers.provider_drop(id)
+			local pushed = Providers.pushed[id]
+			if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then
+				pushed.due_at = now
+				table.insert(Providers.read_queue, id)
 			end
 		end
 	end
+	for id, path in found do
+		if Providers.known[id] == nil then
+			local pushed = Providers.pushed[id]
+			if pushed then
+				pushed.text = nil
+				Layers.provider_drop(id)
+			end
+			Providers.known[id] = { path = path, describe_at = now, retry_at = now, at = -math.huge, context_seen = "" }
+		end
+	end
+end
+
+function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, fallback_dirs: { string })
+	Providers.list(now)
 	if next(Providers.known) == nil then return end
 	local by_id = {}
 	for _, p in Layers.view().providers do by_id[p.id] = p end
@@ -2702,36 +2795,24 @@ end
 Providers.pushed = {} :: { [string]: { path: string, busy: boolean, text: string?, due_at: number? } }
 Providers.read_queue = {} :: { string }
 Providers.reading = 0
-Providers.pushed_at = -math.huge
-function Providers.list_pushed(now: number)
-	Providers.pushed_at = now
-	local xdg = tern.getenv("XDG_STATE_HOME")
-	local dir = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.local/state") .. "/simul/layers"
-	local ok, names = pcall(tern.fs.list, dir)
-	if not ok then
-		-- A folder that is there but cannot be listed now keeps the chips;
-		-- no folder means no pushed layers.
-		local looked, there = pcall(tern.fs.exists, dir)
-		if not looked or there == true then
-			warn_once("pushed-list", "cannot list", dir, tostring(names))
-			return
-		end
-	end
+function Providers.take_pushed(dir: string, names: string, now: number)
 	local found: { [string]: string } = {}
-	for _, name in if ok and type(names) == "table" then names else {} do
+	for record in string.gmatch(names, "([^%z]+)%z") do
+		local name = string.match(record, "^%./(.+)$")
+		if not name then continue end
 		local id = string.match(name, "^([^.]+)%.json$")
 		if id == nil or not Layers.valid_id(id) then
 			continue
 		end
 		if Providers.known[id] ~= nil then
 			warn_once("pushed-taken:" .. id, "layer file", name, "ignored: the layer provider", id, "has that id")
-			continue
 		end
 		found[id] = dir .. "/" .. name
 	end
 	for id in Providers.pushed do
 		if found[id] == nil then
 			Providers.pushed[id] = nil
+			Providers.folder_links[id] = nil
 			local p = Layers.provider(id)
 			if p ~= nil and p.pushed then Layers.provider_drop(id) end
 		end
@@ -2744,7 +2825,7 @@ function Providers.list_pushed(now: number)
 			entry = { path = path, busy = false, text = nil, due_at = now }
 			Providers.pushed[id] = entry
 		end
-		if not entry.busy then
+		if not entry.busy and Providers.known[id] == nil then
 			entry.due_at = entry.due_at or now
 			table.insert(queue, id)
 		end
@@ -2757,7 +2838,7 @@ function Providers.list_pushed(now: number)
 end
 
 function Providers.push_step(now: number)
-	if now - Providers.pushed_at >= Providers.LIST_S then Providers.list_pushed(now) end
+	Providers.list(now)
 	local queue = Providers.read_queue
 	for _ = 1, math.min(#queue, Providers.MAX_RUNNING - Providers.reading) do
 		local id = table.remove(queue) :: string

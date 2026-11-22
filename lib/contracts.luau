@@ -2084,7 +2084,7 @@ export type LayerBit = { text: string, tone: string?, kind: string? }
 -- line across every stacked bar at `value` (the start budget), named
 -- `label` in the card's legend; a folder's `items` and `actions`, and the
 -- layer card header's `actions` (LayerProvider.actions).
--- LayerAction: a button (lib/layer_act.luau): `draft` opens the new-agent
+-- LayerAction: a button or a line's tap (lib/layer_act.luau): `draft` opens the new-agent
 -- sheet in `cwd` (else the folder's) with `prompt` and never sends; `open`
 -- opens the file `path`; `refresh` runs the source now (Source.refresh) for
 -- `cwd`, the folder, or every folder of the card when on its header.
@@ -2095,11 +2095,11 @@ export type LayerBit = { text: string, tone: string?, kind: string? }
 -- tone and its own actions. `key` is stable while the item stands (the act
 -- names it).
 export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, key: string? }
-export type LayerItem = { key: string, text: string, sub: string?, tone: string?, actions: { LayerAction }? }
+export type LayerItem = { key: string, text: string, sub: string?, tone: string?, tap: LayerAction?, actions: { LayerAction }? }
 export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, mark: { value: number, label: string }? }
-export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, actions: { LayerAction }? }
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, tap: LayerAction?, actions: { LayerAction }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {
 	id: string,

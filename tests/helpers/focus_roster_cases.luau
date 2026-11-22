@@ -187,6 +187,97 @@ function Cases.run(R)
 	check("switch off keeps raw identity",ctx.list==off and ctx.raw_list==off and #ctx.list.agents==10)
 	Cases.appearance_confirmation(R)
 	Cases.boundaries(R)
+	Cases.layer_taps(R)
+end
+
+function Cases.layer_taps(R)
+	local cwd = "/work/ledger-app"
+	local id = "12-checks"
+	local folder = { bits = {{text = "One check"}}, tap = {kind = "draft", label = "Review check", prompt = "Review the fixture"},
+		items = {{key = "report", text = "Report", tap = {kind = "open", path = "/tmp/report"}}, {text = "Details"}} }
+	local r = H.block.init(H.cx, {}, nil)
+	local answer = {simul_layer = 2, label = "Checks", cols = {{id = "count", label = "Count"}}, dirs = {[cwd] = folder}}
+	Layers.provider_take(id, answer, true)
+	R.adopt(r, scene(nil), os.time())
+	r.ui.view, r.ui.layers = "projects", {[id] = true}
+	r.ui.layer_views = {[id] = {head = {"-own"}, row = {"-own"}}}
+	local function click(node)
+		local act, value = string.match(Fake.act(node), "^([^=]+)=(.*)$")
+		H.block.event(r, {ev="action", act=act, value=value}, H.cx)
+	end
+	local function draft()
+		local form = Route.extra(r.ui.sheet).form
+		check("line opens New agent with its prompt and folder", r.ui.sheet.kind == "new" and form.cwd == cwd and form.prompt.text == folder.tap.prompt)
+		R.perform(r, "sheet-cancel")
+	end
+	local project = Projects.render(R.ctx(r))
+	local row = Fake.by_key(Fake.by_key(project, "lr-" .. id), "row")
+	local widget = Fake.by_key(project, "preview-" .. id)
+	check("the line and widget use the tap label only as a tooltip", row.p.title == "Review check" and widget.p.title == row.p.title
+		and not string.find(Fake.text(row), "Review check", 1, true) and Fake.act(widget) == Fake.act(row))
+	r.tap = {pane = 12, at = H.clock}
+	click(row); draft()
+	check("a numeric layer id cannot complete a double tap on an agent", r.tap == nil)
+	for _, pivot in {"area", "layer"} do
+		r.ui.pivot = if pivot == "layer" then "layer" else nil
+		local root = Projects.render(R.ctx(r))
+		local item = Fake.by_key(root, "i-report")
+		click(item)
+		local record = r.outbox[#r.outbox]
+		check(pivot .. ": item tap requests its file", record.act == "open-file" and record.payload.path == "/tmp/report")
+		local details = Fake.by_key(Fake.by_key(root, "i-Details"), "b")
+		check(pivot .. ": item without tap does not inherit folder tap", Fake.act(details) == "page-open=ledger-app")
+		r.ui.cursor_file = "layer:" .. id .. ":" .. cwd
+		R.perform(r, "stop-go")
+		draft()
+	end
+	local stale_item = Fake.by_key(project, "i-report")
+	local revision = Layers.rev()
+	local before = #r.outbox
+	Layers.provider_take(id, answer, true)
+	click(stale_item)
+	local opened = r.outbox[#r.outbox]
+	check("an identical answer keeps the old unkeyed tap usable without a redraw",
+		Layers.rev() == revision and #r.outbox == before + 1 and opened.act == "open-file" and opened.payload.path == "/tmp/report")
+	folder.items[1].tap.path = "/tmp/new-report"
+	Layers.provider_take(id, answer, true)
+	click(stale_item)
+	check("a changed path rejects the old unkeyed open tap", #r.outbox == before + 1)
+	folder.items[1].tap = {kind = "draft", prompt = "Wrong draft"}
+	Layers.provider_take(id, answer, true)
+	click(stale_item)
+	check("a stale unkeyed item does not run a new kind of action", r.ui.sheet == nil)
+
+	folder.items, folder.tap = nil, {kind = "open", key = "old", path = "/tmp/report"}
+	Layers.provider_take(id, answer, true)
+	r.ui.layer_views[id].row = {"count"} -- the folder lacks that value
+	r.ui.pivot = nil
+	check("a tap alone keeps the project row", Fake.by_key(Projects.render(R.ctx(r)), "lr-" .. id) ~= nil)
+	r.ui.pivot = "layer"
+	local list_card = Fake.by_key(Projects.render(R.ctx(r)), "l-" .. id)
+	check("a tap alone keeps the folder out of the quiet line", #Fake.by_class(list_card, "ar-lline") == 1)
+
+	local old_table = H.tern.ui.table
+	H.tern.ui.table = function(_, rows, options) return {k="table", p={rows=rows, selected=options.selected}} end
+	r.ui.layer_views[id].shape = "table"
+	local function table_row()
+		local root = Projects.render(R.ctx(r))
+		local table_node = Fake.find(root, function(n) return n.k == "table" end)
+		return {ev="select", id=Fake.event_id(root, table_node, "projects"), item=table_node.p.rows[1].id}, table_node.p.selected
+	end
+	local old = table_row()
+	folder.tap = {kind = "refresh", key = "new"}
+	Layers.provider_take(id, answer, true)
+	r.ui.cursor_file = nil
+	local outbox = #r.outbox
+	H.block.event(r, old, H.cx)
+	check("an old native table row cannot refresh or open its former file", not Layers.kicked(id) and #r.outbox == outbox and r.ui.cursor_file == nil)
+	local current = table_row()
+	H.block.event(r, current, H.cx)
+	local _, selected = table_row()
+	check("a current native table row refreshes and stays selected", Layers.kicked(id) and selected == current.item)
+	H.tern.ui.table = old_table
+	Layers.provider_drop(id)
 end
 function Cases.appearance_confirmation(R)
 	local saved,get=H.values.settings,H.tern.kv.get

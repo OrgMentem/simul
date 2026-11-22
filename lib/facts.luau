@@ -9,6 +9,7 @@
 local C = require("./contracts")
 local Sources = require("./layer_sources")
 local LayerViews = require("./layer_views")
+local LayerAct = require("./layer_act")
 
 local Facts = {}
 
@@ -22,7 +23,7 @@ export type Bit = Sources.Bit
 -- facts by id (the sheet's examples). `own`: the source's own facts as it
 -- gave them (a table's column of them). `items` and `actions`: the
 -- source's (Sources.Item, Sources.Action), as it gave them.
-export type Cell = { bits: { Bit }, title: string, act: string?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, actions: { Sources.Action }? }
+export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, actions: { Sources.Action }? }
 -- `own_rows`: the source's (Sources.Source). `cols`, `totals`
 -- and `view`: the values its card's shapes draw and the card the layer
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
@@ -147,12 +148,13 @@ end
 
 -- One folder's facts. Both project rows and list cards draw these exact
 -- bits; an unrelated own bit cannot stand in for a missing picked value.
-local function cell_of(src: Sources.Source, fact: Sources.Fact, by_id: { [string]: C.LayerCol }, pick: { string }, head: { string }, now: number): Cell
+local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_id: { [string]: C.LayerCol }, pick: { string }, head: { string }, now: number): Cell
 	local bits = picked_bits(pick, by_id, fact, now) or {}
 	return {
 		bits = bits,
-		title = fact.title or default_title(src.label, bits),
-		act = fact.act,
+		title = (fact.tap and fact.tap.title) or fact.title or default_title(src.label, bits),
+		act = if fact.tap then LayerAct.tap_id(src.id, cwd, nil, fact.tap) else fact.act,
+		tap = fact.tap,
 		weight = fact.weight or Facts.weight(bits),
 		quiet = fact.quiet == true,
 		vals = fact.vals,
@@ -206,7 +208,7 @@ function Facts.columns(input: Inputs): { Column }
 		local pick = LayerViews.row_facts(slots.row, view.facts, fact_cols, true)
 		local cells: { [string]: Cell } = {}
 		for cwd, fact in answer.dirs do
-			cells[cwd] = cell_of(src, fact, by_id, pick, slots.head, input.now)
+			cells[cwd] = cell_of(src, cwd, fact, by_id, pick, slots.head, input.now)
 		end
 		local column: Column = {
 			id = src.id,

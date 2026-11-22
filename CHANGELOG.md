@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.212.0
+
+- **Handoffs no longer land in an open form.** The `handoff` tool, and
+  the report a worker sends its lead, typed the message into the
+  receiver's pane. When the receiver showed an `ask` form, the text
+  went into the form's focused field, and a submit sent it to the agent
+  as your answer; in the editor it mixed with your draft. A message now
+  goes to the receiver's inbox, a folder its omp reads every 250 ms. omp
+  takes it as a prompt: an idle agent starts a turn, a busy one takes it
+  after the running tool, and an open form keeps it waiting until you
+  close the form. The receipt says what happened: started, queued
+  (taken, starts when the agent is free), waiting in the inbox, or
+  refused with the reason. An omp that started before this version has
+  no inbox: a handoff to it fails with an error that asks for a restart
+  of that omp, and nothing is typed into it. `tools/inbox-check.sh`
+  checks the path with a real omp and an open form
+  ([FEED.md §9](omp/FEED.md)).
+
 ## Changes in 0.211.0
 
 - **A kata layer.** Simul comes with a layer provider for kata, a local

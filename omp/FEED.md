@@ -13,7 +13,7 @@ a reader needs nothing from the TypeScript.
 | --- | --- |
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
-| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds handoffs (§9). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`), before the first assistant message. omp itself writes no transcript until then, so this closes the "fresh omp has no file" gap (O10). |
@@ -109,6 +109,7 @@ value it stands in for.
 | `pid` | N | omp process id. | — | — |
 | `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
 | `bound_at` | T | When this extension instance bound the session (process start, or extension reload). | `session_start` | — |
+| `inbox` | N? | `1` when this omp takes handoffs from its inbox (§9); `null` when its omp has no `sendUserMessage`. Writers before 0.212.0 omit it, and a sender sends them nothing. | load | — |
 | `heartbeat_s` | N | Heartbeat period, seconds (60). | — | — |
 | `updated_at` | T | When this file was written. | every write | — |
 | `seq` | N | Writes by this writer, heartbeats included. | every write | — |
@@ -133,7 +134,7 @@ A **turn** starts at a user prompt that is neither `synthetic` nor
 `attribution = "agent"`, and ends at an assistant message whose `stopReason`
 is not `"toolUse"` (or that has no tool call). Another agent's message that
 omp takes while a turn runs starts none either: omp marks it `steering: true`
-(the handoff tool types it into a busy omp's prompt, and omp delivers it after
+(a handoff from the inbox reaches a busy omp so, and omp delivers it after
 the running tool), and with a handoff envelope it is part of the running turn.
 That turn keeps its prompt, its sender (`turn.start_env`), its stream and
 its `turn.hands`, and it works again (an abort that follows ends it);
@@ -205,11 +206,10 @@ part of the work, not a kind.
 
 `turn.hands` resets at the next prompt that starts a turn and stays after the turn finishes.
 Legacy entries record calls, not delivery receipts. Tool entries appear only after
-both paste and Enter succeed. A busy receiver can hold the prompt for a later turn,
+the message is in the receiver's inbox (§9). A busy receiver can hold the prompt for a later turn,
 or take it into the running turn as a steer (`turn.steers`). The tool's receipt
 ("it started") waits up to 3 s for the receiver's `turn.prompt_env.id` or a
 `turn.steers[].id` to name the handoff.
-The process serializes paste and Enter together per target across all extension bindings.
 Successful subagent deliveries join the owning main session's `turn.hands`, deduplicated by envelope id.
 The array is optional in schema 1: older writers,
 or a size guard that cannot keep the complete array, omit it. The reader then
@@ -603,3 +603,30 @@ before 0.185.3 sends no `tools_full_omitted`; the reader then reads every
    is live.
 8. **Tool call times of replayed history**: `tools[].started_at` /
    `ended_at` exist only for calls this process ran.
+
+## 9. The inbox (handoffs)
+
+The handoff tool, and the report that uses it, never type into the receiver's
+pane. Typed text goes to whatever has the focus there: an open `ask` form, or
+your draft in the editor (on 2026-11-22 two workers' reports landed in their
+lead's open form). The message goes to a folder that the receiver's
+extension reads instead.
+
+| Item | Value |
+| --- | --- |
+| Folder | `<feed folder>/inbox/<session_id>/` (mode 0700), one per receiving session. |
+| Message | `<time>-<pid>-<n>-<id>.json` (mode 0600): `{ "id": S, "text": S }`. `<time>` is the sender's epoch milliseconds in 15 digits, `<pid>` 7 digits, `<n>` a 6-digit counter of the sender process, so names sort in send order. `text` is the whole prompt: the envelope (§4.3), the reply instruction, the message. At most 1 MiB. |
+| Write | A temp file `.<name>.tmp` in the same folder, then `rename`. A reader ignores names that start with `.` or do not end in `.json`. |
+| Who may send | A sender writes only when the receiver's feed is live (`session_id` matches, `pid` alive) and has `inbox: 1`. Otherwise the tool fails and sends nothing: the receiver is an omp that started before 0.212.0, or one without the extension. |
+| Reader | The receiver's main binding, every 250 ms: the first message by name. It removes the file, then calls omp's `sendUserMessage(text)`, which behaves as a prompt you typed: an idle omp starts a turn; a working omp queues it as a steer (`steering: true`) and delivers it after the running tool. An open `ask` form is a running tool: the message waits until the form closes. One message per tick. After a prompt to an idle omp, the next message waits until `agent_start`, so two prompts never race to start a turn. |
+| Refusal | A message that is too large, does not parse, or whose envelope id is not its `id` is not sent: the reader writes `<message file>.failed` (the reason, ≤ 300 code points) before it removes the message. The same file names the error when omp rejects the prompt. |
+| Receipt | The sender waits up to 3 s: **started** when the receiver's `turn.prompt_env.id` or a `turn.steers[].id` names the handoff; **refused** (the tool fails and removes the `.failed` file) when the reader wrote one; else **queued** when the message file is gone (omp holds the prompt until it is free), or **unread** when it still waits. Only "started" sets `details.delivered`. |
+| Cleanup | The sweep (§1, "Stale files") removes the inbox folder of each session that has no feed file. Their messages had no reader. |
+
+The envelope is routing data, not authority (§4.3). The inbox folder has the
+same owner and the same trust as `tern send`: any process of the user can
+write to it.
+
+`tools/inbox-check.sh` checks the whole path with a real omp: it opens a form
+in a new tab, sends a handoff, and checks that the form stays empty and that
+omp takes the handoff after you submit the form.

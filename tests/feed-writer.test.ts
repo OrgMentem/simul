@@ -20,6 +20,8 @@ let physical: Entry[] | undefined; // includes off-leaf usage when a test forks 
 let branchReads = 0;
 let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
 const intervals = new Map<number, { callback: () => void; ms: number }>();
+// Folder watches of the fake receivers (below); closed at the end.
+const watchers: fs.FSWatcher[] = [];
 let usage: { tokens: number; contextWindow: number; percent: number; thresholds?: unknown } | undefined;
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
@@ -130,7 +132,34 @@ try {
 	const locks: string[][] = [];
 	// While set, a locked call runs this command under the real lock utility instead of `tern`.
 	let underRealLock: string[] | undefined;
-	let enterFails = false;
+	// Receivers announce an inbox in their feeds (FEED.md §9). Panes 14 and 16
+	// take each message as it arrives and their feeds name its id; a text that
+	// ends "as a steer" lands in the running turn. Pane 18 takes a message
+	// without starting it, and refuses one that ends "refuse me". Panes 9 and
+	// 15 never read their inbox.
+	const receiverFeed = (session: string, turn: Record<string, unknown> = {}) =>
+		fs.writeFileSync(path.join(dir, `${session}.json`), JSON.stringify({ session_id: session, pid: process.pid, inbox: 1, turn }));
+	const inboxFiles = (session: string) => {
+		const folder = path.join(dir, "inbox", session);
+		try { return fs.readdirSync(folder).filter(name => name.endsWith(".json") && !name.startsWith(".")).sort().map(name => path.join(folder, name)); }
+		catch { return []; }
+	};
+	const posted = (session: string) => inboxFiles(session).map(file => record(JSON.parse(fs.readFileSync(file, "utf8"))) as { id: string; text: string });
+	const taken: Array<{ session: string; id: string; text: string }> = [];
+	const takeInbox = (session: string) => {
+		for (const file of inboxFiles(session)) {
+			const msg = record(JSON.parse(fs.readFileSync(file, "utf8"))) as { id: string; text: string };
+			const refused = msg.text.endsWith("refuse me");
+			if (refused) fs.writeFileSync(`${file}.failed`, "test refusal");
+			fs.rmSync(file);
+			if (refused) continue;
+			taken.push({ session, ...msg });
+			if (session !== "receipt-queue") receiverFeed(session, msg.text.endsWith("as a steer") ? { steers: [{ id: msg.id }] } : { prompt_env: { id: msg.id } });
+		}
+	};
+	const userMessages: string[] = [];
+	// What omp's sendUserMessage returns for the next call.
+	let userMessageResult: () => Promise<void> = async () => {};
 	let effortNow: string | undefined = "high";
 	const api: Parameters<typeof install>[0] = {
 		getThinkingLevel: () => effortNow,
@@ -155,6 +184,7 @@ try {
 			else assert.fail(`unexpected tool ${tool.name}`);
 		},
 		sendMessage(message, options) { customs.push({ message, options }); },
+		sendUserMessage(content) { userMessages.push(content); return userMessageResult(); },
 		appendEntry(customType, data) {
 			appended.push({ customType, data });
 			persist({ type: "custom", customType, data } as Entry);
@@ -184,7 +214,7 @@ try {
 				if (inspectHold) await inspectHold;
 				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
 					{ pane: 7, title: "Sender; [世界]", omp_session_file: "/a.jsonl" },
-					{ pane: 9, title: "Receiver", omp_session_file: "/b.jsonl" },
+					{ pane: 9, title: "Receiver", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receiver-b.jsonl" },
 					{ pane: 11, title: "shell", omp_session_file: null },
 					{ pane: 12, title: "other agent", program: "claude", omp_session_file: null },
 					{ pane: 14, title: "Taker", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-taker.jsonl" },
@@ -192,24 +222,25 @@ try {
 					// The fixture session's parent (its lineage names "lead-session") and a worker of it.
 					{ pane: 16, title: "LEAD: Ship it", omp_session_file: "/s/2026-11-07T00-00-00-000Z_lead-session.jsonl" },
 					{ pane: 17, title: "W1: Check the notes", omp_session_file: "/s/2026-11-07T00-00-00-000Z_w1-session.jsonl" },
+					{ pane: 18, title: "Queue", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-queue.jsonl" },
 				] }) };
 			}
-			// Pane 14 "takes" each pasted prompt: its feed names the envelope id.
-			if ((args[1] === "14" || args[1] === "16") && args[2] === "paste") {
-				const sentId = /\[handoff id: ([A-Za-z0-9_-]+);/.exec(args[3])?.[1];
-				const feedName = args[1] === "14" ? "receipt-taker.json" : "lead-session.json";
-				// A prompt that ends "as a steer" lands in the receiver's running turn.
-				const turn = args[3].endsWith("as a steer") ? { steers: [{ id: sentId }] } : { prompt_env: { id: sentId } };
-				fs.writeFileSync(path.join(dir, feedName), JSON.stringify({ turn }));
-			}
-			return { code: enterFails && args[2] === "keys" ? 1 : 0, stdout: "", stderr: enterFails ? "enter failed" : "" };
+			return { code: 0, stdout: "", stderr: "" };
 		},
 	};
 
+	for (const session of ["receiver-b", "receipt-taker", "receipt-silent", "lead-session", "receipt-queue"]) {
+		receiverFeed(session);
+		fs.mkdirSync(path.join(dir, "inbox", session), { recursive: true });
+	}
+	// The taking receivers react to their folder's changes, as a receiver's poll would.
+	for (const session of ["receipt-taker", "lead-session", "receipt-queue"])
+		watchers.push(fs.watch(path.join(dir, "inbox", session), () => takeInbox(session)));
 	install(api);
 	emit("session_start");
 	const opened = flush();
 	assert.equal(record(JSON.parse(fs.readFileSync(path.join(targetDir, "fixture.json"), "utf8"))).model, "anthropic/old-model");
+	assert.equal(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).inbox, 1, "an omp with sendUserMessage announces its inbox");
 	assert.equal(opened.turn.work, undefined);
 	assert.equal(opened.commands?.length, 200);
 	assert.deepEqual(opened.commands?.slice(0, 3), [
@@ -698,18 +729,19 @@ try {
 	process.env.TERN_PANE = "7";
 	await assert.rejects(handoff.execute("shell", { to: "11", text: "x" }), /not a running omp/);
 	await assert.rejects(handoff.execute("foreign", { to: "12", text: "x" }), /not a running omp/);
-	const sent = record(await handoff.execute("send", { to: "9", text: "first\nsecond ' \" $(touch NO)", expects_reply: true }));
+	const sent = record(await handoff.execute("send", { to: "14", text: "first\nsecond ' \" $(touch NO)", expects_reply: true }));
 	const details = record(sent.details);
-	assert.equal(details.to, 9);
+	assert.equal(details.to, 14);
 	assert.equal(details.expects_reply, true);
+	assert.equal(details.delivered, true);
 	assert.match(String(details.id), /^[a-f0-9]{16}$/);
-	const paste = executed.at(-2)!;
-	assert.deepEqual(paste.slice(0, 3), ["send", "9", "paste"]);
-	assert.equal(paste.length, 4);
-	assert.ok(paste[3].endsWith("first\nsecond ' \" $(touch NO)"));
-	assert.ok(paste[3].includes(`reply_to="${details.id}"`));
-	assert.deepEqual(executed.at(-1), ["send", "9", "keys", "enter"]);
-	message("user", paste[3]);
+	// The prompt goes to the receiver's inbox whole; nothing is typed into its pane.
+	const delivered = taken.find(item => item.id === details.id)!;
+	assert.equal(delivered.session, "receipt-taker");
+	assert.ok(delivered.text.endsWith("first\nsecond ' \" $(touch NO)"));
+	assert.ok(delivered.text.includes(`reply_to="${details.id}"`));
+	assert.ok(!executed.some(args => args[0] === "send" || args[0] === "run"), "a handoff sends no keys");
+	message("user", delivered.text);
 	flush();
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.deepEqual(rawTurn.prompt_env, { id: details.id, from_pane: 7, from_title: "Sender [世界", expects_reply: true });
@@ -727,7 +759,7 @@ try {
 		arguments: { command: "tern send 9 text blocked" } }], { stopReason: "toolUse" });
 	message("toolResult", [], { toolName: "bash", toolCallId: "blocked-send", isError: true });
 	assert.equal(flush().turn.hands.length, 0);
-	const reply = record(record(await handoff.execute("reply", { to: "9", text: "done", reply_to: String(details.id) })).details);
+	const reply = record(record(await handoff.execute("reply", { to: "14", text: "done", reply_to: String(details.id) })).details);
 	assert.equal(reply.expects_reply, false);
 	assert.equal(reply.reply_to, details.id);
 	const guard = async (command: string) => handlers.get("tool_call")!({ toolName: "bash", input: { command } }, ctx);
@@ -821,22 +853,25 @@ try {
 		for (let i = 0; i < 200 && !test(); i += 1) await Bun.sleep(10);
 	};
 	const turns = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-	const pastes = (to: string, from: number) => executed.slice(from).filter(args => args[0] === "send" && args[1] === to && args[2] === "paste");
-	let mark = executed.length;
+	const reports = (session: string, from: number) => taken.slice(from).filter(item => item.session === session);
+	let mark = taken.length;
+	const receiverBefore = posted("receiver-b").length;
 	message("user", "[handoff id: ask1; from: 16; title: LEAD; reply: yes; re: -]\nCheck the notes.");
 	message("assistant", [{ type: "text", text: "The notes are checked: two typos fixed." }], { stopReason: "stop" });
 	emit("agent_end", {});
-	await until(() => executed.slice(mark).some(args => args[0] === "send" && args[1] === "16" && args[2] === "keys"));
-	await turns();
-	const sentReport = pastes("16", mark)[0]?.[3] ?? "";
+	// The hand joins the feed once the report's receipt came back.
+	await until(() => [...timers.values()].some(timer => timer.ms === 250)
+		&& flush().turn.hands.some(hand => hand.to === 16 && hand.reply_to === "ask1"));
+	const sentReport = reports("lead-session", mark)[0]?.text ?? "";
 	assert.match(sentReport, /^\[handoff id: [A-Za-z0-9_-]+; from: 7; title: [^\]]*; reply: no; re: ask1\]\nThe notes are checked: two typos fixed\.$/);
-	assert.ok(flush().turn.hands.some(hand => hand.to === 16 && hand.reply_to === "ask1"));
+	assert.ok(record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn).hands
+		.some((hand: Record<string, unknown>) => hand.to === 16 && hand.reply_to === "ask1"));
 	emit("agent_end", {});
 	await turns();
-	assert.equal(pastes("16", mark).length, 1, "one report per turn");
+	assert.equal(reports("lead-session", mark).length, 1, "one report per turn");
 	// A turn that already messaged the lead, a turn you started, and a worker
 	// you moved out of the crew send none (each stops before any delivery).
-	mark = executed.length;
+	mark = taken.length;
 	message("user", "[handoff id: ask2; from: 16; title: LEAD; reply: yes; re: -]\nAnd the package.");
 	message("toolResult", [], { toolName: "handoff", details: { id: "own", to: 16, expects_reply: false, reply_to: "ask2" } });
 	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
@@ -872,8 +907,8 @@ try {
 	message("assistant", [{ type: "text", text: "Half done." }], { stopReason: "stop" });
 	handlers.get("agent_end")!({}, { ...ctx, hasPendingMessages: () => true });
 	await turns();
-	assert.equal(pastes("16", mark).length, 0);
-	assert.equal(pastes("9", mark).length, 0);
+	assert.equal(reports("lead-session", mark).length, 0);
+	assert.equal(posted("receiver-b").length, receiverBefore);
 	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
 	// The reminder: before a prompt from you, a lead with live workers gets a
 	// note naming them; another agent's message gets none.
@@ -1014,46 +1049,87 @@ try {
 	const childHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 	let childTool: typeof handoff;
 	install({ ...api, on(name, handler) { childHandlers.set(name, handler); }, registerTool(tool) { if (tool.name === "handoff") childTool = tool; } });
-	await regression("whole sends serialize across bindings", async () => {
+	await regression("concurrent handoffs from two bindings each arrive once", async () => {
 		assert.ok(childTool);
-		const start = executed.length;
-		await Promise.all([handoff.execute("one", { to: "9", text: "ONE" }),
-			childTool.execute("two", { to: "9", text: "TWO" }), handoff.execute("three", { to: "9", text: "THREE" })]);
-		assert.deepEqual(executed.slice(start).filter(args => args[0] === "send").map(args => args[2]),
-			["paste", "keys", "paste", "keys", "paste", "keys"]);
+		const results = await Promise.all([handoff.execute("one", { to: "14", text: "ONE" }),
+			childTool.execute("two", { to: "14", text: "TWO" }), handoff.execute("three", { to: "14", text: "THREE" })]);
+		for (const [i, text] of ["ONE", "TWO", "THREE"].entries()) {
+			const id = record(record(results[i]).details).id;
+			assert.deepEqual(taken.filter(item => item.id === id).map(item => item.text.split("\n").at(-1)), [text]);
+		}
 	});
-	await regression("a handoff reports delivered only when the receiver's feed names its id", async () => {
+	await regression("a handoff's receipt says what the receiver did with it", async () => {
 		const took = record(record(await handoff.execute("rt", { to: "14", text: "take it" })).details);
 		assert.equal(took.delivered, true);
-		const t0 = Date.now();
+		// Nobody reads pane 15's inbox: the message waits there.
 		const quiet = record(await handoff.execute("rs", { to: "15", text: "nobody takes it" }));
 		assert.equal(record(quiet.details).delivered, false);
-		assert.match(JSON.stringify(quiet.content), /not started it within 3 s/);
+		assert.match(JSON.stringify(quiet.content), /waits in that omp's inbox/);
+		assert.deepEqual(posted("receipt-silent").map(item => item.id), [record(quiet.details).id]);
+		for (const file of inboxFiles("receipt-silent")) fs.rmSync(file);
+		// Pane 18 takes it but has not started it (a busy omp holds a steer).
+		const queued = record(await handoff.execute("rq", { to: "18", text: "hold it" }));
+		assert.equal(record(queued.details).delivered, false);
+		assert.match(JSON.stringify(queued.content), /took it and starts it when it is free/);
+		await assert.rejects(handoff.execute("rr", { to: "18", text: "refuse me" }), /refused handoff [a-f0-9]{16}: test refusal\. It was not delivered/);
+		assert.deepEqual(fs.readdirSync(path.join(dir, "inbox", "receipt-queue")), [], "the sender removes the refusal it read");
 		const steered = record(record(await handoff.execute("rst", { to: "14", text: "take it as a steer" })).details);
 		assert.equal(steered.delivered, true);
 	});
-	await regression("a failed Enter holds the target until its feed shows that prompt taken", async () => {
-		const silent = path.join(dir, "receipt-silent.json");
-		const sends = (from: number) => executed.slice(from).filter(args => args[0] === "send").map(args => args[2]);
-		enterFails = true;
-		await assert.rejects(handoff.execute("h", { to: "15", text: "H" }), /Enter failed/);
-		enterFails = false;
-		const heldId = /\[handoff id: ([A-Za-z0-9_-]+);/.exec(executed.filter(args => args[2] === "paste").at(-1)![3])![1];
-		let start = executed.length;
-		await assert.rejects(handoff.execute("h2", { to: "15", text: "H" }), /has not taken the earlier handoff/);
-		// A command's text proves nothing: a keys send to the pane leaves the hold.
-		await handlers.get("tool_call")!({ toolName: "bash", toolCallId: "k", input: { command: "true || tern send 15 keys enter" } }, ctx);
-		await assert.rejects(handoff.execute("h3", { to: "15", text: "H" }), /has not taken the earlier handoff/);
-		// A newer turn proves nothing either: an earlier queued prompt can start while the draft stays.
-		fs.writeFileSync(silent, JSON.stringify({ turn: { started_at: Date.now() / 1000 + 60, prompt_env: { id: "other" } } }));
-		await assert.rejects(handoff.execute("h4", { to: "15", text: "H" }), /has not taken the earlier handoff/);
-		assert.deepEqual(sends(start), []);
-		// The held prompt taken: the next handoff pastes.
-		fs.writeFileSync(silent, JSON.stringify({ turn: { prompt_env: { id: heldId } } }));
-		start = executed.length;
-		await handoff.execute("h5", { to: "15", text: "H" });
-		assert.deepEqual(sends(start), ["paste", "keys"]);
-		fs.rmSync(silent, { force: true });
+	await regression("an omp without a live inbox gets no handoff", async () => {
+		const feedFile = path.join(dir, "w1-session.json");
+		const exited = spawnSync("true").pid;
+		for (const feed of [undefined, { session_id: "w1-session", pid: process.pid }, { session_id: "w1-session", pid: exited, inbox: 1 }]) {
+			if (feed === undefined) fs.rmSync(feedFile, { force: true });
+			else fs.writeFileSync(feedFile, JSON.stringify(feed));
+			await assert.rejects(handoff.execute("old", { to: "17", text: "x" }), /without a Simul inbox/);
+		}
+		assert.equal(fs.existsSync(path.join(dir, "inbox", "w1-session")), false);
+		fs.rmSync(feedFile, { force: true });
+	});
+	await regression("the inbox gives omp one handoff at a time as a prompt, and refuses a broken one", async () => {
+		const inbox = path.join(dir, "inbox", "fixture");
+		const tick = () => { for (const timer of intervals.values()) if (timer.ms === 250) timer.callback(); };
+		const envelope = (id: string) => `[handoff id: ${id}; from: 16; title: LEAD; reply: no; re: -]\n`;
+		fs.mkdirSync(inbox, { recursive: true });
+		const post = (n: number, id: string, text: string) =>
+			fs.writeFileSync(path.join(inbox, `${String(n).padStart(15, "0")}-0000001-000001-${id}.json`), JSON.stringify({ id, text }));
+		post(1, "in1", `${envelope("in1")}First`);
+		post(2, "in2", `${envelope("in2")}Second`);
+		post(3, "bad", `${envelope("other")}The id does not match`);
+		fs.writeFileSync(path.join(inbox, ".0-partial.json.tmp"), "{");
+		userMessages.length = 0;
+		// An idle omp's prompt resolves when its turn ends.
+		const turnEnds: Array<() => void> = [];
+		userMessageResult = () => {
+			const { promise, resolve } = Promise.withResolvers<void>();
+			turnEnds.push(resolve);
+			return promise;
+		};
+		tick();
+		assert.deepEqual(userMessages, [`${envelope("in1")}First`]);
+		// Its turn has not started: the next message waits, so two prompts never race.
+		tick();
+		assert.equal(userMessages.length, 1);
+		emit("agent_start");
+		tick();
+		assert.deepEqual(userMessages.at(-1), `${envelope("in2")}Second`);
+		for (const end of turnEnds) end();
+		await turns();
+		tick();
+		assert.equal(userMessages.length, 2, "a message whose envelope names another id is not sent");
+		const left = fs.readdirSync(inbox).sort();
+		assert.deepEqual(left, [".0-partial.json.tmp", `${"3".padStart(15, "0")}-0000001-000001-bad.json.failed`]);
+		assert.match(fs.readFileSync(path.join(inbox, left[1]), "utf8"), /no handoff envelope with its id/);
+		// omp drops the prompt (a cost cap, for example): the sender reads why.
+		userMessageResult = async () => { throw new Error("over the cost cap"); };
+		post(4, "in4", `${envelope("in4")}Fourth`);
+		tick();
+		await turns();
+		assert.match(fs.readFileSync(path.join(inbox, `${"4".padStart(15, "0")}-0000001-000001-in4.json.failed`), "utf8"), /omp did not take it \(over the cost cap\)/);
+		userMessageResult = async () => {};
+		fs.rmSync(inbox, { recursive: true });
+		warnings.length = 0;
 	});
 	await regression("slash commands bypass only their own send", async () => {
 		for (const command of ["tern send 9 text '/compact' && tern send 9 keys enter",
@@ -1114,11 +1190,6 @@ try {
 		assert.ok(Buffer.byteLength(raw) <= 61440);
 	});
 	assert.deepEqual(reviewFailures, []);
-	enterFails = true;
-	await assert.rejects(handoff.execute("partial", { to: "14", text: "do not duplicate" }), /Do not resend/);
-	enterFails = false;
-	// Pane 14's feed names the held prompt (its mock took the paste), so the hold clears.
-	assert.equal(record(record(await handoff.execute("after-error", { to: "14", text: "queue released" })).details).to, 14);
 	// A new binding has no inspect cache; repeated failures log once and allow.
 	const failedHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 	install({ on(name, handler) { failedHandlers.set(name, handler); },
@@ -1129,7 +1200,7 @@ try {
 	assert.equal(warnings.length, 1);
 	inspectFails = true;
 	await assert.rejects(handoff.execute("offline", { to: "9", text: "x" }), /inspect unavailable/);
-	console.log("ok   handoff: essential tool, safe argv, envelopes, replies, failure handling and fail-open cached guard");
+	console.log("ok   handoff: essential tool, inbox delivery, envelopes, replies, failure handling and fail-open cached guard");
 	// A binding in an omp without the catalog API, or one whose call throws,
 	// writes the field as null: the list tells "no catalog" from "no commands".
 	for (const getCommands of [undefined, () => { throw new Error("no catalog"); }, () => "nope"] as const) {
@@ -1317,6 +1388,7 @@ try {
 	assert.doesNotMatch(String(decision.transcript), /not before compaction/);
 	console.log("ok   cold recommender: exact role/text/call/result rendering, Unicode and newest-tail caps; no network");
 } finally {
+	for (const watcher of watchers) watcher.close();
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
 	fs.rmSync(root, { recursive: true, force: true });
 	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;

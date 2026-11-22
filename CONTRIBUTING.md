@@ -53,6 +53,10 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
 - Cache tests check tones in Luau and in the bar script's `jq` output.
   `tests/styles.test.sh` checks the generated `carousel.css` against
   `tools/carousel-css.py` and enforces Tern's 256 KiB style limit.
+- `tests/feed-writer.test.ts` checks the omp extension with synthetic
+  events, the handoff inbox included. `tools/inbox-check.sh` is not in the
+  runner: run it in a Tern pane to check the inbox with a real omp and an
+  open `ask` form. It opens one tab and makes one short model call.
 
 For editor type checks of `window.luau`, `host.luau`, and `publish.luau`,
 run `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.

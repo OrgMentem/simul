@@ -7,6 +7,7 @@
 //
 // Feed lifecycle handlers catch errors and defer disk IO to managed timers.
 // The handoff tool and bash guard await Tern CLI calls; the guard fails open.
+// Handoffs travel through the receiver's inbox folder, never as keystrokes.
 //   * `message_update` is not observed: everything comes from `message_end`;
 //   * only the TUI main session writes a file; subagent sessions of the same
 //     process report into it (factories are rebound to every child session and
@@ -25,6 +26,12 @@ const SWEEP_DELAY_MS = 5000;
 // How often an omp looks whether Simul's kv file changed (crew notices).
 const CREW_POLL_MS = 2000;
 const FEED_DIR = process.env.SIMUL_FEED_DIR || path.join(os.homedir(), ".omp", "run", "simul");
+// The inbox (FEED.md §9): one folder per session; other agents' handoffs wait
+// there as files until that session's omp takes them as prompts.
+const INBOX_DIR = path.join(FEED_DIR, "inbox");
+const INBOX_VERSION = 1; // the feed's `inbox`: this writer takes handoffs from its inbox
+const INBOX_POLL_MS = 250;
+const INBOX_MAX_BYTES = 1 << 20;
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
 // with max_bytes 65536.
 const MAX_BYTES = 61440;
@@ -133,6 +140,8 @@ interface FeedApi {
 	getThinkingLevel?(): unknown;
 	appendEntry?(customType: string, data?: unknown): void;
 	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
+	// omp 19: a prompt as if typed; omp starts a turn when idle and queues a steer while it works.
+	sendUserMessage?(content: string): Promise<void> | void;
 	logger?: { warn?(message: string, data?: unknown): void };
 	pi?: { VERSION?: unknown; settings?: unknown };
 }
@@ -317,14 +326,6 @@ function paneName(pane: Obj): string {
 	return /([A-Z0-9_-]+): /.exec(title)?.[1] ?? clip(title, 40);
 }
 const ENVELOPE = /^\[handoff id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
-// Child sessions share this module: one paste/Enter transaction per target.
-const handoffSends = new Map<string, Promise<void>>();
-// Targets whose last paste landed but whose Enter failed: their composer may
-// hold that prompt (`id`). Handoffs to them are refused until the receiver's
-// own feed shows it took that very prompt; a newer turn proves nothing (an
-// earlier queued prompt can start while the draft stays). Nothing here ever
-// sends a blind Enter or trusts a command's text.
-const handoffPending = new Map<string, string>();
 
 function promptEnv(text: string): PromptEnv | undefined {
 	const match = ENVELOPE.exec(text);
@@ -336,10 +337,10 @@ function promptEnv(text: string): PromptEnv | undefined {
 }
 
 // Another agent's message that omp took into the running turn as a steer
-// (omp marks such a user message `steering`; the handoff tool types it into
-// a busy omp's prompt): its envelope, else undefined. It belongs to the turn
-// that runs, so the turn keeps the prompt that began it and that prompt's
-// sender (FEED.md §4.3).
+// (omp marks such a user message `steering`; a handoff that reaches a busy
+// omp through its inbox arrives so): its envelope, else undefined. It belongs
+// to the turn that runs, so the turn keeps the prompt that began it and that
+// prompt's sender (FEED.md §4.3).
 function agentSteer(message: Obj): PromptEnv | undefined {
 	return message.steering === true ? promptEnv(textOf(message.content)) : undefined;
 }
@@ -358,19 +359,49 @@ async function receiverTurn(file: string): Promise<Obj | undefined> {
 	catch { return undefined; }
 }
 
-// Whether the receiver's feed shows the prompt `id` taken, within `ms`: its
-// writer records `turn.prompt_env` when the prompt's turn starts, and
-// `turn.steers` when a running turn takes it. A busy omp can also queue it,
-// so false means "not yet", never "lost".
-async function promptStarted(file: string, id: string, signal?: AbortSignal, ms = 3000): Promise<boolean> {
+// Sender side of the inbox (FEED.md §9). The message file goes into the
+// receiver's folder as a temp file and a rename in that folder, so the
+// receiver reads a whole message or none. Names sort in send order: the
+// time, this process, a counter, then the handoff id. Returns the file.
+let inboxSerial = 0;
+function postToInbox(session: string, id: string, text: string): string {
+	const folder = path.join(INBOX_DIR, session);
+	fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+	inboxSerial = (inboxSerial + 1) % 1_000_000;
+	const name = `${String(Date.now()).padStart(15, "0")}-${String(process.pid).padStart(7, "0")}-${String(inboxSerial).padStart(6, "0")}-${id}.json`;
+	const file = path.join(folder, name);
+	const temp = path.join(folder, `.${name}.tmp`);
+	try {
+		fs.writeFileSync(temp, JSON.stringify({ id, text }), { mode: 0o600, flag: "wx" });
+		fs.renameSync(temp, file);
+	} catch (err) {
+		removeQuietly(temp);
+		throw err;
+	}
+	return file;
+}
+
+// What became of a posted handoff within `ms`: `started` once the receiver's
+// feed names its id (`turn.prompt_env` when its turn starts, `turn.steers`
+// when a running turn takes it); `refused` when the receiver wrote
+// `<file>.failed`; else `queued` (omp took the file and holds the prompt
+// until it is free) or `unread` (the file still waits). An abort stops the
+// wait, not the delivery.
+type InboxReceipt = { kind: "started" | "queued" | "unread" } | { kind: "refused"; reason: string };
+async function inboxReceipt(feedFile: string, file: string, id: string, signal?: AbortSignal, ms = 3000): Promise<InboxReceipt> {
 	const until = Date.now() + ms;
-	while (Date.now() < until && signal?.aborted !== true) {
-		if (tookPrompt(await receiverTurn(file), id)) return true;
+	for (;;) {
+		if (tookPrompt(await receiverTurn(feedFile), id)) return { kind: "started" };
+		try {
+			const reason = fs.readFileSync(`${file}.failed`, "utf8");
+			removeQuietly(`${file}.failed`);
+			return { kind: "refused", reason: reason.trim() || "no reason given" };
+		} catch {}
+		if (Date.now() >= until || signal?.aborted === true) return { kind: fs.existsSync(file) ? "unread" : "queued" };
 		const { promise, resolve } = Promise.withResolvers<void>();
 		setTimeout(resolve, 250);
 		await promise;
 	}
-	return false;
 }
 
 // Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
@@ -1157,6 +1188,7 @@ class Feed {
 	#heartbeat: unknown = undefined;
 	#jobTimer: unknown = undefined;
 	#watchTimer: unknown = undefined;
+	#inboxTimer: unknown = undefined;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
@@ -1287,6 +1319,11 @@ class Feed {
 			if (modelChanged || contextChanged || cacheChanged) this.dirty();
 			callback();
 		}, ms);
+	}
+
+	// The inbox check (FEED.md §9), every INBOX_POLL_MS; it stops with this feed.
+	listen(callback: () => void): void {
+		this.#inboxTimer = this.ctx.setInterval?.(callback, INBOX_POLL_MS);
 	}
 
 	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
@@ -2124,7 +2161,7 @@ class Feed {
 
 	close(): void {
 		this.closed = true;
-		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer, this.#watchTimer]) {
+		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer, this.#watchTimer, this.#inboxTimer]) {
 			if (timer === undefined) continue;
 			try {
 				this.ctx.clearTimer?.(timer);
@@ -2134,6 +2171,7 @@ class Feed {
 		this.#heartbeat = undefined;
 		this.#jobTimer = undefined;
 		this.#watchTimer = undefined;
+		this.#inboxTimer = undefined;
 		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
 		this.#writtenPath = undefined;
 	}
@@ -2409,6 +2447,8 @@ class Feed {
 			pid: process.pid,
 			omp_version: this.version,
 			bound_at: round3(this.boundAt),
+			// Senders write handoffs to this session's inbox only when this is set (FEED.md §9).
+			inbox: typeof this.pi.sendUserMessage === "function" ? INBOX_VERSION : null,
 			heartbeat_s: HEARTBEAT_S,
 			state: this.stateName,
 			state_since: round3(this.stateSince),
@@ -2639,7 +2679,9 @@ function removeQuietly(file: string): void {
 }
 
 // Removes the files of omp processes that ended without `session_shutdown`
-// (killed, crashed) and their temp files. Once per process, deferred.
+// (killed, crashed) and their temp files, then the inbox folders of sessions
+// that have no feed file (nobody takes those messages). Once per process,
+// deferred.
 async function sweep(): Promise<void> {
 	try {
 		for (const name of await fs.promises.readdir(FEED_DIR)) {
@@ -2650,6 +2692,12 @@ async function sweep(): Promise<void> {
 				else if (name.endsWith(".json")) pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid);
 				if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(file, { force: true });
 			} catch {}
+		}
+	} catch {}
+	try {
+		for (const session of await fs.promises.readdir(INBOX_DIR)) {
+			if (fs.existsSync(path.join(FEED_DIR, `${session}.json`))) continue;
+			await fs.promises.rm(path.join(INBOX_DIR, session), { recursive: true, force: true }).catch(() => {});
 		}
 	} catch {}
 }
@@ -2733,7 +2781,8 @@ export default function simulFeed(pi: FeedApi) {
 		const z = pi.zod;
 		const handoffTool = {
 			name: "handoff", label: "Handoff", loadMode: "essential" as const,
-			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for agent handoffs and replies.",
+			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for agent handoffs and replies. "
+				+ "It goes to the receiver's inbox, not its keyboard: a busy receiver takes it after its running tool, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
 			async execute(_id: string, params: HandoffArgs, signal?: AbortSignal) {
@@ -2753,43 +2802,30 @@ export default function simulFeed(pi: FeedApi) {
 				const envelope = `[handoff id: ${id}; from: ${from}; title: ${title}; reply: ${expects ? "yes" : "no"}; re: ${params.reply_to ?? "-"}]`;
 				const instruction = expects ? `\nAnswer with handoff(to="${from}", reply_to="${id}", text=...).` : "";
 				// The receiver's feed file names its session: `<stamp>_<session id>.jsonl` -> `<session id>.json`.
+				// Only a live writer that announces an inbox takes handoffs (FEED.md §9).
 				const receiverId = sessionOfFile(target.omp_session_file);
-				const previous = handoffSends.get(params.to) ?? Promise.resolve();
-				let started = false;
-				const sending = previous.then(async () => {
-					if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
-					const held = handoffPending.get(params.to);
-					if (held !== undefined) {
-						const feedFile = receiverId === undefined ? undefined : path.join(FEED_DIR, `${receiverId}.json`);
-						if (feedFile !== undefined && tookPrompt(await receiverTurn(feedFile), held)) {
-							handoffPending.delete(params.to);
-						} else {
-							throw new Error(`Pane ${params.to} has not taken the earlier handoff ${held}, whose Enter failed, so this one was not sent. `
-								+ `Check the pane (tern capture ${params.to}). If its prompt line holds that handoff, submit it (tern send ${params.to} keys enter); `
-								+ `if it is empty, ask the user. Then retry.`);
-						}
-					}
-					await run(["send", params.to, "paste", `${envelope}${instruction}\n${params.text}`], signal);
-					try { await run(["send", params.to, "keys", "enter"], signal); }
-					catch (err) {
-						handoffPending.set(params.to, id);
-						throw new Error(`Prompt pasted into pane ${params.to}, but Enter failed. Do not resend the prompt: check the pane, `
-							+ `and submit it there (tern send ${params.to} keys enter) if it is still on the prompt line. ${String(err)}`);
-					}
-					// Receipt: the receiver's own feed names this id once its turn took the prompt.
-					if (receiverId !== undefined) started = await promptStarted(path.join(FEED_DIR, `${receiverId}.json`), id, signal);
-				});
-				// A failed send releases the next waiter without an unhandled rejection.
-				const settled = sending.then(() => {}, () => {});
-				handoffSends.set(params.to, settled);
-				try { await sending; }
-				finally { if (handoffSends.get(params.to) === settled) handoffSends.delete(params.to); }
-				const receipt = started
+				const feedFile = receiverId === undefined ? undefined : path.join(FEED_DIR, `${receiverId}.json`);
+				let receiver: Obj | undefined;
+				try { receiver = feedFile === undefined ? undefined : obj(JSON.parse(fs.readFileSync(feedFile, "utf8"))); } catch {}
+				const receiverPid = num(receiver?.pid);
+				if (receiverId === undefined || feedFile === undefined || receiver?.session_id !== receiverId
+					|| receiver.inbox !== INBOX_VERSION || receiverPid === null || !pidAlive(receiverPid)) {
+					throw new Error(`Pane ${params.to} runs an omp without a Simul inbox (it started before Simul 0.212.0, or it does not load Simul's extension), `
+						+ `so the handoff was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
+				}
+				if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
+				const file = postToInbox(receiverId, id, `${envelope}${instruction}\n${params.text}`);
+				const outcome = await inboxReceipt(feedFile, file, id, signal);
+				if (outcome.kind === "refused") throw new Error(`Pane ${params.to} refused handoff ${id}: ${outcome.reason}. It was not delivered.`);
+				const receipt = outcome.kind === "started"
 					? `Sent handoff ${id} to pane ${params.to}; it started.`
-					: `Sent handoff ${id} to pane ${params.to}, but pane ${params.to} has not started it within 3 s. `
-						+ `A busy agent queues it; otherwise check the pane (tern capture ${params.to}). Do not resend it.`;
+					: outcome.kind === "queued"
+						? `Sent handoff ${id} to pane ${params.to}. Its omp took it and starts it when it is free: after the running tool `
+							+ `(an open ask form waits for the user) or after its turn. Do not resend it.`
+						: `Sent handoff ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within 3 s. `
+							+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
 				return { content: [{ type: "text", text: receipt }],
-					details: { id, to: Number(params.to), expects_reply: expects, delivered: started,
+					details: { id, to: Number(params.to), expects_reply: expects, delivered: outcome.kind === "started",
 						...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
 			},
 		};
@@ -2913,7 +2949,57 @@ export default function simulFeed(pi: FeedApi) {
 		feed.start();
 		const watched = feed;
 		feed.watch(() => void crewNotices(watched), CREW_POLL_MS);
+		feed.listen(() => readInbox(watched));
 		return role;
+	};
+
+	// The inbox (FEED.md §9): handoffs to this session arrive as files, and
+	// omp takes each as a prompt typed into this session: sendUserMessage
+	// starts a turn when omp is idle and queues a steer while it works (also
+	// while an `ask` form waits), so nothing reaches the editor or an open
+	// form. One message per tick, oldest first, and none while the last one is
+	// on its way: a prompt given to an idle omp holds the next one until its
+	// turn starts (`agent_start`), so two prompts never race to start a turn.
+	// The file goes before the prompt is sent: a crash loses a message rather
+	// than sending it twice.
+	let taking = false;
+	const refuse = (file: string, reason: string) => {
+		try { fs.writeFileSync(`${file}.failed`, clip(reason, 300), { mode: 0o600 }); }
+		catch (err) { report(pi, "inbox refusal", err); }
+	};
+	const readInbox = (f: Feed) => {
+		if (f.closed || taking || pi.sendUserMessage === undefined) return;
+		const session = str(f.ctx.sessionManager?.getSessionId?.());
+		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
+		const folder = path.join(INBOX_DIR, session);
+		let names: string[];
+		try { names = fs.readdirSync(folder); } catch { return; }
+		const name = names.filter(n => n.endsWith(".json") && !n.startsWith(".")).sort()[0];
+		if (name === undefined) return;
+		const file = path.join(folder, name);
+		let text: string | undefined;
+		let failure: string | undefined;
+		try {
+			if (fs.statSync(file).size > INBOX_MAX_BYTES) failure = "the message is larger than 1 MiB";
+			else {
+				const value = obj(JSON.parse(fs.readFileSync(file, "utf8")));
+				text = str(value?.text) ?? undefined;
+				if (text === undefined || promptEnv(text)?.id !== value?.id) failure = "the message has no handoff envelope with its id";
+			}
+		} catch (err) { failure = `the message is unreadable (${err instanceof Error ? err.message : String(err)})`; }
+		// The refusal is written before the file goes, so a sender that finds the file gone never misses it.
+		if (failure !== undefined) refuse(file, failure);
+		try { fs.rmSync(file); } catch (err) { report(pi, "inbox take", err); return; }
+		if (failure !== undefined || text === undefined) return;
+		taking = true;
+		const prompt = text;
+		void (async () => {
+			try { await pi.sendUserMessage!(prompt); }
+			catch (err) {
+				report(pi, "inbox delivery", err);
+				refuse(file, `omp did not take it (${err instanceof Error ? err.message : String(err)})`);
+			} finally { taking = false; }
+		})();
 	};
 
 	const on = (name: string, fn: (event: Obj, ctx: FeedCtx | undefined) => void) => {
@@ -3068,6 +3154,8 @@ export default function simulFeed(pi: FeedApi) {
 		const r = bind(ctx);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			feed.agentActive = true;
+			// A prompt from the inbox started its turn: the next message may go (a steer now).
+			taking = false;
 			feed.run = { started_at: nowS(), ended_at: null, will_continue: false };
 			feed.setState();
 			feed.dirty();
@@ -3215,7 +3303,7 @@ export default function simulFeed(pi: FeedApi) {
 	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a
 	// lead with open workers gets one note naming them, and decides whether
 	// the new prompt continues their task. Another agent's message (an
-	// envelope, also typed into the pane) and omp's own prompts (a compaction's
+	// envelope, from the inbox) and omp's own prompts (a compaction's
 	// continuation, never typed) bring none. `typed` holds what you submitted
 	// and its turn has not started yet (a queued message waits there).
 	const typed: string[] = [];

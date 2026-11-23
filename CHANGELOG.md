@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.220.0
+
+- **Cards by layer lose their bands too, and project cards get their
+  header band back** (user, 2026-11-23: "yes apply it to cards by layer
+  too, and consolidate styles where possible. im not 100% sold on the
+  header change though - a different header shade was helpful separating
+  the cards, and is consistent with agent card headers"). Every card of
+  the projects view now draws its lines one way: no rule between them,
+  4px in from the card's edge, 8px corners, the header's tint on hover
+  and the selection wash on the cursor line (a card by layer's cursor
+  line was a 1px accent ring). The header is the band it was before
+  0.219.0, 4px above the first line. Header, lines, area names, totals,
+  legend and table now start 12px in (they were 10px). A layer card's
+  items hang on the same guide as a project card's. A table keeps Tern's
+  native cell rules.
+- **One set of rules.** The line rules in `projects.css` now apply to
+  every `.ar-pbox`, so the `ar-pcard` class and its 0.219.0 copies are
+  gone; a project card's layer block with items is `ar-lblock is-layer`,
+  which draws the section's hairline. The styles load at 250,354 bytes:
+  817 fewer than 0.219.0 and 716 more than 0.218.1.
+- **Checks.** Fixture sandbox, dark and light: projects and cards by layer
+  at 1280 × 860, the phone (402 × 874, open card too), a folded card, and
+  the docs images again. The agents view matches 0.218.1 but for spinner
+  frames. Not seen on the iPhone itself.
+
 ## Changes in 0.219.1
 
 - **The back arrow closes a project page whose editor has no changes**

@@ -390,7 +390,9 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name:
 	}, kids)
 	if #items == 0 then return node end
 	table.insert(items, 1, node)
-	return U.div("ar-lblock", items, "lr-" .. col.id)
+	-- `is-layer`: the second section's first block draws its hairline
+	-- (projects.css), as a layer's bare row does.
+	return U.div("ar-lblock is-layer", items, "lr-" .. col.id)
 end
 
 -- The past sessions a card shows: its directory's, newest first; none for the
@@ -835,13 +837,12 @@ local function project_parts(children: { any }, menu: { any }?): { any }
 	return children
 end
 
--- A project card: one surface, its lines floating on it (`ar-pcard`, the
--- project cards' styles in projects.css, which cards by layer's `ar-pbox`
--- does not take). Its class names its colour (`is-c<n>`, for the mark's
--- tile); a folded card is its header alone (`is-folded`).
+-- A project card: the band of a card header over its lines. Its class
+-- names its colour (`is-c<n>`, for the mark's tile); a folded card is its
+-- header alone (`is-folded`).
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
-	local class = "ar-pbox ar-pcard" .. LayerCards.order_class(box.ord)
+	local class = "ar-pbox" .. LayerCards.order_class(box.ord)
 	if project.name == "" then
 		class ..= " is-unknown"
 	else
@@ -941,7 +942,7 @@ local function other_card(entries: { C.ClosedSession }, ctx: C.ViewCtx): any
 			U.text("ar-pstate", Model.age(math.max(ctx.now - entry.at, 0)), "age"),
 		}))
 	end
-	return U.div("ar-pbox ar-pcard is-other", lines, "other")
+	return U.div("ar-pbox is-other", lines, "other")
 end
 
 -- The view ---------------------------------------------------------------------------

@@ -137,7 +137,7 @@
 	min-width: 0;
 	min-height: 40px;
 	box-sizing: border-box;
-	padding: 6px 10px;
+	padding: 6px 12px;
 	background-color: var(--ar-surface);
 	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well));
 }
@@ -252,36 +252,40 @@
 	color: var(--sf-c-warning);
 }
 
-/* One line per agent. */
+/* One line per agent, floating on the card with no rule between lines
+   (0.219.0, cards by layer too in 0.220.0; user, 2026-11-23: "the banded
+   rows arent an ideal aesthetic"): 4px in from the card's edge, round, the
+   header's tint on hover and the selection wash on the cursor line. */
 .ar-app .ar-prow.ar-prow,
 .ar-pres {
 	display: flex;
 	align-items: center;
-	width: 100%;
 	min-width: 0;
 	min-height: 28px;
 	box-sizing: border-box;
-	padding: 3px 10px;
-	border-top: 1px solid var(--l1);
+	padding: 4px 8px;
+	border-radius: 8px;
 }
+.ar-app .ar-pbox > :is(.ar-prow, .ar-pres, .ar-lblock) { margin: 0 4px; }
 .ar-app .ar-prow.ar-prow {
 	gap: 8px;
 }
 .ar-app .ar-prow.ar-prow:hover {
-	background: var(--chip-bg);
+	background: var(--ar-head);
 }
-/* Active line ring (cards.css). */
 .ar-app .ar-prow.ar-prow.is-cursor {
-	background: none;
-	box-shadow: inset 0 0 0 1px var(--accent);
+	background: var(--ar-sel);
 }
 .ar-app.ar-app.ar-app.is-spot .ar-prow.is-cursor {
 	background: var(--ar-head);
-	box-shadow: none;
 }
 .ar-prow.is-cursor .ar-ptitle {
 	font-weight: 650;
 }
+/* Lamps and icons take one 16px slot, so the titles line up. */
+.ar-prow > .ar-lamp { margin: 0 4px; }
+.ar-prow > .ar-picon { margin: 0 1px; }
+.ar-prow.is-needs .ar-ptitle { font-weight: 600; }
 .ar-ptitle {
 	flex: 1 1 0;
 	min-width: 0;
@@ -389,36 +393,15 @@
 	color: var(--t2);
 }
 
-/* No bands (0.219.0; user, 2026-11-23: "the banded rows arent an ideal
-   aesthetic", design A of prototype/project-cards). A project card is one
-   surface: its header takes the card's fill, its lines float on it with a
-   round hover and selection, the layers' rows are a second section under
-   one hairline, and their items hang on a guide. Lamps take one 16px slot,
-   so the titles line up. `ar-pcard` marks a project card: cards by layer
-   (`ar-pbox ar-lcard`) keep their bands. */
-.ar-pcard {
-	background-color: var(--ar-surface);
-	background-image: linear-gradient(var(--well), var(--well));
-}
-.ar-pcard:not(.is-folded) { padding-bottom: 6px; }
-.ar-pcard > .ar-phead { min-height: 44px; padding: 8px 12px 4px; background-image: linear-gradient(var(--well), var(--well)); }
-.ar-pcard > .ar-phead:not(.is-static):hover { background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well)); }
-.is-folded > .ar-phead { padding-bottom: 8px; }
-.ar-pcard .ar-pname { font-size: 14px; }
-.ar-app .ar-pcard > :is(.ar-prow, .ar-pres, .ar-lblock) { width: auto; margin: 0 6px; }
-.ar-app .ar-pcard > :is(.ar-prow, .ar-pres),
-.ar-app .ar-pcard .ar-lrow { padding: 4px 8px; border-top: 0; }
-.ar-pcard .ar-prow { border-radius: 8px; }
-.ar-app .ar-pcard .ar-prow:hover { background: var(--ar-head); }
-.ar-app .ar-pcard .ar-prow.is-cursor { background: var(--ar-sel); box-shadow: none; }
-.ar-prow.is-needs .ar-ptitle { font-weight: 600; }
-.ar-pcard > .ar-prow > .ar-lamp { margin: 0 4px; }
-.ar-pcard > .ar-prow > .ar-picon,
-.ar-pcard .ar-lrow > .ar-picon { margin: 0 1px; }
-.ar-pcard > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .ar-lblock) { position: relative; margin-top: 9px; }
-.ar-pcard > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .ar-lblock)::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; border-top: 1px solid var(--l1); }
-.ar-app .ar-pcard .ar-litem.ar-litem { padding-left: 32px; }
-.ar-pcard .ar-litem::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 16px; border-left: 1px solid var(--l2); }
+/* A card's lines end 6px above its edge, under 4px of air below its band. On
+   a project card the layers' rows are a second section under one hairline
+   (`is-layer`: a layer's row with its items); items hang on a guide. */
+.ar-pbox:not(.is-folded) { padding-bottom: 6px; }
+.ar-pbox:not(.is-folded) > .ar-phead { margin-bottom: 4px; }
+.ar-pbox > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .is-layer) { position: relative; margin-top: 9px; }
+.ar-pbox > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .is-layer)::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; border-top: 1px solid var(--l1); }
+.ar-app .is-layer > .ar-litem.ar-litem { padding-left: 32px; }
+.ar-lblock > .ar-litem::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 16px; border-left: 1px solid var(--l2); }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
@@ -506,7 +489,7 @@
 	}
 	.ar-phead {
 		min-height: 44px;
-		padding: 4px 10px;
+		padding: 4px 12px;
 	}
 	.ar-pnew.is-closed {
 		top: 4px;
@@ -551,7 +534,7 @@
 .ar-pfact-preview .ar-lbits { flex-wrap: nowrap; overflow: hidden; }
 .ar-pfact-preview .ar-lb { min-width: 0; }
 .ar-pfact-preview .ar-picon { flex: none; }
-.ar-pbox > .ar-pfacts { padding: 4px 10px; }
+.ar-pbox > .ar-pfacts { padding: 4px 12px; }
 .ar-pbox > .ar-pfacts .ar-lb { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .ar-pfacts {
 	display: flex;

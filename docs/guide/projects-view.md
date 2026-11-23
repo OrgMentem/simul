@@ -74,7 +74,8 @@ Press `esc` or select the back arrow to return to Projects.
 
 4. Choose **Save** or press Enter to apply the name and mark together.
    If the save fails, the editor keeps your draft. Choose **Cancel** or
-   press Escape to discard it.
+   press Escape to discard it. With no changes in the draft, the back
+   arrow closes the editor and the page together.
 
 ![Project mark editor with icon and colour choices](../assets/screenshots/page-display-name.png)
 

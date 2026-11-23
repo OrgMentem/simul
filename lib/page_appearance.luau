@@ -207,6 +207,16 @@ local function cancel(page: C.PageUi, hooks: any)
 	hooks.focus(nil)
 end
 
+-- A draft with nothing to save closes by itself, so leaving the page needs no
+-- Cancel first. False while the draft has changes or a save is pending.
+function A.drop_clean(page: C.PageUi, settings: C.Settings, hooks: any): boolean
+	local edit = page.edit
+	if not edit then return true end
+	if edit.saving or not unchanged(changes(page, settings)) then return false end
+	cancel(page, hooks)
+	return true
+end
+
 function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hooks: any): boolean
 	local edit = page.edit
 	if edit and edit.saving and act ~= "page-edit-cancel" then return true end

@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.219.1
+
+- **The back arrow closes a project page whose editor has no changes**
+  (user, 2026-11-23: "if i tap edit on a simul project, i get an error
+  when closing, even if i dont change anything"). With the appearance
+  editor open, the back arrow (and opening another project) showed "Save
+  or cancel the project changes first." even for an untouched draft. Now
+  a draft with nothing to save closes with the page
+  (`Appearance.drop_clean`, `lib/page_appearance.luau`); a draft with
+  changes, or one whose save is still pending, keeps the notice.
+- **Checks.** `tests/view_page.test.luau` adds two checks (both fail on
+  0.219.0). Fixture sandbox at 1280 × 860: the pencil, then back, returns
+  to Projects with no notice; typing a letter first still shows the
+  notice. Not seen on the iPhone itself.
+
 ## Changes in 0.219.0
 
 - **Project cards lose their bands** (user, 2026-11-23: "the banded rows

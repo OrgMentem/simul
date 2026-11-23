@@ -519,7 +519,7 @@ end
 function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boolean
 	local ui = roster.ui
 	if act == "page-open" then
-		if ui.page and ui.page.edit then
+		if ui.page and ui.page.edit and not Appearance.drop_clean(ui.page, hooks.ctx().settings, hooks) then
 			hooks.notice("Save or cancel the project changes first.")
 			return true
 		end
@@ -537,7 +537,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 	end
 	local ctx = hooks.ctx()
 	if Appearance.act(page, act, value, ctx, hooks) then return true end
-	if page.edit then
+	if page.edit and not Appearance.drop_clean(page, ctx.settings, hooks) then
 		hooks.notice("Save or cancel the project changes first.")
 		return true
 	end

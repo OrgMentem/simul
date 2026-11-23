@@ -310,6 +310,22 @@ do
 end
 
 do
+	-- A File mark whose PNG never loaded: the draft cannot save, but nothing changed.
+	local ctx = ctx_of("raven-kit", { logos = { ["raven-kit"] = "/logos/old" }, display_names = { ["raven-kit"] = "Bird" } })
+	local roster, hooks, log, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	act("page-title")
+	ctx.ui.page.edit.title.text = "  Bird "
+	act("page-close")
+	check("navigation: back closes an unchanged draft and the page, with no notice or write",
+		ctx.ui.page == nil and #writes == 0 and log[#log] == "focus nil" and not string.find(table.concat(log, "\n"), "notice", 1, true))
+	act("page-open", "raven-kit")
+	act("page-title")
+	act("page-open", "other")
+	check("navigation: another project opens over an unchanged draft", ctx.ui.page.name == "other" and not ctx.ui.page.edit)
+end
+
+do
 	local ctx = ctx_of("raven-kit")
 	local roster, hooks, _, writes = harness(ctx)
 	Page.act(roster, "page-title", nil, hooks)

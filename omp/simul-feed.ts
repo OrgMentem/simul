@@ -191,6 +191,8 @@ const HAND_TOOLS = new Set(["handoff", "spawn"]);
 // same type (leave crew, join crew) replaces it: the newest one counts.
 const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
+// A worker's report answered this request (`reply_to`): a replay keeps it answered.
+const REPORTED = "simul-answered";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
 function lineageOf(value: unknown): Lineage | null {
 	const v = obj(value);
@@ -1907,15 +1909,12 @@ class Feed {
 			id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
 			...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
 		});
-		// A question to the turn's sender is about the one request of that
-		// sender that the turn works on; with another one open as a steer, its
-		// subject is unclear and it links to none.
-		if (hand.expects_reply && hand.to === this.promptEnv?.from_pane) {
-			const subjects = new Set(this.steers.filter(steer => steer.expects_reply && steer.from_pane === hand.to
-				&& this.asks.some(item => item.id === steer.id)).map(steer => steer.id));
+		// A question to the turn's sender is about the request that the turn
+		// works on; after a steer from that sender, its subject is unclear and
+		// it links to none.
+		if (hand.expects_reply && hand.to === this.promptEnv?.from_pane && !this.steers.some(steer => steer.from_pane === hand.to)) {
 			const task = this.task();
-			if (task !== undefined) subjects.add(task);
-			if (subjects.size === 1) this.questions.set(hand.id, [...subjects][0]);
+			if (task !== undefined) this.questions.set(hand.id, task);
 			if (this.questions.size > LIMIT.asks) this.questions.delete(this.questions.keys().next().value as string);
 		}
 		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
@@ -2522,6 +2521,9 @@ class Feed {
 			} else if (entry.type === "model_change") {
 				owners.clear();
 				this.modelChange(str(entry.model), at);
+			} else if (entry.type === "custom" && entry.customType === REPORTED) {
+				const answered = str(obj(entry.data)?.reply_to);
+				if (answered !== null) this.asks = this.asks.filter(item => item.id !== answered);
 			} else if (entry.type === "model_usage") this.#applyRefresh(entry);
 			else if (entry.type === "reset_boundary") {
 				this.cache = null;
@@ -2951,12 +2953,13 @@ export default function simulFeed(pi: FeedApi) {
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
 	// The handoff tool's delivery, also the automatic report's (below): a
 	// report passes `ready`, its last check right before the message goes,
-	// and goes nowhere when that fails.
-	let sendHandoff: ((params: HandoffArgs, ready: () => boolean) => Promise<unknown>) | undefined;
+	// with the session that the receiving pane runs then; the report goes
+	// nowhere when that check fails.
+	let sendHandoff: ((params: HandoffArgs, ready: (session: string) => boolean) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
 		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
-		const deliver = async (params: HandoffArgs, ready: (() => boolean) | undefined, signal?: AbortSignal) => {
+		const deliver = async (params: HandoffArgs, ready: ((session: string) => boolean) | undefined, signal?: AbortSignal) => {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("handoff requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
@@ -2975,7 +2978,7 @@ export default function simulFeed(pi: FeedApi) {
 					+ `so the handoff was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
 			}
 			if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
-			if (ready && !ready()) return undefined;
+			if (ready && !ready(receiver.session)) return undefined;
 			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
 				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
 			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
@@ -3003,7 +3006,7 @@ export default function simulFeed(pi: FeedApi) {
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
 			execute: (_id: string, params: HandoffArgs, signal?: AbortSignal) => deliver(params, undefined, signal),
 		});
-		sendHandoff = (params: HandoffArgs, ready: () => boolean) => deliver(params, ready);
+		sendHandoff = (params: HandoffArgs, ready: (session: string) => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
 			name: "spawn", label: "Spawn", loadMode: "essential",
 			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
@@ -3458,11 +3461,15 @@ export default function simulFeed(pi: FeedApi) {
 			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
 			const to = String(env.from_pane);
 			// The last check, right before the message goes (the delivery reads the pane list again):
-			// the turn counts as reported and its task as answered from then on.
-			const ready = () => {
-				if (stale() || (failed && f.retryCancelled)) return false;
+			// the lead's pane still runs the lead, and the turn counts as reported and its task as
+			// answered from then on, also after a resume (`REPORTED`).
+			const ready = (receiver: string) => {
+				if (receiver !== lineage.parent_session || stale() || (failed && f.retryCancelled)) return false;
 				reportedTurns.add(key);
-				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
+				if (replyTo !== undefined) {
+					f.asks = f.asks.filter(item => item.id !== replyTo);
+					pi.appendEntry?.(REPORTED, { reply_to: replyTo });
+				}
 				return true;
 			};
 			let sent: Obj | undefined;

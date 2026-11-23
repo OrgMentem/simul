@@ -980,12 +980,15 @@ try {
 	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
 	// A task whose question the lead answered in between: the turn that the
 	// answer started reports, and its report answers that task, still open,
-	// not a newer request the lead sent meanwhile (here a steer). A message
-	// that answers no question of the worker links its report to nothing.
+	// not a newer request the lead sent meanwhile (here a steer). Once a
+	// report answered it, also after a resume, the answer to a second
+	// question about it links to nothing. A message that answers no question
+	// of the worker links its report to nothing.
 	const brief = (item: Posted | undefined) => ({ kind: item?.kind, reply_to: item?.reply_to, body: item?.body });
 	mark = taken.length;
 	message("user", "[handoff id: task9; from: 16; title: LEAD; reply: yes; re: -]\nWrite the summary.");
 	message("toolResult", [], { toolName: "handoff", details: { id: "q9", to: 16, expects_reply: true } });
+	message("toolResult", [], { toolName: "handoff", details: { id: "q9b", to: 16, expects_reply: true } });
 	message("user", "[handoff id: b9; from: 16; title: LEAD; reply: yes; re: -]\nAlso list the open bugs.", { steering: true });
 	message("assistant", [{ type: "text", text: "Asked LEAD which tone." }], { stopReason: "stop" });
 	emit("agent_end", {});
@@ -996,17 +999,26 @@ try {
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: "task9", body: "Summary written, plain tone." });
+	assert.deepEqual(appended.at(-1), { customType: "simul-answered", data: { reply_to: "task9" } });
+	emit("session_tree");
+	flush();
+	mark = taken.length;
+	message("user", "[handoff id: a9b; from: 16; title: LEAD; reply: no; re: q9b]\nShort.");
+	message("assistant", [{ type: "text", text: "Shortened." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Shortened." });
 	mark = taken.length;
 	message("user", "[handoff id: m9; from: 16; title: LEAD; reply: no; re: -]\nThanks.");
 	message("assistant", [{ type: "text", text: "Noted." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Noted." });
-	// A question asked while another request of the lead is open as a steer
-	// has no clear subject: the answer's report links to nothing.
+	// A question asked after the lead steered the worker (here with work that
+	// expects no reply) has no clear subject: the answer's report links to nothing.
 	mark = taken.length;
 	message("user", "[handoff id: task10; from: 16; title: LEAD; reply: yes; re: -]\nFix the build.");
-	message("user", "[handoff id: b10; from: 16; title: LEAD; reply: yes; re: -]\nAnd bump the version.", { steering: true });
+	message("user", "[handoff id: b10; from: 16; title: LEAD; reply: no; re: -]\nAnd bump the version.", { steering: true });
 	message("toolResult", [], { toolName: "handoff", details: { id: "q10", to: 16, expects_reply: true } });
 	message("assistant", [{ type: "text", text: "Asked LEAD which version." }], { stopReason: "stop" });
 	emit("agent_end", {});
@@ -1547,7 +1559,8 @@ try {
 	assert.equal(record(coldFeed().restore).outcome, "done");
 	assert.equal(record(coldFeed().compaction).reason, "manual");
 	assert.equal(record(coldFeed().context).tokens, 23000);
-	assert.equal(appended.filter(e => e.customType !== "tern-radar-lineage").length, 0, "metadata never writes a session entry");
+	assert.equal(appended.filter(e => e.customType !== "tern-radar-lineage" && e.customType !== "simul-answered").length, 0,
+		"metadata never writes a session entry");
 	// Legacy reason inference, missing fields, empty token sets and recent-window bounds.
 	resetCold([{ type: "message", id: "plain", timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } },
 		{ type: "compaction", id: "unknown", parentId: "plain", timestamp: new Date().toISOString(), summary: "## Goal\n- Not numbered.\n## Done\n1. Excluded." }]);

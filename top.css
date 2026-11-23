@@ -307,7 +307,10 @@
 }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; height: 44px; overflow: hidden; }
+	/* The box never gives the ring less than its 44 px (user, 2026-11-23:
+	   the ring was cut with `Needs 2/2` or `Working 1/3` beside it): the lane
+	   toggle shrinks its halves' side padding instead (above). */
+	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
 	.ar-app .ar-row.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
 	.ar-app .ar-row:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
 	.ar-app .ar-row .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
@@ -320,7 +323,10 @@
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; height: 44px; overflow: hidden; }
+	/* The box never gives the ring less than its 44 px (user, 2026-11-23:
+	   the ring was cut with `Needs 2/2` or `Working 1/3` beside it): the lane
+	   toggle shrinks its halves' side padding instead (above). */
+	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
 	.ar-app .ar-row.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
 	.ar-app .ar-row:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
 	.ar-app .ar-row .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }

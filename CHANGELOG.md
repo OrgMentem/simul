@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.220.2
+
+- **Fix: the Undo ring is never cut** (user, 2026-11-23: "the undo
+  circle gets clipped when the needs lane shows 2/2 or working shows
+  n/N"). The ring's box in the phone row took only the room the other
+  controls left, and nothing kept 44 px for it: at 390 px with
+  `Needs 2/2` it got 40 px and lost its left edge; at 402 px with
+  `Working 1/1+2` it got exactly 44 px, so any wider text cut it. The box
+  now keeps 44 px (`top.css`), and the lane toggle gives up its halves'
+  side padding instead, as it already did for ＋.
+- **Checks.** Fixture sandbox in the phone shell: the ring whole at 390
+  and 360 × 844 with `Needs 2/2` and `Working 1/1+2`, and at 402 × 874
+  with `Working 1/1+2`. At 360 px the toggle's `Working 1/1+2` is cut
+  at both ends, with or without the ring (as in 0.220.1). Not seen on
+  the iPhone itself.
+
 ## Changes in 0.220.1
 
 - **The phone's floating layers button takes the chips' lighter shade**

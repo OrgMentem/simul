@@ -73,14 +73,14 @@ end
 do
 	-- One order of the layers.
 	local ui: any = {}
-	local ids = { "agents", "history", "git", "tracker", "forge" }
-	check("no order: the layers' own", list(LayerViews.ordered(ui, ids)) == "agents,history,git,tracker,forge")
+	local ids = { "agents", "health", "git", "tracker", "forge" }
+	check("no order: the layers' own", list(LayerViews.ordered(ui, ids)) == "agents,health,git,tracker,forge")
 	local up = LayerViews.moved(ids, "tracker", -1) :: string
-	check("Earlier swaps a layer with the one before it", up == "agents,history,tracker,git,forge")
+	check("Earlier swaps a layer with the one before it", up == "agents,health,tracker,git,forge")
 	check("the first cannot go earlier, the last not later", LayerViews.moved(ids, "agents", -1) == nil and LayerViews.moved(ids, "forge", 1) == nil)
 	LayerViews.set(ui, "tracker", "order", up)
 	check("your order holds; a layer it does not name comes after, in its own order",
-		list(LayerViews.ordered(ui, { "agents", "history", "git", "tracker", "forge", "ci" })) == "agents,history,tracker,git,forge,ci")
+		list(LayerViews.ordered(ui, { "agents", "health", "git", "tracker", "forge", "ci" })) == "agents,health,tracker,git,forge,ci")
 	check("a layer that is gone drops out of the order", list(LayerViews.ordered(ui, { "git", "forge" })) == "git,forge")
 	check("a saved order reads back; junk reads as nil", list(LayerViews.read_order({ "git", "Bad id", "forge" }) :: { string }) == "git,forge" and LayerViews.read_order("x") == nil)
 end
@@ -101,6 +101,29 @@ do
 	check("both set: the old place no longer counts", LayerViews.set(ui, "git", "head", "changed") and list(LayerViews.slots(ui, git).head) == "changed")
 	check("reset gives the layer's own back, not the old place", LayerViews.set(ui, "git", "reset", "slots") and #LayerViews.slots(ui, git).head == 0)
 	check("nothing worth keeping reads as nil", LayerViews.read({ a = { shape = "pie" } }) == nil and LayerViews.read("x") == nil)
+end
+
+do
+	-- What a roster saved while History was its own layer (before 0.221.0).
+	local merged = { id = "agents", own_rows = true, view = { facts = { "needs", "working", "idle", "last", "title", "older" }, head = { "new" }, row = { "-lines", "session" } } }
+	local function fold(views: any, order: { string }?, off: boolean): any
+		local ui: any = { layer_views = LayerViews.read(views), layer_order = order }
+		LayerViews.fold_history(ui, off)
+		return ui
+	end
+	local plain = fold(nil, nil, false)
+	check("nothing saved: Agents keeps its own slots, the last-session line in its row", plain.layer_views == nil and list(LayerViews.slots(plain, merged).row) == "-lines,session")
+	local off = fold(nil, nil, true)
+	check("History was off: Agents' row leaves the last-session line out", list(LayerViews.slots(off, merged).row) == "-lines" and list(LayerViews.slots(off, merged).head) == "new")
+	local both = fold({ agents = { row = { "-lines", "new" } }, history = { head = { "last" } } }, { "git", "history", "agents" }, false)
+	check("your Agents row keeps its new-agent line and gets the last-session line", list(LayerViews.slots(both, merged).row) == "-lines,new,session")
+	check("History's header facts join Agents' header", list(LayerViews.slots(both, merged).head) == "new,last")
+	check("History's view and its place in your order go", both.layer_views.history == nil and list(both.layer_order) == "git,agents")
+	local no_line = fold({ history = { row = { "last" } } }, { "history" }, false)
+	check("a History row without its line: no last-session line", list(LayerViews.slots(no_line, merged).row) == "-lines" and no_line.layer_order == nil)
+	local widget = fold({ agents = { place = "line" } }, nil, false)
+	check("an old agents widget becomes slots: what needs you and what works, then its lines", list(LayerViews.slots(widget, merged).head) == "needs,working"
+		and list(LayerViews.slots(widget, merged).row) == "session" and widget.layer_views.agents.place == nil)
 end
 
 do
@@ -136,7 +159,7 @@ do
 	local nodes = Sheet.floating(phone)
 	local root = U.div("app", nodes, "app")
 	local button = Fake.by_key(root, "button") :: Fake.Node
-	check("a phone gets the floating button, counting agents, history and git", button ~= nil and Fake.act(button) == "layers=toggle" and Fake.text(button):find("3", 1, true) ~= nil)
+	check("a phone gets the floating button, counting agents and git", button ~= nil and Fake.act(button) == "layers=toggle" and Fake.text(button):find("2", 1, true) ~= nil)
 	check("the Mac draws nothing until its top row's button raises the chips", #Sheet.floating(ctx({ settings_cols = 160, settings_rows = 48 })) == 0)
 	check("no floating button outside the projects view", (function()
 		local c = ctx({ settings_cols = 48, settings_rows = 51 })
@@ -162,8 +185,8 @@ do
 	side = U.div("app", Sheet.floating(mac), "app")
 	local git_row = Fake.by_key(side, "git") :: Fake.Node
 	check("in reorder mode each chip keeps its switch and pen and gets ↑ and ↓ beside it",
-		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:agents,git,history,health,context,forge"
-			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,history,health,git,context,forge")
+		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:git,agents,health,context,forge"
+			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,health,git,context,forge")
 	check("the first chip cannot go up, the last not down",
 		Fake.act(Fake.by_key(Fake.by_key(side, "agents") :: Fake.Node, "Up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(side, "forge") :: Fake.Node, "Down") :: Fake.Node) == nil)
 	check("Done ends reorder mode and keeps the chips up", Fake.act(Fake.by_key(side, "Reorder") :: Fake.Node) == "layers=done" and Sheet.act(mac.ui, "layers", "done") == nil

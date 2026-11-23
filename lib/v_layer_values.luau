@@ -34,7 +34,7 @@ end
 -- The facts a layer's slots can hold, in its order.
 local function facts_of(col: any): { any }
 	local out: { any } = {}
-	if col.own_rows then table.insert(out, { id = LINES, label = if col.id == "agents" then "Agent lines" else "Last session line", lines = true }) end
+	if col.own_rows then table.insert(out, { id = LINES, label = "Agent lines", lines = true }) end
 	if col.view.facts == nil and not col.own_rows then table.insert(out, { id = LayerViews.OWN, label = "Its own facts", own = true }) end
 	for _, c in col.fact_cols do
 		if c.kind ~= "trend" then table.insert(out, c) end
@@ -44,10 +44,10 @@ end
 
 -- Whether fact `f` can go in `what`: lines have no header form, and a
 -- layer with lines of its own has only them and its buttons (Agents' new
--- agent, as the last line) in its row.
+-- agent, as a line after the agent lines) in its row.
 local function fits(col: any, f: any, what: string): boolean
-	if what == "head" then return not f.lines end
-	return not col.own_rows or f.lines == true or f.kind == "action"
+	if what == "head" then return not f.lines and f.kind ~= "line" end
+	return not col.own_rows or f.lines == true or LayerViews.NO_FACT[f.kind or ""] == true
 end
 
 -- Apply one click to the slot as it stands now, not as it was drawn.

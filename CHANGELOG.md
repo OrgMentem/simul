@@ -1,5 +1,32 @@
 # Simul changelog
 
+## Changes in 0.221.0
+
+- **History is part of the Agents layer** (user, 2026-11-23: "im not
+  sure if history should be its own layer. seems more like it should be
+  an item on the agents layer?"). An exited agent is the same work as a
+  live one, so it is no longer a separate layer. The History chip is gone.
+  Agents now gives the last session's age and title, how many sessions
+  are older, and Sessions and Per day in cards by layer. Its row has one
+  more entry, **Last session line**, in the row by default. Take it out
+  in the Agents sheet to hide the line. A recent closed session still
+  keeps a project loud in the Agents card, as History did (the user: "loud
+  for a recent closed session"). `history` stays reserved: no provider
+  can take it (`lib/layer_sources.luau`, `lib/layers.luau`).
+- **Saved views keep what you saw.** A view saved with a History layer
+  folds into Agents when a roster opens. History's header facts join
+  Agents' header. The last-session line stays in Agents' row unless
+  History was off or its row had no line. History leaves your layer
+  order. The save gets `layer_schema` 2, so this fold runs once
+  (`LayerViews.fold_history`, `roster.luau` `restore`).
+- **Checks.** `tests/facts.test.luau`: Agents gives the lanes, then the
+  last session; a recent session keeps idle agents loud; idle agents and
+  an old session are quiet. `tests/layer_views.test.luau`: the fold with
+  nothing saved, History off, a custom Agents row, a History row without
+  its line, and an old agents widget. `tests/view_projects.test.luau`:
+  without the last-session entry no line and no j/k stop; the line comes
+  after the New agent line. `bash tests/run.sh` passes.
+
 ## Changes in 0.220.3
 
 - **The phone's lane toggle drops the open card's place** (user,

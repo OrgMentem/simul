@@ -4,7 +4,7 @@ A layer provider adds your own facts to the projects view. Each provider is
 one program. Simul sends it project folders, with visible cards first.
 The program returns facts for each folder. Its layer gets a
 chip behind the **Layers** button, next to the layers that come with
-Simul: **Agents**, **History**, **Git**, **Health**, **Context** and
+Simul: **Agents**, **Git**, **Health**, **Context** and
 **Forge**. When you turn the layer on, each project card shows its facts
 on a row of their own, and cards by layer give it a card of its own. The
 pen on its chip opens the layer's sheet, where you can move the facts to
@@ -36,7 +36,8 @@ The provider's **id** is its file name up to the first dot: `ci.sh` is `ci`.
 An id starts with a lower-case letter or a digit, then has lower-case
 letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
 `history`, `git`, `health`, `context`, `forge` or `repos`. Simul reserves
-`repos` only for internal polling. It has no chip or layer card. Choose
+`history` for an old layer that Agents now includes, and `repos` only for
+internal polling. Neither has a chip or layer card. Choose
 repositories to show as projects in
 [Settings › Areas](../guide/settings.md#areas).
 Simul checks every provider, regardless of how many you install. It ignores
@@ -211,8 +212,8 @@ more than one roster, the roster in the lowest pane wins.
 
 Simul drops a col, total, view field or option that is out of shape, and a
 value for a col the answer does not list. It does not refuse the answer for
-them. The names `agents` and `history` belong to Simul's own layers; no
-provider can take them.
+them. The name `agents` belongs to Simul's own layer, and Simul reserves
+`history`; no provider can take them.
 
 ### Context
 

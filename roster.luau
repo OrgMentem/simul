@@ -300,7 +300,7 @@ local function restore(saved: any, ui: C.Ui)
 		end
 		ui.layers = on
 	end
-	-- Agents and History are on until their chip turns them off.
+	-- Agents is on until its chip turns it off.
 	if type(saved.layers_off) == "table" then
 		local off: { [string]: boolean } = {}
 		for _, name in saved.layers_off do
@@ -309,9 +309,14 @@ local function restore(saved: any, ui: C.Ui)
 		ui.layers_off = off
 	end
 	-- Each layer's facts, card and options, and the layers' order
-	-- (lib/layer_views.luau).
-	ui.layer_views = require("./lib/layer_views").read(saved.layer_views)
-	ui.layer_order = require("./lib/layer_views").read_order(saved.layer_order)
+	-- (lib/layer_views.luau); views saved before Agents took in History
+	-- fold it in (LayerViews.fold_history).
+	local LayerViews = require("./lib/layer_views")
+	ui.layer_views = LayerViews.read(saved.layer_views)
+	ui.layer_order = LayerViews.read_order(saved.layer_order)
+	if saved.layer_schema ~= LayerViews.SCHEMA then
+		LayerViews.fold_history(ui, type(saved.layers_off) == "table" and table.find(saved.layers_off, "history") ~= nil)
+	end
 end
 
 local function lane_orders(list: C.List?): { [string]: { number } }
@@ -6058,7 +6063,7 @@ local function dump(roster: Roster): any
 		end
 	end
 	table.sort(layers)
-	-- Agents and History, while their chip has turned them off.
+	-- Agents, while its chip has turned it off.
 	local layers_off = tern.json.array()
 	for name in ui.layers_off or {} do
 		table.insert(layers_off, name)
@@ -6085,6 +6090,7 @@ local function dump(roster: Roster): any
 		layers_off = layers_off,
 		layer_views = ui.layer_views,
 		layer_order = if ui.layer_order ~= nil then tern.json.array(table.clone(ui.layer_order)) else nil,
+		layer_schema = require("./lib/layer_views").SCHEMA,
 		btw_dismissed = dismissed,
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),
 	}

@@ -39,13 +39,12 @@ end
 local NOW = 1000000000
 local CARDED = { ["/w/a"] = true, ["/w/b"] = true, ["/w/c"] = true }
 
--- Agents and History are on unless `on` says otherwise; the helper turns
--- them off unless the check names them, so the other checks see only the
--- layers they turn on.
+-- Agents is on unless `on` says otherwise; the helper turns it off unless
+-- the check names it, so the other checks see only the layers they turn
+-- on.
 local function input(on: C.LayersOn, working: { [string]: number }?, l: C.Layers?): Facts.Inputs
 	local with: { [string]: boolean } = table.clone(on)
 	if with.agents == nil then with.agents = false end
-	if with.history == nil then with.history = false end
 	return {
 		layers = l or layers(),
 		on = with,
@@ -74,17 +73,17 @@ local function ids(cols: { Facts.Column }): string
 end
 
 do
-	check("nothing on but agents and history, which are on until turned off", ids(Facts.columns({ layers = layers(), working = function() return 0 end, age = tostring, short_age = tostring, carded = function() return false end, now = NOW, recent_s = 1 } :: any)) == "agents,history")
-	check("agents and history off: no columns", #Facts.columns(input({ agents = false, history = false })) == 0)
-	local none = input({ git = true, agents = false, history = false })
+	check("nothing on but agents, which is on until turned off", ids(Facts.columns({ layers = layers(), working = function() return 0 end, age = tostring, short_age = tostring, carded = function() return false end, now = NOW, recent_s = 1 } :: any)) == "agents")
+	check("agents off: no columns", #Facts.columns(input({ agents = false })) == 0)
+	local none = input({ git = true, agents = false })
 	none.layers = nil
 	check("no layers yet: no git column", #Facts.columns(none) == 0)
-	local all = Facts.columns(input({ git = true, forge = true, alpha = true, zeta = true, repos = true, agents = false, history = false }))
+	local all = Facts.columns(input({ git = true, forge = true, alpha = true, zeta = true, repos = true, agents = false }))
 	check("order: git, providers as listed, forge; no legacy repos chip", ids(all) == "git,zeta,alpha,forge", ids(all))
 	local l = layers()
 	l.have.forge = false
-	check("forge needs a source", ids(Facts.columns(input({ forge = true, agents = false, history = false }, nil, l))) == "")
-	local picked = input({ git = true, alpha = true, forge = true, agents = false, history = false })
+	check("forge needs a source", ids(Facts.columns(input({ forge = true, agents = false }, nil, l))) == "")
+	local picked = input({ git = true, alpha = true, forge = true, agents = false })
 	picked.ui = { layer_views = { git = { head = { "changed", "push" }, row = { "-none" } } }, layer_order = { "repos", "forge", "git" } }
 	local cols = Facts.columns(picked)
 	check("your order of the layers orders the columns; the rest keep theirs", ids(cols) == "forge,git,alpha", ids(cols))
@@ -103,9 +102,10 @@ do
 end
 
 do
-	-- Agents and History: built from Simul's own state.
-	local cols = Facts.columns(input({ agents = true, history = true, git = true }))
-	check("agents and history lead the order", cols[1].id == "agents" and cols[2].id == "history")
+	-- Agents: built from Simul's own state, its live agents and its past
+	-- sessions.
+	local cols = Facts.columns(input({ agents = true, git = true }))
+	check("agents leads the order", cols[1].id == "agents" and cols[2].id == "git")
 	local lanes = cells_of("agents", function(i: Facts.Inputs)
 		i.lanes = { ["/w/a"] = { needs = 2, working = 1, idle = 3 }, ["/w/b"] = { needs = 0, working = 0, idle = 2 }, ["/w/c"] = { needs = 0, working = 0, idle = 0 } }
 	end)
@@ -117,19 +117,27 @@ do
 	check("agents: only idle agents are quiet", lanes["/w/b"].quiet and not a.quiet)
 	check("agents: no agent, no cell", lanes["/w/c"] == nil)
 	local day = 86400
-	local function past(sessions: { C.PastSession }): Facts.Cell?
-		return cells_of("history", function(i: Facts.Inputs)
-			i.now, i.recent_s = 100 * day, 30 * day
+	local now = 100 * day
+	local function past(sessions: { C.PastSession }, lanes: { [string]: C.LayerLanes }?): Facts.Cell?
+		return cells_of("agents", function(i: Facts.Inputs)
+			i.now, i.recent_s = now, 30 * day
 			i.short_age = function(): string return "1h" end
 			i.past = { ["/w/a"] = sessions }
+			i.lanes = lanes
 		end)["/w/a"]
 	end
-	local now = 100 * day
 	local h = past({ { file = "a", title = "Last", at = now - 3600 }, { file = "b", title = "Old", at = now - 3 * day }, { file = "c", title = "Older", at = now - 20 * day } }) :: Facts.Cell
-	check("history: the last session, then how many older", h.bits[1].text == "1h" and h.bits[2].text == "Last" and h.bits[3].text == "2 older" and not h.quiet and h.weight == 0)
-	check("history: sessions per day over the last week, oldest first", table.concat(h.vals.week, ",") == "0,0,0,1,0,0,1", table.concat(h.vals.week, ","))
-	check("history: quiet when the last session is older than recent_s", (past({ { file = "a", title = "x", at = now - 40 * day } }) :: Facts.Cell).quiet)
-	check("history: only folders with a project card", cells_of("history", function(i: Facts.Inputs)
+	check("past: the last session, then how many older", h.bits[1].text == "1h" and h.bits[2].text == "Last" and h.bits[3].text == "2 older" and not h.quiet and h.weight == 0)
+	check("past: sessions per day over the last week, oldest first", table.concat(h.vals.week, ",") == "0,0,0,1,0,0,1" and h.vals.n == 3, table.concat(h.vals.week, ","))
+	check("past: quiet when the last session is older than recent_s", (past({ { file = "a", title = "x", at = now - 40 * day } }) :: Facts.Cell).quiet)
+	local both = past({ { file = "a", title = "Last", at = now - 3600 } }, { ["/w/a"] = { needs = 0, working = 0, idle = 1 } }) :: Facts.Cell
+	local texts2: { string } = {}
+	for _, b in both.bits do table.insert(texts2, b.text) end
+	check("agents and past: the lanes, then the last session", table.concat(texts2, "|") == "1 idle|1h|Last", table.concat(texts2, "|"))
+	check("agents and past: a recent closed session keeps idle agents loud", not both.quiet)
+	local old = past({ { file = "a", title = "x", at = now - 40 * day } }, { ["/w/a"] = { needs = 0, working = 0, idle = 1 } }) :: Facts.Cell
+	check("agents and past: idle agents and an old session are quiet", old.quiet)
+	check("past: only folders with a project card", cells_of("agents", function(i: Facts.Inputs)
 		i.past = { ["/elsewhere"] = { { file = "a", title = "x", at = NOW } } }
 	end)["/elsewhere"] == nil)
 end

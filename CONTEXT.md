@@ -125,7 +125,7 @@ _Avoid_: ownership, responsibility (alone)
 
 **Layer**:
 One kind of fact about every project, with two sides: a source supplies it
-(Simul's own agents and past sessions, Git, Forge, or a layer provider that
+(Simul's own agents with their past sessions, Git, Forge, or a layer provider that
 you install), and you turn it on with its chip to see it, as a row or a
 widget on each project card or as its own card. As in a map, you add layers
 from sources and choose which ones show. Repos is a chip too, but it adds
@@ -133,8 +133,10 @@ folders, not facts about them.
 _Avoid_: lens (Tern's command lenses), integration, source (alone), plugin
 
 **Layer source**:
-What supplies one layer: Simul itself for Agents, History, Git, Forge and
-Repos, or a layer provider. Every source answers in one shape, facts by
+What supplies one layer: Simul itself for Agents (live agents and past
+sessions: an exited agent is the same work, so it is no layer of its own),
+Git, Health, Context, Forge and Repos, or a layer provider. Every source
+answers in one shape, facts by
 folder (`lib/layer_sources.luau`).
 _Avoid_: integration, plugin, provider (only for the programs you install)
 

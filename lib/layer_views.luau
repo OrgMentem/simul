@@ -28,8 +28,8 @@ local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
 LayerViews.MAX_FACTS = Limits.COUNT
 -- Simul's own slot entries start with `-`, which no fact id can (a
 -- provider's col ids are a-z, 0-9 and _, lib/layers.luau).
--- A row's pseudo fact for a layer that draws lines of its own (agents'
--- lines, history's last session).
+-- A row's pseudo fact for a layer that draws lines of its own (Agents'
+-- agent lines).
 LayerViews.LINES = "-lines"
 -- A provider that names no facts of its own (`view.facts`): its bits as it
 -- gives them, as one fact.
@@ -90,17 +90,18 @@ function LayerViews.opts(ui: any, id: string): { [string]: string }?
 end
 
 -- Where each of a layer's facts shows on a project card. Your choice, else
--- the layer's: its `view.head` in the header and its `view.facts` (or its
--- own bits, OWN; or its lines) in a row; a layer that suggests the header
--- line (`view.place = "line"`) has no row, and its facts go in the header
--- unless it names `view.head`; one that suggests `off` shows nothing. A
--- place saved before 0.196.0 is your choice over all of that, slot by slot
--- until you set that slot. `col` needs id, own_rows and view.
+-- the layer's: its `view.head` in the header and its `view.row` in a row,
+-- else its `view.facts` (or its own bits, OWN; or its lines); a layer that
+-- suggests the header line (`view.place = "line"`) has no row, and its
+-- facts go in the header unless it names `view.head`; one that suggests
+-- `off` shows nothing. A place saved before 0.196.0 is your choice over all
+-- of that, slot by slot until you set that slot. `col` needs id, own_rows
+-- and view.
 export type Slots = { head: { string }, row: { string }, mine: boolean }
 function LayerViews.slots(ui: any, col: any): Slots
 	local mine = mine_of(ui, col.id)
 	local facts: { string } = col.view.facts or { LayerViews.OWN }
-	local row: { string } = if col.own_rows then { LayerViews.LINES } else facts
+	local row: { string } = col.view.row or (if col.own_rows then { LayerViews.LINES } else facts)
 	local head: { string } = col.view.head or {}
 	local saved = if mine ~= nil then mine.place else nil
 	if saved == "off" or (saved == nil and col.view.place == "off") then
@@ -127,13 +128,16 @@ function LayerViews.slots(ui: any, col: any): Slots
 end
 
 -- The facts on a layer card: the row's picks except its lines and buttons
--- (a col of kind `action`: Agents' new agent), else the layer's
--- suggestions. Lists and tables with neither show all non-trend values (a
--- bits-only layer: its own facts); bars keep the suggested bar.
+-- (a col of kind `action` or `line`: Agents' new agent and last-session
+-- line), else the layer's suggestions. Lists and tables with neither show
+-- all non-trend values (a bits-only layer: its own facts); bars keep the
+-- suggested bar.
+local NO_FACT: { [string]: boolean } = { action = true, line = true }
+LayerViews.NO_FACT = NO_FACT
 function LayerViews.row_facts(row: { string }, suggested: { string }?, cols: { any }, every: boolean?): { string }
 	local skip: { [string]: boolean } = { [LayerViews.LINES] = true }
 	for _, c in cols do
-		if c.kind == "action" then skip[c.id] = true end
+		if NO_FACT[c.kind or ""] then skip[c.id] = true end
 	end
 	local facts: { string } = {}
 	for _, id in row do
@@ -146,7 +150,7 @@ function LayerViews.row_facts(row: { string }, suggested: { string }?, cols: { a
 	if #cols == 0 then return { LayerViews.OWN } end
 	local all: { string } = {}
 	for _, c in cols do
-		if c.kind ~= "trend" and c.kind ~= "action" then table.insert(all, c.id) end
+		if c.kind ~= "trend" and not NO_FACT[c.kind or ""] then table.insert(all, c.id) end
 	end
 	return all
 end
@@ -263,6 +267,51 @@ end
 -- A saved order as it came back: layer ids, or nil.
 function LayerViews.read_order(v: any): { string }?
 	return if type(v) == "table" then ids_of(v) else nil
+end
+
+-- The shape of the saved views: 2 since 0.221.0, when Agents took in
+-- History (LayerViews.fold_history).
+LayerViews.SCHEMA = 2
+
+local function same(a: { string }, b: { string }): boolean
+	if #a ~= #b then return false end
+	for i, id in a do
+		if b[i] ~= id then return false end
+	end
+	return true
+end
+
+-- Views saved before SCHEMA 2 had a History layer: its last-session line is
+-- now Agents' `session` row entry and its facts are Agents' facts. Agents
+-- keeps what you saw: History's header facts join Agents' header, and the
+-- last-session line stays in Agents' row unless History was off
+-- (`history_off`) or its row left the line out. History's view and its place
+-- in your order go; a slot equal to Agents' own is not kept as yours.
+function LayerViews.fold_history(ui: any, history_off: boolean)
+	local old_agents = LayerViews.slots(ui, { id = "agents", own_rows = true, view = { facts = { "needs", "working", "idle" }, head = { "new" } } })
+	local old_history = LayerViews.slots(ui, { id = "history", own_rows = true, view = { place = "row", facts = { "last", "title", "older" } } })
+	local head = table.clone(old_agents.head)
+	local row = table.clone(old_agents.row)
+	if not history_off then
+		for _, id in old_history.head do
+			if not table.find(head, id) and #head < LayerViews.MAX_FACTS then table.insert(head, id) end
+		end
+		if table.find(old_history.row, LayerViews.LINES) then table.insert(row, "session") end
+	end
+	local views = ui.layer_views or {}
+	local mine: Choice = views.agents or {}
+	mine.place = nil
+	mine.head = if same(head, { "new" }) then nil elseif #head == 0 then { NONE } else head
+	mine.row = if same(row, { LayerViews.LINES, "session" }) then nil elseif #row == 0 then { NONE } else row
+	views.history = nil
+	views.agents = if next(mine :: any) ~= nil then mine else nil
+	ui.layer_views = if next(views) ~= nil then views else nil
+	local order = ui.layer_order
+	local at = if order ~= nil then table.find(order, "history") else nil
+	if at ~= nil then
+		table.remove(order, at)
+		if #order == 0 then ui.layer_order = nil end
+	end
 end
 
 return LayerViews

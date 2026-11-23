@@ -121,7 +121,7 @@ sheet, uncheck **Header** to remove it, or check **Row** for a
 ## Layers
 
 A layer is one kind of fact about every project, such as its Git state or
-its open pull requests. Agents, History, Git, Health, Context and Forge
+its open pull requests. Agents, Git, Health, Context and Forge
 come with Simul. A [layer provider](../reference/layer-providers.md) that
 you install adds its own layer. Only available sources have a layer, and
 Simul remembers your choices.
@@ -130,22 +130,23 @@ Select **Layers** in the bottom row to see the layers' chips. They stand in a
 column at the bottom right, over that row, in the layers' order, and the cards stay in sight.
 On a narrow screen, select the floating layers button above the bottom
 row; its number counts the layers that are on, and the chips rise above
-it. Select a chip's name to turn its layer on or off. Agents and History
-are on until you turn them off.
+it. Select a chip's name to turn its layer on or off. Agents is on until
+you turn it off.
 
 Select **Reorder** under the chips to change the order. Each chip gets `↑`
 and `↓` in a short grey part at its outer end (on a phone, on your
 thumb's side); the chip stays where it is until you move it. Select
 **Done** (or press `Esc`) when you finish. The one order sets the widgets
-beside the name, the agent lines, rows and last session line on a project
-card, the cards by layer and the chips. To give the widgets beside the name
+beside the name, the agent lines and rows on a project card, the cards by
+layer and the chips. To give the widgets beside the name
 an order of their own, use the [layout file](../reference/layout-file.md).
 
-- **agents** shows the project's agents: on a card, one line for each agent
-  (as above). Its facts count the agents that need you, work, or are idle.
-  Its **New agent** fact is a button, not a count (see
+- **agents** shows the project's agents and its past sessions: on a card,
+  one line for each agent (as above), then the last past session line.
+  Its facts count the agents that need you, work, or are idle, and give the
+  last past session's age and title and how many sessions are older. Its
+  **New agent** fact is a button, not a count (see
   [Start an agent](#start-an-agent)).
-- **history** shows the last past session and how many are older.
 - **git** shows a non-default branch, `●N` changed files (including
   untracked files), and `↑N` commits to push. Zero counts stay hidden.
   Changes take the warning colour when no agent works in the project.
@@ -215,8 +216,8 @@ layer's sheet. Its rows:
   header. The header shows up to four facts on one line. Select **+N**
   to show the remaining facts below it. Check **Row** to show a fact in the layer's row
   and in cards by layer. A fact can be in both places.
-  Agents and History also offer their own lines (agent lines, the
-  last session line). With no box checked, the layer is not on project
+  Agents also offers its own lines: the agent lines and the last session
+  line. With no box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
 - The columns row sets the layer's card in cards by layer: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card
@@ -264,8 +265,8 @@ too.
 Selecting a line opens the project page unless the provider chooses an action for that folder or item, such as opening a file.
 Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts
-projects with only idle agents there; History puts projects without a
-session in the last 30 days there; Git puts a
+projects with only idle agents and no session in the last 30 days there;
+Git puts a
 branch alone, or changes an agent is working on, there; Forge puts issues
 without a pull request there. A provider marks its own quiet projects.
 

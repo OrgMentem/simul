@@ -21,15 +21,17 @@ local Probe = require("./probe")
 local Layers = {}
 
 -- The built-in layers (lib/layer_sources.luau); no provider may take their
--- names. `OWN`: the ones drawn from Simul's own state (the agents by lane,
--- the past sessions), on until their chip turns them off
+-- names, nor `history` (a built-in until 0.221.0, which saved views may
+-- still name). `OWN`: the ones drawn from Simul's own state (the agents by
+-- lane and the past sessions), on until their chip turns them off
 -- (`ui.layers_off`); the others are chips a roster turns on (`ui.layers`).
 local BUILTIN_SET: { [string]: boolean } = {}
+local RETIRED: { [string]: boolean } = { history = true }
 Layers.OWN = {} :: { [string]: boolean }
 for _, src in Sources.BUILTIN do
 	if src.default_on then Layers.OWN[src.id] = true else BUILTIN_SET[src.id] = true end
 end
--- A past session within this many seconds is not quiet in the History layer.
+-- A past session within this many seconds keeps the Agents layer loud.
 Layers.RECENT_S = 30 * 86400
 -- Provider request safety and the built-in readers' per-run budgets.
 Layers.MAX_DIRS = 1000
@@ -90,7 +92,7 @@ local last_options: { [string]: { [string]: string } } = {}
 
 -- Provider ids cannot take a built-in name or the host's `repos` poll flag.
 function Layers.valid_id(name: any): boolean
-	return type(name) == "string" and name ~= "repos" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name] and not Layers.OWN[name]
+	return type(name) == "string" and name ~= "repos" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_-]*$") ~= nil and not BUILTIN_SET[name] and not Layers.OWN[name] and not RETIRED[name]
 end
 
 -- Whether a roster may save or toggle chip `name`: a built-in, or a provider

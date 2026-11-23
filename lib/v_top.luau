@@ -58,11 +58,11 @@ end
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }
 
 -- Layers add project facts only; each roster remembers its own choices.
--- The chips follow the layers' order (Facts.sources): yours, else Agents
--- and History, git, the layer providers that answered in id order
--- (docs/reference/layer-providers.md), forge where this machine can read
--- one (gh, a Forgejo token or a provider that fills it). Agents and
--- History are on until turned off. The chips live behind the layers button
+-- The chips follow the layers' order (Facts.sources): yours, else Agents,
+-- git, the layer providers that answered in id order
+-- (docs/reference/layer-providers.md), Health, Context, forge where this
+-- machine can read one (gh, a Forgejo token or a provider that fills it).
+-- Agents is on until turned off. The chips live behind the layers button
 -- (Top.layers, and the phone's floating button, lib/v_layer_sheet.luau).
 function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	local layers = ctx.layers

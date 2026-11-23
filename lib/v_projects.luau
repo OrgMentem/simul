@@ -192,7 +192,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 	end
 	table.sort(folders)
 	columns_ctx = ctx
-	-- Agents and History are on until their chip turns them off.
+	-- Agents is on until its chip turns it off.
 	local on: { [string]: boolean } = table.clone(ctx.ui.layers or {})
 	for name in ctx.ui.layers_off or {} do on[name] = false end
 	columns_of = Facts.columns({
@@ -233,9 +233,14 @@ local function new_agent_slots(ctx: C.ViewCtx): (boolean, boolean)
 end
 
 -- Whether a lines section draws the agent lines (its row may hold only the
--- new-agent line).
+-- new-agent line or the last-session line).
 local function agent_lines(col: Facts.Column): boolean
 	return table.find(col.slots.row, LayerViews.LINES) ~= nil
+end
+
+-- Whether Agents' row holds the last-session line (Sources.SESSION_LINE).
+local function session_row(col: Facts.Column): boolean
+	return table.find(col.slots.row, Sources.SESSION_LINE) ~= nil
 end
 
 -- A cell's facts: each bit's class names its kind (`is-branch`, `is-dirty`,
@@ -337,15 +342,15 @@ end
 
 -- What a project card draws under its header, one section per layer in the
 -- layers' order (lib/layer_views.luau): a layer whose row slot holds its own
--- lines (Agents' agent lines, History's last-session line) draws them
--- (`lines`); any other layer with facts there draws a row, whatever its
--- cell's quiet (quiet folds lines only in cards by layer).
+-- lines (Agents' agent lines, its new-agent line, its last-session line)
+-- draws them (`lines`); any other layer with facts there draws a row,
+-- whatever its cell's quiet (quiet folds lines only in cards by layer).
 type Section = { col: Facts.Column, cell: Facts.Cell?, lines: boolean }
 local function sections(cwd: string?, ctx: C.ViewCtx): { Section }
 	local out: { Section } = {}
 	for _, col in columns(ctx) do
 		if col.slots == nil then continue end
-		if col.own_rows and (agent_lines(col) or table.find(col.slots.row, Sources.NEW_AGENT) ~= nil) then
+		if col.own_rows and (agent_lines(col) or session_row(col) or table.find(col.slots.row, Sources.NEW_AGENT) ~= nil) then
 			table.insert(out, { col = col, lines = true })
 			continue
 		end
@@ -450,15 +455,14 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 				local count, more = Shapes.visible_items(s.col.id, cwd, #s.cell.items, ctx.ui)
 				h += (count + (if more then 1 else 0)) * HEIGHT.item
 			end
-		elseif s.col.id == "agents" then
+		else
 			if agent_lines(s.col) then
 				for _, agent in box.rows do
 					h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
 				end
 			end
 			if cwd ~= nil and table.find(s.col.slots.row, Sources.NEW_AGENT) ~= nil then h += HEIGHT.line end
-		else
-			h += past_count(box.project, ctx) * HEIGHT.line
+			if session_row(s.col) then h += past_count(box.project, ctx) * HEIGHT.line end
 		end
 	end
 	h += #resumes_of(box.project, ctx) * HEIGHT.line
@@ -887,7 +891,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local cwd = project.cwd
 	local after_agents = false
 	for _, s in sections(cwd, ctx) do
-		if s.lines and s.col.id == "agents" then
+		if s.lines then
 			if agent_lines(s.col) then
 				for i, agent in box.rows do
 					local d = if at ~= nil then i - at else nil
@@ -902,10 +906,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			if new_row and new_here ~= nil then
 				table.insert(children, new_line(new_here, C.project_label(ctx.settings, project.name)))
 			end
-		elseif s.lines then
 			-- The last line's distance: past the card's last agent line.
 			local sessions = past_of(project, ctx)
-			if #sessions > 0 and cwd ~= nil then
+			if session_row(s.col) and #sessions > 0 and cwd ~= nil then
 				local button = if #sessions > 1 then older_button(cwd, #sessions - 1) else nil
 				table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil and after_agents then #box.rows - at + 1 else nil))
 			end
@@ -1070,13 +1073,13 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		end
 		local cwd = box.project.cwd
 		for _, s in sections(cwd, ctx) do
-			if s.lines and s.col.id == "agents" then
-				if not agent_lines(s.col) then continue end
-				for _, agent in box.rows do
-					table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
+			if s.lines then
+				if agent_lines(s.col) then
+					for _, agent in box.rows do
+						table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
+					end
 				end
-			elseif s.lines then
-				local last = past_of(box.project, ctx)[1]
+				local last = if session_row(s.col) then past_of(box.project, ctx)[1] else nil
 				if last ~= nil then
 					table.insert(out, { file = last.file, path = box_path(box, C.path_past(box.col, box.index)), box = box.index })
 				end

@@ -21,7 +21,7 @@ to reload anything.
 
 | Field | Meaning |
 | --- | --- |
-| `header_order` | The order of the widgets beside a project's name on its card. Name layers by id: `agents`, `history`, `git`, `health`, `context`, `forge`, or a [layer provider's](layer-providers.md) id. The layers you name come first, in your order. The other layers follow in the layers' order. An empty list, `null`, or no field uses the layers' order. |
+| `header_order` | The order of the widgets beside a project's name on its card. Name layers by id: `agents`, `git`, `health`, `context`, `forge`, or a [layer provider's](layer-providers.md) id. The layers you name come first, in your order. The other layers follow in the layers' order. An empty list, `null`, or no field uses the layers' order. |
 
 The layers' order, which you set with **Reorder** under the layers' chips,
 still orders the rows on a project card, the cards by layer and the chips

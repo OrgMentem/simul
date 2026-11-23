@@ -1,7 +1,7 @@
 --!strict
 -- The layer seam (dev/composable-projects-view.md, "The seam"): every layer
 -- of the projects view is a source with one shape, the built-ins (agents,
--- history, git, forge) and each layer provider alike. A source names
+-- git, forge) and each layer provider alike. A source names
 -- its chip, says where project cards may show it, and answers facts by
 -- folder in the shape a provider's JSON answer has
 -- (docs/reference/layer-providers.md), so Facts.columns only merges answers.
@@ -9,7 +9,7 @@
 --
 -- What the built-ins still do that the provider contract cannot say yet:
 -- a fact's `act`; ready facts by id (`parts`); `default_on` and `own_rows`
--- (agents, history); an answer's `notes`.
+-- (agents); an answer's `notes`.
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
 
@@ -116,46 +116,45 @@ local function bits_of(parts: { [string]: Bit }, order: { string }): { Bit }
 	return out
 end
 
--- Agents: the counts by lane. Quiet: nothing needs you and nothing works.
--- Nil with no agent. `new` is no count: the button that opens the new-agent
--- form in the project's primary folder (lib/v_projects.luau draws it in the
--- header or as the last agent line), in the header by default.
-local AGENT_FACTS = { "needs", "working", "idle" }
+-- Agents: the counts by lane, then the last closed session's age and
+-- title, how many older, and sessions per day over the last 7 days (oldest
+-- first; History, its own layer until 0.221.0). Past sessions count only in
+-- folders with a project card. Quiet: nothing needs you, nothing works and
+-- no session in `recent_s`. Nil with no agent and no past session. `new`
+-- and `session` are no counts: the button that opens the new-agent form in
+-- the project's primary folder (lib/v_projects.luau draws it in the header
+-- or as a line after the agent lines), in the header by default; and the
+-- last-session line, in the row by default.
+local AGENT_FACTS = { "needs", "working", "idle", "last", "title", "older" }
 Sources.NEW_AGENT = "new"
-local function agents_fact(n: Lanes): Fact?
+Sources.SESSION_LINE = "session"
+local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
 	local parts: { [string]: Bit } = {}
-	if n.needs > 0 then parts.needs = { text = tostring(n.needs) .. " need you", tone = "warn" } end
-	if n.working > 0 then parts.working = { text = tostring(n.working) .. " working", tone = "accent" } end
-	if n.idle > 0 then parts.idle = { text = tostring(n.idle) .. " idle" } end
+	local needs, working, idle = if n ~= nil then n.needs else 0, if n ~= nil then n.working else 0, if n ~= nil then n.idle else 0
+	if needs > 0 then parts.needs = { text = tostring(needs) .. " need you", tone = "warn" } end
+	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "accent" } end
+	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle" } end
+	local titles: { string } = {}
+	if needs + working + idle > 0 then table.insert(titles, string.format("%d need you · %d working · %d idle", needs, working, idle)) end
+	local week = table.create(7, 0)
+	local last = sessions[1]
+	if last ~= nil then
+		for _, s in sessions do
+			local day = 7 - math.floor(math.max(now - s.at, 0) / 86400)
+			if day >= 1 then week[day] += 1 end
+		end
+		parts.last = { text = age(last.at) }
+		parts.title = { text = last.title }
+		if #sessions > 1 then parts.older = { text = tostring(#sessions - 1) .. " older" } end
+		table.insert(titles, string.format("Last session: %s · %d in all", last.title, #sessions))
+	end
 	local bits = bits_of(parts, AGENT_FACTS)
 	if #bits == 0 then return nil end
 	return {
 		bits = bits,
-		title = string.format("%d need you · %d working · %d idle", n.needs, n.working, n.idle),
-		quiet = n.needs == 0 and n.working == 0,
-		vals = { needs = n.needs, working = n.working, idle = n.idle },
-		parts = parts,
-	}
-end
-
--- History: the last session's age and title, how many older, and sessions
--- per day over the last 7 days (oldest first). Quiet: none in `recent_s`.
-local HISTORY_FACTS = { "last", "title", "older" }
-local function history_fact(sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
-	local last = sessions[1]
-	if last == nil then return nil end
-	local week = table.create(7, 0)
-	for _, s in sessions do
-		local day = 7 - math.floor(math.max(now - s.at, 0) / 86400)
-		if day >= 1 then week[day] += 1 end
-	end
-	local parts: { [string]: Bit } = { last = { text = age(last.at) }, title = { text = last.title } }
-	if #sessions > 1 then parts.older = { text = tostring(#sessions - 1) .. " older" } end
-	return {
-		bits = bits_of(parts, HISTORY_FACTS),
-		title = string.format("Last session: %s · %d in all", last.title, #sessions),
-		quiet = now - last.at > recent_s,
-		vals = { n = #sessions, week = week },
+		title = table.concat(titles, " · "),
+		quiet = needs == 0 and working == 0 and (last == nil or now - last.at > recent_s),
+		vals = { needs = needs, working = working, idle = idle, n = #sessions, week = week },
 		parts = parts,
 	}
 end
@@ -197,47 +196,39 @@ local AGENTS: Source = {
 	id = "agents",
 	label = "Agents",
 	icon = "users",
-	title = "The agents in each project",
+	title = "The agents in each project, and its past sessions",
 	default_on = true,
 	own_rows = true,
-	wants = { "lanes" },
+	wants = { "lanes", "past", "carded" },
 	shown = always,
 	answer = function(ctx: Context): Answer?
 		local dirs: { [string]: Fact } = {}
-		for cwd, n in ctx.lanes or {} do
-			dirs[cwd] = agents_fact(n)
+		local lanes = ctx.lanes or {}
+		local past = ctx.past or {}
+		local none: { C.PastSession } = {}
+		local function add(cwd: string)
+			if dirs[cwd] ~= nil then return end
+			local sessions = if ctx.carded(cwd) then past[cwd] or none else none
+			dirs[cwd] = agents_fact(lanes[cwd], sessions, ctx.now, ctx.recent_s, ctx.short_age)
 		end
-		local cols = { { id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" } }
-		local fact_cols = table.clone(cols)
-		table.insert(fact_cols, { id = Sources.NEW_AGENT, label = "New agent", kind = "action" })
+		for cwd in lanes do add(cwd) end
+		for cwd in past do add(cwd) end
+		local cols = {
+			{ id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
+			{ id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" },
+		}
+		local fact_cols = {
+			{ id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
+			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
+			{ id = Sources.SESSION_LINE, label = "Last session line", kind = "line" },
+			{ id = "last", label = "Last session" }, { id = "title", label = "Title" }, { id = "older", label = "Older" },
+		}
 		return {
 			cols = cols,
 			fact_cols = fact_cols,
-			-- The new-agent button starts in the header (user, 2026-11-22).
-			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = { Sources.NEW_AGENT } },
-			dirs = dirs,
-		}
-	end,
-}
-
-local HISTORY: Source = {
-	id = "history",
-	label = "History",
-	icon = "history",
-	title = "Past sessions in each project's folder",
-	default_on = true,
-	own_rows = true,
-	wants = { "past", "carded" },
-	shown = always,
-	answer = function(ctx: Context): Answer?
-		local dirs: { [string]: Fact } = {}
-		for cwd, sessions in ctx.past or {} do
-			if ctx.carded(cwd) then dirs[cwd] = history_fact(sessions, ctx.now, ctx.recent_s, ctx.short_age) end
-		end
-		return {
-			cols = { { id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" } },
-			fact_cols = { { id = "last", label = "Last session" }, { id = "title", label = "Title" }, { id = "older", label = "Older" } },
-			view = { shape = "list", bar = "n", place = "row", facts = HISTORY_FACTS },
+			-- The new-agent button starts in the header (user, 2026-11-22);
+			-- the last-session line after the agent lines.
+			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = { Sources.NEW_AGENT }, row = { LayerViews.LINES, Sources.SESSION_LINE } },
 			dirs = dirs,
 		}
 	end,
@@ -307,7 +298,7 @@ local HEALTH = HealthLayers.HEALTH :: Source
 local CONTEXT = HealthLayers.CONTEXT :: Source
 
 -- The built-ins, in their order; their ids are no provider's to take.
-Sources.BUILTIN = { AGENTS, HISTORY, GIT, HEALTH, CONTEXT, FORGE } :: { Source }
+Sources.BUILTIN = { AGENTS, GIT, HEALTH, CONTEXT, FORGE } :: { Source }
 
 -- The providers a `refresh` action asked to run now, by id (the host runs
 -- each at once: Layers.kicked).
@@ -345,9 +336,9 @@ function Sources.kicked(id: string): boolean
 end
 
 -- Every layer in the order the chips and the views show them: agents,
--- history, git, the providers by id, health, context, forge.
+-- git, the providers by id, health, context, forge.
 function Sources.list(layers: C.Layers?): { Source }
-	local out: { Source } = { AGENTS, HISTORY, GIT }
+	local out: { Source } = { AGENTS, GIT }
 	for _, p in if layers ~= nil then layers.providers else {} do
 		table.insert(out, Sources.provider(p))
 	end

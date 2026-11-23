@@ -1360,7 +1360,7 @@ export type Ui = {
 	-- The projects view's layer chips that are on (git, forge and the
 	-- providers' ids). Saved.
 	layers: { [string]: boolean }?,
-	-- Agents and History (Layers.OWN), while their chip has turned them off.
+	-- Agents (Layers.OWN), while its chip has turned it off.
 	-- Saved.
 	layers_off: { [string]: boolean }?,
 	-- Each layer's facts in the header and in its row, its card in cards by
@@ -2120,7 +2120,9 @@ export type LayerAction = { kind: string, label: string, icon: string?, title: s
 export type LayerItem = { key: string, text: string, sub: string?, tone: string?, tap: LayerAction?, actions: { LayerAction }? }
 export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
-export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, mark: { value: number, label: string }? }
+-- `row`: a built-in's suggested row slot (Agents: its agent lines and its
+-- last-session line); a provider cannot set it (lib/layers.luau view_of).
+export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, row: { string }?, mark: { value: number, label: string }? }
 export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, tap: LayerAction?, actions: { LayerAction }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {

@@ -169,7 +169,7 @@ end
 local LIST_VIEW: C.LayerView = { shape = "list" }
 
 -- Every source in your order (LayerViews.ordered), else the sources' own
--- (Sources.list): agents, history, git, the providers by id, forge.
+-- (Sources.list): agents, git, the providers by id, health, context, forge.
 function Facts.sources(layers: any, ui: any): { Sources.Source }
 	local list = Sources.list(layers)
 	local ids: { string } = {}

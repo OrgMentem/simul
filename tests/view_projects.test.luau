@@ -578,6 +578,20 @@ do
 	check("past: the unknown project has none", unknown_box ~= nil and Fake.by_key(unknown_box :: Fake.Node, "past") == nil)
 	check("past: no past sessions at all, no last line anywhere", #Fake.by_class(sample_root, "ar-ppast") == 0)
 	check("past: the last line's path, for the reveal", last ~= nil and Fake.path(past_root, C.path_past(col_of(past_root, i_ledger), i_ledger)) == last)
+	-- The last line is Agents' `session` row entry: out of the row, no last
+	-- line and no j/k stop; with the new-agent line, it comes after that.
+	local no_session = past_ctx()
+	no_session.ui.layer_views = { agents = { row = { "-lines" } } }
+	local no_session_root = tree(no_session)
+	local no_files = 0
+	for _, entry in Projects.order(no_session) do
+		if entry.file ~= nil then no_files += 1 end
+	end
+	check("past: Agents' row without the last-session line draws none, and agent lines stay", #Fake.by_class(no_session_root, "ar-ppast") == 0 and no_files == 0 and #Fake.by_class(no_session_root, "ar-lamp") > 0)
+	local with_new = past_ctx()
+	with_new.ui.layer_views = { agents = { row = { "-lines", "new", "session" } } }
+	local new_kids = (Fake.path(tree(with_new), box_path(past_root, i_ledger)) :: Fake.Node).c or {}
+	check("past: the last-session line comes after the new-agent line", #new_kids >= 2 and new_kids[#new_kids].p.key == "past" and new_kids[#new_kids - 1].p.key == "new")
 
 	-- j/k: each card's agents, then its last line.
 	local order = Projects.order(past_ctx())
@@ -1130,7 +1144,7 @@ do
 		check("layers: the cursor's row draws as the cursor", Fake.has_class(row_of("tracker") :: Fake.Node, "is-cursor") and not Fake.has_class(row_of("forge") :: Fake.Node, "is-cursor"))
 		ctx.ui.cursor_file = nil
 		-- Your order moves the agent lines among the rows, for j/k as on the card.
-		ctx.ui.layer_order = { "tracker", "agents", "history", "git", "forge", "repos" }
+		ctx.ui.layer_order = { "tracker", "agents", "git", "forge", "repos" }
 		ids = {}
 		tree(ctx)
 		for _, entry in Projects.order(ctx) do table.insert(ids, entry.file or tostring(entry.pane)) end
@@ -1166,7 +1180,7 @@ do
 	check("layers: closing the disclosure removes the fifth fact", Fake.by_key(tree(ctx), "widgets") == nil)
 	ctx.ui.layer_views.forge.head = { "pr" }
 	check("layers: an emptied row draws no row; a fact can be in both", row_of("tracker") == nil and labels_of(row_of("forge")) == "2 PRs|2 issues")
-	ctx.ui.layer_order = { "agents", "history", "git", "forge", "tracker", "repos" }
+	ctx.ui.layer_order = { "agents", "git", "forge", "tracker", "repos" }
 	widgets = Fake.by_key(head(), "preview") :: Fake.Node
 	check("layers: your order moves the header widgets", widgets.c[1].p.key == "preview-forge" and widgets.c[2].p.key == "preview-tracker")
 	ctx.ui.layer_views = { tracker = { place = "off" } }
@@ -1186,15 +1200,15 @@ do
 		return table.concat(out, ",")
 	end
 	ctx.ui.layers.git = true
-	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,history,git,forge,health,context", names())
+	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,git,forge,health,context", names())
 	ctx.layers.providers = { tracker }
-	check("layers: the list follows your order; the rest keep theirs", names() == "agents,history,git,forge,tracker,health,context", names())
+	check("layers: the list follows your order; the rest keep theirs", names() == "agents,git,forge,tracker,health,context", names())
 	ctx.ui.layer_order = nil
-	check("layers: agents and history lead, a provider sits after git, before health, context and forge", names() == "agents,history,git,tracker,health,context,forge", names())
+	check("layers: agents leads, a provider sits after git, before health, context and forge", names() == "agents,git,tracker,health,context,forge", names())
 	local button = Fake.by_key(Top.layers(ctx), "Layers") :: Fake.Node
-	check("layers: the top row counts only the visible layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("5", 1, true) ~= nil)
+	check("layers: the top row counts only the visible layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("4", 1, true) ~= nil)
 	ctx.layers.have = { forge = false }
-	check("layers: the list leaves out forge with no source", names() == "agents,history,git,tracker,health,context", names())
+	check("layers: the list leaves out forge with no source", names() == "agents,git,tracker,health,context", names())
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
 	ctx.ui.layer_views = { git = { head = { "branch" } } }

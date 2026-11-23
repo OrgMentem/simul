@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.220.1
+
+- **The phone's floating layers button takes the chips' lighter shade**
+  (user, 2026-11-23: "it blends in with the bg … the x to close should
+  be the same shade, not blue accent"). Closed, it had the card fill
+  (`--ar-surface`) and sat in the cards; open, its × was on the accent
+  tint. Now it has the chips' `--chip-bg` over the panel colour in both
+  states, and the × is the text colour (`layers.css` `.ar-lfab`).
+- **Checks.** Fixture sandbox at 390 × 844 in the phone shell, dark and
+  light, closed and open: the button stands off the cards and matches
+  the chips above it.
+
 ## Changes in 0.220.0
 
 - **Cards by layer lose their bands too, and project cards get their

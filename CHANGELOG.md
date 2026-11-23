@@ -16,14 +16,16 @@
     after omp's own retries: a Simul note with omp's error and the
     worker's pane, which asks the lead to retry, go on, or tell you when
     only you can fix the cause (a sign-in, a quota, an outage). The
-    worker moves to idle once the lead has it. A turn that you stopped
-    reports nothing. When the lead cannot take the report, the worker
-    stays in needs you as before.
+    worker moves to idle once the lead has it. A turn that you stopped,
+    or whose retry you cancelled, reports nothing; a retry that you run
+    afterwards still reports its result. When the lead cannot take the
+    report, the worker stays in needs you as before.
 - **A report answers the lead's open task after a question.** When a
   lead answered a worker's question, the next report answered only the
   answer, so the task stayed open and the worker went to needs you as
-  **finished without replying**. A report now answers the lead's newest
-  request that still waits for a reply.
+  **finished without replying**. The worker's extension now links each
+  question to the task it asked about, and the report of the turn that
+  the answer starts answers that task.
 
 ## Changes in 0.213.0
 

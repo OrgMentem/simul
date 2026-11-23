@@ -64,7 +64,7 @@ const LIMIT = {
 	tools: 8,
 	stream_items: 60,
 	steers: 16, // turn.steers: another agent's messages omp took into the running turn, the newest kept (LIMIT.steers)
-	asks: 16, // requests that expect this agent's reply and have none yet, the newest kept (the report answers them)
+	asks: 16, // requests that expect this agent's reply and have none yet, and its own questions, the newest kept (the report answers them)
 	stream_text: 2000,
 	stream_think: 1200,
 	stream_title: 120,
@@ -1350,8 +1350,13 @@ class Feed {
 	say: string | null = null;
 	hands: Hand[] = [];
 	// Other agents' requests that expect a reply from this agent and got none
-	// in a hand yet: a later turn's report answers its sender's newest one.
+	// in a hand yet, and this agent's questions (hands that expect a reply,
+	// by id) with the request each one asked about: a turn that the answer to
+	// such a question started reports on that request (`task`).
 	asks: PromptEnv[] = [];
+	questions = new Map<string, string>();
+	// omp cancelled its retry of a failed request (you interrupted it): that failure is yours.
+	retryCancelled = false;
 	dialog: Dialog | null = null;
 	askId: string | null = null;
 	tool: { name: string; target: string | null } | null = null;
@@ -1451,6 +1456,7 @@ class Feed {
 		this.autoReason = null;
 		this.autoCompactionId = null;
 		this.retrying = false;
+		this.retryCancelled = false;
 		this.subs.clear();
 		this.spawns = [];
 		this.taskLines.clear();
@@ -1476,6 +1482,7 @@ class Feed {
 		this.say = null;
 		this.hands = [];
 		this.asks = [];
+		this.questions.clear();
 		this.dialog = null;
 		this.askId = null;
 		this.tool = null;
@@ -1575,6 +1582,7 @@ class Feed {
 			return;
 		}
 		this.#newReplies();
+		this.retryCancelled = false;
 		this.turnStarted = at;
 		this.prompt = clip(textOf(message.content), LIMIT.prompt);
 		this.answers = undefined;
@@ -1607,6 +1615,17 @@ class Feed {
 		this.asks = this.asks.filter(item => item.id !== env.id);
 		this.asks.push(env);
 		if (this.asks.length > LIMIT.asks) this.asks.shift();
+	}
+
+	// The request this turn works on, for its report: the prompt's own when
+	// it expects a reply, else the open request about which the prompt
+	// answers this agent's question.
+	task(): string | undefined {
+		const env = this.promptEnv;
+		if (env === undefined) return undefined;
+		if (env.expects_reply) return env.id;
+		const id = env.reply_to !== undefined ? this.questions.get(env.reply_to) : undefined;
+		return id !== undefined && this.asks.some(item => item.id === id) ? id : undefined;
 	}
 
 	#countCall(name: string, id: unknown): void {
@@ -1698,6 +1717,7 @@ class Feed {
 	}
 	#foldAssistant(message: Obj, at: number, entryId: string | null): void {
 		const stop = message.stopReason;
+		this.retryCancelled = false;
 		this.#observeCache(message, at);
 		this.writtenAt = at;
 		// The empty aborted message omp writes when it resumes a session whose
@@ -1887,6 +1907,11 @@ class Feed {
 			id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
 			...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
 		});
+		if (hand.expects_reply && hand.to === this.promptEnv?.from_pane) {
+			const task = this.task();
+			if (task !== undefined) this.questions.set(hand.id, task);
+			if (this.questions.size > LIMIT.asks) this.questions.delete(this.questions.keys().next().value as string);
+		}
 		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
 	}
 
@@ -3309,9 +3334,12 @@ export default function simulFeed(pi: FeedApi) {
 	});
 	main("auto_retry_start", f => {
 		f.retrying = true;
+		f.retryCancelled = false;
 	});
-	main("auto_retry_end", f => {
+	// omp's words for a retry that you interrupted during its wait.
+	main("auto_retry_end", (f, event) => {
 		f.retrying = false;
+		if (event.success === false && event.finalError === "Retry cancelled") f.retryCancelled = true;
 	});
 
 	on("session_shutdown", () => {
@@ -3372,58 +3400,68 @@ export default function simulFeed(pi: FeedApi) {
 
 	// The report (CONTEXT.md: report): a worker's turn that its parent started
 	// and that sent the parent nothing goes to the parent as its last message,
-	// a handoff that answers the parent's request: the turn's own, else the
-	// parent's newest request still open (a task whose question the parent
-	// answered in between). A turn that failed (stop "error", after omp's
-	// retries) reports the failure, so the parent hears of it instead of
-	// waiting. A turn you started reports to you (its card), and a leave makes
-	// every turn yours. The sender must still be the parent's session in the
-	// pane it wrote from (a pane that now runs another session sends none), a
-	// request your leave cancelled gets no answer, and work omp still holds (a
-	// queued message, a new turn, a retry) waits.
+	// a handoff that answers the parent's request (`Feed.task`: the turn's
+	// own, or the open request about which the parent answered the worker's
+	// question). A turn that failed (stop "error", after omp's retries)
+	// reports the failure, so the parent hears of it instead of waiting; a
+	// retry you cancelled leaves the failure to you, and a later result of the
+	// same turn (a retry you ran) still reports. A turn you started reports
+	// to you (its card), and a leave makes every turn yours. The sender must
+	// still be the parent's session in the pane it wrote from (a pane that now
+	// runs another session sends none), a request your leave cancelled gets no
+	// answer, and work omp still holds (a queued message, a new turn, a retry)
+	// waits.
 	const reportedTurns = new Set<string>();
+	const failureReports = new Set<string>(); // the failure reports sent: none counts as its turn's message to the parent
 	const sendReport = async (f: Feed, ctx: FeedCtx | undefined) => {
 		try {
 			const lineage = f.lineage;
 			const env = f.promptEnv;
 			const last = f.last;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
-			const busy = () => f.closed || f.agentActive || ctx?.hasPendingMessages?.() === true || f.promptEnv?.id !== env?.id;
 			if (sendHandoff === undefined || lineage === null || env === undefined || last === null || session === null) return;
 			const failed = last.stop === "error";
-			if ((!failed && (last.stop !== "stop" || last.raw.trim() === "")) || reportedTurns.has(env.id) || busy()) return;
+			const key = failed ? `${env.id}:failed` : env.id;
+			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent.
+			const stale = () => f.closed || f.agentActive || ctx?.hasPendingMessages?.() === true || f.promptEnv?.id !== env.id
+				|| f.last !== last || reportedTurns.has(key) || f.hands.some(hand => hand.to === env.from_pane && !failureReports.has(hand.id ?? ""));
+			if ((!failed && (last.stop !== "stop" || last.raw.trim() === "")) || stale()) return;
 			if (failed) {
 				// omp may retry the request: give it time to say so, and send nothing while it retries.
 				const { promise, resolve } = Promise.withResolvers<void>();
 				if (ctx?.setTimeout) ctx.setTimeout(resolve, FAILED_SETTLE_MS);
 				else setTimeout(resolve, FAILED_SETTLE_MS);
 				await promise;
-				if (f.retrying || f.last !== last || busy()) return;
+				if (f.retrying || f.retryCancelled || stale()) return;
 			}
 			const choice = reportsTo(lineage, session);
 			if (choice.to !== "parent" || choice.cancelled.includes(`id:${env.id}`)) return;
 			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
 			if (sender === undefined || !isOmp(sender) || sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return;
-			if (busy() || f.hands.some(hand => hand.to === env.from_pane)) return;
-			reportedTurns.add(env.id);
+			if (stale() || (failed && f.retryCancelled)) return;
+			reportedTurns.add(key);
 			const pane = process.env.TERN_PANE;
 			const cut = clip(last.raw, LIMIT.report);
 			const said = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${pane}]`;
 			const text = !failed ? said : simulNote(`This turn failed before it sent a result. omp's error: ${last.error ?? "none given"}. `
 				+ `Pane ${pane} shows the whole turn. Send that agent a handoff to retry or to go on, or tell the user if only the user can fix the cause `
 				+ `(a sign-in, a quota, an outage).`) + (last.raw.trim() === "" ? "" : `\nIts last text:\n${said}`);
-			const ask = env.expects_reply ? env
-				: f.asks.findLast(item => item.from_pane === env.from_pane && !choice.cancelled.includes(`id:${item.id}`));
+			const task = f.task();
+			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
 			const to = String(env.from_pane);
 			let sent: Obj | undefined;
 			try {
-				sent = obj(await sendHandoff({ to, text, expects_reply: false, ...(ask !== undefined ? { reply_to: ask.id } : {}) }));
+				sent = obj(await sendHandoff({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }));
 			} catch (err) {
 				// The turn counts as reported, so say here that the lead did not get it.
 				pi.sendMessage?.({ customType: "simul-report", display: true,
 					content: simulNote(`Your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			}
+			const id = str(obj(sent?.details)?.id);
+			if (failed && id !== null) failureReports.add(id);
+			// Answered, also when a new turn began while it was delivered.
+			if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
 			// The turn it reports on, not one that began while it was delivered.
 			if (!f.closed && f.promptEnv?.id === env.id) {
 				f.recordHand(sent?.details, nowS());

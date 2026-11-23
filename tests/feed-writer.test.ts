@@ -979,11 +979,14 @@ try {
 	assert.equal(posted("receiver-b").length, receiverBefore);
 	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
 	// A task whose question the lead answered in between: the turn that the
-	// answer started reports, and its report answers the task, still open.
+	// answer started reports, and its report answers that task, still open,
+	// not a newer request the lead sent meanwhile (here a steer). A message
+	// that answers no question of the worker links its report to nothing.
 	const brief = (item: Posted | undefined) => ({ kind: item?.kind, reply_to: item?.reply_to, body: item?.body });
 	mark = taken.length;
 	message("user", "[handoff id: task9; from: 16; title: LEAD; reply: yes; re: -]\nWrite the summary.");
 	message("toolResult", [], { toolName: "handoff", details: { id: "q9", to: 16, expects_reply: true } });
+	message("user", "[handoff id: b9; from: 16; title: LEAD; reply: yes; re: -]\nAlso list the open bugs.", { steering: true });
 	message("assistant", [{ type: "text", text: "Asked LEAD which tone." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await turns();
@@ -993,11 +996,18 @@ try {
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: "task9", body: "Summary written, plain tone." });
-	console.log("ok   report: after the lead answered a question, the next turn's report answers the lead's open task");
-	// A failed turn reports the failure once omp does not retry it; a turn omp
-	// retries reports only its retry's result, and an aborted turn (you
-	// stopped it) reports nothing. The report waits on a settle timer, which
-	// the test fires.
+	mark = taken.length;
+	message("user", "[handoff id: m9; from: 16; title: LEAD; reply: no; re: -]\nThanks.");
+	message("assistant", [{ type: "text", text: "Noted." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Noted." });
+	console.log("ok   report: after the lead answered a question, the next turn's report answers the task the question was about");
+	// A failed turn reports the failure once omp does not retry it, and a
+	// retry you run afterwards still reports its result; a turn omp retries
+	// reports only its retry's result; a retry you cancelled and an aborted
+	// turn (you stopped it) report nothing. The failure report waits on a
+	// settle timer, which the test fires.
 	const settle = () => {
 		const due = [...timers].filter(([, timer]) => timer.ms === 1000);
 		assert.equal(due.length, 1, "a failed turn waits on one settle timer");
@@ -1017,6 +1027,14 @@ try {
 	assert.match(failure?.body ?? "", /^<simul-note>\nAn automatic note from Simul, the agent manager, not typed by the user\.\n/);
 	assert.match(failure?.body ?? "", /\nThis turn failed before it sent a result\. omp's error: Retry budget exhausted after 3 retries: 529 overloaded\. Pane \S+ shows the whole turn\./);
 	assert.doesNotMatch(failure?.body ?? "", /Its last text/, "a failure without text names none");
+	// The failure report's hand joins the turn; a retry you run (no new prompt) still reports.
+	await until(() => [...timers.values()].some(timer => timer.ms === 250)
+		&& flush().turn.hands.some(hand => hand.to === 16 && hand.id === failure?.id));
+	mark = taken.length;
+	message("assistant", [{ type: "text", text: "Built on your retry." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "fail1", body: "Built on your retry." }]);
 	mark = taken.length;
 	message("user", "[handoff id: fail2; from: 16; title: LEAD; reply: yes; re: -]\nBuild it again.");
 	message("assistant", [{ type: "text", text: "Half" }], { stopReason: "error", errorMessage: "529 overloaded" });
@@ -1037,7 +1055,15 @@ try {
 	await turns();
 	assert.ok(![...timers.values()].some(timer => timer.ms === 1000), "an aborted turn waits on no settle timer");
 	assert.equal(none(), 0, "an aborted turn reports nothing");
-	console.log("ok   report: a failed turn reports the failure to its lead after omp's retries; a retried turn reports its result, an aborted one nothing");
+	message("user", "[handoff id: fail4; from: 16; title: LEAD; reply: yes; re: -]\nLast try.");
+	message("assistant", [], { stopReason: "error", errorMessage: "529 overloaded" });
+	emit("agent_end", {});
+	emit("auto_retry_start", {});
+	emit("auto_retry_end", { success: false, attempt: 1, finalError: "Retry cancelled" });
+	settle();
+	await turns();
+	assert.equal(none(), 0, "a retry you cancelled reports nothing");
+	console.log("ok   report: a failed turn reports the failure to its lead after omp's retries, and a later retry its result; omp's retry reports its result; a cancelled retry or an aborted turn nothing");
 	// The reminder: before a prompt from you, a lead with live workers gets a
 	// note naming them; another agent's message gets none.
 	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"), "{}");

@@ -53,7 +53,7 @@ local M = {}
 -- The kept boxes' text, in bytes: replies, earlier replies and prompts.
 M.BUDGET = 32 * 1024
 
-type Entry = { pane: number, crew: number?, lane: string, since: number, said: string?, stream: string, detail: C.Detail, size: number, closed: boolean, left: number }
+type Entry = { pane: number, crew: number?, crew_lane: string?, lane: string, since: number, said: string?, stream: string, detail: C.Detail, size: number, closed: boolean, left: number }
 type Entries = { [number]: Entry }
 -- A closed card that may keep its box this render, with what it draws.
 type Candidate = { entry: Entry, size: number }
@@ -73,12 +73,22 @@ local function crew_root(list: C.List?, pane: number): boolean
 	return false
 end
 
--- The crew card that draws the agent's tab (lib/v_crew.luau), as its root's
--- pane; nil for an agent with a card of its own, or none.
-local function crew_of(agent: C.Agent, list: C.List?): number?
-	if agent.crew == nil then return nil end
+-- The crew card that draws the agent's tab (lib/v_crew.luau): its root's
+-- pane and its lane, which its path holds; nil for an agent with a card of
+-- its own, or none.
+local function crew_of(agent: C.Agent, list: C.List?): (number?, string?)
+	if agent.crew == nil then return nil, nil end
 	local crew = Crew.find(list, agent.crew)
-	return if crew ~= nil and table.find(crew.members, agent.pane) ~= nil then crew.root else nil
+	if crew == nil or table.find(crew.members, agent.pane) == nil then return nil, nil end
+	return crew.root, crew.lane
+end
+
+-- Whether the agent's box is at the entry's path: in the same crew card, in
+-- the same lane (a crew that changes lanes moves its card, and Tern loses
+-- its nodes), or in a card of its own (whose lane `same` checks).
+local function same_card(entry: Entry, agent: C.Agent, list: C.List?): boolean
+	local root, lane = crew_of(agent, list)
+	return entry.crew == root and entry.crew_lane == lane
 end
 
 -- A card or crew tab whose text box is `body` (Card.member, Card.box_key):
@@ -138,10 +148,10 @@ local function same_replies(a: C.Detail, b: C.Detail): boolean
 	return true
 end
 
--- Whether the entry is the agent's turn now, in the same card or crew card;
+-- Whether the entry is the agent's turn now, at the same path;
 -- `detail`, the open card's: the same prompt and the same replies.
 local function same(entry: Entry, agent: C.Agent, list: C.List?, detail: C.Detail?): boolean
-	if entry.lane ~= agent.lane or entry.since ~= agent.since or entry.said ~= agent.text or entry.crew ~= crew_of(agent, list) then
+	if entry.lane ~= agent.lane or entry.since ~= agent.since or entry.said ~= agent.text or not same_card(entry, agent, list) then
 		return false
 	end
 	return detail == nil or (stream_of(detail) == entry.stream and same_replies(detail, entry.detail))
@@ -251,13 +261,14 @@ function M.card(frame: Frame, ctx: C.ViewCtx, agent: C.Agent, open: boolean): C.
 	-- The kept box's node now holds the open card's box: the place you left,
 	-- or, for another turn, no reply yet or a stream, a fresh start. A box in
 	-- another card or crew card is another node.
-	if entry ~= nil and entry.closed and entry.crew == crew_of(agent, list)
+	if entry ~= nil and entry.closed and same_card(entry, agent, list)
 		and (eligible(agent, list) or (agent.lane == "working" and boxed(agent, list)))
 		and not (stream ~= nil and same(entry, agent, list, detail)) then
 		frame.replaced = true
 	end
 	if stream ~= nil and detail ~= nil then
-		frame.drawn[pane] = { pane = pane, crew = crew_of(agent, list), lane = agent.lane, since = agent.since, said = agent.text,
+		local root, crew_lane = crew_of(agent, list)
+		frame.drawn[pane] = { pane = pane, crew = root, crew_lane = crew_lane, lane = agent.lane, since = agent.since, said = agent.text,
 			stream = stream, detail = detail, size = size_of(detail), closed = false, left = 0 }
 	end
 	return nil

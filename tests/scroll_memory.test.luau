@@ -322,6 +322,11 @@ check("crew: a crew card held by its close's undo time keeps none", (function()
 	local frame = Memory.begin(crew_roster, ctx)
 	return frame ~= nil and frame.keep[21] == nil
 end)())
+crew_draw(20, 21)
+crew_draw(7)
+crew.lane = "idle"
+check("crew: a crew card that moves to another lane keeps no box", crew_draw(7)[21] == nil)
+crew.lane = "needs"
 
 -- Through the lanes: crew 106 (members 106, 101, 104) in needs you.
 local crew_lanes = clone(sample.list)

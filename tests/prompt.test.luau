@@ -58,6 +58,14 @@ local _, b_shown = render(2, "Ship it.", nil, MID)
 check("roster A stays put after roster B rendered", (render(1, "Fix it.", a_shown, MID)) == nil)
 check("roster B stays put after roster A rendered", (render(2, "Ship it.", b_shown, MID)) == nil)
 
+-- A box at another path is a new node (a crew that formed, broke up or
+-- changed lanes): the same turn scrolls again.
+Prompt.begin()
+local moved_ctx = ctx_for(1, "Fix it.")
+Prompt.decorate(moved_ctx, agent(1), body_of(MID))
+local moved = Prompt.peek(moved_ctx, agent(1), a_shown, function(a: any): string return "crew" .. tostring(a.pane) end)
+check("the same turn in a box at another path scrolls again", moved == "crew1.body.inner", tostring(moved))
+
 -- A box from an earlier render never counts: a card held closed this
 -- render (a lane move) marks none, keeps nothing, and scrolls once it opens.
 Prompt.begin()

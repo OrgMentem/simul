@@ -6424,7 +6424,9 @@ tern.block.define("roster", {
 			roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
 			queue_frame(roster, nil, nil)
 		elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
-			roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if agent.lane == "working" then "end" else "start", pane = agent.pane }
+			-- A crew's root by its own lane, as its tab draws it (Crew.agent).
+			local own = Route.Crew.agent(ctx.list, agent.pane) or agent
+			roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
 			queue_frame(roster, nil, nil)
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is

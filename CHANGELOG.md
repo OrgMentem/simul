@@ -16,10 +16,15 @@
   root, so a member that joins or leaves a crew keeps no box from its old
   path. The same rules as plain cards apply: needs-you and idle replies
   that omp's transcript dates, the 32 KB limit, a new turn drops the box,
-  and dialog, working and parked members keep none. A tab you switch to
-  for the first time opens as a new box: the peek for a short reply, its
-  top for a long one. The reveal of a reply mark in a crew card follows
-  the new key.
+  and dialog, working and parked members keep none. An entry also
+  records its crew card's lane: a crew that changes lanes moves its card,
+  and Tern loses the nodes. A tab you switch to for the first time opens
+  as a new box: the peek for a short reply, its top for a long one. The
+  peek's key now holds the box's path in the agents view, so a short
+  reply whose box moves (a crew that forms, breaks up or changes lanes)
+  peeks again. A kept box that the open tab takes over without its place
+  starts by the member's own lane (`end` for a working stream). The
+  reveal of a reply mark in a crew card follows the new key.
 - **Checks.** Fixture sandbox (Tern, 1280 × 860; W1 and W2 given
   40-paragraph replies for this check only): W1 scrolled 400 px and W2
   200 px kept their places across tab switches, across closing the crew

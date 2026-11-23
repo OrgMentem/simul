@@ -187,6 +187,10 @@ Crew requests follow the [same queue order](../decides/queue.md) as individual r
 A search for one member keeps the whole crew card; Projects filters individual rows.
 A worker whose lead has closed no longer belongs to a crew.
 
+A worker sends its questions about the task to its lead, not to you.
+When a worker's turn fails, its lead gets the error and decides what to do next.
+A worker still needs you for an open form, for a turn that you started, and for a failure that its lead could not get.
+
 Choose **Leave crew (reports to you)** from a worker's menu to list it separately.
 Leaving cancels the lead's outstanding messages to that worker, not later messages.
 Choose **Join parent's crew** to put it back. Joining does not restore cancelled messages.

@@ -458,6 +458,44 @@ do
 	check("a reply the idle lead never took still needs you", dropped[2].lane == "needs" and dropped[2].kind == "not_taken")
 end
 
+-- A worker asks its lead a question, the lead answers, and the worker's next
+-- turn reports (0.214.0): the report must answer the task to close it, or
+-- the worker needs you as "finished without replying". A failed turn's
+-- report to the lead idles the worker the same way.
+do
+	local function round(report_to, reason)
+		local agents = {
+			agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "build", expects_reply = true } }),
+			spawned(agent(2, "working", 21, "W"), 1),
+		}
+		agents[2].prompt_env = envelope("build", 1, true)
+		local saved = step(agents, nil, 30)
+		-- The worker asks; the lead takes the question.
+		agents[2].state, agents[2].lane = "idle", "idle"
+		agents[2].hands = { { to = 1, at = 31, id = "q9", expects_reply = true } }
+		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 35, {}
+		agents[1].prompt_env = envelope("q9", 2, true)
+		saved = step(agents, saved, 36)
+		-- The lead answers; the worker takes the answer.
+		agents[1].state, agents[1].lane = "idle", "idle"
+		agents[1].hands = { { to = 2, at = 40, id = "a9", expects_reply = false, reply_to = "q9" } }
+		agents[2].state, agents[2].lane, agents[2].turn_started, agents[2].hands = "working", "working", 41, {}
+		agents[2].prompt_env = envelope("a9", 1, false, "q9")
+		saved = step(agents, saved, 42)
+		-- The worker's turn ends with its report; the busy lead took it.
+		agents[2].state, agents[2].lane, agents[2].reason = "idle", "needs", { kind = reason, source = "signal" }
+		agents[2].hands = { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = report_to } }
+		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
+		agents[1].prompt_env = envelope("r9", 2, false, report_to)
+		local _, placed = step(agents, saved, 52)
+		return placed[2]
+	end
+	local old = round(nil, "done")
+	check("a report that answers only the lead's answer leaves the task open", old.lane == "needs" and old.kind == "unanswered")
+	check("a report that answers the open task idles the worker", round("build", "done").lane == "idle")
+	check("a failed turn's report to the lead idles the worker", round("build", "failed").lane == "idle")
+end
+
 check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
 check("handoff words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
 check("phrase rules reject an explicit refusal to wait", Reasons.rules({ { text = "I handed the check to VAULT but do not wait for its answer." } }, {}).kind == "done")

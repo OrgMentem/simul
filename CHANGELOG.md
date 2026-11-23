@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.214.0
+
+- **A worker brings its questions and failures to its lead first**
+  (user, 2026-11-23, "needs who?"). A crew card sat in needs you for
+  two causes that its lead could answer:
+  - **A worker's question.** Its first prompt told it only to send its
+    result. A worker that asked with an `ask` form waited for you, while
+    the same question as text went to its lead. The task now ends:
+    "Send it your questions about the task with handoff(…), and use the
+    ask tool only for what only the user can decide."
+  - **A worker's failed turn.** A report went only after a turn that
+    ended normally, so the lead waited and the worker needed you as
+    **failed**. A turn that stops with an error now reports to its lead
+    after omp's own retries: a Simul note with omp's error and the
+    worker's pane, which asks the lead to retry, go on, or tell you when
+    only you can fix the cause (a sign-in, a quota, an outage). The
+    worker moves to idle once the lead has it. A turn that you stopped
+    reports nothing. When the lead cannot take the report, the worker
+    stays in needs you as before.
+- **A report answers the lead's open task after a question.** When a
+  lead answered a worker's question, the next report answered only the
+  answer, so the task stayed open and the worker went to needs you as
+  **finished without replying**. A report now answers the lead's newest
+  request that still waits for a reply.
+
 ## Changes in 0.213.0
 
 - **Agents can tell another agent's message from yours.** A handoff

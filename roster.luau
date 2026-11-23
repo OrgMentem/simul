@@ -4584,7 +4584,10 @@ local function paste_image(roster: Roster, key: any): boolean
 		if result.status == 0 and saved ~= nil then
 			attach_image(roster, buf, draft, saved)
 		elseif result.status == 2 then
-			notice(roster, "The clipboard holds no image")
+			-- From the iPhone this means Universal Clipboard brought nothing: the
+			-- phone's own clipboard can still hold the image (Tern gives the
+			-- block no image of a paste), so name the Mac's clipboard.
+			notice(roster, "The Mac's clipboard holds no image")
 		else
 			notice(roster, "Could not save the clipboard's image")
 			tern.log.warn("simul roster: clip-image.sh failed", result.status, result.stderr)

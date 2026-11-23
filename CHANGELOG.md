@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.215.1
+
+- **A failed image paste names the Mac's clipboard** (user, 2026-11-23:
+  "when trying to paste into Simul in iOS i often get 'the clipboard has
+  no image'. but i can paste the image into other apps"). Tern sends the
+  block only an empty `paste` key, so Simul reads the Mac's clipboard,
+  which gets the phone's image only through Universal Clipboard. In
+  the user's test (screenshot copied on the iPhone, Mac awake and near) the
+  Mac's pasteboard did not change for 15 minutes (`changeCount` polled
+  every 200 ms) and `useractivityd` logged nothing from the phone, while
+  Mac to phone worked in 0.3 s. The dock now says `The Mac's clipboard
+  holds no image`, and the phone guide and the limits say why other phone
+  apps still paste. Asked Stencil again for the image on the paste key
+  (`dev/tern-bug-notes.md`, item 42).
+
 ## Changes in 0.215.0
 
 - **Needs you counts cards; working counts agents** (user, 2026-11-23:

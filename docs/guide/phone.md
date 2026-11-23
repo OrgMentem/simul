@@ -68,7 +68,11 @@ Tap the card to put the keyboard away before you close the card.
 
 Type in the reply field and tap the send button on its right. A quick reply
 sends immediately; its keyboard shortcut still works while the buttons are hidden.
-To paste an image from the phone, use Universal Clipboard: Simul reads the Mac's clipboard.
+To paste an image from the phone, use Universal Clipboard: Simul runs on the Mac and reads the Mac's clipboard.
+Tern does not send Simul the phone's image, so a paste works only if the Mac got the image.
+If the dock says **the Mac's clipboard holds no image**, Universal Clipboard did not bring it.
+Other phone apps can still paste the image because they read the phone's clipboard.
+Copy the image again with the Mac awake and near the phone, then paste within two minutes.
 See [Reply to an agent](replying.md) and [Known limits](../reference/limits.md).
 
 In a dialog, scroll from the agent's message to the question.

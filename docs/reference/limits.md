@@ -47,7 +47,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Phone fields lack autocorrect, suggestions, dictation, space-bar caret movement, selection handles and Speak. You cannot select a card's text on the phone.
 - In a nonempty field, Home, End, `⌘←` and `⌘→` move the caret even if you bind them to an omp option.
 - Return inserts a line at the roster cursor rather than replacing a selection. An image-only paste over selected text can delete it without attaching anything.
-- Phone image paste reads the Mac clipboard through Universal Clipboard. The spinning tile can wait up to 10 seconds for the image. Check the thumbnail for a stale image.
+- Phone image paste reads the Mac clipboard through Universal Clipboard, because Tern sends Simul no image from the phone. When Universal Clipboard brings nothing, the dock says **the Mac's clipboard holds no image**. The spinning tile can wait up to 10 seconds for the image. Check the thumbnail for a stale image.
 - On the phone, a touch and hold in a field opens Tern's pane menu and puts the keyboard away. After **Paste**, tap the field to type again. Tern sets this; a plugin cannot change it.
 - A hidden window can delay sounds and exports. A turn that ends without a completion status can enter the queue without a sound.
 - Tern announces a pane only once until you look at it or act on it. A second finish or wait can be silent.

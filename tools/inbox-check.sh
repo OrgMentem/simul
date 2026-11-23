@@ -1,7 +1,8 @@
 #!/bin/bash
 # Live check of the handoff inbox (omp/FEED.md §9) with a real omp: a
 # handoff that reaches an omp while its `ask` form is open must not enter the
-# form, and omp must take it once the form closes.
+# form, and omp must take it once the form closes, as another agent's message
+# (attribution "agent", no steer flag, a <handoff> element naming the sender).
 #
 #   tools/inbox-check.sh [MODEL]     (default: haiku; one short model turn)
 #
@@ -48,7 +49,7 @@ for _ in $(seq 120); do
 done
 pid=$(feed | jq -r '.pid // empty')
 session=$(feed | jq -r '.session_file // empty')
-feed | jq -e '.inbox == 1 and .wait.kind == "ask"' >/dev/null || fail "the omp did not open its form, or its feed has no inbox"
+feed | jq -e '.inbox == 2 and .wait.kind == "ask"' >/dev/null || fail "the omp did not open its form, or its feed has no inbox"
 echo "ok   the receiver's feed announces its inbox, and its ask form is open"
 
 cat >"$tmp/send.ts" <<'EOF'
@@ -71,12 +72,15 @@ EOF
 text="Inbox check $$: this text must not enter the form."
 receipt=$(SIMUL_FEED_DIR="$tmp/feed" bun "$tmp/send.ts" "$PWD/omp/simul-feed.ts" "$pane" "$text") || fail "handoff: $receipt"
 id=$(printf '%s' "$receipt" | jq -r .details.id)
-printf '%s' "$receipt" | jq -e '.details.delivered == false and (.content[0].text | test("took it and starts it when it is free"))' >/dev/null \
+printf '%s' "$receipt" | jq -e '.details.delivered == false and (.content[0].text | test("took it and reads it when it is free"))' >/dev/null \
 	|| fail "the receipt is not 'queued': $receipt"
 echo "ok   the handoff is queued while the form is open: $(printf '%s' "$receipt" | jq -r '.content[0].text')"
 
-screen | grep -qF "$text" && fail "the handoff text is on the screen while the form is open"
-screen | grep -qx 'Notes' || fail "the form is not on the screen"
+# One capture for both looks; a capture taken mid-redraw can miss the form, so it is taken again.
+shot=
+for _ in $(seq 10); do shot=$(screen); printf '%s\n' "$shot" | grep -qx 'Notes' && break; sleep 0.5; done
+printf '%s\n' "$shot" | grep -qx 'Notes' || fail "the form is not on the screen"
+printf '%s\n' "$shot" | grep -qF "$text" && fail "the handoff text is on the screen while the form is open"
 echo "ok   the form stays empty"
 
 # The user answers: the text goes to the form's field, Tab moves to Submit.
@@ -96,5 +100,11 @@ jq -e -s --arg text "$text" '
 	and ([$m[] | select(.role == "user" and (.content | tostring | contains($text)))] | length == 1)' "$session" >/dev/null \
 	|| fail "the session does not show the user's answer in the form and the handoff as its own message ($session)"
 echo "ok   the form's answer is the user's text; the handoff is its own message"
+jq -e -s --arg text "$text" '
+	[.[] | select(.type == "message") | .message | select(.role == "user" and (.content | tostring | contains($text)))][0]
+	| .attribution == "agent" and (.steering != true)
+		and (.content | tostring | contains("<handoff from-pane=") and contains("not from the user"))' "$session" >/dev/null \
+	|| fail "omp did not record the handoff as an agent's message without a steer flag ($session)"
+echo "ok   omp records the handoff as another agent's message, not a steer from the user"
 cleanup
 trap - EXIT

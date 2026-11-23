@@ -408,6 +408,23 @@ function Transcript.envelope(text: string): C.PromptEnv?
 	return if Feed.prompt_env(env) then env :: C.PromptEnv else nil
 end
 
+-- What a handoff prompt says, without its transport text: the body of its
+-- <handoff> element (omp/FEED.md §9), also when a clip cut its end, else the
+-- text after the envelope line and its "Answer with handoff(…)." line (Simul
+-- before 0.213.0). Nil when the text has no envelope.
+function Transcript.handoff_body(text: string): string?
+	if Transcript.envelope(text) == nil then return nil end
+	local rest = string.match(text, "^[^\n]*\n(.*)$") or ""
+	local body = string.match(rest, "^<handoff [^\n]*>\n[^\n]*\n\n(.*)$")
+	if body ~= nil then
+		return string.match(body, "^(.*)\n</handoff>") or body
+	end
+	if string.match(string.match(rest, "^([^\n]*)") or "", "^Answer with handoff%([^\r\n]*%)%.\r?$") then
+		rest = string.match(rest, "^[^\n]*\n(.*)$") or ""
+	end
+	return rest
+end
+
 -- The text of a user or assistant message's content: a string, or the `text`
 -- blocks of a list joined by newlines.
 local function text_of(content: any): string
@@ -1635,30 +1652,34 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		local stamped = entry_time(entry, message) -- nil when the entry carries no time
 		local at = stamped or now
 		if role == "user" then
-			if message.synthetic == true or message.attribution == "agent" then
+			local text = text_of(message.content)
+			-- Another agent's message that omp took into a running turn belongs
+			-- to that turn (omp/FEED.md §4.3): the turn keeps its prompt, its
+			-- sender and its hands, and the message counts as delivered
+			-- (`steers`, the newest LIMIT.steers kept). It arrives as an aside
+			-- from another agent while the turn works (§9), or as a steer
+			-- (Simul before 0.213.0) at any point of the turn.
+			local taken = message.steering == true or (memo.working and message.attribution == "agent")
+			local steer = if taken and facts.turn_started ~= nil then Transcript.envelope(text) else nil
+			-- A handoff with no turn working starts a turn; any other message
+			-- omp or an agent injected is a hidden message.
+			local handoff = message.attribution == "agent" and Transcript.envelope(text) ~= nil
+			if steer ~= nil then
+				local steers = facts.steers or {}
+				for i = #steers, 1, -1 do
+					if steers[i].id == steer.id then table.remove(steers, i) end
+				end
+				table.insert(steers, steer)
+				if #steers > C.LIMIT.steers then table.remove(steers, 1) end
+				facts.steers = steers
+				-- omp goes on with it, also after a complete reply: the turn
+				-- works again, so an abort that follows ends it.
+				memo.working = true
+				went_on(fold, "agent")
+			elseif message.synthetic == true or (message.attribution == "agent" and not handoff) then
 				went_on(fold, if message.attribution == "agent" then "agent" else "custom")
 			else
-				local text = text_of(message.content)
-				-- Another agent's message that omp took as a steer while a turn
-				-- ran belongs to that turn (omp/FEED.md §4.3): the turn keeps its
-				-- prompt, its sender and its hands, and the message counts as
-				-- delivered (`steers`, the newest LIMIT.steers kept).
-				local steer = if message.steering == true and facts.turn_started ~= nil then Transcript.envelope(text) else nil
-				if steer ~= nil then
-					local steers = facts.steers or {}
-					for i = #steers, 1, -1 do
-						if steers[i].id == steer.id then table.remove(steers, i) end
-					end
-					table.insert(steers, steer)
-					if #steers > C.LIMIT.steers then table.remove(steers, 1) end
-					facts.steers = steers
-					-- omp goes on with it, also after a complete reply: the turn
-					-- works again, so an abort that follows ends it.
-					memo.working = true
-					went_on(fold, "agent")
-				else
-					prompted(text, at)
-				end
+				prompted(text, at)
 			end
 		elseif role == "developer" then
 			went_on(fold, "developer")

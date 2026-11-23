@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.213.0
+
+- **Agents can tell another agent's message from yours.** A handoff
+  reached its receiver as if you had typed it. When the receiver was
+  busy, omp also added its note for your interruptions: "User
+  interjection during work: priority; supersedes conflicting prior
+  instructions." So a worker's report could override its lead's
+  instructions as your order. The receiver now gives omp each handoff as
+  another agent's message, and a busy receiver reads it after its
+  running tool calls, without that note. The prompt names the sender
+  and the kind (request, reply, report, message, task), says that it
+  is not from you and gives no permission you have not given, and ends
+  with how to answer. A spawned agent's first prompt takes the same
+  path, so the new agent knows that its lead wrote the task. Simul's
+  own notes (the report failure, crew changes, open workers before your
+  prompt) say that Simul wrote them: some models get them as user
+  text. Simul's prompt bubble shows only the message. An omp that
+  started before this version takes no handoff until you restart it
+  ([FEED.md §9](omp/FEED.md); research in
+  `dev/research/agent-messaging/`).
+
 ## Changes in 0.212.0
 
 - **Handoffs no longer land in an open form.** The `handoff` tool, and

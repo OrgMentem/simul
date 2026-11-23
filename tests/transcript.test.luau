@@ -475,6 +475,23 @@ do
 		entry({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1013000 }),
 	}, nil, 1013)
 	check("an abort after a steer that followed a complete reply ends the turn", aborted.turn_at == 1013 and aborted.turn_started == 1000)
+	-- Simul 0.213.0: a handoff arrives as an agent's aside (no steering
+	-- flag). While the turn works it joins that turn; with no turn working it
+	-- starts one. An agent's message without an envelope stays hidden.
+	local aside = Transcript.parse(5056, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "r", name = "read", arguments = {} } }, timestamp = 1001000 }),
+		entry({ role = "toolResult", toolName = "read", toolCallId = "r", isError = false, timestamp = 1002000 }),
+		entry({ role = "user", content = "[handoff id: as_1; from: 4; title: Lead; reply: no; re: -]\n<handoff from-pane=\"4\" kind=\"message\">\nNote\n\nMore\n</handoff>", attribution = "agent", timestamp = 1003000 }),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1004000 }),
+		entry({ role = "user", content = "omp's own note", attribution = "agent", timestamp = 1005000 }),
+	}, nil, 1006)
+	check("an agent's aside while the turn works joins it", aside.turn_started == 1000 and aside.steers ~= nil and aside.steers[1].id == "as_1")
+	local next_turn = Transcript.parse(5056, {
+		entry({ role = "user", content = "[handoff id: as_2; from: 4; title: Lead; reply: yes; re: -]\n<handoff from-pane=\"4\" kind=\"request\">\nNote\n\nGo\n</handoff>", attribution = "agent", timestamp = 1007000 }),
+	}, aside, 1007)
+	check("an agent's handoff with no turn working starts one", next_turn.turn_started == 1007 and next_turn.prompt_env ~= nil
+		and next_turn.prompt_env.id == "as_2" and next_turn.steers == nil)
 end
 
 do

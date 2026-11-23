@@ -166,11 +166,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		local from = Transcript.prefix(prompt)
 		if envelope ~= nil then
 			from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
-			prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
-			local first = string.match(prompt, "^([^\n]*)") or ""
-			if string.match(first, "^Answer with handoff%([^\r\n]*%)%.\r?$") then
-				prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
-			end
+			prompt = Transcript.handoff_body(prompt) or ""
 		elseif from ~= nil then
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end

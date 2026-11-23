@@ -1,5 +1,31 @@
 # Simul changelog
 
+## Changes in 0.221.1
+
+- **The projects view's cursor line waits for the keyboard** (user,
+  2026-11-23, on the iPhone: an active shade "appearing on the health line
+  of tern-plugins whenever i go to that view now"; he chose "hidden until
+  j/k or arrow keys move it; never shown on the phone"). The view keeps a
+  j/k cursor on a line from the moment it opens (the roster repairs it to
+  the first line, or keeps a saved one, such as a layer's row), and since
+  0.219.0 that line wore the selection wash, so it read as a line you had
+  chosen. Now the line has no mark until a key shows it: the first `j`,
+  `k`, `↑`, `↓`, `⏎` or verb key (`x`, `d`, `s`, `S`, `b`, `i`, `g`,
+  `r`, `n`, `o`) shows the line the cursor is on, scrolls it into sight
+  and does nothing else, so no key acts on a line you cannot see; the
+  next key acts. A tap or click, or a change of view, hides the mark
+  again (`ui.cursor_keys`, never saved; `lib/cursor_mark.luau`). An
+  agent card open in place is its own mark, so keys act on it at once.
+  The phone has no such keys, so it never shows the mark. A native table
+  card's selected row follows the same rule.
+- **Checks.** `tests/cursor_mark.test.luau` (new): the first key on a
+  hidden line only shows it, `⏎` and `x` never act on a hidden line, a
+  tap hides it, an open card lets keys act. The tests that mark the
+  cursor's line set the key flag, and check that no line is marked
+  without it. Fixture sandbox at 1280 × 860: no mark when the view opens
+  or 8 s later, `j` showed the line the cursor was on, a tap on a project
+  name and back hid it, `1` then `2` kept it hidden; in the phone shell
+  (402 × 874) no mark after 8 s. Not seen on the iPhone itself.
 ## Changes in 0.221.0
 
 - **History is part of the Agents layer** (user, 2026-11-23: "im not

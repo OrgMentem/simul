@@ -2827,6 +2827,7 @@ local function set_view(roster: Roster, view: C.View)
 	ui.page = nil
 	local pane = Route.selected_pane(ui)
 	ui.view = view
+	require("./lib/cursor_mark").hide(ui)
 	ui.cursor_file = nil
 	if view == "projects" then
 		-- Cards by layer have no agent lines (Projects.order is empty): the
@@ -6611,6 +6612,13 @@ tern.block.define("roster", {
 			-- Not ours: the chord goes back to Tern.
 			return false
 		end
+		-- The projects view's hidden cursor line shows, in sight, before a key
+		-- acts on it (lib/cursor_mark.luau).
+		if require("./lib/cursor_mark").key(roster.ui, command.act) then
+			queue_frame(roster, reveal_paths(roster), nil)
+			cx:render()
+			return true
+		end
 		if command.act == "scroll-card" then
 			local box = roster.scroll_box
 			local agent = if box ~= nil and box.pane == C.open_pane(roster.ui) then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, box.pane) else nil
@@ -6654,6 +6662,7 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		if ev.ev == "action" then require("./lib/cursor_mark").hide(roster.ui) end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
 			return

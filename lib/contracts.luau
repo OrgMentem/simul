@@ -1346,6 +1346,10 @@ export type Ui = {
 	-- The projects view's cursor on a past session's line (its file): then
 	-- `cursor.projects` is nil. Saved.
 	cursor_file: string?,
+	-- Whether the projects view draws its cursor line (lib/cursor_mark.luau):
+	-- only once a key moved or showed it, until a tap or a view change. Never
+	-- saved, so the phone never draws it.
+	cursor_keys: boolean?,
 	open: number?, -- the pane whose card is open
 	crew_pick: { [number]: number }?,
 	crew_active: number?,

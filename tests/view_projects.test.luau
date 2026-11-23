@@ -417,7 +417,10 @@ do
 	check("mark: the unknown project has none", Fake.path(many_root, box_path(many_root, box_count(many_root)) .. ".head.tile") == nil)
 	check("no project header shows a colour dot", #Fake.by_class(sample_root, "ar-dot") == 0)
 
-	local cursor_root = tree(ctx_of(sample.list, nil, 109))
+	local cursor_ctx = ctx_of(sample.list, nil, 109)
+	check("row: the cursor marks no row before a key showed it", #Fake.by_class(tree(cursor_ctx), "is-cursor") == 0)
+	cursor_ctx.ui.cursor_keys = true
+	local cursor_root = tree(cursor_ctx)
 	local marked = Fake.by_class(cursor_root, "is-cursor")
 	check("row: ui.cursor.projects marks one row", #marked == 1 and marked[1].p.key == "a109", tostring(#marked))
 end
@@ -496,7 +499,9 @@ do
 	check("order: nothing without a list", #Projects.order(ctx_of(nil)) == 0)
 
 	-- The cursor on a needs-you agent marks its line like any other.
-	local on_needs = tree(ctx_of(sample.list, nil, 101))
+	local needs_ctx = ctx_of(sample.list, nil, 101)
+	needs_ctx.ui.cursor_keys = true
+	local on_needs = tree(needs_ctx)
 	local marked = Fake.by_class(on_needs, "is-cursor")
 	check("order: the cursor on a needs-you agent marks its line", #marked == 1 and marked[1].p.key == "a101", tostring(#marked))
 end
@@ -616,6 +621,7 @@ do
 	-- The cursor on a past line marks it, and only it.
 	local cursor_ctx = past_ctx()
 	cursor_ctx.ui.cursor_file = "/s/-work-ledger-app/3.jsonl"
+	cursor_ctx.ui.cursor_keys = true
 	local cursor_root = tree(cursor_ctx)
 	local marked = Fake.by_class(cursor_root, "is-cursor")
 	check("cursor: ui.cursor_file marks the past line", #marked == 1 and marked[1].p.key == "past")
@@ -1141,8 +1147,9 @@ do
 		check("layers: a card's rows are stops after its agents", table.concat(ids, ",") == "1,layer:tracker:/work/alpha,layer:forge:/work/alpha", table.concat(ids, ","))
 		check("layers: ⏎ on a row opens the project's page", table.concat(acts, ",") == "page-open=alpha,page-open=alpha")
 		ctx.ui.cursor_file = "layer:tracker:/work/alpha"
+		ctx.ui.cursor_keys = true
 		check("layers: the cursor's row draws as the cursor", Fake.has_class(row_of("tracker") :: Fake.Node, "is-cursor") and not Fake.has_class(row_of("forge") :: Fake.Node, "is-cursor"))
-		ctx.ui.cursor_file = nil
+		ctx.ui.cursor_file, ctx.ui.cursor_keys = nil, nil
 		-- Your order moves the agent lines among the rows, for j/k as on the card.
 		ctx.ui.layer_order = { "tracker", "agents", "git", "forge", "repos" }
 		ids = {}

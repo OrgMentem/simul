@@ -385,7 +385,7 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name:
 	-- checks).
 	local acts = Shapes.actions(col, cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
-	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
+	local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
 	local items = Shapes.items(col, cwd, cell, if cell.tap then "page-open=" .. name else row_act(cell, name), ctx.ui)
 	local node = U.el("div", {
 		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
@@ -728,7 +728,8 @@ end
 -- holds the open card (the carousel, lib/carousel.luau), else nil.
 local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local class = "ar-prow"
-	if ctx.ui.cursor.projects == agent.pane then
+	-- The cursor line shows only once a key moved it (lib/cursor_mark.luau).
+	if ctx.ui.cursor_keys == true and ctx.ui.cursor.projects == agent.pane then
 		class ..= " is-cursor"
 	end
 	class ..= Carousel.classes(ctx.carousel, "a" .. tostring(agent.pane), d)
@@ -786,7 +787,7 @@ end
 -- agent's line.
 local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?, facts: Menus.ProjectFacts, d: number?): any
 	local class = "ar-prow ar-ppast" .. Carousel.classes(ctx.carousel, "p1", d)
-	if ctx.ui.cursor_file == session.file then
+	if ctx.ui.cursor_keys == true and ctx.ui.cursor_file == session.file then
 		class ..= " is-cursor"
 	end
 	local kids: { any } = {

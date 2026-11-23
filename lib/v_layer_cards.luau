@@ -64,7 +64,7 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	-- The folder's actions, then its items under the line.
 	local acts = Shapes.actions(col, row.cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
-	local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
+	local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
 	local items = Shapes.items(col, row.cwd, cell, row.act, ctx.ui)
 	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = { click = (cell.tap and cell.act) or row.act } }, kids)
 	if #items == 0 then return node, HEIGHT.line end

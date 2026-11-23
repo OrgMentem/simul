@@ -88,6 +88,9 @@ do
 	check("stops: the path names the line's node under its card", string.find(path, "%.l%-forge%." .. Shapes.folder_key("/w/b") .. "$") ~= nil, path)
 	check("stops: a folder with dots keeps a path without them", string.find(Shapes.folder_key("/a.b/c"), ".", 1, true) == nil)
 	ctx.ui.cursor_file = "layer:forge:/w/b"
+	local hidden = U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any }, "projects")
+	check("the cursor's line has no mark before a key showed it", #Fake.by_class(hidden, "is-cursor") == 0)
+	ctx.ui.cursor_keys = true
 	local drawn = U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any }, "projects")
 	check("the cursor's line draws as the cursor", Fake.has_class(Fake.by_key(Fake.by_key(drawn, "l-forge") :: Fake.Node, Shapes.folder_key("/w/b")) :: Fake.Node, "is-cursor"))
 	ctx.ui.cursor_file = nil

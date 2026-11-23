@@ -275,7 +275,10 @@ function Cases.layer_taps(R)
 	local current = table_row()
 	H.block.event(r, current, H.cx)
 	local _, selected = table_row()
-	check("a current native table row refreshes and stays selected", Layers.kicked(id) and selected == current.item)
+	check("a current native table row refreshes; a tap draws no selection", Layers.kicked(id) and selected == nil)
+	r.ui.cursor_keys = true
+	_, selected = table_row()
+	check("the tapped row is the cursor a key then shows", selected == current.item)
 	H.tern.ui.table = old_table
 	Layers.provider_drop(id)
 end

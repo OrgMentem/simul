@@ -378,7 +378,7 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 		-- and the action we drew; either string can contain punctuation.
 		local id = tostring(#stop) .. ":" .. stop .. act
 		table.insert(rows, { id = id, cells = cells, title = l.cell.title })
-		if ctx.ui.cursor_file == stop then selected = id end
+		if ctx.ui.cursor_keys == true and ctx.ui.cursor_file == stop then selected = id end
 	end
 	local native = ui().table(heads, rows, { selectable = true, selected = selected })
 	-- Give every column room before Tern chooses which columns to hide.
@@ -440,7 +440,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 			table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, if fill then { fill, rest } else { rest }))
 		end
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
-		local cursor = ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
+		local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
 		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = (l.cell.tap and l.cell.act) or row.act } }, kids))
 	end
 	return out

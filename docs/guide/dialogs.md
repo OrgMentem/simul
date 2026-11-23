@@ -3,8 +3,8 @@
 When omp asks a question, open the agent's card in the roster.
 You can answer on the Mac or the phone without switching to omp's pane.
 Scroll past the agent's message to see the question and its options.
-If the agent posted a note during the turn before it asked (an omp `write` to an `out://` file), the card shows that note first, then the message.
-If the agent asked without a message or a note, the card shows only the question.
+If the agent wrote messages or posted a note during the turn before it asked (an omp `write` to an `out://` file), the card shows them first, oldest first, then the message with the question. It shows only what came after your last answer.
+If the agent asked without any message or note, the card shows only the question.
 
 ![An open card with omp's question and options](../assets/screenshots/dialog-drawer.png)
 

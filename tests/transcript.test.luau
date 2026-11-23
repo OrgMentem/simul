@@ -1963,6 +1963,57 @@ do
 	Transcript.forget(pane)
 end
 
+-- An agent that says what it found in the messages between its tool calls
+-- and then asks with a form and no text (2026-11-23, PASTE: five of eight
+-- asks showed nothing above the form): the asking card shows that text,
+-- oldest first, with any `out://` post in its place and the ask's own text
+-- last. An answer, and the newest LIMIT.posts, bound what comes back.
+do
+	local pane = 79
+	local form = '<form><label><input type="radio" name="done" value="yes"> Done</label></form>'
+	local function msg(content: { any }): any
+		return { type = "message", message = { role = "assistant", stopReason = "toolUse", content = content } }
+	end
+	local function text(t: string): any
+		return { type = "text", text = t }
+	end
+	local function call(id: string, name: string, args: any): any
+		return { type = "toolCall", id = id, name = name, arguments = args }
+	end
+	local function res(id: string, name: string): any
+		return { type = "message", message = { role = "toolResult", toolCallId = id, toolName = name } }
+	end
+	local facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", content = "Why is the clipboard flaky?" } },
+		msg({ text("Before the ask."), call("b0", "bash", { command = "log show" }) }), res("b0", "bash"),
+		msg({ call("a0", "ask", { html = form }) }), res("a0", "ask"),
+		msg({ text("`blueutil` hung on a prompt."), call("b1", "bash", { command = "blueutil" }) }), res("b1", "bash"),
+		msg({ { type = "thinking", thinking = "hidden" }, call("b2", "bash", { command = "true" }) }), res("b2", "bash"),
+		msg({ text("I check the screen."), call("w1", "write", { path = "out://shot.md", content = "The prompt." }) }), res("w1", "write"),
+		msg({ call("a1", "ask", { html = form }) }),
+	}, nil, 100)
+	check("ask context: a textless ask shows the text the turn wrote since the last answer, a post in its place",
+		Transcript.ask_text(pane) == "`blueutil` hung on a prompt.\n\nI check the screen.\n\nThe prompt.", show(Transcript.ask_text(pane)))
+	facts = Transcript.parse(pane, {
+		res("a1", "ask"),
+		msg({ text("The link recovered."), call("b3", "bash", { command = "log" }) }), res("b3", "bash"),
+		msg({ text("Final test, please."), call("a2", "ask", { html = form }) }),
+	}, facts, 101)
+	check("ask context: the ask's own text comes last, after the earlier text",
+		Transcript.ask_text(pane) == "The link recovered.\n\nFinal test, please.", show(Transcript.ask_text(pane)))
+	local many: { any } = { res("a2", "ask") }
+	for i = 1, C.LIMIT.posts + 2 do
+		table.insert(many, msg({ text("step " .. i), call("s" .. i, "bash", { command = "true" }) }))
+		table.insert(many, res("s" .. i, "bash"))
+	end
+	table.insert(many, msg({ call("a3", "ask", { html = form }) }))
+	Transcript.parse(pane, many, facts, 102)
+	local said = Transcript.ask_text(pane) or ""
+	check("ask context: only the newest LIMIT.posts texts come back",
+		string.sub(said, 1, 7) == "step 3\n" and string.sub(said, -#("step " .. (C.LIMIT.posts + 2))) == "step " .. (C.LIMIT.posts + 2), show(said))
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

@@ -1624,8 +1624,9 @@ end
 
 -- The open card's whole message from the host's own transcript read, when it
 -- has one: an idle agent's final message, or for an agent that waits on its
--- dialog (`asking`) what the call showed with its form, `out://` posts
--- included (Transcript.ask_text). The read can trail the pane: a call written
+-- dialog (`asking`) what the call showed with its form, the turn's text and
+-- `out://` posts since the last answer included (Transcript.ask_text). The
+-- read can trail the pane: a call written
 -- well before this waiting began is an earlier one whose answer it has not
 -- read yet, so it does not count (TIME.ask_text_s). Nil sends the card to the
 -- window's read.

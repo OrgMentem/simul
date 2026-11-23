@@ -1,5 +1,29 @@
 # Simul changelog
 
+## Changes in 0.217.0
+
+- **An asking card shows what the agent wrote since your last answer**
+  (user, 2026-11-23: "the PASTE session has asked a few wuestions but
+  simul didnt show me the preceeding text, so i had no context").
+  `Transcript.ask_text` took only the text of the message that holds the
+  `ask` call and the turn's `out://` posts. PASTE said what it found in
+  the messages between its tool calls and then asked with no text, so
+  five of its eight asks showed nothing above the form. Now each
+  assistant message without an ask call adds its text to the turn's
+  posts (`lib/transcript.luau`), in order with the `out://` writes; the
+  card shows them oldest first, then the ask's own text. An ask answer,
+  a new prompt and a read that starts over clear them, as before.
+  `LIMIT.posts` goes from 8 to 16 (the newest kept), so a post is not
+  pushed out by a few short messages after it.
+- **Checks.** `tests/transcript.test.luau` gains three checks (text
+  since the last answer with a post in its place, the ask's own text
+  last, the newest `LIMIT.posts` kept). A replay of PASTE's real session
+  through `Transcript.parse`: the asks at 12:21, 12:29, 12:45 and 12:59
+  now show 2 to 3 earlier messages each (256 to 426 bytes); the three
+  asks whose turn wrote no text at all still show only the form. `bash
+  tests/run.sh` passes. Not proven in a sandbox: the fixture card reads
+  fixture text, not the transcript.
+
 ## Changes in 0.216.0
 
 - **A crew card remembers where you stopped reading, per member**

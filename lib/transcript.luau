@@ -721,12 +721,16 @@ type Asked = {
 }
 local asked: { [number]: Asked } = {}
 
--- The current turn's posts since its last ask answer: each `write` to an
--- `out://` path (omp shows that file in the chat without ending the turn),
--- by call id; a failed write goes. An agent can put its findings in one and
--- then ask about them with a form that has no text of its own (2026-11-22:
--- "The post above this form holds the findings"), so the ask call takes them
--- into its `said`. At most LIMIT.posts, the newest kept.
+-- The current turn's posts since its last ask answer, oldest first: the
+-- text of each assistant message that holds no ask call, and each `write`
+-- to an `out://` path (omp shows that file in the chat without ending the
+-- turn), by call id; a failed write goes. An agent can put its findings in
+-- a post and then ask about them with a form that has no text of its own
+-- (2026-11-22: "The post above this form holds the findings"), or say what
+-- it found in the messages between its tool calls and then ask (2026-11-23,
+-- the user of PASTE's asks: "simul didnt show me the preceeding text, so i had
+-- no context"), so the ask call takes them into its `said`. At most
+-- LIMIT.posts, the newest kept.
 type Post = { id: string?, text: string }
 local posts: { [number]: { Post } } = {}
 
@@ -1144,8 +1148,9 @@ function Transcript.ask_form(pane: number): any?
 end
 
 -- What `pane`'s newest ask call that has no answer yet showed with its form:
--- the turn's `out://` posts since the last answer (oldest first), then the
--- text of the message that holds the call whole, each apart by a blank line
+-- the turn's posts since the last answer (its messages' text and `out://`
+-- writes, oldest first), then the text of the message that holds the call
+-- whole, each apart by a blank line
 -- (at most Contracts.LIMIT.full_text), and when omp wrote the call (nil when
 -- its entry has no time). Nil when there is no open call or it showed
 -- nothing. The read can trail the pane: the caller checks the time against
@@ -1701,6 +1706,23 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			facts.dialog = nil
 			memo.ask = nil
 			local calls = 0
+			-- A message without an ask call says what the agent did or found:
+			-- the next ask's card shows it (`posts`). Its writes follow it.
+			local asks = false
+			if type(message.content) == "table" then
+				for _, part in message.content do
+					if type(part) == "table" and part.type == "toolCall" and part.name == "ask" then asks = true end
+				end
+			end
+			if not asks then
+				local said = text_of(message.content)
+				if string.find(said, "%S") ~= nil then
+					local list = posts[pane] or {}
+					posts[pane] = list
+					table.insert(list, { text = clip_bytes(said, SAID_BYTES) })
+					if #list > C.LIMIT.posts then table.remove(list, 1) end
+				end
+			end
 			if type(message.content) == "string" and message.content ~= "" then
 				add_item(memo, { k = "text", text = Progress.clip(message.content, C.LIMIT.stream_text) })
 				add_block(fold, message.content)

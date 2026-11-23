@@ -4887,7 +4887,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if effect.focus then
 				open_field(roster, agent)
 			elseif effect.reveal ~= nil then
-				queue_frame(roster, { card_path(roster, agent) .. ".body.inner.text" .. effect.reveal }, nil)
+				-- A crew member's box is keyed by the member (Card.box_key), as
+				-- card_path finds its crew card.
+				local crewed = roster.ui.view == "agents" and agent.crew ~= nil
+					and Route.Crew.find(Search.current(roster, os.time()), agent.crew) ~= nil
+				local box = require("./lib/v_card").box_key(agent, crewed)
+				queue_frame(roster, { card_path(roster, agent) .. "." .. box .. ".inner.text" .. effect.reveal }, nil)
 			end
 		end
 	elseif act == "crew-pick" or act == "crew-step" then

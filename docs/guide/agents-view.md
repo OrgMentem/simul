@@ -105,6 +105,7 @@ A timeout appears as **timed out**. A crew member's bubble shows the prompt anot
 
 The message scrolls separately from the lane, so the reply field stays within reach.
 If you return to a recent long reply, the card remembers where you stopped reading.
+A crew card remembers this for each member's tab, also when you switch tabs.
 A new reply, lane change, filter that hides the card, view change, or reload resets the position.
 **The rest is in the pane** means the message continues beyond the card.
 If the card says **question unavailable**, open the agent's pane to read it.

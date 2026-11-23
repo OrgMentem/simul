@@ -1834,6 +1834,52 @@ local function keep_stream(node: any)
 	end
 end
 
+-- The key of an agent's text box in its card (`body`). A crew card draws a
+-- box per member (`crew`), keyed by the member, so each member's tab keeps
+-- its own offset (lib/scroll_memory.luau). A dialog's box is `scroll`.
+function Card.box_key(agent: C.Agent, crew: boolean): string
+	return if crew then "body-" .. tostring(agent.pane) else "body"
+end
+
+-- One text box for every card: Tern's scroller, keyed `inner` so its
+-- children's paths stay stable while Tern owns the scrollbar. The working
+-- stream's box also keeps to its end as the turn grows until the user
+-- scrolls up, then offers `↓ N new` (user, 2026-11-09: "can the open
+-- working card also auto scroll to follow new activity?").
+local function text_box(child: any, typing: boolean, bar: string?): any
+	local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
+	wrapped.p.actions = child.p.actions
+	local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
+	local inner = wrapped.c[1]
+	wrapped.c[1] = U.node("scroll", {
+		key = "inner",
+		role = "ar-card-text",
+		stick = if stream then "end" else nil,
+		bar = bar,
+	}, inner.c)
+	return wrapped
+end
+
+-- A closed card's or crew tab's kept box (lib/scroll_memory.luau): its text
+-- box as it showed `detail`, the response you last read, hidden at `key`,
+-- the path of the box it was, so Tern keeps its offset. The agents view,
+-- the only one that keeps boxes, draws no `where` line (idle_text). Nil
+-- when the reply draws no text.
+function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: string): any?
+	local text_ctx = table.clone(ctx)
+	text_ctx.detail = detail
+	local text = if agent.lane == "needs" or agent.snoozed then needs_text(text_ctx, agent) else idle_text(text_ctx, agent, false)
+	if #text == 0 then return nil end
+	local child = body_area(agent, text)
+	child.p.key = key
+	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
+	if typing then keep_stream(child) end
+	Prompt.decorate(text_ctx, agent, child)
+	local box = text_box(child, typing, nil)
+	box.p.hidden = true
+	return box
+end
+
 -- One card. Each lane remembers its own cursor card
 -- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
 -- (`is-cursor`); another lane's card is only `is-remembered`. In the projects
@@ -1847,9 +1893,12 @@ end
 -- (lib/carousel.luau).
 function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
 	local open = ctx.ui.open == agent.pane
-	-- A card you left keeps its text box (lib/scroll_memory.luau); the open
-	-- card may show the text it kept while a fresh read is on its way.
-	local memory = (ctx :: any).scroll_memory
+	-- A crew member's tab in its crew card (Crew.render marks its context).
+	local in_crew = agent.crew ~= nil and (ctx :: any).crew_member == agent.crew
+	-- A card you left keeps its text box (lib/scroll_memory.luau). A crew
+	-- card's shell, its root's card whose parts Crew.render replaces, keeps
+	-- none: its members' tabs do.
+	local memory = if agent.crew == nil or in_crew then (ctx :: any).scroll_memory else nil
 	local kept = if memory ~= nil then ScrollMemory.card(memory, ctx, agent, open) else nil
 	-- Share the rendered scroller with the roster, including a crew member
 	-- drawn through a cloned context. A card with no text has no target.
@@ -1877,17 +1926,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 		kids = idle_card(ctx, agent, open)
 	end
 	-- The kept box: the open card's text box, from the response you last
-	-- read, hidden at the same path, so Tern keeps its offset. The agents
-	-- view, the only one that keeps boxes, draws no `where` line (idle_text).
-	local text_ctx = ctx
-	if kept ~= nil then
-		text_ctx = table.clone(ctx)
-		text_ctx.detail = kept
-		local text = if agent.lane == "needs" or agent.snoozed then needs_text(text_ctx, agent) else idle_text(text_ctx, agent, false)
-		if #text > 0 then
-			table.insert(kids, body_area(agent, text))
-		end
-	end
+	-- read, hidden at the same path, so Tern keeps its offset.
+	local kept_box = if kept ~= nil then Card.kept_box(ctx, agent, kept, Card.box_key(agent, false)) else nil
 	-- Keep scroll drags on a field while a reply or search owns the keyboard.
 	-- The wrappers are permanent, so editor paths do not change on focus.
 	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
@@ -1905,32 +1945,18 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	for i, child in kids do
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
+			if in_crew and child.p.key == "body" then child.p.key = Card.box_key(agent, true) end
 			-- The turn's prompt first, above the response (lib/v_prompt.luau).
-			if open or kept ~= nil then Prompt.decorate(text_ctx, agent, child) end
+			if open then Prompt.decorate(ctx, agent, child) end
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end
-			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
-			if kept ~= nil then wrapped.p.hidden = true end
-			wrapped.p.actions = child.p.actions
-			-- One text box for every card: Tern's scroller, keyed `inner` so its
-			-- children's paths stay stable while Tern owns the scrollbar. The
-			-- working stream's box also keeps to its end as the turn grows until
-			-- the user scrolls up, then offers `↓ N new` (user, 2026-11-09: "can
-			-- the open working card also auto scroll to follow new activity?").
-			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
-			local inner = wrapped.c[1]
-			wrapped.c[1] = U.node("scroll", {
-				key = "inner",
-				role = "ar-card-text",
-				stick = if stream then "end" else nil,
-				bar = bar,
-			}, inner.c)
-			kids[i] = wrapped
+			kids[i] = text_box(child, typing, bar)
 		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
 		end
 	end
+	if kept_box ~= nil then table.insert(kids, kept_box) end
 	-- The last state of a send stays on its card after the agent moved lanes and
 	-- the card has no reply area to show it; it goes right under the header. A
 	-- card that shows a dialog's rows leaves it out: it was for an earlier turn.

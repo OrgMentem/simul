@@ -2336,7 +2336,7 @@ do
 		stream = { items = {}, omitted = 0, whole = true, started = NOW - 60,
 			prompt = '[handoff id: h1; from: 101; title: ✓ FIXER 世界; reply: yes; re: -]\nAnswer with handoff(to="101", reply_to="h1", text=...).\nRun the release tests.' } }
 	local open_crew = Fake.by_class(app_of(ctx), "ar-crew")[1]
-	local member_body = Fake.by_key(open_crew, "body")
+	local member_body = Fake.by_key(open_crew, "body-104")
 	check("crew: the picked member's handoff prompt peeks above its response",
 		member_body ~= nil and Fake.by_key(member_body, "p-prompt") ~= nil
 			and Fake.text(Fake.by_key(Fake.by_key(open_crew, "p-prompt"), "meta")) == "✓ FIXER 世界 · 1m ago")

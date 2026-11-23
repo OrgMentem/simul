@@ -41,7 +41,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Run in fish can trigger your folder-change handlers.
 - Bottom rail markers can disappear in a short pane. Use `j` and `k` to reach their cards.
 - A reload can lose scrolling, animation progress and text selection outside fields.
-- Only long omp replies keep a reading position, separately on each client. Working, dialog, crew and parked cards keep none.
+- Only long omp replies keep a reading position, separately on each client. Working, dialog and parked cards keep none. In a crew card, each member's tab keeps its own.
 - Filtering a card away, opening Projects, closing the card's agent, restarting or reading enough newer replies can discard its position.
 - Column count follows window width, so split panes can crowd cards. If the selected lane empties, press `h` or `l` before `j` or `k`.
 - Phone fields lack autocorrect, suggestions, dictation, space-bar caret movement, selection handles and Speak. You cannot select a card's text on the phone.

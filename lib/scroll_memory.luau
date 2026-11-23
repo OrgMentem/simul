@@ -24,18 +24,28 @@
 -- branch). Short boxes are small, and they count toward the limit.
 -- Only needs-you and idle cards in the agents view, once their box showed a
 -- reply whose prompt the transcript dates (`stream.started`, so omp's). A
--- working card follows its stream; a parked, dialog or crew card draws its
--- text elsewhere. A new turn drops a card's box: a new `since`, lane or list
+-- working card follows its stream; a parked or dialog card draws its text
+-- elsewhere. A new turn drops a card's box: a new `since`, lane or list
 -- text, or, back on the card, a new prompt or reply. A card that a render
 -- does not draw (a search, the projects view, a project page, its close's
 -- undo time) loses its box, as Tern loses the node, and takes no part of
 -- the limit. The memory lives with the roster: a reload or a restart starts
 -- it empty.
 --
+-- A crew card (0.216.0; user, 2026-11-23: "simul doesnt remember my scroll
+-- position on the crew card") keeps one box per member, keyed by the member
+-- in the crew card (Card.box_key), so a member's tab keeps its place while
+-- you read another tab, and every member's place stays while the crew card
+-- is closed. An entry is the member's, with its crew's root (`crew`): a
+-- member that leaves or joins a crew draws its box at another path, so its
+-- entry goes. The open crew's picked member is the open card; its other
+-- members are cards you left.
+--
 -- A client with no offset for a kept box (a relaunched app, the phone) shows
 -- it at its top, where a long reply opens anyway (a review of 0.177.0's
 -- branch: skipping a short reply's peek left such boxes at the top).
 local C = require("./contracts")
+local Crew = require("./v_crew")
 local Model = require("./model")
 
 local M = {}
@@ -43,7 +53,7 @@ local M = {}
 -- The kept boxes' text, in bytes: replies, earlier replies and prompts.
 M.BUDGET = 32 * 1024
 
-type Entry = { pane: number, lane: string, since: number, said: string?, stream: string, detail: C.Detail, size: number, closed: boolean, left: number }
+type Entry = { pane: number, crew: number?, lane: string, since: number, said: string?, stream: string, detail: C.Detail, size: number, closed: boolean, left: number }
 type Entries = { [number]: Entry }
 -- A closed card that may keep its box this render, with what it draws.
 type Candidate = { entry: Entry, size: number }
@@ -63,16 +73,29 @@ local function crew_root(list: C.List?, pane: number): boolean
 	return false
 end
 
--- A standalone card whose text box is `body` (Card.member): the kept box's
--- node. A crew's root draws its crew in its card's place (lib/v_lanes.luau
--- Crew.render), even while its own row is held; a dialog's box is `scroll`.
-local function standalone(agent: C.Agent, list: C.List?): boolean
-	return agent.state ~= "parked" and agent.parked ~= true and agent.crew == nil and agent.dialog == nil
-		and (agent.reason == nil or agent.reason.kind ~= "dialog") and not crew_root(list, agent.pane)
+-- The crew card that draws the agent's tab (lib/v_crew.luau), as its root's
+-- pane; nil for an agent with a card of its own, or none.
+local function crew_of(agent: C.Agent, list: C.List?): number?
+	if agent.crew == nil then return nil end
+	local crew = Crew.find(list, agent.crew)
+	return if crew ~= nil and table.find(crew.members, agent.pane) ~= nil then crew.root else nil
+end
+
+-- A card or crew tab whose text box is `body` (Card.member, Card.box_key):
+-- the kept box's node. A crew's root draws its crew in its card's place
+-- (lib/v_lanes.luau Crew.render), even while its own row is held; a
+-- dialog's box is `scroll`. A crew member comes as its tab draws it
+-- (Crew.agent: the root with its own lane and reason).
+local function boxed(agent: C.Agent, list: C.List?): boolean
+	if agent.state == "parked" or agent.parked == true or agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog") then
+		return false
+	end
+	if agent.crew ~= nil then return crew_of(agent, list) ~= nil end
+	return not crew_root(list, agent.pane)
 end
 
 local function eligible(agent: C.Agent, list: C.List?): boolean
-	return (agent.lane == "needs" or agent.lane == "idle") and agent.state ~= "working" and standalone(agent, list)
+	return (agent.lane == "needs" or agent.lane == "idle") and agent.state ~= "working" and boxed(agent, list)
 end
 
 -- The list the lanes draw from (lib/v_lanes.luau Lanes.render): a search
@@ -115,13 +138,21 @@ local function same_replies(a: C.Detail, b: C.Detail): boolean
 	return true
 end
 
--- Whether the entry is the agent's turn now; `detail`, the open card's: the
--- same prompt and the same replies.
-local function same(entry: Entry, agent: C.Agent, detail: C.Detail?): boolean
-	if entry.lane ~= agent.lane or entry.since ~= agent.since or entry.said ~= agent.text then
+-- Whether the entry is the agent's turn now, in the same card or crew card;
+-- `detail`, the open card's: the same prompt and the same replies.
+local function same(entry: Entry, agent: C.Agent, list: C.List?, detail: C.Detail?): boolean
+	if entry.lane ~= agent.lane or entry.since ~= agent.since or entry.said ~= agent.text or entry.crew ~= crew_of(agent, list) then
 		return false
 	end
 	return detail == nil or (stream_of(detail) == entry.stream and same_replies(detail, entry.detail))
+end
+
+-- Whether the entry's box is the open card's: the open card's own, or the
+-- picked member's of the open crew.
+local function showing(ctx: C.ViewCtx, list: C.List, entry: Entry): boolean
+	if entry.crew == nil then return entry.pane == ctx.ui.open end
+	local crew = if ctx.ui.open == entry.crew then Crew.find(list, entry.crew) else nil
+	return crew ~= nil and Crew.picked(ctx.ui, crew) == entry.pane
 end
 
 -- The kept reply's text, in bytes; with earlier_size, what BUDGET counts.
@@ -151,11 +182,11 @@ local function earlier_size(agent: C.Agent): number
 end
 
 -- Starts the roster's render; nil outside the agents view, which drops every
--- kept box. The closed cards that keep their box this render: the cards you
--- left that the lanes draw (not hidden by a search or held by a close's undo
--- time) and that still show the turn they kept, newest first, while their
--- text fits BUDGET, and the newest whatever its size. The card you left
--- since the last render becomes the newest.
+-- kept box. The closed cards that keep their box this render: the cards and
+-- crew tabs you left that the lanes draw (not hidden by a search or held by
+-- a close's undo time) and that still show the turn they kept, newest
+-- first, while their text fits BUDGET, and the newest whatever its size.
+-- The card you left since the last render becomes the newest.
 function M.begin(roster: any, ctx: C.ViewCtx): Frame?
 	if ctx.ui.view ~= "agents" then
 		roster.scroll_memory = nil
@@ -163,11 +194,13 @@ function M.begin(roster: any, ctx: C.ViewCtx): Frame?
 	end
 	local memory: Memory = roster.scroll_memory or { entries = {}, seq = 0 }
 	local list = lanes_list(ctx)
+	local held = ctx.held or {}
 	local left: { Candidate } = {}
 	for pane, entry in memory.entries do
-		local drawn = pane ~= ctx.ui.open and list ~= nil and (ctx.held == nil or ctx.held[pane] == nil)
-		local agent = if drawn and list ~= nil then Model.by_pane(list.agents, pane) else nil
-		if agent ~= nil and eligible(agent, list) and same(entry, agent, nil) then
+		local drawn = list ~= nil and not showing(ctx, list, entry) and held[pane] == nil
+			and (entry.crew == nil or held[entry.crew] == nil)
+		local agent = if drawn and list ~= nil then Crew.agent(list, pane) else nil
+		if agent ~= nil and eligible(agent, list) and same(entry, agent, list, nil) then
 			if not entry.closed then
 				memory.seq += 1
 				entry.left = memory.seq
@@ -199,30 +232,33 @@ function M.forget(roster: any, pane: number)
 	if memory ~= nil then memory.entries[pane] = nil end
 end
 
--- Each card, before Card.member builds it (`open`: the open card). A closed
--- card gets the detail to draw its hidden box from, or nil. The open card
--- that shows a dated reply is recorded.
+-- Each card or crew tab, before Card.member builds it (`open`: the open
+-- card; a crew member as Crew.agent gives it). A closed one gets the detail
+-- to draw its hidden box from, or nil. The open one that shows a dated
+-- reply is recorded.
 function M.card(frame: Frame, ctx: C.ViewCtx, agent: C.Agent, open: boolean): C.Detail?
 	local pane = agent.pane
 	local entry = frame.previous[pane]
+	local list = lanes_list(ctx)
 	if not open then
-		if entry == nil or not frame.keep[pane] or not eligible(agent, lanes_list(ctx)) or not same(entry, agent, nil) then return nil end
+		if entry == nil or not frame.keep[pane] or not eligible(agent, list) or not same(entry, agent, list, nil) then return nil end
 		entry.closed = true
 		frame.drawn[pane] = entry
 		return entry.detail
 	end
 	local detail = ctx.detail
-	local list = lanes_list(ctx)
 	local stream = if eligible(agent, list) and detail ~= nil and detail.pane == pane and detail.text ~= nil then stream_of(detail) else nil
 	-- The kept box's node now holds the open card's box: the place you left,
-	-- or, for another turn, no reply yet or a stream, a fresh start.
-	if entry ~= nil and entry.closed and (eligible(agent, list) or (agent.lane == "working" and standalone(agent, list)))
-		and not (stream ~= nil and same(entry, agent, detail)) then
+	-- or, for another turn, no reply yet or a stream, a fresh start. A box in
+	-- another card or crew card is another node.
+	if entry ~= nil and entry.closed and entry.crew == crew_of(agent, list)
+		and (eligible(agent, list) or (agent.lane == "working" and boxed(agent, list)))
+		and not (stream ~= nil and same(entry, agent, list, detail)) then
 		frame.replaced = true
 	end
 	if stream ~= nil and detail ~= nil then
-		frame.drawn[pane] = { pane = pane, lane = agent.lane, since = agent.since, said = agent.text, stream = stream,
-			detail = detail, size = size_of(detail), closed = false, left = 0 }
+		frame.drawn[pane] = { pane = pane, crew = crew_of(agent, list), lane = agent.lane, since = agent.since, said = agent.text,
+			stream = stream, detail = detail, size = size_of(detail), closed = false, left = 0 }
 	end
 	return nil
 end

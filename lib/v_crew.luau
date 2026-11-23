@@ -119,6 +119,10 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		local member_ctx = table.clone(ctx)
 		member_ctx.ui = table.clone(ctx.ui)
 		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
+		-- Its text box is keyed by the member (Card.box_key), so each tab keeps
+		-- its own place (lib/scroll_memory.luau).
+		local marked: any = member_ctx
+		marked.crew_member = root.pane
 		local body = render(member_ctx, picked)
 		for _, child in body.c or {} do
 			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
@@ -127,6 +131,19 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			-- The member's header must not share the crew header's key.
 			if key == "main" then child.p.key = "member-main" end
 			table.insert(kids, child)
+		end
+	end
+	-- The tabs you left keep their text boxes, hidden, at their paths, while
+	-- the crew card is open or closed (lib/scroll_memory.luau).
+	local memory = (ctx :: any).scroll_memory
+	if memory ~= nil then
+		local Card = require("./v_card")
+		local ScrollMemory = require("./scroll_memory")
+		for _, pane in crew.members do
+			local member = if open and picked ~= nil and pane == picked.pane then nil else Crew.agent(ctx.list, pane)
+			local detail = if member ~= nil then ScrollMemory.card(memory, ctx, member, false) else nil
+			local box = if member ~= nil and detail ~= nil then Card.kept_box(ctx, member, detail, Card.box_key(member, true)) else nil
+			if box ~= nil then table.insert(kids, box) end
 		end
 	end
 	local menu = Menus.agent(picked or root, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"))

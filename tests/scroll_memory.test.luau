@@ -259,6 +259,110 @@ local short_left = Fake.path(app(101, { pane = 101, text = LEDGER, stream = S1 }
 check("a short reply under its prompt keeps its box too", short_left ~= nil and short_left.p.hidden == true)
 check("without the memory a closed card draws no text box", Fake.path(app(104, { pane = 104, text = "x", stream = S1 }, false), needs_box) == nil)
 
+-- A crew card: a box per member ----------------------------------------------------
+
+-- Crew 20 (members 20, 21, 22): the root works on its own, 21 and 22 need
+-- you; card 7 stands alone. A render draws each member as Crew.render does.
+local Crew = require("../lib/v_crew")
+local crew_roster = {}
+local crew_ui = { view = "agents", drafts = {} }
+local crew = { root = 20, members = { 20, 21, 22 }, needs = { 21, 22 }, lane = "needs", edges = {} }
+local crew_list = { crews = { crew }, agents = {
+	{ pane = 7, lane = "idle", state = "idle", since = 10, text = "said 7" },
+	{ pane = 20, crew = 20, lane = "needs", own_lane = "working", state = "working", since = 10, text = "said 20" },
+	{ pane = 21, crew = 20, hidden_in_crew = true, lane = "needs", state = "idle", since = 10, text = "said 21" },
+	{ pane = 22, crew = 20, hidden_in_crew = true, lane = "needs", state = "idle", since = 10, text = "said 22" },
+} }
+local function crew_kept(pane)
+	return if crew_roster.scroll_memory ~= nil then crew_roster.scroll_memory.entries[pane] else nil
+end
+-- One render with `open` open (20: the crew card, on member `pick`).
+local function crew_draw(open, pick, fresh)
+	crew_ui.open, crew_ui.crew_pick = open, if pick ~= nil then { [20] = pick } else nil
+	local shown = if open == 20 then Crew.picked(crew_ui, crew) else open
+	local ctx = { ui = crew_ui, list = crew_list, detail = fresh or { pane = shown, text = "text " .. tostring(shown), stream = S1 } }
+	local frame = Memory.begin(crew_roster, ctx)
+	local hidden = {}
+	if frame then
+		hidden[7] = Memory.card(frame, ctx, crew_list.agents[1], open == 7)
+		for _, pane in crew.members do
+			hidden[pane] = Memory.card(frame, ctx, Crew.agent(crew_list, pane) :: any, open == 20 and shown == pane)
+		end
+	end
+	return hidden, frame and frame.replaced
+end
+crew_draw(20, 21)
+local tabs = crew_draw(20, 22)
+check("crew: the tab you left keeps its box while you read another", tabs[21] ~= nil and tabs[21].text == "text 21" and tabs[22] == nil)
+local closed_crew = crew_draw(7)
+check("crew: a closed crew card keeps every tab you read", closed_crew[21] ~= nil and closed_crew[22] ~= nil)
+check("crew: the root's own tab, working, keeps none", closed_crew[20] == nil)
+local reopened, crew_back = crew_draw(20, 22)
+check("crew: back on the crew card, its tab keeps its place", crew_back == false and reopened[21] ~= nil and reopened[22] == nil)
+local _, tab_back = crew_draw(20, 21)
+check("crew: back on a tab, it keeps its place", tab_back == false and crew_kept(21) ~= nil)
+crew_draw(20, 22)
+crew_list.agents[3].since += 1
+check("crew: a member's new turn drops its box", crew_draw(7)[21] == nil and crew_draw(7)[22] ~= nil)
+crew_draw(20, 21)
+crew_draw(7)
+crew.members, crew.needs = { 20, 22 }, { 22 }
+crew_list.agents[3].crew, crew_list.agents[3].hidden_in_crew = nil, nil
+check("crew: a member that leaves its crew keeps no box from it", crew_draw(7)[21] == nil)
+crew_draw(21)
+crew_draw(7)
+crew.members, crew.needs = { 20, 21, 22 }, { 21, 22 }
+crew_list.agents[3].crew, crew_list.agents[3].hidden_in_crew = 20, true
+check("crew: a card that joins a crew keeps no box from its own card", crew_draw(7)[21] == nil)
+crew_draw(20, 21)
+crew_draw(7)
+check("crew: a crew card held by its close's undo time keeps none", (function()
+	crew_ui.open = 7
+	local ctx = { ui = crew_ui, list = crew_list, detail = { pane = 7, text = "text 7", stream = S1 }, held = { [20] = true } }
+	local frame = Memory.begin(crew_roster, ctx)
+	return frame ~= nil and frame.keep[21] == nil
+end)())
+
+-- Through the lanes: crew 106 (members 106, 101, 104) in needs you.
+local crew_lanes = clone(sample.list)
+local function lane_agent(pane)
+	for _, agent in crew_lanes.agents do
+		if agent.pane == pane then return agent end
+	end
+	return nil
+end
+local root_agent, w101, w104 = lane_agent(106), lane_agent(101), lane_agent(104)
+root_agent.own_lane, root_agent.own_cache, root_agent.own_reason = root_agent.lane, root_agent.cache, root_agent.reason
+root_agent.lane, root_agent.crew = "needs", 106
+w101.crew, w104.crew, w101.hidden_in_crew, w104.hidden_in_crew = 106, 106, true, true
+crew_lanes.crews = { { root = 106, members = { 106, 101, 104 }, needs = { 101, 104 }, lane = "needs", edges = {} } }
+local lanes_holder = {}
+local crew_cards = { view = "agents", lane = "needs", cursor = { needs = 106 }, drafts = {}, gen = "g1", counter = 1 }
+local function crew_app(open, pick, detail)
+	crew_cards.open, crew_cards.crew_pick = open, if pick ~= nil then { [106] = pick } else nil
+	Prompt.begin()
+	local ctx = { list = crew_lanes, ui = crew_cards, settings = SETTINGS, now = sample.now, detail = detail }
+	ctx.scroll_memory = Memory.begin(lanes_holder, ctx)
+	local tree = U.div("", { U.div(C.root_class(crew_cards, crew_lanes), { U.div("ar-body", { Lanes.render(ctx) }, "body") }, "app") }, "main")
+	return tree, ctx.scroll_memory and ctx.scroll_memory.replaced
+end
+local crew_card = C.path_card("needs", 106)
+local first_tab = crew_app(106, 101, { pane = 101, text = LEDGER, stream = S1 })
+local tab101 = Fake.path(first_tab, crew_card .. ".body-101")
+check("crew: the picked member's text box is keyed by the member", tab101 ~= nil and not tab101.p.hidden and Fake.path(first_tab, crew_card .. ".body") == nil)
+local second_tab = crew_app(106, 104, { pane = 104, text = "Waiting on the store review.", stream = S1 })
+local left101 = Fake.path(second_tab, crew_card .. ".body-101")
+local shown104 = Fake.path(second_tab, crew_card .. ".body-104")
+check("crew: the tab you left keeps its box, hidden, at its path", left101 ~= nil and left101.p.hidden == true
+	and string.find(Fake.text(left101), "412 rows", 1, true) ~= nil and shown104 ~= nil and not shown104.p.hidden)
+local closed_lanes = crew_app(108, nil, { pane = 108, text = "Docs are rebuilt.", stream = S1 })
+local kept101, kept104 = Fake.path(closed_lanes, crew_card .. ".body-101"), Fake.path(closed_lanes, crew_card .. ".body-104")
+check("crew: the closed crew card keeps both boxes, hidden", kept101 ~= nil and kept101.p.hidden == true and kept104 ~= nil and kept104.p.hidden == true)
+local back_tree, back_replaced = crew_app(106, 104, { pane = 104, text = "Waiting on the store review.", stream = S1 })
+local back104 = Fake.path(back_tree, crew_card .. ".body-104")
+check("crew: the reopened crew card shows its tab at the kept node", back_replaced == false and back104 ~= nil and not back104.p.hidden
+	and #Fake.all(back_tree, function(n) return n.p.key == "body-104" end) == 1)
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

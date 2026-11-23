@@ -1,5 +1,32 @@
 # Simul changelog
 
+## Changes in 0.216.0
+
+- **A crew card remembers where you stopped reading, per member**
+  (user, 2026-11-23: "simul doesnt remember my scroll position on the
+  crew card"). 0.178.0's scroll memory left crews out: every member's
+  text box sat at the same path (`…a<root>.body`), so a tab took over
+  the offset of the tab before it, and a closed crew card drew no box at
+  all, so it reopened at the top. Now a member's box in its crew card is
+  keyed by the member (`body-<pane>`, `Card.box_key`), and
+  `lib/scroll_memory.luau` treats each member's tab as a card: the open
+  crew's picked member is the open card, its other tabs are cards you
+  left, and `Crew.render` draws their kept boxes hidden, open or closed
+  (`Card.kept_box`, shared with plain cards). An entry records its crew's
+  root, so a member that joins or leaves a crew keeps no box from its old
+  path. The same rules as plain cards apply: needs-you and idle replies
+  that omp's transcript dates, the 32 KB limit, a new turn drops the box,
+  and dialog, working and parked members keep none. A tab you switch to
+  for the first time opens as a new box: the peek for a short reply, its
+  top for a long one. The reveal of a reply mark in a crew card follows
+  the new key.
+- **Checks.** Fixture sandbox (Tern, 1280 × 860; W1 and W2 given
+  40-paragraph replies for this check only): W1 scrolled 400 px and W2
+  200 px kept their places across tab switches, across closing the crew
+  card with `j` and reopening it with `k`, and across a tour of five
+  cards in three lanes. `tests/scroll_memory.test.luau` covers the
+  memory's crew rules and the keyed boxes through the lanes.
+
 ## Changes in 0.215.1
 
 - **A failed image paste names the Mac's clipboard** (user, 2026-11-23:

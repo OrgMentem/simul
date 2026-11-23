@@ -2619,6 +2619,25 @@
 .ar-prompt .sf-md p + p {
 	margin-top: 6px;
 }
+/* Images the prompt names (lib/images.luau `Images.sent`): thumbnails over
+   the bubble, on its side; a prompt of images alone has no bubble. */
+.ar-prompt-imgs {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+	max-width: 86%;
+	margin-bottom: 4px;
+}
+.ar-prompt.is-agent .ar-prompt-imgs { justify-content: flex-start; }
+.ar-prompt-imgs .sf-image,
+.ar-prompt-imgs .sf-img-frame {
+	max-width: 160px;
+	max-height: 200px;
+	border-radius: 10px;
+	box-shadow: none;
+}
+.ar-prompt-b.is-empty { display: none; }
 .ar-prompt-meta {
 	padding: 3px 4px 0 0;
 	font-size: 11px;

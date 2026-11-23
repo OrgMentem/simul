@@ -114,6 +114,26 @@ check("once opened it shows whole, and the next tap cuts it", Fake.has_class(ope
 local mid = bubble_of(BIG_PROMPT, MID)
 check("a long prompt over about a box of response is whole", not Fake.has_class(mid, "is-cuttable"))
 
+-- A prompt that names an image shows it over the bubble in place of its
+-- path; a file that no longer reads keeps its path as text.
+local function prompt_with(prompt: string, images: any): any
+	Prompt.begin()
+	local ctx = ctx_for(7, prompt)
+	ctx.images = images
+	local body = body_of(MID)
+	Prompt.decorate(ctx, agent(7), body)
+	return Fake.by_key(body, "p-prompt")
+end
+local IMG = "/tmp/simul/1123-1.png"
+local with = prompt_with("@" .. IMG .. " why is this cut?", { [IMG] = { blob = "blob-1" } })
+local thumb = Fake.find(with, function(n) return n.k == "image" end)
+check("a sent image shows as a thumbnail in place of its path",
+	thumb ~= nil and thumb.p.blob == "blob-1" and string.find(Fake.text(Fake.by_key(with, "b")), IMG, 1, true) == nil
+		and string.find(Fake.text(Fake.by_key(with, "b")), "why is this cut?", 1, true) ~= nil)
+local gone = prompt_with("@" .. IMG .. " why is this cut?", nil)
+check("an image that no longer reads keeps its path",
+	Fake.find(gone, function(n) return n.k == "image" end) == nil and string.find(Fake.text(Fake.by_key(gone, "b")), IMG, 1, true) ~= nil)
+
 if failures > 0 then
 	print(string.format("%d failed", failures))
 	os.exit(1)

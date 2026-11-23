@@ -650,8 +650,27 @@ local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
 	return out
 end
 
+-- The blob for an image file, read once (false when it does not read).
+local function image_of(roster: Roster, cx: BlockCx, path: string): { blob: string, size: string?, fresh: boolean? }?
+	local shown = roster.image_blobs[path]
+	if shown == nil then
+		shown = false
+		local mime = Images.mime(path)
+		local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
+		if ok and type(bytes) == "string" and bytes ~= "" and mime ~= nil then
+			local made, blob = pcall(function()
+				return cx:blob(bytes, mime)
+			end)
+			if made and type(blob) == "string" then
+				shown = { blob = blob, size = Images.size(bytes) }
+			end
+		end
+		roster.image_blobs[path] = shown
+	end
+	return if shown then shown else nil
+end
+
 -- Blob ids for the images the reply drafts and new-agent prompt mention.
--- Each file is read once.
 local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string?, fresh: boolean? } }?
 	local ui = roster.ui
 	local bufs: { any } = {}
@@ -668,22 +687,8 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 	local out: { [string]: { blob: string, size: string?, fresh: boolean? } }? = nil
 	for _, buf in bufs do
 		for _, path in Images.paths(buf) do
-			local shown = roster.image_blobs[path]
-			if shown == nil then
-				shown = false
-				local mime = Images.mime(path)
-				local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
-				if ok and type(bytes) == "string" and bytes ~= "" and mime ~= nil then
-					local made, blob = pcall(function()
-						return cx:blob(bytes, mime)
-					end)
-					if made and type(blob) == "string" then
-						shown = { blob = blob, size = Images.size(bytes) }
-					end
-				end
-				roster.image_blobs[path] = shown
-			end
-			if shown then
+			local shown = image_of(roster, cx, path)
+			if shown ~= nil then
 				local found = out or {}
 				found[path] = shown
 				out = found
@@ -6377,6 +6382,20 @@ tern.block.define("roster", {
 			end
 		end
 		ctx.detail = build_detail(roster)
+		-- The images the open card's prompt names (lib/images.luau `Images.sent`).
+		local sent = if ctx.detail ~= nil and ctx.detail.stream ~= nil then ctx.detail.stream.prompt else nil
+		if sent ~= nil then
+			for _, path in Images.mentioned(sent) do
+				local shown = image_of(roster, cx, path)
+				if shown ~= nil then
+					local found = ctx.images or {}
+					if found[path] == nil then
+						found[path] = shown
+					end
+					ctx.images = found
+				end
+			end
+		end
 		local detail = ctx.detail
 		local agent = if detail ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, detail.pane) else nil
 		roster.stream_clock = agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil

@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.218.0
+
+- **Your sent images show in the card** (user, 2026-11-23: "can simul
+  render images in user messages?"). The bubble of your message at the top
+  of the open card showed a pasted image as its `@/tmp/simul/….png` path.
+  Now each image file the message names shows as a thumbnail over the
+  bubble, in place of its path; a message of images alone has no bubble. A
+  file that no longer reads (macOS clears old files in /tmp) keeps its path
+  as text. Checked in a fixture sandbox at 390 × 844 on the phone layout.
+
 ## Changes in 0.217.0
 
 - **An asking card shows what the agent wrote since your last answer**

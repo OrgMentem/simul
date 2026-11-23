@@ -290,4 +290,26 @@ function Images.paths(buf: any): { string }
 	return out
 end
 
+-- The images a sent prompt names with `@`, as thumbnails over its bubble
+-- (user, 2026-11-23: "can simul render images in user messages?"), and the
+-- text without the mentions they stand for. A file that no longer reads
+-- (macOS clears old files in /tmp) keeps its mention as text.
+function Images.sent(ctx: C.ViewCtx, text: string): (any?, string)
+	if ctx.images == nil then
+		return nil, text
+	end
+	local thumbs: { any } = {}
+	for n, path in Images.mentioned(text) do
+		local shown = ctx.images[path]
+		if shown ~= nil then
+			table.insert(thumbs, U.node("image", { key = "i" .. n, blob = shown.blob, aria = path }))
+			text = Images.without(text, path)
+		end
+	end
+	if #thumbs == 0 then
+		return nil, text
+	end
+	return U.div("ar-prompt-imgs", thumbs, "imgs"), text
+end
+
 return Images

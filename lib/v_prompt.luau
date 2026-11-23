@@ -32,6 +32,7 @@ local Code = require("./code")
 local U = require("./ui")
 local Model = require("./model")
 local Transcript = require("./transcript")
+local Images = require("./images")
 
 local Prompt = {}
 
@@ -154,6 +155,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local bubble: any
 	-- The prompt's Markdown, drawn again without code icons while it is cut.
 	local prompt_md: string? = nil
+	local thumbs_node: any = nil
 	if answers ~= nil and #answers > 0 then
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
 	else
@@ -170,11 +172,16 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		elseif from ~= nil then
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end
+		-- The images it names show as thumbnails over the bubble, in place of
+		-- their `@` paths (lib/images.luau).
+		local thumbs, text = Images.sent(ctx, prompt)
+		prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
 		prompt_md = prompt
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
-			U.div("ar-prompt-b", { U.md(prompt, "md", ctx, agent) }, "b"),
+			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), { U.md(prompt, "md", ctx, agent) }, "b"),
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
+		thumbs_node = thumbs
 	end
 	-- A long response: a bubble of more than CLAMP_LINES lines is cut, and a
 	-- tap opens or cuts it; a chevron after its time says which.
@@ -192,6 +199,9 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			U.text("ar-prompt-when", meta.p.text, "t"),
 			U.icon(if opened then "chev" else "chev-r"),
 		})
+	end
+	if thumbs_node ~= nil then
+		table.insert(bubble.c, 1, thumbs_node)
 	end
 	table.insert(kids, 1, bubble)
 	child.c = kids

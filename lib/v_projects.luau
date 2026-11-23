@@ -729,9 +729,14 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	if ctx.started ~= nil and ctx.started[agent.pane] then
 		class ..= " is-started"
 	end
-	-- The spinner of a working agent, the ring of a parked one, a plain dot
-	-- for the rest.
-	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) else U.lamp("idle")
+	-- The spinner of a working agent, the ring of a parked one, the needs
+	-- colour for one that needs you (its title semibold, projects.css), a
+	-- plain dot for the rest (0.219.0; the needs lamp was a plain dot).
+	local needs = agent.lane == "needs" and agent.state ~= "parked"
+	if needs then
+		class ..= " is-needs"
+	end
+	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	-- A copy from this line's menu: a check pops on it (C11).
 	if ctx.copied ~= nil and ctx.copied["a" .. tostring(agent.pane)] ~= nil then
@@ -830,12 +835,13 @@ local function project_parts(children: { any }, menu: { any }?): { any }
 	return children
 end
 
--- A project card: the plain band of a card header and the plain line. Its
--- class names its colour (`is-c<n>`, for the mark's tile); a folded card
--- is its header alone (`is-folded`).
+-- A project card: one surface, its lines floating on it (`ar-pcard`, the
+-- project cards' styles in projects.css, which cards by layer's `ar-pbox`
+-- does not take). Its class names its colour (`is-c<n>`, for the mark's
+-- tile); a folded card is its header alone (`is-folded`).
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
-	local class = "ar-pbox" .. LayerCards.order_class(box.ord)
+	local class = "ar-pbox ar-pcard" .. LayerCards.order_class(box.ord)
 	if project.name == "" then
 		class ..= " is-unknown"
 	else
@@ -935,7 +941,7 @@ local function other_card(entries: { C.ClosedSession }, ctx: C.ViewCtx): any
 			U.text("ar-pstate", Model.age(math.max(ctx.now - entry.at, 0)), "age"),
 		}))
 	end
-	return U.div("ar-pbox is-other", lines, "other")
+	return U.div("ar-pbox ar-pcard is-other", lines, "other")
 end
 
 -- The view ---------------------------------------------------------------------------

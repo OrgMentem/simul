@@ -23,7 +23,9 @@ Agents without a folder share the **Unknown project** card. It has no
 mark, plus, or project page.
 
 Each agent has a line with a status lamp or spinner, its title, and its
-reason for needing you, progress, or idle time. A parked agent has a
+reason for needing you, progress, or idle time. The lamp of an agent that
+needs you has the warning colour, and its title is bold. The rows of your
+layers come after the agents, under a thin line. A parked agent has a
 bring-back control. An exited agent leaves the list.
 Use the history at the foot of the card to [find and resume a past session](find-sessions.md).
 

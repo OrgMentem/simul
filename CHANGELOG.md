@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.219.0
+
+- **Project cards lose their bands** (user, 2026-11-23: "the banded rows
+  arent an ideal aesthetic in simul"; he chose design A of three on branch
+  `prototype/project-cards`, "but no css regressions allowed"). A project
+  card is one surface: its header takes the card's fill, and its lines
+  float on it with no rule between them, 6px in from the edge, with 8px
+  corners, the header tint on hover and the selection wash on the cursor
+  line (it was a 1px accent ring). The layers' rows are a second section
+  under one hairline, with no tint and a 64px name column; a layer's
+  items hang on a guide under its icon. Lamps take one 16px slot, so a
+  working agent's title no longer sits 9px right of an idle one's. An
+  agent that needs you has a lamp in the needs colour (it was a grey dot)
+  and a semibold title. The styles apply to `ar-pcard`, a class only
+  project cards and the "Other folders" card carry
+  (`lib/v_projects.luau`): cards by layer keep their bands.
+- **Checks.** Fixture sandbox, dark and light, at 1728 × 1050,
+  1280 × 860, 760 × 900, the phone (402 × 874, open card too) and the
+  phone on its side. The agents view and cards by layer (Mac and phone)
+  match 0.218.1 pixel for pixel but for spinner frames. The styles grow
+  by 1,533 bytes as loaded (251,171; `tests/styles.test.sh` passes). Not
+  seen on the iPhone itself.
+
 ## Changes in 0.218.1
 
 - **A lane toggle on the phone draws the headers round the open card at

@@ -2198,6 +2198,10 @@ export type ViewCtx = {
 	ui: Ui,
 	settings: Settings,
 	now: number,
+	-- tern.now() (ms) when the roster built this context: for motion
+	-- timing finer than `now`'s seconds (lib/v_lanes.luau). Test contexts
+	-- may leave it out.
+	now_ms: number?,
 	detail: Detail?,
 	logos: { [string]: string }?,
 	-- SIMUL_ROOTS as the roster reads it (the settings row's hint).

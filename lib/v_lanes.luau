@@ -38,9 +38,13 @@ local Lanes = {}
 type Layout = { shown: { [string]: boolean }, cols: number, clear: boolean }
 local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
 -- The lanes' shape each block drew last (its stacks and the all-clear
--- panel; per block like `layouts`, never saved): a render that changes it
--- moves every lane at once (Lanes.render).
-local shapes: { [C.Ui]: string } = setmetatable({}, { __mode = "k" }) :: any
+-- panel; per block like `layouts`, never saved) and when it took that shape
+-- (ViewCtx.now_ms): the renders of the next GLIDE_MS move every lane at once
+-- (Lanes.render).
+type Shape = { key: string, at: number? }
+local shapes: { [C.Ui]: Shape } = setmetatable({}, { __mode = "k" }) :: any
+-- The lane glide's time (ms): Carousel.MS without its linger.
+local GLIDE_MS = 220
 
 function Lanes.release(ui: C.Ui)
 	layouts[ui] = nil
@@ -414,18 +418,37 @@ function Lanes.render(ctx: C.ViewCtx): any
 	--   and snapped in at the end: the next card "moves into place then
 	--   shrinks abruptly" (user, 2026-11-18).
 	-- - A card's own entrance or exit (hand_motion).
-	-- - A new shape (a lane comes or goes, the all-clear panel, or a new
-	--   pane size): the lanes take their new columns and widths at once, and
-	--   cards gliding from their old places would cross them (review of
-	--   0.170.0; the size since 0.170.1, so a resize, or the iPhone taking
-	--   the pane, moves no card for 220 ms).
+	-- - A new shape (a lane comes or goes, the all-clear panel, a new pane
+	--   size, or on the phone the lane on show): the lanes take their new
+	--   columns and widths at once, and cards gliding from their old places
+	--   would cross them (review of 0.170.0; the size since 0.170.1, so a
+	--   resize, or the iPhone taking the pane, moves no card for 220 ms).
+	--   The phone shows one lane (lanes.css): the lane a toggle brings in
+	--   was `display: none`, so the transition faded its cards in as new
+	--   nodes at full size and their level's scale snapped in at the end
+	--   (user, 2026-11-23: "the before/after card headers do an abrupt
+	--   shrink"). That layout follows the window (`@media`), which the
+	--   plugin cannot see, so the phone is the Return key's guess from the
+	--   pane's size (`ui.return_touch`, under 65 columns or 25 rows): a Mac
+	--   split larger than that keeps both lanes and their glide (review of
+	--   0.217.1).
+	--   The renders of the next GLIDE_MS after the change draw without it
+	--   too: a toggle's reveal renders again 25 ms later, before Tern has
+	--   drawn the change, and that render's transition faded the cards in
+	--   all the same (sandbox, 2026-11-23).
 	local lanes = U.div("ar-lanes n-" .. tostring(in_a + in_b), { a, b }, "lanes")
 	local shape = a.p.class .. "|" .. b.p.class .. (if all_clear(ctx) then "|clear" else "")
 		.. "|" .. tostring(ctx.ui.settings_cols) .. "x" .. tostring(ctx.ui.settings_rows)
+		.. (if ctx.ui.return_touch == true then "|" .. ctx.ui.lane else "")
 	local was = shapes[ctx.ui]
-	shapes[ctx.ui] = shape
-	if was == shape and (ctx.carousel == nil or ctx.carousel.roll == nil) and not hand_motion(ctx, list) then
-		lanes.p.transition, lanes.p.transitionMs = "layout", 220
+	local now = ctx.now_ms
+	local settled = was ~= nil and was.key == shape
+		and (now == nil or was.at == nil or now < was.at or now - was.at >= GLIDE_MS)
+	if was == nil or was.key ~= shape then
+		shapes[ctx.ui] = { key = shape, at = now }
+	end
+	if settled and (ctx.carousel == nil or ctx.carousel.roll == nil) and not hand_motion(ctx, list) then
+		lanes.p.transition, lanes.p.transitionMs = "layout", GLIDE_MS
 	end
 	return lanes
 end

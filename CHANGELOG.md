@@ -1,5 +1,40 @@
 # Simul changelog
 
+## Changes in 0.218.1
+
+- **A lane toggle on the phone draws the headers round the open card at
+  their size** (user, 2026-11-23: "when i toggle between simul lanes on
+  ios, the before/after card headers do an abrupt shrink"). The narrow
+  layouts show one lane, so the lane a toggle brings in was
+  `display: none`, and Tern's layout transition (0.170.0) faded its cards
+  in as new nodes at full size; the headers' level scale and fade
+  (carousel.css, 0.955 and 0.85) snapped in when the fade ended, about
+  420 ms later. Two changes in `lib/v_lanes.luau`: on the phone the lane
+  on show is part of the lanes' shape, so a toggle is a new shape and
+  draws without the transition; and every new shape holds the transition
+  off for the glide's 220 ms (`ViewCtx.now_ms`, the render's
+  `tern.now()`), not for one render, because a toggle's reveal renders
+  again 25 ms later, before Tern has drawn the change, and that render's
+  transition faded the cards in all the same. The one-lane layout follows
+  the window (`@media`), which the plugin cannot see, so "the phone" is
+  the Return key's guess from the pane's size (`ui.return_touch`: under
+  65 columns or 25 rows); a Mac split larger than that keeps both lanes
+  and the glide of a lane change (review: `C.narrow`, 77 columns, took
+  it from a 70-column split). A Mac pane under 65 columns or 25 rows
+  loses that glide. The 220 ms hold also covers a resize and a lane that
+  comes or goes; a card that changes lanes in those 220 ms jumps instead
+  of gliding.
+- **Checks.** Fixture sandbox in the phone shell (390 × 844): frame
+  captures every ~70 ms of toggles, needs ⇄ working. Before: the needs
+  lane's cards came in at `scale(1)` with opacity rising 0.26 → 1 over
+  six frames, then the header after the open card snapped to
+  `scale(0.955)`, opacity 0.85. After: both headers are at
+  `scale(0.955)` and `scale(0.91)`, opacity 0.85, from the first frame of
+  the new lane, in both directions. `tests/carousel.test.luau` checks the
+  toggle render, the render 25 ms after it, the transition back after
+  220 ms, and a lane change in a 70-column Mac split that keeps it;
+  `bash tests/run.sh` passes.
+
 ## Changes in 0.218.0
 
 - **Your sent images show in the card** (user, 2026-11-23: "can simul

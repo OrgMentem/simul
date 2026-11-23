@@ -319,6 +319,28 @@ do
 	fx.ui.settings_cols, fx.ui.settings_rows = 97, 55
 	check("a render after a resize: no transition", transition(fx) == nil)
 	check("the next render at that size carries it again", transition(fx) == "layout")
+	-- A Mac split narrower than the two stacks still shows both lanes (the
+	-- one-lane layout follows the window): a lane change keeps the glide.
+	fx.ui.settings_cols, fx.ui.settings_rows, fx.ui.return_touch = 70, 40, false
+	transition(fx)
+	fx.ui.lane = if fx.ui.lane == "needs" then "working" else "needs"
+	check("a lane change in a Mac split keeps the transition", transition(fx) == "layout")
+	-- The phone shows one lane (lanes.css): the lane a toggle brings in was
+	-- `display: none`, and under the transition its cards faded in at full
+	-- size, then snapped to their level's scale (user, 2026-11-23). The
+	-- toggle's reveal renders again 25 ms later, before Tern draws the
+	-- change: that render goes without the transition too.
+	fx.ui.settings_cols, fx.ui.settings_rows, fx.ui.return_touch = 45, 44, true
+	fx.now_ms = 1000
+	transition(fx)
+	fx.now_ms = 1300
+	check("the phone's pane settles into the transition", transition(fx) == "layout")
+	fx.ui.lane = if fx.ui.lane == "needs" then "working" else "needs"
+	check("a lane toggle on the phone: no transition", transition(fx) == nil)
+	fx.now_ms = 1325
+	check("the render 25 ms after the toggle: no transition", transition(fx) == nil)
+	fx.now_ms = 1520
+	check("a render after the glide's time carries it again", transition(fx) == "layout")
 end
 
 if failures > 0 then

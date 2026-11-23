@@ -600,6 +600,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		ui = roster.ui,
 		settings = roster.settings,
 		now = now,
+		now_ms = tern.now() :: number,
 		detail = nil,
 		-- Outside a search, each folder's whole history (lib/archive.luau
 		-- `histories`): its card counts every older session, its explorer

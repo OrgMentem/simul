@@ -1907,9 +1907,15 @@ class Feed {
 			id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
 			...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
 		});
+		// A question to the turn's sender is about the one request of that
+		// sender that the turn works on; with another one open as a steer, its
+		// subject is unclear and it links to none.
 		if (hand.expects_reply && hand.to === this.promptEnv?.from_pane) {
+			const subjects = new Set(this.steers.filter(steer => steer.expects_reply && steer.from_pane === hand.to
+				&& this.asks.some(item => item.id === steer.id)).map(steer => steer.id));
 			const task = this.task();
-			if (task !== undefined) this.questions.set(hand.id, task);
+			if (task !== undefined) subjects.add(task);
+			if (subjects.size === 1) this.questions.set(hand.id, [...subjects][0]);
 			if (this.questions.size > LIMIT.asks) this.questions.delete(this.questions.keys().next().value as string);
 		}
 		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
@@ -2943,12 +2949,14 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
-	// The handoff tool's delivery, also the automatic report's (below).
-	let sendHandoff: ((params: HandoffArgs, signal?: AbortSignal) => Promise<unknown>) | undefined;
+	// The handoff tool's delivery, also the automatic report's (below): a
+	// report passes `ready`, its last check right before the message goes,
+	// and goes nowhere when that fails.
+	let sendHandoff: ((params: HandoffArgs, ready: () => boolean) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
 		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
-		const deliver = async (params: HandoffArgs, report: boolean, signal?: AbortSignal) => {
+		const deliver = async (params: HandoffArgs, ready: (() => boolean) | undefined, signal?: AbortSignal) => {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("handoff requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
@@ -2959,7 +2967,7 @@ export default function simulFeed(pi: FeedApi) {
 			if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.`);
 			const id = randomBytes(8).toString("hex");
 			const expects = params.expects_reply === true;
-			const kind: HandoffKind = report ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
+			const kind: HandoffKind = ready ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
 			// Only a live writer that announces this inbox takes handoffs (FEED.md §9).
 			const receiver = inboxTarget(target.omp_session_file);
 			if (receiver === undefined) {
@@ -2967,6 +2975,7 @@ export default function simulFeed(pi: FeedApi) {
 					+ `so the handoff was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
 			}
 			if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
+			if (ready && !ready()) return undefined;
 			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
 				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
 			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
@@ -2992,9 +3001,9 @@ export default function simulFeed(pi: FeedApi) {
 				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			execute: (_id: string, params: HandoffArgs, signal?: AbortSignal) => deliver(params, false, signal),
+			execute: (_id: string, params: HandoffArgs, signal?: AbortSignal) => deliver(params, undefined, signal),
 		});
-		sendHandoff = (params: HandoffArgs, signal?: AbortSignal) => deliver(params, true, signal);
+		sendHandoff = (params: HandoffArgs, ready: () => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
 			name: "spawn", label: "Spawn", loadMode: "essential",
 			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
@@ -3439,7 +3448,6 @@ export default function simulFeed(pi: FeedApi) {
 			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
 			if (sender === undefined || !isOmp(sender) || sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return;
 			if (stale() || (failed && f.retryCancelled)) return;
-			reportedTurns.add(key);
 			const pane = process.env.TERN_PANE;
 			const cut = clip(last.raw, LIMIT.report);
 			const said = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${pane}]`;
@@ -3449,22 +3457,30 @@ export default function simulFeed(pi: FeedApi) {
 			const task = f.task();
 			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
 			const to = String(env.from_pane);
+			// The last check, right before the message goes (the delivery reads the pane list again):
+			// the turn counts as reported and its task as answered from then on.
+			const ready = () => {
+				if (stale() || (failed && f.retryCancelled)) return false;
+				reportedTurns.add(key);
+				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
+				return true;
+			};
 			let sent: Obj | undefined;
 			try {
-				sent = obj(await sendHandoff({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }));
+				sent = obj(await sendHandoff({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }, ready));
 			} catch (err) {
 				// The turn counts as reported, so say here that the lead did not get it.
+				reportedTurns.add(key);
 				pi.sendMessage?.({ customType: "simul-report", display: true,
 					content: simulNote(`Your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			}
-			const id = str(obj(sent?.details)?.id);
+			if (sent === undefined) return;
+			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);
-			// Answered, also when a new turn began while it was delivered.
-			if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
 			// The turn it reports on, not one that began while it was delivered.
 			if (!f.closed && f.promptEnv?.id === env.id) {
-				f.recordHand(sent?.details, nowS());
+				f.recordHand(sent.details, nowS());
 				f.dirty();
 			}
 		} catch (err) { report(pi, "worker report", err); }

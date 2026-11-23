@@ -1002,6 +1002,20 @@ try {
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Noted." });
+	// A question asked while another request of the lead is open as a steer
+	// has no clear subject: the answer's report links to nothing.
+	mark = taken.length;
+	message("user", "[handoff id: task10; from: 16; title: LEAD; reply: yes; re: -]\nFix the build.");
+	message("user", "[handoff id: b10; from: 16; title: LEAD; reply: yes; re: -]\nAnd bump the version.", { steering: true });
+	message("toolResult", [], { toolName: "handoff", details: { id: "q10", to: 16, expects_reply: true } });
+	message("assistant", [{ type: "text", text: "Asked LEAD which version." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	message("user", "[handoff id: a10; from: 16; title: LEAD; reply: no; re: q10]\n0.3.0.");
+	message("assistant", [{ type: "text", text: "Done: build fixed, 0.3.0." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Done: build fixed, 0.3.0." });
 	console.log("ok   report: after the lead answered a question, the next turn's report answers the task the question was about");
 	// A failed turn reports the failure once omp does not retry it, and a
 	// retry you run afterwards still reports its result; a turn omp retries

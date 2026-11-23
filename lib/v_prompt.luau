@@ -204,24 +204,27 @@ end
 
 -- After the roster's render: the dot path of the open card's text box to
 -- scroll to its end when the card opened, its turn or lane changed, its box
--- moved to another path in the agents view (a crew that formed, broke up or
--- changed lanes: Tern's node is new; the projects view draws no crew, and
+-- moved to another place in the agents view (a crew that formed, broke up
+-- or changed lanes: Tern's node is new; the projects view draws no crew, and
 -- its paths cost a layout), the view changed or the window resized (the
--- roster clears `shown`), and the key to keep as `shown`. Only a box this
--- render marked counts; a card without one (no prompt, a long response,
--- held closed by a lane move) keeps nothing.
+-- roster clears `shown`), and the key to keep as `shown`. A box's place is
+-- its card's path and a crew member's key (Card.box_key): a card's own
+-- `body` and `scroll` can swap within one turn (a dialog that loads), and
+-- that keeps the one peek. Only a box this render marked counts; a card
+-- without one (no prompt, a long response, held closed by a lane move)
+-- keeps nothing.
 function Prompt.peek(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?)
 	local detail = ctx.detail
 	local box = if agent ~= nil then where[agent.pane] else nil
 	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
 		return nil, nil
 	end
-	local path = if ctx.ui.view == "agents" then path_of(agent) .. "." .. box .. ".inner" else nil
-	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answers_at or 0), ctx.ui.view, path or box }, ":")
+	local place = if ctx.ui.view == "agents" then path_of(agent) .. (if box == "body" or box == "scroll" then "" else "." .. box) else nil
+	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answers_at or 0), ctx.ui.view, place or "" }, ":")
 	if key == shown then
 		return nil, shown
 	end
-	return path or (path_of(agent) .. "." .. box .. ".inner"), key
+	return path_of(agent) .. "." .. box .. ".inner", key
 end
 
 return Prompt

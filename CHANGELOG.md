@@ -20,9 +20,11 @@
   records its crew card's lane: a crew that changes lanes moves its card,
   and Tern loses the nodes. A tab you switch to for the first time opens
   as a new box: the peek for a short reply, its top for a long one. The
-  peek's key now holds the box's path in the agents view, so a short
-  reply whose box moves (a crew that forms, breaks up or changes lanes)
-  peeks again. A kept box that the open tab takes over without its place
+  peek's key now holds the box's place in the agents view (its card's
+  path and a crew member's key), so a short reply whose box moves (a crew
+  that forms, breaks up or changes lanes) peeks again; a card's `body`
+  that becomes its dialog's `scroll` in the same turn still peeks once.
+  A kept box that the open tab takes over without its place
   starts by the member's own lane (`end` for a working stream). The
   reveal of a reply mark in a crew card follows the new key.
 - **Checks.** Fixture sandbox (Tern, 1280 × 860; W1 and W2 given

@@ -65,6 +65,16 @@ local moved_ctx = ctx_for(1, "Fix it.")
 Prompt.decorate(moved_ctx, agent(1), body_of(MID))
 local moved = Prompt.peek(moved_ctx, agent(1), a_shown, function(a: any): string return "crew" .. tostring(a.pane) end)
 check("the same turn in a box at another path scrolls again", moved == "crew1.body.inner", tostring(moved))
+Prompt.begin()
+local form_ctx = ctx_for(1, "Fix it.")
+Prompt.decorate(form_ctx, agent(1), U.el("div", { key = "scroll", class = "ar-card-scroll" }, { U.md(MID) }))
+check("a card's text box that becomes its dialog scroller in the same turn keeps the one peek",
+	Prompt.peek(form_ctx, agent(1), a_shown, path_of) == nil)
+Prompt.begin()
+local member_ctx = ctx_for(1, "Fix it.")
+Prompt.decorate(member_ctx, agent(1), U.el("div", { key = "body-1", class = "ar-card-body" }, { U.md(MID) }))
+check("the same turn in a crew member's box scrolls again",
+	Prompt.peek(member_ctx, agent(1), a_shown, path_of) == "card1.body-1.inner")
 
 -- A box from an earlier render never counts: a card held closed this
 -- render (a lane move) marks none, keeps nothing, and scrolls once it opens.

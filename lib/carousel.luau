@@ -150,7 +150,7 @@ function Carousel.slots(was: number, d: number): number
 	return math.clamp(j, -Carousel.MAX_SLOTS, Carousel.MAX_SLOTS)
 end
 
--- The class of the lane's `2 of 6` (and the phone tab's `2/6`) while a step
+-- The class of the lane's `2 of 6` while a step
 -- plays in that lane, with a leading space, or "": the number ticks in from
 -- the side the open card came from (carousel.css).
 function Carousel.tick(ctx: C.ViewCtx, lane: string): string

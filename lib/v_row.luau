@@ -32,7 +32,7 @@
 --           button whose ring runs out over the undo time; no room for that
 --           (find holds a search, a wide lane toggle, a narrow screen), that
 --           button in ＋'s place
---   lane    the lane toggle: the lane shown (lit, its word and place) and the
+--   lane    the lane toggle: the lane shown (lit, its word and count) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
 --           idle back to needs; a hold lists the agents you left, then idle
 --           (or its warm and cold tiers), nearest the thumb
@@ -45,7 +45,6 @@
 -- class is-thumb-left, CSS).
 
 local C = require("./contracts")
-local Carousel = require("./carousel")
 local Model = require("./model")
 local Card = require("./v_card")
 local NewFolder = require("./new_folder")
@@ -185,10 +184,11 @@ local function lane_mark(lane: string, n: number): any
 	return U.text("ar-row-still", "✳", "i")
 end
 
--- Two halves: the lane shown, lit, with its word and the open card's place
--- (`2/6`, ticking as the carousel rolls), and the lane a tap goes to, its
--- glyph and count. A count that went up pops (`is-up`, with `is-even` by
--- the count's parity so a second rise restarts it; top.css). The count
+-- Two halves: the lane shown, lit, with its word and count, and the lane a
+-- tap goes to, its glyph and count. No `2/6` place: the rail shows it, and
+-- the phone row needs the room (user, 2026-11-23). A count that went up
+-- pops (`is-up`, with `is-even` by the count's parity so a second rise
+-- restarts it; top.css). The count
 -- keeps one key: keyed by the count (to 0.195.1), the iPhone kept the old
 -- node's text once the key went back to `n`, so the working half showed
 -- its spinner and accent colour beside a stale `0` (user, 2026-11-21).
@@ -208,13 +208,11 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		local n = if list ~= nil then Model.settled_count(ctx, list, lane :: C.Lane, counts[lane]) else counts[lane]
 		local spill = if lane == "working" then Top.spill(list) else 0
 		local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
-		local place = if on and list ~= nil then Carousel.place(ctx, lane :: C.Lane) else nil
-		local at = if place ~= nil and list ~= nil then Model.settled_place(ctx, list, lane :: C.Lane, place) else nil
 		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 and spill == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
 		table.insert(kids, U.div(class, {
 			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, n + spill),
-			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else "") .. (if on then Carousel.tick(ctx, lane) else ""),
-				(if at ~= nil then tostring(at) .. "/" else "") .. tostring(n) .. (if spill > 0 then "+" .. tostring(spill) else ""), "n"),
+			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else ""),
+				tostring(n) .. (if spill > 0 then "+" .. tostring(spill) else ""), "n"),
 		}, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"

@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.220.3
+
+- **The phone's lane toggle drops the open card's place** (user,
+  2026-11-23: "yes drop the n/N, keep sentence case"). The lit half says
+  `Needs 2` or `Working 1+2`, not `Needs 2/2`; the rail shows the place,
+  and the lane header keeps `2 of 6`. This gives the row about 15 px: at
+  360 px, `Working 1+2` now fits where `Working 1/1+2` was cut at both
+  ends (`lib/v_row.luau`).
+- **Checks.** `tests/view_agents.test.luau` now checks the toggle shows
+  the count and no place. Fixture sandbox in the phone shell at 402 × 874
+  and 360 × 844, both lanes, with the Undo ring: no text or ring cut. Not
+  seen on the iPhone itself.
+
 ## Changes in 0.220.2
 
 - **Fix: the Undo ring is never cut** (user, 2026-11-23: "the undo

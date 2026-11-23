@@ -1566,13 +1566,14 @@ do
 		end
 	end
 	check("quiet carousel: with no card open nothing is quiet", not any and Carousel.root_class(closed) == "")
-	-- The open card's place: the lane header says `3 of 4`, the lane toggle
-	-- `3/4`; the other lanes say nothing.
+	-- The open card's place: the lane header says `3 of 4`; the lane toggle
+	-- says the count only (`4`; the rail shows the place); the other lanes
+	-- say nothing.
 	local pctx, proot = drawn(needs[3].pane)
 	local head_text = Fake.text(Fake.path(proot, "main.app.body.lanes.a.needs.head"))
 	local toggle_text = Fake.text(Fake.path(proot, "main.app.row.lane.needs"))
 	check("carousel: the lane header says the open card's place", string.find(head_text, "3 of 4", 1, true) ~= nil, head_text)
-	check("carousel: the lane toggle says the open card's place", string.find(toggle_text, "3/4", 1, true) ~= nil, toggle_text)
+	check("carousel: the lane toggle says the count, not the place", string.find(toggle_text, "4", 1, true) ~= nil and string.find(toggle_text, "/", 1, true) == nil, toggle_text)
 	check("carousel: the other lanes say no place", string.find(Fake.text(Fake.path(proot, "main.app.body.lanes.a.working.head")), " of ", 1, true) == nil and string.find(Fake.text(Fake.path(proot, "main.app.row.lane.working")), "/", 1, true) == nil)
 	check("carousel: the view holds the open card's lane and place", pctx.carousel.lane == "needs" and pctx.carousel.at == 3)
 	-- An idle agent in the working lane keeps its own last message.

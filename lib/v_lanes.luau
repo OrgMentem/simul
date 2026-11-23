@@ -89,21 +89,26 @@ function Lanes.root_class(ctx: C.ViewCtx, class: string): string
 	return class .. (if all_clear(ctx) then " is-all-clear" else "")
 end
 
--- A lane header: the count, the name and the open card's place in the lane
--- (`2 of 6`, the carousel). A click moves the cursor to the lane (the phone
--- shows that lane).
+-- A lane header: the count, the name, the agents that work inside a crew
+-- card of another lane (working only: `+1 in crews`, Top.spill) and the open
+-- card's place in the lane (`2 of 6`, the carousel). A click moves the cursor
+-- to the lane (the phone shows that lane).
 local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
+	local spill = if lane == "working" then Top.spill(list) else 0
 	local class = "ar-lhead is-" .. lane
 	if ctx.ui.lane == lane then
 		class ..= " is-active"
 	end
-	if count == 0 then
+	if count == 0 and spill == 0 then
 		class ..= " is-zero"
 	elseif lane == "needs" then
 		class ..= " is-hot"
 	end
 	class ..= Snooze.lane_class(ctx, lane)
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
+	if spill > 0 then
+		table.insert(text, U.text("ar-lhead-spill", "+" .. tostring(spill) .. " in crews", "spill"))
+	end
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
 		-- The idle lane adds the open card's tier: `2 of 6 · idle` (0.83.0).
@@ -199,11 +204,15 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	end
 	if #agents == 0 and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
+		-- Agents that work inside a crew card in needs you (Top.spill): the lane has no card, but they work.
+		local spill = if lane == "working" and not filtered then Top.spill(list) else 0
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
 			icon = if filtered then "search" elseif lane == "needs" then "check" else "inbox",
-			title = if filtered then "No matching agents" elseif lane == "needs" then "All clear" else EMPTY_TEXT[lane],
-			text = if filtered then "The filter hides this lane's cards" elseif lane == "needs" then "Nothing waits on you" else nil,
+			title = if filtered then "No matching agents" elseif lane == "needs" then "All clear"
+				elseif spill > 0 then "No working card" else EMPTY_TEXT[lane],
+			text = if filtered then "The filter hides this lane's cards" elseif lane == "needs" then "Nothing waits on you"
+				elseif spill > 0 then U.plural(spill, "agent works", "agents work") .. " in a crew card in Needs you" else nil,
 			variant = "center",
 		}))
 	end
@@ -256,13 +265,14 @@ end
 
 -- A lane node, whether it is gone (no card or background row, and no filter:
 -- a filtered lane says the filter hides its cards) and whether it has no
--- card. Needs you never goes: with no card it holds the all-clear panel.
+-- card. Needs you never goes: with no card it holds the all-clear panel. The
+-- working lane stays while agents work inside a crew card in needs you.
 local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, boolean, boolean)
 	local agents = Model.lane(list, lane)
 	-- The header shows the count without the cards on their way out
 	-- (Model.settled_count); the lane stays while they still draw.
 	local count = Top.counts(list, Top.background(ctx, list))[lane]
-	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0
+	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and (lane ~= "working" or Top.spill(list) == 0)
 	local layout = layouts[ctx.ui]
 	local desk_cols, desk_rows = C.desk(ctx.ui)
 	local wide = (desk_cols or 0) >= 160 and (desk_rows or 99) > 31

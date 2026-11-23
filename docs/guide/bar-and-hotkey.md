@@ -14,7 +14,8 @@ or press the hotkey to go to an agent.
 6. Load the Hammerspoon module below to enable clicks and the hotkey.
 
 The first marker sits closest to the notch. The bar shows up to six lines and
-three dots in queue order. `+n` counts the agents without a marker.
+three dots in queue order. A crew has one marker, for its member that is first
+in the queue, as its card in the roster. `+n` counts the agents without a marker.
 
 | Marker | Meaning |
 | --- | --- |
@@ -89,7 +90,7 @@ One Tern window supplies the queue. Here is a schema 2 example:
 | `schema` | File format version. |
 | `live` | `false` when no Tern window remains. |
 | `at` | Time of the last update, in Unix seconds. Treat the file as stale after three minutes. |
-| `queue` | Agents that need you, in [queue order](../decides/queue.md). An empty list means no agent needs you. |
+| `queue` | Agents that need you, in [queue order](../decides/queue.md), with one entry for each crew (its first member in the queue). An empty list means no agent needs you. |
 | `active` | Focused pane in the window that supplies the queue, or `null` if that pane is outside the queue. |
 | `pane`, `project` | Tern pane number and project name for a queue entry. |
 | `title` | Session title, or `null` if the name repeats the project or program. |

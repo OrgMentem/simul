@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.215.0
+
+- **Needs you counts cards; working counts agents** (user, 2026-11-23:
+  "needs who?", then "build it with your recommendation"). A crew counted
+  each member that needed you, so one crew card in needs you could read
+  `Needs you 3`, and the phone hid the open card's place (`2/6`) whenever
+  a crew existed, since the place counted cards. Now:
+  - **Needs you counts cards everywhere:** the lane header, the phone's
+    lane toggle, the tab title, the status line, the widget ("2 need
+    you"), the notes about other windows, the Focus counts and the bar.
+    A member that needs you always pulls its crew card into needs you,
+    and the card's tabs show each member that needs you. The bar and the
+    widget show a crew once, at its member that comes first in the queue;
+    a marker's number jumps to that member. The hotkey's next and
+    previous still visit every agent's pane.
+  - **The working header and the phone's toggle count working cards and
+    add the agents that work inside a crew card in needs you:** `+2 in
+    crews` beside the lane's name, `1+2` on the toggle. With no working
+    card the lane stays and says "2 agents work in a crew card in Needs
+    you". The status line and the widget still count every working
+    agent.
+  - The idle header counts idle cards.
+  - The phone's lane toggle shows the open card's place again with
+    crews.
+
 ## Changes in 0.214.0
 
 - **A worker brings its questions and failures to its lead first**

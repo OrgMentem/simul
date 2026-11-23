@@ -911,14 +911,22 @@ function WModel.summary(list: C.List): C.Summary
 		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
 	}
 	if list.focus ~= nil then
+		-- One row per count (Contracts.lane_counts): an agent outside needs
+		-- you by its own lane, and each card in needs you once (a crew there
+		-- by its lead's areas).
 		local rows: { { areas: { string }, lane: C.Lane } } = {}
+		local view = list.focus.view
 		summary.needs, summary.working, summary.idle = 0, 0, 0
-		for _, agent in list.agents do
-			local lane = agent.own_lane or agent.lane
+		local function add(agent: C.Agent, lane: C.Lane)
 			table.insert(rows, { areas = agent.areas or {}, lane = lane })
-			if C.in_view(agent.areas, list.focus.view) then
+			if C.in_view(agent.areas, view) then
 				(summary :: any)[lane] += 1
 			end
+		end
+		for _, agent in list.agents do
+			local own = agent.own_lane or agent.lane
+			if own ~= "needs" then add(agent, own) end
+			if agent.lane == "needs" and not agent.hidden_in_crew then add(agent, "needs") end
 		end
 		summary.focus_agents = rows
 	end

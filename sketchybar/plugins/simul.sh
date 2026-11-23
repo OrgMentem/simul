@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Simul bar item: a name, then one marker per agent in the queue, the
+# Simul bar item: a name, then one marker per agent in the queue (a crew once,
+# at its most urgent member, as the roster's crew card), the
 # head hard against the notch. A marker is a line that drains with its agent's
 # prompt cache, or a grey dot when the cache is cold. The name is the agent you
 # are on while Tern is the front app, else the agent that needs you next.

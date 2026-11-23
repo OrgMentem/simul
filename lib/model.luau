@@ -621,7 +621,7 @@ end
 
 -- Reads a kv value as a List; nil when absent, malformed or another schema.
 -- An agent that fails its required fields is dropped, and the lane counts are
--- counted again from the agents that stay, so they still add up.
+-- counted again from the agents that stay (Contracts.lane_counts).
 function Model.read(raw: any): C.List?
 	local t = tbl(raw)
 	if t == nil or t.schema ~= C.SCHEMA then
@@ -633,16 +633,14 @@ function Model.read(raw: any): C.List?
 		return nil
 	end
 	local agents: { C.Agent } = {}
-	local by_lane: { [string]: number } = { needs = 0, working = 0, idle = 0 }
 	for i = 1, #raw_agents do
 		local agent = read_agent(raw_agents[i])
 		if agent ~= nil then
 			table.insert(agents, agent)
-			by_lane[agent.own_lane or agent.lane] += 1
 		end
 	end
 	local f = raw_facts
-	local counts = { needs = by_lane.needs, working = by_lane.working, idle = by_lane.idle }
+	local counts = C.lane_counts(agents)
 	local in_crews = { needs = 0, working = 0, idle = 0 }
 	local crews = read_crews(t.crews, agents)
 	local crew_lanes: { [number]: C.Lane } = {}
@@ -869,14 +867,14 @@ function Model.settled(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { C.Agent }
 	return out
 end
 
--- A lane's count (Top.counts: every agent of the lane, crew members by
--- their own lane) without the agents on their way out.
+-- A lane's count (Top.counts: the cards of the lane) without the cards on
+-- their way out.
 function Model.settled_count(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): number
 	if ctx.leaving == nil then
 		return count
 	end
 	for _, agent in list.agents do
-		if (agent.own_lane or agent.lane) == lane and settling(ctx, agent.pane) then
+		if agent.lane == lane and not agent.hidden_in_crew and settling(ctx, agent.pane) then
 			count -= 1
 		end
 	end

@@ -975,7 +975,11 @@ export type Agent = {
 export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { areas: { string }, lane: Lane } }? }
 
 export type Facts = {
-	counts: { needs: number, working: number, idle: number }, -- add up to #agents
+	-- Needs you counts cards (a crew once: Contracts.lane_counts); working and
+	-- idle count agents, each by its own lane.
+	counts: { needs: number, working: number, idle: number },
+	-- The members whose own lane is not their crew card's lane, by own lane
+	-- (Links.project): the working ones show as `+N in crews` in the roster.
 	in_crews: { needs: number, working: number, idle: number }?,
 	next_cold_s: number?, -- until the queue head's cache goes cold
 	context_warm: number, -- agents from their own omp warning step to their error step
@@ -995,6 +999,22 @@ export type Facts = {
 	-- first listed agent's fresh feed that has them; nil when none has.
 	idle: { enabled: boolean, threshold: number, timeout_s: number, methods: { string }, changed_at: number? }?,
 }
+
+-- The facts' lane counts (Facts.counts) from a list's agents: needs you
+-- counts the cards in that lane (an agent with no crew, or a crew card that
+-- sits there), since a member that needs you always pulls its crew card into
+-- needs you (user, 2026-11-23: a crew's needy member is one tab away on its
+-- card); working and idle count every agent by its own lane, so a working
+-- member of a crew in needs you still counts as working.
+function Contracts.lane_counts(agents: { Agent }): { needs: number, working: number, idle: number }
+	local out = { needs = 0, working = 0, idle = 0 }
+	for _, agent in agents do
+		local own = agent.own_lane or agent.lane
+		if own ~= "needs" then (out :: any)[own] += 1 end
+		if agent.lane == "needs" and not agent.hidden_in_crew then out.needs += 1 end
+	end
+	return out
+end
 
 -- A Tern session's project (lib/places.luau) that no agent's project names: a
 -- card with no agent line. `session` is that Tern session, where a new or a

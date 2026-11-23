@@ -43,9 +43,11 @@ local merged=W.merge(list,{remote},sample.now)
 r.list=merged; r.focus_override=nil; s=refresh()
 check("all windows deduplicates panes",#merged.agents==4)
 check("all windows keeps a remote no-area agent in view",s.hidden==1 and s.need==1 and sum(s)==1 and s.no_area.once_need==0 and s.no_area.agents==2)
--- Crew's inherited lane cannot turn a working member into a hidden need.
-r.list=copy(list); r.list.agents[2].own_lane="working"; s=refresh()
-check("counts use each crew member own lane",s.hidden==1 and s.need==0 and sum(s)==0)
+-- A crew needs you once, by its card: its lead counts (whatever its own lane), a member hidden in the card does not.
+r.list=copy(list); r.list.agents[2].own_lane="working"; r.list.agents[2].crew=r.list.agents[2].pane
+local member=copy(list.agents[2]); member.pane=777; member.crew=r.list.agents[2].pane; member.hidden_in_crew=true; member.own_lane="needs"
+table.insert(r.list.agents,member); s=refresh()
+check("a crew in needs you counts once, by its card",s.hidden==2 and s.need==1 and sum(s)==1)
 local builds,which=0,0
 local build=Search.Counts.build
 local Areas=require("../lib/areas"); local original=Areas.which

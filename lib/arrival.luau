@@ -656,8 +656,8 @@ end
 -- a new agent stays out) and the rest of the list comes in. The copy's rev is
 -- not the window's, so the roster reads the list again at each look (250 ms);
 -- the card comes in at the first look on a still lane, or after HOLD_MAX_MS.
--- The copy's counts follow its agents (each record by its own lane, as
--- Model.read counts a crew root), so the tab title waits too.
+-- The copy's counts follow its agents (Contracts.lane_counts), so the tab
+-- title waits too.
 function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean)
 	local s: State = roster.arrival
 	local before: C.List? = roster.list
@@ -672,18 +672,13 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 		last[agent.pane] = agent
 	end
 	local agents: { C.Agent } = {}
-	local counts: { [string]: number } = table.clone(list.facts.counts) :: any
 	local held = false
 	for _, agent in list.agents do
 		local old = last[agent.pane]
 		if agent.lane == "needs" and (old == nil or old.lane ~= "needs") then
 			held = true
-			local now_lane = agent.own_lane or agent.lane
-			counts[now_lane] = (counts[now_lane] or 0) - 1
 			if old ~= nil then
 				table.insert(agents, old)
-				local was_lane = old.own_lane or old.lane
-				counts[was_lane] = (counts[was_lane] or 0) + 1
 			end
 		else
 			table.insert(agents, agent)
@@ -701,7 +696,7 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	local copy = table.clone(list)
 	copy.agents = agents
 	copy.facts = table.clone(list.facts)
-	copy.facts.counts = counts :: any
+	copy.facts.counts = C.lane_counts(agents)
 	copy.rev = list.rev + 0.5
 	return copy, true
 end

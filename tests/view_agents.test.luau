@@ -2306,7 +2306,17 @@ do
 		and Fake.act(crew_card.c[1]) == "head=106" and #Fake.by_class(crew_card, "ar-card-cache") == 1)
 	check("crew tabs default to first need", Fake.by_key(tree, "crew-tabs").p.active == "106:101")
 	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
-	check("crew counts use members' own lanes", Top.counts(ctx.list).working == 3)
+	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
+		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))
+	local in_crews = ctx.list.facts.in_crews
+	ctx.list.facts.in_crews = { needs = 0, working = 2, idle = 0 }
+	local spill_tree = app_of(ctx)
+	local spill = Fake.path(spill_tree, "main.app.body.lanes." .. STACK.working .. ".working.head.t.spill")
+	check("the working header names the agents that work inside a crew card", spill ~= nil and spill.p.text == "+2 in crews")
+	local half = Fake.path(spill_tree, "main.app.row.lane.working")
+	local half_n = if half ~= nil then Fake.by_key(half, "n") else nil
+	check("the lane toggle adds them to the working cards", half_n ~= nil and half_n.p.text == tostring(#Model.lane(ctx.list, "working")) .. "+2")
+	ctx.list.facts.in_crews = in_crews
 	local lamps = Fake.by_class(tree, "ar-crew-dot")
 	check("the crew header has a lamp per worker in its own lane, and no pointer row elsewhere", #lamps == 2
 		and #Fake.by_class(tree, "ar-crew-pointer") == 0)

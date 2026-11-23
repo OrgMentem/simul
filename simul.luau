@@ -103,6 +103,9 @@ export type Agent = {
 	placed_lane: Contracts.Lane?,
 	link_reason: Contracts.Reason?,
 	crew_edges: { Links.SavedEdge }?,
+	-- The lead's pane of the crew this agent is in (Links.crews), from
+	-- `simul.place`; nil outside a crew. The bar shows a crew once (`simul.cards`).
+	crew_root: number?,
 	-- Set by the window on every poll (`WModel.mark_reasons`): the reason kind
 	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
 	-- queue orders agents whose cache does not decide by it.
@@ -924,6 +927,14 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			a.link_reason = { kind = p.kind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
 		end
 	end
+	-- Each agent's crew (Links.crews, as the roster's cards), so the bar and
+	-- the widget show a crew once (`simul.cards`).
+	local roots: { [number]: number } = {}
+	for pane, row in rows do row.lane = placed[pane].lane end
+	for _, crew in Links.crews(rows, edges) do
+		for _, member in crew.members do roots[member] = crew.root end
+	end
+	for _, a in agents do a.crew_root = roots[a.pane] end
 end
 
 -- The queue rank of a cache tone ("expiring", "warm", "unknown", "cold").
@@ -979,6 +990,22 @@ function simul.attention(agents: { Agent }, now: number): { Agent }
 	local out: { Agent } = {}
 	for _, row in keyed do
 		table.insert(out, row.agent)
+	end
+	return out
+end
+
+-- `queue` (simul.attention's order) with each crew once, at its first and
+-- most urgent member: the needs-you cards, as the roster counts them
+-- (Contracts.lane_counts). The bar's markers, their jumps and the widget use it.
+function simul.cards(queue: { Agent }): { Agent }
+	local out: { Agent } = {}
+	local seen: { [number]: boolean } = {}
+	for _, agent in queue do
+		local root = agent.crew_root
+		if root == nil or not seen[root] then
+			if root ~= nil then seen[root] = true end
+			table.insert(out, agent)
+		end
 	end
 	return out
 end
@@ -1734,7 +1761,7 @@ end
 
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
 -- hotkey read. Schema 2: `{ schema, live, at, queue, active }`; `queue` is every
--- agent that needs the user, in the order of `simul.attention` (its first entry
+-- needs-you card (`simul.cards`: a crew once), in the order of `simul.attention` (its first entry
 -- is the head the hotkey jumps to), and empty when none does; each entry says
 -- whether the user has seen it (`seen`, which an older file lacks: unseen);
 -- `active` is the pane of the queued agent in front of the user, nil when the
@@ -1775,11 +1802,12 @@ function simul.active(queue: { Entry }, focused: number?): number?
 	return nil
 end
 
--- The queue at `now` as the file carries it. The project falls back to the
--- agent's name when its directory is unknown.
+-- The queue at `now` as the file carries it: one entry per needs-you card
+-- (`simul.cards`, a crew at its most urgent member). The project falls back
+-- to the agent's name when its directory is unknown.
 function simul.queue_entries(agents: { Agent }, now: number, areas: { [number]: { string } }?): { Entry }
 	local out: { Entry } = {}
-	for _, agent in simul.attention(agents, now) do
+	for _, agent in simul.cards(simul.attention(agents, now)) do
 		local state = cache.state(agent.cache, now)
 		local project = if agent.project ~= "" then agent.project else agent.name
 		table.insert(out, {

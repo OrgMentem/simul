@@ -353,6 +353,7 @@ function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boo
 		if urgent then root.cache, root.reason, root.queue = urgent.cache, urgent.reason, urgent.queue end
 	end
 	list.crews, list.facts.in_crews = crews, counts
+	list.facts.counts = C.lane_counts(list.agents)
 end
 
 -- A loose child (CONTEXT.md): a live, idle worker that still reports to its

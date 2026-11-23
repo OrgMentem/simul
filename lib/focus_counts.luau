@@ -28,7 +28,8 @@ function Counts.build(roster: any, now: number, repos: { C.LayerRepo }?): State
 	for _, area in cache.reg.areas do table.insert(out.areas, row(area.name, view)) end
 	for _, agent in list.agents do
 		local hidden = not C.in_view(agent.areas, view)
-		local need = (agent.own_lane or agent.lane) == "needs"
+		-- A card that needs you (Contracts.lane_counts): a crew once, by its lead's areas.
+		local need = agent.lane == "needs" and not agent.hidden_in_crew
 		local first: Row? = nil
 		local matched = false
 		for _, area in out.areas do

@@ -1677,6 +1677,23 @@ do
 	check("marking a member done closes its links", simul.needs_you(a) and #a.crew_edges == 0)
 end
 
+-- The bar and the widget show a crew once, as the roster's card: at its
+-- first member in queue order; the queue itself keeps every agent.
+do
+	local function worker(pane: number, since: number): simul.Agent
+		return agent(pane, "waiting_input", since, { omp_session = "s" .. pane, reports_to = "parent",
+			lineage = { parent_session = "s1", parent_pane = 1, reports_to = "parent", spawn_id = "w" .. pane, at = 1 } })
+	end
+	local lead = agent(1, "working", 5, { omp_session = "s1" })
+	local agents = { lead, worker(2, 10), worker(3, 20), agent(4, "waiting_input", 30, { omp_session = "s4" }) }
+	simul.place(agents, 40)
+	check("place names each member's crew", lead.crew_root == 1 and agents[2].crew_root == 1 and agents[3].crew_root == 1 and agents[4].crew_root == nil)
+	check("the queue keeps both workers", #simul.attention(agents, 40) == 3)
+	local panes = {}
+	for _, entry in simul.queue_entries(agents, 40) do table.insert(panes, entry.pane) end
+	check("the exported queue shows the crew once, at its first worker", table.concat(panes, ",") == "2,4", table.concat(panes, ","))
+end
+
 -- episode: a refresh failure toasts once per run of failures.
 do
 	local open, toast = simul.episode(false, true)

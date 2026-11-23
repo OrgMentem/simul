@@ -30,13 +30,14 @@ function Top.background(ctx: C.ViewCtx, list: C.List?): { C.Background }
 	return list.background or {}
 end
 
--- Agents per lane, from the agents themselves (the lane counts of the facts add
--- up to the same numbers), and the closed windows' rows the lanes show.
+-- Cards per lane: an agent with no crew and a crew card each count once, in
+-- the lane they sit in, and so does each closed window's row the lanes show.
+-- A crew member whose own lane differs from its card's lane is Top.spill.
 function Top.counts(list: C.List?, background: { C.Background }?): { [string]: number }
 	local out: { [string]: number } = { needs = 0, working = 0, idle = 0 }
 	if list ~= nil then
 		for _, agent in list.agents do
-			out[agent.own_lane or agent.lane] += 1
+			if not agent.hidden_in_crew then out[agent.lane] += 1 end
 		end
 	end
 	for _, row in background or {} do
@@ -44,6 +45,14 @@ function Top.counts(list: C.List?, background: { C.Background }?): { [string]: n
 		out[lane] += 1
 	end
 	return out
+end
+
+-- The agents that work inside a crew card of another lane (a crew in needs
+-- you): the working lane shows them as `+N in crews`, since no card there
+-- stands for them (user, 2026-11-23).
+function Top.spill(list: C.List?): number
+	local in_crews = if list ~= nil then list.facts.in_crews else nil
+	return if in_crews ~= nil then in_crews.working else 0
 end
 
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }

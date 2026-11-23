@@ -733,9 +733,9 @@ local asked: { [number]: Asked } = {}
 -- it found in the messages between its tool calls and then ask (2026-11-23,
 -- the user of PASTE's asks: "simul didnt show me the preceeding text, so i had
 -- no context"), so the ask call takes them into its `said`. At most
--- LIMIT.posts. An `out://` post is what an ask names ("the post above"), so
--- a message's text (`said`) gives way first, to the count and to the card's
--- bytes, and a line gap that may hide an ask answer drops it.
+-- LIMIT.posts of each kind, the newest kept, so message texts never push
+-- out an `out://` post, which is what an ask names ("the post above"). A
+-- message's text (`said`) also gives way first to the card's bytes.
 type Post = { id: string?, text: string, said: boolean? }
 local posts: { [number]: { Post } } = {}
 
@@ -763,14 +763,21 @@ local function oldest_said(list: { Post }): number?
 	return nil
 end
 
--- Adds a post to `pane`'s list; past LIMIT.posts the oldest message text
--- goes, else the oldest post.
+-- Adds a post to `pane`'s list; past LIMIT.posts of its kind (message texts,
+-- `out://` writes) the oldest of that kind goes.
 local function add_post(pane: number, post: Post)
 	local list = posts[pane] or {}
 	posts[pane] = list
 	table.insert(list, post)
-	if #list > C.LIMIT.posts then
-		table.remove(list, oldest_said(list) or 1)
+	local kind, count, first = post.said == true, 0, nil
+	for i, item in list do
+		if (item.said == true) == kind then
+			count += 1
+			first = first or i
+		end
+	end
+	if count > C.LIMIT.posts and first ~= nil then
+		table.remove(list, first)
 	end
 end
 

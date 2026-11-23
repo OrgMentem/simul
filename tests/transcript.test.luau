@@ -2015,7 +2015,7 @@ do
 	-- and to the card's bytes.
 	local kept: { any } = { res("a3", "ask"),
 		msg({ call("w2", "write", { path = "out://findings.md", content = "The findings." }) }), res("w2", "write") }
-	for i = 1, C.LIMIT.posts do
+	for i = 1, C.LIMIT.posts + 1 do
 		table.insert(kept, msg({ text("note " .. i), call("n" .. i, "bash", { command = "true" }) }))
 		table.insert(kept, res("n" .. i, "bash"))
 	end
@@ -2024,10 +2024,24 @@ do
 	said = Transcript.ask_text(pane) or ""
 	check("ask context: an out:// post outlasts LIMIT.posts message texts after it",
 		string.sub(said, 1, 13) == "The findings." and string.find(said, "note 1\n", 1, true) == nil
-		and string.sub(said, -#("note " .. C.LIMIT.posts)) == "note " .. C.LIMIT.posts, show(said))
+		and string.sub(said, -#("note " .. (C.LIMIT.posts + 1))) == "note " .. (C.LIMIT.posts + 1), show(said))
+	-- As before message texts came: the newest LIMIT.posts posts, the
+	-- newest last and whole.
+	local full: { any } = { res("a4", "ask") }
+	for i = 1, C.LIMIT.posts do
+		table.insert(full, msg({ call("p" .. i, "write", { path = "out://p" .. i .. ".md", content = string.rep("p", 8192) }) }))
+		table.insert(full, res("p" .. i, "write"))
+	end
+	table.insert(full, msg({ call("p9", "write", { path = "out://last.md", content = "Last post." }) }))
+	table.insert(full, res("p9", "write"))
+	table.insert(full, msg({ call("a4b", "ask", { html = form }) }))
+	facts = Transcript.parse(pane, full, facts, 103)
+	said = Transcript.ask_text(pane) or ""
+	check("ask context: the newest of LIMIT.posts + 1 posts shows whole",
+		string.sub(said, -#"Last post.") == "Last post." and #said < C.LIMIT.full_text, show(#said))
 	local long = string.rep("x", 33000)
 	facts = Transcript.parse(pane, {
-		res("a4", "ask"),
+		res("a4b", "ask"),
 		msg({ text(long), call("l1", "bash", { command = "true" }) }), res("l1", "bash"),
 		msg({ text(long), call("l2", "bash", { command = "true" }) }), res("l2", "bash"),
 		msg({ call("w3", "write", { path = "out://short.md", content = "Short post." }) }), res("w3", "write"),

@@ -13,23 +13,24 @@
   posts (`lib/transcript.luau`), in order with the `out://` writes; the
   card shows them oldest first, then the ask's own text. An ask answer,
   a new prompt and a read that starts over clear them, as before.
-  `LIMIT.posts` goes from 8 to 16. An `out://` post is what an ask names
-  ("the post above"), so a message's text gives way first: past the
-  count the oldest message text goes (`add_post`), and past the card's
-  bytes the oldest message texts go before the end is cut
+  `LIMIT.posts` (8) now counts each kind apart: the newest 8 message
+  texts and the newest 8 `out://` writes, so message texts never push
+  out a post, which is what an ask names ("the post above"). Past the
+  card's bytes the oldest message texts go before the end is cut
   (`posts_text`). The reader now stubs an ask answer it cut at the line
   cap as `{"gap":"answer"}`, which clears the posts as a read answer
   does; other capped lines (a long tool result) keep them.
-- **Checks.** `tests/transcript.test.luau` gains eight checks (text
+- **Checks.** `tests/transcript.test.luau` gains nine checks (text
   since the last answer with a post in its place, the ask's own text
-  last, the newest `LIMIT.posts` kept, a post that outlasts the count
-  and the bytes of the message texts after it, the capped-answer stub,
-  a capped tool result that keeps the posts, a capped answer that drops
-  them). A replay of PASTE's real session through `Transcript.parse`:
-  the asks at 12:21, 12:29, 12:45 and 12:59 now show 2 to 3 earlier
-  messages each (256 to 426 bytes); the three asks whose turn wrote no
-  text at all still show only the form. A `reviewer` pass on the first
-  cut found the post eviction, the byte clip and the capped answer.
+  last, the newest `LIMIT.posts` texts kept, a post that outlasts the
+  message texts after it by count and by bytes, the newest of nine large
+  posts whole, the capped-answer stub, a capped tool result that keeps
+  the posts, a capped answer that drops them). A replay of PASTE's real
+  session through `Transcript.parse`: the asks at 12:21, 12:29, 12:45
+  and 12:59 now show 2 to 3 earlier messages each (256 to 426 bytes);
+  the three asks whose turn wrote no text at all still show only the
+  form. Two `reviewer` passes found the post eviction, the byte clip,
+  the capped answer and the eight-post limit; each has a check.
   `bash tests/run.sh` passes. Not proven in a sandbox: the fixture card
   reads fixture text, not the transcript.
 

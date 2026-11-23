@@ -184,10 +184,13 @@ end
 
 -- The stub that replaces a candidate line the reader cut at the line cap. What
 -- it was decides what the stub tells `parse`: a lost todo result (progress is
--- unavailable), a lost prompt (a new turn began), or a line of no consequence.
+-- unavailable), a lost prompt (a new turn began), a lost ask answer (the
+-- turn's posts belong to the answered call), or a line of no consequence.
 local function stub(prefix: string): string
 	if string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"todo"', 1, true) then
 		return '{"gap":"todo"}'
+	elseif string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"ask"', 1, true) then
+		return '{"gap":"answer"}'
 	elseif string.find(prefix, '"role":"user"', 1, true) then
 		return '{"gap":"user"}'
 	end
@@ -730,8 +733,10 @@ local asked: { [number]: Asked } = {}
 -- it found in the messages between its tool calls and then ask (2026-11-23,
 -- the user of PASTE's asks: "simul didnt show me the preceeding text, so i had
 -- no context"), so the ask call takes them into its `said`. At most
--- LIMIT.posts, the newest kept.
-type Post = { id: string?, text: string }
+-- LIMIT.posts. An `out://` post is what an ask names ("the post above"), so
+-- a message's text (`said`) gives way first, to the count and to the card's
+-- bytes, and a line gap that may hide an ask answer drops it.
+type Post = { id: string?, text: string, said: boolean? }
 local posts: { [number]: { Post } } = {}
 
 -- `said` stays under the roster's cut (roster.luau `cut_text` marks a text of
@@ -748,6 +753,43 @@ local function clip_bytes(text: string, limit: number): string
 		at -= 1
 	end
 	return string.sub(text, 1, at) .. "…"
+end
+
+-- The index of `list`'s oldest message text, nil when it holds none.
+local function oldest_said(list: { Post }): number?
+	for i, item in list do
+		if item.said then return i end
+	end
+	return nil
+end
+
+-- Adds a post to `pane`'s list; past LIMIT.posts the oldest message text
+-- goes, else the oldest post.
+local function add_post(pane: number, post: Post)
+	local list = posts[pane] or {}
+	posts[pane] = list
+	table.insert(list, post)
+	if #list > C.LIMIT.posts then
+		table.remove(list, oldest_said(list) or 1)
+	end
+end
+
+-- `pane`'s posts as an ask's card shows them, oldest first and apart by a
+-- blank line, in at most `room` bytes (4 or more): the oldest message texts
+-- go until the rest fits, then the end is cut.
+local function posts_text(pane: number, room: number): string
+	local list = table.clone(posts[pane] or {})
+	local size = 0
+	for i, item in list do size += #item.text + (if i > 1 then 2 else 0) end
+	while size > room do
+		local drop = oldest_said(list)
+		if drop == nil then break end
+		size -= #list[drop].text + (if #list > 1 then 2 else 0)
+		table.remove(list, drop)
+	end
+	local shown: { string } = {}
+	for _, item in list do table.insert(shown, item.text) end
+	return clip_bytes(table.concat(shown, "\n\n"), room)
 end
 
 local memos: { [number]: Memo } = {}
@@ -1610,9 +1652,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				r.tasks, r.tasks_seen = nil, true
 			elseif gap == "user" then
 				prompted(nil)
-			elseif gap == "line" then
+			elseif gap == "line" or gap == "answer" then
 				work_of(memo).whole = false
 				stream_of(memo).whole = false
+				-- An answer the reader left out ends its call's posts, as a read
+				-- one does (the `toolResult` below).
+				if gap == "answer" then posts[pane] = nil end
 			end
 			continue
 		end
@@ -1717,10 +1762,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if not asks then
 				local said = text_of(message.content)
 				if string.find(said, "%S") ~= nil then
-					local list = posts[pane] or {}
-					posts[pane] = list
-					table.insert(list, { text = clip_bytes(said, SAID_BYTES) })
-					if #list > C.LIMIT.posts then table.remove(list, 1) end
+					add_post(pane, { text = clip_bytes(said, SAID_BYTES), said = true })
 				end
 			end
 			if type(message.content) == "string" and message.content ~= "" then
@@ -1775,11 +1817,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						elseif name == "write" and type(part.arguments) == "table" and type(part.arguments.path) == "string"
 							and string.sub(part.arguments.path, 1, 6) == "out://" and type(part.arguments.content) == "string"
 							and string.find(part.arguments.content, "%S") ~= nil then
-							local list = posts[pane] or {}
-							posts[pane] = list
-							table.insert(list, { id = if type(part.id) == "string" then part.id else nil,
+							add_post(pane, { id = if type(part.id) == "string" then part.id else nil,
 								text = clip_bytes(part.arguments.content, SAID_BYTES) })
-							if #list > C.LIMIT.posts then table.remove(list, 1) end
 						elseif name == "ask" then
 							local dialog = dialog_of(part.arguments)
 							if type(part.id) == "string" then
@@ -1793,14 +1832,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								-- The call's own text stays whole; the posts take the room left.
 								local own = text_of(message.content)
 								own = if string.find(own, "%S") ~= nil then clip_bytes(own, SAID_BYTES) else ""
-								local shown: { string } = {}
-								for _, post in posts[pane] or {} do table.insert(shown, post.text) end
-								local said = table.concat(shown, "\n\n")
+								local said = ""
 								if own ~= "" then
 									local room = SAID_BYTES - #own - 2
-									said = if said ~= "" and room > 3 then clip_bytes(said, room) .. "\n\n" .. own else own
+									said = if room > 3 then posts_text(pane, room) else ""
+									said = if said ~= "" then said .. "\n\n" .. own else own
 								else
-									said = clip_bytes(said, SAID_BYTES)
+									said = posts_text(pane, SAID_BYTES)
 								end
 								asked[pane].said = if said ~= "" then said else nil
 								asked[pane].said_at = stamped

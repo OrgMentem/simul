@@ -2007,10 +2007,59 @@ do
 		table.insert(many, res("s" .. i, "bash"))
 	end
 	table.insert(many, msg({ call("a3", "ask", { html = form }) }))
-	Transcript.parse(pane, many, facts, 102)
+	facts = Transcript.parse(pane, many, facts, 102)
 	local said = Transcript.ask_text(pane) or ""
 	check("ask context: only the newest LIMIT.posts texts come back",
 		string.sub(said, 1, 7) == "step 3\n" and string.sub(said, -#("step " .. (C.LIMIT.posts + 2))) == "step " .. (C.LIMIT.posts + 2), show(said))
+	-- An `out://` post outlasts the message texts after it, to the count
+	-- and to the card's bytes.
+	local kept: { any } = { res("a3", "ask"),
+		msg({ call("w2", "write", { path = "out://findings.md", content = "The findings." }) }), res("w2", "write") }
+	for i = 1, C.LIMIT.posts do
+		table.insert(kept, msg({ text("note " .. i), call("n" .. i, "bash", { command = "true" }) }))
+		table.insert(kept, res("n" .. i, "bash"))
+	end
+	table.insert(kept, msg({ call("a4", "ask", { html = form }) }))
+	facts = Transcript.parse(pane, kept, facts, 103)
+	said = Transcript.ask_text(pane) or ""
+	check("ask context: an out:// post outlasts LIMIT.posts message texts after it",
+		string.sub(said, 1, 13) == "The findings." and string.find(said, "note 1\n", 1, true) == nil
+		and string.sub(said, -#("note " .. C.LIMIT.posts)) == "note " .. C.LIMIT.posts, show(said))
+	local long = string.rep("x", 33000)
+	facts = Transcript.parse(pane, {
+		res("a4", "ask"),
+		msg({ text(long), call("l1", "bash", { command = "true" }) }), res("l1", "bash"),
+		msg({ text(long), call("l2", "bash", { command = "true" }) }), res("l2", "bash"),
+		msg({ call("w3", "write", { path = "out://short.md", content = "Short post." }) }), res("w3", "write"),
+		msg({ call("a5", "ask", { html = form }) }),
+	}, facts, 104)
+	said = Transcript.ask_text(pane) or ""
+	check("ask context: long message texts give way to an out:// post in the card's bytes",
+		string.sub(said, -#"Short post.") == "Short post." and #said < C.LIMIT.full_text, show(#said))
+	-- An ask answer the reader cut at the line cap ends the posts before it;
+	-- any other capped line (a long tool result) keeps them.
+	local cap = C.TIME.progress_line_bytes
+	local answer = '{"type":"message","id":"q9","message":{"role":"toolResult","toolCallId":"a6","toolName":"ask","content":"' .. string.rep("y", cap)
+	local result = '{"type":"message","id":"r9","message":{"role":"toolResult","toolCallId":"g0","toolName":"bash","content":"' .. string.rep("z", cap)
+	local stubs = Transcript.advance("@@ 5000000 1:2 5000000 0 0\n" .. string.sub(answer, 1, cap + 1) .. "\n" .. string.sub(result, 1, cap + 1) .. "\n",
+		5000000, Transcript.start("/tmp/s.jsonl"))
+	check("ask context: a capped ask answer is told from another capped tool result",
+		stubs[1] == '{"gap":"answer"}' and stubs[2] == '{"gap":"line"}', show(stubs))
+	facts = Transcript.parse(pane, {
+		res("a5", "ask"),
+		msg({ text("Kept over a long result."), call("g0", "bash", { command = "true" }) }),
+		{ gap = "line" },
+		msg({ text("Before the answer."), call("a6", "ask", { html = form }) }),
+	}, facts, 105)
+	check("ask context: a capped tool result keeps the posts before it",
+		Transcript.ask_text(pane) == "Kept over a long result.\n\nBefore the answer.", show(Transcript.ask_text(pane)))
+	facts = Transcript.parse(pane, {
+		msg({ text("Not shown."), call("g1", "bash", { command = "true" }) }), res("g1", "bash"),
+		{ gap = "answer" },
+		msg({ text("After the answer."), call("a7", "ask", { html = form }) }),
+	}, facts, 106)
+	check("ask context: a capped ask answer drops the posts before it",
+		Transcript.ask_text(pane) == "After the answer.", show(Transcript.ask_text(pane)))
 	Transcript.forget(pane)
 end
 

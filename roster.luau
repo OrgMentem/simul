@@ -1992,7 +1992,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 				at = now,
 				detail = if unanswered
 					then (if record.act == "send" then "not sent: " else "") .. "window " .. tostring(record.window) .. " does not answer"
-					else "not sent: the roster reloaded",
+					else "not sent: Simul reloaded",
 			}
 			if unanswered then
 				-- The same bookkeeping as for the window's own failure: the
@@ -6227,7 +6227,7 @@ local function adopt_outbox(roster: Roster)
 	local map: any = if ack_ok and type(acks) == "table" and type(acks.acks) == "table" then acks.acks else {}
 	for _, draft in roster.ui.drafts do
 		if ack_ok and draft.id ~= nil and Route.lost(draft.state, record_of(roster, draft.id) ~= nil, map[draft.id] ~= nil) then
-			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: the roster reloaded" }
+			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: Simul reloaded" }
 			Reply.on_ack(draft, ack)
 		end
 		-- A queued send whose record and ack are both gone: its receipt is
@@ -6464,7 +6464,7 @@ tern.block.define("roster", {
 		if roster.excess then
 			return {
 				main = U.node("col", nil, {
-					U.div("ar-app", { U.text("ar-muted", "One roster per window") }, "app"),
+					U.div("ar-app", { U.text("ar-muted", "One Simul per window") }, "app"),
 				}),
 			}
 		end

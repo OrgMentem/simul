@@ -63,7 +63,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | --- | --- |
 | `h` `l` | Lane (also ← →) |
 | `j` `k` | Card (also ↑ ↓) |
-| `;` `'` | Next in the crew |
+| `;` `'` | Previous or next in the crew |
 | `⏎` | Jump to the agent |
 | `n` | New agent |
 

@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.224.6
+
+- **A worker's report stays reported when you prompt its lead** (user,
+  2026-11-24: "the lead is working and the child reports to it, so im not
+  sure why this remains in needs you?"). A worker that replied to its
+  lead stayed idle only while the lead's current turn held that reply. A
+  new prompt from you started another lead turn, the reply left it, and
+  the worker, with its crew card, went back to needs you as a finished
+  turn, a day after the lead had taken its report. Now the taken reply
+  is kept with the worker's turn, so the worker stays idle until it
+  starts a new turn.
+
 ## Changes in 0.224.5
 
 - **"by Area" no longer cuts with room to spare** (user, 2026-11-24:

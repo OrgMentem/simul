@@ -238,14 +238,14 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 			-- A worker that replied to the agent that prompted its turn reported
 			-- to that agent, not to you: it idles while the reply waits in the
 			-- busy sender's queue and after the sender took it, whether or not
-			-- the sender still works. A reply nobody took needs you (`not_taken`
-			-- above).
+			-- the sender still works or has started another turn (`reported`,
+			-- Links.prepare). A reply nobody took needs you (`not_taken` above).
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
 				if receiver then
 					for _, hand in a.hands or {} do
 						if hand.to == a.prompt_sender and (if hand.id then
-							hand.reply_to ~= nil and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
+							hand.reply_to ~= nil and (a.reported == hand.id or open[hand.id] or took(receiver, hand.id, pane) ~= nil)
 							else receiver.turn_started ~= nil and receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
 					end
 				end
@@ -502,6 +502,23 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		a.user_prompt_at = if best then prior_cut else started
 		turn.started, turn.from, turn.cut = started, a.prompt_sender, a.user_prompt_at
 		turn.unresolved, turn.after, turn.prior_cut = if best then nil else true, after, prior_cut
+	end
+	-- A reply that the turn sender took stays taken for the rest of the
+	-- replier's turn, also after the sender's later turns no longer hold it
+	-- (place_all). After all senders, whose envelopes the loop above restores.
+	for pane, a in agents do
+		a.reported = nil
+		local sender, started = a.prompt_sender, a.turn_started
+		if sender == nil or started == nil then continue end
+		local prev, receiver = old[tostring(pane)], agents[sender]
+		local kept = if type(prev) == "table" and prev.started == started then prev.reported else nil
+		for _, hand in a.hands or {} do
+			if hand.id ~= nil and hand.reply_to ~= nil and hand.to == sender
+				and (kept == hand.id or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
+				a.reported = hand.id
+				turns[tostring(pane)].reported = hand.id
+			end
+		end
 	end
 	return turns
 end

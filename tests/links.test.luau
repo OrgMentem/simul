@@ -496,6 +496,42 @@ do
 	check("a failed turn's report to the lead idles the worker", round("build", "failed").lane == "idle")
 end
 
+-- The lead takes a worker's report, ends that turn, and you prompt it: the
+-- worker reported and stays out of needs you while the lead works on your
+-- prompt (2026-11-24: a crew card sat in needs you for a report its working
+-- lead had taken a day before). A new request from the lead ends it.
+do
+	local agents = {
+		agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "build", expects_reply = true } }),
+		spawned(agent(2, "working", 21, "W"), 1),
+	}
+	agents[2].prompt_env = envelope("build", 1, true)
+	local saved = step(agents, nil, 30)
+	agents[2].state, agents[2].lane = "idle", "needs"
+	agents[2].hands = { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build" } }
+	agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
+	agents[1].prompt_env = envelope("r9", 2, false, "build")
+	saved = step(agents, saved, 52)
+	agents[1].state, agents[1].lane = "idle", "needs"
+	saved = step(agents, saved, 60)
+	-- You prompt the lead: its new turn holds no envelope of the report.
+	agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].prompt_env = "working", "working", 100, nil
+	local placed, list
+	saved, placed, list = step(agents, saved, 101)
+	check("a report the lead took stays taken after you prompt the lead", placed[2].lane == "idle")
+	check("so the crew of a working lead and its reported worker works", list.crews[1] ~= nil and list.crews[1].lane == "working")
+	-- The lead's next request starts a new worker turn; that turn ends
+	-- without a reply, the lead is idle, and the worker needs you again.
+	agents[1].hands = { { to = 2, at = 110, id = "fix", expects_reply = true } }
+	agents[2].state, agents[2].lane, agents[2].turn_started, agents[2].hands = "working", "working", 111, {}
+	agents[2].prompt_env = envelope("fix", 1, true)
+	saved = step(agents, saved, 112)
+	agents[1].state, agents[1].lane = "idle", "needs"
+	agents[2].state, agents[2].lane = "idle", "needs"
+	_, placed = step(agents, saved, 120)
+	check("the next turn of the worker does not inherit the old report", placed[2].lane == "needs" and placed[2].kind == "unanswered")
+end
+
 check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
 check("handoff words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
 check("phrase rules reject an explicit refusal to wait", Reasons.rules({ { text = "I handed the check to VAULT but do not wait for its answer." } }, {}).kind == "done")

@@ -935,6 +935,7 @@ export type Agent = {
 	steers: { PromptEnv }?, -- TurnFacts.steers: messages that came into this turn, not its sender's
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
+	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)
 	crew: number?,
 	hidden_in_crew: boolean?,
 	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it

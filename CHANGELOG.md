@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.224.6
+
+- **The by Area / by Layer toggle lights at the tap** (user, 2026-11-24:
+  "why is the agent toggle instant, but the Area/Layer toggle has a slight
+  lag (on iOS)"). A lane tap changes a few classes; a pivot tap replaced
+  about two thirds of the tree, and the toggle waited for all of it. Now
+  the tap's own render keeps the cards it drew and changes only the toggle
+  (14 nodes of 195 in the sample model, not 245); the new cards follow
+  40 ms later, with the cursor's reveal. A second tap inside that time
+  keeps the first cards and restarts the wait. Not yet seen on the iPhone.
+
 ## Changes in 0.224.5
 
 - **"by Area" no longer cuts with room to spare** (user, 2026-11-24:

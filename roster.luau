@@ -3979,10 +3979,16 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if ui.choosing == pane then
 		ui.choosing = nil
 	end
-	-- A steer or follow-up keeps the field: it empties once omp holds the
-	-- text (Reply.on_ack), ready for the next one.
-	if prompt == nil and mode == nil then
+	-- Every typed send leaves the field, a steer or follow-up too, so the
+	-- card has the keys again and a lane key needs no Esc first (user,
+	-- 2026-11-24). The field empties once omp holds the text (Reply.on_ack).
+	-- As with Esc, the phone's keyboard goes down and the open card takes
+	-- its place again.
+	if prompt == nil then
 		leave_editor(roster)
+		if mode ~= nil then
+			place_open(roster)
+		end
 	end
 	-- A plain reply (not an answer, a steer or a slash command, which may
 	-- leave the agent waiting) ends the wait: its card folds out now.

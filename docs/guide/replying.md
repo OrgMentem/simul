@@ -47,7 +47,9 @@ if its field holds an attachment, look in omp's recall for the previous contents
 
 ### The working agent's queue
 
-A queued message appears above the field, leaving the field free for your next message.
+A queued message appears above the field, and the field empties for your next message.
+The send also leaves the field, so lane and card keys work at once without `esc`.
+On the phone the keyboard goes down. Press `⇥` or tap the field to type again.
 **Next step** rows come first, then **End of turn** rows, oldest first in each group.
 A row leaves when its text appears in the transcript. Use the pencil on the available row to bring its text back for editing.
 If a row fails, it shows the reason and offers **×** to dismiss it.

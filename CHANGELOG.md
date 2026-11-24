@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.221.2
+
+- **A steer or follow-up leaves the reply field** (user, 2026-11-24:
+  "after i send a message in a working agent (ie, a steer) the input field
+  remains active. i'd rather the focus returns to the card so i can change
+  lanes without pressing escape"). A send to a working agent (Steer, After
+  the turn, or a slash command) now leaves the field as a plain reply and
+  Interrupt and send already did, so the card takes the keys again. The
+  field still empties once omp holds the text. As with `esc`, the phone's
+  keyboard goes down and the open card takes its place again. A quick
+  reply sent from the field (`⌃1`..`⌃4`) still leaves the typed text and
+  the field as they were.
+
 ## Changes in 0.221.1
 
 - **The projects view's cursor line waits for the keyboard** (user,

@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.225.1
+
+- **Only a report on the task keeps a worker out of needs you** (a review
+  of 0.224.6). A worker's turn that the lead's answer to its question began
+  works on the request the question was about; omp's feed now names that
+  request (`turn.task`). A reply to the answer alone no longer keeps the
+  worker idle once your prompt to the lead closed the request, so an
+  unfinished task shows again.
+- **A report the lead took counts without a read of the lead.** The
+  handoff's receipt (the lead's turn took it) now stays on the worker's
+  hand (`delivered`), so a lead that moved on to your prompt before Simul
+  read it no longer leaves the report "not taken".
+- **A window with only the worker** (all windows off) uses the report the
+  host kept, so it places the worker as the host does.
+
 ## Changes in 0.225.0
 
 - **One name for each thing** (user, 2026-11-24: a review of every UI

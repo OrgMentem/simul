@@ -91,6 +91,7 @@ const document = (raw: string) => {
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
+			task: turn.task as string | null,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
 const flush = () => {
@@ -987,7 +988,12 @@ try {
 	const brief = (item: Posted | undefined) => ({ kind: item?.kind, reply_to: item?.reply_to, body: item?.body });
 	mark = taken.length;
 	message("user", "[handoff id: task9; from: 16; title: LEAD; reply: yes; re: -]\nWrite the summary.");
-	message("toolResult", [], { toolName: "handoff", details: { id: "q9", to: 16, expects_reply: true } });
+	message("toolResult", [], { toolName: "handoff", details: { id: "q9", to: 16, expects_reply: true, delivered: true } });
+	{
+		const asked = flush().turn;
+		assert.equal(asked.task, "task9", "a turn a request began works on that request");
+		assert.deepEqual(asked.hands.find(hand => hand.id === "q9")?.delivered, true, "a hand keeps the receipt that the receiver took it");
+	}
 	message("toolResult", [], { toolName: "handoff", details: { id: "q9b", to: 16, expects_reply: true } });
 	message("user", "[handoff id: b9; from: 16; title: LEAD; reply: yes; re: -]\nAlso list the open bugs.", { steering: true });
 	message("assistant", [{ type: "text", text: "Asked LEAD which tone." }], { stopReason: "stop" });
@@ -1000,6 +1006,7 @@ try {
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: "task9", body: "Summary written, plain tone." });
 	assert.deepEqual(appended.at(-1), { customType: "simul-answered", data: { reply_to: "task9" } });
+	assert.equal(flush().turn.task, "task9", "the answer's turn works on the task its question was about, also after its report answered it");
 	emit("session_tree");
 	flush();
 	mark = taken.length;
@@ -1014,6 +1021,7 @@ try {
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Noted." });
+	assert.equal(flush().turn.task, null, "a message that expects no reply and answers no question carries no task");
 	// A question asked after the lead steered the worker (here with work that
 	// expects no reply) has no clear subject: the answer's report links to nothing.
 	mark = taken.length;

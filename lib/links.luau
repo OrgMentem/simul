@@ -4,7 +4,8 @@ local C = require("./contracts")
 local Kv = require("./kv")
 local Primary = require("./primary")
 local L = { GRACE = 60, KEEP = 86400 }
-export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number? }
+-- `delivered`: the sender's receipt says the receiver's turn took it (Hand.delivered).
+export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean? }
 export type Placement = { lane: C.Lane, under: number?, kind: C.ReasonKind?, target: number? }
 type Agents = { [number]: C.Agent }
 
@@ -64,6 +65,19 @@ local function took(receiver: C.Agent, id: string?, from: number): C.PromptEnv?
 	return nil
 end
 
+-- The request `a`'s turn works on, and whether that is known: the prompt's
+-- own when it expects a reply, else the writer's `task` (the request that an
+-- answered question of `a` was about). A prompt that expects no reply and
+-- answers nothing carries no request (nil, known). A turn that answers a
+-- question with no `task` (a transcript read, an older writer) is unknown.
+local function request(a: C.Agent): (string?, boolean)
+	local env = a.prompt_env
+	if env == nil then return nil, false end
+	if env.expects_reply then return env.id, true end
+	if a.task ~= nil then return a.task, true end
+	return nil, env.reply_to == nil
+end
+
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or a.dismissed or r.dismissed or now - e.at > L.KEEP then return "closed" end
@@ -92,6 +106,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	local function add(e: SavedEdge)
 		local key = if e.id then "id:" .. e.id else e.from .. ":" .. e.to .. ":" .. e.at
 		if keys[key] then
+			if e.delivered then keys[key].delivered = true end
 			if e.expects_reply ~= nil then
 				keys[key].expects_reply, keys[key].awaits = e.expects_reply, e.expects_reply
 			elseif e.id == nil and keys[key].expects_reply == nil and e.awaits then
@@ -108,7 +123,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 			if hand.id and a.closed_hands and a.closed_hands[hand.id] then continue end
 			local r = agents[hand.to]
 			add({ from = a.pane, to = hand.to, at = hand.at,
-				id = hand.id, expects_reply = hand.expects_reply, reply_to = hand.reply_to,
+				id = hand.id, expects_reply = hand.expects_reply, reply_to = hand.reply_to, delivered = hand.delivered,
 				awaits = if hand.expects_reply ~= nil then hand.expects_reply elseif hand.id then false else kind(a) == "awaits",
 				from_turn = a.turn_started,
 				queued_turn = if r and r.turn_started and r.turn_started < hand.at then r.turn_started else nil })
@@ -140,7 +155,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 			end
 			e.awaits = e.expects_reply == true
 			-- Delivery finishes a reply unless it explicitly asks another question.
-			if e.reply_to and not e.awaits and (e.to_turn or incoming) then continue end
+			if e.reply_to and not e.awaits and (e.to_turn or incoming or e.delivered) then continue end
 			if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then continue end
 			if e.to_turn and not busy(r) and not e.awaits then continue end
 			e.root = e.root or e.from
@@ -242,12 +257,14 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 			-- Links.prepare). A reply nobody took needs you (`not_taken` above).
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
-				if receiver then
-					for _, hand in a.hands or {} do
-						if hand.to == a.prompt_sender and (if hand.id then
-							hand.reply_to ~= nil and (a.reported == hand.id or open[hand.id] or took(receiver, hand.id, pane) ~= nil)
-							else receiver.turn_started ~= nil and receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
-					end
+				for _, hand in a.hands or {} do
+					if hand.to ~= a.prompt_sender then continue end
+					-- Kept in the ledger, so also where this list lacks the sender
+					-- (a window that shows only its own panes).
+					if hand.id ~= nil and a.reported == hand.id then res = { lane = "idle" }; break end
+					if receiver and (if hand.id then
+						hand.reply_to ~= nil and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
+						else receiver.turn_started ~= nil and receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
 				end
 			end
 			if res == nil then res = { lane = a.own_lane or a.lane } end
@@ -505,16 +522,20 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	end
 	-- A reply that the turn sender took stays taken for the rest of the
 	-- replier's turn, also after the sender's later turns no longer hold it
-	-- (place_all). After all senders, whose envelopes the loop above restores.
+	-- (place_all). Only a reply to the turn's request counts: one to a
+	-- follow-up must not hide that request once a prompt from you closed it.
+	-- After all senders, whose envelopes the loop above restores.
 	for pane, a in agents do
 		a.reported = nil
 		local sender, started = a.prompt_sender, a.turn_started
 		if sender == nil or started == nil then continue end
+		local want, known = request(a)
+		if not known then continue end
 		local prev, receiver = old[tostring(pane)], agents[sender]
 		local kept = if type(prev) == "table" and prev.started == started then prev.reported else nil
 		for _, hand in a.hands or {} do
-			if hand.id ~= nil and hand.reply_to ~= nil and hand.to == sender
-				and (kept == hand.id or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
+			if hand.id ~= nil and hand.reply_to ~= nil and hand.to == sender and (want == nil or hand.reply_to == want)
+				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
 				a.reported = hand.id
 				turns[tostring(pane)].reported = hand.id
 			end
@@ -564,6 +585,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
+			task = if f.turn_started ~= nil then f.task else nil,
 			omp_session = f.omp_session, lineage = f.lineage,
 		}
 	end

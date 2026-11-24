@@ -174,7 +174,7 @@ const PREFIX = new RegExp(`^${WS}*\\[([^\\]\\n]+) session\\]`);
 const HEADING = new RegExp(`^#+${WS}*`);
 
 type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
-type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string };
+type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string; delivered?: true };
 type HandoffArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
 // What a handoff is to its receiver (FEED.md §9): its envelope says so in words.
 type HandoffKind = "request" | "reply" | "report" | "message" | "task";
@@ -1347,6 +1347,9 @@ class Feed {
 	working = true;
 	promptFrom: string | null = null;
 	promptEnv: PromptEnv | undefined;
+	// The request this turn works on (`task()` when the turn began), for
+	// readers: a later hand that answers it must not change it.
+	turnTask: string | undefined;
 	steers: PromptEnv[] = [];
 	bashHands = new Map<string, Hand[]>();
 	say: string | null = null;
@@ -1479,6 +1482,7 @@ class Feed {
 		this.working = true;
 		this.promptFrom = null;
 		this.promptEnv = undefined;
+		this.turnTask = undefined;
 		this.steers = [];
 		this.bashHands.clear();
 		this.say = null;
@@ -1598,6 +1602,7 @@ class Feed {
 		this.bashHands.clear();
 		this.promptEnv = promptEnv(textOf(message.content));
 		if (this.promptEnv !== undefined) this.#asked(this.promptEnv);
+		this.turnTask = this.task();
 		this.steers = [];
 		this.dialog = null;
 		this.askId = null;
@@ -1908,6 +1913,8 @@ class Feed {
 		if (!this.hands.some(item => item.id === hand.id)) this.hands.push({
 			id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
 			...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
+			// The receiver's turn started from it (the delivery's receipt).
+			...(hand.delivered === true ? { delivered: true as const } : {}),
 		});
 		// A question to the turn's sender is about the request that the turn
 		// works on; after a steer from that sender, its subject is unclear and
@@ -2628,6 +2635,7 @@ class Feed {
 				// steers into the turn (FEED.md §4.3).
 				prompt_env: this.steers.at(-1) ?? this.promptEnv,
 				start_env: this.promptEnv,
+				task: this.turnTask ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
 				prompt: this.prompt,
 				// Always an array: an absent one tells the reader this writer predates answers.

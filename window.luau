@@ -1436,6 +1436,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.turn_started = facts.turn_started
 				agent.prompt_env = facts.prompt_env
 				agent.steers = if facts.turn_started ~= nil then facts.steers else nil
+				agent.task = if facts.turn_started ~= nil then facts.task else nil
 				agent.omp_session = if type(facts.omp_session) == "string" then facts.omp_session else nil
 				agent.lineage = Contracts.read_lineage(facts.lineage)
 				-- Your leave or join choice (one kv key per spawned session).

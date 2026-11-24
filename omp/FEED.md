@@ -181,6 +181,7 @@ part of the work, not a kind.
 | `turn.prompt_env.expects_reply` | B | Whether the sender requests a reply. False never implies waiting. | edge `awaits` |
 | `turn.prompt_env.reply_to` | S? | Id of the handoff this message answers, with the same id syntax. | closes that edge |
 | `turn.start_env` | object? | The envelope of the prompt that began this turn, with the keys of `turn.prompt_env`; absent when that prompt had none (you began the turn). A steer never replaces it. Written with `turn.steers`. | `TurnFacts.prompt_env` |
+| `turn.task` | S? | The request this turn works on, fixed when the turn began: `turn.start_env.id` when that envelope expects a reply, else the open request that an answered question of this agent was about (§4.3, the report's `re:`); `null` when there is none, also for a turn you began. A later hand that answers it does not clear it. Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
 | `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.prompt_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. Always sent, `[]` when there are none; writers before 0.195.1 omit it, and their `turn.prompt_env` began the turn. Resets with `turn.hands`. | `TurnFacts.steers` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
@@ -195,6 +196,7 @@ part of the work, not a kind.
 | `turn.hands[].id` | S? | Successful tool delivery id, with the same syntax as `prompt_env.id`. Absent on legacy edges. | exact crew edge |
 | `turn.hands[].expects_reply` | B? | Explicit reply requirement from the tool. Absent on legacy edges, which retain the classifier's `awaits`. | edge `awaits` |
 | `turn.hands[].reply_to` | S? | Id that this successful handoff answers. | closes that edge |
+| `turn.hands[].delivered` | B? | `true` when the handoff's receipt saw the receiver's turn take it (`turn.prompt_env` or `turn.steers` named its id within 3 s); absent otherwise. Writers before 0.225.1 omit it. | a reply that was delivered is taken |
 | `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
 | `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not classify a turn whose id is `null`. | `TurnFacts.turn` |
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |

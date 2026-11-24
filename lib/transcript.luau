@@ -1554,6 +1554,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.prompt_from = prev.prompt_from
 		facts.prompt_env = prev.prompt_env
 		facts.steers = if prev.steers then table.clone(prev.steers) else nil
+		facts.task = prev.task
 		-- The lineage entry sits at the session's start, out of a tail read:
 		-- keep what the feed last said (a read that starts over has none).
 		facts.omp_session, facts.lineage = prev.omp_session, prev.lineage
@@ -1602,6 +1603,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
 		facts.steers = nil
+		facts.task = nil
 		-- The last turn's finished list is not this turn's progress.
 		if Progress.closed(facts.progress) then
 			facts.progress = nil
@@ -1632,6 +1634,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.prompt_from = nil
 				facts.prompt_env = nil
 				facts.steers = nil
+				facts.task = nil
 				table.clear(memo.pending_hands)
 				facts.dialog = nil
 				memo.ask = nil

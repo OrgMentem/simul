@@ -512,6 +512,7 @@ do
 	agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
 	agents[1].prompt_env = envelope("r9", 2, false, "build")
 	saved = step(agents, saved, 52)
+	check("the ledger keeps the report the lead took with the worker's turn", saved.turns["2"].reported == "r9")
 	agents[1].state, agents[1].lane = "idle", "needs"
 	saved = step(agents, saved, 60)
 	-- You prompt the lead: its new turn holds no envelope of the report.
@@ -523,13 +524,72 @@ do
 	-- The lead's next request starts a new worker turn; that turn ends
 	-- without a reply, the lead is idle, and the worker needs you again.
 	agents[1].hands = { { to = 2, at = 110, id = "fix", expects_reply = true } }
-	agents[2].state, agents[2].lane, agents[2].turn_started, agents[2].hands = "working", "working", 111, {}
+	agents[2].state, agents[2].lane, agents[2].turn_started = "working", "working", 111
 	agents[2].prompt_env = envelope("fix", 1, true)
 	saved = step(agents, saved, 112)
+	check("the worker's next turn clears the kept report", saved.turns["2"].reported == nil)
 	agents[1].state, agents[1].lane = "idle", "needs"
 	agents[2].state, agents[2].lane = "idle", "needs"
 	_, placed = step(agents, saved, 120)
 	check("the next turn of the worker does not inherit the old report", placed[2].lane == "needs" and placed[2].kind == "unanswered")
+end
+
+-- A turn that the lead's answer to a question started works on the request
+-- the question was about (`task`): only a reply to that request is kept. A
+-- reply to the answer, once your prompt to the lead closed the request, must
+-- not hide the unfinished task.
+do
+	local function answered(reply_to)
+		local agents = {
+			agent(1, "idle", 40, "LEAD", { { to = 2, at = 40, id = "a9", expects_reply = false, reply_to = "q9" } }),
+			spawned(agent(2, "working", 41, "W"), 1),
+		}
+		agents[2].prompt_env, agents[2].task = envelope("a9", 1, false, "q9"), "build"
+		local saved = step(agents, nil, 42)
+		agents[2].state, agents[2].lane = "idle", "needs"
+		agents[2].hands = { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = reply_to } }
+		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
+		agents[1].prompt_env = envelope("r9", 2, false, reply_to)
+		saved = step(agents, saved, 52)
+		agents[1].turn_started, agents[1].prompt_env = 100, nil
+		local _, placed = step(agents, saved, 101)
+		return placed[2]
+	end
+	check("a reply to the task an answered question was about stays reported", answered("build").lane == "idle")
+	check("a reply to the lead's answer alone does not report the task", answered("a9").lane == "needs")
+end
+
+-- The handoff's receipt says the lead's turn took the report: that is enough,
+-- also when no read of the lead's feed ever showed it (the lead went on to
+-- your prompt in between and is idle again). Without the receipt the report
+-- reads as not taken.
+do
+	local function receipt(delivered)
+		local lead = agent(1, "idle", 100, "LEAD")
+		local w = spawned(agent(2, "idle", 21, "W", { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build", delivered = delivered } }), 1)
+		w.prompt_env, w.lane = envelope("build", 1, true), "needs"
+		local _, placed = step({ lead, w }, nil, 200)
+		return placed[2]
+	end
+	check("a report whose receipt says the lead took it idles the worker", receipt(true).lane == "idle")
+	check("without the receipt that report is not taken", receipt(nil).kind == "not_taken")
+end
+
+-- A window that lists only its own panes holds the worker without its lead:
+-- the report the host kept (here one the lead took as a steer) still idles
+-- the worker, read into fresh rows from the ledger.
+do
+	local agents = {
+		agent(1, "working", 45, "LEAD"),
+		spawned(agent(2, "idle", 21, "W", { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build" } }), 1),
+	}
+	agents[2].prompt_env, agents[2].lane = envelope("build", 1, true), "needs"
+	agents[1].steers = { envelope("r9", 2, false, "build") }
+	local saved = step(agents, nil, 52)
+	local w = spawned(agent(2, "idle", 21, "W", { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build" } }), 1)
+	w.prompt_env, w.lane = envelope("build", 1, true), "needs"
+	local _, placed = step({ [2] = w }, saved, 60)
+	check("a window without the lead idles a worker whose report the host kept", placed[2].lane == "idle")
 end
 
 check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")

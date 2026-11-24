@@ -876,7 +876,8 @@ export type Lineage = { parent_session: string, parent_pane: number, reports_to:
 -- choice and when, and the lead's messages your leaves cancelled. A choice
 -- older than the session's lineage does not count.
 export type Report = { reports_to: ReportsTo, at: number, cancelled: { string }? }
-export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
+-- `delivered`: the receiver's turn took it (the handoff's receipt, omp/FEED.md `turn.hands`).
+export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string?, delivered: boolean? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
 export type Crew = { root: number, members: { number }, edges: { Edge }, lane: Lane, needs: { number } }
@@ -936,6 +937,7 @@ export type Agent = {
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)
+	task: string?, -- TurnFacts.task: the request this turn works on
 	crew: number?,
 	hidden_in_crew: boolean?,
 	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it
@@ -1198,6 +1200,10 @@ export type TurnFacts = {
 	-- an envelope): part of the turn, so its sender stays the prompt's
 	-- (omp/FEED.md, `turn.steers`). Each one counts as delivered.
 	steers: { PromptEnv }?,
+	-- The request this turn works on (omp/FEED.md `turn.task`): its prompt's
+	-- when that expects a reply, else the one that an answered question of
+	-- this agent was about. Nil from a transcript read or an older writer.
+	task: string?,
 	-- The feed's `session_id` and `lineage`; kept while the feed is away
 	-- (a transcript read carries them over for the same session).
 	omp_session: string?,

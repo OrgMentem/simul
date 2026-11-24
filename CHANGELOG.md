@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.227.2
+
+- **Each layer says its own Heaviest first rule** (user, 2026-11-24: "i
+  dont like 'how much they call for you'"). The ⓘ of a card's line order
+  names the rule its layer weighs by: Agents, projects with agents that
+  need you, then working ones; Git, changes no agent is working on, then
+  other changes or commits to push; Forge, open PRs; Health, failed probes
+  and failing checks, then folders not probed or probed long ago; Context,
+  failed probes, then starts over the budget, then folders not probed. An
+  installed layer's card says the lines that need a look come first.
+
 ## Changes in 0.227.1
 
 - **A layer card's default order is Heaviest first** (user, 2026-11-24:

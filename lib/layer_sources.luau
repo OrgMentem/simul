@@ -84,7 +84,10 @@ export type Context = {
 -- whether its chip shows (forge: this machine can read one). `answer`: its
 -- facts, or nil while it has none to give (no store yet). `refresh`: runs
 -- the source now for these folders (a `refresh` action, lib/layer_act.luau);
--- nil when it cannot.
+-- nil when it cannot. `weighs`: the rule its weights follow, in words, for
+-- the ⓘ of a card on Heaviest first (lib/line_order.luau; user, 2026-11-24:
+-- one rule per layer). Keep it in step with the weights the source sets; a
+-- provider has none and the ⓘ says the layer's general rule.
 export type Source = {
 	id: string,
 	label: string,
@@ -96,6 +99,7 @@ export type Source = {
 	shown: (layers: C.Layers?) -> boolean,
 	answer: (ctx: Context) -> Answer?,
 	refresh: ((cwds: { string }) -> ())?,
+	weighs: string?,
 }
 
 local function always(): boolean
@@ -197,6 +201,7 @@ local AGENTS: Source = {
 	label = "Agents",
 	icon = "users",
 	title = "The agents in each project, and its past sessions",
+	weighs = "Projects with agents that need you first, then those with working agents.",
 	default_on = true,
 	own_rows = true,
 	wants = { "lanes", "past", "carded" },
@@ -239,6 +244,7 @@ local GIT: Source = {
 	label = "Git",
 	icon = "branch",
 	title = "Branch, changed files, commits to push",
+	weighs = "Changes no agent is working on first, then other changed files or commits to push.",
 	default_on = false,
 	own_rows = false,
 	wants = { "lanes" },
@@ -268,6 +274,7 @@ local FORGE: Source = {
 	label = "Forge",
 	icon = "merge",
 	title = "Open pull requests and issues",
+	weighs = "Projects with open PRs first.",
 	default_on = false,
 	own_rows = false,
 	wants = {},

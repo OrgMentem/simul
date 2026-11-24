@@ -6,8 +6,9 @@
 -- layer at a time, because a fact means something only inside its own
 -- layer:
 --
---   ""         heaviest first: each layer weighs its lines by how much they
---              call for you (the cell's weight; CONTEXT.md **Weight**), today's
+--   ""         heaviest first: the lines that need a look first, by the
+--              cell's weight (CONTEXT.md **Weight**; the ⓘ says the layer's
+--              own rule, `col.weighs`), today's
 --              order for a list or table card. Not "Needs you first": that is
 --              the project sort's lane order (user, 2026-11-24)
 --   "project"  the project cards' order: the project sort in use, pins first,
@@ -186,7 +187,8 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 				U.text("ar-vm-h", "Sort lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {
 					"Drag a layer in the menu to move its card.",
-					"Heaviest first: each layer weighs its lines by how much they call for you. Project order follows the project cards and their sort. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
+					"Heaviest first: " .. (col.weighs or "the layer puts the lines that need a look first."),
+					"Project order follows the project cards and their sort. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
 				}),
 			}, "head"),
 			U.div("ar-vm-sortlist", rows, "list"),

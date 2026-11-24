@@ -170,7 +170,7 @@ chips, find and the areas apply to both.
 _Avoid_: mode, view (Agents and Projects are the views), layout
 
 **Weight**:
-How much a layer's facts about one folder call for you, from 0 to 3. Cards by
+How much a layer's facts about one folder need a look, from 0 to 3. Cards by
 layer list the heaviest first: their default line order reads **Heaviest
 first** (Lightest first turned round).
 _Avoid_: priority (a tracker's own word), rank, score, needs you (the lane),

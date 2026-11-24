@@ -47,6 +47,7 @@ export type Column = {
 	actions: { Sources.Action }?,
 	notes: { [string]: string }?,
 	refresh: ((cwds: { string }) -> ())?,
+	weighs: string?,
 }
 
 export type Lanes = Sources.Lanes
@@ -226,6 +227,7 @@ function Facts.columns(input: Inputs): { Column }
 			actions = answer.actions,
 			notes = answer.notes,
 			refresh = src.refresh,
+			weighs = src.weighs,
 		}
 		table.insert(out, column)
 	end

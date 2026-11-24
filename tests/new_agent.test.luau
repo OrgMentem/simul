@@ -46,7 +46,11 @@ check("cursor stays within rows", NewAgent.clamp(2, 3) == 2)
 check("empty rows keep cursor one", NewAgent.clamp(9, 0) == 1)
 local sheet = NewAgent.create(ctx, "/work/alpha")
 local extra = Route.extra(sheet)
-check("selection seeds step one", extra.step == 1 and sheet.sel == 2)
+do
+	local open = table.clone(ctx)
+	open.ui = { sheet = sheet }
+	check("the project the form opened on is the first card, under the cursor", extra.step == 1 and sheet.sel == 1 and NewAgent.rows(open, "")[1].cwd == "/work/alpha")
+end
 check("create allocates separate buffers", extra.filter ~= extra.form.prompt)
 extra.form.prompt.text = "keep this"
 extra.filter.text = "beta"
@@ -69,10 +73,41 @@ extra.step = 2
 NewAgent.back(sheet, ctx)
 check("pending start cannot go back", extra.step == 2)
 check("missing list has no project rows", #NewAgent.projects({ now = 1000 }) == 0)
-local live = NewAgent.projects({ list = sample.list, now = sample.now })
-local ordered = true
-for i = 2, #live do ordered = ordered and live[i - 1].last >= live[i].last end
-check("live projects sort by latest agent activity", #live > 0 and ordered)
+do
+	-- Three starts in two days outweigh one ten minutes ago (each counts less by e every two days).
+	local day = 86400
+	local now = 10 * day
+	local starts = { list = { agents = {}, places = { { name = "Often", cwd = "/work/often" }, { name = "Lately", cwd = "/work/lately" } } }, now = now, past = {
+		["/work/often"] = { { file = "/s/1", title = "", at = now - day }, { file = "/s/2", title = "", at = now - 1.5 * day }, { file = "/s/3", title = "", at = now - 2 * day } },
+		["/work/lately"] = { { file = "/s/4", title = "", at = now - 600 } },
+	} }
+	local order = NewAgent.projects(starts)
+	check("a project started three times in two days leads one started once, ten minutes ago", order[1].name == "Often" and order[2].name == "Lately")
+	starts.settings = { pins = { Lately = true } }
+	check("a pinned project leads step 1", NewAgent.rows(starts, "")[1].name == "Lately")
+end
+do
+	local named = NewAgent.create(ctx)
+	local extra = Route.extra(named)
+	TextEdit.set(extra.filter, "fix the gamma tests")
+	local rows = NewAgent.rows(ctx, extra.filter.text)
+	check("a message that names a project as a word lists it first", #rows == 3 and rows[1].name == "Gamma" and NewAgent.named(ctx, extra.filter.text).name == "Gamma")
+	check("and ⏎ may take it there with no arrow", NewAgent.may_pick(named, ctx) and not NewAgent.first_arrow(named, ctx))
+	TextEdit.set(extra.filter, "fix the gammaray tests")
+	check("a name inside a longer word names nothing", NewAgent.named(ctx, extra.filter.text) == nil and not NewAgent.may_pick(named, ctx))
+	TextEdit.set(extra.filter, "move alpha into gamma")
+	check("a message that names two projects picks neither", NewAgent.named(ctx, extra.filter.text) == nil and not NewAgent.may_pick(named, ctx))
+end
+do
+	-- A Focus hides Alder: the list leaves it out, a search finds it after the projects in view.
+	local focused = { list = { agents = {}, places = { { name = "Alpha", cwd = "/work/alpha" }, { name = "Albatross", cwd = "/work/albatross" } } },
+		raw_list = { agents = {}, places = { { name = "Alpha", cwd = "/work/alpha" }, { name = "Albatross", cwd = "/work/albatross" }, { name = "Alder", cwd = "/work/alder" } } }, now = 1000 }
+	check("a Focus keeps its hidden projects out of the list", #NewAgent.rows(focused, "") == 2)
+	local found = NewAgent.rows(focused, "al")
+	check("a search finds a hidden project after those in view", #found == 3 and found[3].name == "Alder")
+	check("a hidden project's name is a search, not a message", not NewAgent.carrying(focused, "alder"))
+	check("a hidden project keeps its context", not NewAgent.project(focused, "/work/alder").custom)
+end
 for _, direction in { -1, 1 } do
 	check("grid cursor moves one card " .. direction, NewAgent.move(2, direction, 4) == 2 + direction)
 end

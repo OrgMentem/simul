@@ -3053,7 +3053,13 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ctx.model_cycle = require("./lib/model_role").order(if ok_cycle then cycle else nil)
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
-		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct, brief)
+		-- The projects view's cursor is a project you chose to look at, so it
+		-- leads step 1. The agents view's selection is an agent you read, not
+		-- where new work goes: the list keeps its own order there (a replay
+		-- of the user's sessions, 2026-11-24: the newest running session's
+		-- project was the next start's 29 % of the time, the most started 41 %).
+		local seed = if direct then value elseif ui.view == "projects" then Route.cursor_cwd(ctx) else nil
+		local sheet = New.create(ctx, seed, direct, brief)
 		-- Where a new project goes: the new projects folder setting, else
 		-- SIMUL_ROOTS' first folder, else `~`; a sandbox's is its own
 		-- folder under /tmp, so no fixture run makes a real folder.

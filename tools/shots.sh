@@ -396,10 +396,9 @@ if [ "${1:-}" = new-agent ]; then
 		# opens with its own search (0.93.0: the launcher bar went).
 		t click '.ar-row-new'
 		if [ "$label" = wide ]; then
-			# A message typed into the search names no project: the line over
-			# the search says so, and the pick takes the text along.
+			# A message typed into the search names the release project as a
+			# word: it is picked, and ⏎ takes the text along (0.223.0).
 			t type 'Tidy the release notes'
-			t key down
 			t key enter
 		else
 			t click '.ar-naf-card'

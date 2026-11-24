@@ -125,6 +125,26 @@
 	padding: 2px 10px 2px 0;
 	overscroll-behavior: contain;
 }
+/* Step 1's list is Tern's scroll node (lib/v_new.luau): the box fills that
+   room, its view scrolls, and the view is at least the box's height so a
+   short list still sits at the foot (.ar-naf-grid's margin-top: auto). */
+.ar-app [data-role=ar-naf-list] {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	margin-right: -10px;
+}
+.ar-app [data-role=ar-naf-list] > .sf-scroll-view {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
+	box-sizing: border-box;
+	padding: 2px 10px 2px 0;
+	overscroll-behavior: contain;
+}
+.ar-app [data-role=ar-naf-list] > .sf-scroll-bar > .sf-scroll-thumb { background: var(--t3); }
 .ar-naf-quiet {
 	flex: none;
 	padding: 0 2px 8px;

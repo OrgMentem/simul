@@ -6,6 +6,7 @@ local Page = require("./v_page")
 local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
 local NewFolder = require("./new_folder")
+local Past = require("./past")
 
 local NewAgent = {}
 
@@ -28,9 +29,32 @@ local function custom(cwd: string): Project
 	}
 end
 
+-- How much each start counts falls by e every two days. A replay of the user's
+-- omp sessions (2026-11-24: 608 starts in 60 days, each ranked with only the
+-- history before it) put the next start's project first 41 % of the time and
+-- in the first six 76 %, against 33 % and 66 % for newest activity; it also
+-- holds still while agents change state.
+local DECAY = 2 * 86400
+
+-- Every start of the project, live agents included, by that rule: a session's
+-- start comes from its file's name, else its last write (or its state's).
+local function started(agents: { C.Agent }, past: { C.PastSession }, now: number): number
+	local score = 0
+	for _, agent in agents do
+		local at = (if agent.session_file ~= nil then Past.started(agent.session_file) else nil) or agent.since
+		score += math.exp(-math.max(0, now - at) / DECAY)
+	end
+	for _, session in past do
+		score += math.exp(-math.max(0, now - (Past.started(session.file) or session.at)) / DECAY)
+	end
+	return score
+end
+
+-- The projects, most started first (`started`), then newest activity, then by name.
 function NewAgent.projects(ctx: C.ViewCtx): { Project }
 	local out: { Project } = {}
 	if ctx.list == nil then return out end
+	local score: { [string]: number } = {}
 	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
 		local cwd = Page.primary(ctx, project)
 		if cwd == nil then
@@ -43,6 +67,7 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 			local last = 0
 			for _, agent in project.agents do last = math.max(last, agent.since) end
 			for _, session in past do last = math.max(last, session.at) end
+			score[cwd] = started(project.agents, past, ctx.now)
 			table.insert(out, {
 				name = project.name, cwd = cwd, color = project.color, agents = project.agents,
 				label = if ctx.settings and ctx.settings.display_names then ctx.settings.display_names[project.name] else nil,
@@ -52,10 +77,27 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 		end
 	end
 	table.sort(out, function(a: Project, b: Project): boolean
+		if score[a.cwd] ~= score[b.cwd] then return score[a.cwd] > score[b.cwd] end
 		if a.last ~= b.last then return a.last > b.last end
 		local an, bn = string.lower(a.name), string.lower(b.name)
 		return if an ~= bn then an < bn else a.cwd < b.cwd
 	end)
+	return out
+end
+
+-- The projects a Focus hides (the roster's raw list less `all`), in their
+-- own order; none while every project is in view.
+local function outside(ctx: C.ViewCtx, all: { Project }): { Project }
+	local raw_list = (ctx :: any).raw_list
+	if raw_list == nil or raw_list == ctx.list then return {} end
+	local raw: any = table.clone(ctx)
+	raw.list, raw.repo_projects = raw_list, nil
+	local seen: { [string]: boolean } = {}
+	for _, project in all do seen[project.cwd] = true end
+	local out: { Project } = {}
+	for _, project in NewAgent.projects(raw) do
+		if not seen[project.cwd] then table.insert(out, project) end
+	end
 	return out
 end
 
@@ -68,17 +110,94 @@ end
 -- Whether `query` is a message typed too early: text that names no project and
 -- no folder and is not a `/` or `~` path. The list then shows every project
 -- and a pick moves the text into the message.
-local function carries(all: { Project }, query: string): boolean
+local function carries(pool: { { Project } }, query: string): boolean
 	if string.match(query, "^%s*$") ~= nil or NewFolder.is_path(query) then return false end
 	local q = string.lower(query)
-	for _, project in all do
-		if matches(project, q, false) then return false end
+	for _, projects in pool do
+		for _, project in projects do
+			if matches(project, q, false) then return false end
+		end
 	end
 	return true
 end
 
 function NewAgent.carrying(ctx: C.ViewCtx, query: string): boolean
-	return carries(NewAgent.projects(ctx), query)
+	local all = NewAgent.projects(ctx)
+	return carries({ all, outside(ctx, all) }, query)
+end
+
+-- Whether `needle` stands as a word in `hay` (both lower case); three
+-- letters at least, so `ui` or `go` in a sentence names nothing.
+local function word_in(hay: string, needle: string): boolean
+	if #needle < 3 then return false end
+	local from = 1
+	while true do
+		local i, j = string.find(hay, needle, from, true)
+		if i == nil or j == nil then return false end
+		local before = if i > 1 then string.sub(hay, i - 1, i - 1) else ""
+		local after = string.sub(hay, j + 1, j + 1)
+		if string.match(before, "[%w_]") == nil and string.match(after, "[%w_]") == nil then return true end
+		from = i + 1
+	end
+end
+
+-- The one project a message names as a word ("fix the release tests" names
+-- release); nil for none or several.
+local function named_in(pool: { { Project } }, query: string): Project?
+	local q = string.lower(query)
+	local found: Project? = nil
+	for _, projects in pool do
+		for _, project in projects do
+			if word_in(q, string.lower(project.name)) or (project.label ~= nil and word_in(q, string.lower(project.label))) then
+				if found ~= nil and (found :: Project).cwd ~= project.cwd then return nil end
+				found = project
+			end
+		end
+	end
+	return found
+end
+
+-- The project a message typed into the search names: the pick is made (the
+-- first card, and ⏎ takes it with the text to step 2).
+function NewAgent.named(ctx: C.ViewCtx, query: string): Project?
+	local all = NewAgent.projects(ctx)
+	local pool = { all, outside(ctx, all) }
+	return if carries(pool, query) then named_in(pool, query) else nil
+end
+
+-- The open form's sheet, also while it closes.
+local function form_sheet(ctx: C.ViewCtx): any?
+	local ui: any = (ctx :: any).ui
+	if ui == nil then return nil end
+	for _, sheet in { ui.sheet, ui.leaving } do
+		if sheet ~= nil and sheet.kind == "new" then return sheet end
+	end
+	return nil
+end
+
+-- The rows in step 1's order: the project a message names, then the project
+-- the form opened on (`first`: the projects view's cursor), then pinned
+-- projects, then the rest as `projects` has them; projects a Focus hides
+-- (only a search lists them) after all those in view.
+local function ordered(ctx: C.ViewCtx, rows: { Project }, named: Project?, hidden: { [string]: boolean }): { Project }
+	local sheet = form_sheet(ctx)
+	local first: string? = if sheet ~= nil then sheet.first else nil
+	local pins = if ctx.settings ~= nil then ctx.settings.pins else nil
+	local place: { [string]: number } = {}
+	local function tier(p: Project): number
+		if named ~= nil and p.cwd == named.cwd then return 4 end
+		local pinned = pins ~= nil and pins[p.name] == true
+		if hidden[p.cwd] then return if pinned then -1 else -2 end
+		return if p.cwd == first then 3 elseif pinned then 2 else 0
+	end
+	for i, project in rows do place[project.cwd] = i end
+	local out = table.clone(rows)
+	table.sort(out, function(a: Project, b: Project): boolean
+		local ta, tb = tier(a), tier(b)
+		if ta ~= tb then return ta > tb end
+		return place[a.cwd] < place[b.cwd]
+	end)
+	return out
 end
 
 function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
@@ -86,19 +205,36 @@ function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 	local q = string.lower(query)
 	local path = NewFolder.is_path(query)
 	local all = NewAgent.projects(ctx)
+	local others = outside(ctx, all)
+	local hidden: { [string]: boolean } = {}
 	for _, project in all do
-		if matches(project, q, path) then
-			table.insert(rows, project)
+		if matches(project, q, path) then table.insert(rows, project) end
+	end
+	-- A search also finds the projects a Focus hides, after those in view.
+	if q ~= "" then
+		for _, project in others do
+			if matches(project, q, path) then
+				table.insert(rows, project)
+				hidden[project.cwd] = true
+			end
 		end
 	end
 	if #rows == 0 and path then table.insert(rows, custom(query)) end
-	if #rows == 0 and carries(all, query) then return all end
-	return rows
+	local named: Project? = nil
+	if #rows == 0 and carries({ all, others }, query) then
+		rows = table.clone(all)
+		named = named_in({ all, others }, query)
+		if named ~= nil and table.find(rows, named) == nil then table.insert(rows, named) end
+	end
+	return ordered(ctx, rows, named, hidden)
 end
 
 function NewAgent.project(ctx: C.ViewCtx, cwd: string): Project?
-	for _, project in NewAgent.projects(ctx) do
-		if project.cwd == cwd then return project end
+	local all = NewAgent.projects(ctx)
+	for _, projects in { all, outside(ctx, all) } do
+		for _, project in projects do
+			if project.cwd == cwd then return project end
+		end
 	end
 	return if cwd ~= "" then custom(cwd) else nil
 end
@@ -251,21 +387,23 @@ function NewAgent.begin_temp(sheet: C.Sheet, ctx: C.ViewCtx, stamp: string)
 end
 
 -- The first arrow over a message typed into the search only chooses a project
--- for it (the cursor lands on the newest); true when it did that and the
--- arrow is used up.
+-- for it (the cursor lands on the first card); true when it did that and the
+-- arrow is used up. A message that names a project has its pick already.
 function NewAgent.first_arrow(sheet: C.Sheet, ctx: C.ViewCtx): boolean
 	local extra = sheet :: any
-	if extra.naming == true or not NewAgent.carrying(ctx, extra.filter.text) or extra.moved == extra.filter.text then return false end
+	if extra.naming == true or not NewAgent.carrying(ctx, extra.filter.text) or extra.moved == extra.filter.text
+		or NewAgent.named(ctx, extra.filter.text) ~= nil then return false end
 	extra.moved = extra.filter.text
 	sheet.sel = 1
 	return true
 end
 
--- Whether ⏎ may pick a project: not while the search holds a message no arrow
--- has chosen a project for (⏎ would guess).
+-- Whether ⏎ may pick a project: not while the search holds a message that
+-- names no project and no arrow has chosen one for it (⏎ would guess).
 function NewAgent.may_pick(sheet: C.Sheet, ctx: C.ViewCtx): boolean
 	local extra = sheet :: any
 	return not NewAgent.carrying(ctx, extra.filter.text) or extra.moved == extra.filter.text
+		or NewAgent.named(ctx, extra.filter.text) ~= nil
 end
 
 -- The card ⏎ would pick (0: none).
@@ -274,7 +412,8 @@ function NewAgent.cursor(sheet: C.Sheet, ctx: C.ViewCtx, count: number): number
 	return NewAgent.clamp(sheet.sel, count)
 end
 
--- `cwd` also seeds the step-one cursor; only an explicit direct entry skips it.
+-- `cwd` (the projects view's cursor) is step 1's first card and cursor; only
+-- an explicit direct entry skips step 1.
 -- `prompt` fills the message (a project page's fix brief): nothing is sent.
 function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt: string?): C.Sheet
 	local sheet: any = {
@@ -285,7 +424,13 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt:
 		model_cycle = ctx.model_cycle,
 		omp_keys = ctx.omp_keys,
 	}
+	for _, project in NewAgent.projects(ctx) do
+		if project.cwd == cwd then sheet.first = cwd end
+	end
+	-- `back` reads the order before this sheet is the open one, so the cursor
+	-- goes to the first card, where `first` puts the project.
 	NewAgent.back(sheet, ctx)
+	if sheet.first ~= nil then sheet.sel = 1 end
 	if direct == true and cwd ~= nil and cwd ~= "" then NewAgent.select(sheet, ctx, cwd) end
 	if prompt ~= nil then TextEdit.set(sheet.form.prompt, prompt) end
 	return sheet

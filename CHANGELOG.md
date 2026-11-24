@@ -1,5 +1,38 @@
 # Simul changelog
 
+## Changes in 0.223.0
+
+- **The new-agent form lists the project you are most likely to want first**
+  (user, 2026-11-24: "what improvements can we make to the new agents form
+  so its as if its reading the users mind, usually at the perfect selection
+  of projects in the viewport?"; prototype/new-pick, then "1. ok 2. you
+  decide … 6. yes, yes"). Step 1's order is now: a project the message in
+  the search names, the project under the cursor in Projects when the form
+  opens from there, pinned projects, then the rest by how often and how
+  recently you started agents there (each start counts less by e every two
+  days). A replay of 608 starts in 60 days of omp sessions put the project
+  of the next start first 41 % of the time and in the first six 76 %,
+  against 33 % and 66 % for the old newest-activity order; the order also
+  holds still while agents change state. The agents view's selection no
+  longer moves the cursor: in the replay, the newest running session's
+  project was the next start's only 29 % of the time. The age on each card
+  is still the last activity.
+- **A message that names a project picks it.** Typed into the search, "fix
+  the release tests" names release: it is the first card, the line over the
+  search says so, and `⏎` opens the message screen there with the text.
+  Nothing is sent until you start the agent. A name inside a longer word, a
+  name under three letters, or two names pick nothing, as before.
+- **The phone's list opens on its first card.** The turned-round list (520
+  px or less) is now Tern's own scroller kept to its end, so it opens next
+  to the search with no reveal and still scrolls up; with every reveal off,
+  the old list opened on the oldest cards, as the iPhone showed (sandbox
+  probe, 2026-11-24). A scroller turned round with `column-reverse` started
+  at its end too but did not scroll at all in Tern 0.9.32.
+- **A search finds projects a Focus hides**, after the ones in the Focus;
+  the list with no search still shows only the Focus's projects.
+- Not checked on the iPhone itself: that its client keeps the list at its
+  end (`stick`); the sandbox phone shell did.
+
 ## Changes in 0.222.3
 
 - **The sorts are kept** (user, 2026-11-24: "do 1"). The project sort and

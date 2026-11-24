@@ -322,12 +322,18 @@ end
 
 -- The line over the search while its text names no project: it is a message
 -- typed early, and the pick takes it along. ⏎ before an arrow chose a project
--- shakes it (roster.luau `new-next`).
+-- shakes it (roster.luau `new-next`). A message that names one project as a
+-- word has that project picked: ⏎ takes it there.
 local function carry(ctx: C.ViewCtx, extra: any): any
 	local nudged = extra.nudge ~= nil and U.fresh(ctx.now, extra.nudge_at)
+	local named = New.named(ctx, extra.filter.text)
+	local quote = "“" .. short(extra.filter.text, 24) .. "”"
+	local line = if named ~= nil
+		then quote .. " names " .. (named.label or named.name) .. ": ⏎ opens it there, the text goes with it"
+		else quote .. " is no project: pick where it runs, the text goes with it"
 	return U.div("ar-naf-carry" .. (if nudged then " is-nudge" else ""), {
 		U.icon("arrow-up"),
-		U.text("ar-naf-carry-t", "“" .. short(extra.filter.text, 24) .. "” is no project: pick where it runs, the text goes with it", "t"),
+		U.text("ar-naf-carry-t", line, "t"),
 	}, if nudged then "carry" .. tostring(extra.nudge) else "carry")
 end
 
@@ -447,7 +453,15 @@ function V.form(ctx: C.ViewCtx): any
 			table.insert(inner, U.text("ar-naf-quiet", "No project matches. Type a full folder path to start somewhere new.", "empty"))
 		end
 		table.insert(inner, U.div("ar-naf-grid", cards, "rail"))
-		table.insert(body, U.div("ar-naf-scroll", inner, "cols"))
+		-- Tern's own scroller. Where the list is turned round (520 px or less:
+		-- about 66 columns at the Mac's 7.8 px, 62 at the phone's 8.3) it keeps
+		-- to its end until a finger scrolls up, so it opens on the first card
+		-- with no reveal: the iPhone's client showed the oldest cards when
+		-- the reveals were all it had (sandbox probe with them off,
+		-- 2026-11-24). Its key keeps the rows' reveal paths.
+		local cols: number? = ctx.ui.settings_cols
+		local turned = cols ~= nil and cols <= 66
+		table.insert(body, U.node("scroll", { key = "cols", role = "ar-naf-list", stick = if turned then "end" else nil }, inner))
 		if New.carrying(ctx, extra.filter.text) then
 			table.insert(body, carry(ctx, extra))
 		end

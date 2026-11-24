@@ -720,10 +720,15 @@ function Cases.new_regression(R)
 			and input_past["/work/empty-dev"][1].file=="recent.jsonl")
 		check("new form history input obeys focus "..tostring(on),
 			(input_past["/personal/empty-pim"]==nil)==on)
+		-- The agents view's selection does not seed the form (0.223.0): the
+		-- cursor starts on the first card, and a Focus keeps its hidden
+		-- projects (with their history) out of the list.
 		local rows=New.rows(R.ctx(r),"")
-		check("new form selected project ignores search history "..tostring(on),
-			rows[u.sheet.sel]~=nil and rows[u.sheet.sel].cwd=="/work/ledger-app",
-			"selected="..tostring(u.sheet.sel)..", cwd="..tostring(rows[u.sheet.sel] and rows[u.sheet.sel].cwd))
+		local hidden=false
+		for _,row in rows do hidden=hidden or row.cwd=="/personal/empty-pim" end
+		check("new form from the agents view starts on the first card, in the focus "..tostring(on),
+			u.sheet.sel==1 and rows[1]~=nil and hidden==not on,
+			"selected="..tostring(u.sheet.sel)..", first="..tostring(rows[1] and rows[1].cwd))
 	end
 	Past.set({})
 end

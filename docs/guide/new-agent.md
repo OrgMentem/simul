@@ -13,10 +13,22 @@ layer's **New agent** fact), or choose **new agent in this project** on a card.
 1. Find the project by name or path in **Find a project**. On a wide touch screen, tap the field to open the keyboard.
 2. Select the project, or use the arrow keys and press `Enter`.
 
-Projects appear in order of recent activity. Each card shows its mark,
-agent lamps, needs-you count, age and the title of the last agent to change state.
+Projects appear in the order you are most likely to want:
+
+1. A project that a message in the search names (see below).
+2. The project under the cursor in Projects, when you open the form from there.
+3. Projects you pinned on their pages.
+4. The other projects, the ones you started agents in most often and most recently first.
+   Each start counts less as it gets older: after two days it counts about a third.
+
+Each card shows its mark, agent lamps, needs-you count, age and the title of the last agent to change state.
+The age is the time since the project's last activity, so the ages are not in order.
 If there is no such agent, the card shows the newest past session instead.
-On a narrow screen, the most recent project sits next to the search field.
+On a narrow screen, the first project sits next to the search field, and the list opens at that end.
+Scroll up for the others.
+
+When a Focus is on, the list shows the projects in its areas only.
+A search also finds the other projects and lists them after the ones in the Focus.
 
 If you enter a full path or `~/` path that matches no project, choose
 **start in &lt;path&gt;**. The folder must already exist. To create a folder, use **New project** instead.
@@ -24,8 +36,12 @@ If you enter a full path or `~/` path that matches no project, choose
 If you type your message into the search by mistake, keep typing. When the
 text matches no project or folder and does not start with `/` or `~`, all projects reappear.
 Choose a project to carry the text into the message, on a new line after any existing text.
-**New project** and **Temp, no project** also keep it. `Enter` alone does not guess the project:
-press an arrow key first to select the newest project, or tap the one you want.
+**New project** and **Temp, no project** also keep it.
+If the message names one project as a whole word, for example "fix the release tests",
+that project is selected, and `Enter` opens the message screen there with your text.
+Nothing is sent until you start the agent on that screen.
+Otherwise `Enter` alone does not guess the project:
+press an arrow key first to select the first project, or tap the one you want.
 
 Press `Esc` to clear a search. Press it again or choose `←` to close the list.
 

@@ -91,12 +91,16 @@
 .ar-vm-tab .sf-icon { flex: none; width: 14px; height: 14px; }
 .ar-vm-tn { min-width: 0; overflow: hidden; color: var(--t3); text-overflow: ellipsis; white-space: nowrap; }
 .ar-vm .ar-fc-top { position: relative; z-index: 2; padding-bottom: 4px; }
+/* The areas' ⓘ has Edit mapping after it (36 px, a phone 44, and a 4 px gap):
+   its text lines up with the row's end, not the ⓘ's, so it stays on screen. */
+.ar-vm .ar-fc-top .ar-info-pop.is-end { right: -44px; }
 /* A layer's sheet takes the menu's place in the menu's own box. */
 .ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
 .ar-vm.is-sheet > .ar-ledit { flex: none; }
 @media (max-width: 640px) {
 	/* Half the screen at most (user, 2026-11-24): the cards above stay in sight. */
 	.ar-vm { left: 6px; right: 6px; bottom: 64px; width: auto; max-height: 50%; padding: 10px; border-radius: 22px; }
+	.ar-vm .ar-fc-top .ar-info-pop.is-end { right: -52px; }
 	.ar-vm-line { min-height: 48px; }
 	.ar-app .ar-vm-row.ar-vm-row { height: 48px; font-size: 15px; }
 	.ar-app .ar-vm-b.ar-vm-b { width: 44px; height: 44px; border-radius: 22px; }

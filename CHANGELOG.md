@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.222.1
+
+- **The areas' ⓘ text stays on screen in the eye's menu** (user,
+  2026-11-24, on the iPhone: "the info text spills off the page"). The ⓘ
+  has Edit mapping after it, so its text lined up with the ⓘ ran past the
+  menu's left edge on a phone; it now lines up with the end of its row.
+
 ## Changes in 0.222.0
 
 - **What you see: find's eye opens one menu with the layers and the areas**

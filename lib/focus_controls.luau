@@ -21,8 +21,12 @@ function F.open(ctx: any): boolean
 		and ctx.ui.sheet == nil and ctx.ui.page == nil
 end
 
+-- The focus file names areas, and none is known: a real fault (a rename or
+-- a typo). A Focus mapped to no area is not one: it shows every agent by
+-- design (dev/areas-focus-decisions.md 1; user, 2026-11-25: Sleep and Do
+-- Not Disturb are left out on purpose).
 function F.unresolved(view: any): boolean
-	return view.how == "unmapped" or (view.how == "domains" and view.file.view == nil and #(view.unknown or {}) > 0)
+	return view.how == "domains" and view.file.view == nil and #(view.unknown or {}) > 0
 end
 
 local function mode(view: any): any
@@ -82,7 +86,7 @@ local function control(key: string, class: string, label: string, act: string, k
 end
 
 local function info(view: any): { string }
-	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " maps to no area. Every agent shows."
+	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
 		elseif not follow_present(view) then "No Focus is on. \"Follow Focus\" (dimmed) shows every agent until one comes on."
 		else nil
@@ -147,12 +151,12 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		require("./info").mark(ui, "areas", "About shown areas", info(view), { keep = not plain }),
 		control("map", "ar-fc-info ar-vm-map" .. (if cur == #rows + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}, "top")
-	-- A Focus or focus file that maps to no known area: one quiet line atop
-	-- the rows (user, 2026-11-25: "a simple text line at the top of the area
-	-- list"). Not a row: the cursor's indexes count rows only.
+	-- A focus file whose areas are all unknown: one quiet line atop the rows
+	-- (user, 2026-11-25: "a simple text line at the top of the area list").
+	-- Not a row: the cursor's indexes count rows only.
 	local kids = rows
 	if F.unresolved(view) then
-		local what = if view.how == "unmapped" then "“" .. (view.file.mode or "Focus") .. "” Focus unmapped" else "Focus file names no known area"
+		local what = "Focus file names no known area"
 		kids = table.clone(rows)
 		table.insert(kids, 1, U.text("ar-fc-note", what .. ": showing all areas", "note"))
 	end

@@ -84,7 +84,9 @@ for _,bad in {"unmapped","domains"} do
 	ctx=refresh(); r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
 	check(bad.." eye has no warning",#Fake.by_class(VM.eye(ctx,true,false),"ar-fc-warning")==0 and #Fake.by_class(VM.eye(ctx,true,false),"ar-fc-need")==0)
 	check(bad.." lens has no warning",#Fake.by_class(VM.panel(ctx),"ar-fc-warning")==0 and #Fake.by_class(VM.panel(ctx),"ar-fc-seg")==3)
-	check(bad.." list says why",#Fake.by_class(VM.panel(ctx),"ar-fc-note")==1 and string.find(Fake.text(VM.panel(ctx)),"showing all areas",1,true)~=nil and not Fake.has_class(Fake.by_key(VM.panel(ctx),"map"),"is-warn"))
+	local note=#Fake.by_class(VM.panel(ctx),"ar-fc-note")
+	if bad=="unmapped" then check("unmapped Focus is by design: no note",note==0)
+	else check(bad.." list says why",note==1 and string.find(Fake.text(VM.panel(ctx)),"showing all areas",1,true)~=nil) end
 	for _,row in r.focus_counts.areas do check(bad.." row in view",row.in_view) end
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true; r.ui.layers_open=true

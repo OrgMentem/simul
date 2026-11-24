@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.227.7
+
+- **A Focus mapped to no area shows every agent with no note.** Sleep or
+  Do Not Disturb left out of every area is a choice, not a fault. Only a
+  focus file that names no known area gets the line atop the area list.
+  The ⓘ says “Sleep is mapped to no area, so every agent shows.”
+
 ## Changes in 0.227.6
 
 - **A Focus that maps to no area gets one quiet line, not an icon.** The

@@ -88,7 +88,9 @@ for _,bad in {"unmapped","domains"} do
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true; r.ui.layers_open=true
 check("no areas file has no area rows",#r.focus_counts.areas==0)
-check("no mode lens has All and Choose",#Fake.by_class(VM.panel(ctx),"ar-fc-seg")==2)
+local segs=Fake.by_class(VM.panel(ctx),"ar-fc-seg")
+check("no Focus on: Follow Focus stays, dimmed, beside All and Choose",#segs==3 and Fake.has_class(segs[1],"is-dim") and not Fake.has_class(segs[2],"is-dim"))
+check("no Focus on: Follow Focus is the lit choice until you pick All",r.focus_view.kind=="follow" and Fake.has_class(segs[1],"is-on") and not Fake.has_class(segs[2],"is-on"))
 for _,block in {"sheet","page","closed","off"} do
 	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true; r.settings.domain_focus=true
 	if block=="sheet" then r.ui.sheet={kind="keys"} elseif block=="page" then r.ui.page={} elseif block=="closed" then r.ui.search_open=false else r.settings.domain_focus=false end

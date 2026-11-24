@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.222.2
+
+- **Follow Focus stays in the areas, dimmed, when no Focus is on**
+  (user, 2026-11-24: "what happened to the follow focus option?", then
+  "yes show it dimmed when no focus is on"). It used to vanish, and All
+  took its place as the lit choice. Now it stays first, dimmed; while it is
+  the choice, every agent shows until a Focus comes on, and then the
+  roster follows it. The Mac's own Focus is what counts: a Focus on the
+  iPhone alone does not reach Simul unless the iPhone shares it.
+
 ## Changes in 0.222.1
 
 - **The areas' ⓘ text stays on screen in the eye's menu** (user,

@@ -105,6 +105,8 @@
 .ar-app .ar-fc-hidden .sf-icon { width: 12px; height: 12px; }
 .ar-app .ar-fc-info.ar-fc-info { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--ar-ri); color: var(--t3); }
 .ar-app .ar-fc-seg.is-on, .ar-app .ar-fc-info.is-on { background: var(--ar-sel); color: var(--t1); }
+/* Follow Focus with no Focus on: dimmed, lit or not. */
+.ar-fc-seg.is-dim > * { opacity: .45; }
 .ar-vm .is-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ar-fc-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--t3) transparent; }
 .ar-fc-list > .ar-keep-inner { min-height: 12px; }

@@ -36,9 +36,11 @@ local function follow_present(view: any): boolean
 	return view.file.mode ~= nil or view.how == "domains"
 end
 
+-- Follow Focus always shows; with no Focus on it is dimmed (user,
+-- 2026-11-24: "yes show it dimmed when no focus is on"), and while it is
+-- the choice every agent shows until a Focus comes on.
 function F.parts(view: any): ({ string }, string)
-	return if follow_present(view) then { "follow", "all", "choose" } else { "all", "choose" },
-		if view.kind == "follow" and not follow_present(view) then "all" else view.kind
+	return { "follow", "all", "choose" }, view.kind
 end
 
 function F.no_area(counts: any): boolean
@@ -83,7 +85,7 @@ end
 local function info(view: any): { string }
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " maps to no area. Every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
-		elseif not follow_present(view) then "No Focus is set. \"All\" shows every agent."
+		elseif not follow_present(view) then "No Focus is on. \"Follow Focus\" (dimmed) shows every agent until one comes on."
 		else "The checks show the areas that this roster shows."
 	return {
 		reason .. " Agents in no area always show.",
@@ -124,7 +126,9 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		if part == "all" and counts.hidden > 0 then
 			table.insert(kids, U.div("ar-fc-hidden", { U.icon("eye-off"), U.text("", tostring(counts.hidden), "count") }, "hidden"))
 		end
-		table.insert(lens, control(part, "ar-fc-seg" .. (if part == lit then " is-on" else "") .. (if cur == 0 and part == lit then " is-cur" else ""), label, "focus-" .. part, kids, part == lit, plain))
+		local dim = part == "follow" and not follow_present(view)
+		table.insert(lens, control(part, "ar-fc-seg" .. (if part == lit then " is-on" else "") .. (if dim then " is-dim" else "") .. (if cur == 0 and part == lit then " is-cur" else ""),
+			if dim then label .. " (no Focus is on)" else label, "focus-" .. part, kids, part == lit, plain))
 	end
 	local rows = {}
 	local function row(data: any, index: number, none: boolean)

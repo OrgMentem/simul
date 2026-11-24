@@ -28,7 +28,9 @@ eye-off count says how many agents out of view need you.
    in Simul and reload Hammerspoon.
 4. In **Settings → Focus**, choose which areas to show for each Focus.
 5. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
-   Look for the Focus name and badge.
+   Look for the Focus name and badge. With no Focus on, **Follow Focus** is
+   dimmed; you can still choose it, and every agent shows until a Focus
+   comes on.
 
 A Focus with no selected areas shows everything. Agents with no area stay
 visible when you follow a Focus. Simul reads the active Focus and available

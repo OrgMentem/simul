@@ -2061,7 +2061,7 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 		table.insert(trail, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
 	end
 	if row.needs then
-		table.insert(trail, U.ibutton("done", "check", "Mark as done (until its next turn)", "bg-done=" .. pane, "ar-card-x"))
+		table.insert(trail, U.ibutton("done", "check", "Dismiss until its next turn", "bg-done=" .. pane, "ar-card-x"))
 	end
 	table.insert(trail, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
 	table.insert(trail, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))

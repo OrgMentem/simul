@@ -1,13 +1,13 @@
 # Simul
 
-Simul shows which Tern agents are waiting for you. Use the roster to see what
+Simul shows which Tern agents are waiting for you. Use the Agents view to see what
 they need, then reply there or jump to the agent's pane.
 
 ## Start here
 
 1. [Install Simul](install.md) in Tern.
 2. [Get started](guide/basics.md#jump-to-an-agent) with your first jump.
-3. Read [The roster](guide/agents-view.md) to see what each card shows.
+3. Read [The Agents view](guide/agents-view.md) to see what each card shows.
 
 ## Work with agents
 
@@ -20,7 +20,7 @@ they need, then reply there or jump to the agent's pane.
 
 - Use Simul on your [phone](guide/phone.md) or change its [settings](guide/settings.md).
 - Add the [queue widget](guide/widget.md) or the [SketchyBar item and hotkey](guide/bar-and-hotkey.md).
-- Limit the roster to [selected areas or the current Focus](guide/areas-and-focus.md).
+- Limit Simul to [selected areas or the current Focus](guide/areas-and-focus.md).
 
 ## Reference
 

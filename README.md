@@ -8,16 +8,16 @@ conversation at the cold-input price.
 [Install Simul](docs/install.md) · [Read the guide](docs/index.md) ·
 [See what changed](CHANGELOG.md)
 
-![Simul's roster with a finished turn open in Needs you, one agent in Working, and two in Idle](docs/assets/screenshots/roster-overview.webp)
+![The Agents view with a finished turn open in Needs you, one agent in Working, and two in Idle](docs/assets/screenshots/roster-overview.webp)
 
 ## What you can do
 
-- **See who needs you.** The roster separates agents into **Needs you**,
+- **See who needs you.** The Agents view separates agents into **Needs you**,
   **Working**, and **Idle**. It tracks omp, Claude Code, Codex, Copilot,
   and other agents that Tern recognizes.
-- **Jump straight to the agent.** Use Tern's palette or the roster. On macOS,
+- **Jump straight to the agent.** Use Tern's palette or Simul. On macOS,
   you can also use the [SketchyBar item or hotkey](docs/guide/bar-and-hotkey.md).
-- **Reply without leaving the roster.** Read the agent's last message, send
+- **Reply without leaving Simul.** Read the agent's last message, send
   a [reply](docs/guide/replying.md), or [answer a dialog](docs/guide/dialogs.md).
 - **Pick up earlier work.** Group agents by project and
   [find or resume a closed omp session](docs/guide/find-sessions.md).
@@ -39,6 +39,6 @@ or cold-return recommendations.
 
 ## Documentation
 
-- [Guide](docs/index.md): the roster, projects, replies, and phone use.
+- [Guide](docs/index.md): the Agents and Projects views, replies, and phone use.
 - [Reference](docs/reference/keys.md): keys, menus, troubleshooting, compatibility, and limits.
 - [Contributing](CONTRIBUTING.md): documentation rules, tests, and the documentation build.

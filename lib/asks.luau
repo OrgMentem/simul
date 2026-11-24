@@ -189,7 +189,7 @@ function Asks.choices(it: Item): { Choice }
 	elseif it.group == "decide" then
 		return { { id = "yes", label = "Yes", rec = it.rec_yn == "yes" }, { id = "no", label = "No", rec = it.rec_yn == "no" }, { id = "answer", label = "Write" } }
 	elseif it.group == "tell" then
-		local list: { Choice } = { { id = "answer", label = "Answer" } }
+		local list: { Choice } = { { id = "answer", label = "Write" } }
 		if it.agent_can then
 			table.insert(list, { id = "call", label = "Your call" })
 		end

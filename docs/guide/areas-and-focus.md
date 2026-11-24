@@ -1,10 +1,10 @@
 # Shown areas and Focus
 
 Use areas to show only agents and projects in selected folders. You can
-choose areas in each roster or use the Mac's active Focus to choose them.
+choose areas in each window or use the Mac's active Focus to choose them.
 With no areas or Focus configured, all agents stay visible.
 
-## Choose areas in a roster
+## Choose areas in this window
 
 1. Turn on [**Settings → General → Show areas (experimental)**](settings.md).
 2. In **Settings → Areas**, create an area and add its folders.
@@ -12,7 +12,7 @@ With no areas or Focus configured, all agents stay visible.
 4. Pick **choose** and select the areas to show. Pick **all** to clear the selection.
 
 **Projects** groups cards by area. Unmatched cards appear under **No area**.
-The folder of a closed session determines its area. Search returns matches
+The folder of a closed session determines its area. Find returns matches
 only from the areas in view.
 On the [phone](phone.md), the eye opens the menu without the keyboard. In
 Agents the eye's menu holds the areas alone. The eye names the areas in
@@ -75,7 +75,7 @@ then rename it over `focus.json`. The last writer wins.
 ## Area files
 
 Simul and `agent-areas` share `${XDG_CONFIG_HOME:-~/.config}/agent-areas/areas.json`.
-For help choosing areas, select **Start** in Settings → Areas. Review the first message, then send it when you want omp to look at your folders.
+For help choosing areas, select **New agent** in Settings → Areas. Review the first message, then send it when you want omp to look at your folders.
 Use `agent-areas which --json` to check area membership.
 
 Use `restricted` for restricted definitions, `allow` and `deny` within an

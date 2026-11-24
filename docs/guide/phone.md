@@ -1,14 +1,14 @@
 # Phone
 
-## Open the roster on the iPhone
+## Open Simul on the iPhone
 
 Choose **Show Simul** in Tern's palette. The command needs Simul in Tern's
 Plugins folder on the iPhone. See [Install](../install.md).
 
-Keep a Tern window open on the Mac. It supplies the roster and handles
-your actions. Until the phone has a roster to show, it says `loading agents…`.
+Keep a Tern window open on the Mac. It supplies the agent data and handles
+your actions. Until the phone receives the agent list, it says `loading agents…`.
 
-![Portrait roster with the bottom bar](../assets/screenshots/phone-needs.png)
+![Agents view in portrait with the bottom bar](../assets/screenshots/phone-needs.png)
 
 ## Use the bottom bar
 
@@ -18,8 +18,8 @@ for their order from left to right.
 | Control | Tap | Touch and hold |
 | --- | --- | --- |
 | Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, open Settings, switch thumbs, or review **Restart older omp**. |
-| Find | Open the keyboard and type to filter. Tap **‹** or press Return to keep the filter and open the first match. Tap **×** to clear it. | Opens the pane menu. |
-| **＋** | Open the project search to start an agent. | Focuses the field. |
+| Find | Open the keyboard and type to find a card. Tap **‹** or press Return to keep the query and open the first match. Tap **×** to clear it. | Opens the pane menu. |
+| **＋** | Choose a project for a new agent. | Focuses the field. |
 | Lane toggle | Switch between Needs you and Working, or return from Idle to Needs you. From Projects, return to Agents. The lit lane shows its name and count. The rail shows the open card's position. The other lane shows its count. The working icon spins while agents work. | Open a recent agent, or go to the first Idle, warm, or cold card. |
 
 The lane menu lists up to five recent agents, newest at the bottom. It skips
@@ -27,7 +27,7 @@ the open card and its two neighbors, which you can reach with a tap.
 
 ![Lane menu with recent agents and idle choices](../assets/screenshots/phone-hold-lanes.png)
 
-Find shows a funnel and the text when you keep a filter. Tap the history
+Find shows a funnel and the text of the active query. Tap the history
 icon beside **×** to include closed sessions without closing the keyboard.
 In Projects, the first match opens inside its project.
 See [Find and resume sessions](find-sessions.md).
@@ -58,7 +58,7 @@ To open the agent's pane on the Mac, double-tap its header or tap its message.
 Tap the check mark on a Needs you card to dismiss it. The bar tells you where it went.
 A working card has **×** and a stop control in its empty reply field.
 On an open idle card, **×** closes the card. A parked agent offers **Bring back**.
-For a red context percentage and the handoff action, see [The roster](agents-view.md).
+For a red context percentage and the handoff action, see [The Agents view](agents-view.md).
 
 **With the keyboard up.** Tap the reply field or a dialog's answer field.
 The card grows taller and keeps the field in view. The bottom bar, lane
@@ -86,16 +86,16 @@ See [Answer a dialog](dialogs.md).
 
 ![Dialog with answer options on the phone](../assets/screenshots/phone-dialog-options.png)
 
-## Start an agent
+## New agent
 
-1. Tap **＋** in the bottom bar. The keyboard opens with the project search.
+1. Tap **＋** in the bottom bar. The keyboard opens with **Find a project**.
 2. Tap a project, or type and press Return for the first match. For a new project, enter its name and tap the arrow.
-3. Type the prompt and tap send. The agent starts on the Mac.
+3. Type the prompt and tap send. The agent opens on the Mac.
 
     ![First message for a new project](../assets/screenshots/phone-new-agent-project.png)
 
 To leave the form, tap its grab bar or **×**. A downward swipe does not close it.
-See [Start a new agent](new-agent.md).
+See [New agent](new-agent.md).
 
 ## Projects on the phone
 
@@ -112,7 +112,7 @@ To reopen a closed session from its project card, see [Find and resume sessions]
 
 Open [Settings](settings.md) from the header or hold the projects toggle.
 
-- **Settings → General → Thumb** mirrors the controls and lane rail. The back arrow stays left of the search field. With the rail on the left, tap just inside the screen edge; Tern uses the edge for its back gesture.
+- **Settings → General → Phone controls side** mirrors the controls and lane rail. The back arrow stays left of Find. With the rail on the left, tap just inside the screen edge; Tern uses the edge for its back gesture.
 - **Settings → General → Hide Tern's top bar on the phone** hides the bar only on the Simul tab. Swipe from the left edge to open Tern's menu. This setting does not affect the Mac.
 
 Tap outside a sheet to close it. Notices such as `busy, try again` appear at the bottom.

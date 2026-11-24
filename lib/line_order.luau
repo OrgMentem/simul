@@ -70,7 +70,7 @@ function Lines.label(o: Option, dir: string): string
 end
 
 function Lines.words(o: Option, dir: string): string
-	if o.key == "" then return if dir == "down" then "needs you most first" else "needs you most last" end
+	if o.key == "" then return "" end
 	if o.key == "project" then return if dir == "down" then "as the cards by area" else "the cards by area turned round" end
 	return if dir == "down" then "high to low" else "low to high"
 end
@@ -147,7 +147,7 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 	local o, dir = Lines.current(ui, col, shape)
 	local label = Lines.label(o, dir)
 	local arrow = U.icon(if dir == "down" then "arrow-down" else "arrow-up")
-	local title = "Lines: " .. label .. ", " .. Lines.words(o, dir)
+	local title = "Lines: " .. label .. (if o.key == "" then "" else ", " .. Lines.words(o, dir))
 	local open = ui.vm_lines_open == col.id
 	local fresh = ui.vm_lines_id == col.id and U.fresh(ctx.now, ui.vm_lines_at)
 	local out: { any } = { U.el("button", {
@@ -164,9 +164,13 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 			local d = if on then dir else "down"
 			local kids: { any } = { U.text("ar-vm-l", Lines.label(opt, d), "l") }
 			if on then
-				table.insert(kids, U.div("ar-vm-dir", { U.icon(if dir == "down" then "arrow-down" else "arrow-up"), U.text("ar-vm-dw", Lines.words(opt, dir), "w") }, "dir"))
+				local direction = { U.icon(if dir == "down" then "arrow-down" else "arrow-up") }
+				if opt.key ~= "" then table.insert(direction, U.text("ar-vm-dw", Lines.words(opt, dir), "w")) end
+				table.insert(kids, U.div("ar-vm-dir", direction, "dir"))
 			end
-			local t = if on then "Turn round: " .. Lines.words(opt, if dir == "down" then "up" else "down") else "Lines by " .. Lines.label(opt, "down") .. ", " .. Lines.words(opt, "down")
+			local next_dir = if dir == "down" then "up" else "down"
+			local t = if on then "Turn round: " .. (if opt.key == "" then Lines.label(opt, next_dir) else Lines.words(opt, next_dir))
+				else "Sort lines by " .. Lines.label(opt, "down") .. (if opt.key == "" then "" else ", " .. Lines.words(opt, "down"))
 			table.insert(rows, U.el("button", {
 				key = if opt.key == "" then "worst" else opt.key,
 				class = "ar-vm-so" .. (if on then " is-on" else ""),
@@ -174,12 +178,12 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 				actions = { click = "vm-lines=" .. col.id .. ":pick:" .. opt.key },
 			}, kids))
 		end
-		table.insert(out, U.el("div", { key = "sortpop", class = "ar-vm-sortpop is-card", attrs = { role = "menu", ["aria-label"] = "Lines by" } }, {
+		table.insert(out, U.el("div", { key = "sortpop", class = "ar-vm-sortpop is-card", attrs = { role = "menu", ["aria-label"] = "Sort lines by" } }, {
 			U.div("ar-vm-sorthead", {
-				U.text("ar-vm-h", "Lines by", "h"),
+				U.text("ar-vm-h", "Sort lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {
-					"Orders this card's lines. The cards keep your layer order: drag a layer in the menu to move its card.",
-					"Needs you first puts the lines that need you most at the top. Project order follows the cards by area. A fact sorts high to low; a line with no value goes last, either way round. A tap on the order in use turns it round.",
+					"Drag a layer in the menu to move its card.",
+					"Project order follows the cards by area. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
 				}),
 			}, "head"),
 			U.div("ar-vm-sortlist", rows, "list"),

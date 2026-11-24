@@ -165,7 +165,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 			label = label,
 			text = card_text(body, 28 - #label),
 			tone = if failed(agent) then "error" else "warn",
-			actions = { { id = "go", label = "Go to" } },
+			actions = { { id = "go", label = "Jump" } },
 		})
 	end
 	if #queue > W.TOOLTIP_ROWS then
@@ -193,7 +193,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 			})
 		end
 	end
-	table.insert(rows, { text = "Soonest cold cache first", tone = "muted" })
+	table.insert(rows, { text = "By cache time", tone = "muted" })
 	table.insert(rows, {
 		text = card_text(string.format("%d working · %d idle", counts.working, counts.idle), 38),
 		tone = "muted",
@@ -216,7 +216,6 @@ function W.view(queue: { simul.Agent }, counts: Counts, now: number, commands: C
 			command = commands.open,
 			value = 0,
 			card = {
-				{ text = "Nothing needs you", tone = "muted" },
 				{ text = string.format("%d working · %d idle", counts.working, counts.idle), tone = "muted" },
 				{ text = "Click shows Simul", tone = "muted" },
 			},
@@ -235,7 +234,7 @@ function W.view(queue: { simul.Agent }, counts: Counts, now: number, commands: C
 		end
 		table.insert(lines, "Lifetime: " .. (string.gsub(cache.basis(head.cache), "^lifetime ", "")))
 	end
-	table.insert(lines, "Order: soonest cold cache first")
+	table.insert(lines, "Order: by cache time")
 	local failures = 0
 	for i, agent in queue do
 		if failed(agent) then

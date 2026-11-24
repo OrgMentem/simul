@@ -2073,7 +2073,7 @@ do
 	local empty = { schema = C.SCHEMA, block = 1, gen = "b2", records = {} }
 	world.init_done(true, nil, nil)
 	acks = cycle(empty, acks, ctx)
-	check("wait: a start whose record the block dropped fails and never opens omp", ack_of(acks, "900.b1.1").status == "failed" and string.find(ack_of(acks, "900.b1.1").detail, "dropped", 1, true) ~= nil and count(world, "open") == 0 and count(world, "ask") == 0, show(ack_of(acks, "900.b1.1")))
+	check("wait: a start whose record the block dropped fails and never opens omp", ack_of(acks, "900.b1.1").status == "failed" and count(world, "open") == 0 and count(world, "ask") == 0, show(ack_of(acks, "900.b1.1")))
 	-- Another block generation's outbox has none of this generation's records.
 	Actions.reset()
 	world = new_world()

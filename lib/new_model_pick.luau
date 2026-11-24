@@ -147,7 +147,6 @@ function M.layer(ctx: any): any?
 		preview = "none",
 		icon = "layers",
 		title = { { t = "Model" } },
-		subtitle = { { t = "for the new agent" } },
 		query = p.query.text,
 		cursor = p.query.cursor,
 		placeholder = "Search roles and models",

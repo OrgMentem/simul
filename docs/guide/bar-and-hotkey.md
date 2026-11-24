@@ -15,7 +15,7 @@ or press the hotkey to go to an agent.
 
 The first marker sits closest to the notch. The bar shows up to six lines and
 three dots in queue order. A crew has one marker, for its member that is first
-in the queue, as its card in the roster. `+n` counts the agents without a marker.
+in the queue, as its card in the Agents view. `+n` counts the agents without a marker.
 
 | Marker | Meaning |
 | --- | --- |
@@ -71,7 +71,7 @@ If you use kanata, enable its TCP server at `127.0.0.1:5829` and map these
 | `j` / `k` | `agent:next` / `agent:prev` | Go to the next or previous agent in the queue. |
 | `h` | `agent:back` | Return to the agent you were on. |
 | `n` | `agent:dismiss` | Dismiss the current agent and go to the next. |
-| `m` | `agent:roster` | Open the roster. |
+| `m` | `agent:roster` | Open Simul. |
 
 ## Read the attention file
 

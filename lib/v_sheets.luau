@@ -33,23 +33,23 @@ export type Setting = { name: string, label: string, hint: string, default: bool
 -- The settings rows. The values live in `tern.kv` `settings` (the window
 -- writes them); the labels and hints live here with the sheet.
 Sheets.SETTINGS = {
-	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting or ends a turn that Tern did not announce: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
-	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Each window has its own sessions; with this on every roster lists the agents of all windows, closed ones too (a tag names the window), and counts them; off, a note names a window whose agents need you", default = false },
-	{ name = "quiet", label = "Quiet carousel: other lanes show headers only while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
+	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting, or ends a turn that Tern did not announce", default = false },
+	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false },
+	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
 	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
-	{ name = "ask_marks", label = "Mark what a reply asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true },
+	{ name = "ask_marks", label = "Mark what the agent asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true },
 	{ name = "classify_model", label = "Classifier model", hint = "The model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
 	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
-	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
-	{ name = "snooze_return", label = "Done cards at the alert", hint = "A card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
-	{ name = "thumb", label = "Thumb", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
+	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a dismissed card's rail pip and the idle count turn red", default = "5" },
+	{ name = "snooze_return", label = "Dismissed cards at the alert", hint = "A dismissed card whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
+	{ name = "thumb", label = "Phone controls side", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
 	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true },
 	{ name = "arrival_banner", label = "Simul's arrival banner", hint = "A banner on the needs-you lane names each agent that comes into it; off, the card's sheen, badge and rail pulse still show", default = true },
-	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While Simul is the pane you are on: hide Tern's banners for a finished, failed or waiting agent, show them only when Simul's banner can't (the needs-you lane not in view, a reply or sheet open, its banner off), or show them; a bell and a failed shell command always show", default = "hide" },
+	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While you are on Simul. A bell and a failed shell command always show.", default = "hide" },
 	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
 	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000" },
-	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
+	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with Follow Focus, All and Choose; the projects view groups its cards by area", default = false },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -533,7 +533,7 @@ end
 local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local title = title_of(ctx.list, sheet)
 	return sheet_node("interrupt", {
-		Sheets.head("warning", "Interrupt " .. title .. "?", "This sends ctrl-c to its turn."),
+		Sheets.head("warning", "Interrupt " .. title .. "?", "This stops the turn. The agent stays open."),
 		U.div("ar-sheet-b", {
 			agent_line(ctx, Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
 			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),

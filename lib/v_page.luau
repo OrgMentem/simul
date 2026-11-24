@@ -313,7 +313,7 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 	else
 		table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none"))
 	end
-	local when = if busy then "probing…" elseif type(probe) == "table" and type(probe.at) == "number" then probed(now, probe.at) else nil
+	local when = if busy then "Probing…" elseif type(probe) == "table" and type(probe.at) == "number" then probed(now, probe.at) else nil
 	if when ~= nil then
 		table.insert(rows, U.text("ar-pg-m", when, "when"))
 	end
@@ -348,7 +348,7 @@ local function folders_card(folders: { string }): any
 	local rows: { any } = {}
 	for i, folder in folders do
 		table.insert(rows, setting(
-			"f" .. i, folder, if i == 1 then "The + on this project's card starts omp here" else nil,
+			"f" .. i, folder, if i == 1 then "New agents from this card open here" else nil,
 			{ if i == 1 then U.el("span", { class = "ar-pg-chip", key = "p", text = "Primary" }) else button("p", "Make primary", "page-primary=" .. folder) }
 		))
 	end

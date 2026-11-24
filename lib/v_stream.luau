@@ -492,11 +492,11 @@ local function segments(detail: C.Detail, agent: C.Agent): { Segment }
 	local segs: { Segment } = {}
 	if has_plan(detail) then
 		local p = agent.progress
-		table.insert(segs, { id = "plan", icon = "list-checks", label = "Plan", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
+		table.insert(segs, { id = "plan", icon = "list-checks", label = "To-dos", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
 	end
 	local a, j = running(detail)
 	if a + j > 0 then
-		table.insert(segs, { id = "activity", icon = "users", label = "Agents & jobs", count = tostring(a + j) })
+		table.insert(segs, { id = "activity", icon = "users", label = "Subagents & jobs", count = tostring(a + j) })
 	end
 	return segs
 end

@@ -12,7 +12,7 @@ card menu while a field is open, use the card's header instead.
 | Entry | When to use it |
 | --- | --- |
 | **Snooze** | Return to a needs-you agent later, before its cache expires or omp compacts it. |
-| **Mark as done** | Move a needs-you agent to idle without closing its pane. The × on the card closes the agent instead. |
+| **Dismiss** | Move a needs-you agent to idle without closing its pane. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version*… | Restart an idle agent that runs an older omp on the newest omp. A sheet asks you to confirm first. The entry reads **Restart on newer omp…** when Simul does not know the version. |
 | **Restart it (Tern stopped drawing it)** | Restart an undrawn omp after it leaves the needs-you lane. In that lane, use the card's restart button. |
@@ -23,7 +23,7 @@ Snooze needs more than two minutes of cache and an agent outside a crew.
 If idle compaction applies, it also needs enough time to wake before
 compaction. See [Cold agents and compaction](../guide/cold-returns.md).
 
-## Open a folder or start an agent
+## Open a folder or a new agent
 
 | Entry | What opens |
 | --- | --- |
@@ -79,11 +79,11 @@ this session alone does not count as a role. Switching needs at least two roles.
 
 | Where | Entries |
 | --- | --- |
-| Project header or space between lines | **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Dismiss all that need you** marks the project's needs-you agents done without closing them; it needs at least two. |
+| Project header or space between lines | **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Dismiss all that need you** dismisses the project's needs-you agents without closing them; it needs at least two. |
 | Past session's line | **Open terminal here**, **Copy session file path**, **Copy path**, **Copy resume command**, **Copy line text**. |
 | Closed-window agent's row | **Open terminal here**, **Copy path**, **Copy row text**. |
 | Option in omp's dialog | **Add a note** opens a note field for that option. |
 | Parked agent in the idle lane | **Close the agent** opens a confirmation sheet. This entry appears last, in red. |
 
 Simul omits a menu when only its header and the visible-text copy entry
-would remain. For other ways to act on an agent, see [Roster keys](keys.md).
+would remain. For other ways to act on an agent, see [Simul keys](keys.md).

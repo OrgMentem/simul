@@ -81,4 +81,4 @@ Set `keybinds` in Tern's `settings.json` to override the defaults:
 
 If a chord already belongs to your keymap preset, Tern leaves out the
 plugin's binding. The palette commands still work. See
-[Roster keys](reference/keys.md) and [Get started](guide/basics.md) for the default shortcuts.
+[Simul keys](reference/keys.md) and [Get started](guide/basics.md) for the default shortcuts.

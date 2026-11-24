@@ -104,7 +104,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				running[pane] = nil
-				deps.notice("Role switch not confirmed: omp's feed did not change")
+				deps.notice("Could not confirm the role switch")
 			else
 				deps.after(300, wait)
 			end

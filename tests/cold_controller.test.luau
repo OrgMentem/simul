@@ -317,7 +317,7 @@ do
 	agent3.compaction.before = 780000
 	V.hold(roster3, agent3, "Where are we?", function() end, receipts(roster3, agent3, calls3))
 	local node3 = drawer_node(roster3, agent3)
-	check("near the window the full context row warns", #calls3 == 0 and node3 ~= nil and string.find(words(node3), "Near the window", 1, true) ~= nil)
+	check("near the window the full context row warns", #calls3 == 0 and node3 ~= nil and string.find(words(node3), "Near the context window", 1, true) ~= nil)
 end
 
 do

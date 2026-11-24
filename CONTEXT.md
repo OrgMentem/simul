@@ -6,8 +6,17 @@ glossary names the agents' relations to each other and to you.
 ## Agents and their origin
 
 **You**:
-The person at the roster. An agent with no recorded parent reports to you.
+The person at Simul. An agent with no recorded parent reports to you.
 _Avoid_: user, owner, operator
+
+**Simul** (the pane):
+Simul's own pane in a Tern window: the Agents view and the Projects view.
+_Avoid_: roster, dashboard
+
+**New agent**:
+An agent that you open from Simul. It has no parent; an agent that another
+agent opens is spawned.
+_Avoid_: start (a turn starts), spawn (an agent spawns), launch
 
 **Spawn**:
 One agent opening a new pane with an omp agent in it. A spawn is the only way
@@ -115,6 +124,14 @@ _Avoid_: finish, wrap up, ship, mark as done
 **Close**:
 End an agent's pane.
 _Avoid_: kill, dismiss, remove
+
+**Dismiss**:
+Take an agent out of needs you until it changes. Its pane stays open.
+_Avoid_: mark as done, done (a turn is done), close, snooze (snooze sets a time)
+
+**Find**:
+The field (`/`) that narrows the cards in both views to what you type.
+_Avoid_: search, filter
 
 **Cleanup duty**:
 The responsibility to land or close a child. It lies with whoever the child

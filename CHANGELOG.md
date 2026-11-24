@@ -1,5 +1,31 @@
 # Simul changelog
 
+## Changes in 0.225.0
+
+- **One name for each thing** (user, 2026-11-24: a review of every UI
+  string for clashes, ambiguity, words the layout already says, and case).
+  The action that takes an agent out of needs you is **Dismiss** everywhere
+  (it was also "Mark as done"); opening an agent from Simul is **New
+  agent** (not "Start an agent", "Start the agent" or "Start in");
+  the field on `/` is **Find** (not "Search", "Find/filter" or "the
+  filter"); the pivot reads **By project** / **By layer** ("by Area" /
+  "by Layer" before), and **Project** / **Layer** on a phone, where "By
+  project" cut below about 400 px; "subagent" names only an omp subagent
+  in an agent's pane ("helpers" before); the word "roster" is gone from
+  the UI and the docs: the pane is **Simul**, the lanes are the **Agents
+  view**. `CONTEXT.md` defines Simul, New agent, Dismiss and Find.
+- **Fewer repeated words.** Hints and tooltips that said what a label,
+  heading or icon already says are gone or shorter (the sort menus'
+  "most urgent first" under "Needs you first", "Nothing needs you" under
+  "All clear", the settings hints' player names). Facts name what they
+  count: Changed files, Commits to push, Session title, Older sessions;
+  layer facts are **Layer facts** in both the sheet and the table. Kept:
+  the phone toggle's **Needs** and the wake row's "Min before cold" (the
+  longer words did not fit).
+- The row's style rules for its phone controls share one `:is()`, which
+  pays for the pivot's short word: the styles total 253,899 bytes as
+  loaded (46 fewer than 0.224.6).
+
 ## Changes in 0.224.6
 
 - **A worker's report stays reported when you prompt its lead** (user,

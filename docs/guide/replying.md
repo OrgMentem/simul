@@ -96,7 +96,7 @@ Sending another reply from the card closes omp's BTW history sheet in its pane w
 ## Marks on a reply
 
 On a finished turn, a mark shows where the agent asks you to decide, answer or act.
-Enable [**Settings → General → Mark what a reply asks**](settings.md) to see marks.
+Enable [**Settings → General → Mark what the agent asks**](settings.md) to see marks.
 They need the [classifier](../decides/index.md); a turn that uses phrase rules has no marks.
 
 --8<-- "docs/assets/diagrams/marks.svg"
@@ -107,7 +107,7 @@ They need the [classifier](../decides/index.md); a turn that uses phrase rules h
 | Step: something to check, run, change, use or send | An underline without a number. | Type your answer in the field. |
 | Wait | No mark. | No control. |
 
-Marks use the [roster's palette](agents-view.md). They can appear in a list, quote or table cell.
+Marks use the [Agents view palette](agents-view.md). They can appear in a list, quote or table cell.
 A mark cannot span blocks or table cells, overlap an earlier mark, or appear in a code block.
 Double-clicking marked reply text does not jump to the agent.
 
@@ -124,7 +124,7 @@ Unlike a quick reply, choosing an answer here writes a line in your draft. Nothi
 | Choose one option | Each option, then **Write**. With no recommendation, you also get **Your call** and **Advise me**. |
 | Choose several | Toggle the options you want or choose **Write**. |
 | Open decision | **Write**, **Your call**, **Later**. |
-| Question | **Answer**, **Later**, or **Your call** if the agent could find out itself. |
+| Question | **Write**, **Later**, or **Your call** if the agent could find out itself. |
 | Sign-in | **Done** or **Later**. |
 | Step | **Problem…** starts a `problem: ` line. **You do it** appears if the agent could do the step itself. |
 
@@ -134,8 +134,8 @@ Use the arrows to move between marked asks. After an answer, the pop-out moves t
 After a step, it closes. Use **×** or `esc` to close it yourself. An answered mark turns green and shows your answer.
 
 For two or more asks, the round button counts unanswered asks. It shows a check when you have answered them all.
-Select it to open or fold the tray. The tray lists asks without marks. **Next** opens the first unanswered marked ask.
-**Your call on all** uses the recommendation for each unanswered ask, or delegates the choice when there is no recommendation.
+Select it to open or fold the tray. The tray lists asks without marks. **Next unanswered ›** opens the first unanswered marked ask.
+**Your call on the rest** uses the recommendation for each unanswered ask, or delegates the choice when there is no recommendation.
 
 ![The ask tray above the quick replies](../assets/screenshots/ask-bubble.png)
 
@@ -150,7 +150,7 @@ Restart the mail daemon on the Mac: problem: it asks for a password
 ```
 
 A yes-or-no answer quotes the question. Other lines name the request. Multiple selections share a line, separated by commas.
-Only asks get numbers, and only when there are at least two. **Write** and **Answer** put the cursor at the end of the line.
+Only asks get numbers, and only when there are at least two. **Write** puts the cursor at the end of the line.
 An empty answer does not count. Edit the lines directly to change your answers. They survive a reload.
 
 ## Quick replies

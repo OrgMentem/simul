@@ -1,6 +1,6 @@
 # Answer a dialog
 
-When omp asks a question, open the agent's card in the roster.
+When omp asks a question, open the agent's card in the Agents view.
 You can answer on the Mac or the phone without switching to omp's pane.
 Scroll past the agent's message to see the question and its options.
 If the agent wrote messages or posted a note during the turn before it asked (an omp `write` to an `out://` file), the card shows them first, oldest first, then the message with the question. It shows only what came after your last answer.

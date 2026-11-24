@@ -72,7 +72,7 @@ function Marks.of(ctx: C.ViewCtx, agent: C.Agent): any?
 	if sender == nil then
 		return nil
 	end
-	local tip = "Started by " .. sender.title .. ": open its card"
+	local tip = "Turn sender: " .. sender.title .. " · open its card"
 	return U.el("button", {
 		key = "origin", class = "ar-origin", title = tip, attrs = { ["aria-label"] = tip },
 		actions = { click = "head=" .. tostring(sender.pane) },

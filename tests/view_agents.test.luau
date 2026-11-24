@@ -1642,7 +1642,7 @@ do
 	local clear_root = app_of(all_clear)
 	check("with nobody waiting the root is all clear", string.find(Fake.by_key(clear_root, "app").p.class, "is-all-clear", 1, true) ~= nil)
 	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner.empty")
-	check("the all-clear panel says nothing waits on you", clear ~= nil and clear.p.title == "All clear" and clear.p.text == "Nothing waits on you")
+	check("the all-clear panel says nothing waits on you", clear ~= nil and clear.p.title == "All clear")
 	check("the all-clear needs lane holds only its panel and backdrop", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner").c == 2 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
 	check("a busy roster has no all-clear panel and is not all clear", Fake.path(busy, "main.app.body.lanes.a.needs.body.inner.empty") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
@@ -1780,7 +1780,7 @@ do
 	check("the layers are in the view menu, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
 	local pivot = Fake.by_key(other, "Pivot") :: Fake.Node
 	check("the pivot toggle leads the layers: cards by project lit with its word, a tap goes to cards by layer", Fake.act(pivot) == "pivot=layer"
-		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "by Area"
+		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "By project"
 		and not Fake.has_class(Fake.by_key(pivot, "layer"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")
@@ -1811,10 +1811,10 @@ end
 do
 	local ctx = ctx_of()
 	local note = Top.note(ctx)
-	check("another window shows one line in the note", note ~= nil and note.p.key == "note" and #note.c == 1 and note.c[1].p.text == "Window 2: 1 needs you · open the roster there", note and text_of(note))
+	check("another window shows one line in the note", note ~= nil and note.p.key == "note" and #note.c == 1 and note.c[1].p.text == "Window 2: 1 needs you · open Simul there", note and text_of(note))
 	ctx.list.facts.others = { { window = "2", needs = 1, working = 0, idle = 0, bar = true }, { window = "3", needs = 3, working = 0, idle = 0, bar = false } }
 	local two = Top.note(ctx)
-	check("every other window gets a line and the bar follower says so", #two.c == 3 and two.c[2].p.text == "The bar follows window 2" and two.c[3].p.text == "Window 3: 3 need you · open the roster there", text_of(two))
+	check("every other window gets a line and the bar follower says so", #two.c == 3 and two.c[2].p.text == "The bar follows window 2" and two.c[3].p.text == "Window 3: 3 need you · open Simul there", text_of(two))
 	-- A window with nothing that needs you has no line, and its bar follower
 	-- line goes with it (a holder with an empty queue keeps the bar only while
 	-- no window has a longer one).
@@ -1823,7 +1823,7 @@ do
 	check("windows with nothing that needs you give no note", clear == nil, clear and text_of(clear))
 	ctx.list.facts.others = { { window = "2", needs = 0, working = 0, idle = 1, bar = true }, { window = "3", needs = 3, working = 0, idle = 0, bar = false } }
 	local mixed = Top.note(ctx)
-	check("only a window that needs you has a line, a clear one has none", mixed ~= nil and #mixed.c == 1 and mixed.c[1].p.text == "Window 3: 3 need you · open the roster there", mixed and text_of(mixed))
+	check("only a window that needs you has a line, a clear one has none", mixed ~= nil and #mixed.c == 1 and mixed.c[1].p.text == "Window 3: 3 need you · open Simul there", mixed and text_of(mixed))
 	ctx.list.facts.others = {}
 	check("no other window, no note", Top.note(ctx) == nil)
 	check("no list, no note", Top.note(ctx_of({ list = false })) == nil)

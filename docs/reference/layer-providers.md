@@ -41,7 +41,7 @@ internal polling. Neither has a chip or layer card. Choose
 repositories to show as projects in
 [Settings › Areas](../guide/settings.md#areas).
 Simul checks every provider, regardless of how many you install. It ignores
-folders. The roster remembers which chips are on, by id.
+folders. Simul remembers which chips are on, by id.
 
 ## The request
 
@@ -58,8 +58,8 @@ standard input:
 
 - `simul_layer`: the request's version, `1`. A provider may answer with
   version `1` or `2`. A [draft request](#request-a-draft-on-tap) also has `act`.
-- `dirs`: the project folders across all open rosters, as absolute paths.
-  Folders with a visible card in any roster come first. Within each group,
+- `dirs`: the project folders in all windows with Simul open, as absolute paths.
+  Folders with a visible card in any Simul pane come first. Within each group,
   projects with an agent or a named session come before repository-only
   projects. Simul sorts each subgroup by path and sends up to 1,000 folders.
   The list is empty when the provider's chip is off.
@@ -208,7 +208,7 @@ id, or the defaults:
 ```
 
 When you choose another value, Simul runs the provider again at once. With
-more than one roster, the roster in the lowest pane wins.
+more than one Simul pane, the lowest pane number wins.
 
 Simul drops a col, total, view field or option that is out of shape, and a
 value for a col the answer does not list. It does not refuse the answer for
@@ -239,8 +239,8 @@ kinds in `wants` in the describe answer. Each run's request then has a
 | `lanes` | The agents in the folder by lane: `needs` (needs you), `working`, `idle`. Every folder of `dirs` has an entry. |
 | `git` | `branch`, `default` (whether it is the default branch), `changed` (changed files), `ahead` (commits to push) and `last_commit` (epoch seconds, 0 with no commit). Only Git folders. While a provider that wants `git` is on, Simul checks up to 64 folders every 30 seconds, even when the **git** chip is off. Other folders keep their last results until their turn. |
 | `past` | `sessions` (past omp sessions in the folder), `last_at` (epoch seconds) and `last_title` (at most 120 characters) of the newest. Only folders with a past session. |
-| `carded` | `true` if a roster's area focus includes a project card from an agent or a session in this folder. `false` if all rosters hide the card or only a repository choice in Settings › Areas adds the folder. Every request folder has an entry. |
-| `areas` | The area's name, as the roster groups the project. Simul omits folders without a known area. When rosters have different names, the lowest pane with a name wins. |
+| `carded` | `true` if any Simul pane's area focus includes a project card from an agent or a session in this folder. `false` if all Simul panes hide the card or only a repository choice in Settings › Areas adds the folder. Every request folder has an entry. |
+| `areas` | The area's name, as Simul groups the project. Simul omits folders without a known area. When panes have different names, the lowest pane with a name wins. |
 | `checks` | What a new agent starts with: `total` tokens and the `shared`, `above` and `own` parts. `failing` counts the checks that failed. `at` gives the time of the check in epoch seconds. Simul omits a folder if its check has not run, is running or failed to finish. |
 
 `shared` counts tokens common to projects. `above` counts what parent folders
@@ -248,7 +248,7 @@ add, and `own` counts what this folder adds. The failing count includes the
 start budget when it is on. Asking for `checks` does not start a project
 check. Open the project page or turn on **Health** or **Context** to run one.
 
-When the context changes (an agent starts, a commit lands), Simul runs the
+When the context changes (an agent opens, a commit lands), Simul runs the
 provider again, but not sooner than 30 seconds after its last run.
 
 ### Items and actions
@@ -307,8 +307,8 @@ Each action has a `kind`:
 
 | Kind | What a tap does | Fields |
 | --- | --- | --- |
-| `draft` | Opens the new-agent form. You review the prompt and start the agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). Omit both prompt fields to open a blank draft. `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
-| `open` | Opens the file in Tern's editor, beside the roster. | `path` (an absolute path). Required. |
+| `draft` | Opens the new-agent form. You review the prompt and open the new agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). Omit both prompt fields to open a blank draft. `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
+| `open` | Opens the file in Tern's editor, beside Simul. | `path` (an absolute path). Required. |
 | `refresh` | Runs the provider again at once, for all its folders. | None. |
 
 Every action can also have:
@@ -354,7 +354,7 @@ are `""`. Return a prompt instead of a layer answer:
 The reply's `cwd` overrides the action's folder. Omit it to keep that
 folder. Simul applies the same length and text rules as for an inline
 prompt, and rejects an empty reply prompt or a relative `cwd`.
-The form opens only in the roster that requested it. Simul never sends
+The form opens only in the Simul pane that requested it. Simul never sends
 the prompt. It ignores repeat taps while the provider prepares one draft.
 A failed call or a timeout after 30 seconds opens nothing and keeps the facts.
 
@@ -492,7 +492,7 @@ refresh button.
 Select an item to open the new-agent form in that folder with a first
 message. The message tells the agent to read the issue with `kata show`,
 to claim it with `kata claim` if nobody owns it, and to close it with
-evidence when the work is verified. You review the message and start the
+evidence when the work is verified. You review the message and open the new
 agent yourself. Nothing claims the issue until the agent does.
 
 Kata finds a folder's project as it does for its own commands: a

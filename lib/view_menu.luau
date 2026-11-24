@@ -124,7 +124,7 @@ local function line(layer: any): any
 		}),
 	}
 	if layer.on then
-		table.insert(kids, button("e", "ar-vm-b", layer.label .. ": facts and card", "layer-edit=" .. layer.name, { U.icon("pen") }))
+		table.insert(kids, button("e", "ar-vm-b", layer.label .. " sheet", "layer-edit=" .. layer.name, { U.icon("pen") }))
 	end
 	return U.div("ar-vm-line", kids, layer.name)
 end
@@ -146,10 +146,13 @@ local function sort_pop(ctx: any): any
 		local kids: { any } = { U.icon(o.icon), U.text("ar-vm-l", label, "l") }
 		if o.layer ~= nil then table.insert(kids, U.text("ar-vm-sl", o.layer, "layer")) end
 		if on then
-			table.insert(kids, U.div("ar-vm-dir", { U.icon(if dir == "down" then "arrow-down" else "arrow-up"), U.text("ar-vm-dw", Sort.words(o, dir), "w") }, "dir"))
+			local direction = { U.icon(if dir == "down" then "arrow-down" else "arrow-up") }
+			if o.key ~= "" then table.insert(direction, U.text("ar-vm-dw", Sort.words(o, dir), "w")) end
+			table.insert(kids, U.div("ar-vm-dir", direction, "dir"))
 		end
-		local title = if on then "Turn round: " .. Sort.words(o, if dir == "down" then "up" else "down")
-			else "Sort by " .. label .. (if o.layer ~= nil then " (" .. o.layer .. ")" else "") .. ", " .. Sort.words(o, Sort.default(o))
+		local next_dir = if dir == "down" then "up" else "down"
+		local title = if on then "Turn round: " .. (if o.key == "" then Sort.label(o, next_dir) else Sort.words(o, next_dir))
+			else "Sort by " .. label .. (if o.layer ~= nil then " (" .. o.layer .. ")" else "") .. (if o.key == "" then "" else ", " .. Sort.words(o, Sort.default(o)))
 		table.insert(rows, button(if o.key == "" then "today" else o.key, "ar-vm-so" .. (if on then " is-on" else ""), title, "layers=sort:" .. o.key, kids))
 	end
 	return U.el("div", { key = "sortpop", class = "ar-vm-sortpop", attrs = { role = "menu", ["aria-label"] = "Sort by" } }, {
@@ -157,7 +160,7 @@ local function sort_pop(ctx: any): any
 			U.text("ar-vm-h", "Sort by", "h"),
 			require("./info").mark(ctx.ui, "sort", "About the sort", {
 				"Sorts the cards by project; with areas grouped, inside each area, and the areas keep your order.",
-				"A project with no value for the fact goes last, either way round. A tap on the order in use turns it round.",
+				"A project with no value goes last. Tap the order in use to turn it round.",
 			}),
 		}, "head"),
 		U.div("ar-vm-sortlist", rows, "list"),
@@ -173,7 +176,7 @@ local function sort_chip(ctx: any): any
 	local fresh = U.fresh(ctx.now, ui.vm_sort_at)
 	local set = cur.key ~= "" or dir ~= Sort.default(cur)
 	local label = Sort.label(cur, dir)
-	local name = "Sort by: " .. label .. ", " .. Sort.words(cur, dir)
+	local name = "Sort by: " .. label .. (if cur.key == "" then "" else ", " .. Sort.words(cur, dir))
 	return U.el("button", {
 		key = "sort" .. tostring(ui.vm_sort_n or 0),
 		class = "ar-vm-order ar-vm-sort" .. (if set then " is-set" else "") .. (if ui.vm_sort_open then " is-open" else "") .. (if fresh then " is-fresh" else ""),

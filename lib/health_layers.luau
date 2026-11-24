@@ -143,13 +143,13 @@ local function actions_of(check: Checks.Check, cwd: string): { any }
 	end
 	for _, fix in check.fixes do
 		if fix.kind == "agent" then
-			table.insert(out, { kind = "draft", label = "Fix", icon = "sparkle", title = fix.label, prompt = fix.brief, cwd = cwd })
+			table.insert(out, { kind = "draft", label = "Fix", icon = "sparkle", title = "New agent to fix this check", prompt = fix.brief, cwd = cwd })
 		elseif fix.kind == "remove-worktree" then
 			table.insert(out, {
 				kind = "draft",
 				label = if removals > 1 then "" else "Remove",
 				icon = "trash",
-				title = fix.label,
+				title = "New agent to remove " .. (string.match(fix.path :: string, "([^/]+)/*$") or fix.path :: string),
 				prompt = "Remove the leftover worktree " .. tostring(fix.path) .. " of this repo. Check first that no live task or agent owns it; then remove it with git worktree remove and tell me what you did.",
 				cwd = cwd,
 				key = fix.path,
@@ -172,7 +172,7 @@ local function pending(probe: any, cwd: string): any?
 		return { bits = { { text = "Probing…", tone = "accent" } }, title = "Probing this folder", weight = 1 }
 	elseif probe.ok ~= true or type(probe.total) ~= "number" then
 		local why = if type(probe.error) == "string" then ": " .. probe.error else ""
-		return { bits = { { text = "Probe failed", tone = "bad" } }, title = "The probe failed" .. why, weight = 3, actions = { refresh_action("Again", cwd) } }
+		return { bits = { { text = "Probe failed", tone = "bad" } }, title = "The probe failed" .. why, weight = 3, actions = { refresh_action("Probe again", cwd) } }
 	end
 	return nil
 end

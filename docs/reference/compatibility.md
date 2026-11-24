@@ -24,5 +24,5 @@ Restart the session when you want it to use the updated feed.
 - **Linux:** Simul includes Linux support, but host compatibility is uncertain.
 - **Windows:** The window half can run without the host cache state.
 - **iPhone:** Install Simul in Tern's Plugins folder in Files. A desktop Tern
-  window supplies the roster and carries out its actions. The phone does
+  window supplies the agent data and carries out its actions. The phone does
   not poll agents or run processes. See [Phone](../guide/phone.md).

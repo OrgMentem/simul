@@ -941,7 +941,7 @@ local function other_card(entries: { C.ClosedSession }, ctx: C.ViewCtx): any
 	}
 	for i, entry in entries do
 		if i > SHOWN then
-			table.insert(lines, U.text("ar-prow ar-other-more", string.format("%d more · narrow the search", #entries - SHOWN), "more"))
+			table.insert(lines, U.text("ar-prow ar-other-more", string.format("%d more · add more text to Find", #entries - SHOWN), "more"))
 			break
 		end
 		table.insert(lines, U.el("button", { key = "o" .. tostring(i), class = "ar-prow ar-ppast ar-pother", title = "Resume this session in " .. entry.cwd, actions = { click = "resume=" .. entry.file } }, {
@@ -1022,7 +1022,7 @@ local function layer_render(ctx: C.ViewCtx): any
 	local cols = columns(ctx)
 	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes)
 	if children == nil then
-		local text = if #cols == 0 then "No layer is on" elseif Search.active(ctx.ui) then "The filter hides projects" else "No layer has facts about these projects"
+		local text = if #cols == 0 then "No layer is on" elseif Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
 		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true)
@@ -1042,7 +1042,7 @@ function Projects.render(ctx: C.ViewCtx): any
 		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
 	end
 	if #boxes == 0 and other == nil then
-		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "The filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
+		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "No matching projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	local col = 1
 	if other ~= nil then

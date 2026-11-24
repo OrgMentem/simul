@@ -54,7 +54,7 @@ function V.settings_row(ctx: any): any
 	local state: string
 	local say: string
 	if idle == nil then
-		state, say = "–", "No running omp has said yet whether it compacts idle agents."
+		state, say = "–", "omp has not said yet whether it compacts idle agents"
 	elseif not on then
 		state, say = "Off", "omp leaves idle agents as they are: their full context stays, and their cache goes cold."
 	else

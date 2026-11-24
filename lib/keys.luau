@@ -54,7 +54,7 @@ local KEYS: { Key } = {
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "j" }, label = "Agent that needs you most", act = "attention-head" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "k" }, label = "Previous agent in the queue", act = "prev-attention" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "h" }, label = "Recently focused agent", act = "previous-agent" },
-	{ scope = "global", keys = { "⌃", "⌥", "⌘", "m" }, label = "Show the roster", act = "open-roster" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "m" }, label = "Show Simul", act = "open-roster" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "1–5" }, label = "Jump to marker 1 to 5" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "n" }, label = "Dismiss the focused agent", act = "dismiss-focused" },
 	{ scope = "global", keys = { "⌥", "⌘", "J" }, label = "Back to the pane before the jump", act = "back", upper = true },
@@ -62,7 +62,7 @@ local KEYS: { Key } = {
 	-- Both views.
 	{ scope = "views", keys = { "1" }, label = "Agents", act = "view-agents", when = "always" },
 	{ scope = "views", keys = { "2" }, label = "Projects", act = "view-projects", when = "always" },
-	{ scope = "views", keys = { "/" }, label = "Search", act = "search", when = "always" },
+	{ scope = "views", keys = { "/" }, label = "Find", act = "search", when = "always" },
 	{ scope = "views", keys = { "," }, label = "Settings", act = "sheet-settings", when = "always" },
 	{ scope = "views", keys = { "?" }, label = "Keys", act = "sheet-keys", when = "always" },
 
@@ -78,7 +78,7 @@ local KEYS: { Key } = {
 	-- Agents view.
 	{ scope = "agents", keys = { "h", "l" }, label = "Lane (also ← →)", when = "always" },
 	{ scope = "agents", keys = { "j", "k" }, label = "Card (also ↑ ↓)", when = "always" },
-	{ scope = "agents", keys = { ";", "'" }, label = "Crew member", act = "crew-step", when = "crew" },
+	{ scope = "agents", keys = { ";", "'" }, label = "Next in the crew", act = "crew-step", when = "crew" },
 	{ scope = "agents", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "card" },
 	{ scope = "agents", keys = { "n" }, label = "New agent", act = "sheet-new", when = "always" },
 
@@ -104,7 +104,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "Send a quick action", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "Close the agent (a working one asks first)", act = "sheet-close", when = "card" },
 	{ scope = "cards", keys = { "u" }, label = "Undo the close", act = "close-undo", when = "held" },
-	{ scope = "cards", keys = { "d" }, label = "Mark as done", act = "dismiss", when = "needs" },
+	{ scope = "cards", keys = { "d" }, label = "Dismiss", act = "dismiss", when = "needs" },
 	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "needs" },
 	{ scope = "cards", keys = { "S" }, label = "Wake: back to needs you", act = "wake", when = "snoozed", upper = true },
 	{ scope = "cards", keys = { "b" }, label = "Bring back", act = "unpark", when = "parked" },
@@ -142,8 +142,8 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "esc" }, label = "Back to the text", act = "unchoose", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Leave the editor; the draft stays", act = "leave-editor", when = "field-leave" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the field, back to the options", act = "answer-back", when = "field-back" },
-	{ scope = "editor", keys = { "⏎" }, label = "Keep the filter", act = "search-keep", when = "search" },
-	{ scope = "editor", keys = { "esc" }, label = "Clear and close search", act = "search-clear", when = "search" },
+	{ scope = "editor", keys = { "⏎" }, label = "Keep the text in Find", act = "search-keep", when = "search" },
+	{ scope = "editor", keys = { "esc" }, label = "Clear and close Find", act = "search-clear", when = "search" },
 
 	-- Sheets.
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "Choose a row (also j/k)", when = "sheet:settings" },
@@ -167,11 +167,11 @@ local KEYS: { Key } = {
 	{ scope = "new agent sheet", keys = { "⏎" }, label = "Next", act = "new-next", when = "sheet:new1" },
 	{ scope = "new agent sheet", keys = { "⌃", "⌥", "n" }, label = "New project", act = "new-project", when = "sheet:new-list" },
 	{ scope = "new agent sheet", keys = { "⌃", "⌥", "t" }, label = "Temp, no project", act = "new-temp", when = "sheet:new-list" },
-	{ scope = "new agent sheet", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "Start the agent", act = "sheet-confirm", when = "sheet:new2" },
+	{ scope = "new agent sheet", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "Open the new agent", act = "sheet-confirm", when = "sheet:new2" },
 	{ scope = "new agent sheet", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "New line", when = "sheet:new2" },
 	{ scope = "new agent sheet", keys = { "⌫" }, label = "Back", act = "new-back", when = "sheet:new2-empty" },
-	{ scope = "new agent sheet", keys = { "⌃", "p" }, label = "Next model", act = "new-option=model", when = "sheet:new2", omp = "model_next" },
-	{ scope = "new agent sheet", keys = { "⌃", "P" }, label = "Previous model", act = "new-model-prev", when = "sheet:new2", upper = true, omp = "model_prev" },
+	{ scope = "new agent sheet", keys = { "⌃", "p" }, label = "Next model role", act = "new-option=model", when = "sheet:new2", omp = "model_next" },
+	{ scope = "new agent sheet", keys = { "⌃", "P" }, label = "Previous model role", act = "new-model-prev", when = "sheet:new2", upper = true, omp = "model_prev" },
 	{ scope = "new agent sheet", keys = { "⇧", "⇥" }, label = "Thinking", act = "new-option=thinking", when = "sheet:new2", omp = "thinking" },
 	{ scope = "new agent sheet", keys = { "⌃", "⌥", "w" }, label = "Worktree", act = "new-option=worktree", when = "sheet:new-worktree" },
 	{ scope = "new agent sheet", keys = { "⌃", "⌥", "g" }, label = "git init", act = "new-option=git", when = "sheet:new-made" },

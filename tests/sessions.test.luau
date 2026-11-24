@@ -36,7 +36,7 @@ local reading = render()
 check("loaded list enables resume", Fake.act(Fake.by_key(reading, "resume")) == "sheet-change"
 	and not Fake.has_class(Fake.by_key(reading, "resume"), "is-off"))
 check("head names the folder and count", Fake.text(Fake.by_key(reading, "head"))
-	== "ledger-app · past sessions 2 sessions, newest first; resume opens it in a new tab")
+	== "ledger-app · past sessions 2 sessions, newest first")
 check("summary waits for the host", Fake.by_key(reading, "none").p.text == "Reading the session…")
 
 ctx.summaries = { ["/s/ledger-1.jsonl"] = false }

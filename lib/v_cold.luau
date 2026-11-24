@@ -527,7 +527,7 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 	local s, pane = state(ctx.ui), agent.pane
 	local move = s.alt[pane] == true and f.cheaper ~= nil
 	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
-	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", "Cold cache: pick what to send", "t"),
+	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", "Cold cache: choose the context", "t"),
 		U.el("button", { key = "close", class = "ar-cold-x", title = "Close", actions = { click = "cold-pop=" .. pane } }, { U.icon("x") }) }, "head") }
 	local d = data(ctx)
 	if f.cheaper ~= nil then
@@ -772,7 +772,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 			return Cold.short(tokens) .. " of " .. Cold.short(window) .. " (" .. math.floor(tokens / window * 100 + 0.5) .. "%)"
 		end
 		local priced = keep_now ~= nil and full_now ~= nil
-		local full_detail: { any } = { ask_span("Retains everything · " .. used(full_tokens)) }
+		local full_detail: { any } = { ask_span(used(full_tokens)) }
 		if priced then table.insert(full_detail, ask_span(" · then " .. turn_money(full_turn) .. " a turn")) end
 		if Cold.near_window(f) then
 			table.insert(full_detail, ask_span(" · Near the window: little room for the next task", "warning"))

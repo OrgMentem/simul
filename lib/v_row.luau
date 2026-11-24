@@ -345,7 +345,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 		if active and ctx.closed ~= nil and ctx.closed.on then
 			table.insert(look, U.div("ar-row-hist", { U.icon("history") }, "hist"))
 		end
-		table.insert(look, U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "Find/filter", "t"))
+		table.insert(look, U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "Find", "t"))
 		table.insert(kids, U.div("ar-row-look", look, "look"))
 	end
 	-- The Mac's closed pill shows its key (CSS hides it on a narrow screen).
@@ -353,13 +353,13 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	if cap ~= nil then
 		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
 	end
-	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "find/filter" else "", not open))
+	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "Find" else "", not open))
 	local chip = if open and active then closed_chip(ctx) else nil
 	if chip ~= nil then table.insert(kids, chip) end
 	if open and buf.text ~= "" then
 		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear"))
 	elseif not open and active then
-		table.insert(kids, U.ibutton("x", "x", "Clear the search (esc)", "search-clear", "ar-row-x"))
+		table.insert(kids, U.ibutton("x", "x", "Clear Find (esc)", "search-clear", "ar-row-x"))
 	end
 	table.insert(kids, ViewMenu.inline(ctx))
 	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil then " has-focus" else ""), kids, "find")
@@ -380,8 +380,8 @@ local function plus(): any
 	return U.el("button", {
 		key = "new",
 		class = "ar-row-btn ar-row-new",
-		title = "Start an agent (n)",
-		attrs = { ["aria-label"] = "Start an agent" },
+		title = "New agent (n)",
+		attrs = { ["aria-label"] = "New agent" },
 	}, kids)
 end
 
@@ -418,7 +418,7 @@ local function plus_box(ctx: C.ViewCtx): any
 		return U.div("ar-row-plus", { plus() }, "plus")
 	end
 	local act = "close-undo=" .. u.pane
-	local label = "Undo the close of " .. u.title .. (if u.count > 1 then string.format(" (%d wait; each takes the newest back)", u.count) else "") .. " (u)"
+	local label = "Undo close: " .. u.title .. (if u.count > 1 then string.format(" (%d waiting)", u.count) else "") .. " (u)"
 	local pill: { any } = { U.icon("undo"), U.text("ar-un-l", "Undo", "l"), U.text("ar-un-t", u.title, "t") }
 	if u.count > 1 then
 		table.insert(pill, U.text("ar-un-n", tostring(u.count), "n"))
@@ -518,7 +518,7 @@ function Row.render(ctx: C.ViewCtx): any
 		table.insert(kids, U.el("button", {
 			key = "back",
 			class = "ar-row-btn ar-row-back",
-			title = "Done: close the keyboard, keep the search (⏎)",
+			title = "Done: close the keyboard, keep the text in Find (⏎)",
 			attrs = { ["aria-label"] = "Done" },
 			actions = { click = "row-back" },
 		}, { U.icon("arrow-left") }))

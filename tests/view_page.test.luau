@@ -131,10 +131,10 @@ do
 	open.ui.page.passing = true
 	check("checks: the button opens them", #Fake.by_class(tree(open), "ar-pg-pass") > 0)
 	local busy = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { busy = true }) })
-	check("start: while the host probes it says probing…", string.find(Fake.text(tree(busy)), "probing…", 1, true) ~= nil)
+	check("start: while the host probes it says Probing…", string.find(Fake.text(tree(busy)), "Probing…", 1, true) ~= nil)
 	local asked = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 500 }) })
 	asked.ui.page.asked = NOW - 5
-	check("start: right after an ask it says probing… too", string.find(Fake.text(tree(asked)), "probing…", 1, true) ~= nil)
+	check("start: right after an ask it says Probing… too", string.find(Fake.text(tree(asked)), "Probing…", 1, true) ~= nil)
 	local failed = ctx_of("raven-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
 	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "The probe failed: omp is not installed", 1, true) ~= nil)
 	local noted = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { note = "git refused: dirty" }) })
@@ -154,7 +154,7 @@ do
 	check("in Simul: the mark takes the set colour", Fake.has_class(Fake.path(root, "main.app.body.pg.head.mark") :: Fake.Node, "is-c5"))
 
 	local folders = Fake.path(root, "main.app.body.pg.scroll.cols.side.folders") :: Fake.Node
-	check("folders: the primary one carries the chip and the hint", string.find(Fake.text(Fake.by_key(folders, "f1") :: Fake.Node), "Primary", 1, true) ~= nil and string.find(Fake.text(folders), "The + on this project's card starts omp here", 1, true) ~= nil)
+	check("folders: the primary one carries the chip and the hint", string.find(Fake.text(Fake.by_key(folders, "f1") :: Fake.Node), "Primary", 1, true) ~= nil and string.find(Fake.text(folders), "New agents from this card open here", 1, true) ~= nil)
 	local omp = Fake.path(root, "main.app.body.pg.scroll.cols.side.omp") :: Fake.Node
 	local screens: { string } = {}
 	Fake.walk(omp, function(node)

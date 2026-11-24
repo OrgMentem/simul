@@ -1,17 +1,17 @@
-# The roster
+# The Agents view
 
 Press `1` for **Agents** or `2` for [**Projects**](projects-view.md).
-The tabs show how many agents and projects the roster includes.
+The tabs show how many agents and projects Simul includes.
 Use Agents to see who needs you. Use Projects to see agents grouped by folder.
 
 The row at the bottom has **Find** (`/`), **New agent** (`n`), and **Settings** (`,`).
-Use **Find** in either view to filter the roster or include closed sessions.
+Use **Find** in either view to narrow the cards to matches or include closed sessions.
 See [Find and resume sessions](find-sessions.md).
 The dock under it shows the keys that work now. Click a shortcut to use it,
 or choose **? keys** for the [keyboard reference](../reference/keys.md).
 
 A note at the top tells you when another window has an agent that needs you.
-If the window is open, open its roster. If it is closed, click the note to find its agents.
+If the window is open, open Simul there. If it is closed, click the note to find its agents.
 `The bar follows window 2` tells you which window supplies the bar item.
 To include those agents here, use [**Settings → General → List the agents of every Tern window**](settings.md).
 
@@ -36,8 +36,8 @@ Use `J` or `K` to jump between the warm and cold groups.
 See [How the queue is ordered](../decides/queue.md) for the order within Needs you.
 
 **All clear** means nothing waits for you. An empty lane can give its space to the others.
-**No matching agents** means the search hides every result. Clear or change the search.
-**No agents running** means there are no agents to show. Use **New agent** to start one.
+**No matching agents** means nothing matches the words in Find. Change or clear Find.
+**No agents running** means there are no agents to show. Use **New agent** to open one.
 
 ## Open a card
 
@@ -106,7 +106,7 @@ A timeout appears as **timed out**. A crew member's bubble shows the prompt anot
 The message scrolls separately from the lane, so the reply field stays within reach.
 If you return to a recent long reply, the card remembers where you stopped reading.
 A crew card remembers this for each member's tab, also when you switch tabs.
-A new reply, lane change, filter that hides the card, view change, or reload resets the position.
+A new reply, lane change, Find query that hides the card, view change, or reload resets the position.
 **The rest is in the pane** means the message continues beyond the card.
 If the card says **message unavailable**, open the agent's pane to read it.
 
@@ -126,7 +126,7 @@ or a thought for its full text. A spinner marks the running call.
 `earlier: N items` means the stream starts after those items.
 
 Scroll up to read without following new activity. Click **↓** or scroll to the end to follow again.
-Choose **plan N/M** for the remaining to-dos by phase. Choose **Agents & jobs** for running workers
+Choose **To-dos N/M** for the remaining to-dos by phase. Choose **Subagents & jobs** for running subagents
 and background jobs, followed by recent results. Click a job to read its command and caption.
 Click the selected button again or choose **×** to close the panel.
 
@@ -150,7 +150,7 @@ A wheel or trackpad scrolls the lane without opening a different card. Scroll ov
 With no field active, `⌥↑` and `⌥↓` scroll a page inside the card.
 
 Changes animate once. Reloading does not replay them. Reduced motion turns these animations off.
-[**Settings → General → Quiet carousel**](settings.md) reduces cards in the other lanes to headers while a card is open.
+To show only headers in the other lanes, turn on [**Settings → General → Headers only in other lanes while a card is open**](settings.md).
 
 ### Read the rail
 
@@ -175,7 +175,7 @@ Lane counts and "needs you" totals keep the warning tone, because they count eve
 
 ### When the pane gets narrower
 
-A wide roster shows three columns. Needs you gets more room unless it is clear.
+A wide Agents view shows three columns. Needs you gets more room unless it is clear.
 While you read a card, the columns hold their places even if a lane empties.
 In a narrower pane, Needs you sits above Working, beside Idle. Each lane scrolls separately.
 When only two lanes show, they share the width. Cards in stacked lanes keep their own height and contents.
@@ -188,7 +188,7 @@ It takes one place in the lane and one pip on the rail. Lamps show each member's
 Switch member tabs to read a different member without moving the crew card.
 
 Crew requests follow the [same queue order](../decides/queue.md) as individual requests.
-A search for one member keeps the whole crew card; Projects filters individual rows.
+Finding one member keeps the whole crew card; Projects filters individual rows.
 A worker whose lead has closed no longer belongs to a crew.
 
 A worker sends its questions about the task to its lead, not to you.
@@ -206,7 +206,7 @@ Use the git block to review the graph and diffs, stage changes, or commit. On th
 - In a wide pane, right-click the agent card and choose **Open in git block**. You can also press `g` on the selected card. The git block opens beside the agent, or in a tab for another window's agent.
 - Click a project card's git facts, or choose **Open in the git block** from its menu, to open a tab.
 
-An existing git block for the folder comes forward. Outside a repository, the roster shows an error instead.
+An existing git block for the folder comes forward. Outside a repository, Simul shows an error instead.
 The phone hides the git controls. Its menu command still opens the block on the Mac.
 
 ## Paste an image

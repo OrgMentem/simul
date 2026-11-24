@@ -188,10 +188,15 @@ do
 	local row = Row.render(ctx)
 	check("the row is keyed row", row.p.key == "row")
 	check("from the agents the projects toggle opens Projects as left, nothing lit", Fake.act(Fake.by_key(row, "views")) == "pivot=project" and #Fake.by_class(Fake.by_key(row, "views") :: Fake.Node, "is-on") == 0)
+	-- The lit half carries its long word and the phone's short one (top.css shows one).
+	local function words(toggle: Fake.Node): string
+		local half = Fake.by_class(toggle, "is-on")[1]
+		return Fake.text(Fake.by_class(half, "ar-row-wl")[1]) .. "|" .. Fake.text(Fake.by_class(half, "ar-pv-s")[1])
+	end
 	local by_project = Fake.by_key(Row.render(ctx_of({ view = "projects" })), "views") :: Fake.Node
-	check("in Projects it lights the pivot shown, with its word, and switches to the other", Fake.act(by_project) == "pivot=layer" and Fake.text(Fake.by_class(by_project, "is-on")[1]) == "by Area")
+	check("in Projects it lights the pivot shown, with its words, and switches to the other", Fake.act(by_project) == "pivot=layer" and words(by_project) == "By project|Project")
 	local by_layer = Fake.by_key(Row.render(ctx_of({ view = "projects", pivot = "layer" })), "views") :: Fake.Node
-	check("by layer it switches back", Fake.act(by_layer) == "pivot=project" and Fake.text(Fake.by_class(by_layer, "is-on")[1]) == "by Layer")
+	check("by layer it switches back", Fake.act(by_layer) == "pivot=project" and words(by_layer) == "By layer|Layer")
 	check("from Projects the lane toggle goes back to the agents", Fake.act(Fake.by_key(Row.render(ctx_of({ view = "projects" })), "lane")) == "view-agents")
 	local new = Fake.by_key(row, "new")
 	-- Its tap must land on the field to raise the phone's keyboard; a click of

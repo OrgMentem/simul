@@ -82,12 +82,13 @@ end
 -- show it as one toggle in the lane toggle's look (user, 2026-11-21: "on
 -- desktop, the projects/layers is not a toggle. it should look more like
 -- mobile"): two halves, the lit one with its word, the other its icon, and
--- a tap anywhere switches to the other. The words are "by Area" and "by
--- Layer" (user, 2026-11-21), so the lit half never reads as the Layers
--- button beside it.
+-- a tap anywhere switches to the other. The words are "By project" and "By
+-- layer" (user, 2026-11-24; "by Area" and "by Layer" before), so the lit
+-- half never reads as the Layers button beside it. A phone row has no room
+-- for "By project" below about 400 px, so it shows `short` (top.css).
 Top.PIVOTS = {
-	{ id = "project", icon = "folder", title = "Cards by project", label = "by Area" },
-	{ id = "layer", icon = "columns", title = "Cards by layer", label = "by Layer" },
+	{ id = "project", icon = "folder", title = "Cards by project", label = "By project", short = "Project" },
+	{ id = "layer", icon = "columns", title = "Cards by layer", label = "By layer", short = "Layer" },
 }
 
 -- The toggle's halves, its tap and its name. `lit` false (the phone's row
@@ -99,7 +100,10 @@ function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string): ({ any },
 	local kids: { any } = {}
 	for _, p in Top.PIVOTS do
 		local on = lit and current == p.id
-		table.insert(kids, U.div(half .. (if on then " is-on" else ""), { if on then U.text("ar-row-l", p.label, "l") else U.icon(p.icon) }, p.id))
+		local words: { any } = if on
+			then { U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }
+			else { U.icon(p.icon) }
+		table.insert(kids, U.div(half .. (if on then " is-on" else ""), words, p.id))
 	end
 	local act = "pivot=" .. (if lit then other else current)
 	local title = if not lit then "Projects" elseif other == "layer" then "Cards by layer" else "Cards by project"
@@ -193,7 +197,7 @@ function Top.note(ctx: C.ViewCtx): any?
 				actions = { click = "find-window=" .. w.window },
 			}, { U.text("", string.format("%s is closed: %s · find its agents", Top.window_name(w.window), need_words(w.needs)), "t") }))
 		else
-			table.insert(lines, U.text("ar-note-l", string.format("Window %s: %s · open the roster there", w.window, need_words(w.needs)), "w" .. w.window))
+			table.insert(lines, U.text("ar-note-l", string.format("Window %s: %s · open Simul there", w.window, need_words(w.needs)), "w" .. w.window))
 			if w.bar then
 				table.insert(lines, U.text("ar-note-l is-bar", "The bar follows window " .. w.window, "bar" .. w.window))
 			end

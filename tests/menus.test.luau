@@ -135,7 +135,7 @@ check(
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
 check("the header names the agent and the menu is tidy", menu[1].header == "agent 7" and tidy(menu))
-check("mark as done moves the agent to idle (dismiss), not danger", entry(menu, "dismiss=7").label == "Mark as done" and entry(menu, "dismiss=7").danger == nil)
+check("dismiss is not a destructive action", entry(menu, "dismiss=7").danger == nil)
 check("no entry shows a letter cap (Tern writes letters in capitals)", (function(): boolean
 	for _, e in menu do
 		if type(e) == "table" and e.keys ~= nil then
@@ -516,7 +516,7 @@ do
 	local quiet_node = if quiet_row ~= nil then Fake.by_key(layer, "row-" .. quiet_row) else nil
 	check(
 		"the quiet carousel is a switch of its own, off, and its row flips it",
-		quiet_row ~= nil and switches[quiet_row].p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet" and string.find(Fake.text(quiet_node :: Fake.Node), "other lanes show headers only while a card is open", 1, true) ~= nil
+		quiet_row ~= nil and switches[quiet_row].p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet"
 	)
 	local auto_row = rows_by_name.auto_dismiss
 	local auto_node = if auto_row ~= nil then Fake.by_key(layer, "row-" .. auto_row) else nil

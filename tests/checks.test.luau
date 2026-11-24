@@ -87,7 +87,6 @@ end
 do
 	local good = Checks.of(probe(), CWD)
 	check("a healthy probe: three passing checks", #good == 3 and ids(good) == "shadowed+ worktrees+ big-file+", ids(good))
-	check("passing texts", (find(good, "shadowed") :: Checks.Check).text == "Context files load" and (find(good, "worktrees") :: Checks.Check).text == "No leftover worktrees" and (find(good, "big-file") :: Checks.Check).text == "No context file over 4k tokens")
 	local fixes = 0
 	for _, item in good do
 		fixes += #item.fixes

@@ -231,7 +231,7 @@ local matched = inspect("repository project search", filtered.context())
 check("search finds a repository without agents", names(matched) == "pim" and placement(matched, "repo-personal") == "pim")
 filtered.ui.search.text = "nothing-matches"
 local no_match = inspect("empty search", filtered.context())
-check("empty search retains existing empty state", string.find(Fake.text(no_match), "The filter hides projects", 1, true) ~= nil)
+check("empty search retains existing empty state", #Fake.by_class(no_match, "ar-pempty") == 1)
 
 local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }

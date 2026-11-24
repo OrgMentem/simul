@@ -171,7 +171,7 @@ local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	}, "hist") }
 	for i, entry in closed.all do
 		if i > Lanes.SHOWN then
-			table.insert(out, U.text("ar-hist-more", string.format("%d more · narrow the search", #closed.all - Lanes.SHOWN), "hist-more"))
+			table.insert(out, U.text("ar-hist-more", string.format("%d more · add more text to Find", #closed.all - Lanes.SHOWN), "hist-more"))
 			break
 		end
 		local project = string.match(entry.cwd, "([^/]+)/*$") or ""
@@ -214,9 +214,8 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 			key = "empty", role = "ar.native-empty",
 			icon = if filtered then "search" elseif lane == "needs" then "check" else "inbox",
 			title = if filtered then "No matching agents" elseif lane == "needs" then "All clear"
-				elseif spill > 0 then "No working card" else EMPTY_TEXT[lane],
-			text = if filtered then "The filter hides this lane's cards" elseif lane == "needs" then "Nothing waits on you"
-				elseif spill > 0 then U.plural(spill, "agent works", "agents work") .. " in a crew card in Needs you" else nil,
+				elseif spill > 0 then "No working card of its own" else EMPTY_TEXT[lane],
+			text = if spill > 0 then U.plural(spill, "agent works", "agents work") .. " in a crew card in Needs you" else nil,
 			variant = "center",
 		}))
 	end
@@ -385,7 +384,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
 			title = if filtered then "No matching agents" else "No agents running",
-			text = if filtered then "Search hides the agents · clear or change the search" else "Use ＋ new agent to begin",
+			text = if filtered then "Change or clear Find" else "Use ＋ new agent to begin",
 			variant = "center", grow = 1,
 		}) }, "lanes", ctx.ui.search_open == true)
 	end

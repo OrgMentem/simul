@@ -1050,7 +1050,7 @@ do
 	send = Fake.path(form_tree(), "main.app.new.body.prompt.bar.send") :: Fake.Node
 	check("new form: a start on its way breathes the arrow and takes no tap", Fake.has_class(send, "is-flying") and Fake.act(send) == nil and not Fake.has_class(send, "is-off") and Fake.path(form_tree(), "main.app.new.body.state") == nil and not string.find(Fake.text(form_tree()), "starting", 1, true))
 	pending.pending, pending.error, pending.error_at = nil, "no such folder", ctx.now
-	check("new form: a failed start keeps its cause and shakes its x-circle once", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node), "Could not start: no such folder", 1, true) ~= nil and #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node, "is-shake") == 1)
+	check("new form: a failed start keeps its cause and shakes its x-circle once", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node), "no such folder", 1, true) ~= nil and #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node, "is-shake") == 1)
 	pending.error_at = ctx.now - 60
 	check("new form: an old failure plays nothing", #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.error") :: Fake.Node, "is-shake") == 0)
 	pending.error, pending.error_at = nil, nil

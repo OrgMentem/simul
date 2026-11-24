@@ -11,7 +11,9 @@ U.use(Fake.ui)
 
 local function sentence(text)
 	assert(not string.match(text, "^[a-z]") or string.match(text, "^omp[%s']") or text == "git init", text)
-	assert(not string.find(text, "%. [A-Z]"), "a hint contains two sentences: " .. text)
+	for next_word in string.gmatch(text, "%.%s+(%a+)") do
+		assert(not string.match(next_word, "^[a-z]") or next_word == "omp" or next_word == "git", text)
+	end
 end
 for _, row in Keys do sentence(row.label) end
 for _, row in Sheets.SETTINGS do

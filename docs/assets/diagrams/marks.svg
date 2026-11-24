@@ -118,7 +118,7 @@
   </defs>
   <rect class="canvas" x="1" y="1" width="702" height="394" rx="16" stroke-width="1"/>
   <text class="title" x="32" y="44">Where to reply to a request</text>
-  <text class="sub" x="32" y="66">Turn on “Mark what a reply asks” for finished turns. Phrase rules give no marks.</text>
+  <text class="sub" x="32" y="66">Turn on “Mark what the agent asks” for finished turns. Phrase rules give no marks.</text>
   <g>
     <text x="32" y="106" class="strong">Request</text>
     <text x="196" y="106" class="strong">Its words match the reply</text>

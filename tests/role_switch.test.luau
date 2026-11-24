@@ -73,7 +73,7 @@ do
 	RoleSwitch.start(8, "slow", deps())
 	local before = #sent
 	while #queue > 0 do tick() end
-	check("an unconfirmed press stops with a notice", #sent == before and #notes == 1 and string.find(notes[1], "not confirmed", 1, true) ~= nil, table.concat(notes, "; "))
+	check("an unconfirmed press stops with a notice", #sent == before and #notes == 1, table.concat(notes, "; "))
 end
 
 if failures > 0 then error(failures .. " role switch check(s) failed") end

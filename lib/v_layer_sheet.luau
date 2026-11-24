@@ -36,8 +36,7 @@ local function seg(key: string, opts: { { string } }, current: string): any
 		table.insert(kids, U.el("button", {
 			key = o[1],
 			class = "ar-lseg-b" .. (if o[1] == current then " is-on" else ""),
-			title = o[3],
-			actions = { click = o[4] },
+			actions = { click = o[3] },
 		}, { U.text("ar-lseg-l", o[2], "l") }))
 	end
 	return U.div("ar-lseg", kids, key)
@@ -53,7 +52,7 @@ function Sheet.rows(ui: any, col: any): { any }
 		local opts: { { string } } = {}
 		for _, shape in available do
 			local word = SHAPE_WORD[shape] or shape
-			table.insert(opts, { shape, word, "A " .. string.lower(word) .. " card", "layer-view=" .. col.id .. ":shape:" .. shape })
+			table.insert(opts, { shape, word, "layer-view=" .. col.id .. ":shape:" .. shape })
 		end
 		table.insert(kids, seg("shape", opts, view.shape))
 	end

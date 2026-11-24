@@ -1,6 +1,6 @@
-# Roster keys
+# Simul keys
 
-Press `?` or click **? keys** in the dock to see the keys for the roster.
+Press `?` or click **? Keys** in the dock to see the keys for Simul.
 An uppercase letter means Shift plus that letter.
 
 An open sheet gets keys first, then the focused editor. Next come card
@@ -30,7 +30,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃⌥⌘j` | Agent that needs you most |
 | `⌃⌥⌘k` | Previous agent in the queue |
 | `⌃⌥⌘h` | Recently focused agent |
-| `⌃⌥⌘m` | Show the roster |
+| `⌃⌥⌘m` | Show Simul |
 | `⌃⌥⌘1–5` | Jump to marker 1 to 5 |
 | `⌃⌥⌘n` | Dismiss the focused agent |
 | `⌥⌘J` | Back to the pane before the jump |
@@ -41,7 +41,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | --- | --- |
 | `1` | Agents |
 | `2` | Projects |
-| `/` | Search |
+| `/` | Find |
 | `,` | Settings |
 | `?` | Keys |
 
@@ -63,7 +63,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | --- | --- |
 | `h` `l` | Lane (also ← →) |
 | `j` `k` | Card (also ↑ ↓) |
-| `;` `'` | Crew member |
+| `;` `'` | Next in the crew |
 | `⏎` | Jump to the agent |
 | `n` | New agent |
 
@@ -96,7 +96,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃1–4` | Send a quick action |
 | `x` | Close the agent (a working one asks first) |
 | `u` | Undo the close |
-| `d` | Mark as done |
+| `d` | Dismiss |
 | `s` | Snooze |
 | `S` | Wake: back to needs you |
 | `b` | Bring back |
@@ -139,8 +139,8 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `esc` | Back to the text |
 | `esc` | Leave the editor; the draft stays |
 | `esc` | Close the field, back to the options |
-| `⏎` | Keep the filter |
-| `esc` | Clear and close search |
+| `⏎` | Keep the text in Find |
+| `esc` | Clear and close Find |
 
 ## Settings sheet
 
@@ -182,11 +182,11 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⏎` | Next |
 | `⌃⌥n` | New project |
 | `⌃⌥t` | Temp, no project |
-| `⏎` when Return sends; `⌘⏎` otherwise | Start the agent |
+| `⏎` when Return sends; `⌘⏎` otherwise | Open the new agent |
 | `⇧⏎` when Return sends; `⏎` otherwise | New line |
 | `⌫` | Back |
-| `⌃p` | Next model |
-| `⌃P` | Previous model |
+| `⌃p` | Next model role |
+| `⌃P` | Previous model role |
 | `⇧⇥` | Thinking |
 | `⌃⌥w` | Worktree |
 | `⌃⌥g` | git init |

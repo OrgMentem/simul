@@ -5,7 +5,7 @@ window the cards fill three columns. Named Tern sessions with a known
 project still get a card when no agent runs there.
 Choose repositories in [Settings › Areas](settings.md#areas) to show them
 as projects even when they have no agent. Select the project name to open
-its page, or press `n` to start an agent in that folder.
+its page, or press `n` to open a new agent in that folder.
 If a project already uses the repository's folder, you see one card. If only
 the name matches, Simul adds the parent folder to the repository's name,
 such as `app (work)`. If that name also exists, Simul adds a number.
@@ -80,7 +80,7 @@ Press `esc` or select the back arrow to return to Projects.
 ![Project mark editor with icon and colour choices](../assets/screenshots/page-display-name.png)
 
 Switching mark types keeps your colour and PNG path. Projects and
-New Agent show the saved name and mark. Search accepts the display name
+New agent show the saved name and mark. Find accepts the display name
 or the folder name. The folder and Tern session keep their original names.
 
 ### Review the project
@@ -101,18 +101,18 @@ or the folder name. The folder and Tern session keep their original names.
   readings. Refresh this section for a current reading.
 - **In Simul** lets you pin the project to the top of Projects.
 - **Folders** lists the project's folders. Choose **Make primary** to
-  change where new agents start.
+  change where new agents open.
 - **In omp** opens `/extensions`, `/context`, `/model`, or `/settings`
-  in a new full-width Mac tab in the primary folder. On the phone, the
-  roster stays open and the new tab appears in the sidebar.
+  in a new full-width Mac tab in the primary folder. On the phone, Simul
+  stays open and the new tab appears in the sidebar.
 
-## Start an agent
+## New agent
 
 Select the plus at the right end of a project header, select the plus on
-the project's page, or press `n` on the project in the roster. The
+the project's page, or press `n` on the project in Simul. The
 [new-agent form](new-agent.md) opens at the message step with the
 primary folder selected. The plus also works on a folded card. No agent
-starts until you send.
+opens until you send.
 
 The plus is the **Agents** layer's **New agent** fact. In that layer's
 sheet, uncheck **Header** to remove it, or check **Row** for a
@@ -132,7 +132,7 @@ Select the eye at the start of **Find** in the bottom row to open its menu,
 Find on the Mac, and rises over the bottom row on a phone, at most half the
 screen high. The cards behind it stay in sight and keep their scroll. A tap
 on a card or a control behind the menu only closes the menu. With Find open,
-the eye puts the keyboard away and keeps your filter.
+the eye puts the keyboard away and keeps your query.
 
 **Layers** lists the layers in their order. Select a layer's name to turn it
 on or off; a check marks the layers that are on. Agents is on until you
@@ -158,7 +158,7 @@ order other than **Needs you first**; select it to change the sort.
   Its facts count the agents that need you, work, or are idle, and give the
   last past session's age and title and how many sessions are older. Its
   **New agent** fact is a button, not a count (see
-  [Start an agent](#start-an-agent)).
+  [New agent](#new-agent)).
 - **git** shows a non-default branch, `●N` changed files (including
   untracked files), and `↑N` commits to push. Zero counts stay hidden.
   Changes take the warning colour when no agent works in the project.
@@ -234,10 +234,10 @@ open the layer's sheet. Its rows:
 - The columns row sets the layer's card in cards by layer: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card
   is one column wide.
-- A provider can offer options, such as a time window. Every roster
+- A provider can offer options, such as a time window. Each window
   highlights the value Simul sent in the last run. Before the first run,
-  no value is highlighted. If rosters choose different values, the choice
-  from the lowest pane number wins. Undo clears only this roster's choice.
+  no value is highlighted. If windows have different values, the choice
+  from the lowest pane number wins. Undo clears only the choice in this window.
   If a run is busy, the latest choice applies when the next run starts.
 
 Each layer suggests its own facts and card, and your choice replaces it.
@@ -253,7 +253,7 @@ the Mac, `Esc` goes back, and a second `Esc` closes the menu.
 ### Cards by project or by layer
 
 The pivot chooses what each card stands for. It is a toggle with two
-halves: the lit half shows its word (**by Area** or **by Layer**), and the other half shows its icon.
+halves: the lit half shows its word (**By project** or **By layer**; on a phone, **Project** or **Layer**), and the other half shows its icon.
 Click or tap either half to switch. The toggle is in the bottom row (on a
 narrow screen, at the opposite end of the row from the lane toggle) and at
 the head of the eye's menu's **Layers**. From Agents, a tap on the row's

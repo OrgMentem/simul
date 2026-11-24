@@ -65,7 +65,7 @@ end
 -- whose row is empty or holds only its lines uses its suggested facts; with
 -- `every`, one that suggests none gives every value it has (a table's
 -- columns; the bars then keep the provider's `view.bar`).
-local OWN_COL: C.LayerCol = { id = LayerViews.OWN, label = "Facts" }
+local OWN_COL: C.LayerCol = { id = LayerViews.OWN, label = "Layer facts" }
 function Shapes.picked(col: Facts.Column, every: boolean?): { C.LayerCol }
 	local ids = LayerViews.row_facts(if col.slots ~= nil then col.slots.row else {}, col.view.facts, col.fact_cols, every)
 	local out: { C.LayerCol } = {}

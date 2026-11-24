@@ -203,7 +203,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		if require("./snooze").can(agent, now) then
 			table.insert(out, item("snooze=" .. pane, "Snooze", "snooze"))
 		end
-		table.insert(out, item("dismiss=" .. pane, "Mark as done", "dismiss"))
+		table.insert(out, item("dismiss=" .. pane, "Dismiss", "dismiss"))
 	elseif agent.snoozed then
 		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
 	end

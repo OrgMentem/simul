@@ -37,9 +37,9 @@ send agent conversations. See [Layers](../guide/projects-view.md#layers).
 
 - The optional [omp feed](../install.md#add-the-omp-feed) writes status files
   to `~/.omp/run/simul/` by default.
-- Closed-session search reads local omp session files. See
+- Find for closed sessions reads local omp session files. See
   [Find and resume sessions](../guide/find-sessions.md) for what it matches
-  and [Feature limits](limits.md#search-and-project-history) for index details.
+  and [Feature limits](limits.md#find-and-project-history) for index details.
 - The [bar export](../guide/bar-and-hotkey.md) includes queue titles, project
   names, and cache state. It defaults to
   `${XDG_STATE_HOME:-~/.local/state}/simul/attention.json`.

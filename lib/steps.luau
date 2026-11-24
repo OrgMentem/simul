@@ -244,7 +244,7 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 		local host = if target ~= nil then string.match(target, "^%a+://([^/]+)") else nil
 		return if host ~= nil then "Reading " .. host else "Using the browser"
 	elseif name == "task" then
-		return "Handing work to helpers"
+		return "Handing work to subagents"
 	elseif name == "eval" then
 		return "Running a script"
 	elseif name == "computer" then
@@ -272,7 +272,7 @@ function Steps.count_words(name: string, n: number): string?
 	elseif tool == "web_search" or tool == "fetch" or tool == "browser" then
 		return counted(n, "web lookup", "web lookups")
 	elseif tool == "task" then
-		return counted(n, "helper", "helpers")
+		return counted(n, "subagent", "subagents")
 	end
 	return nil
 end

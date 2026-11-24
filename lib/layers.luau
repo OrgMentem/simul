@@ -227,7 +227,7 @@ local SUMS: { [string]: boolean } = { num = true, money = true, tokens = true }
 -- An action's kinds (lib/layer_act.luau), each with its icon and tooltip
 -- when the answer gives none.
 local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", refresh = "refresh" }
-local ACTION_TITLES: { [string]: string } = { draft = "Start a new agent with this prompt", open = "Open the file", refresh = "Ask the layer again" }
+local ACTION_TITLES: { [string]: string } = { draft = "New agent with this prompt", open = "Open the file", refresh = "Ask the layer again" }
 
 local function icon_of(v: any): string?
 	return if type(v) == "string" and #v <= 40 and string.match(v, "^[a-z0-9][a-z0-9:-]*$") then v else nil

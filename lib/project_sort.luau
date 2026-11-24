@@ -79,7 +79,7 @@ end
 
 -- The direction in words (titles, and beside the arrow in the list).
 function Sort.words(o: Option, dir: string): string
-	if o.key == "" then return if dir == "down" then "most urgent first" else "most urgent last" end
+	if o.key == "" then return "" end
 	if o.key == "name" then return if dir == "up" then "A to Z" else "Z to A" end
 	return if dir == "down" then "high to low" else "low to high"
 end
@@ -145,7 +145,7 @@ function Sort.line(ctx: any): any?
 	local U = require("./ui")
 	local label = Sort.label(o, dir)
 	local what = if o.layer ~= nil then label .. " · " .. o.layer else label
-	local title = "Sorted by " .. what .. ", " .. Sort.words(o, dir) .. ": change the sort"
+	local title = "Sorted by " .. what .. (if o.key == "" then "" else ", " .. Sort.words(o, dir)) .. ": change the sort"
 	return U.el("button", { key = "vm-sorted", class = "ar-vm-sorted", title = title, attrs = { ["aria-label"] = title }, actions = { click = "layers=sort-open" } }, {
 		U.icon(if dir == "down" then "arrow-down" else "arrow-up"), U.text("ar-vm-sorted-t", "Sorted by " .. what, "t"),
 	})

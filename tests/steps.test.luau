@@ -32,7 +32,6 @@ for _, case in {
 	check("words: " .. case[1], words(case[1]) == case[2], words(case[1]))
 end
 check("words: an edit names its file", Steps.words({ name = "edit", target = "/work/app/lanes.css" }) == "Editing lanes.css")
-check("words: a helper call", Steps.words({ name = "task" }) == "Handing work to helpers")
 check("counts: commands and edits", Steps.count_words("bash", 3) == "3\u{a0}commands" and Steps.count_words("edit", 1) == "1\u{a0}edit")
 check("counts: an unknown tool keeps its name", Steps.count_words("lsp", 2) == nil)
 

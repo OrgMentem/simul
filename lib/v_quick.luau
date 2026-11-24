@@ -261,8 +261,8 @@ end
 local function mode_choices(n: number, mode: string): any
 	local opts: { any } = {}
 	for _, o in {
-		{ key = "now", label = "Now, as a steer", title = "omp reads it at its next step" },
-		{ key = "after", label = "After its turn", title = "omp queues it and takes it when the turn ends" },
+		{ key = "now", label = "Steer", title = "omp reads it at its next step" },
+		{ key = "after", label = "After the turn", title = "omp queues it and takes it when the turn ends" },
 	} do
 		table.insert(opts, U.el("button", {
 			key = o.key,
@@ -290,7 +290,7 @@ local function state_pills(a: C.QuickAction, n: number): any
 			table.insert(kids, U.text("ar-qa-pill-t", short(w), "w" .. i))
 		end
 	end
-	local title = if #names == 0 then "It never shows · a tap edits it" else "Shows when " .. table.concat(names, ", ") .. " · a tap edits it"
+	local title = if #names == 0 then nil else "Shows when " .. table.concat(names, ", ")
 	return U.el("button", { key = "w", class = "ar-qa-pill", title = title, actions = { click = "qa-edit=" .. n } }, kids)
 end
 
@@ -402,7 +402,7 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 	table.insert(side, state_pills(a, n))
 	table.insert(side, U.ibutton("up", "arrow-up", "Move it up (earlier on the card) · ⌥↑", if n > 1 then "qa-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
 	table.insert(side, U.ibutton("down", "arrow-down", "Move it down (later on the card) · ⌥↓", if n < count then "qa-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
-	table.insert(side, U.ibutton("del", "trash", "Remove it", "qa-del=" .. n, "ar-qa-del"))
+	table.insert(side, U.ibutton("del", "trash", "Remove the quick action", "qa-del=" .. n, "ar-qa-del"))
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set" .. cur }, {
 		U.div("ar-set-r ar-qa-fields is-closed", {
 			field("label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a)),

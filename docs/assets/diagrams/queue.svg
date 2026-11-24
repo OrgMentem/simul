@@ -118,7 +118,7 @@
   </defs>
   <rect class="canvas" x="1" y="1" width="758" height="472" rx="16" stroke-width="1"/>
   <text class="title" x="32" y="44">Which agent comes first?</text>
-  <text class="sub" x="32" y="66">The hotkey, bar item and widget follow the same order as the roster.</text>
+  <text class="sub" x="32" y="66">The hotkey, bar item and widget follow the same order as the Agents view.</text>
   <g>
     <g class="n-queue"><rect x="32" y="92" width="232" height="100" rx="10" stroke-width="1.5"/><text class="h" x="46" y="114">Needs you</text><text x="46" y="134">The agent needs input, Tern</text><text x="46" y="151">no longer draws its pane,</text><text x="46" y="168">or the turn finished.</text></g>
     <g class="n-step"><rect x="276" y="92" width="212" height="100" rx="10" stroke-width="1.5"/><text class="h" x="290" y="114">Working</text><text x="290" y="134">The agent works or waits</text><text x="290" y="151">for a working partner.</text><text x="290" y="168" class="muted">Longest working first.</text></g>

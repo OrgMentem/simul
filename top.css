@@ -98,7 +98,8 @@
 	& .ar-row-n.is-up.is-even { animation-name: ar-count-up-b; }
 }
 /* The Mac's set. */
-.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: none; }
+/* .ar-pv-s: the pivot's short word, for a phone (lib/v_top.luau). */
+.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: none; }
 .ar-app .ar-row .ar-row-cfg { border-color: transparent; background: none; color: var(--t2); }
 .ar-app .ar-row .ar-row-cfg:hover { background: var(--sf-shade); color: var(--t1); }
 .ar-app .ar-row .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
@@ -129,7 +130,9 @@
 	.ar-app > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
-	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
+	/* "By project" needs about 400 px of phone; "Project" fits down to 360
+	   (the long word carries .ar-row-wl, hidden below). */
+	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
 	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
@@ -145,7 +148,9 @@
 	.ar-app > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
-	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
+	/* "By project" needs about 400 px of phone; "Project" fits down to 360
+	   (the long word carries .ar-row-wl, hidden below). */
+	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
 	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }

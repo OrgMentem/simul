@@ -54,9 +54,10 @@ check("past-only match keeps project without unrelated agents", #r.list.agents =
 check("past-only project retains its plus field", #Fake.by_class(Projects.render(ctx), "ar-pnew") == 1)
 r = derive("412")
 check("message text does not match", #r.list.agents == 0 and next(r.projects) == nil)
-check("empty search explains the hidden agents", string.find(Fake.text(Lanes.render(ctx)), "Search hides the agents", 1, true) ~= nil)
-check("hidden needs cards never claim all clear", string.find(Fake.text(Lanes.render(ctx)), "nothing waits", 1, true) == nil)
-check("empty projects name the filter", string.find(Fake.text(Projects.render(ctx)), "The filter hides projects", 1, true) ~= nil)
+local empty = Fake.by_key(Lanes.render(ctx), "empty")
+check("no matching agents show a Find empty state", empty ~= nil and empty.p.icon == "search")
+check("hidden needs cards never claim all clear", empty ~= nil and empty.p.title ~= "All clear")
+check("empty projects show the empty state", #Fake.by_class(Projects.render(ctx), "ar-pempty") == 1)
 do
 	-- Background agents match title, project and their closed window.
 	local list = table.clone(sample.list)

@@ -214,14 +214,14 @@ local AGENTS: Source = {
 		for cwd in lanes do add(cwd) end
 		for cwd in past do add(cwd) end
 		local cols = {
-			{ id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
+			{ id = "needs", label = "Needs you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
 			{ id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" },
 		}
 		local fact_cols = {
-			{ id = "needs", label = "Need you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
+			{ id = "needs", label = "Needs you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
 			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
 			{ id = Sources.SESSION_LINE, label = "Last session line", kind = "line" },
-			{ id = "last", label = "Last session" }, { id = "title", label = "Title" }, { id = "older", label = "Older" },
+			{ id = "last", label = "Last session" }, { id = "title", label = "Session title" }, { id = "older", label = "Older sessions" },
 		}
 		return {
 			cols = cols,
@@ -255,8 +255,8 @@ local GIT: Source = {
 		end
 		return {
 			-- Its values share their facts' ids, so a pick chooses the bars.
-			cols = { { id = "changed", label = "Changed" }, { id = "push", label = "To push" } },
-			fact_cols = { { id = "branch", label = "Branch" }, { id = "changed", label = "Changed" }, { id = "push", label = "To push" }, { id = "last", label = "Last commit" } },
+			cols = { { id = "changed", label = "Changed files" }, { id = "push", label = "Commits to push" } },
+			fact_cols = { { id = "branch", label = "Branch" }, { id = "changed", label = "Changed files" }, { id = "push", label = "Commits to push" }, { id = "last", label = "Last commit" } },
 			view = { shape = "list", bar = "changed", facts = GIT_FACTS },
 			dirs = dirs,
 		}

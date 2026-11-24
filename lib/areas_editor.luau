@@ -1015,7 +1015,7 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 	-- No repository under it: a note, not a switch that can do nothing (one
 	-- that is on stays, so it can go off).
 	if #repos == 0 and not on then
-		table.insert(left, U.text("ar-set-h", "No git repository here", "repos"))
+		table.insert(left, U.text("ar-set-h", "No Git repository here", "repos"))
 		return
 	end
 	switch("area", "Its repositories are projects", string.format("%d active in the last 30 days, of %d", active, #repos), on, nil)
@@ -1234,7 +1234,7 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 			U.text("ar-set-h", "omp looks at your folders and writes the areas with you; it can tidy folders too, if you agree", "h"),
 		}, "b"),
 		U.el("button", { key = "go", class = "ar-btn" .. (if view.path then " is-primary" else " is-off"), actions = if view.path then { click = "bx-start" } else nil }, {
-			U.icon("sparkle"), U.text("ar-btn-l", "Start", "l"),
+			U.icon("sparkle"), U.text("ar-btn-l", "New agent", "l"),
 		}),
 	}))
 	if view.path == nil or not view.writable then

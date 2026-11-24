@@ -207,7 +207,7 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string, budget: number?): { Ch
 			end
 		end
 		if big == 0 then
-			table.insert(passing, { id = "big-file", ok = true, text = "No context file over 4k tokens", fixes = {} })
+			table.insert(passing, { id = "big-file", ok = true, text = "No context file over 4k tokens or 20% of the start", fixes = {} })
 		end
 	end
 

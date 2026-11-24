@@ -134,7 +134,7 @@ local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?
 		}, "a" .. i))
 	end
 	if timed_out then
-		table.insert(rows, U.text("ar-ans-note", "Auto-selected after timeout — not a user choice", "note"))
+		table.insert(rows, U.text("ar-ans-note", "omp chose the preset answers", "note"))
 	end
 	return U.div("ar-prompt is-answers" .. (if timed_out then " is-timed-out" else ""), {
 		U.div("ar-prompt-b", rows, "b"),

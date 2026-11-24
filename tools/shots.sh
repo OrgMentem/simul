@@ -496,7 +496,7 @@ if [ "${1:-}" = stream ]; then
 	t key l
 	t click '.ar-s-fold'
 	t click '.ar-s-fold-in .ar-s-call'
-	t click '.ar-s-seg[title="Agents & jobs"]'
+	t click '.ar-s-seg[title="Subagents & jobs"]'
 	shot stream-wide-dark
 	t theme light
 	shot stream-wide-light

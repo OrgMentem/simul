@@ -342,7 +342,7 @@ function Cold.decide_warm(f: Facts, message: string, calls: number?): Decision?
 	local signals = Cold.decide(f.summary :: Compaction, message, nil).signals
 	local even = Cold.break_even(f)
 	if Cold.near_window(f) then
-		return { rule = "keep", signals = signals, reason = "Near the window: the summary leaves room for the work" }
+		return { rule = "keep", signals = signals, reason = "Near the context window: the summary leaves room for the work" }
 	elseif even == nil then
 		return { rule = "full", signals = signals, reason = "Still cached: it costs less than the summary, turn after turn" }
 	elseif calls ~= nil and calls < even then

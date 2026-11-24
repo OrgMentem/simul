@@ -1,6 +1,6 @@
 # Settings
 
-Press `,` or choose the sliders icon. Settings opens beside the roster on a
+Press `,` or choose the sliders icon. Settings opens beside the cards on a
 wide pane and below it on a narrow or short pane. Settings persist across windows.
 
 ![General settings](../assets/screenshots/settings-general-wide-light.png#only-light)
@@ -8,24 +8,24 @@ wide pane and below it on a narrow or short pane. Settings persist across window
 
 ## General
 
-### Agents and the roster
+### Agents and lanes
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Sound when an agent needs you | Off | Plays a sound in one window when an agent starts waiting or finishes a turn that Tern did not announce. |
 | List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
-| Quiet carousel | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
-| Active card | Ring | Marks the card that has the keys. **Ring** outlines it; **Spotlight** fades the other cards. See [The roster](agents-view.md). |
-| Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The roster](agents-view.md). |
+| Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
+| Active card | Ring | Marks the card that has the keys. **Ring** outlines it; **Spotlight** fades the other cards. See [The Agents view](agents-view.md). |
+| Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
 | Return key | Auto | **Auto** sends in a large Mac pane and adds a line on the phone or in a small Mac pane. Choose **Send** or **New line** to use the same action everywhere. |
-| Thumb | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
+| Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
 | Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
 | Show areas (experimental) | Off | Adds area choices to Find, groups projects by area and shows the Focus tab. See [Shown areas and Focus](areas-and-focus.md). |
 | Start budget | 32k | Sets the most tokens a new agent should start with: **32k**, **16k**, **24k**, **48k** or **Off**. omp's own start is about 20k, so a project over 32k adds about 10k of its own. A project over the budget gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
 
 ### Banners
 
-These settings control announcements while the roster is the focused pane of the visible tab.
+These settings control announcements while Simul is the focused pane of the visible tab.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -35,10 +35,10 @@ These settings control announcements while the roster is the focused pane of the
 Choose **When Simul's can't** to show Tern's banner only when Simul cannot show its own:
 
 - You are looking at another lane or the Projects view.
-- A reply, search, sheet or project page is open.
+- The reply field, Find, a sheet or a project page is open.
 - You turned off **Simul's arrival banner**.
 
-With this choice, a roster in the unfocused pane of a split shows no banner of its own. Tern shows its banner there.
+With this choice, Simul in the unfocused pane of a split shows no banner of its own. Tern shows its banner there.
 
 ### Finished turns and replies
 
@@ -46,14 +46,14 @@ With this choice, a roster in the unfocused pane of a split shows no banner of i
 | --- | --- | --- |
 | Classifier model | `@smol` | Chooses an omp role or model to read finished turns. Choose **off** for phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
 | Dismiss reports by themselves (experimental) | Off | Moves a finished turn to idle if the classifier finds no request. It can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
-| Mark what a reply asks | On | Marks requests on the open card. Tap a mark to answer it. Marks need the classifier. See [Reply to an agent](replying.md). |
+| Mark what the agent asks | On | Marks requests on the open card. Tap a mark to answer it. Marks need the classifier. See [Reply to an agent](replying.md). |
 
 ### Cache and compaction
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Snooze alert | 5 minutes | Wakes a snoozed card before its cache goes cold. Choose 2, 5, 10 or 15 minutes. You can change the alert on each snoozed card. See [The prompt cache](../concepts/prompt-cache.md). |
-| Done cards at the alert | Stay | **Stay** leaves done cards in idle and turns the rail pip and idle count red at the alert. **Back to needs you** returns the card to the queue. |
+| Dismissed cards at the alert | Stay | **Stay** leaves dismissed cards in idle and turns the rail pip and idle count red at the alert. **Back to needs you** returns the card to the queue. |
 | Cold cache warning | $1 | Warns when the estimated next send reaches $0.50, $1, $2 or $5. **Off** stops the warning. Cards with a summary still show their choices. See [Cold agents and compaction](cold-returns.md). |
 | Ask about the summary before you send | When unsure | **Every time** asks before sending. **Never** follows the recommendation unless the model or role changes while Simul prepares it. If either changes, Simul asks. **When unsure** also asks if the recommendation is uncertain or the full context is still cached. See [Cold agents and compaction](cold-returns.md). |
 | Idle compaction | Off in omp | Shows omp's setting. Change it in omp, not in Simul. See [Cold agents and compaction](cold-returns.md). |
@@ -65,7 +65,7 @@ the built-in buttons. The preview shows each state's buttons and their keys.
 
 1. Tap a button in the preview to edit it, or choose **Add an action**.
 2. Enter the button text and the message or command to send. If you leave one field empty, Simul uses the other field for both.
-3. Tap the state chips to choose when the button appears. For text sent to a working agent, choose **now, as a steer** or **After its turn**.
+3. Tap the state chips to choose when the button appears. For text sent to a working agent, choose **Steer** or **After the turn**.
 4. Choose **Save**. Use the up and down arrows to change the order of the buttons.
 
 A warning identifies duplicate button text, unknown commands and commands omp refuses while working.
@@ -78,20 +78,20 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Set up with an agent | — | **Start** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
+| Set up with an agent | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
 | The areas are | A list | Enter names and folders in order, or choose **A regex** to match whole folder paths. The info button shows the shared areas file. |
 | Area names and folders | Existing areas, or your configured project roots | Add, rename, reorder or remove an area. Removing an area leaves its folders in place. |
 | Its repositories are projects | Off | Include repositories under the area's folders that had an omp session or a commit in the last 30 days. Open **N of M are projects** to leave one out or include an older repository. |
 | Regex | Empty | Preview matching folders, then press `Enter` to save them as areas. Use `~` for your home folder. |
 
 The first change saves the list if there is no areas file yet.
-See [Shown areas and Focus](areas-and-focus.md) to select areas for the roster.
+See [Shown areas and Focus](areas-and-focus.md) to select areas for Simul.
 
 ## Focus
 
 Turn on **General → Show areas (experimental)** to see this tab.
 Each check selects an area for a macOS Focus. With no checks for a Focus,
-the roster shows everything. See [Shown areas and Focus](areas-and-focus.md) for setup.
+Simul shows everything. See [Shown areas and Focus](areas-and-focus.md) for setup.
 
 ## Use the keyboard
 
@@ -100,4 +100,4 @@ the roster shows everything. See [Shown areas and Focus](areas-and-focus.md) for
 - Press `Enter` or `Space` to toggle a switch, step through a choice or edit a field. Use `←` and `→` or `h` and `l` for choices.
 - A **(default)** label marks an unchanged General row. Press `Backspace` outside a field to restore the selected row's default.
 - While editing a quick reply, `Tab` switches fields and digits enter text. `Enter` saves; `Esc` cancels the edit. Changing tabs saves the field.
-- Press `Esc` outside an editor, choose **Close** or click outside the sheet to return to the roster.
+- Press `Esc` outside an editor, choose **Close** or click outside the sheet to return to Simul.

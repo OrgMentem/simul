@@ -697,7 +697,7 @@ end
 local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, origin: number?): C.Ack
 	local pane, err = ctx.verbs.open(cx, cwd, nil, options)
 	if pane == nil then
-		return start_failed(ctx, err or "could not start")
+		return start_failed(ctx, err or "the agent did not open")
 	end
 	local ok, why = ctx.verbs.ask(cx, pane, prompt)
 	if not ok then
@@ -864,9 +864,9 @@ local function act_open_file(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local ok, err = ctx.verbs.open_file(cx, path)
 	if not ok then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Simul could not open the file", err or "could not open it")
+			ctx.toast(cx, "Simul could not open the file", err)
 		end
-		return make_ack(ctx, "failed", err or "could not open it")
+		return make_ack(ctx, "failed", err)
 	end
 	return make_ack(ctx, "done", nil)
 end
@@ -1529,9 +1529,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			-- (`handle`), or this half reloaded. A roster that still holds the
 			-- record says it; one that does not (or an outbox not read) cannot,
 			-- so a toast from here.
-			local why = "the roster dropped this start (it reloaded) while it waited; nothing was opened"
+			local why = "Simul reloaded while the new agent waited; nothing was opened"
 			if (held == nil or not held[id]) and ctx.toast ~= nil then
-				ctx.toast(cx, "Simul could not start an agent", why)
+				ctx.toast(cx, "Simul could not open the new agent", why)
 			end
 			final = start_failed(ctx, why)
 		elseif wait.result ~= nil then

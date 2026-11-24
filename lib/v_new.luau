@@ -107,7 +107,7 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 	return U.el("button", {
 		key = "row" .. i,
 		class = "ar-naf-card" .. (if i == cursor then " is-cursor" else "") .. (if p.custom then " is-custom" else ""),
-		title = (if p.custom then "Start in " else "New agent in ") .. p.cwd,
+		title = "New agent in " .. p.cwd,
 		actions = if inert then nil else { click = pick },
 	}, kids)
 end
@@ -297,7 +297,7 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	-- cannot be made there: no pill.
 	if fresh == nil then
 		table.insert(pills, option("worktree", "branch", "Worktree",
-			"Start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
+			"New agent in a worktree that omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
 	end
 	for _, button in chip({
 		role = role, model = model, selector = if type(record[role]) == "string" then record[role] else nil, thinking = thinking, inert = inert,
@@ -368,7 +368,7 @@ local function making(ctx: C.ViewCtx, extra: any, root: string): any
 	return U.div("ar-naf-making", {
 		U.text("ar-naf-making-h", "New project", "h"),
 		U.text("ar-naf-making-path" .. (if cwd == nil then " is-empty" else "") .. (if nudged then " is-nudge" else ""), cwd or (root .. "/name"), if nudged then "path" .. tostring(extra.nudge) else "path"),
-		U.text("ar-naf-making-t", "The start makes this folder and opens the agent there; it becomes a project card; a plain name goes under " .. root .. "; a path from / or ~ is used as typed", "t"),
+		U.text("ar-naf-making-t", "A name goes under " .. root .. "; a path from / or ~ is used as typed", "t"),
 	}, "making")
 end
 
@@ -450,7 +450,7 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		local inner: { any } = {}
 		if #rows == 0 then
-			table.insert(inner, U.text("ar-naf-quiet", "No project matches. Type a full folder path to start somewhere new.", "empty"))
+			table.insert(inner, U.text("ar-naf-quiet", "No project matches. Type a full folder path to open the new agent there.", "empty"))
 		end
 		table.insert(inner, U.div("ar-naf-grid", cards, "rail"))
 		-- Tern's own scroller. Where the list is turned round (520 px or less:
@@ -498,8 +498,8 @@ function V.form(ctx: C.ViewCtx): any
 		if fresh ~= nil then
 			quiet = if fresh.kind == "temp"
 				then "A throwaway folder: the agent belongs to no project, and the system clears the folder in time."
-				elseif fresh.git then "The start makes this folder and runs git init, then omp starts there."
-				else "The start makes this folder, then omp starts there."
+				elseif fresh.git then "Simul makes this folder, runs git init and opens the new agent there."
+				else "Simul makes this folder and opens the new agent there."
 		end
 		table.insert(body, work(ctx, p, inert, U.div("ar-naf-proj", head, "proj"), quiet))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
@@ -511,7 +511,7 @@ function V.form(ctx: C.ViewCtx): any
 				text = form.prompt.text,
 				cursor = TextEdit.cursor16(form.prompt),
 				decor = Images.decor(form.prompt.text),
-				placeholder = "What should the agent in " .. (if fresh ~= nil and fresh.kind == "temp" then "a temp folder" else name) .. " do?",
+				placeholder = "What should the agent do?",
 				maxLines = 99,
 			}),
 		}
@@ -533,7 +533,7 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
-			U.ibutton("send", "send", if extra.pending ~= nil then "Starting the agent" else "Start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
+			U.ibutton("send", "send", if extra.pending ~= nil then "Opening the new agent" else "Open the new agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
 		-- The cause of a failed start stays as a line right above the field,
 		-- led by the failed glyph, where the reply field says its own
@@ -541,7 +541,7 @@ function V.form(ctx: C.ViewCtx): any
 		if extra.error ~= nil then
 			table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
 				U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),
-				U.text("ar-naf-error-t", "Could not start: " .. extra.error, "t"),
+				U.text("ar-naf-error-t", "Could not open the new agent: " .. extra.error, "t"),
 			}))
 		end
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))

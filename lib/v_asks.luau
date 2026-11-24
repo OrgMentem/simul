@@ -238,7 +238,7 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 					class = "ar-mk is-" .. it.group .. (if pick ~= nil then " is-done" else "") .. (if open_n == it.n then " is-open" else "")
 						.. " is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group) .. (if k == nil then " is-quiet" else ""),
 					title = (if it.need ~= nil then (it.need :: string) .. " · " else "")
-						.. (if pick ~= nil then "answered: " .. (said :: string) .. " · a tap changes it" else "a tap answers it"),
+						.. (if pick ~= nil then "answered: " .. (said :: string) .. " · a tap changes it" else "a tap opens the answers"),
 					actions = { click = string.format("ask-open=%d:%d", agent.pane, it.n) },
 				}, marked))
 			end
@@ -471,14 +471,14 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 	if #list > 0 then
 		table.insert(kids, U.div("ar-mk-items", list, "items"))
 	else
-		table.insert(kids, U.text("ar-mk-sub", "Each one is marked in the reply: a tap on it answers it", "sub"))
+		table.insert(kids, U.text("ar-mk-sub", "Tap a marked question to answer it", "sub"))
 	end
 	local links: { any } = {}
 	if layout ~= nil and Asks.next_open(layout, answered, nil) ~= nil then
-		table.insert(links, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked question with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next ›", "t") }))
+		table.insert(links, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked question with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next unanswered ›", "t") }))
 	end
 	if many and done < #items then
-		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every question not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on all", "t") }))
+		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every question not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on the rest", "t") }))
 	end
 	if #links > 0 then
 		table.insert(kids, U.div("ar-mk-foot", links, "foot"))

@@ -35,7 +35,7 @@ end
 local function facts_of(col: any): { any }
 	local out: { any } = {}
 	if col.own_rows then table.insert(out, { id = LINES, label = "Agent lines", lines = true }) end
-	if col.view.facts == nil and not col.own_rows then table.insert(out, { id = LayerViews.OWN, label = "Its own facts", own = true }) end
+	if col.view.facts == nil and not col.own_rows then table.insert(out, { id = LayerViews.OWN, label = "Layer facts", own = true }) end
 	for _, c in col.fact_cols do
 		if c.kind ~= "trend" then table.insert(out, c) end
 	end
@@ -119,8 +119,8 @@ end
 local function slot_box(col: any, f: any, what: string, key: string, place: string): any
 	if not fits(col, f, what) then return box(key, false, "Not in the " .. place, nil) end
 	local slot: { string } = col.slots[what]
-	local label = string.lower(f.label)
-	if table.find(slot, f.id) ~= nil then return box(key, true, "Take " .. label .. " out of the " .. place, act(col.id, what, f.id)) end
+	local label = (string.gsub(f.label, "^%u%l", string.lower))
+	if table.find(slot, f.id) ~= nil then return box(key, true, "Hide " .. label .. " from the " .. place, act(col.id, what, f.id)) end
 	if not f.lines and count(slot) >= LayerViews.MAX_FACTS then
 		return box(key, false, "The " .. place .. " holds " .. tostring(LayerViews.MAX_FACTS) .. " facts", nil, true)
 	end
@@ -133,7 +133,7 @@ local function grid(ui: any, col: any): { any }
 	grids[ui] = { id = col.id, view = col.view, own_rows = col.own_rows, facts = facts }
 	if #facts == 0 then return {} end
 	local head_kids: { any } = { U.icon("list"), U.text("ar-lvname", "Facts", "name"), U.text("ar-lvcol", "Header", "h"), U.text("ar-lvcol", "Row", "r") }
-	table.insert(head_kids, if slots.mine then reset_button(col.id, "slots", "Back to the layer's own") else U.el("span", { key = "reset", class = "ar-lvpad" }))
+	table.insert(head_kids, if slots.mine then reset_button(col.id, "slots", "Back to the layer's choice") else U.el("span", { key = "reset", class = "ar-lvpad" }))
 	local kids: { any } = { U.el("div", { key = "head", class = "ar-lrowe is-grid-head" }, head_kids) }
 	for _, f in facts do
 		local sample = example(col, f)
@@ -161,7 +161,7 @@ local function option_row(ui: any, col: any, o: any, value: string?): any
 		}, { U.text("ar-lseg-l", v, "l") }))
 	end
 	local kids: { any } = { U.icon("sliders"), U.el("span", { class = "ar-lvname", text = o.label, title = o.label, key = "name" }), U.div("ar-lseg", segs, "seg") }
-	if mine ~= nil and mine[o.id] ~= nil then table.insert(kids, reset_button(col.id, "opt." .. o.id, "Clear this roster's choice")) end
+	if mine ~= nil and mine[o.id] ~= nil then table.insert(kids, reset_button(col.id, "opt." .. o.id, "Back to the layer's choice")) end
 	return U.el("div", { key = "opt-" .. o.id, class = "ar-lrowe is-opt", title = "An option of this layer" }, kids)
 end
 

@@ -86,10 +86,10 @@ local function info(view: any): { string }
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " maps to no area. Every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
 		elseif not follow_present(view) then "No Focus is on. \"Follow Focus\" (dimmed) shows every agent until one comes on."
-		else "The checks show the areas that this roster shows."
+		else nil
 	return {
-		reason .. " Agents in no area always show.",
-		"With \"Choose\" you pick this roster's areas by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Simul reloads.",
+		(if reason then reason .. " " else "") .. "Agents in no area always show.",
+		"With \"Choose\" you pick the areas here by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Simul reloads.",
 		"Add an area in Settings › Areas to get area rows.",
 	}
 end

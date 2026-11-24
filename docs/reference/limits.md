@@ -18,12 +18,12 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Prices can be missing for other models or stale when no omp runs.
 - Key changes need an omp restart. If no omp runs, role changes may not appear until one starts.
 
-## Search and project history
+## Find and project history
 
-- [Closed-session search](../guide/find-sessions.md) cannot search whole conversations. History shows at most 50 matches.
-- Results grow during the first scan. Later changes can take five minutes to appear; opening search can refresh them sooner. A project's older-session count and its session explorer use the same scan.
+- [Find for closed sessions](../guide/find-sessions.md) cannot search whole conversations. History shows at most 50 matches.
+- Results grow during the first scan. Later changes can take five minutes to appear; opening Find can refresh them sooner. A project's older-session count and its session explorer use the same scan.
 - Without an area projects folder, the older root setting can include a folder that an area excludes.
-- Project search misses repository lines and branch names. A filter hides the repositories card, and `j` and `k` skip its lines.
+- In Projects, Find misses repository lines and branch names. A query in Find hides the repositories card, and `j` and `k` skip its lines.
 - The work line has no tap action. Git facts show only local state, with no fetch or behind count.
 - [Layer providers](layer-providers.md) run on the Mac. Their chips accept no actions, cannot add queue entries and update at most once every 30 seconds.
 - Dragging a layer to a new place needs Tern 0.9.32 or newer, on the Mac and on the phone; an older Tern has no way to change the layers' order.
@@ -33,7 +33,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 ## Other windows and agent detection
 
 - The bar follows one window: the one with the longest queue. It does not add their queues together.
-- A newly started, unrecognized agent can stay out of the roster until it replies or reports a model.
+- Simul can omit a new agent it does not recognize until it replies or reports a model.
 - Some Tern status details appear only in the pane. Simul cannot show an agent that Tern does not list.
 - Another agent's message that omp takes while a turn runs is part of that turn, so a turn you started stays yours. An omp loads Simul's feed writer when it starts, so an omp that started before this rule keeps the old one until it restarts: there such a message starts a new turn, and your finished turn can show in idle. A message you type during a turn still starts a new one.
 - An agent's message to another agent waits in the receiver's inbox, not in its keyboard, so it never lands in an open question form or in your draft. A receiver that is busy or shows a form takes it when it is free. The receiver reads it as a message from that agent, not from you. An omp that started before this kind of message existed cannot receive it until it restarts: the sending agent gets an error and asks you to restart the receiver.
@@ -49,7 +49,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Column count follows window width, so split panes can crowd cards. If the selected lane empties, press `h` or `l` before `j` or `k`.
 - Phone fields lack autocorrect, suggestions, dictation, space-bar caret movement, selection handles and Speak. You cannot select a card's text on the phone.
 - In a nonempty field, Home, End, `⌘←` and `⌘→` move the caret even if you bind them to an omp option.
-- Return inserts a line at the roster cursor rather than replacing a selection. An image-only paste over selected text can delete it without attaching anything.
+- Return inserts a line at the cursor in Simul rather than replacing a selection. An image-only paste over selected text can delete it without attaching anything.
 - Phone image paste reads the Mac clipboard through Universal Clipboard, because Tern sends Simul no image from the phone. When Universal Clipboard brings nothing, the dock says **the Mac's clipboard holds no image**. The spinning tile can wait up to 10 seconds for the image. Check the thumbnail for a stale image.
 - On the phone, a touch and hold in a field opens Tern's pane menu and puts the keyboard away. After **Paste**, tap the field to type again. Tern sets this; a plugin cannot change it.
 - A hidden window can delay sounds and exports. A turn that ends without a completion status can enter the queue without a sound.
@@ -70,10 +70,10 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 ## Session folders and project cards
 
-- A project card's history misses sessions in subfolders and worktrees. Use closed-session search instead.
+- A project card's history misses sessions in subfolders and worktrees. Use Find with closed sessions instead.
 - A session open outside Tern can appear closed. Resuming it starts another omp; its later turns can go to a new file.
-- Without an agent or a matching Tern session, only search shows a project's history. Session times show the last write, not the close.
-- Starting or resuming from the phone opens the tab on the Mac.
+- Without an agent or a matching Tern session, only Find shows a project's history. Session times show the last write, not the close.
+- Opening or resuming an agent from the phone opens the tab on the Mac.
 - A Tern session with several projects supplies one agentless card: its namesake or the project with the most panes.
 - An unseen session needs a local repository beside a known project's folder. Simul remembers at most 32 sessions per window.
 - Missing Tern details can leave only the pane title or command as a name and allow duplicate notices.
@@ -83,7 +83,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 - Tern can pause background updates. A sleeping, hidden or locked Mac can delay the list and temporarily disable sends.
 - To disable App Nap for Tern, run `defaults write so.stencil.tern NSAppSleepDisabled -bool YES`, then `tern restart`. Hidden Tern windows will use more power.
-- After a Tern update that could not restart its session daemon, the app and the old daemon can both run Simul, each with its own copy of the roster. Each copy writes the roster's actions over the other's. An open card's message can then take about 10 seconds to load, or longer while either copy has another action under way. A send made at the same moment as the other copy's write can be lost. This lasts until the Tern app restarts.
+- After a Tern update that could not restart its session daemon, the app and the old daemon can both run Simul, each with its own copy of the agent list. Each copy writes its actions over the other's. An open card's message can then take about 10 seconds to load, or longer while either copy has another action under way. A send made at the same moment as the other copy's write can be lost. This lasts until the Tern app restarts.
 
 ## Restarts and panes Tern stops drawing
 
@@ -92,7 +92,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - An omp running directly as the pane's program restarts without shell setup. A shell that finds an older omp can restart that version.
 - Tern can announce the old process's exit as a failed command (status 143).
 - Parked agents have no last message or context. Bring one back before restarting; it returns to the current session, not necessarily the original.
-- Only the original window or Tern may be able to bring back a parked pane. Close can still work from the roster.
+- Only the original window or Tern may be able to bring back a parked pane. Close can still work from Simul.
 - Spawns from omp's `spawn` tool take turns at Tern, because Tern loses a tab when two new tabs or splits open at the same moment. Other ways to open a tab, such as Simul's new-agent form or a `tern new` typed in a shell, do not wait for a spawn. No window can move a pane that lost its tab. For an idle omp there, **Bring back** closes the pane and resumes its session in a new tab: the omp process restarts, and background jobs, an unsent draft and the scrollback do not come back. While it works, bring back is refused.
 - Rows-mode omp can appear as `not drawn`; restarting it uses Tern's normal drawing mode.
 - Closed-window rows require an omp session file. Simul can miss a high-numbered window that closed before it saw it open.
@@ -123,7 +123,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Only a handoff to a live agent pane counts as a loop. A handoff to a shell does not.
 - Progress can lag by about three seconds. A long transcript can show `progress unavailable`.
 
-## Roster registration and phone chrome
+## Simul panes and phone chrome
 
-- Use one roster per window. An extra roster can show `one roster per window`.
-- Hiding the phone's top bar needs Tern 0.9.14 or newer. A Tern update can bring it back, leave a gap or cover the roster.
+- Use only one Simul pane per window.
+- Hiding the phone's top bar needs Tern 0.9.14 or newer. A Tern update can bring it back, leave a gap or cover Simul.

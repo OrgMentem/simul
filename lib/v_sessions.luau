@@ -221,12 +221,12 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 		table.insert(kids, U.text("ar-ses-facts", Sessions.facts(session, summary, ctx.now), "facts"))
 		local prompt = summary.prompt
 		if prompt ~= nil then
-			table.insert(kids, U.text("ar-ses-k", "Asked", "k-prompt"))
+			table.insert(kids, U.text("ar-ses-k", "First prompt", "k-prompt"))
 			table.insert(kids, U.text("ar-ses-prompt", cut(prompt, PROMPT_CHARS), "prompt"))
 		end
 		local outcome = summary.outcome
 		if outcome ~= nil then
-			table.insert(kids, U.text("ar-ses-k", "Outcome", "k-outcome"))
+			table.insert(kids, U.text("ar-ses-k", "Last reply", "k-outcome"))
 			table.insert(kids, U.div("ar-ses-outcome", { U.md(outcome, "md", ctx, { cwd = cwd }) }, "outcome"))
 		end
 		local files = summary.files
@@ -281,7 +281,6 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(rows, U.el("button", {
 			key = "more",
 			class = "ar-ses-row is-more",
-			title = "Show the next " .. tostring(math.min(left, PAGE)) .. " sessions",
 			actions = { click = "sessions-more" },
 		}, {
 			U.el("span", { class = "ar-picon", key = "i" }),
@@ -294,7 +293,7 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local current = list[sheet.sel]
 	local name = basename(extra.cwd or "")
 	local head = Sheets.head("history", name .. " · past sessions",
-		U.plural(#list, "session", "sessions") .. ", newest first; resume opens it in a new tab")
+		U.plural(#list, "session", "sessions") .. ", newest first")
 	local body = U.div("ar-ses-panes", {
 		U.div("ar-ses-list", rows, "list"),
 		-- Keyed by the selection, so a new one starts at the top of the pane.

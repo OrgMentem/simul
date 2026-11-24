@@ -2793,7 +2793,7 @@ local function jump_recent(cx: WindowCx)
 	local pane = simul.previous_agent(history, focused)
 	local target = if pane ~= nil then Model.by_pane(agents, pane) else nil
 	if target == nil then
-		cx:toast("info", "No previous agent yet: it fills as you visit agents")
+		cx:toast("info", "No previous agent yet")
 		return
 	end
 	reveal(cx, target.pane, target.session)
@@ -3261,7 +3261,7 @@ tern.command({
 
 tern.command({
 	id = "back",
-	title = "Jump back to where the last agent jump started",
+	title = "Back to the pane before the jump",
 	icon = "back",
 	keys = { BACK_KEY },
 	run = jump_back,
@@ -4056,7 +4056,7 @@ local fixture_verbs = {
 		tern.log.warn("simul: fixture open omp command", command)
 		local pane, err = fixture.verbs.open({ cwd = cwd, file = file, options = options, command = command })
 		if pane == nil then
-			return nil, err or "the fixture cannot start more agents"
+			return nil, err or "the fixture cannot open more agents"
 		end
 		return pane, nil
 	end,

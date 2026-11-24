@@ -10,7 +10,7 @@ Updating omp does not change a running session. To restart idle agents:
 4. Read the result in the notice. The restart resumes the same session with the same flags.
 
 The review skips agents that start working or waiting for input. It never adds a newly idle agent after you open the sheet.
-If Simul cannot refresh the list, it blocks confirmation. The command palette also offers restart review without opening the roster.
+If Simul cannot refresh the list, it blocks confirmation. The command palette also offers restart review without opening Simul.
 
 Simul looks for Tern's managed omp first, then checks `~/.local/bin`, `~/.bun/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, in that order.
 If the shell starts an older omp instead, check which `omp` your shell finds. See [Known limits](limits.md) for what a restart loses.
@@ -24,13 +24,13 @@ Its row stays in its activity lane with a **Bring back** icon. A parked agent ca
 2. Choose **Bring back** or press `b` to move it to a new tab in your current session and focus it.
 3. If you want to stop it instead, press `x` or choose **Close the agent**. You have time to undo the close.
 
-If the current window cannot bring it back, try the window that parked it. **Close** can still work from the roster.
+If the current window cannot bring it back, try the window that parked it. **Close** can still work from Simul.
 
 Tern can also lose a tab when two tabs open at the same moment. No window can then move that pane into a tab. For such an omp agent, **Bring back** in the first Tern window closes the pane and resumes the agent's session in a new tab. It does this only while the agent is idle, because the close would end a running turn. While the agent works, the notice says `out of reach while it works`: try again when it is idle. In another window the notice says `out of reach here`, because only the first window can tell a lost pane from one it parked itself. An omp that never finished a turn has no session to resume, so only **Close** works for it.
 
 ## An agent exited and disappeared
 
-When Tern closes its pane, the agent leaves the roster. Its session remains in history.
+When Tern closes its pane, the agent leaves Simul. Its session remains in history.
 Use the last line on the project card or its session explorer to [resume the session](../guide/find-sessions.md).
 
 ## The pane is blank but omp still runs
@@ -51,12 +51,12 @@ Closing a Tern window leaves its sessions running. Restart Tern to reopen the wi
 To find an agent without restarting:
 
 1. On the Mac, click the closed-window note. On the phone, hold the projects toggle and tap **Window N is closed: …**.
-2. Or search for `window:2` for window 2, or `window:first` for the first window. Title, project and folder also match.
-3. Check the window tag on the row. Search finds closed-window agents even when the roster does not normally list them.
+2. Or use Find. Enter `window:2` for window 2, or `window:first` for the first window. Title, project and folder also match.
+3. Check the window tag on the row. Find shows closed-window agents even when Simul does not normally list them.
 
 | Row action | What happens |
 | --- | --- |
-| **Mark as done (until its next turn)** | Moves the agent to idle until another turn ends. |
+| **Dismiss until its next turn** | Moves the agent to idle until another turn ends. |
 | **Bring here** | Closes the old pane and resumes its omp session in a new tab here. A working turn stops. |
 | **Close** | Asks for confirmation before ending the agent. |
 
@@ -67,15 +67,15 @@ These rows have no open card or card keys. They stay out of Projects, the jump q
 
 ## The counts differ between windows
 
-To combine rosters, enable [**Settings → General → List the agents of every Tern window**](../guide/settings.md).
-The setting applies to every window. The roster counts all listed agents in the lane headers and tab title.
+To see agents from every window, enable [**Settings → General → List the agents of every Tern window**](../guide/settings.md).
+The setting applies to every window. Simul counts all listed agents in the lane headers and tab title.
 
-- A tag such as `w2` or `main` names the agent's window. Open windows share search results, project entries and full cards.
+- A tag such as `w2` or `main` names the agent's window. Open windows share matches in Find, project entries and full cards.
 - You can reply, answer a dialog or act on another open window's agent. Jump opens its tab in that window.
-- New agents start in the roster's own window. The status line, jump commands and hotkey still use that window's queue.
-- Closed windows contribute rows and counts, but not full cards. Without the setting, use the closed-window note or search.
+- New agents open in the same window as Simul. The status line, jump commands and hotkey still use that window's queue.
+- Closed windows contribute rows and counts, but not full cards. Without the setting, use the closed-window note or Find.
 
-## The roster shows an error
+## Simul shows an error
 
 | Message | Meaning and next step |
 | --- | --- |
@@ -87,9 +87,9 @@ The setting applies to every window. The roster counts all listed agents in the 
 
 Only one window announces a refresh failure. A new notice means that a read succeeded and a later read failed again.
 
-## The roster, bar and notices all stop updating
+## Simul, the bar and notices all stop updating
 
-Tern can stop the part of Simul that reads agents in a window. Leave the roster open so it can detect the missing updates.
+Tern can stop the part of Simul that reads agents in a window. Leave Simul open so it can detect the missing updates.
 After about two and a half minutes without an update, Simul attempts a reload. Sleep restarts the wait; a Tern pause can extend it.
 Simul makes up to three attempts, at least ten minutes apart. If it still does not update, reload Simul in Tern.
 

@@ -1,7 +1,7 @@
 # How the queue is ordered
 
 The **needs you** lane shows which agent to visit next. The hotkey, the
-bar item, and the widget follow the same order as the roster.
+bar item, and the widget follow the same order as the Agents view.
 
 <div class="simul-diagram-wrap">
 --8<-- "docs/assets/diagrams/queue.svg"

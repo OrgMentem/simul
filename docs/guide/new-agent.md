@@ -1,12 +1,12 @@
-# Start a new agent
+# New agent
 
-In Agents, press `n` or choose **＋ new agent** (**＋** on a narrow screen).
-The form replaces the roster while you choose where omp runs and what it should do.
+In Agents, press `n` or choose **＋ New agent** (**＋** on a narrow screen).
+The form opens in Simul while you choose where omp runs and what it should do.
 
-To start in a project you already have in view, skip straight to the message:
+To open a new agent in a project you already have in view, skip straight to the message:
 press `n` in Projects, use the repo's plus button or the plus on the project's page,
 use the project card's new-agent button once you place it (the **Agents**
-layer's **New agent** fact), or choose **new agent in this project** on a card.
+layer's **New agent** fact), or choose **New agent in this project** on a card.
 
 ## Step 1: Choose where to work
 
@@ -15,16 +15,16 @@ layer's **New agent** fact), or choose **new agent in this project** on a card.
 
 Projects appear in the order you are most likely to want:
 
-1. A project that a message in the search names (see below).
+1. A project that a message in **Find a project** names (see below).
 2. The project under the cursor in Projects, when you open the form from there.
 3. Projects you pinned on their pages.
-4. The other projects, the ones you started agents in most often and most recently first.
-   Each start counts less as it gets older: after two days it counts about a third.
+4. The other projects, the ones where you opened agents most often and most recently first.
+   Each choice counts less as it gets older: after two days it counts about a third.
 
 Each card shows its mark, agent lamps, needs-you count, age and the title of the last agent to change state.
 The age is the time since the project's last activity, so the ages are not in order.
 If there is no such agent, the card shows the newest past session instead.
-On a narrow screen, the first project sits next to the search field, and the list opens at that end.
+On a narrow screen, the first project sits next to **Find a project**, and the list opens at that end.
 Scroll up for the others.
 
 When you search, the best match comes first:
@@ -37,15 +37,15 @@ When a Focus is on, the list shows the projects in its areas only.
 A search also finds the other projects and lists them after the ones in the Focus.
 
 If you enter a full path or `~/` path that matches no project, choose
-**start in &lt;path&gt;**. The folder must already exist. To create a folder, use **New project** instead.
+**New agent in &lt;path&gt;**. The folder must already exist. To create a folder, use **New project** instead.
 
-If you type your message into the search by mistake, keep typing. When the
+If you type your message into **Find a project** by mistake, keep typing. When the
 text matches no project or folder and does not start with `/` or `~`, all projects reappear.
 Choose a project to carry the text into the message, on a new line after any existing text.
 **New project** and **Temp, no project** also keep it.
 If the message names one project as a whole word, for example "fix the release tests",
 that project is selected, and `Enter` opens the message screen there with your text.
-Nothing is sent until you start the agent on that screen.
+Nothing is sent until you open the new agent on that screen.
 If it names one project in the Focus and others that the Focus hides, the one in the Focus is selected.
 If it names two projects in the Focus, nothing is selected.
 Otherwise `Enter` alone does not guess the project:
@@ -55,13 +55,13 @@ Press `Esc` to clear a search. Press it again or choose `←` to close the list.
 
 ### How well the order guesses
 
-Each time the form starts an agent, Simul notes how you used the list
+Each time the form opens a new agent, Simul notes how you used the list
 and where the card you picked was, in `new-agent-picks.jsonl` in its data folder
 (`~/Library/Application Support/Tern/plugin-data/simul`).
-The file keeps the newest 1,000 starts, with no folder names and no text.
+The file keeps the newest 1,000 choices, with no folder names and no text.
 It shows how often the project you wanted was the first card.
 
-### Start a new project
+### New project
 
 1. Choose **New project** or press `Ctrl+Option+N`.
 2. Enter a name. Simul previews the folder, using lowercase letters and dashes for a plain name.
@@ -76,11 +76,11 @@ To set `SIMUL_ROOTS`, separate the folder paths with colons.
 
 To specify the location yourself, enter a path starting with `/` or `~/`.
 Use a folder name other than `.`, `..`, `/`, `~` or `~name`.
-Simul creates the folder but refuses to start if the folder already exists and contains anything except `.git`.
+Simul creates the folder but does not open the new agent if the folder already exists and contains anything except `.git`.
 
 Choose `←` on the message screen to change the name. In the name field, `←` or `Esc` returns to the project list.
 
-### Start without a project
+### New agent without a project
 
 Choose **Temp, no project** or press `Ctrl+Option+T`. This opens the message
 screen with a **No project** tag. The agent works in a separate folder under
@@ -88,7 +88,7 @@ screen with a **No project** tag. The agent works in a separate folder under
 
 ## Step 2: Enter the first message
 
-![The message and start options for a project](../assets/screenshots/new-agent-message.png)
+![The first message and options for a new agent](../assets/screenshots/new-agent-message.png)
 ![First message for a new project](../assets/screenshots/new-agent-project.png)
 
 Check the project and directory above the composer. The details also show
@@ -96,12 +96,12 @@ the needs-you count, up to five running agents and up to three past sessions.
 To continue existing work instead, open an agent or [resume a past session](find-sessions.md). This closes the form.
 
 1. Enter the first message. You can paste images. The field grows and then scrolls as you type.
-2. Choose any start options in the composer's bar.
+2. Choose any options for the new agent in the composer's bar.
 3. Choose the round send button. The message also follows [**Settings → General → Return key**](settings.md).
 
 | Option | What it does |
 | --- | --- |
-| **Worktree** | Starts in a separate linked worktree that omp manages. Available for existing projects only. Toggle with `Ctrl+Option+W`. |
+| **Worktree** | Opens the new agent in a separate linked worktree that omp manages. Available for existing projects only. Toggle with `Ctrl+Option+W`. |
 | **git init** | Initializes a Git repository for a new project. It starts on. Tap it or press `Ctrl+Option+G` to turn it off. |
 | **Model** | Cycles through **default** and your configured **slow**, **plan** and **smol** roles. The chevron opens a picker with roles and available models grouped by provider. |
 | **Thinking** | Tap the effort symbol to cycle through **auto**, **off**, **low**, **medium**, **high**, **xhigh** and **max**. **Auto** keeps the role's thinking level; an explicit choice overrides it. |
@@ -112,15 +112,15 @@ The dock shows your omp shortcuts for model and thinking. Model roles refresh on
 
 To return to step 1, choose `←` or the project tile in the composer's bar.
 A fresh `Backspace` in an empty message also goes back. `Esc` closes the form.
-On the [phone](phone.md), the same form starts the agent on your Mac.
+On the [phone](phone.md), the same form opens the new agent on your Mac.
 
 ## After you send
 
-The send button pulses while the start is pending. On success, the form closes
-and the new card appears. The roster keeps focus. The agent opens in a new tab
+The send button pulses while Simul opens the new agent. On success, the form closes
+and the new card appears. Simul keeps focus. The agent opens in a new tab
 in the session with the most agents in that directory, or in your current session if none exists.
 
-If the form says **could not start**, it keeps your project and message.
+If the form says **Could not open the new agent**, it keeps your project and message.
 Read the reason above the field. Check the folder path, its contents and whether Git can initialize it.
 If Tern refuses the first message, Simul closes the new tab.
 If omp refuses it after the form closes, a notice gives omp's reason.

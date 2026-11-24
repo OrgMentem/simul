@@ -25,9 +25,9 @@ they use the warning tone if an agent needs you and the muted tone when clear.
 
 ## Go to an agent
 
-Click the widget to go to the first agent. With an empty queue, it opens the roster.
+Click the widget to go to the first agent. With an empty queue, it opens Simul.
 In Tern 0.9.27, hover for up to six agents with their reasons and cache times.
-Choose **Go to** beside an agent to jump directly to it.
+Choose **Jump** beside an agent to jump directly to it.
 The card shows the first agent's cache and lifetime, the queue order, how
 many more agents need you, and the working and idle counts. Older clients
 show the queue details in a tooltip.

@@ -2236,6 +2236,9 @@ export type ViewCtx = {
 	now_ms: number?,
 	detail: Detail?,
 	logos: { [string]: string }?,
+	-- Apple's Focus symbols as image blob ids by SF Symbol name, made by the
+	-- roster (lib/focus_symbols.luau) for the looks the focus file names.
+	focus_symbols: { [string]: string }?,
 	-- SIMUL_ROOTS as the roster reads it (the settings row's hint).
 	roots_env: string?,
 	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), read by the

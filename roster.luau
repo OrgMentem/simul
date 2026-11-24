@@ -141,6 +141,7 @@ type Roster = {
 	-- (os.time; sync_acks).
 	lost_seen: { key: string, at: number, last: number }?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	focus_symbol_blobs: { [string]: string | false }, -- SF Symbol name -> its image blob id (lib/focus_symbols.luau); false: no image
 	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open or Health or Context is on
 	probes_sig: string?, -- what Page.poll last saw of them
 	probes_look: number?, -- the second the Health and Context layers last read them (os.time)
@@ -640,6 +641,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 end
 
 local ProjectPng = require("./lib/project_png")
+local FocusSymbols = require("./lib/focus_symbols")
 
 local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
 	-- Each saved PNG has one cached id. An inactive file needs no disk read.
@@ -6297,6 +6299,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		tap = nil,
 		failed_full = nil,
 		logo_blobs = {},
+		focus_symbol_blobs = {},
 		image_blobs = {},
 		arrived_at = {},
 		arrival = require("./lib/arrival").new(),
@@ -6482,6 +6485,10 @@ tern.block.define("roster", {
 		end
 		local restore_ready = roster.started
 		ctx.logos = logo_ids(roster, cx)
+		if ctx.settings.domain_focus then
+			local focus_list = ctx.raw_list or ctx.list
+			ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
+		end
 		ctx.images = image_ids(roster, cx)
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
 		recent(roster, ctx)

@@ -16,6 +16,10 @@
 /* base.css draws every roster svg.ico at 14px; a smaller badge icon box would
    leave its glyph 14px wide from the box's top-left, so it sat low and right. */
 .sf-region .ar-fbadge .sf-icon svg.ico { width: 100%; height: 100%; }
+/* Apple's symbol (lib/focus_symbols.luau): a white SVG over the tint. It
+   passes the tap to its control, not Tern's zoom. */
+.ar-fbadge .sf-image { width: 60%; height: 60%; pointer-events: none; }
+.ar-fbadge .sf-img-frame { width: 100%; height: 100%; border-radius: 0; box-shadow: none; background: none; pointer-events: none; }
 .ar-fbadge.is-missing { opacity: 0.55; }
 
 /* Matrix: plain area names stay fixed while the mode columns scroll.

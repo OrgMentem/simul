@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.228.0
+
+- **Focus badges use Apple's own symbols.** Sleep shows the bed, Work
+  the lanyard card, Study the cap, Do Not Disturb the moon: the same SF
+  Symbol macOS draws, white on the Focus tint, in the Areas menu and in
+  Settings › Focus. Simul carries the Focus picker's symbols and those of
+  the built-in modes (59 in all);
+  `tools/focus-symbols/build` makes them again from the Mac's own outlines
+  after a macOS update. Any other symbol shows the compass.
+
 ## Changes in 0.227.7
 
 - **A Focus mapped to no area shows every agent with no note.** Sleep or

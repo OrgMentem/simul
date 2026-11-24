@@ -57,7 +57,9 @@ local AreasEditor = require("./areas_editor")
 
 local F = {}
 
--- Apple names map to the nearest Tern glyph and a theme colour, not a palette.
+-- Apple's tint names map to theme colours, not a palette. Apple's symbols
+-- draw as themselves (lib/focus_symbols.luau); a symbol without an image
+-- shows the neutral compass.
 F.TINTS = {
 	systemTealColor = "ansi6", systemCyanColor = "ansi14", systemMintColor = "ansi14",
 	systemIndigoColor = "ansi4", systemBlueColor = "ansi12", systemPurpleColor = "ansi5",
@@ -65,33 +67,27 @@ F.TINTS = {
 	systemYellowColor = "ansi11", systemGreenColor = "ansi2", systemBrownColor = "ansi3",
 	systemGrayColor = "neutral",
 } :: { [string]: string }
-F.SYMBOLS = {
-	["person.lanyardcard.fill"] = "laptop", ["person.fill"] = "user",
-	["graduationcap.fill"] = "brain", ["book.fill"] = "brain",
-	["bed.double.fill"] = "power", ["moon.fill"] = "moon",
-	["car.fill"] = "compass", ["figure.run"] = "footprints",
-	["gamecontroller.fill"] = "sparkle", ["lightbulb.fill"] = "lightbulb",
-	["waveform"] = "wave",
-} :: { [string]: string }
 F.GLYPH = "compass"
 
-export type Mode = { name: string, icon: string, tone: string }
+export type Mode = { name: string, symbol: string?, tone: string }
 
 function F.mode_of(name: string, focus: C.Focus?): Mode
 	local look = if focus ~= nil and focus.looks ~= nil then focus.looks[name] else nil
 	return {
 		name = name,
-		icon = (if look ~= nil and look.symbol ~= nil then F.SYMBOLS[look.symbol] else nil) or F.GLYPH,
+		symbol = if look ~= nil then look.symbol else nil,
 		tone = (if look ~= nil and look.tint ~= nil then F.TINTS[look.tint] else nil) or "neutral",
 	}
 end
 
 -- Every mode badge uses this one node. Callers gate the entire surface.
-function F.badge(mode: Mode, class: string?): any
+-- `symbols`: the roster's blob ids by SF Symbol name (ctx.focus_symbols).
+function F.badge(mode: Mode, class: string?, symbols: { [string]: string }?): any
+	local blob = if mode.symbol ~= nil and symbols ~= nil then symbols[mode.symbol] else nil
 	return U.el("span", {
 		key = "badge", class = "ar-fbadge ar-ft-" .. mode.tone .. (if class ~= nil then " " .. class else ""),
 		title = mode.name,
-	}, { U.icon(mode.icon) })
+	}, { if blob ~= nil then U.node("image", { blob = blob }) else U.icon(F.GLYPH) })
 end
 
 export type Column = { mode: Mode, areas: { [string]: boolean }, missing: boolean, empty: boolean, current: boolean }
@@ -166,7 +162,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		if col.missing then table.insert(marks, U.icon("warn")) end
 		if col.empty then table.insert(marks, U.icon("eye")) end
 		local cells: { any } = { U.div("ar-fmap-head", {
-			F.badge(badge, if col.missing then "is-missing" else nil),
+			F.badge(badge, if col.missing then "is-missing" else nil, ctx.focus_symbols),
 			U.text("ar-fmap-mode", col.mode.name, "name"),
 			U.div("ar-fmap-marks", marks, "marks"),
 		}, "head") }

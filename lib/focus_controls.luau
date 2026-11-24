@@ -33,7 +33,7 @@ local function mode(view: any): any
 	if view.file.mode ~= nil then return Identity.mode_of(view.file.mode, view.file) end
 	local names = view.file.direct or view.file.view or {}
 	local label = if #names > 3 then names[1] .. ", " .. names[2] .. " +" .. tostring(#names - 2) else table.concat(names, ", ")
-	return { name = label, icon = Identity.GLYPH, tone = "neutral" }
+	return { name = label, tone = "neutral" }
 end
 
 local function follow_present(view: any): boolean
@@ -123,7 +123,7 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 	for _, part in parts do
 		local label = if part == "follow" then "Follow Focus" elseif part == "all" then "All" else "Choose"
 		local kids = {}
-		if part == "follow" then table.insert(kids, Identity.badge(mode(view))) end
+		if part == "follow" then table.insert(kids, Identity.badge(mode(view), nil, ctx.focus_symbols)) end
 		table.insert(kids, U.text("ar-fc-label", label, "label"))
 		-- No warning in the lens: it squeezed "All" to an ellipsis on a phone.
 		if part == "all" and counts.hidden > 0 then

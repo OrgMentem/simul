@@ -139,6 +139,8 @@
    in its lane's colour, and a zero shows none. */
 @media (max-width: 520px) {
 	.ar-app.ar-app .ar-row .ar-row-lane > .ar-row-half { position: relative; overflow: visible; padding: 0 14px; }
+	/* The projects toggle's word takes less side room than a count's half. */
+	.ar-app.ar-app .ar-row .ar-row-pt > .is-on { padding: 0 10px; }
 	.ar-app.ar-app .ar-row .ar-row-lane > .ar-row-half > .ar-row-n, .ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-need { position: absolute; top: -3px; right: -1px; z-index: 1; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border: 2px solid var(--ar-surface); border-radius: 9px; background: var(--t3); color: var(--ar-surface); font: 700 10px/13px var(--sans); text-align: center; }
 	/* The eye's count of agents out of view that need you: a warning badge. */
 	.ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-need { justify-content: center; background: var(--sf-c-warning); }

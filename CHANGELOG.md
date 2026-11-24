@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.224.1
+
+- **✱ no longer runs into ＋ on the phone** (user, 2026-11-24, after
+  0.223.2). The lane toggle could shrink below its halves, so with find's
+  wider eye its ✱ half slid under ＋. Now the lane toggle keeps its width and
+  only the projects toggle gives way: its lit word has 10 px side room (was
+  14) and ends in an ellipsis when the row is still too narrow. At 402 px
+  "by Area" shows whole; at 360 px it shrinks to "b…".
+
 ## Changes in 0.224.0
 
 - **A search in the new-agent form puts the best match first** (user,

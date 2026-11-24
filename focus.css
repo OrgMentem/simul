@@ -73,10 +73,9 @@
 .ar-fc-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-app .ar-row .ar-fbadge { width: 16px; height: 16px; }
 .ar-app .ar-row .ar-fbadge .sf-icon { width: 10px; height: 10px; color: inherit; }
-.ar-fc-eye, .ar-fc-warning, .ar-fc-need { display: flex; flex: none; align-items: center; gap: 3px; }
-.ar-fc-warning { color: var(--t3); }
+.ar-fc-eye, .ar-fc-need { display: flex; flex: none; align-items: center; gap: 3px; }
 .ar-fc-need { color: var(--sf-c-warning); font: 600 12px/1 var(--sans); }
-.ar-app .ar-fc-scope > .sf-icon, .ar-app .ar-fc-warning .sf-icon { width: 11px; height: 11px; color: var(--t3); }
+.ar-app .ar-fc-scope > .sf-icon { width: 11px; height: 11px; color: var(--t3); }
 .ar-app .ar-fc-need .sf-icon { width: 12px; height: 12px; }
 .ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
 .ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }

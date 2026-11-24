@@ -82,8 +82,9 @@ check("Edit mapping opens Focus settings",calls[#calls-1][1]=="sheet-settings" a
 for _,bad in {"unmapped","domains"} do
 	r.focus_override=nil; list.focus={mode=if bad=="unmapped" then "Work" else nil,view=nil,how=bad,direct=if bad=="domains" then {"missing"} else nil,unknown=if bad=="domains" then {"missing"} else nil}
 	ctx=refresh(); r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
-	check(bad.." eye warns without count",#Fake.by_class(VM.eye(ctx,true,false),"ar-fc-warning")==1 and #Fake.by_class(VM.eye(ctx,true,false),"ar-fc-need")==0)
-	check(bad.." lens warns",#Fake.by_class(VM.panel(ctx),"ar-fc-warning")==1)
+	check(bad.." eye has no warning",#Fake.by_class(VM.eye(ctx,true,false),"ar-fc-warning")==0 and #Fake.by_class(VM.eye(ctx,true,false),"ar-fc-need")==0)
+	check(bad.." lens has no warning",#Fake.by_class(VM.panel(ctx),"ar-fc-warning")==0 and #Fake.by_class(VM.panel(ctx),"ar-fc-seg")==3)
+	check(bad.." Edit mapping warns",Fake.has_class(Fake.by_key(VM.panel(ctx),"map"),"is-warn"))
 	for _,row in r.focus_counts.areas do check(bad.." row in view",row.in_view) end
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true; r.ui.layers_open=true

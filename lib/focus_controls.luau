@@ -58,15 +58,14 @@ local function words(view: any, counts: any): string
 end
 F.words = words
 
--- The eye's marks after its words: the focus file names no known area, or
--- agents out of view need you (their count).
+-- The eye's mark after its words: agents out of view that need you (their
+-- count). A Focus that maps to no area gets no mark here: every agent shows,
+-- so it is low risk (user, 2026-11-25: "i dont think it should be shown on
+-- the navbar at all"); the menu's Edit mapping carries it.
 function F.marks(ctx: any): { any }
 	if not F.ready(ctx) then return {} end
-	local counts, view = ctx.focus_counts, ctx.focus_view
-	if view.kind == "follow" and F.unresolved(view) then
-		return { U.div("ar-fc-warning", { U.icon("warn") }, "warning") }
-	elseif counts.need > 0 then
-		return { U.div("ar-fc-need", { U.icon("eye-off"), U.text("", tostring(counts.need), "count") }, "need") }
+	if ctx.focus_counts.need > 0 then
+		return { U.div("ar-fc-need", { U.icon("eye-off"), U.text("", tostring(ctx.focus_counts.need), "count") }, "need") }
 	end
 	return {}
 end
@@ -122,7 +121,7 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		local kids = {}
 		if part == "follow" then table.insert(kids, Identity.badge(mode(view))) end
 		table.insert(kids, U.text("ar-fc-label", label, "label"))
-		if part == "follow" and F.unresolved(view) then table.insert(kids, U.div("ar-fc-warning", { U.icon("warn") }, "warning")) end
+		-- No warning in the lens: it squeezed "All" to an ellipsis on a phone.
 		if part == "all" and counts.hidden > 0 then
 			table.insert(kids, U.div("ar-fc-hidden", { U.icon("eye-off"), U.text("", tostring(counts.hidden), "count") }, "hidden"))
 		end
@@ -146,7 +145,10 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		U.div("ar-fc-lens", lens, "lens"),
 		-- ⓘ's text hangs from it (lib/info.luau), over the rows however far they scroll.
 		require("./info").mark(ui, "areas", "About shown areas", info(view), { keep = not plain }),
-		control("map", "ar-fc-info ar-vm-map" .. (if cur == #rows + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
+		-- Edit mapping, the fix, shows the warning when the Focus or the
+		-- focus file maps to no known area; its size never changes.
+		control("map", "ar-fc-info ar-vm-map" .. (if F.unresolved(view) then " is-warn" else "") .. (if cur == #rows + 1 then " is-cur" else ""),
+			"Edit mapping (Settings › Focus)" .. (if F.unresolved(view) then ": the Focus maps to no area" else ""), "fc-map", { U.icon(if F.unresolved(view) then "warn" else "sliders") }, nil, plain),
 	}, "top")
 	local list = if plain then U.div("ar-fc-list", rows, "list") else U.keep_scroll("ar-fc-list", rows, "list", true)
 	return top, list

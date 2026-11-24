@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.227.5
+
+- **A Focus that maps to no area warns only on Edit mapping.** The eye in
+  the navbar shows no warning at any width: every agent still shows, so
+  the risk is low. In the Areas menu the warning left the Follow Focus tab,
+  where it squeezed “All” to an ellipsis on a phone; Edit mapping, the fix,
+  now shows it in place of its sliders icon.
+
 ## Changes in 0.227.4
 
 - **On a phone, the eye's warning sits in its corner.** The mark that

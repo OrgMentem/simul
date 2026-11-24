@@ -101,10 +101,43 @@ local function outside(ctx: C.ViewCtx, all: { Project }): { Project }
 	return out
 end
 
+-- Whether `needle` starts a word of `hay` (both lower case): at its start or
+-- after a character that is no letter or digit ("plug" in "tern-plugins").
+local function starts_word(hay: string, needle: string): boolean
+	local from = 1
+	while true do
+		local i = string.find(hay, needle, from, true)
+		if i == nil then return false end
+		if i == 1 or string.match(string.sub(hay, i - 1, i - 1), "%w") == nil then return true end
+		from = i + 1
+	end
+end
+
+-- How well a project answers a search `q` (lower case, not empty): 4 its
+-- name or display name starts with it, 3 a word in one does, 2 one holds it,
+-- 1 only its folder does, which counts only for a query with a `/` (`work`
+-- found every folder under /work); 0 no match. A typed path (`path`) never
+-- matches a display name, so a label cannot redirect it.
+local function fit(project: Project, q: string, path: boolean): number
+	local names = { string.lower(project.name) }
+	if not path and project.label ~= nil then table.insert(names, string.lower(project.label)) end
+	local best = 0
+	for _, name in names do
+		if string.sub(name, 1, #q) == q then return 4 end
+		if starts_word(name, q) then
+			best = 3
+		elseif best < 2 and string.find(name, q, 1, true) ~= nil then
+			best = 2
+		end
+	end
+	if best == 0 and string.find(q, "/", 1, true) ~= nil and string.find(string.lower(project.cwd), q, 1, true) ~= nil then
+		best = 1
+	end
+	return best
+end
+
 local function matches(project: Project, q: string, path: boolean): boolean
-	return q == "" or string.find(string.lower(project.name), q, 1, true) ~= nil
-		or (not path and project.label ~= nil and string.find(string.lower(project.label), q, 1, true) ~= nil)
-		or string.find(string.lower(project.cwd), q, 1, true) ~= nil
+	return q == "" or fit(project, q, path) > 0
 end
 
 -- Whether `query` is a message typed too early: text that names no project and
@@ -142,19 +175,21 @@ local function word_in(hay: string, needle: string): boolean
 end
 
 -- The one project a message names as a word ("fix the release tests" names
--- release); nil for none or several.
+-- release). One in view wins over any a Focus hides ("rumen notes" picks
+-- rumen when only notes is hidden); two at one level pick none.
 local function named_in(pool: { { Project } }, query: string): Project?
 	local q = string.lower(query)
-	local found: Project? = nil
 	for _, projects in pool do
+		local found: Project? = nil
 		for _, project in projects do
 			if word_in(q, string.lower(project.name)) or (project.label ~= nil and word_in(q, string.lower(project.label))) then
 				if found ~= nil and (found :: Project).cwd ~= project.cwd then return nil end
 				found = project
 			end
 		end
+		if found ~= nil then return found end
 	end
-	return found
+	return nil
 end
 
 -- The project a message typed into the search names: the pick is made (the
@@ -175,27 +210,36 @@ local function form_sheet(ctx: C.ViewCtx): any?
 	return nil
 end
 
--- The rows in step 1's order: the project a message names, then the project
--- the form opened on (`first`: the projects view's cursor), then pinned
--- projects, then the rest as `projects` has them; projects a Focus hides
--- (only a search lists them) after all those in view.
-local function ordered(ctx: C.ViewCtx, rows: { Project }, named: Project?, hidden: { [string]: boolean }): { Project }
+-- The rows in step 1's order: the project a message names; then those in
+-- view before those a Focus hides (only a search lists them); then, for a
+-- search, the best match (`fit`); then the project the form opened on
+-- (`first`: the projects view's cursor), pinned projects, and the rest as
+-- `projects` has them.
+local function ordered(ctx: C.ViewCtx, rows: { Project }, named: Project?, hidden: { [string]: boolean }, fits: { [string]: number }): { Project }
 	local sheet = form_sheet(ctx)
 	local first: string? = if sheet ~= nil then sheet.first else nil
 	local pins = if ctx.settings ~= nil then ctx.settings.pins else nil
 	local place: { [string]: number } = {}
-	local function tier(p: Project): number
-		if named ~= nil and p.cwd == named.cwd then return 4 end
-		local pinned = pins ~= nil and pins[p.name] == true
-		if hidden[p.cwd] then return if pinned then -1 else -2 end
-		return if p.cwd == first then 3 elseif pinned then 2 else 0
-	end
 	for i, project in rows do place[project.cwd] = i end
+	local function key(p: Project): { number }
+		return {
+			if named ~= nil and p.cwd == named.cwd then 1 else 0,
+			if hidden[p.cwd] then 0 else 1,
+			fits[p.cwd] or 0,
+			if p.cwd == first then 1 else 0,
+			if pins ~= nil and pins[p.name] == true then 1 else 0,
+			-place[p.cwd],
+		}
+	end
+	local keys: { [string]: { number } } = {}
+	for _, project in rows do keys[project.cwd] = key(project) end
 	local out = table.clone(rows)
 	table.sort(out, function(a: Project, b: Project): boolean
-		local ta, tb = tier(a), tier(b)
-		if ta ~= tb then return ta > tb end
-		return place[a.cwd] < place[b.cwd]
+		local ka, kb = keys[a.cwd], keys[b.cwd]
+		for i = 1, #ka do
+			if ka[i] ~= kb[i] then return ka[i] > kb[i] end
+		end
+		return false
 	end)
 	return out
 end
@@ -207,6 +251,7 @@ function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 	local all = NewAgent.projects(ctx)
 	local others = outside(ctx, all)
 	local hidden: { [string]: boolean } = {}
+	local fits: { [string]: number } = {}
 	for _, project in all do
 		if matches(project, q, path) then table.insert(rows, project) end
 	end
@@ -218,15 +263,17 @@ function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 				hidden[project.cwd] = true
 			end
 		end
+		for _, project in rows do fits[project.cwd] = fit(project, q, path) end
 	end
 	if #rows == 0 and path then table.insert(rows, custom(query)) end
 	local named: Project? = nil
 	if #rows == 0 and carries({ all, others }, query) then
 		rows = table.clone(all)
+		fits = {}
 		named = named_in({ all, others }, query)
 		if named ~= nil and table.find(rows, named) == nil then table.insert(rows, named) end
 	end
-	return ordered(ctx, rows, named, hidden)
+	return ordered(ctx, rows, named, hidden, fits)
 end
 
 function NewAgent.project(ctx: C.ViewCtx, cwd: string): Project?
@@ -318,10 +365,34 @@ local function to_message(extra: any, cwd: string, fresh: any?)
 	extra.error = nil
 end
 
+-- What a pick from step 1 was, for lib/new_picks.luau: how the list was
+-- used (`list` no search, `search`, `named` a message naming a project,
+-- `message` a message and an arrow or a tap, `path` a typed folder), where
+-- the picked card sat (`rank` of `of`), and whether the projects view's
+-- cursor led the list (`cursor`).
+local function pick_of(ctx: C.ViewCtx, extra: any, cwd: string): { [string]: any }
+	local query = extra.filter.text
+	local rows = NewAgent.rows(ctx, query)
+	local rank: number? = nil
+	for i, project in rows do
+		if project.cwd == cwd then rank = i; break end
+	end
+	local how = if string.match(query, "^%s*$") ~= nil then "list"
+		elseif NewAgent.named(ctx, query) ~= nil then "named"
+		elseif NewAgent.carrying(ctx, query) then "message"
+		elseif rank ~= nil and rows[rank].custom then "path"
+		else "search"
+	local cursor = extra.first ~= nil and rows[1] ~= nil and rows[1].cwd == extra.first
+	return { how = how, rank = rank, of = #rows, cursor = if cursor then true else nil }
+end
+
 function NewAgent.select(sheet: C.Sheet, ctx: C.ViewCtx, cwd: string)
 	local extra = sheet :: any
 	if extra.pending ~= nil or NewAgent.project(ctx, cwd) == nil then return end
-	if extra.step == 1 and extra.filter ~= nil then take_message(sheet, ctx) end
+	if extra.step == 1 and extra.filter ~= nil then
+		extra.pick = pick_of(ctx, extra, cwd)
+		take_message(sheet, ctx)
+	end
 	to_message(extra, cwd, nil)
 end
 
@@ -374,6 +445,7 @@ function NewAgent.finish_name(sheet: C.Sheet, root: string): boolean
 	local typed = string.match(extra.filter.text, "^%s*(.-)%s*$") :: string
 	TextEdit.set(extra.filter, "")
 	to_message(extra, cwd, { kind = "project", cwd = cwd, name = typed, git = true })
+	extra.pick = { how = "project" }
 	return true
 end
 
@@ -384,6 +456,7 @@ function NewAgent.begin_temp(sheet: C.Sheet, ctx: C.ViewCtx, stamp: string)
 	take_message(sheet, ctx)
 	local cwd = NewFolder.temp(stamp)
 	to_message(extra, cwd, { kind = "temp", cwd = cwd, name = "temp", git = false })
+	extra.pick = { how = "temp" }
 end
 
 -- The first arrow over a message typed into the search only chooses a project
@@ -431,7 +504,10 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt:
 	-- goes to the first card, where `first` puts the project.
 	NewAgent.back(sheet, ctx)
 	if sheet.first ~= nil then sheet.sel = 1 end
-	if direct == true and cwd ~= nil and cwd ~= "" then NewAgent.select(sheet, ctx, cwd) end
+	if direct == true and cwd ~= nil and cwd ~= "" then
+		NewAgent.select(sheet, ctx, cwd)
+		sheet.pick = { how = "direct" }
+	end
 	if prompt ~= nil then TextEdit.set(sheet.form.prompt, prompt) end
 	return sheet
 end

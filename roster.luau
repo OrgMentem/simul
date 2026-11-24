@@ -1875,6 +1875,8 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 			if extra ~= nil and extra.pending == id then
 				if status == "done" then
+					-- Where the picked card sat (lib/new_picks.luau).
+					require("./lib/new_picks").record(tern, extra.pick, os.time())
 					leave_new(roster)
 				else
 					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()

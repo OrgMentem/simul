@@ -107,6 +107,37 @@ do
 	check("a search finds a hidden project after those in view", #found == 3 and found[3].name == "Alder")
 	check("a hidden project's name is a search, not a message", not NewAgent.carrying(focused, "alder"))
 	check("a hidden project keeps its context", not NewAgent.project(focused, "/work/alder").custom)
+	check("a message naming one project in view and one hidden picks the one in view", NewAgent.named(focused, "move alpha into alder").name == "Alpha")
+	check("a message naming only a hidden project picks it", NewAgent.named(focused, "tidy alder") ~= nil and NewAgent.named(focused, "tidy alder").name == "Alder")
+end
+do
+	-- A search lists the name that starts with it, then a word that does, then any name that holds it.
+	local search = { list = { agents = {}, places = {
+		{ name = "replugged", cwd = "/work/replugged" },
+		{ name = "tern-plugins", cwd = "/work/tern-plugins" },
+		{ name = "plugkit", cwd = "/work/plugkit" },
+	} }, now = 1000 }
+	local found = NewAgent.rows(search, "plug")
+	check("a search orders by how well the name matches", #found == 3 and found[1].name == "plugkit" and found[2].name == "tern-plugins" and found[3].name == "replugged")
+	check("a word with no slash does not match folders", NewAgent.carrying(search, "work") and #NewAgent.rows(search, "/work") == 3)
+end
+do
+	-- The pick each start records (lib/new_picks.luau): how the list was used and where the card sat.
+	local function picked(query, cwd)
+		local sheet = NewAgent.create(ctx)
+		TextEdit.set(Route.extra(sheet).filter, query)
+		NewAgent.select(sheet, ctx, cwd)
+		return Route.extra(sheet).pick
+	end
+	local list = picked("", "/work/gamma")
+	check("a pick from the list records its card's place", list.how == "list" and list.rank == 3 and list.of == 3)
+	local named = picked("fix the gamma tests", "/work/gamma")
+	check("a pick a message named records named, first", named.how == "named" and named.rank == 1)
+	check("a searched pick records search", picked("gam", "/work/gamma").how == "search")
+	check("a typed folder records path", picked("/new/place", "/new/place").how == "path")
+	check("a project's plus records direct", Route.extra(NewAgent.create(ctx, "/work/alpha", true)).pick.how == "direct")
+	local Picks = require("../lib/new_picks")
+	check("the picks file keeps its newest lines", Picks.append("a\nb\nc\n", "d", 3) == "b\nc\nd\n" and Picks.append("", "a", 3) == "a\n")
 end
 for _, direction in { -1, 1 } do
 	check("grid cursor moves one card " .. direction, NewAgent.move(2, direction, 4) == 2 + direction)

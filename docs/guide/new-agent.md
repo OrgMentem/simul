@@ -27,6 +27,12 @@ If there is no such agent, the card shows the newest past session instead.
 On a narrow screen, the first project sits next to the search field, and the list opens at that end.
 Scroll up for the others.
 
+When you search, the best match comes first:
+a name that starts with the text, then a name with a word that starts with it
+(`plug` finds `tern-plugins`), then a name that contains it anywhere.
+A search matches a project's folder only when it contains a `/`,
+so `work` does not find every project under `/work`, but `/work/` does.
+
 When a Focus is on, the list shows the projects in its areas only.
 A search also finds the other projects and lists them after the ones in the Focus.
 
@@ -40,10 +46,20 @@ Choose a project to carry the text into the message, on a new line after any exi
 If the message names one project as a whole word, for example "fix the release tests",
 that project is selected, and `Enter` opens the message screen there with your text.
 Nothing is sent until you start the agent on that screen.
+If it names one project in the Focus and others that the Focus hides, the one in the Focus is selected.
+If it names two projects in the Focus, nothing is selected.
 Otherwise `Enter` alone does not guess the project:
 press an arrow key first to select the first project, or tap the one you want.
 
 Press `Esc` to clear a search. Press it again or choose `←` to close the list.
+
+### How well the order guesses
+
+Each time the form starts an agent, Simul notes how you used the list
+and where the card you picked was, in `new-agent-picks.jsonl` in its data folder
+(`~/Library/Application Support/Tern/plugin-data/simul`).
+The file keeps the newest 1,000 starts, with no folder names and no text.
+It shows how often the project you wanted was the first card.
 
 ### Start a new project
 

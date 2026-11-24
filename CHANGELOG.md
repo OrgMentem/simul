@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.224.0
+
+- **A search in the new-agent form puts the best match first** (user,
+  2026-11-24: "do 2,3,4"). A name that starts with the text comes first,
+  then a name with a word that starts with it (`plug` finds `tern-plugins`),
+  then a name that holds it; a Focus's hidden projects still come after
+  the ones in it. A project's folder matches only a search with a `/`:
+  `work` used to find every project under `/work`, and now is a word (a
+  message, if no name holds it).
+- **A message that names one project in the Focus and one it hides picks
+  the one in the Focus** ("rumen notes" picks rumen when only notes is
+  hidden); a message that names only hidden projects picks the one it
+  names. Two names in the Focus still pick nothing.
+- **Each start records where its card sat.** `new-agent-picks.jsonl` in
+  Simul's data folder gets one line per agent the form starts: how step 1
+  was used (list, search, named, message, path, direct, new project,
+  temp), the picked card's place and the list's length, and whether the
+  projects view's cursor led it; no folder names, no text, the newest
+  1,000 lines. `tools/new-picks [FILE] [DAYS]` prints how often the pick
+  was the first card, in the first three and in the first six.
+
 ## Changes in 0.223.2
 
 - **The phone's eye has room in find's pill** (user, 2026-11-24: "the eye

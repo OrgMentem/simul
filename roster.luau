@@ -95,6 +95,12 @@ type Roster = {
 	pane: number,
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
+	-- Cards by project ⇄ cards by layer replace most of the body. The render
+	-- after the tap keeps the body it last drew (`body`) so the phone gets a
+	-- small patch and lights the toggle at once; the next draws the new cards
+	-- (`pivot_hold`, the `pivot` act).
+	body: any?,
+	pivot_hold: { body: any, n: number }?,
 	-- A layer whose sheet opened or changed (lib/v_layer_sheet.luau): the
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
@@ -5693,6 +5699,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- from Agents it opens Projects in that pivot (the row's projects
 		-- toggle).
 		if value == "project" or value == "layer" then
+			local was = if ui.pivot == "layer" then "layer" else "project"
 			ui.pivot = value
 			-- Cards by layer have no project sort: its list goes with its chip.
 			if value == "layer" then ui.vm_sort_open = nil end
@@ -5701,9 +5708,28 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if value == "layer" and ui.open_in_projects == true then
 				ui.open_in_projects = nil
 			end
+			-- From Projects, the tap's own render keeps the cards it drew and
+			-- changes only the toggle; the new cards follow PIVOT_HOLD_MS later
+			-- (user, 2026-11-24: the Area/Layer toggle lagged on the iPhone
+			-- where the lane toggle did not: a lane tap changes a few classes,
+			-- a pivot tap about two thirds of the tree, and the toggle waited
+			-- for all of it). The cursor's reveal goes with the new cards.
+			local held = ui.view == "projects" and ui.page == nil and roster.body ~= nil and value ~= was
 			set_view(roster, "projects")
-			if value == "project" then
-				repair_projects(roster)
+			if value == "project" then repair_projects(roster) end
+			if held then
+				local PIVOT_HOLD_MS = 40
+				local hold = roster.pivot_hold
+				local n = if hold ~= nil then hold.n + 1 else 1
+				roster.pivot_hold = { body = if hold ~= nil then hold.body else roster.body, n = n }
+				tern.timer(PIVOT_HOLD_MS, function()
+					local now = roster.pivot_hold
+					if now == nil or now.n ~= n then return end
+					roster.pivot_hold = nil
+					if ui.pivot == "project" then queue_frame(roster, reveal_paths(roster), nil) end
+					pcall(function() roster.cx:render() end)
+				end)
+			elseif value == "project" then
 				queue_frame(roster, reveal_paths(roster), nil)
 			end
 		end
@@ -6309,7 +6335,14 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- An open project page takes the body's place (lib/v_page.luau).
 	local page = require("./lib/v_page").render(ctx)
-	table.insert(children, U.div("ar-body", { page or (if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx)) }, "body"))
+	-- A pivot tap's own render keeps the cards it last drew (the `pivot` act).
+	local hold = roster.pivot_hold
+	if hold ~= nil and (page ~= nil or ui.view ~= "projects") then
+		roster.pivot_hold, hold = nil, nil
+	end
+	local body = page or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
+	roster.body = body
+	table.insert(children, U.div("ar-body", { body }, "body"))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
 	end

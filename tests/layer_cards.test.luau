@@ -265,6 +265,28 @@ do
 	end
 end
 
+-- Project order is the project cards' order with their sort (`Row.sorted`),
+-- not the order the rows came in (user, 2026-11-24).
+do
+	local two = Facts.columns({
+		layers = { forge = { ["/w/a"] = { pr = 1, is = 0 }, ["/w/b"] = { pr = 3, is = 0 } }, repos = {}, providers = {}, have = { forge = true } } :: any,
+		on = { forge = true }, ui = {}, now = NOW, recent_s = 30 * 86400,
+		working = function() return 0 end, age = function(t: number): string return tostring(t) end,
+		short_age = function(t: number): string return tostring(t) end, carded = function(): boolean return true end,
+	})
+	local sorted_rows: { LayerCards.Row } = {
+		{ cwd = "/w/a", name = "a", act = "page-open=a", sorted = 2 },
+		{ cwd = "/w/b", name = "b", act = "page-open=b", sorted = 1 },
+	}
+	local function order(pick: any): string
+		local c = { settings = {}, logos = {}, ui = { vm_lines = { forge = pick } } } :: any
+		local card = Fake.by_key(U.div("root", LayerCards.render(c, two, sorted_rows, 3, bits) :: { any }, "projects"), "l-forge") :: Fake.Node
+		return table.concat(lines(card), ",")
+	end
+	check("Project order follows the project cards' sort", order({ key = "project" }) == "page-open=b,page-open=a", order({ key = "project" }))
+	check("Project order turned round", order({ key = "project", rev = true }) == "page-open=a,page-open=b", order({ key = "project", rev = true }))
+end
+
 if failures > 0 then
 	print(tostring(failures) .. " failed")
 	error("layer cards tests failed")

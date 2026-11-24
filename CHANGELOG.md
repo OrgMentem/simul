@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.226.0
+
+- **Project order follows the project sort** (user, 2026-11-24, after
+  the line-order prototype). In cards by layer, a card whose lines go by
+  Project order now lists them as the project cards stand: the sort
+  chosen in Sort by (turned round too), pins first, by area while the
+  view groups by area. Before, it used the order from before any sort,
+  so a card named "Project order" could disagree with the project cards.
+  Needs you first and the facts' orders keep that earlier order as their
+  tie.
+
 ## Changes in 0.225.1
 
 - **Only a report on the task keeps a worker out of needs you** (a review

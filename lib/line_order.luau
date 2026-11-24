@@ -8,7 +8,8 @@
 --
 --   ""         needs you first: the lines that need you most at the top (the
 --              cell's weight), today's order for a list or table card
---   "project"  the project cards' order (cards by area, before any sort)
+--   "project"  the project cards' order: the project sort in use, pins first,
+--              by area while the view groups by area (lib/v_projects.luau)
 --   "f:<id>"   one of the layer's number facts, high to low (the prefix
 --              keeps a fact named "project" apart); a bars card
 --              starts on its bar's fact, today's order there
@@ -71,7 +72,7 @@ end
 
 function Lines.words(o: Option, dir: string): string
 	if o.key == "" then return "" end
-	if o.key == "project" then return if dir == "down" then "as the cards by area" else "the cards by area turned round" end
+	if o.key == "project" then return if dir == "down" then "as the project cards" else "the project cards turned round" end
 	return if dir == "down" then "high to low" else "low to high"
 end
 
@@ -183,7 +184,7 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 				U.text("ar-vm-h", "Sort lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {
 					"Drag a layer in the menu to move its card.",
-					"Project order follows the cards by area. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
+					"Project order follows the project cards and their sort. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
 				}),
 			}, "head"),
 			U.div("ar-vm-sortlist", rows, "list"),

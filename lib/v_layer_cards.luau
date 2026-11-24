@@ -36,9 +36,11 @@ export type Stop = { file: string, path: string, act: string }
 LayerCards.stops = {} :: { Stop }
 
 -- One row of the table: a folder, the name its tile and label come from,
--- what a tap on its line does, and its area while the view groups by area
--- (`group`; dev/composable-projects-view.md row 19).
-export type Row = { cwd: string, name: string, act: string, group: string? }
+-- what a tap on its line does, its area while the view groups by area
+-- (`group`; dev/composable-projects-view.md row 19), and its place among
+-- the project cards with their sort (`sorted`; only while a card's lines
+-- go by Project order, lib/line_order.luau).
+export type Row = { cwd: string, name: string, act: string, group: string?, sorted: number? }
 
 local HEIGHT = { head = 41, line = 28, gap = 14, item = 30, group = 26, legend = 20 }
 
@@ -96,6 +98,18 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		end
 	end
 	if #groups > 0 and not seen[""] then table.insert(groups, "") end
+	-- Project order is the project cards' order, their sort included (user,
+	-- 2026-11-24). The other orders keep the order before that sort as their tie.
+	local pick = (ctx.ui.vm_lines or {})[col.id]
+	if pick ~= nil and pick.key == "project" then
+		local at: { [string]: number } = {}
+		for i, cwd in order do at[cwd] = i end
+		table.sort(order, function(a: string, b: string): boolean
+			local sa, sb = by[a].sorted or math.huge, by[b].sorted or math.huge
+			if sa ~= sb then return sa < sb end
+			return at[a] < at[b]
+		end)
+	end
 	local lines = Facts.lines(col, order)
 	if #lines == 0 then return nil, 0, {} end
 	local available = Shapes.available(col)

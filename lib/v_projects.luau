@@ -474,8 +474,9 @@ local function matched_rows(ctx: C.ViewCtx, project: Model.Project): { C.Agent }
 	return if ctx.matched_projects ~= nil then ctx.matched_projects[project.name] else project.agents
 end
 
--- Project lines follow the lane order of the agents view.
-local function layout(ctx: C.ViewCtx): ({ Box }, { number })
+-- Project lines follow the lane order of the agents view. `sorted`: apply
+-- the view menu's sort in cards by layer too (their Project order).
+local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 	local list = ctx.list
 	if list == nil then
 		return {}, table.create(Projects.COLUMNS, 0)
@@ -498,10 +499,10 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 		end)
 		table.insert(boxes, { index = i, ord = 0, project = project, rows = rows, col = 1 })
 	end
-	-- The view menu's sort (lib/project_sort.luau), for cards by project
-	-- only: cards by layer keep this order under their own line orders
-	-- (lib/line_order.luau), so a sort hidden with its chip never reorders them.
-	if ctx.ui.pivot ~= "layer" then require("./project_sort").apply(boxes, ctx) end
+	-- The view menu's sort (lib/project_sort.luau), for cards by project.
+	-- Cards by layer keep the order before it under their own line orders
+	-- (lib/line_order.luau), except Project order, which asks for it.
+	if ctx.ui.pivot ~= "layer" or sorted then require("./project_sort").apply(boxes, ctx) end
 	-- A pinned project's card comes first (its page's switch, `settings.pins`);
 	-- the rest, and the pinned ones among themselves, keep their order.
 	local pins = ctx.settings.pins
@@ -1011,12 +1012,25 @@ local function layer_render(ctx: C.ViewCtx): any
 	-- Each folder's area while the view groups by area (the layer cards
 	-- group their lines by it).
 	local reg = if grouped(ctx) then group_areas_file(ctx) else nil
+	-- A card whose lines go by Project order follows the project cards' sort:
+	-- each folder's place among them.
+	local sorted: { [string]: number }? = nil
+	for _, pick in ctx.ui.vm_lines or {} do
+		if pick.key ~= "project" then continue end
+		local at: { [string]: number } = {}
+		for i, box in layout(ctx, true) do
+			local cwd = box.project.cwd
+			if cwd ~= nil and at[cwd] == nil then at[cwd] = i end
+		end
+		sorted = at
+		break
+	end
 	for _, box in layout(ctx) do
 		local cwd = box.project.cwd
 		if cwd ~= nil and box.project.name ~= "" and not shown[cwd] then
 			shown[cwd] = true
 			local group = if reg ~= nil then project_group(ctx, reg, box.project) else nil
-			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group })
+			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[cwd] else nil })
 		end
 	end
 	local cols = columns(ctx)

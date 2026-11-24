@@ -278,7 +278,7 @@ too.
 Each card names the order of its lines in a chip at the end of its head.
 Select the chip to choose: **Needs you first** (the heaviest first, which a
 list or table card starts with), **Project order** (the order of the cards
-by project), or one of the layer's number facts, high to low (a bars card
+by project, with the project sort and pins), or one of the layer's number facts, high to low (a bars card
 starts on its bar's fact). Select the order in use to turn it round. A line
 with no value goes last either way. The cards keep the layers' order.
 Selecting a line opens the project page unless the provider chooses an action for that folder or item, such as opening a file.

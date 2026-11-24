@@ -138,6 +138,10 @@
 	/* The eye's count of agents out of view that need you: a warning badge. */
 	.ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-need { justify-content: center; background: var(--sf-c-warning); }
 	.ar-app .ar-vm-eye > .ar-fc-need .sf-icon { display: none; }
+	/* The eye's mark that the Focus maps to no area: a muted badge in the
+	   same corner (F.marks never draws it with the need count). */
+	.ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-warning { position: absolute; top: -3px; right: -1px; z-index: 1; width: 17px; height: 17px; box-sizing: border-box; justify-content: center; border: 2px solid var(--ar-surface); border-radius: 9px; background: var(--t3); }
+	.ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-warning .sf-icon { width: 9px; height: 9px; color: var(--ar-surface); }
 	.ar-app.ar-app .ar-row .is-needs.is-hot > .ar-row-n { background: var(--sf-c-warning); }
 	.ar-app.ar-app .ar-row .is-working:not(.is-zero) > .ar-row-n { background: var(--sf-c-accent); }
 	.ar-app.ar-app .ar-row .is-idle.is-due > .ar-row-n { background: var(--sf-c-error); }

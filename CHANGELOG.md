@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.227.4
+
+- **On a phone, the eye's warning sits in its corner.** The mark that
+  says the Focus maps to no area is now a small muted badge on the eye,
+  where the need count goes, so it no longer pushes the navbar's other
+  icons aside. The Mac keeps the inline mark.
+
 ## Changes in 0.227.3
 
 - **The project sort list keeps one whole option** even in a short window.

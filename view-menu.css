@@ -107,10 +107,11 @@
 	.ar-app .ar-vm-eye > .sf-icon:last-child { display: none; }
 	/* No room to name the areas: the eye's accent says some are out of view. */
 	.ar-app .ar-vm-eye .ar-fc-name { display: none; }
-	/* Find idle: the eye and the magnifier are two equal 40 px cells, a lane
-	   half's least (user, 2026-11-24: the eye got cramped; it shrank to about
-	   32 px when the row ran out of room, while the magnifier kept 38). */
-	.ar-app .ar-row.is-find-idle .ar-vm-eye { flex: none; justify-content: center; width: 40px; margin: 0; padding: 0; }
+	/* Find idle: the eye and the magnifier are two equal cells, 40 px with
+	   room, down to 32 px each in a full row. The pill gives way four times
+	   faster than the toggles, so their words go last (user, 2026-11-24:
+	   "you need to find a more balanced trade between everything"). */
+	.ar-app .ar-row.is-find-idle .ar-vm-eye { flex: 0 1 auto; width: 40px; justify-content: center; margin: 0; padding: 0; }
 	.ar-app .ar-vm-sorted.ar-vm-sorted { height: 32px; font-size: 13.5px; }
 	.ar-vm-tabs { height: 48px; }
 	.ar-app .ar-vm-tab.ar-vm-tab { font-size: 14px; }

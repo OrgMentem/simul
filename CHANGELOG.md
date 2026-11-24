@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.224.4
+
+- **A full phone row shares the squeeze** (user, 2026-11-24: "all the
+  text still truncates. you need to find a more balanced trade between
+  everything"). Find's eye and magnifier cells now give way too, from
+  40 px down to 32 px each, four times faster than the toggles; the
+  toggles' side room goes next, and a word ("Needs", "by Layer") ends in
+  "…" only after both. Projects view with the eye, in a sandbox: "by
+  Layer" whole at 402 and 375 px, "by Lay…" at 360 px; at 340 px the row
+  now fits ("by L…") where it ran past the edge before.
+
 ## Changes in 0.224.3
 
 - **A toggle's side room gives way before its word** (user, 2026-11-24:

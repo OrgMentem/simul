@@ -1,5 +1,43 @@
 # Simul changelog
 
+## Changes in 0.222.0
+
+- **What you see: find's eye opens one menu with the layers and the areas**
+  (user, 2026-11-23: "im considering moving the layers toggle to the
+  current find/filter pane (effectively becoming a 'what you can see'
+  menu). this would avoid a floating button over the content on mobile";
+  prototype/view-menu, design B2, chosen 2026-11-24). The phone's floating
+  layers button, the Mac row's Layers chip and the areas panel under find
+  are gone. The eye at the start of Find opens a menu with **Layers** and
+  **Areas** tabs at its foot (Agents: the areas alone). It hangs from Find
+  on the Mac and rises over the bottom row on a phone, at most half the
+  screen high. There is no scrim: the cards behind it keep their scroll, a
+  tap on a control behind it only closes it, and with Find open the eye
+  puts the keyboard away and keeps the filter. `⇥` in Find still opens the
+  areas with the same keys.
+- **Layers drag to a new place.** Press and drag a layer in the menu (on a
+  phone, touch and hold, then drag; Tern 0.9.32). Reorder and its arrows
+  are gone. A layer's pen opens its sheet in the menu's own box, so the
+  sheet no longer has a darker fill of its own.
+- **Sort the project cards** from the head of **Layers**: Needs you first
+  (as before), Name, or a number fact of a layer that is on, each either
+  way round. The chip reads "Sort", then the order and its arrow; a line
+  above the cards names any other order. Cards by layer keep your layer
+  order, and each names the order of its lines in a chip that opens the
+  card's own sort (Worst first, Project order, or one of the layer's
+  number facts). Neither order is saved yet. The head also holds the
+  by Area / by Layer pivot, so the row's toggle can later open another page.
+- **One ⓘ for all of Simul.** Its text hangs from it over what lies below,
+  so a scrolled list never hides it: the areas, the sort, Settings › Focus,
+  Settings › General's cold-cache ask, the quick-action editor and
+  Settings › Areas' file and kept-area marks (title text only before, which
+  a phone could not read).
+- **Row counts on a phone are badges** on each button's corner, in the
+  lane's colour, and a zero shows none (user, 2026-11-24: "a count of the
+  number of seen layers in the navbar is low value and confuses the user").
+  The eye has no layer count; its count of agents out of view that need you
+  is a badge too.
+
 ## Changes in 0.221.2
 
 - **A steer or follow-up leaves the reply field** (user, 2026-11-24:

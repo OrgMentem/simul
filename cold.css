@@ -21,13 +21,8 @@
 	& .sf-overlay.at-node[data-role='ar.coldpop'] .sf-ov-card { max-width: calc(100% - 16px); }
 	& button.ar-cold-x { flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer; }
 	& button.ar-cold-x:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
-	/* Settings › General: the ask setting's info button and its explainer. */
+	/* Settings › General: the ask setting's label and its ⓘ (info.css). */
 	& .ar-cold-set-top { display: flex; align-items: center; gap: 4px; }
-	& button.ar-cold-info.ar-cold-info { flex: none; width: 28px; height: 28px; margin: -6px 0; padding: 0; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--t3); cursor: pointer; }
-	& button.ar-cold-info.ar-cold-info.is-on { color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 14%); }
-	& .ar-cold-info .sf-icon { width: 14px; height: 14px; }
-	& .ar-cold-more { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px 10px; border-left: 2px solid rgb(from var(--accent) r g b / 50%); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--t1) 5%, transparent); }
-	& .ar-cold-more-p { font: 11.5px/1.4 var(--sans); color: var(--t2); white-space: normal; }
 }
 .ar-cold-pop { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 0; font-family: var(--sans); }
 .ar-cold-pop .sf-icon { flex: none; width: 14px; height: 14px; }

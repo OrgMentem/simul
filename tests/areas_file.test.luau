@@ -419,12 +419,14 @@ do
 	end
 	local list = page()
 	local row = Fake.by_key(list, "row-1011")
-	local info = Fake.by_key(row, "retained")
+	local info = Fake.by_key(row, "info-retained-mapped")
 	check("retained: Areas row has one info icon after reading the file", info ~= nil and #Fake.all(row, function(n) return n.k == "icon" and n.p.name == "info" end) == 1)
 	check("retained: reason is only behind info, not visible prose", info ~= nil
-		and string.find(info.p.title, "other keys or folders", 1, true) ~= nil
 		and string.find(Fake.text(row), "no longer matches", 1, true) == nil)
-	check("retained: a manual row has no info reason", Fake.by_key(Fake.by_key(list, "row-1013"), "retained") == nil)
+	require("../lib/info").act(ctx.ui, "info", "retained:mapped")
+	check("retained: info opens the reason beside its icon", string.find(Fake.text(Fake.by_key(Fake.by_key(page(), "row-1011"), "info-retained-mapped")), "other keys or folders", 1, true) ~= nil)
+	require("../lib/info").act(ctx.ui, "info", "retained:mapped")
+	check("retained: a manual row has no info reason", Fake.by_key(Fake.by_key(list, "row-1013"), "info-retained-mapped") == nil)
 	B.act(ctx, nil, "bx-del", "1", function() return false end)
 	check("retained: removing a area removes its reason", Areas.editor_value(J.decode(w.files[REG]), "pattern-kept:mapped") == nil)
 	B.act(ctx, nil, "bx-undo", nil, function() return false end)
@@ -433,12 +435,12 @@ do
 	write(w, {}, function(t) Areas.set_editor(t, "mode", "pattern"); return nil end)
 	local pattern = page()
 	local retained = Fake.by_key(pattern, "retained-mapped")
-	check("retained: pattern mode shows a plain area row with info", retained ~= nil and Fake.by_key(retained, "retained") ~= nil
+	check("retained: pattern mode shows a plain area row with info", retained ~= nil and Fake.by_key(retained, "info-retained-mapped") ~= nil
 		and Fake.text(retained) == "mapped" and #Fake.by_class(retained, "ar-chip") == 0)
 	check("retained: pattern summary does not repeat retained areas", string.find(Fake.text(Fake.by_key(pattern, "others")), "mapped", 1, true) == nil)
 	w.files[REG] = string.gsub(w.files[REG], '"owner": "tools"', '"owner": "hand"')
 	Store.forget()
-	check("retained: read-only Areas keeps the info reason", Fake.by_key(Fake.by_key(page(), "retained-mapped"), "retained") ~= nil)
+	check("retained: read-only Areas keeps the info reason", Fake.by_key(Fake.by_key(page(), "retained-mapped"), "info-retained-mapped") ~= nil)
 	w.files[REG] = string.gsub(w.files[REG], '"owner": "hand"', '"owner": "tools"')
 	write(w, {}, function(t)
 		Areas.set_editor(t, "mode", "list")

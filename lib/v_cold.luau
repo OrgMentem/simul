@@ -1005,19 +1005,16 @@ function V.settings_rows(ctx: any): { any }
 	local raw = get(Cold.COUNTS_KEY)
 	local counts = if type(raw) == "table" then raw else {}
 	-- When Send asks (Cold.Settings `ask`). The hint says it is a guess; the
-	-- info button says what the judge reads and where the chat goes, with no
-	-- model names or thresholds that go stale (user, 2026-11-17).
-	local open = state(ctx.ui).info == true
+	-- ⓘ says what the judge reads and where the chat goes, with no model
+	-- names or thresholds that go stale (user, 2026-11-17); its text hangs
+	-- from it (lib/info.luau).
 	local ask = { U.div("ar-cold-set-top", { U.text("ar-set-l", "Ask about the summary before you send"),
-		U.ibutton("info", "info", if open then "Hide how Simul recommends" else "How Simul recommends", "cold-info", "ar-cold-info" .. (if open then " is-on" else "")) }, "top"),
+		require("./info").mark(ctx.ui, "cold-ask", "How Simul recommends", {
+			"The recommendation is a best guess, and it can be wrong. The judge (the judge role in your omp settings) reads the chat from before the summary, the summary, the agent's last reply and your message, and guesses whether your message needs something the summary left out that the agent cannot read back from its files.",
+			"\"When unsure\" asks when the judge's answer is close to its threshold, or when the judge gives no answer. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept. While the full context is still cached, Simul always asks (except with \"Never\"); its recommendation there weighs cost and room, not your message.",
+			"The judge runs on every send with the summary and no plan once the full context is no longer cached, in every mode, and the chat goes to its provider.",
+		}) }, "top"),
 		U.text("ar-set-h", "omp summarized the agent while it was idle. Before your message goes, Simul recommends: keep the summary, or bring back the detail. \"When unsure\" asks only when the recommendation is unsure, and otherwise follows it. \"Never\" always follows it.", "h") }
-	if open then
-		table.insert(ask, U.div("ar-cold-more", {
-			U.text("ar-cold-more-p", "The recommendation is a best guess, and it can be wrong. The judge (the judge role in your omp settings) reads the chat from before the summary, the summary, the agent's last reply and your message, and guesses whether your message needs something the summary left out that the agent cannot read back from its files.", "p1"),
-			U.text("ar-cold-more-p", "\"When unsure\" asks when the judge's answer is close to its threshold, or when the judge gives no answer. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept. While the full context is still cached, Simul always asks (except with \"Never\"); its recommendation there weighs cost and room, not your message.", "p2"),
-			U.text("ar-cold-more-p", "The judge runs on every send with the summary and no plan once the full context is no longer cached, in every mode, and the chat goes to its provider.", "p3"),
-		}, "more"))
-	end
 	-- The ask rate (user, 2026-11-18: "log the ask rate"): sends with the
 	-- summary and no plan, the ones Simul asked about, the recommendations taken.
 	return { U.text("ar-cold-learning", "Asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends · "
@@ -1078,8 +1075,6 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local pane = tonumber(string.match(value or "", "^(%d+):"))
 		if pane ~= nil then s.alt[pane] = false end
 		return V.act(roster, "cold-pick", value, run)
-	elseif act == "cold-info" then
-		s.info = not s.info or nil
 	elseif act == "cold-set" then
 		local settings = Cold.settings(get(Cold.SETTINGS_KEY))
 		local name, choice = string.match(value or "", "^(%a+):(.+)$")

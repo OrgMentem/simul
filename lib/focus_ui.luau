@@ -142,19 +142,19 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local status = if not view.writable then "Read only"
 		elseif not view.exists then "No file yet: your first change makes it"
 		elseif #columns == 0 then "No Focus known" else ""
-	local info = "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything."
-	info ..= " A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted."
-	if not view.writable then info ..= ' Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.'
-	elseif not view.exists then info ..= " Add an area in Settings › Areas to create the areas file."
-	elseif #columns == 0 then info ..= " Neither the focus file nor the areas file names a Focus yet." end
+	local info = { "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything.",
+		"A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted." }
+	if not view.writable then table.insert(info, 'Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.')
+	elseif not view.exists then table.insert(info, "Add an area in Settings › Areas to create the areas file.")
+	elseif #columns == 0 then table.insert(info, "Neither the focus file nor the areas file names a Focus yet.") end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then
 		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
 	end
-	if ex.focus_info then table.insert(body, U.text("ar-fmap-note", info, "info")) end
+	-- ⓘ's text hangs from it (lib/info.luau), over the matrix.
 	local names: { any } = { U.div("ar-fmap-corner", {
-		U.ibutton("info", "info", info, "focus-info", "ar-fmap-info"),
+		require("./info").mark(ctx.ui, "focus-map", "About this table", info, { align = "start" }),
 	}, "corner") }
 	for _, area in reg.areas do
 		table.insert(names, U.text("ar-fmap-name", area.name, "d-" .. area.name))
@@ -197,12 +197,11 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 end
 
 function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
-	if act ~= "focus-map" and act ~= "focus-info" then return false end
+	if act ~= "focus-map" then return false end
 	local sheet = ctx.ui.sheet
 	if not ctx.settings.domain_focus or sheet == nil or sheet.kind ~= "settings"
 		or (sheet :: any).page ~= 4 then return true end
 	local ex = extra(ctx)
-	if act == "focus-info" then ex.focus_info = not ex.focus_info; return true end
 	local area, mode = string.match(value or "", "^([^|]+)|(.+)$")
 	if area == nil or mode == nil then return true end
 	local view = AreasEditor.view(ctx)

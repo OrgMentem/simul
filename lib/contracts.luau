@@ -1335,7 +1335,7 @@ export type Ui = {
 	desk_rows: number?,
 	focus_panel: boolean?,
 	focus_cursor: number?,
-	focus_info: boolean?,
+	info: string?, -- the open ⓘ's id (lib/info.luau)
 	view: View,
 	search: any?, -- UTF-8 text buffer; shared by both views, saved
 	search_open: boolean?, -- the search editor owns the keys
@@ -1372,12 +1372,30 @@ export type Ui = {
 	-- (lib/layer_views.luau). Saved.
 	layer_views: { [string]: { shape: string?, head: { string }?, row: { string }?, opts: { [string]: string }?, place: string? } }?,
 	layer_order: { string }?,
-	-- The layers button (lib/v_layer_sheet.luau): its chips are up (a
-	-- column on the right), Reorder has put its arrows beside them, and
-	-- the layer whose sheet is open.
+	-- The view menu (lib/view_menu.luau): it is up, its tab ("layers" or
+	-- "areas"), the sort's list is open, the sort's pick count and time
+	-- (the chip's pop), the layer rows' order for a drop, and the layer
+	-- whose sheet is open in its place.
 	layers_open: boolean?,
-	layers_reorder: boolean?,
+	vm_tab: string?,
+	vm_sort_open: boolean?,
+	vm_sort_n: number?,
+	vm_sort_at: number?,
+	vm_drag_ids: { string }?,
 	layer_edit: string?,
+	-- The project cards' sort (lib/project_sort.luau): its key and whether
+	-- it runs the other way. Not saved.
+	vm_sort: string?,
+	vm_sort_rev: boolean?,
+	-- Each card by layer's line order (lib/line_order.luau), by layer id;
+	-- the layer whose list is open; its default key; the last pick's
+	-- count, time and layer (the chip's pop). Not saved.
+	vm_lines: { [string]: { key: string, rev: boolean? } }?,
+	vm_lines_open: string?,
+	vm_lines_default: { [string]: string }?,
+	vm_lines_n: number?,
+	vm_lines_at: number?,
+	vm_lines_id: string?,
 	-- What a projects card stands for: "project" (default) or "layer"
 	-- (lib/v_projects.luau Projects.pivot). Saved.
 	pivot: string?,

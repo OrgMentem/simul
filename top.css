@@ -47,33 +47,12 @@
 	overflow-x: auto;
 }
 /* The pivot (cards by project, cards by layer): one toggle in the view
-   tabs' look before the Layers button (lib/v_top.luau); the one row's
-   projects toggle is the same pair on a narrow screen, with the view
-   switch's dot. */
+   tabs' look (lib/v_top.luau); the one row's projects toggle is the same
+   pair on a narrow screen, with the view switch's dot. The layers live in
+   find's view menu (view-menu.css). */
 .ar-layers > .ar-row-pivot { margin-right: 2px; }
 .ar-row-pt.has-dot { position: relative; }
 .ar-row-pt.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
-.sf-region[data-surface='plugin.simul.roster'] {
-& .ar-lchip {
-	gap: 6px;
-	height: 30px;
-	padding: 0 11px;
-	box-sizing: border-box;
-	border: 0;
-	background: var(--chip-bg);
-	font-size: 12px;
-	white-space: nowrap;
-}
-& .ar-lchip:hover {
-	background: var(--sf-shade);
-	color: var(--t1);
-}
-& .ar-lchip.is-on {
-	background: var(--ar-sel);
-	color: var(--t1);
-}
-}
-.ar-lchip .sf-icon { width: 13px; height: 13px; }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
 /* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
@@ -131,16 +110,16 @@
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--t3); font-size: 11px; }
 .ar-app .ar-row .ar-layers { flex: 0 1 auto; }
-/* The projects view's row (its pivot and Layers button) keeps the find
-   field legible at the narrow desk width: New agent and Layers drop their
-   words. Each keeps its icon and accessible name. */
+/* The projects view's row (its pivot) keeps the find field legible at the
+   narrow desk width: New agent drops its words, and keeps its icon and
+   accessible name. */
 @media (max-width: 900px) {
 	.ar-app:where(:has(.ar-layers)) .ar-row .ar-row-new { width: 34px; padding: 0; }
-	.ar-app:where(:has(.ar-layers)) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk, .ar-lchip-t) { display: none; }
+	.ar-app:where(:has(.ar-layers)) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk) { display: none; }
 }
 /* pane copy (tools/pane_css.py) */
 .ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row .ar-row-new { width: 34px; padding: 0; }
-.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk, .ar-lchip-t) { display: none; }
+.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk) { display: none; }
 /* end pane copy */
 
 /* Narrow: the phone's set at the foot. */

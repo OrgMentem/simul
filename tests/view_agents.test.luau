@@ -1775,8 +1775,9 @@ do
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
 	local other = Row.render(ctx_of({ view = "projects" }))
 	local layers = Fake.by_key(other, "layers")
-	check("the layers button appears in projects only", Fake.by_key(top, "layers") == nil and layers ~= nil and Fake.act(Fake.by_key(layers :: Fake.Node, "Layers")) == "layers=toggle")
-	check("the layer chips are behind the button, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
+	check("the row has no layers button: find's eye opens the view menu in Projects", Fake.by_key(top, "layers") == nil and layers ~= nil and Fake.by_key(layers :: Fake.Node, "Layers") == nil
+		and Fake.act(Fake.by_key(other, "scope") :: Fake.Node) == "layers=menu")
+	check("the layers are in the view menu, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
 	local pivot = Fake.by_key(other, "Pivot") :: Fake.Node
 	check("the pivot toggle leads the layers: cards by project lit with its word, a tap goes to cards by layer", Fake.act(pivot) == "pivot=layer"
 		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "by Area"

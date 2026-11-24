@@ -209,7 +209,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 /* Shared pill declarations keep each selector's original specificity. */
 .ar-chip,
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-lchip,.ar-pold,.ar-mk-pick) {
+.sf-region[data-surface='plugin.simul.roster'] :is(.ar-pold,.ar-mk-pick) {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
@@ -220,7 +220,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	font-size: 11.5px;
 }
 .ar-chip,
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-lchip,.ar-pold) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
 	border-radius: var(--ar-rp);
 }
 .ar-chip {
@@ -229,7 +229,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	white-space: nowrap;
 }
 .ar-chip, .ar-qa-pill-t, .ar-ses-file, .ar-ses-more,
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-lchip,.ar-naf-pill) {
+.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill {
 	color: var(--t2);
 }
 

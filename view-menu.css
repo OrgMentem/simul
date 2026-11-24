@@ -1,0 +1,144 @@
+/* The view menu behind find's eye (lib/view_menu.luau), the project sort's
+   chip and list (lib/project_sort.luau), each card by layer's line order
+   chip (lib/line_order.luau), and the row's phone count badges. */
+.ar-app:has(> .ar-vm) { position: relative; }
+/* The eye: the areas scope's look (focus.css); no count of the layers. */
+.ar-vm-eye.is-some .ar-fc-eye .sf-icon { color: var(--sf-c-accent); }
+/* The menu rises from the row with no scrim: the cards behind it keep
+   their scroll, and a tap on them closes it (roster.luau). */
+.ar-app > .ar-row:has(.ar-vm-eye.is-on) { position: relative; z-index: 7; }
+/* The Mac: it hangs from find's pill, over the eye; a phone: over the row. */
+.ar-vm { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 380px; max-height: min(640px, calc(100vh - 140px)); box-sizing: border-box; padding: 8px; border: 1px solid var(--l2); border-radius: 18px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 18px 42px -14px rgb(0 0 0 / 45%); color: var(--t1); font-family: var(--sans); overflow-y: auto; animation: ar-fc-open 180ms ease-out; }
+/* Find open hides it, unless ⇥ opened it from find (`is-keys`). */
+.ar-app:has(.ar-row.is-open) .ar-vm:not(.is-keys) { display: none; }
+.ar-vm-sec { position: relative; display: flex; flex-direction: column; flex: none; }
+/* The tabs stay put; the list above them scrolls inside the menu. */
+.ar-vm:not(.is-sheet) { overflow: hidden; }
+.ar-vm:not(.is-sheet) > .ar-vm-sec { flex: 1 1 auto; min-height: 0; }
+.ar-vm:not(.is-sheet) > .ar-vm-sec > :is(.ar-vm-list, .ar-fc-list) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ar-vm-head { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 2px; }
+.ar-vm-h { flex: 1 1 auto; color: var(--t3); font: 600 11.5px/1 var(--sans); letter-spacing: .04em; text-transform: uppercase; }
+.ar-vm-head > .ar-fill { flex: 1 1 auto; }
+.ar-app .ar-vm-order.ar-vm-order { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 14px; background: var(--chip-bg); color: var(--t2); font: 500 12.5px/1 var(--sans); }
+.ar-vm-order .sf-icon { width: 13px; height: 13px; }
+/* The sort's chip: "Sort", the order, its arrow. Open, it takes the
+   selection fill; a pick makes it pop in the accent (keyed by the pick). */
+.ar-app .ar-vm-sort.ar-vm-sort { min-width: 0; padding-left: 12px; }
+.ar-vm-sk { flex: none; color: var(--t3); }
+.ar-vm-sort .ar-vm-ol { min-width: 0; max-width: 150px; overflow: hidden; color: var(--t2); text-overflow: ellipsis; white-space: nowrap; }
+.ar-vm-sort.is-set .ar-vm-ol, .ar-vm-sort.is-set .sf-icon { color: var(--t1); }
+.ar-app .ar-vm-sort.is-open.is-open { background: var(--ar-sel); color: var(--t1); }
+.ar-app .ar-vm-sort.is-fresh.is-fresh { animation: ar-vm-pop 900ms ease-out; }
+@keyframes ar-vm-pop {
+	0% { background: rgb(from var(--accent) r g b / 55%); transform: scale(1.08); }
+	30% { background: rgb(from var(--accent) r g b / 40%); transform: none; }
+	100% { background: var(--chip-bg); }
+}
+/* The sort's list hangs from its chip over the layers, which dim; a clear
+   cover over them closes it. Its own raised surface, with no checks: the
+   order in use carries its direction in the accent. */
+.ar-vm-sec.is-sorting > .ar-vm-list { opacity: .32; }
+/* A short menu would cut off the sort's list or an ⓘ text: it grows up to hold them. */
+.ar-vm:has(.ar-vm-sortpop, .ar-info.is-open) { min-height: 420px; }
+.ar-app .ar-vm-sortbg.ar-vm-sortbg { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: none; }
+.ar-vm-sortpop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 3; display: flex; flex-direction: column; width: 290px; max-width: calc(100% - 4px); padding: 4px 6px 6px; box-sizing: border-box; border: 1px solid var(--l3); border-radius: 14px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 16px 36px -10px rgb(0 0 0 / 60%); animation: ar-info-in 140ms ease-out; }
+.ar-vm-sorthead { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-left: 8px; }
+.ar-vm-sortlist { display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.ar-app .ar-vm-so.ar-vm-so { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; height: 38px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--t2); font: 400 14px/1 var(--sans); text-align: left; }
+.ar-vm-so > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
+.ar-app .ar-vm-so.is-on { background: rgb(from var(--accent) r g b / 14%); color: var(--t1); }
+.ar-vm-dir { display: flex; flex: none; align-items: center; gap: 4px; color: var(--sf-c-accent); font: 500 12px/1 var(--sans); }
+.ar-vm-dir .sf-icon { width: 13px; height: 13px; }
+.ar-vm-sl { flex: none; color: var(--t3); font-size: 12.5px; }
+/* A card by layer names its lines' order in a chip at the head's end; it
+   opens the card's own sort, the same popover as the project sort. While
+   it is open the card stops clipping and rises over the cards after it. */
+.ar-app .ar-vm-lorder.ar-vm-lorder { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 26px; margin-right: -6px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--chip-bg); color: var(--t2); font: 500 12px/1 var(--sans); white-space: nowrap; }
+.ar-vm-lorder .sf-icon { flex: none; width: 12px; height: 12px; }
+.ar-vm-lorder-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ar-app .ar-vm-lorder.ar-vm-lorder:hover { color: var(--t1); }
+.ar-app .ar-vm-lorder.is-open.is-open { background: var(--ar-sel); color: var(--t1); }
+.ar-app .ar-vm-lorder.is-fresh.is-fresh { animation: ar-vm-pop 900ms ease-out; }
+.ar-pbox:has(.ar-vm-sortpop) { z-index: 30; overflow: visible; }
+.ar-phead:has(.ar-vm-sortpop) { z-index: 31; }
+.ar-vm-sortpop.is-card { top: calc(100% + 2px); right: 8px; width: 270px; max-width: calc(100% - 16px); }
+/* What a card stands for: two halves in a well, one button (a tap anywhere switches). */
+.ar-app .ar-vm-pivot.ar-vm-pivot { display: flex; flex: none; gap: 2px; height: 30px; padding: 2px; box-sizing: border-box; border: 0; border-radius: 15px; background: var(--well); }
+.ar-vm-pv { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; border-radius: 13px; color: var(--t2); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
+.ar-vm-pv.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-vm-pv .sf-icon { flex: none; width: 13px; height: 13px; }
+.ar-vm-pivot:hover .ar-vm-pv:not(.is-on) { color: var(--t1); }
+/* The sort's one sign outside the menu: a quiet line above the cards. */
+.ar-app .ar-vm-sorted.ar-vm-sorted { display: flex; flex: none; order: -1; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; height: 24px; padding: 0 4px; border: 0; background: none; color: var(--t3); font: 500 12.5px/1 var(--sans); text-align: left; }
+.ar-vm-sorted .sf-icon { width: 12px; height: 12px; }
+.ar-vm-sorted:hover { color: var(--t1); }
+.ar-projects.is-grouped > .ar-vm-sorted { margin-bottom: -14px; }
+.ar-vm-list { display: flex; flex-direction: column; }
+.ar-vm-line { display: flex; align-items: center; gap: 2px; min-height: 40px; }
+.ar-vm-line + .ar-vm-line { border-top: 1px solid var(--l1); }
+.ar-app .ar-vm-row.ar-vm-row { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; height: 40px; padding: 0 10px; border: 0; border-radius: var(--ar-ri); background: none; color: var(--t2); font: 400 14px/1 var(--sans); text-align: left; }
+.ar-app .ar-vm-row.is-on { color: var(--t1); }
+.ar-vm-row > .sf-icon { flex: none; width: 15px; height: 15px; color: var(--t3); }
+.ar-vm-row.is-on > .sf-icon { color: var(--t2); }
+.ar-vm-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-app .ar-vm-b.ar-vm-b { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: none; color: var(--t2); }
+.ar-vm-b .sf-icon { width: 14px; height: 14px; }
+.ar-vm :is(.ar-vm-row, .ar-vm-b, .ar-vm-order:not(.is-open), .ar-vm-tab, .ar-vm-so:not(.is-on), .ar-fc-row, .ar-fc-seg:not(.is-on), .ar-fc-info):hover { background: var(--sf-shade); }
+/* The tabs sit at the foot, nearest the thumb. */
+.ar-vm-tabs { display: flex; flex: none; gap: 2px; height: 40px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
+.ar-app .ar-vm-tab.ar-vm-tab { display: flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--t2); font: 500 13px/1 var(--sans); }
+.ar-app .ar-vm-tab.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-vm-tab .sf-icon { flex: none; width: 14px; height: 14px; }
+.ar-vm-tn { min-width: 0; overflow: hidden; color: var(--t3); text-overflow: ellipsis; white-space: nowrap; }
+.ar-vm .ar-fc-top { position: relative; z-index: 2; padding-bottom: 4px; }
+/* A layer's sheet takes the menu's place in the menu's own box. */
+.ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
+.ar-vm.is-sheet > .ar-ledit { flex: none; }
+@media (max-width: 640px) {
+	/* Half the screen at most (user, 2026-11-24): the cards above stay in sight. */
+	.ar-vm { left: 6px; right: 6px; bottom: 64px; width: auto; max-height: 50%; padding: 10px; border-radius: 22px; }
+	.ar-vm-line { min-height: 48px; }
+	.ar-app .ar-vm-row.ar-vm-row { height: 48px; font-size: 15px; }
+	.ar-app .ar-vm-b.ar-vm-b { width: 44px; height: 44px; border-radius: 22px; }
+	.ar-app .ar-vm-eye > .sf-icon:last-child { display: none; }
+	/* No room to name the areas: the eye's accent says some are out of view. */
+	.ar-app .ar-vm-eye .ar-fc-name { display: none; }
+	.ar-app .ar-row.is-find-idle .ar-vm-eye.ar-vm-eye { padding: 0 12px; }
+	.ar-app .ar-vm-sorted.ar-vm-sorted { height: 32px; font-size: 13.5px; }
+	.ar-vm-tabs { height: 48px; }
+	.ar-app .ar-vm-tab.ar-vm-tab { font-size: 14px; }
+	.ar-app .ar-vm-order.ar-vm-order { height: 34px; padding: 0 14px; border-radius: 17px; font-size: 13.5px; }
+	.ar-app .ar-vm-pivot.ar-vm-pivot { height: 36px; border-radius: 18px; }
+	.ar-vm-pv { padding: 0 12px; border-radius: 16px; font-size: 13.5px; }
+	.ar-app .ar-vm-so.ar-vm-so { height: 46px; font-size: 15px; }
+	.ar-vm-sortpop { width: min(320px, calc(100% - 4px)); }
+	.ar-vm-sortlist { max-height: none; }
+	.ar-vm-sorthead { min-height: 44px; }
+}
+/* A phone on its side: the menu keeps its Mac width over the row. */
+@media (max-height: 500px) {
+	.ar-vm { left: 6px; right: auto; bottom: 64px; width: 380px; max-height: calc(100% - 76px); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-vm, .ar-vm-sortpop { animation: none; }
+	.ar-app :is(.ar-vm-sort, .ar-vm-lorder).is-fresh.is-fresh { animation: none; background: rgb(from var(--accent) r g b / 30%); }
+}
+
+/* The row's counts (user, 2026-11-24: "we need a judicious approach for
+   the other count types. that works at various viewports"). On the Mac a
+   count sits inline after its icon or word, in its lane's colour; on a
+   phone (520 px or less) the row has no room for inline numbers, so each
+   count becomes a small badge on the top right corner of its half, filled
+   in its lane's colour, and a zero shows none. */
+@media (max-width: 520px) {
+	.ar-app.ar-app .ar-row .ar-row-lane > .ar-row-half { position: relative; overflow: visible; padding: 0 14px; }
+	.ar-app.ar-app .ar-row .ar-row-lane > .ar-row-half > .ar-row-n, .ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-need { position: absolute; top: -3px; right: -1px; z-index: 1; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border: 2px solid var(--ar-surface); border-radius: 9px; background: var(--t3); color: var(--ar-surface); font: 700 10px/13px var(--sans); text-align: center; }
+	/* The eye's count of agents out of view that need you: a warning badge. */
+	.ar-app.ar-app .ar-row .ar-vm-eye > .ar-fc-need { justify-content: center; background: var(--sf-c-warning); }
+	.ar-app .ar-vm-eye > .ar-fc-need .sf-icon { display: none; }
+	.ar-app.ar-app .ar-row .is-needs.is-hot > .ar-row-n { background: var(--sf-c-warning); }
+	.ar-app.ar-app .ar-row .is-working:not(.is-zero) > .ar-row-n { background: var(--sf-c-accent); }
+	.ar-app.ar-app .ar-row .is-idle.is-due > .ar-row-n { background: var(--sf-c-error); }
+	.ar-app.ar-app .ar-row .is-zero > .ar-row-n { display: none; }
+	.ar-app.ar-app .ar-row .ar-row-lt:not(.ar-row-pt) { overflow: visible; }
+}

@@ -961,9 +961,11 @@ function Cases.controls_native(R)
 	local r=R.init(H.cx,nil)
 	R.adopt(r,scene("Work"),os.time())
 	local function open()
+		-- ⇥'s menu closes before find opens again (a key in it goes to find).
+		r.ui.focus_panel=nil; r.ui.layers_open=nil
 		R.perform(r,"search",nil,nil,nil)
 		TextEdit.set(Search.buffer(r.ui),"dev")
-		r.ui.focus_panel=true; r.ui.focus_cursor=1
+		r.ui.focus_panel=true; r.ui.layers_open=true; r.ui.focus_cursor=1
 	end
 	local function edit(text,id)
 		H.block.event(r,{ev="edit",id=id or Search.ROW,from=0,to=3,text=text,cursor=#text,len=3},H.cx)

@@ -36,9 +36,12 @@ The view menu lists windows with agents that need you. An open window's row show
 For a closed window, see [An agent is in a closed window](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).
 A narrow Mac window has the same bottom bar but no hold menus; use the [keys](../reference/keys.md).
 
-In Projects, a floating layers button sits above the bar on your thumb's
-side. Tap it to raise the layers' chips; tap a chip's pen to open that
-layer's sheet above the bar. See [Layers](projects-view.md#layers).
+Tap the eye at the start of Find to open its menu (**What you see**) over the bar, at
+most half the screen high. It holds the layers (in Projects) and the
+areas; the cards behind it keep their scroll. Touch and hold a layer, then
+drag it to change the order. A layer's pen opens its sheet in the menu's
+place. See [Layers](projects-view.md#layers). On a narrow phone, each count
+in the bar is a small badge on its button, and a zero shows none.
 
 ## Browse and open cards
 

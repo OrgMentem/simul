@@ -229,9 +229,11 @@ local function notes_node(key: string, notes: { Quick.Note }): any?
 	return U.div("ar-qa-notes", kids, key)
 end
 
--- What the edited line's ⓘ opens.
-local INFO = "The chip on a button comes from what it sends: btw for a side question, which omp answers beside the turn; the command's name for another slash command; steer for text to a working agent; a clock for a send that waits until the turn ends. "
-	.. "To remove an action, use the trash on its line, or save it with both texts empty."
+-- What the edited line's ⓘ opens (lib/info.luau).
+local INFO = {
+	"The chip on a button comes from what it sends: btw for a side question, which omp answers beside the turn; the command's name for another slash command; steer for text to a working agent; a clock for a send that waits until the turn ends.",
+	"To remove an action, use the trash on its line, or save it with both texts empty.",
+}
 
 -- The states of the line being edited, as chips that toggle.
 local function state_choices(n: number, set: { [string]: boolean }, ruled: boolean): any
@@ -366,11 +368,9 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	local fields: { any } = {
 		U.div("ar-qa-edit-pv", { preview(shown) }, "pv"),
 		field("label", edit.label, part == "label", "Button text"),
-		U.ibutton("info", "info", if extra.info then "Hide the notes" else "What the chip means, and more", "qa-info", "ar-qa-info" .. (if extra.info then " is-on" else "")),
+		-- The label field keeps the keyboard while its ⓘ opens and closes.
+		require("./info").mark(ctx.ui, "quick-edit", "What the chip means, and more", INFO, { keep = true }),
 	}
-	if extra.info then
-		table.insert(fields, U.text("ar-qa-info-t", INFO, "note"))
-	end
 	local twin = Quick.same_label(actions, n, edit.label.text)
 	if twin ~= nil then
 		table.insert(fields, notes_node("twin", { { tone = "warn", text = "Line " .. twin .. " has the same button text: a card can show both" } }))

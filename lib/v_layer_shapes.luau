@@ -387,22 +387,6 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 	return U.div("ar-ltable", { U.div("ar-ltable-inner", { U.div("ar-lruler", ruler, "width"), native }, "inner") }, "table")
 end
 
--- The order a shape draws its lines in (and so the order j/k steps them):
--- a bar chart reads largest first, whatever the lines' weight; the others
--- keep the weight's order.
-function Shapes.order(shape: string, col: Facts.Column, lines: { Facts.Line }): { Facts.Line }
-	local c = if shape == "bars" then Shapes.bar_col(col) else nil
-	if c == nil then return lines end
-	local id = c.id
-	local sorted = table.clone(lines)
-	table.sort(sorted, function(a: Facts.Line, b: Facts.Line): boolean
-		local va, vb = num((a.cell.vals or {})[id]), num((b.cell.vals or {})[id])
-		if va ~= vb then return va > vb end
-		return a.rank < b.rank
-	end)
-	return sorted
-end
-
 -- A bars card's value and scale, once per column (a card with area groups
 -- draws its bars in several runs on one scale). Weak keys: a render's
 -- columns go with it.
@@ -420,7 +404,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 	end
 	local c, top, hi = scale.c, scale.top, scale.hi
 	local out: { any } = {}
-	for _, l in Shapes.order("bars", col, lines) do
+	for _, l in lines do
 		local row = by[l.cwd]
 		-- A folder with no value has an empty bar and no figure, not a zero.
 		local raw = (l.cell.vals or {})[c.id]

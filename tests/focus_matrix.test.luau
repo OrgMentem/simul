@@ -42,8 +42,9 @@ assert(#Fake.by_class(tree,"is-missing") == 4)
 local eyes=Fake.all(tree,function(n) return n.k=="icon" and n.p.name=="eye" end)
 assert(#eyes==2)
 assert(not string.find(Fake.text(tree),"A check",1,true),"prose only behind info")
-assert(F.act(ctx,"focus-info",nil) and string.find(Fake.text(render()),"A check",1,true))
-F.act(ctx,"focus-info",nil)
+require("../lib/info").act(ctx.ui,"info","focus-map")
+assert(string.find(Fake.text(Fake.by_class(render(),"ar-fmap-corner")[1]),"A check",1,true),"info hangs its prose from the table's corner")
+require("../lib/info").act(ctx.ui,"info","focus-map")
 local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
 local action=Fake.act(cell)
 assert(action=="focus-map=dev|Work")
@@ -74,9 +75,9 @@ tree=render()
 assert(string.find(Fake.text(tree),"Read only",1,true))
 assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==U.sentence(AreasEditor.view(ctx).readonly),"readonly reason shows without info")
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
-F.act(ctx,"focus-info",nil)
+require("../lib/info").act(ctx.ui,"info","focus-map")
 assert(string.find(Fake.text(render()),'Edit the areas file yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
-ctx.ui.sheet.focus_info=false
+require("../lib/info").act(ctx.ui,"info","focus-map")
 files[path]=text;Store.forget();ctx.list.focus=nil
 ctx.raw_list={focus=focus}
 assert(#Fake.by_class(render(),"ar-fmap-col")==5,"matrix uses the unprojected roster snapshot")

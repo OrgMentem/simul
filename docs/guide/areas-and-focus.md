@@ -8,14 +8,16 @@ With no areas or Focus configured, all agents stay visible.
 
 1. Turn on [**Settings → General → Show areas (experimental)**](settings.md).
 2. In **Settings → Areas**, create an area and add its folders.
-3. Open **Find**. Tap the **all** scope or press `Tab`.
+3. Select the eye at the start of **Find**, then the **Areas** tab. In Find, `Tab` opens it too.
 4. Pick **choose** and select the areas to show. Pick **all** to clear the selection.
 
 **Projects** groups cards by area. Unmatched cards appear under **No area**.
 The folder of a closed session determines its area. Search returns matches
 only from the areas in view.
-On the [phone](phone.md), the area picker keeps the search field active.
-Scroll the list if the keyboard covers part of it.
+On the [phone](phone.md), the eye opens the menu without the keyboard. In
+Agents the eye's menu holds the areas alone. The eye names the areas in
+view (on a phone, its accent says some areas are out of view), and an
+eye-off count says how many agents out of view need you.
 
 ## Follow the Mac's Focus
 
@@ -25,8 +27,8 @@ Scroll the list if the keyboard covers part of it.
 3. Turn on [**Settings → General → Show areas (experimental)**](settings.md)
    in Simul and reload Hammerspoon.
 4. In **Settings → Focus**, choose which areas to show for each Focus.
-5. Turn on a Focus. Open **Find** and choose **Follow Focus** in the scope
-   control. Look for the Focus name and badge.
+5. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
+   Look for the Focus name and badge.
 
 A Focus with no selected areas shows everything. Agents with no area stay
 visible when you follow a Focus. Simul reads the active Focus and available

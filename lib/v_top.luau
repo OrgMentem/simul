@@ -116,23 +116,9 @@ function Top.layers(ctx: C.ViewCtx): any
 		attrs = { ["aria-label"] = title },
 		actions = { click = act },
 	}, kids)
-	local chips: { any } = { if ctx.ui.search_open then U.keep_tap(toggle, act) else toggle }
-	-- The layers button (lib/v_layer_sheet.luau): its chips stand in a
-	-- column on the right; a chip's pen opens that layer's sheet. A phone
-	-- has the floating button instead (top.css hides this row's set there).
-	local count = 0
-	for _, layer in Top.layer_list(ctx) do
-		if layer.on then count += 1 end
-	end
-	table.insert(chips, U.el("button", {
-		-- Upper case: no provider id can take this key (Layers.valid_id).
-		key = "Layers",
-		class = "ar-lchip is-lbutton" .. (if ctx.ui.layers_open then " is-on" else ""),
-		title = "Layers: turn them on or off; a pen sets one's place and card",
-		attrs = { ["aria-label"] = "Layers, " .. tostring(count) .. " on" },
-		actions = { click = "layers=toggle" },
-	}, { U.icon("layers"), U.text("ar-lchip-t", "Layers", "t"), U.text("ar-lchip-n", tostring(count), "n") }))
-	return U.div("ar-layers", chips, "layers")
+	-- The layers themselves live in the view menu behind find's eye
+	-- (lib/view_menu.luau), which has this toggle too.
+	return U.div("ar-layers", { if ctx.ui.search_open then U.keep_tap(toggle, act) else toggle }, "layers")
 end
 
 local function need_words(needs: number): string

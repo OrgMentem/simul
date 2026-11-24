@@ -574,12 +574,12 @@ if [ "${1:-}" = layers ]; then
 	t theme dark
 	t size 1280 860
 	t key 2
-	t click '.ar-lchip.is-lbutton'
+	t click '.ar-vm-eye'
 	for chip in 'Git' 'Tracker' 'omp 7d' 'Forge'; do
-		t click ".ar-lsplit-t[title^=\"Turn on $chip:\"]"
+		t click ".ar-vm-row[title^=\"Turn on $chip:\"]"
 	done
-	# The chips stay up beside the cards until the button closes them.
-	t click '.ar-lchip.is-lbutton'
+	# The menu stays up beside the cards until the eye closes it.
+	t click '.ar-vm-eye'
 	sleep 0.6
 	t click '.ar-row-pivot[title="Cards by layer"]'
 	shot projects-layers-wide-dark
@@ -587,17 +587,17 @@ if [ "${1:-}" = layers ]; then
 	shot projects-layers-wide-light
 	t theme dark
 	t click '.ar-row-pivot[title="Cards by project"]'
-	t click '.ar-lchip.is-lbutton'
-	t click '.ar-lsplit-e[title^="Tracker"]'
+	t click '.ar-vm-eye'
+	t click '.ar-vm-b[title^="Tracker"]'
 	shot projects-layer-sheet-wide-dark
-	t click '.ar-lchip.is-lbutton'
+	t click '.ar-lcard-b[title="Close"]'
 	sleep 0.6
 	t click '.ar-row-pivot[title="Cards by layer"]'
 	t size 390 844
 	t ctl phone on
 	shot phone-projects-layers
-	t click '.ar-lfab'
-	t click '.ar-lsplit-e[title^="Tracker"]'
+	t click '.ar-vm-eye'
+	t click '.ar-vm-b[title^="Tracker"]'
 	shot phone-layer-sheet
 	t log
 	exit

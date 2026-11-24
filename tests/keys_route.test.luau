@@ -67,7 +67,7 @@ for _, view in { "agents", "projects" } do
 	focus.settings.domain_focus = true
 	add(view .. "/focus-enabled", focus, "focus-rest")
 	for _, panel in { false, true } do
-		focus = context({ view = view, search_open = true, focus_panel = panel })
+		focus = context({ view = view, search_open = true, focus_panel = panel, layers_open = panel or nil })
 		focus.settings.domain_focus = true
 		add(view .. "/focus-search/" .. tostring(panel), focus, if panel then "focus" else "search")
 	end

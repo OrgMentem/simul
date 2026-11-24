@@ -3233,7 +3233,7 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 	end
 	local extra = Route.extra(sheet)
 	local n = tonumber(string.match(value or "", "^(%d+)") or "")
-	if act ~= "qa-when" and act ~= "qa-mode" and act ~= "qa-info" and extra.field == "quick" then
+	if act ~= "qa-when" and act ~= "qa-mode" and extra.field == "quick" then
 		-- An open edit is saved before the list changes, so its index still
 		-- names its action; a save that fails leaves the list as it is. When
 		-- the save removed an earlier action (both texts empty), the clicked
@@ -3293,11 +3293,6 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 	elseif act == "qa-defaults" then
 		extra.removed = nil
 		save_actions(roster, C.default_actions())
-	elseif act == "qa-info" then
-		extra.info = not extra.info
-		if extra.field == "quick" then
-			queue_frame(roster, nil, Sheets.field_path(sheet))
-		end
 	elseif act == "qa-edit" then
 		if n ~= nil then begin_quick(roster, n) end
 	end
@@ -4756,6 +4751,17 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
+	-- other act closes the open one, as a tap past a popover would.
+	if require("./lib/info").act(ui, act, value) then return end
+	-- With the view menu up, a tap on a control behind it only closes the
+	-- menu (lib/view_menu.luau); then a card by layer's line order list
+	-- (lib/line_order.luau), which any other act closes.
+	if require("./lib/view_menu").outside(ui, act, value) then
+		perform(roster, "layers", "close", nil, nil)
+		return
+	end
+	if require("./lib/line_order").act(ui, act, value) then return end
 	if act == "layer-act" then
 		require("./lib/layer_act").run(act, value, {
 			columns = function(): { any }
@@ -4808,7 +4814,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		return
 	end
-	if act == "focus-map" or act == "focus-info" then
+	if act == "focus-map" then
 		if roster.settings.domain_focus == true then
 			require("./lib/areas_editor").bind(roster)
 			require("./lib/focus_ui").act(ctx_of(roster), act, value)
@@ -5615,7 +5621,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			want_layers(roster)
 		end
 	elseif act == "layers" or act == "layer-edit" or act == "layer-view" then
-		-- The layers button and a layer's sheet (lib/v_layer_sheet.luau).
+		-- The view menu and a layer's sheet (lib/view_menu.luau,
+		-- lib/v_layer_sheet.luau). Find's eye drops the keyboard and keeps
+		-- the filter.
+		if act == "layers" and value == "menu" and ui.search_open then close_search(roster, false) end
 		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "")
 		if reveal ~= nil then roster.layer_reveal = reveal end
 		-- An option goes to the provider's request.
@@ -5626,6 +5635,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- toggle).
 		if value == "project" or value == "layer" then
 			ui.pivot = value
+			-- Cards by layer have no project sort: its list goes with its chip.
+			if value == "layer" then ui.vm_sort_open = nil end
 			-- Cards by layer draw no agent card: the card open in Projects
 			-- leaves Projects (Agents keeps it open); the cursor stays.
 			if value == "layer" and ui.open_in_projects == true then
@@ -5838,7 +5849,7 @@ local function on_focus(roster: Roster, id: string)
 		local searching = ui.search_open == true and (keep == "stay" or keep == "row-clear" or string.match(keep, "^view%-") ~= nil
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
-			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil
+			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil or string.match(keep, "^info=") ~= nil
 			or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
@@ -5860,6 +5871,8 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	if id == Search.ROW then
+		-- A tap in find closes the eye's menu (find hides it); ⇥'s own stays.
+		if ui.focus_panel ~= true then require("./lib/view_menu").close(ui) end
 		if ui.sheet == nil then focus_search(roster) end
 		return
 	elseif ui.search_open then
@@ -6241,12 +6254,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local Row = require("./lib/v_row")
 	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
-	-- A phone's floating layers button, or a layer's sheet docked over the
-	-- thumb row (lib/v_layer_sheet.luau).
+	-- A phone's view menu, or a layer's sheet in its place (lib/view_menu.luau).
 	for _, node in require("./lib/v_layer_sheet").floating(ctx) do
 		table.insert(children, node)
 	end
-	table.insert(children, require("./lib/focus_controls").scrim(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
@@ -6255,7 +6266,6 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- (cards.css); `bar_hide` hides Tern's phone top bar (base.css); the
 	-- banner settings give the classes of Arrival.root_class.
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
-	if require("./lib/focus_controls").open(ctx) then class ..= " has-focus-panel" end
 	class = Lanes.root_class(ctx, class)
 	-- A layer whose sheet opened or changed: its card scrolls into view in
 	-- cards by layer, once this render has given it its place.
@@ -6265,7 +6275,13 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if where ~= nil then
 		queue_frame(roster, { "main.app.body.projects.inner." .. where .. ".l-" .. reveal }, nil, "start")
 	end
-	return U.node("col", nil, { U.div(class, children, "app") })
+	local app = U.div(class, children, "app")
+	-- With no scrim, a tap on the content's empty room closes the view menu;
+	-- drags and wheels still scroll the content.
+	if require("./lib/view_menu").up(ui) then
+		app.p.actions = { click = "layers=close" }
+	end
+	return U.node("col", nil, { app })
 end
 
 -- The whole form of a pane's open ask, which the cards' own answers to it
@@ -6565,7 +6581,7 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
-		-- Esc closes a layer's sheet, then the layers' chips.
+		-- Esc closes a layer's sheet, then the sort's list, then the view menu.
 		if roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil and type(key) == "table"
 			and key.name == "escape" and not key.meta and not key.ctrl and not key.alt
 			and require("./lib/v_layer_sheet").escape(roster.ui) then
@@ -6750,6 +6766,9 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil
+			-- A dragged layer row in the view menu (Tern 0.9.32 `drag`).
+			local drag_act, drag_value = require("./lib/view_menu").dragged(roster.ui, ev)
+			if drag_act ~= nil then act, value = drag_act, drag_value end
 			if value == nil then
 				-- Tern splits `name=value` itself; this covers an unsplit one.
 				local name, rest = string.match(act, "^([^=]+)=(.*)$")

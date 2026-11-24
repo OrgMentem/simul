@@ -355,7 +355,7 @@ function Route.state(ctx: C.ViewCtx): State
 		page = ui.page ~= nil,
 		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
 		search = ui.search_open == true,
-		focus_panel = ui.focus_panel == true,
+		focus_panel = ui.focus_panel == true and ui.layers_open == true, -- ⇥'s areas in the view menu
 		new_step = if extra ~= nil then extra.step or 1 else nil,
 		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
 		new_naming = extra ~= nil and extra.naming == true,

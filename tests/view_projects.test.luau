@@ -1212,8 +1212,6 @@ do
 	check("layers: the list follows your order; the rest keep theirs", names() == "agents,git,forge,tracker,health,context", names())
 	ctx.ui.layer_order = nil
 	check("layers: agents leads, a provider sits after git, before health, context and forge", names() == "agents,git,tracker,health,context,forge", names())
-	local button = Fake.by_key(Top.layers(ctx), "Layers") :: Fake.Node
-	check("layers: the top row counts only the visible layers that are on", Fake.act(button) == "layers=toggle" and Fake.text(button):find("4", 1, true) ~= nil)
 	ctx.layers.have = { forge = false }
 	check("layers: the list leaves out forge with no source", names() == "agents,git,tracker,health,context", names())
 	ctx.layers.have = { forge = true }

@@ -126,20 +126,32 @@ come with Simul. A [layer provider](../reference/layer-providers.md) that
 you install adds its own layer. Only available sources have a layer, and
 Simul remembers your choices.
 
-Select **Layers** in the bottom row to see the layers' chips. They stand in a
-column at the bottom right, over that row, in the layers' order, and the cards stay in sight.
-On a narrow screen, select the floating layers button above the bottom
-row; its number counts the layers that are on, and the chips rise above
-it. Select a chip's name to turn its layer on or off. Agents is on until
-you turn it off.
+Select the eye at the start of **Find** in the bottom row to open its menu,
+**What you see**. In Projects it has two tabs at its foot, **Layers** and **Areas**
+(Areas only when [areas](areas-and-focus.md) are on). The menu hangs from
+Find on the Mac, and rises over the bottom row on a phone, at most half the
+screen high. The cards behind it stay in sight and keep their scroll. A tap
+on a card or a control behind the menu only closes the menu. With Find open,
+the eye puts the keyboard away and keeps your filter.
 
-Select **Reorder** under the chips to change the order. Each chip gets `↑`
-and `↓` in a short grey part at its outer end (on a phone, on your
-thumb's side); the chip stays where it is until you move it. Select
-**Done** (or press `Esc`) when you finish. The one order sets the widgets
-beside the name, the agent lines and rows on a project card, the cards by
-layer and the chips. To give the widgets beside the name
+**Layers** lists the layers in their order. Select a layer's name to turn it
+on or off; a check marks the layers that are on. Agents is on until you
+turn it off. To change the order, press and drag a layer to its new place
+(on a phone, touch and hold, then drag). The pen is not a handle. The one
+order sets the widgets beside the name, the agent lines and rows on a
+project card, and the cards by layer. To give the widgets beside the name
 an order of their own, use the [layout file](../reference/layout-file.md).
+
+The head of **Layers** holds the pivot (see
+[Cards by project or by layer](#cards-by-project-or-by-layer)) and, for
+cards by project, **Sort**. Select **Sort** to choose the cards' order:
+**Needs you first** (the order without a sort), **Name**, or a number fact
+of a layer that is on, such as Git's changed files. The order in use shows
+its direction, such as **↓ high to low**. Select it again to turn it round;
+**Needs you first** turned round reads **Needs you last**. A project with no
+value for the fact goes last either way. While projects are grouped by
+area, the sort works inside each area. A line above the cards names any
+order other than **Needs you first**; select it to change the sort.
 
 - **agents** shows the project's agents and its past sessions: on a card,
   one line for each agent (as above), then the last past session line.
@@ -208,8 +220,8 @@ next reading.
 
 ### Place a layer and shape its card
 
-A layer that is on has a pen on its chip. Select the pen to open the
-layer's sheet. Its rows:
+A layer that is on has a pen on its row in the eye's menu. Select the pen to
+open the layer's sheet. Its rows:
 
 - **Facts** lists the facts that the layer can show, each with an example
   from your projects. Check **Header** to show a fact in the project's
@@ -230,29 +242,30 @@ layer's sheet. Its rows:
 
 Each layer suggests its own facts and card, and your choice replaces it.
 The cards change as you choose. In cards by layer, the layer's card scrolls
-into view. On the Mac the sheet takes the chips' place at the bottom right; on a
-phone it sits above the bottom row. Both leave the cards visible. Select
-`‹` to go back to the chips, or `×` to close. On the Mac, `Esc` goes back,
-and a second `Esc` closes the chips.
+into view. The sheet takes the menu's place, in the menu's own box, so the
+cards stay in sight. Select `‹` to go back to the menu, or `×` to close. On
+the Mac, `Esc` goes back, and a second `Esc` closes the menu.
 
-![A layer's sheet on the Mac, at the bottom right](../assets/screenshots/projects-layer-sheet-wide-dark.png)
+![A layer's sheet on the Mac, in the eye's menu above Find](../assets/screenshots/projects-layer-sheet-wide-dark.png)
 
-![A layer's sheet on a phone, above the bottom row](../assets/screenshots/phone-layer-sheet.png){ width="320" }
+![A layer's sheet on a phone, in the eye's menu above the bottom row](../assets/screenshots/phone-layer-sheet.png){ width="320" }
 
 ### Cards by project or by layer
 
 The pivot chooses what each card stands for. It is a toggle with two
 halves: the lit half shows its word (**by Area** or **by Layer**), and the other half shows its icon.
-Click or tap either half to switch. On the Mac, the toggle is before the
-Layers button. On a narrow screen, it is at the opposite end of the row
-from the lane toggle. From Agents, a tap opens Projects as you left it.
+Click or tap either half to switch. The toggle is in the bottom row (on a
+narrow screen, at the opposite end of the row from the lane toggle) and at
+the head of the eye's menu's **Layers**. From Agents, a tap on the row's
+toggle opens Projects as you left it.
 
 **Cards by project** shows the facts you select for each header and row.
 Folding the card leaves the header visible. Selecting **+N** on a folded
 card opens the card and shows the remaining header facts.
 
-**Cards by layer** shows one card for each layer that is on. A list card has
-a line for every project the layer has facts about, the most urgent first.
+**Cards by layer** shows one card for each layer that is on, in the layers'
+order. A list card has a line for every project the layer has facts about,
+the most urgent first.
 A table card has a column for each fact in the layer's row, in that order,
 then its trends as charts. Scroll sideways to see more columns. Project
 names stay on the left. Scroll down to move past the layer's action buttons.
@@ -262,6 +275,12 @@ legend names its three parts instead). Both change as you check and
 uncheck facts. Totals, when the layer gives them, sit above. While
 projects are grouped by area, a list or bars card groups its lines by area
 too.
+Each card names the order of its lines in a chip at the end of its head.
+Select the chip to choose: **Worst first** (the most urgent first, which a
+list or table card starts with), **Project order** (the order of the cards
+by project), or one of the layer's number facts, high to low (a bars card
+starts on its bar's fact). Select the order in use to turn it round. A line
+with no value goes last either way. The cards keep the layers' order.
 Selecting a line opens the project page unless the provider chooses an action for that folder or item, such as opening a file.
 Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts

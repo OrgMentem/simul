@@ -267,6 +267,7 @@ local function bit_nodes(cell: Facts.Cell): { any }
 end
 Projects.bit_nodes = bit_nodes
 Projects.column = column
+Projects.sort_columns = function(ctx: C.ViewCtx): { Facts.Column } return columns(ctx) end -- lib/project_sort.luau
 
 local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string, name: string): any
 	local act = cell.act or (if Layers.valid_id(col.id) then "page-open=" .. name else nil)
@@ -497,6 +498,10 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 		end)
 		table.insert(boxes, { index = i, ord = 0, project = project, rows = rows, col = 1 })
 	end
+	-- The view menu's sort (lib/project_sort.luau), for cards by project
+	-- only: cards by layer keep this order under their own line orders
+	-- (lib/line_order.luau), so a sort hidden with its chip never reorders them.
+	if ctx.ui.pivot ~= "layer" then require("./project_sort").apply(boxes, ctx) end
 	-- A pinned project's card comes first (its page's switch, `settings.pins`);
 	-- the rest, and the pinned ones among themselves, keep their order.
 	local pins = ctx.settings.pins
@@ -974,7 +979,7 @@ end
 -- The view (key `projects`, in every state); roster.luau puts it in
 -- `main.app.body`.
 local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
-	local children: { any } = {}
+	local children: { any } = { require("./project_sort").line(ctx) }
 	for _, group in groups do
 		local body = if #group.boxes > 0 then project_grid(group.boxes, ctx, nil, nil) else {}
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
@@ -1046,6 +1051,8 @@ function Projects.render(ctx: C.ViewCtx): any
 		end
 	end
 	local children = project_grid(boxes, ctx, if other ~= nil then other_card(other, ctx) else nil, col)
+	local sorted = require("./project_sort").line(ctx)
+	if sorted ~= nil then table.insert(children, 1, sorted) end
 	return U.keep_scroll("ar-projects", children, "projects", ctx.ui.search_open == true)
 end
 

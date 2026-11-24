@@ -1041,8 +1041,10 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 	end
 end
 
-local function retained_info(): any
-	return U.ibutton("retained", "info", "The pattern no longer matches this area. It stays to keep its other keys or folders.", nil)
+-- A title alone never reaches a phone: ⓘ opens its text (lib/info.luau).
+local function retained_info(ctx: C.ViewCtx, name: string, align: string?): any
+	return require("./info").mark(ctx.ui, "retained:" .. name, "Why this area stays",
+		{ "The pattern no longer matches this area. It stays to keep its other keys or folders." }, { align = align })
 end
 
 local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
@@ -1099,7 +1101,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 		local side: { any } = {}
 		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
-			table.insert(side, retained_info())
+			table.insert(side, retained_info(ctx, d.name))
 		end
 		if def ~= nil and def.name == d.name then
 			table.insert(side, U.chip(if view.last == d.name then "Last used" else "Default", nil, "d"))
@@ -1204,7 +1206,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
 			table.insert(left, U.div("ar-set-r", {
 				U.text("ar-set-l", d.name, "name"),
-				retained_info(),
+				retained_info(ctx, d.name, "start"),
 			}, "retained-" .. d.name))
 		elseif d.from ~= "pattern" then
 			table.insert(others, d.name)
@@ -1249,7 +1251,8 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 		table.insert(body, row(ROW.mode, "ar-bx-rule", {
 			U.div("ar-set-r", {
 				U.text("ar-set-l", "The areas are", "l"),
-				U.ibutton("file", "info", "Saved in " .. short(view.path :: string) .. ", shared with agent-areas and omp" .. (if view.exists then "" else " · your first change makes it"), nil),
+				require("./info").mark(ctx.ui, "areas-file", "Where the areas are saved",
+					{ "Saved in " .. short(view.path :: string) .. ", shared with agent-areas and omp." .. (if view.exists then "" else " Your first change makes it.") }, { align = "start" }),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
 				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-primary" else ""), title = "Type the folders" }),

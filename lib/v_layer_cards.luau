@@ -105,11 +105,17 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	local bar = if view.shape == "bars" then Shapes.bar_col(col) else nil
 	local legend = if bar ~= nil then Shapes.legend(col) else nil
 	local label = col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else "")
+	-- The lines in the card's own order (lib/line_order.luau), named by the
+	-- chip at the head's end that opens that order's list.
+	local Lines = require("./line_order")
+	lines = Lines.apply(ctx.ui, col, lines, view.shape)
 	local head_kids: { any } = {
 		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
 		U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }),
 		U.text("ar-pstate", tostring(#lines), "n"),
+		U.div("ar-fill", {}, "fill"),
 	}
+	for _, node in Lines.head(ctx, col, view.shape) do table.insert(head_kids, node) end
 	local kids: { any } = { U.div("ar-phead is-static", head_kids, "head") }
 	local head_acts = Shapes.actions(col, nil, nil, col.actions)
 	if head_acts ~= nil then table.insert(kids, head_acts) end
@@ -164,7 +170,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 			}, "g-" .. g))
 			height += HEIGHT.group
 		end
-		for _, l in Shapes.order(view.shape, col, run.lines) do
+		for _, l in run.lines do
 			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = (l.cell.tap and l.cell.act) or by[l.cwd].act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
 		end
 		if view.shape == "list" then

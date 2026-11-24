@@ -18,7 +18,7 @@ local function make(view, text)
 		ui = {
 			view = view, lane = "needs", cursor = { needs = 101, projects = 101 },
 			drafts = {}, open = 101, open_in_projects = 101,
-			search_open = true, search = text, focus_panel = true,
+			search_open = true, search = text, focus_panel = true, layers_open = true,
 		},
 	}
 end

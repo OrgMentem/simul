@@ -3,7 +3,7 @@
 -- Each layer's view (lib/layer_views.luau) and its sheet (lib/v_layer_sheet.luau):
 -- where each fact shows (its slots), the layers' order, your choice over the
 -- layer's suggestion, bad values refused and dropped on restore, and the
--- button, the pen, back, close and Esc between the chips and a sheet.
+-- view menu, the pen, back, close and Esc between the menu and a sheet.
 local Fake = require("./helpers/fake_ui")
 local LayerViews = require("../lib/layer_views")
 local Sheet = require("../lib/v_layer_sheet")
@@ -128,73 +128,67 @@ end
 
 do
 	local mac: any = { settings_cols = 160, settings_rows = 48 }
-	check("the button opens and closes the chips", Sheet.act(mac, "layers", "toggle") == nil and mac.layers_open == true and (Sheet.act(mac, "layers", "toggle") == nil and mac.layers_open == nil))
-	Sheet.act(mac, "layers", "toggle")
-	check("on the Mac a pen turns the chips into that layer's sheet, and names it for the scroll", Sheet.act(mac, "layer-edit", "tracker") == "tracker" and mac.layer_edit == "tracker" and mac.layers_open == true)
+	check("the eye opens and closes the menu", Sheet.act(mac, "layers", "menu") == nil and mac.layers_open == true and (Sheet.act(mac, "layers", "menu") == nil and mac.layers_open == nil))
+	Sheet.act(mac, "layers", "menu")
+	check("on the Mac a pen turns the menu into that layer's sheet, and names it for the scroll", Sheet.act(mac, "layer-edit", "tracker") == "tracker" and mac.layer_edit == "tracker" and mac.layers_open == true)
 	check("a choice in the open sheet is stored and scrolls its card", Sheet.act(mac, "layer-view", "tracker:shape:table") == "tracker" and mac.layer_views.tracker.shape == "table")
 	check("a choice for another layer scrolls nothing", Sheet.act(mac, "layer-view", "git:shape:table") == nil and mac.layer_views.git.shape == "table")
 	check("a malformed choice is ignored", Sheet.act(mac, "layer-view", "tracker:shape") == nil and Sheet.act(mac, "layer-view", "tracker:shape:pie") == nil and mac.layer_views.tracker.shape == "table")
-	check("Esc goes back to the chips, then closes them", Sheet.escape(mac) and mac.layer_edit == nil and mac.layers_open == true and Sheet.escape(mac) and mac.layers_open == nil and not Sheet.escape(mac))
-	Sheet.act(mac, "layers", "toggle")
+	check("Esc goes back to the menu, then closes it", Sheet.escape(mac) and mac.layer_edit == nil and mac.layers_open == true and Sheet.escape(mac) and mac.layers_open == nil and not Sheet.escape(mac))
+	Sheet.act(mac, "layers", "menu")
 	Sheet.act(mac, "layer-edit", "git")
-	check("‹ goes back to the chips; × closes all", (Sheet.act(mac, "layer-edit", "back") == nil and mac.layer_edit == nil and mac.layers_open == true)
+	check("‹ goes back to the menu; × closes all", (Sheet.act(mac, "layer-edit", "back") == nil and mac.layer_edit == nil and mac.layers_open == true)
 		and (Sheet.act(mac, "layer-edit", "git") ~= nil and Sheet.act(mac, "layer-edit", "close") == nil and mac.layers_open == nil and mac.layer_edit == nil))
+	Sheet.act(mac, "layers", "menu")
+	Sheet.act(mac, "layers", "sort-menu")
+	check("Esc closes the sort's list before the menu", mac.vm_sort_open == true and Sheet.escape(mac) and mac.vm_sort_open == nil and mac.layers_open == true)
+	check("a tab keeps the menu up", Sheet.act(mac, "layers", "tab:areas") == nil and mac.vm_tab == "areas" and mac.layers_open == true)
+	check("a tap on the menu's own room does nothing", Sheet.act(mac, "layers", "stay") == nil and mac.layers_open == true)
 
 	local phone: any = { settings_cols = 48, settings_rows = 51 }
-	Sheet.act(phone, "layers", "toggle")
-	check("on a phone a pen drops the chips and docks the sheet", Sheet.act(phone, "layer-edit", "tracker") == "tracker" and phone.layers_open == nil)
-	check("the sheet's ‹ raises the chips again", Sheet.act(phone, "layer-edit", "back") == nil and phone.layers_open == true and phone.layer_edit == nil)
+	Sheet.act(phone, "layers", "menu")
+	check("on a phone a pen puts the sheet in the menu's place", Sheet.act(phone, "layer-edit", "tracker") == "tracker" and phone.layers_open == nil)
+	check("the sheet's ‹ brings the menu back", Sheet.act(phone, "layer-edit", "back") == nil and phone.layers_open == true and phone.layer_edit == nil)
 	Sheet.act(phone, "layer-edit", "tracker")
 	check("Esc closes a phone's sheet outright", Sheet.escape(phone) and phone.layer_edit == nil and phone.layers_open == nil)
 end
 
 do
-	-- The phone's floating button and docked sheet, drawn from a view context.
+	-- The view menu's layers (lib/view_menu.luau), drawn from a view context.
+	local VM = require("../lib/view_menu")
 	local layers = { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = true } }
 	local function ctx(ui: any): any
 		ui.view = "projects"
 		return { ui = ui, settings = {}, logos = {}, layers = layers, now = 0, list = nil, past = {} }
 	end
 	local phone = ctx({ settings_cols = 48, settings_rows = 51, layers = { git = true, repos = true }, layer_order = { "repos" } })
-	local nodes = Sheet.floating(phone)
-	local root = U.div("app", nodes, "app")
-	local button = Fake.by_key(root, "button") :: Fake.Node
-	check("a phone gets the floating button, counting agents and git", button ~= nil and Fake.act(button) == "layers=toggle" and Fake.text(button):find("2", 1, true) ~= nil)
-	check("the Mac draws nothing until its top row's button raises the chips", #Sheet.floating(ctx({ settings_cols = 160, settings_rows = 48 })) == 0)
-	check("no floating button outside the projects view", (function()
-		local c = ctx({ settings_cols = 48, settings_rows = 51 })
-		c.ui.view = "agents"
-		return #Sheet.floating(c) == 0
-	end)())
+	check("a phone draws no menu until the eye opens it", #Sheet.floating(phone) == 0)
 	phone.ui.layers_open = true
-	root = U.div("app", Sheet.floating(phone), "app")
-	local git_chip = Fake.by_key(root, "git") :: Fake.Node
-	check("a saved Repos choice and order do not add a chip", Fake.by_key(root, "repos") == nil)
-	local forge_chip = Fake.by_key(root, "forge") :: Fake.Node
-	check("an on chip has a switch and a pen; an off chip only its switch",
-		Fake.act(Fake.by_key(git_chip, "t") :: Fake.Node) == "layer=git" and Fake.act(Fake.by_key(git_chip, "e") :: Fake.Node) == "layer-edit=git"
-			and Fake.by_key(forge_chip, "e") == nil)
-	check("a scrim behind the chips closes them", Fake.act(Fake.by_key(root, "lfab-bg") :: Fake.Node) == "layers=close")
-
-	-- The Mac: the chips in a column on the right, in the layers' order.
+	local root = U.div("app", Sheet.floating(phone), "app")
+	check("a phone's open menu follows the row", Fake.by_key(root, "vm") ~= nil)
 	local mac = ctx({ settings_cols = 160, settings_rows = 48, layers = { git = true }, layers_open = true })
-	local side = U.div("app", Sheet.floating(mac), "app")
-	check("on the Mac the raised chips stand in a side column, with no scrim", Fake.by_key(side, "lside") ~= nil and Fake.by_key(side, "git") ~= nil and Fake.by_key(side, "lfab-bg") == nil)
-	check("Reorder sits under the chips", Fake.act(Fake.by_key(side, "Reorder") :: Fake.Node) == "layers=reorder")
-	Sheet.act(mac.ui, "layers", "reorder")
-	side = U.div("app", Sheet.floating(mac), "app")
-	local git_row = Fake.by_key(side, "git") :: Fake.Node
-	check("in reorder mode each chip keeps its switch and pen and gets ↑ and ↓ beside it",
-		Fake.by_key(git_row, "t") ~= nil and Fake.act(Fake.by_key(git_row, "Up") :: Fake.Node) == "layer-view=git:order:git,agents,health,context,forge"
-			and Fake.act(Fake.by_key(git_row, "Down") :: Fake.Node) == "layer-view=git:order:agents,health,git,context,forge")
-	check("the first chip cannot go up, the last not down",
-		Fake.act(Fake.by_key(Fake.by_key(side, "agents") :: Fake.Node, "Up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(side, "forge") :: Fake.Node, "Down") :: Fake.Node) == nil)
-	check("Done ends reorder mode and keeps the chips up", Fake.act(Fake.by_key(side, "Reorder") :: Fake.Node) == "layers=done" and Sheet.act(mac.ui, "layers", "done") == nil
-		and mac.ui.layers_reorder == nil and mac.ui.layers_open == true)
-	Sheet.act(mac.ui, "layers", "reorder")
-	check("Esc ends reorder mode before it closes the chips", Sheet.escape(mac.ui) and mac.ui.layers_reorder == nil and mac.ui.layers_open == true)
-	Sheet.act(mac.ui, "layers", "reorder")
-	check("closing the chips ends reorder mode", Sheet.act(mac.ui, "layers", "close") == nil and mac.ui.layers_reorder == nil)
+	check("the Mac's menu hangs from find's pill, not after the row", #Sheet.floating(mac) == 0 and VM.inline(mac) ~= nil and VM.inline(phone) == nil)
+	check("a saved Repos choice and order do not add a row", Fake.by_key(root, "repos") == nil)
+	local git_row = Fake.by_key(root, "git") :: Fake.Node
+	local forge_row = Fake.by_key(root, "forge") :: Fake.Node
+	local switch = Fake.by_key(git_row, "t") :: Fake.Node
+	check("an on layer's row has a switch and a pen; an off one only its switch",
+		Fake.act(switch) == "layer=git" and Fake.act(Fake.by_key(git_row, "e") :: Fake.Node) == "layer-edit=git" and Fake.by_key(forge_row, "e") == nil)
+	check("the switch is no button, so Tern's drag can start from it", switch.p.tag ~= "button")
+	check("the rows' list drags", (Fake.by_key(root, "list") :: Fake.Node).p.drag == "vm-drag")
+	local a, v = VM.dragged(phone.ui, { act = "vm-drag", item = "main.app.vm.layers.list.git", value = 0 })
+	check("a drop becomes the layers' new order", a == "layer-view" and v == "git:order:git,agents,health,context,forge", tostring(v))
+	local b = VM.dragged(phone.ui, { act = "vm-drag", item = "main.app.vm.layers.list.nope", value = 1 })
+	check("a drop of an unknown row does nothing", b == nil)
+	check("cards by project have the sort", Fake.by_key(root, "sort0") ~= nil)
+	check("the pivot is one button that switches", Fake.act(Fake.by_key(root, "pivot") :: Fake.Node) == "pivot=layer")
+	phone.ui.pivot = "layer"
+	root = U.div("app", Sheet.floating(phone), "app")
+	check("cards by layer have no project sort", Fake.by_key(root, "sort0") == nil and Fake.act(Fake.by_key(root, "pivot") :: Fake.Node) == "pivot=project")
+	check("a control behind the menu only closes it; its own acts do not", VM.outside(phone.ui, "lane") and not VM.outside(phone.ui, "layer") and not VM.outside(phone.ui, "pivot")
+		and not VM.outside(phone.ui, "focus-area") and not VM.outside(phone.ui, "fc-map"))
+	phone.ui.layers_open = nil
+	check("with the menu down nothing is outside it", not VM.outside(phone.ui, "lane"))
 end
 
 do

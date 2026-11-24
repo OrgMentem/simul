@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.227.6
+
+- **A Focus that maps to no area gets one quiet line, not an icon.** The
+  Areas menu says “"Sleep" Focus unmapped: showing all areas” atop its
+  list (or that the focus file names no known area). Edit mapping keeps
+  its sliders icon: the warn icon there read as a separate button.
+
 ## Changes in 0.227.5
 
 - **A Focus that maps to no area warns only on Edit mapping.** The eye in

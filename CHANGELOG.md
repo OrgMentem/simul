@@ -198,7 +198,7 @@
   way round. The chip reads "Sort", then the order and its arrow; a line
   above the cards names any other order. Cards by layer keep your layer
   order, and each names the order of its lines in a chip that opens the
-  card's own sort (Worst first, Project order, or one of the layer's
+  card's own sort (Needs you first, Project order, or one of the layer's
   number facts). Neither order is saved yet. The head also holds the
   by Area / by Layer pivot, so the row's toggle can later open another page.
 - **One ⓘ for all of Simul.** Its text hangs from it over what lies below,

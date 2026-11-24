@@ -276,7 +276,7 @@ uncheck facts. Totals, when the layer gives them, sit above. While
 projects are grouped by area, a list or bars card groups its lines by area
 too.
 Each card names the order of its lines in a chip at the end of its head.
-Select the chip to choose: **Worst first** (the most urgent first, which a
+Select the chip to choose: **Needs you first** (the heaviest first, which a
 list or table card starts with), **Project order** (the order of the cards
 by project), or one of the layer's number facts, high to low (a bars card
 starts on its bar's fact). Select the order in use to turn it round. A line

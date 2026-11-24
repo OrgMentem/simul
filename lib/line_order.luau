@@ -6,7 +6,7 @@
 -- layer at a time, because a fact means something only inside its own
 -- layer:
 --
---   ""         worst first: the lines that need you most at the top (the
+--   ""         needs you first: the lines that need you most at the top (the
 --              cell's weight), today's order for a list or table card
 --   "project"  the project cards' order (cards by area, before any sort)
 --   "f:<id>"   one of the layer's number facts, high to low (the prefix
@@ -34,7 +34,7 @@ local function numeric(col: any, id: string): boolean
 end
 
 function Lines.options(col: any): { Option }
-	local out: { Option } = { { key = "", label = "Worst first" }, { key = "project", label = "Project order" } }
+	local out: { Option } = { { key = "", label = "Needs you first" }, { key = "project", label = "Project order" } }
 	local seen: { [string]: boolean } = {}
 	for _, list in { col.fact_cols or {}, col.cols or {} } do
 		for _, f in list do
@@ -64,7 +64,7 @@ function Lines.current(ui: any, col: any, shape: string): (Option, string)
 end
 
 function Lines.label(o: Option, dir: string): string
-	if o.key == "" then return if dir == "down" then "Worst first" else "Worst last" end
+	if o.key == "" then return if dir == "down" then "Needs you first" else "Needs you last" end
 	if o.key == "project" then return if dir == "down" then "Project order" else "Project order, turned round" end
 	return o.label
 end
@@ -75,7 +75,7 @@ function Lines.words(o: Option, dir: string): string
 	return if dir == "down" then "high to low" else "low to high"
 end
 
--- The card's lines in the order in use (`lines`: Facts.lines, worst first
+-- The card's lines in the order in use (`lines`: Facts.lines, heaviest first
 -- with the project order as its tie).
 function Lines.apply(ui: any, col: any, lines: { any }, shape: string): { any }
 	local o, dir = Lines.current(ui, col, shape)
@@ -179,7 +179,7 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 				U.text("ar-vm-h", "Lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {
 					"Orders this card's lines. The cards keep your layer order: drag a layer in the menu to move its card.",
-					"Worst first puts the lines that need you most at the top. Project order follows the cards by area. A fact sorts high to low; a line with no value goes last, either way round. A tap on the order in use turns it round.",
+					"Needs you first puts the lines that need you most at the top. Project order follows the cards by area. A fact sorts high to low; a line with no value goes last, either way round. A tap on the order in use turns it round.",
 				}),
 			}, "head"),
 			U.div("ar-vm-sortlist", rows, "list"),

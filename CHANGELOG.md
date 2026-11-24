@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.223.2
+
+- **The phone's eye has room in find's pill** (user, 2026-11-24: "the eye
+  icon/button gets cramped in simul navrow"). With find idle, the eye and
+  the magnifier are two equal 40 px cells, the eye centred in its own; the
+  pill no longer shrinks, so a full row takes the room from the lane halves'
+  side padding. Before, only the eye could shrink: it fell to about 32 px
+  and sat against the divider. The phone on its side keeps the old eye.
+
 ## Changes in 0.223.1
 
 - **An open card's message no longer stays at `loading`** (user,

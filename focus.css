@@ -82,15 +82,15 @@
 .ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 1 auto; width: auto; min-width: 44px; }
-	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 38px; padding: 0; }
+	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: none; width: auto; min-width: 44px; }
+	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 40px; padding: 0; }
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 1 auto; width: auto; min-width: 44px; }
-	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 38px; padding: 0; }
+	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: none; width: auto; min-width: 44px; }
+	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 40px; padding: 0; }
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }

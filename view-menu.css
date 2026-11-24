@@ -107,7 +107,10 @@
 	.ar-app .ar-vm-eye > .sf-icon:last-child { display: none; }
 	/* No room to name the areas: the eye's accent says some are out of view. */
 	.ar-app .ar-vm-eye .ar-fc-name { display: none; }
-	.ar-app .ar-row.is-find-idle .ar-vm-eye.ar-vm-eye { padding: 0 12px; }
+	/* Find idle: the eye and the magnifier are two equal 40 px cells, a lane
+	   half's least (user, 2026-11-24: the eye got cramped; it shrank to about
+	   32 px when the row ran out of room, while the magnifier kept 38). */
+	.ar-app .ar-row.is-find-idle .ar-vm-eye { flex: none; justify-content: center; width: 40px; margin: 0; padding: 0; }
 	.ar-app .ar-vm-sorted.ar-vm-sorted { height: 32px; font-size: 13.5px; }
 	.ar-vm-tabs { height: 48px; }
 	.ar-app .ar-vm-tab.ar-vm-tab { font-size: 14px; }

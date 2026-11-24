@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.224.3
+
+- **A toggle's side room gives way before its word** (user, 2026-11-24:
+  "now every label is truncated and youre protecting padding constants
+  instead of text/icons"). A phone toggle half had fixed 10 px padding, so
+  a crowded row cut "Needs" and "by Layer" while the padding stayed. Now
+  each half's side room is two 14 px spacers that shrink first; only when
+  they are gone does the word end in "…", and a half never goes below its
+  40 px icon. At 402 px "Needs" and "by Layer" show whole with their full
+  room again.
+
 ## Changes in 0.224.2
 
 - **Both phone toggles keep their icons, and "by Layer" fits again**

@@ -1,5 +1,38 @@
 # Simul changelog
 
+## Changes in 0.223.1
+
+- **An open card's message no longer stays at `loading`** (user,
+  2026-11-24: "two simul cards are stuck at 'loading the question' but
+  neither has a question?"). Since the Tern update of 2026-11-23 left an
+  outdated session daemon, the Tern app and that daemon each ran a copy of
+  the roster, and each copy wrote the roster's outbox over the other's.
+  When both copies ask for the open card's message at once, the later
+  write drops the earlier copy's request before the window reads it. That
+  copy then waits for an answer that cannot come, and, as it asks for one
+  message at a time, every other card it opens waits too, until a new
+  action writes its outbox again. The logs fit: both copies loaded with
+  the 0.222.2 release at 13:20:21, the cards still waited at 13:22:44, and
+  they had loaded a few minutes after a new agent's start at 13:22:49;
+  `tests/roster_copies.test.sh` plays the sequence.
+  Now a message request that the stored outbox no longer holds, with no
+  answer, is asked again when the stored outbox holds no record, this copy
+  has nothing else to send, and every look (four a second) for 10 s saw
+  that same empty outbox: the new write then drops nothing the window still
+  has to run or whose answer the other copy has not read, sends no earlier
+  action twice, and comes after the 10 s in which the other copy's kv guard
+  would put back a send of its own that a file write undid. Else the card
+  waits, as before. In the two-copy state a card's message so takes about
+  10 s. The log says `another copy of this roster wrote over its text
+  request` once. A copy's check and its write are not one step, so a send
+  the other copy writes between them can still be lost; the limit is in the
+  limits page. Three review rounds (a reviewer agent, bound to sequences
+  worse than base) shaped these conditions.
+- **An idle agent's card says `loading the message…`** and `message
+  unavailable · open the pane`, not `question`: the card shows the agent's
+  last message, which may ask nothing. A dialog's card keeps `loading the
+  question…`.
+
 ## Changes in 0.223.0
 
 - **The new-agent form lists the project you are most likely to want first**

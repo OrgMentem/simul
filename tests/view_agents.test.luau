@@ -281,10 +281,10 @@ do
 
 	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
 	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
-	check("an unavailable question says so", string.find(text_of(gone_card), "Question unavailable · open the pane", 1, true) ~= nil)
+	check("an unavailable message says so", string.find(text_of(gone_card), "Message unavailable · open the pane", 1, true) ~= nil)
 
 	local wait = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = false, pending = true } })
-	check("a pending question says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "Loading the question…", 1, true) ~= nil)
+	check("a pending message says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "Loading the message…", 1, true) ~= nil)
 
 	local other = ctx_of({ open = 101, detail = { pane = 999, text = "elsewhere", cut = false, unavailable = false, pending = false } })
 	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)

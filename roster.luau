@@ -130,6 +130,10 @@ type Roster = {
 	tap: Route.Tap?, -- the card a tap just opened or closed: a second tap within Route.DOUBLE_MS jumps
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
+	-- The empty stored outbox (its gen, "" for none) that this roster's lost
+	-- text requests wait under, since when, and the last look that saw it
+	-- (os.time; sync_acks).
+	lost_seen: { key: string, at: number, last: number }?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
 	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open or Health or Context is on
 	probes_sig: string?, -- what Page.poll last saw of them
@@ -1928,7 +1932,8 @@ end
 
 -- Reads the acks; applies the new ones. A record from an earlier block
 -- generation that the window never handled will never run (the window handles
--- only the outbox's own generation), so its draft comes back after a while.
+-- only the outbox's own generation), so its draft comes back after a while. A
+-- text request that another copy of this block wrote over is asked again.
 local function sync_acks(roster: Roster, now: number): boolean
 	-- The home window's acks, and those of each other window that holds an
 	-- agent one of the outbox's records names.
@@ -1996,6 +2001,49 @@ local function sync_acks(roster: Roster, now: number): boolean
 			remove_record(roster, record.id)
 			changed = true
 		end
+	end
+	-- Tern's app can run its own copy of every block beside the daemon's, with
+	-- one kv.json (the user's Tern, 2026-11-24, after an update left an outdated
+	-- daemon), and each copy writes the whole outbox with its own records. No
+	-- window answers a record the stored outbox does not hold: the open card
+	-- said `loading the message…` until this copy wrote its outbox again, and
+	-- held back every later card's text (one text request at a time). Such a
+	-- lost text request goes without a write, and ensure_full asks again: a
+	-- write of the outbox, so only when it drops nothing and repeats nothing.
+	-- Every record of this copy is a text request with no ack (a send or
+	-- another action the window may have run before the other copy's write
+	-- would run twice), and the stored outbox holds no record (none the window
+	-- still has to run, none whose ack another copy has not read yet: the
+	-- window drops the ack of a record the outbox no longer holds), and it
+	-- held that same empty value at every look (every LOOK_MS, no gap over
+	-- 2 s) for Kv.GUARD_S: a write of another copy that the other process's
+	-- file write undid comes back with that copy's Kv.check within its guard,
+	-- and after the guard nothing would bring it back. The check and the
+	-- write are not one step: a record the other copy stores between them
+	-- still goes (docs/reference/limits.md).
+	local ok_box, box = pcall(tern.kv.get, C.out_key(roster.pane))
+	local lost = ok_box and #roster.outbox > 0 and not (type(box) == "table" and (type(box.records) ~= "table" or #box.records > 0))
+	if lost then
+		for _, record in roster.outbox do
+			if record.act ~= "text" or present[record.id] then
+				lost = false
+				break
+			end
+		end
+	end
+	local seen = roster.lost_seen
+	local key = if type(box) == "table" then tostring(box.gen) else ""
+	if not lost then
+		roster.lost_seen = nil
+	elseif seen == nil or seen.key ~= key or now - seen.last > 2 then
+		roster.lost_seen = { key = key, at = now, last = now }
+	elseif now - seen.at >= require("./lib/kv").GUARD_S then
+		roster.lost_seen = nil
+		table.clear(roster.outbox)
+		warn_once("text-lost", "another copy of this roster wrote over its text request; asking again", if key ~= "" then key else "no outbox")
+		changed = true
+	else
+		seen.last = now
 	end
 	return changed
 end
@@ -6232,6 +6280,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		pastes = 0,
 		pasting = {},
 		full_since = nil,
+		lost_seen = nil,
 		scroll_box = nil,
 		scroll_flash = nil,
 		past_rev = -1,

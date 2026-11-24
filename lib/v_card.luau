@@ -976,9 +976,9 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		end
 		return out
 	elseif detail.unavailable then
-		return if blank then {} else { U.text("ar-card-note", "Question unavailable · open the pane", "text") }
+		return if blank then {} else { U.text("ar-card-note", "Message unavailable · open the pane", "text") }
 	elseif detail.pending then
-		return { U.text("ar-card-note", "Loading the question…", "text") }
+		return { U.text("ar-card-note", "Loading the message…", "text") }
 	end
 	return {}
 end

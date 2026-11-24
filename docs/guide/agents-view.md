@@ -108,7 +108,7 @@ If you return to a recent long reply, the card remembers where you stopped readi
 A crew card remembers this for each member's tab, also when you switch tabs.
 A new reply, lane change, filter that hides the card, view change, or reload resets the position.
 **The rest is in the pane** means the message continues beyond the card.
-If the card says **question unavailable**, open the agent's pane to read it.
+If the card says **message unavailable**, open the agent's pane to read it.
 
 Use [Quick replies](replying.md#quick-replies) for the buttons below the message and what each sends.
 

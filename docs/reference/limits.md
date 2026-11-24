@@ -83,6 +83,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 - Tern can pause background updates. A sleeping, hidden or locked Mac can delay the list and temporarily disable sends.
 - To disable App Nap for Tern, run `defaults write so.stencil.tern NSAppSleepDisabled -bool YES`, then `tern restart`. Hidden Tern windows will use more power.
+- After a Tern update that could not restart its session daemon, the app and the old daemon can both run Simul, each with its own copy of the roster. Each copy writes the roster's actions over the other's. An open card's message can then take about 10 seconds to load, or longer while either copy has another action under way. A send made at the same moment as the other copy's write can be lost. This lasts until the Tern app restarts.
 
 ## Restarts and panes Tern stops drawing
 

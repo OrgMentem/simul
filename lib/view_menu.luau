@@ -11,9 +11,7 @@
 -- sit at its foot, nearest the thumb; each tab's list scrolls under its
 -- fixed head. Projects has both tabs; Agents has the areas only.
 --
--- Layers: the head holds what a card stands for (the row's pivot, one
--- button) and, for cards by project, the sort (lib/project_sort.luau), a
--- chip whose list hangs from it over the dimmed layers. The rows are the
+-- Layers: the head holds the pivot. The rows show the
 -- layers in their order (check, icon, name, then the pen while on); a row
 -- drags to a new place (Tern 0.9.32 `drag`). A pen's sheet takes the menu's
 -- place in the menu's own box; ‹ comes back.
@@ -26,10 +24,9 @@
 -- rises over the row, half the block at most.
 --
 -- Acts (`layers=`): `menu` the eye, `close`, `stay` (the menu's own empty
--- room), `tab:layers|areas`, `sort-menu` (the sort's list), `sort-open`
--- (the line above the cards), `sort:<key>` (a pick). State: `ui.layers_open`,
--- `ui.vm_tab`, `ui.vm_sort_open`, `ui.vm_sort_n`/`vm_sort_at` (the chip's
--- pop), `ui.vm_drag_ids` (the rows' order for a drop).
+-- room), `tab:layers|areas`. The project grid uses `grid-sort` to open its
+-- list and `sort:<key>` to pick an order. State: `ui.layers_open`,
+-- `ui.vm_tab`, `ui.vm_sort_open`, `ui.vm_sort_n`/`vm_sort_at` (the chip’s pop), `ui.vm_drag_ids` (the rows' order for a drop).
 local U = require("./ui")
 local Sort = require("./project_sort")
 
@@ -87,14 +84,13 @@ function M.act(ui: any, value: string): boolean
 		ui.vm_sort_open = nil
 		return true
 	end
-	if value == "sort-menu" then
+	if value == "grid-sort" then
 		ui.vm_sort_open = if ui.vm_sort_open then nil else true
 		return true
 	end
-	-- The line above the cards: the menu, its sort open.
-	if value == "sort-open" then
-		ui.layers_open, ui.vm_sort_open, ui.vm_tab, ui.layer_edit = true, true, "layers", nil
-		return true
+	if value == "sort-fallback" then
+		-- The stored fact is unavailable. Turn round the default the chip shows.
+		ui.vm_sort, ui.vm_sort_rev, value = nil, nil, "sort:"
 	end
 	-- A pick closes the sort's list, and the chip it came from pops with the
 	-- new order (`vm_sort_n` keys the pop, so each pick plays it again).
@@ -129,63 +125,6 @@ local function line(layer: any): any
 	return U.div("ar-vm-line", kids, layer.name)
 end
 
--- Sort by's list: a popover that hangs from its chip over the layers, which
--- dim behind it, so it never reads as the layers' own list (user,
--- 2026-11-24: "the sort menu looks visually similar (a ticked list), the
--- selection and reversion to layers is very subtle"). The order in use
--- carries its direction (↓ high to low, ↑ low to high) where the layers
--- carry a check; a tap on it turns it round, a tap on another takes that
--- one in its own direction. ⓘ in its head holds what the order covers.
-local function sort_pop(ctx: any): any
-	local cur = Sort.current(ctx)
-	local dir = Sort.dir(ctx)
-	local rows: { any } = {}
-	for _, o in Sort.options(ctx) do
-		local on = o.key == cur.key
-		local label = Sort.label(o, if on then dir else Sort.default(o))
-		local kids: { any } = { U.icon(o.icon), U.text("ar-vm-l", label, "l") }
-		if o.layer ~= nil then table.insert(kids, U.text("ar-vm-sl", o.layer, "layer")) end
-		if on then
-			local direction = { U.icon(if dir == "down" then "arrow-down" else "arrow-up") }
-			if o.key ~= "" then table.insert(direction, U.text("ar-vm-dw", Sort.words(o, dir), "w")) end
-			table.insert(kids, U.div("ar-vm-dir", direction, "dir"))
-		end
-		local next_dir = if dir == "down" then "up" else "down"
-		local title = if on then "Turn round: " .. (if o.key == "" then Sort.label(o, next_dir) else Sort.words(o, next_dir))
-			else "Sort by " .. label .. (if o.layer ~= nil then " (" .. o.layer .. ")" else "") .. (if o.key == "" then "" else ", " .. Sort.words(o, Sort.default(o)))
-		table.insert(rows, button(if o.key == "" then "today" else o.key, "ar-vm-so" .. (if on then " is-on" else ""), title, "layers=sort:" .. o.key, kids))
-	end
-	return U.el("div", { key = "sortpop", class = "ar-vm-sortpop", attrs = { role = "menu", ["aria-label"] = "Sort by" } }, {
-		U.div("ar-vm-sorthead", {
-			U.text("ar-vm-h", "Sort by", "h"),
-			require("./info").mark(ctx.ui, "sort", "About the sort", {
-				"Sorts the cards by project; with areas grouped, inside each area, and the areas keep your order.",
-				"A project with no value goes last. Tap the order in use to turn it round.",
-			}),
-		}, "head"),
-		U.div("ar-vm-sortlist", rows, "list"),
-	})
-end
-
--- "Sort" names the control; the value and its arrow say the order now. A
--- pick makes it pop (keyed by the pick, so each one plays it again).
-local function sort_chip(ctx: any): any
-	local ui = ctx.ui
-	local cur = Sort.current(ctx)
-	local dir = Sort.dir(ctx)
-	local fresh = U.fresh(ctx.now, ui.vm_sort_at)
-	local set = cur.key ~= "" or dir ~= Sort.default(cur)
-	local label = Sort.label(cur, dir)
-	local name = "Sort by: " .. label .. (if cur.key == "" then "" else ", " .. Sort.words(cur, dir))
-	return U.el("button", {
-		key = "sort" .. tostring(ui.vm_sort_n or 0),
-		class = "ar-vm-order ar-vm-sort" .. (if set then " is-set" else "") .. (if ui.vm_sort_open then " is-open" else "") .. (if fresh then " is-fresh" else ""),
-		title = name,
-		attrs = { ["aria-label"] = name, ["aria-expanded"] = tostring(ui.vm_sort_open == true) },
-		actions = { click = "layers=sort-menu" },
-	}, { U.text("ar-vm-sk", "Sort", "k"), U.text("ar-vm-ol", label, "l"), U.icon(if dir == "down" then "arrow-down" else "arrow-up") })
-end
-
 -- What a card stands for (Top.PIVOTS): the row's pivot toggle, here too so
 -- the row's toggle can later open another page. Like the row's toggles, a
 -- tap anywhere on it switches (user, 2026-11-24: "the by Area/Layer toggle
@@ -202,27 +141,14 @@ local function layers(ctx: any): any
 	for _, l in list do table.insert(ids, l.name) end
 	local rows: { any } = {}
 	for _, l in list do table.insert(rows, line(l)) end
-	local head_kids: { any } = { pivot_seg(ctx), U.div("ar-fill", {}, "fill") }
-	-- The sort orders cards by project only; its list hangs from its chip.
-	local sorting = false
-	if require("./v_projects").pivot(ctx) ~= "layer" then
-		table.insert(head_kids, sort_chip(ctx))
-		sorting = ctx.ui.vm_sort_open == true
-		if sorting then table.insert(head_kids, sort_pop(ctx)) end
-	end
 	-- Touch and hold a row (a mouse: press), then drag it to its place;
 	-- M.dragged turns the drop into a layer-view order.
 	ctx.ui.vm_drag_ids = ids
 	local kids: { any } = {
-		U.div("ar-vm-head", head_kids, "head"),
+		U.div("ar-vm-head", { pivot_seg(ctx) }, "head"),
 		U.el("div", { key = "list", class = "ar-vm-list", drag = "vm-drag" }, rows),
 	}
-	-- While the sort's list is open, a tap past it closes it and never
-	-- reaches a layer: a clear cover over the dimmed layers.
-	if sorting then
-		table.insert(kids, U.el("button", { key = "sortbg", class = "ar-vm-sortbg", title = "Close the sort", attrs = { ["aria-label"] = "Close the sort" }, actions = { click = "layers=sort-menu" } }))
-	end
-	return U.div("ar-vm-sec is-layers" .. (if sorting then " is-sorting" else ""), kids, "layers")
+	return U.div("ar-vm-sec is-layers", kids, "layers")
 end
 
 -- A drop on the layers' list (`{act = "vm-drag", item = <row path>, value =
@@ -311,7 +237,14 @@ local OWN: { [string]: boolean } = { layers = true, layer = true, ["layer-edit"]
 -- The areas' acts (`fc-`, `focus-`) are the menu's own; a card's
 -- `layers=items:` (more items) is not.
 function M.outside(ui: any, act: string, value: string?): boolean
-	if not M.up(ui) then return false end
+	if not M.up(ui) then
+		if not ui.vm_sort_open then return false end
+		-- Only the grid sort is open. A tap past it closes it, as for the eye.
+		if act == "info" then return value ~= "sort" end
+		return act ~= "layers" or not (value == "close" or value == "grid-sort" or value == "stay"
+			or value == "sort-fallback" or string.sub(value or "", 1, 5) == "sort:")
+	end
+	if act == "layers" and value == "grid-sort" then return true end
 	if act == "layers" and value ~= nil and string.sub(value, 1, 6) == "items:" then return true end
 	if OWN[act] then return false end
 	return string.sub(act, 1, 3) ~= "fc-" and string.sub(act, 1, 6) ~= "focus-"

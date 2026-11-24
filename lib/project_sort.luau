@@ -1,8 +1,5 @@
 --!strict
--- The project cards' sort, in the view menu (lib/view_menu.luau; from
--- prototype/project-sort design B, moved into the menu: "one view-options
--- control"). User, 2026-11-21: "sort order should not be set by agents.
--- layers maybe?".
+-- The project cards share a sort chip at the head of the grid.
 --
 -- The keys: "" today's order (needs you first, then the cache deadline,
 -- then the agent count), "name", or "<layer>:<fact>" for a fact of a layer
@@ -15,6 +12,7 @@
 -- either way, in today's order. With areas grouped, the sort works inside
 -- each area; the areas keep your order. Cards by project only. Kept in
 -- `ui.vm_sort` and `ui.vm_sort_rev`, saved with the roster (`sort`).
+local U = require("./ui")
 local Sort = {}
 
 export type Option = { key: string, label: string, layer: string?, icon: string }
@@ -135,20 +133,65 @@ function Sort.apply(boxes: { any }, ctx: any)
 	end)
 end
 
--- The line above the cards while an order other than today's is on: the
--- only sign of it outside the menu, with its arrow. A tap opens the menu
--- with the sort's list open.
-function Sort.line(ctx: any): any?
-	local o = Sort.current(ctx)
+local function pop(ctx: any): any
+	local cur = Sort.current(ctx)
 	local dir = Sort.dir(ctx)
-	if o.key == "" and dir == "down" then return nil end
-	local U = require("./ui")
-	local label = Sort.label(o, dir)
-	local what = if o.layer ~= nil then label .. " · " .. o.layer else label
-	local title = "Sorted by " .. what .. (if o.key == "" then "" else ", " .. Sort.words(o, dir)) .. ": change the sort"
-	return U.el("button", { key = "vm-sorted", class = "ar-vm-sorted", title = title, attrs = { ["aria-label"] = title }, actions = { click = "layers=sort-open" } }, {
-		U.icon(if dir == "down" then "arrow-down" else "arrow-up"), U.text("ar-vm-sorted-t", "Sorted by " .. what, "t"),
+	local rows: { any } = {}
+	for _, o in Sort.options(ctx) do
+		local on = o.key == cur.key
+		local label = Sort.label(o, if on then dir else Sort.default(o))
+		local kids: { any } = { U.icon(o.icon), U.text("ar-vm-l", label, "l") }
+		if o.layer ~= nil then table.insert(kids, U.text("ar-vm-sl", o.layer, "layer")) end
+		if on then
+			local direction = { U.icon(if dir == "down" then "arrow-down" else "arrow-up") }
+			if o.key ~= "" then table.insert(direction, U.text("ar-vm-dw", Sort.words(o, dir), "w")) end
+			table.insert(kids, U.div("ar-vm-dir", direction, "dir"))
+		end
+		local next_dir = if dir == "down" then "up" else "down"
+		local title = if on then "Turn round: " .. (if o.key == "" then Sort.label(o, next_dir) else Sort.words(o, next_dir))
+			else "Sort by " .. label .. (if o.layer ~= nil then " (" .. o.layer .. ")" else "") .. (if o.key == "" then "" else ", " .. Sort.words(o, Sort.default(o)))
+		local fallback = on and cur.key == "" and (ctx.ui.vm_sort or "") ~= ""
+		table.insert(rows, U.el("button", {
+			key = if o.key == "" then "today" else o.key, class = "ar-vm-so" .. (if on then " is-on" else ""),
+			title = title, attrs = { ["aria-label"] = title },
+			actions = { click = if fallback then "layers=sort-fallback" else "layers=sort:" .. o.key },
+		}, kids))
+	end
+	local heading = "Sort projects by"
+	return U.el("div", { key = "sortpop", class = "ar-vm-sortpop", attrs = { role = "menu", ["aria-label"] = heading }, actions = { click = "layers=stay" } }, {
+		U.div("ar-vm-sorthead", {
+			U.text("ar-vm-h", heading, "h"),
+			require("./info").mark(ctx.ui, "sort", "About the sort", {
+				"Sorts the cards by project; with areas grouped, inside each area, and the areas keep your order.",
+				"A project with no value goes last. Tap the order in use to turn it round.",
+			}),
+		}, "head"),
+		U.div("ar-vm-sortlist", rows, "list"),
 	})
+end
+
+-- "Sort" names the control; the value and its arrow say the order now. A
+-- pick makes it pop (keyed by the pick, so each one plays it again).
+local function chip(ctx: any): any
+	local ui = ctx.ui
+	local cur = Sort.current(ctx)
+	local dir = Sort.dir(ctx)
+	local fresh = U.fresh(ctx.now, ui.vm_sort_at)
+	local label = Sort.label(cur, dir)
+	local title = "Sort projects by " .. label .. (if cur.layer then " (" .. cur.layer .. ")" else "")
+		.. (if cur.key == "" then "" else ", " .. Sort.words(cur, dir))
+	return U.el("button", {
+		key = "sort" .. tostring(ui.vm_sort_n or 0), class = "ar-vm-lorder" .. (if ui.vm_sort_open then " is-open" else "") .. (if fresh then " is-fresh" else ""),
+		title = title, attrs = { ["aria-label"] = title, ["aria-expanded"] = tostring(ui.vm_sort_open == true), ["aria-haspopup"] = "menu" },
+		actions = { click = "layers=grid-sort" },
+	}, { U.icon(if dir == "down" then "arrow-down" else "arrow-up"), U.text("ar-vm-lorder-t", label, "t") })
+end
+
+function Sort.grid_head(ctx: any): any?
+	if ctx.list == nil then return nil end
+	local children = { chip(ctx) }
+	if ctx.ui.vm_sort_open then table.insert(children, pop(ctx)) end
+	return U.div("ar-grid-sort", children, "grid-sort")
 end
 
 -- The saved sort (roster.luau's save): `{ key, rev }`, or nil for today's

@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.227.0
+
+- The sort chip now sits on what it sorts. One chip above the project
+  grid shows the current order, even for **Needs you first**. Select it
+  to change the order inside each area. In cards by layer, each card keeps
+  its own chip for its lines. The eye menu still holds the pivot, layers
+  and areas.
+
 ## Changes in 0.226.0
 
 - **Project order follows the project sort** (user, 2026-11-24, after

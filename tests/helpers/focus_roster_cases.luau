@@ -83,6 +83,36 @@ function Cases.run(R)
 		R.perform(r,"settings-page","4",nil,nil)
 		check("off stale page action preserves Areas editor",AreasEditor.state(r.ui).field~=nil and Route.extra(r.ui.sheet).page==3)
 	end
+	do
+		local VM=require("../../lib/view_menu")
+		local r=R.init(H.cx,nil)
+		R.adopt(r,scene("Work"),os.time())
+		r.ui.view="projects"
+		local function tap(act,value) R.perform(r,act,value,nil,nil) end
+		tap("layers","menu")
+		local panel=VM.panel(R.ctx(r))
+		local tabs=Fake.by_key(panel,"tabs")
+		check("the eye keeps the Layers and Areas tabs beside the pivot",
+			Fake.act(Fake.by_key(tabs,"layers"))=="layers=tab:layers"
+			and Fake.act(Fake.by_key(tabs,"areas"))=="layers=tab:areas" and Fake.by_key(panel,"pivot")~=nil
+			and Fake.by_key(panel,"sort0")==nil)
+		tap("layers","tab:areas")
+		check("the Areas tab shows the area rows",Fake.by_key(VM.panel(R.ctx(r)),"r1")~=nil)
+		tap("layers","grid-sort")
+		check("a tap on the chip behind the eye only dismisses the eye",not r.ui.layers_open and not r.ui.vm_sort_open)
+		r.ui.search_open=true
+		TextEdit.set(Search.buffer(r.ui),"ledger")
+		tap("layers","grid-sort")
+		check("opening the grid sort closes Find but keeps its query",
+			r.ui.vm_sort_open and not r.ui.search_open and Search.buffer(r.ui).text=="ledger" and VM.panel(R.ctx(r))==nil)
+		tap("layers","stay")
+		tap("info","sort")
+		check("the popover's empty room and About control keep it open",r.ui.vm_sort_open and r.ui.info=="sort")
+		tap("page-open","ledger-app")
+		check("a tap on a project past the popover only dismisses it",not r.ui.vm_sort_open and not r.ui.info and not r.ui.page)
+		tap("layers","grid-sort"); tap("layers","grid-sort")
+		check("a second tap on the chip dismisses it",not r.ui.vm_sort_open and not r.ui.layers_open)
+	end
 	local roster=R.init(H.cx,nil)
 	local list=scene("Work")
 	R.adopt(roster,list,os.time())

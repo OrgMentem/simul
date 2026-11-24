@@ -4816,9 +4816,6 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
-	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
-	-- other act closes the open one, as a tap past a popover would.
-	if require("./lib/info").act(ui, act, value) then return end
 	-- With the view menu up, a tap on a control behind it only closes the
 	-- menu (lib/view_menu.luau); then a card by layer's line order list
 	-- (lib/line_order.luau), which any other act closes.
@@ -4826,6 +4823,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		perform(roster, "layers", "close", nil, nil)
 		return
 	end
+	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
+	-- other act closes the open one, as a tap past a popover would.
+	if require("./lib/info").act(ui, act, value) then return end
 	if require("./lib/line_order").act(ui, act, value) then return end
 	if act == "layer-act" then
 		require("./lib/layer_act").run(act, value, {
@@ -5689,7 +5689,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- The view menu and a layer's sheet (lib/view_menu.luau,
 		-- lib/v_layer_sheet.luau). Find's eye drops the keyboard and keeps
 		-- the filter.
-		if act == "layers" and value == "menu" and ui.search_open then close_search(roster, false) end
+		if act == "layers" and (value == "menu" or value == "grid-sort") and ui.search_open then close_search(roster, false) end
 		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "")
 		if reveal ~= nil then roster.layer_reveal = reveal end
 		-- An option goes to the provider's request.
@@ -6373,7 +6373,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local app = U.div(class, children, "app")
 	-- With no scrim, a tap on the content's empty room closes the view menu;
 	-- drags and wheels still scroll the content.
-	if require("./lib/view_menu").up(ui) then
+	if require("./lib/view_menu").up(ui) or ui.vm_sort_open then
 		app.p.actions = { click = "layers=close" }
 	end
 	return U.node("col", nil, { app })

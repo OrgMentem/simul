@@ -232,6 +232,7 @@ check("search finds a repository without agents", names(matched) == "pim" and pl
 filtered.ui.search.text = "nothing-matches"
 local no_match = inspect("empty search", filtered.context())
 check("empty search retains existing empty state", #Fake.by_class(no_match, "ar-pempty") == 1)
+check("empty search keeps the grid sort", #Fake.by_class(no_match, "ar-grid-sort") == 1)
 
 local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }
@@ -343,6 +344,7 @@ Projects.GROUP_BY_AREA = false
 local flat_tree, flat_order = tree(flat_ctx), Projects.order(flat_ctx)
 check("group switch preserves enabled focus", flat_ctx.settings.domain_focus and flat_ctx.focus_view ~= nil)
 check("group switch restores exact flat tree and masonry", equal(flat_tree, expected_flat))
+check("flat projects start with the grid sort", Fake.by_key(flat_tree, "inner").c[1].p.key == "grid-sort")
 check("group switch removes groups and headers", #Fake.by_class(flat_tree, "ar-pgroup") == 0
 	and #Fake.by_class(flat_tree, "ar-pghead") == 0 and #Fake.by_class(flat_tree, "is-grouped") == 0)
 check("group switch restores flat keyboard order", equal(flat_order, expected_order) and flat_order[1].pane == 3)
@@ -364,5 +366,35 @@ check("flat focus keeps selected repository projects", folders["/work/repo"] and
 check("flat focus hides nonmembers and unselected repositories", not folders["/oss/repo"] and not folders["/unlisted"])
 Projects.GROUP_BY_AREA = true
 check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))
+
+local head = Fake.by_key(grouped_tree, "inner").c[1]
+check("one chip before all areas shows the default order", head.p.key == "grid-sort"
+	and #Fake.by_class(grouped_tree, "ar-grid-sort") == 1
+	and Fake.act(head.c[1]) == "layers=grid-sort" and Fake.text(head) == "Needs you first")
+local Sheet = require("../lib/v_layer_sheet")
+local function tap(node)
+	local act, value = string.match(Fake.act(node), "^([^=]+)=(.*)$")
+	Sheet.act(flat_ctx.ui, act, value)
+end
+tap(head.c[1])
+local picker = Fake.by_key(Fake.by_key(tree(flat_ctx), "grid-sort"), "sortpop")
+check("opening the grid sort leaves the eye menu closed", picker.p.attrs["aria-label"] == "Sort projects by"
+	and not flat_ctx.ui.layers_open)
+tap(Fake.by_key(picker, "name"))
+local sorted = tree(flat_ctx)
+check("choosing Name closes the list and keeps the area order", not Fake.by_key(sorted, "sortpop")
+	and names(sorted) == names(grouped_tree) and #Fake.by_class(sorted, "ar-vm-sorted") == 0
+	and Fake.by_key(sorted, "grid-sort").c[1].p.title == "Sort projects by Name, A to Z")
+tap(Fake.by_key(sorted, "grid-sort").c[1])
+tap(Fake.by_key(Fake.by_key(tree(flat_ctx), "sortpop"), "name"))
+check("choosing Name again reverses the sort", Fake.by_key(tree(flat_ctx), "grid-sort").c[1].p.title == "Sort projects by Name, Z to A")
+flat_ctx.ui.vm_sort = "removed:fact"
+tap(Fake.by_key(tree(flat_ctx), "grid-sort").c[1])
+tap(Fake.by_key(Fake.by_key(tree(flat_ctx), "sortpop"), "today"))
+check("a missing fact reverses the default shown in its place", Fake.text(Fake.by_key(tree(flat_ctx), "grid-sort")) == "Needs you last")
+flat_ctx.ui.pivot = "layer"
+local layer_grid = tree(flat_ctx)
+check("layer cards keep only their own line sort chips", not Fake.by_key(layer_grid, "grid-sort")
+	and Fake.act(Fake.by_key(Fake.by_key(layer_grid, "l-agents"), "order")) == "vm-lines=agents:open")
 
 print("all focus group checks passed")

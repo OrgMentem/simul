@@ -216,10 +216,12 @@ end
 appears_once(sample_root, sample.list, "sample: every agent once in its box")
 appears_once(many_root, many, "many: every agent once in its box")
 
--- No strip: the view is project cards only, and each needs-you agent is a line in its card.
+-- No needs strip: each needs-you agent is a line in its project card.
 do
 	check("strip: the view has none", Fake.path(sample_root, "main.app.body.projects.needs") == nil and Fake.by_key(sample_root, "needs") == nil)
 	local columns = table.clone((Fake.path(sample_root, "main.app.body.projects.inner") :: Fake.Node).c)
+	local head = table.remove(columns, 1)
+	check("the sort chip heads the project columns", head ~= nil and head.p.key == "grid-sort")
 	table.remove(columns) -- the scroll backdrop follows the three columns
 	local only_boxes, cards = #columns == Projects.COLUMNS, 0
 	for k, column in columns do
@@ -233,7 +235,7 @@ do
 			end
 		end
 	end
-	check("strip: the view's children are its columns, and theirs the project cards alone", only_boxes and cards == 5)
+	check("only project cards follow in the grid columns", only_boxes and cards == 5)
 	local raven = Fake.path(sample_root, box_path(sample_root, 3)) :: Fake.Node
 	local keys = {}
 	for _, child in raven.c do
@@ -746,7 +748,7 @@ do
 			if act ~= nil then
 				seen += 1
 				local name = string.match(act, "^([^=]+)") :: string
-				if not ACTS[name] then
+				if not ACTS[name] and act ~= "layers=grid-sort" then
 					table.insert(bad, act)
 				end
 			end

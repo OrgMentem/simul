@@ -142,16 +142,18 @@ order sets the widgets beside the name, the agent lines and rows on a
 project card, and the cards by layer. To give the widgets beside the name
 an order of their own, use the [layout file](../reference/layout-file.md).
 
-The head of **Layers** holds the pivot (see
-[Cards by project or by layer](#cards-by-project-or-by-layer)) and, for
-cards by project, **Sort**. Select **Sort** to choose the cards' order:
-**Needs you first** (the order without a sort), **Name**, or a number fact
-of a layer that is on, such as Git's changed files. The order in use shows
-its direction, such as **↓ high to low**. Select it again to turn it round;
-**Needs you first** turned round reads **Needs you last**. A project with no
-value for the fact goes last either way. While projects are grouped by
-area, the sort works inside each area. A line above the cards names any
-order other than **Needs you first**; select it to change the sort.
+Use the pivot at the head of **Layers** to switch between
+[cards by project and cards by layer](#cards-by-project-or-by-layer).
+The sort chip sits on what it sorts: one above the project grid, or one on
+each layer card for its own lines.
+
+Above the project grid, the chip shows the current order. Select it to
+choose **Needs you first**, **Name**, or a number from a layer that is on,
+such as Git's changed files. Select the current order to reverse it:
+**Needs you first** becomes **Needs you last**, and **Name** switches
+between **A to Z** and **Z to A**. A project with no value for the number
+goes last in either direction. When the grid groups projects by area, the
+chip sorts the projects inside each area and keeps the areas in their order.
 
 - **agents** shows the project's agents and its past sessions: on a card,
   one line for each agent (as above), then the last past session line.

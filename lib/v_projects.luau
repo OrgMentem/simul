@@ -977,10 +977,17 @@ local function project_grid(boxes: { Box }, ctx: C.ViewCtx, other: any?, other_c
 	end, boxes[1] ~= nil and boxes[1].group ~= nil)
 end
 
+-- All project-card states share one grid head. Layer cards have their own.
+local function project_view(ctx: C.ViewCtx, class: string, children: { any }): any
+	local head = require("./project_sort").grid_head(ctx)
+	if head ~= nil then table.insert(children, 1, head) end
+	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true)
+end
+
 -- The view (key `projects`, in every state); roster.luau puts it in
 -- `main.app.body`.
 local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
-	local children: { any } = { require("./project_sort").line(ctx) }
+	local children: { any } = {}
 	for _, group in groups do
 		local body = if #group.boxes > 0 then project_grid(group.boxes, ctx, nil, nil) else {}
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
@@ -992,7 +999,7 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 			U.div("ar-pgbody", body, "body"),
 		}, group_key(group.name)))
 	end
-	return U.keep_scroll("ar-projects is-grouped", children, "projects", ctx.ui.search_open == true)
+	return project_view(ctx, "ar-projects is-grouped", children)
 end
 
 -- What one card stands for (dev/composable-projects-view.md): `project`
@@ -1053,10 +1060,10 @@ function Projects.render(ctx: C.ViewCtx): any
 	end
 	local other = if ctx.closed ~= nil and ctx.closed.on and #ctx.closed.orphans > 0 then ctx.closed.orphans else nil
 	if list == nil or (#boxes == 0 and not Search.active(ctx.ui)) then
-		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
+		return project_view(ctx, "ar-projects", { empty_state(list) })
 	end
 	if #boxes == 0 and other == nil then
-		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "No matching projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
+		return project_view(ctx, "ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "No matching projects", "title") }, "empty") })
 	end
 	local col = 1
 	if other ~= nil then
@@ -1065,9 +1072,7 @@ function Projects.render(ctx: C.ViewCtx): any
 		end
 	end
 	local children = project_grid(boxes, ctx, if other ~= nil then other_card(other, ctx) else nil, col)
-	local sorted = require("./project_sort").line(ctx)
-	if sorted ~= nil then table.insert(children, 1, sorted) end
-	return U.keep_scroll("ar-projects", children, "projects", ctx.ui.search_open == true)
+	return project_view(ctx, "ar-projects", children)
 end
 
 -- A line j/k can move to, with its node path, so roster.luau can reveal the

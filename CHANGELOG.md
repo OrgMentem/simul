@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.224.5
+
+- **"by Area" no longer cuts with room to spare** (user, 2026-11-24:
+  "oddly, 'by Area' truncates and 'by Layer' does not"). A toggle's word
+  shrank with its half's spacers, by a hair, and any shortfall at all drew
+  the ellipsis: on the iPhone "by Ar…" had about 12 px of spacer left.
+  Now the word does not shrink: it keeps its width up to the half's, so
+  only a half narrower than the word cuts it. In a sandbox with areas on,
+  "by Area" and "by Layer" stay whole down to 360 px (both were cut there
+  before) and "Needs" at 360 px; at 345 px the word ends in "…".
+
 ## Changes in 0.224.4
 
 - **A full phone row shares the squeeze** (user, 2026-11-24: "all the

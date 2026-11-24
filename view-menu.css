@@ -17,7 +17,8 @@
 .ar-vm:not(.is-sheet) > .ar-vm-sec { flex: 1 1 auto; min-height: 0; }
 .ar-vm:not(.is-sheet) > .ar-vm-sec > :is(.ar-vm-list, .ar-fc-list) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ar-vm-head { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 2px; }
-.ar-vm-h { flex: 1 1 auto; color: var(--t3); font: 600 11.5px/1 var(--sans); letter-spacing: .04em; text-transform: uppercase; }
+/* Both sort lists' heads (Sort projects by, Sort lines by): sentence case. */
+.ar-vm-h { flex: 1 1 auto; color: var(--t3); font: 600 11.5px/1 var(--sans); }
 .ar-vm-head > .ar-fill { flex: 1 1 auto; }
 @keyframes ar-vm-pop {
 	0% { background: rgb(from var(--accent) r g b / 55%); transform: scale(1.08); }
@@ -57,7 +58,6 @@
 .ar-keep-inner > .ar-grid-sort { position: relative; z-index: 3; display: flex; flex: none; order: -1; justify-content: flex-end; width: 100%; min-width: 0; margin-bottom: -6px; }
 .ar-grid-sort > .ar-vm-lorder.ar-vm-lorder { max-width: 100%; margin-right: 0; }
 .ar-grid-sort .ar-vm-sortpop { width: 320px; max-width: 100%; }
-.ar-grid-sort .ar-vm-h { text-transform: none; letter-spacing: normal; }
 .ar-grid-sort .ar-vm-so:not(.is-on):hover { background: var(--sf-shade); }
 .ar-grid-sort .ar-vm-sortlist { max-height: min(360px, calc(100vh - 240px)); }
 .ar-vm-list { display: flex; flex-direction: column; }

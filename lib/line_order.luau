@@ -6,8 +6,10 @@
 -- layer at a time, because a fact means something only inside its own
 -- layer:
 --
---   ""         needs you first: the lines that need you most at the top (the
---              cell's weight), today's order for a list or table card
+--   ""         heaviest first: each layer weighs its lines by how much they
+--              call for you (the cell's weight; CONTEXT.md **Weight**), today's
+--              order for a list or table card. Not "Needs you first": that is
+--              the project sort's lane order (user, 2026-11-24)
 --   "project"  the project cards' order: the project sort in use, pins first,
 --              by area while the view groups by area (lib/v_projects.luau)
 --   "f:<id>"   one of the layer's number facts, high to low (the prefix
@@ -35,7 +37,7 @@ local function numeric(col: any, id: string): boolean
 end
 
 function Lines.options(col: any): { Option }
-	local out: { Option } = { { key = "", label = "Needs you first" }, { key = "project", label = "Project order" } }
+	local out: { Option } = { { key = "", label = "Heaviest first" }, { key = "project", label = "Project order" } }
 	local seen: { [string]: boolean } = {}
 	for _, list in { col.fact_cols or {}, col.cols or {} } do
 		for _, f in list do
@@ -65,7 +67,7 @@ function Lines.current(ui: any, col: any, shape: string): (Option, string)
 end
 
 function Lines.label(o: Option, dir: string): string
-	if o.key == "" then return if dir == "down" then "Needs you first" else "Needs you last" end
+	if o.key == "" then return if dir == "down" then "Heaviest first" else "Lightest first" end
 	if o.key == "project" then return if dir == "down" then "Project order" else "Project order, turned round" end
 	return o.label
 end
@@ -184,7 +186,7 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 				U.text("ar-vm-h", "Sort lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {
 					"Drag a layer in the menu to move its card.",
-					"Project order follows the project cards and their sort. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
+					"Heaviest first: each layer weighs its lines by how much they call for you. Project order follows the project cards and their sort. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
 				}),
 			}, "head"),
 			U.div("ar-vm-sortlist", rows, "list"),

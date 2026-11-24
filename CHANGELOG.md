@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.227.1
+
+- **A layer card's default order is Heaviest first** (user, 2026-11-24:
+  "'Needs you first' seems the wrong fit on layer sort … semantic clash
+  with 'Needs you' lane"). The order goes by each line's weight, which
+  the layer sets (Git's unattended changes, Health's failed probe), not by
+  the needs-you lane, and the Agents card listed it beside its own
+  **Needs you** fact. Turned round it reads **Lightest first**; the ⓘ
+  says what weight is. The project sort keeps **Needs you first**, which
+  is the lane's order.
+- Both sort lists' heads are in sentence case: "Sort lines by" was drawn
+  in capitals, unlike "Sort projects by".
+
 ## Changes in 0.227.0
 
 - The sort chip now sits on what it sorts. One chip above the project

@@ -163,26 +163,28 @@
 	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1;margin-left:-8px}}
 	/* The row never runs past the pane's edge (user, 2026-11-21: the lane
 	   toggle was clipped at the phone's edge with wide counts). The fill
-	   gives back the gap it adds (the margin above). Only the projects
-	   toggle shrinks: its word gives way with an ellipsis, down to its
-	   halves' 40 px. The lane toggle keeps its width: when it shrank too,
-	   below its halves, ✱ ran into ＋ (user, 2026-11-24, after find's eye
-	   got its 40 px cell). */
-	.ar-app .ar-row .ar-row-pt { flex: 0 1 auto; min-width: 0; }
-	.ar-row-pt .ar-row-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	   gives back the gap it adds (the margin above). Both toggles shrink,
+	   but never below their halves' 40 px (88 px with the toggle's padding
+	   and border): a toggle's word (Needs, by Layer) gives way with an
+	   ellipsis, and its icons stay. With a floor of 0, ✱ ran into ＋
+	   (0.223.2), then the projects toggle's icons went off the edge while
+	   the lane toggle showed Needs (user, 2026-11-24). */
+	.ar-app .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
+	.ar-row-lt .ar-row-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1;margin-left:-8px}}
 	/* The row never runs past the pane's edge (user, 2026-11-21: the lane
 	   toggle was clipped at the phone's edge with wide counts). The fill
-	   gives back the gap it adds (the margin above). Only the projects
-	   toggle shrinks: its word gives way with an ellipsis, down to its
-	   halves' 40 px. The lane toggle keeps its width: when it shrank too,
-	   below its halves, ✱ ran into ＋ (user, 2026-11-24, after find's eye
-	   got its 40 px cell). */
-	.ar-app .ar-row .ar-row-pt { flex: 0 1 auto; min-width: 0; }
-	.ar-row-pt .ar-row-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	   gives back the gap it adds (the margin above). Both toggles shrink,
+	   but never below their halves' 40 px (88 px with the toggle's padding
+	   and border): a toggle's word (Needs, by Layer) gives way with an
+	   ellipsis, and its icons stay. With a floor of 0, ✱ ran into ＋
+	   (0.223.2), then the projects toggle's icons went off the edge while
+	   the lane toggle showed Needs (user, 2026-11-24). */
+	.ar-app .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
+	.ar-row-lt .ar-row-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 /* end short copy */
 

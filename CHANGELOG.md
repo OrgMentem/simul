@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.224.2
+
+- **Both phone toggles keep their icons, and "by Layer" fits again**
+  (user, 2026-11-24: "now 'by Layer' gets truncated to 'by …' on my
+  phone. even the icons get pushed out"). 0.224.1 let only the projects
+  toggle shrink, with no floor, so while the lane toggle showed Needs the
+  projects toggle's icons went off the edge. Now both toggles shrink, each
+  down to 88 px (two 40 px halves), and only a word (Needs, by Layer) gives
+  way with an ellipsis. A toggle half's side padding is 10 px (was 14), so
+  at 402 px "by Layer" shows whole beside the eye; at 360 px it shrinks to
+  "b…". Below about 330 px the row still runs past the edge.
+
 ## Changes in 0.224.1
 
 - **✱ no longer runs into ＋ on the phone** (user, 2026-11-24, after

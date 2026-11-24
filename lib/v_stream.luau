@@ -472,7 +472,7 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 		table.insert(jobs, { key = "j" .. job.id, state = job.status, name = job.id, detail = job.label, extra = extra, started = job.started, ended = job.ended })
 	end
 	local kids: { any } = {}
-	for _, part in { { "agents", agents }, { "jobs", jobs } } do
+	for _, part in { { "Subagents", agents }, { "jobs", jobs } } do
 		local rows = part[2] :: { Hub }
 		if #rows > 0 then
 			table.sort(rows, by_activity)
@@ -548,7 +548,7 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 	else
 		kids = hub_nodes(ctx, detail, kit)
 		local a, j = running(detail)
-		meta = string.format("%s · %s running", U.plural(a, "agent", "agents"), U.plural(j, "job", "jobs"))
+		meta = string.format("%s · %s running", U.plural(a, "subagent", "subagents"), U.plural(j, "job", "jobs"))
 	end
 	local head: { any } = {
 		U.el("span", { class = "ar-s-hc-ic", key = "ic" }, { U.icon(selected.icon) }),

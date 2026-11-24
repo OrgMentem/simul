@@ -127,7 +127,7 @@ do
 end
 
 do
-	local mac: any = { settings_cols = 160, settings_rows = 48 }
+	local mac: any = { view = "projects", settings_cols = 160, settings_rows = 48 }
 	check("the eye opens and closes the menu", Sheet.act(mac, "layers", "menu") == nil and mac.layers_open == true and (Sheet.act(mac, "layers", "menu") == nil and mac.layers_open == nil))
 	Sheet.act(mac, "layers", "menu")
 	check("on the Mac a pen turns the menu into that layer's sheet, and names it for the scroll", Sheet.act(mac, "layer-edit", "tracker") == "tracker" and mac.layer_edit == "tracker" and mac.layers_open == true)
@@ -142,6 +142,15 @@ do
 	Sheet.act(mac, "layers", "grid-sort")
 	check("Esc closes the grid sort without opening the eye menu", mac.vm_sort_open == true and Sheet.escape(mac)
 		and mac.vm_sort_open == nil and mac.layers_open == nil and not Sheet.escape(mac))
+	for _, state in { { view = "agents" }, { view = "projects", pivot = "layer" }, { view = "projects", page = {} } } do
+		for _, value in { "grid-sort", "sort:name", "sort-fallback" } do
+			local ui: any = table.clone(state)
+			ui.vm_sort, ui.vm_sort_rev = "git:changed", true
+			Sheet.act(ui, "layers", value)
+			check("a hidden grid ignores " .. value, ui.vm_sort_open == nil and ui.vm_sort == "git:changed"
+				and ui.vm_sort_rev == true and ui.vm_sort_n == nil and ui.vm_sort_at == nil and ui.layers_open == nil)
+		end
+	end
 	Sheet.act(mac, "layers", "menu")
 	check("a tab keeps the menu up", Sheet.act(mac, "layers", "tab:areas") == nil and mac.vm_tab == "areas" and mac.layers_open == true)
 	check("a tap on the menu's own room does nothing", Sheet.act(mac, "layers", "stay") == nil and mac.layers_open == true)

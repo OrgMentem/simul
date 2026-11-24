@@ -84,6 +84,9 @@ function M.act(ui: any, value: string): boolean
 		ui.vm_sort_open = nil
 		return true
 	end
+	if ui.view ~= "projects" or ui.pivot == "layer" or ui.page ~= nil then
+		return value == "grid-sort" or value == "sort-fallback" or string.sub(value, 1, 5) == "sort:"
+	end
 	if value == "grid-sort" then
 		ui.vm_sort_open = if ui.vm_sort_open then nil else true
 		return true

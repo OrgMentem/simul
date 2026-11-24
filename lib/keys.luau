@@ -78,7 +78,7 @@ local KEYS: { Key } = {
 	-- Agents view.
 	{ scope = "agents", keys = { "h", "l" }, label = "Lane (also ← →)", when = "always" },
 	{ scope = "agents", keys = { "j", "k" }, label = "Card (also ↑ ↓)", when = "always" },
-	{ scope = "agents", keys = { ";", "'" }, label = "Next in the crew", act = "crew-step", when = "crew" },
+	{ scope = "agents", keys = { ";", "'" }, label = "Previous or next in the crew", act = "crew-step", when = "crew" },
 	{ scope = "agents", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "card" },
 	{ scope = "agents", keys = { "n" }, label = "New agent", act = "sheet-new", when = "always" },
 

@@ -112,10 +112,10 @@
 @media (max-height: 500px) {
 	.ar-vm { left: 6px; right: auto; bottom: 64px; width: 380px; max-height: calc(100% - 76px); }
 	/* Leave the fade and the foot row clear. */
-	.ar-grid-sort .ar-vm-sortlist { max-height: min(152px, calc(100vh - 280px)); }
+	.ar-grid-sort .ar-vm-sortlist { max-height: clamp(38px, calc(100vh - 280px), 152px); }
 }
 @media (max-width: 640px) and (max-height: 500px) {
-	.ar-grid-sort .ar-vm-sortlist { max-height: min(184px, calc(100vh - 280px)); }
+	.ar-grid-sort .ar-vm-sortlist { max-height: clamp(46px, calc(100vh - 280px), 184px); }
 }
 @media (prefers-reduced-motion: reduce) {
 	.ar-vm, .ar-vm-sortpop { animation: none; }

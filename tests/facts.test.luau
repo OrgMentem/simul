@@ -5,6 +5,7 @@
 -- built-in's cells, provider cells, and a layer card's line order.
 local C = require("../lib/contracts")
 local Facts = require("../lib/facts")
+local Sources = require("../lib/layer_sources")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -106,14 +107,23 @@ do
 	-- sessions.
 	local cols = Facts.columns(input({ agents = true, git = true }))
 	check("agents leads the order", cols[1].id == "agents" and cols[2].id == "git")
-	local lanes = cells_of("agents", function(i: Facts.Inputs)
-		i.lanes = { ["/w/a"] = { needs = 2, working = 1, idle = 3 }, ["/w/b"] = { needs = 0, working = 0, idle = 2 }, ["/w/c"] = { needs = 0, working = 0, idle = 0 } }
-	end)
+	local agent_input = input({ agents = true })
+	agent_input.lanes = {
+		["/w/a"] = { needs = 2, working = 1, idle = 3 },
+		["/w/b"] = { needs = 0, working = 0, idle = 2 },
+		["/w/c"] = { needs = 0, working = 0, idle = 0 },
+		["/w/d"] = { needs = 0, working = 2, idle = 1 },
+	}
+	local source = Sources.BUILTIN[1]
+	assert(source.id == "agents")
+	local answer = assert(source.answer(agent_input))
+	check("agents: the source weighs needs above working, then idle", answer.dirs["/w/a"].weight == 2 and answer.dirs["/w/d"].weight == 1 and answer.dirs["/w/b"].weight == 0)
+	local lanes = Facts.columns(agent_input)[1].cells
 	local a = lanes["/w/a"]
 	local texts: { string } = {}
 	for _, b in a.bits do table.insert(texts, b.text) end
 	check("agents: the bits count every lane", table.concat(texts, "|") == "2 need you|1 working|3 idle")
-	check("agents: the worst tone weighs", a.weight == 2)
+	check("agents: the cell keeps the source weight", a.weight == 2)
 	check("agents: only idle agents are quiet", lanes["/w/b"].quiet and not a.quiet)
 	check("agents: no agent, no cell", lanes["/w/c"] == nil)
 	local day = 86400

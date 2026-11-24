@@ -1889,7 +1889,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					require("./lib/fx").render_later(roster, 3200)
 				end
 			elseif status ~= "done" then
-				roster.cx:toast("error", "Simul could not start an agent", detail or status)
+				roster.cx:toast("error", "Simul could not open the new agent", detail or status)
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
 			-- start (user, 2026-11-09, C11), so no notice says so.
@@ -5689,7 +5689,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- The view menu and a layer's sheet (lib/view_menu.luau,
 		-- lib/v_layer_sheet.luau). Find's eye drops the keyboard and keeps
 		-- the filter.
-		if act == "layers" and (value == "menu" or value == "grid-sort") and ui.search_open then close_search(roster, false) end
+		if act == "layers" and ui.search_open and (value == "menu"
+			or (value == "grid-sort" and ui.view == "projects" and ui.page == nil and ui.pivot ~= "layer")) then
+			close_search(roster, false)
+		end
 		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "")
 		if reveal ~= nil then roster.layer_reveal = reveal end
 		-- An option goes to the provider's request.

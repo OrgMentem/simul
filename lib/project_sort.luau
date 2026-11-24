@@ -180,6 +180,7 @@ local function chip(ctx: any): any
 	local label = Sort.label(cur, dir)
 	local title = "Sort projects by " .. label .. (if cur.layer then " (" .. cur.layer .. ")" else "")
 		.. (if cur.key == "" then "" else ", " .. Sort.words(cur, dir))
+	if cur.layer ~= nil then label ..= " · " .. cur.layer end
 	return U.el("button", {
 		key = "sort" .. tostring(ui.vm_sort_n or 0), class = "ar-vm-lorder" .. (if ui.vm_sort_open then " is-open" else "") .. (if fresh then " is-fresh" else ""),
 		title = title, attrs = { ["aria-label"] = title, ["aria-expanded"] = tostring(ui.vm_sort_open == true), ["aria-haspopup"] = "menu" },

@@ -1019,31 +1019,33 @@ local function layer_render(ctx: C.ViewCtx): any
 	-- Each folder's area while the view groups by area (the layer cards
 	-- group their lines by it).
 	local reg = if grouped(ctx) then group_areas_file(ctx) else nil
-	-- A card whose lines go by Project order follows the project cards' sort:
-	-- each folder's place among them.
+	-- Rank the project, not its folder: two project cards can share a folder.
+	local cols = columns(ctx)
 	local sorted: { [string]: number }? = nil
-	for _, pick in ctx.ui.vm_lines or {} do
-		if pick.key ~= "project" then continue end
-		local at: { [string]: number } = {}
-		for i, box in layout(ctx, true) do
-			local cwd = box.project.cwd
-			if cwd ~= nil and at[cwd] == nil then at[cwd] = i end
+	local picks = ctx.ui.vm_lines
+	if picks ~= nil then
+		for _, col in cols do
+			local pick = picks[col.id]
+			if pick ~= nil and pick.key == "project" then
+				local at: { [string]: number } = {}
+				for i, box in layout(ctx, true) do at[box.project.name] = i end
+				sorted = at
+				break
+			end
 		end
-		sorted = at
-		break
 	end
-	for _, box in layout(ctx) do
+	local boxes = layout(ctx)
+	for _, box in boxes do
 		local cwd = box.project.cwd
 		if cwd ~= nil and box.project.name ~= "" and not shown[cwd] then
 			shown[cwd] = true
 			local group = if reg ~= nil then project_group(ctx, reg, box.project) else nil
-			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[cwd] else nil })
+			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[box.project.name] else nil })
 		end
 	end
-	local cols = columns(ctx)
 	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes)
 	if children == nil then
-		local text = if #cols == 0 then "No layer is on" elseif Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
+		local text = if #cols == 0 then "No layer is on" elseif #boxes == 0 and Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
 		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true)

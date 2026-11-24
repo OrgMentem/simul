@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.227.3
+
+- **The project sort list keeps one whole option** even in a short window.
+- **The crew keys name both directions:** `;` goes to the previous agent and
+  `'` goes to the next.
+- **The project sort chip names the fact and its layer** on one line.
+- **Find tells an empty layer card view from an empty search.** When projects
+  match but no layer on has facts about them, Simul says so.
+- **Heaviest first on Agents follows the lanes**, even when the layer sheet
+  hides Needs you or Working.
+- **Git, Health and Context explain their weights.** Their ⓘ says which
+  changes, probes and starts come first.
+- **The Weight entry names each card's starting order:** Heaviest first for
+  lists and tables, the bars' fact for bars.
+- **Subagents & jobs calls in-pane subagents “subagents”** in its count and list.
+- **New agent says when Simul cannot open the new agent.**
+- **Switching to cards by layer closes the project sort.** A late tap on
+  the old chip or list cannot reopen it or change the project order.
+- **Project order keeps projects that share a folder in their own places.**
+  Only a layer that is on can ask Simul to work out that order.
+
 ## Changes in 0.227.2
 
 - **Each layer says its own Heaviest first rule** (user, 2026-11-24: "i

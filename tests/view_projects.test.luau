@@ -1255,6 +1255,27 @@ do
 	check("layers: missing layer data does not hide projects", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and box_count(tree(ctx)) == 2)
 end
 
+-- One layer line per folder, even when two project cards share that folder.
+do
+	local alpha = needs(101, "alpha", 1, 30)
+	local ctx = ctx_of(list_of({ alpha, agent(102, "idle", "middle"), agent(103, "idle", "zulu", { cwd = alpha.cwd }) }))
+	ctx.ui.pivot = "layer"
+	ctx.ui.layers = { forge = true }
+	ctx.ui.layers_off = { agents = true }
+	ctx.layers = { git = {}, forge = { ["/work/alpha"] = { pr = 1, is = 0 }, ["/work/middle"] = { pr = 1, is = 0 } }, repos = {}, providers = {}, have = { forge = true } } :: any
+	ctx.ui.vm_sort, ctx.ui.vm_sort_rev = "name", true
+	ctx.ui.vm_lines = { forge = { key = "project" } }
+	local lines = Fake.by_class(assert(Fake.by_key(tree(ctx), "l-forge")), "ar-lline")
+	check("Project order ranks the displayed project, not the first sorted project with its folder",
+		#lines == 2 and Fake.act(lines[1]) == "page-open=middle" and Fake.act(lines[2]) == "page-open=alpha")
+	ctx.layers.forge = {}
+	ctx.ui.search = { text = "alpha", cursor = 5 }
+	ctx.matched_projects = { alpha = { alpha } }
+	check("Find matches a project without layer facts", Fake.text(Fake.by_key(tree(ctx), "empty")) == "No layer has facts about these projects")
+	ctx.matched_projects = {}
+	check("Find matches no project", Fake.text(Fake.by_key(tree(ctx), "empty")) == "No matching projects")
+end
+
 -- A repository can share a basename with an agent's project without sharing its card state.
 do
 	local list = list_of({ agent(101, "idle", "alpha") })

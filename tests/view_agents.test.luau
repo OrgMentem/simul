@@ -1142,7 +1142,7 @@ do
 	for _, node in hub.c do
 		if node.p.key ~= "keep-stay" then table.insert(order, node.p.key) end
 	end
-	check("stream: agents then jobs, each group running first", table.concat(order, ",") == "g-agents,aFix2,aMapReader1,g-jobs,jbg_2,jbg_1", table.concat(order, ","))
+	check("stream: subagents then jobs, each group running first", table.concat(order, ",") == "g-Subagents,aFix2,aMapReader1,g-jobs,jbg_2,jbg_1", table.concat(order, ","))
 	check("stream: real running and finished durations", Fake.text(Fake.by_key(Fake.by_key(panel, "jbg_2"), "t")) == "5s" and Fake.text(Fake.by_key(Fake.by_key(panel, "jbg_1"), "t")) == "10s")
 	c.now += 1
 	check("stream: running durations tick", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "jbg_2"), "t")) == "6s")
@@ -1160,7 +1160,7 @@ do
 	local twin_card = open_card_of(twin)
 	check("stream: a subagent's own task job is not listed or counted twice", Fake.by_key(twin_card, "jFix") == nil and Fake.by_key(twin_card, "aFix2") ~= nil
 		and Fake.by_key(twin_card, "jLone") ~= nil and Fake.text(Fake.by_key(twin_card, "s-activity")) == "3"
-		and Fake.text(Fake.by_key(Fake.by_key(twin_card, "hc"), "meta")) == "1 agent · 2 jobs running")
+		and Fake.text(Fake.by_key(Fake.by_key(twin_card, "hc"), "meta")) == "1 subagent · 2 jobs running")
 	-- The prompt sits at the top of the card's text, the response after it.
 	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "inner").c
 	check("prompt: first in the open card's text", top[1].p.key == "p-prompt"

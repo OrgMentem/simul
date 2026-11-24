@@ -14,7 +14,7 @@
 -- Name starts up (A to Z). A project with no value goes after the others
 -- either way, in today's order. With areas grouped, the sort works inside
 -- each area; the areas keep your order. Cards by project only. Kept in
--- `ui.vm_sort` and `ui.vm_sort_rev` until Simul reloads (not saved).
+-- `ui.vm_sort` and `ui.vm_sort_rev`, saved with the roster (`sort`).
 local Sort = {}
 
 export type Option = { key: string, label: string, layer: string?, icon: string }
@@ -149,6 +149,20 @@ function Sort.line(ctx: any): any?
 	return U.el("button", { key = "vm-sorted", class = "ar-vm-sorted", title = title, attrs = { ["aria-label"] = title }, actions = { click = "layers=sort-open" } }, {
 		U.icon(if dir == "down" then "arrow-down" else "arrow-up"), U.text("ar-vm-sorted-t", "Sorted by " .. what, "t"),
 	})
+end
+
+-- The saved sort (roster.luau's save): `{ key, rev }`, or nil for today's
+-- order. A key whose layer or fact is gone falls back at draw time
+-- (Sort.current).
+function Sort.dump(ui: any): any?
+	if ui.vm_sort == nil and ui.vm_sort_rev ~= true then return nil end
+	return { key = ui.vm_sort or "", rev = ui.vm_sort_rev == true }
+end
+
+function Sort.read(ui: any, saved: any)
+	if type(saved) ~= "table" or type(saved.key) ~= "string" or #saved.key > 200 then return end
+	ui.vm_sort = if saved.key == "" then nil else saved.key
+	ui.vm_sort_rev = if saved.rev == true then true else nil
 end
 
 return Sort

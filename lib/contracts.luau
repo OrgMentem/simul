@@ -1384,12 +1384,13 @@ export type Ui = {
 	vm_drag_ids: { string }?,
 	layer_edit: string?,
 	-- The project cards' sort (lib/project_sort.luau): its key and whether
-	-- it runs the other way. Not saved.
+	-- it runs the other way. Saved (`sort`).
 	vm_sort: string?,
 	vm_sort_rev: boolean?,
 	-- Each card by layer's line order (lib/line_order.luau), by layer id;
 	-- the layer whose list is open; its default key; the last pick's
-	-- count, time and layer (the chip's pop). Not saved.
+	-- count, time and layer (the chip's pop). `vm_lines` is saved
+	-- (`line_orders`); the rest is not.
 	vm_lines: { [string]: { key: string, rev: boolean? } }?,
 	vm_lines_open: string?,
 	vm_lines_default: { [string]: string }?,

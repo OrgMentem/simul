@@ -26,7 +26,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Project search misses repository lines and branch names. A filter hides the repositories card, and `j` and `k` skip its lines.
 - The work line has no tap action. Git facts show only local state, with no fetch or behind count.
 - [Layer providers](layer-providers.md) run on the Mac. Their chips accept no actions, cannot add queue entries and update at most once every 30 seconds.
-- The project sort and each card's line order last until Simul reloads; every release reloads it. Dragging a layer to a new place needs Tern 0.9.32 or newer, on the Mac and on the phone; an older Tern has no way to change the layers' order.
+- Dragging a layer to a new place needs Tern 0.9.32 or newer, on the Mac and on the phone; an older Tern has no way to change the layers' order.
 - A tap on a control behind the eye's menu, or a key with the menu up, only closes the menu. A tap past a card's line order list or an ⓘ text closes it and still acts.
 - An ⓘ text near the foot of a sheet can run past the sheet's edge until you scroll.
 

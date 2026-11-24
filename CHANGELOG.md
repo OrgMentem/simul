@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.222.3
+
+- **The sorts are kept** (user, 2026-11-24: "do 1"). The project sort and
+  each card by layer's line order, with their direction, now survive a
+  reload or a release, like the layers' order. An order whose layer or fact
+  is gone falls back to the default when the cards draw.
+
 ## Changes in 0.222.2
 
 - **Follow Focus stays in the areas, dimmed, when no Focus is on**

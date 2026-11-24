@@ -16,8 +16,8 @@
 -- The card's head names the order in a chip at its end; a tap opens the
 -- card's own sort, the project sort's popover with this layer's options. A
 -- tap on the order in use turns it round. Any other tap closes it and
--- still acts. Kept in `ui.vm_lines[layer id]` until Simul reloads (not
--- saved, like the project sort).
+-- still acts. Kept in `ui.vm_lines[layer id]`, saved with the roster
+-- (`line_orders`, Lines.dump and Lines.read).
 local U = require("./ui")
 local Shapes = require("./v_layer_shapes")
 
@@ -186,6 +186,29 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 		}))
 	end
 	return out
+end
+
+-- The saved line orders (roster.luau's save), by layer id. A key the layer
+-- no longer offers falls back at draw time (Lines.current).
+function Lines.dump(ui: any): any?
+	if ui.vm_lines == nil or next(ui.vm_lines) == nil then return nil end
+	local out: { [string]: any } = {}
+	for id, pick in ui.vm_lines do out[id] = { key = pick.key, rev = pick.rev == true } end
+	return out
+end
+
+function Lines.read(ui: any, saved: any)
+	if type(saved) ~= "table" then return end
+	local out: { [string]: { key: string, rev: boolean? } } = {}
+	local n = 0
+	for id, pick in saved do
+		if n >= 64 then break end
+		if type(id) == "string" and #id <= 200 and type(pick) == "table" and type(pick.key) == "string" and #pick.key <= 200 then
+			out[id] = { key = pick.key, rev = if pick.rev == true then true else nil }
+			n += 1
+		end
+	end
+	if n > 0 then ui.vm_lines = out end
 end
 
 return Lines

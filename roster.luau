@@ -314,6 +314,9 @@ local function restore(saved: any, ui: C.Ui)
 	local LayerViews = require("./lib/layer_views")
 	ui.layer_views = LayerViews.read(saved.layer_views)
 	ui.layer_order = LayerViews.read_order(saved.layer_order)
+	-- The project sort and each card by layer's line order.
+	require("./lib/project_sort").read(ui, saved.sort)
+	require("./lib/line_order").read(ui, saved.line_orders)
 	if saved.layer_schema ~= LayerViews.SCHEMA then
 		LayerViews.fold_history(ui, type(saved.layers_off) == "table" and table.find(saved.layers_off, "history") ~= nil)
 	end
@@ -6110,6 +6113,8 @@ local function dump(roster: Roster): any
 		layers_off = layers_off,
 		layer_views = ui.layer_views,
 		layer_order = if ui.layer_order ~= nil then tern.json.array(table.clone(ui.layer_order)) else nil,
+		sort = require("./lib/project_sort").dump(ui),
+		line_orders = require("./lib/line_order").dump(ui),
 		layer_schema = require("./lib/layer_views").SCHEMA,
 		btw_dismissed = dismissed,
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),

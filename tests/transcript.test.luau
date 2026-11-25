@@ -1129,9 +1129,14 @@ do
 	-- `eval` has no full argument: the writer's marker tells it from the
 	-- size guard's cut; a writer with no marker reads as cut.
 	local evalRow = table.clone(value)
-	evalRow.tools = { { id = "e1", name = "eval", failed = false } }
+	evalRow.tools = { { id = "e1", name = "eval", failed = false, started_at = 100, ended_at = 101 } }
 	evalRow.tools_full_omitted = false
 	check("feed: a tool with no full argument needs no detail read when the size guard cut nothing", not Transcript.feed_needs_detail(evalRow))
+	-- An eval cell can ask (`tool.ask`) and the feed shows no dialog for it
+	-- (2026-11-26, ARENA): one still running reads the transcript for its form.
+	local evalAsking = table.clone(evalRow)
+	evalAsking.tools = { { id = "e2", name = "eval", failed = false, started_at = 100 } }
+	check("feed: a running eval cell reads the transcript (it may ask)", Transcript.feed_needs_detail(evalAsking))
 	local guarded = table.clone(evalRow)
 	guarded.tools_full_omitted = true
 	check("feed: tool rows the size guard cut request transcript fallback", Transcript.feed_needs_detail(guarded))

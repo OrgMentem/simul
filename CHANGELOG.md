@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.252.2
+
+- **An eval cell's ask shows its form while omp's feed runs** (user,
+  2026-11-26: "ARENA still doesnt show questions?"). 0.250.1 taught the
+  transcript to read a form that an `eval` cell asks with (`tool.ask`), but
+  with a fresh feed the host reads the transcript only when the feed says
+  it must, and ARENA's feed showed no dialog and no wait: only a running
+  `eval`. So the transcript was never read, the card had no form, and its
+  19 rows read "Verdict" with no legend or text. A running `eval` cell now
+  asks for the transcript read (`Transcript.feed_needs_detail`). ARENA's
+  feed file showed the shape: `dialog` and `wait` null, the last tool an
+  `eval` with no `ended_at`. Check: `feed: a running eval cell reads the
+  transcript (it may ask)`.
+
 ## Changes in 0.252.1
 
 - **The feed sends omp's model and thinking keys again under omp 19.2**

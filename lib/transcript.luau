@@ -1178,6 +1178,11 @@ function Transcript.feed_needs_detail(value: any): boolean
 		if value.dialog ~= nil or (type(value.wait) == "table" and value.wait.kind == "ask") then return true end
 		for _, tool in value.tools do
 			if string.lower(tool.name) == "ask" then return true end
+			-- An `eval` cell can ask too (`tool.ask`, `eval_ask`): the feed sees
+			-- only the cell, so one still running reads the transcript for the
+			-- form (2026-11-26, ARENA's 19 questions showed as bare "Verdict"
+			-- rows after 0.250.1 learned to read such a form).
+			if string.lower(tool.name) == "eval" and tool.ended_at == nil then return true end
 		end
 		return false
 	end

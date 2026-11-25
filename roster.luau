@@ -576,16 +576,23 @@ end
 -- Closes the new-agent form (cancel, ×, or a started agent):
 -- the keys go back to the roster at once, while the form slides
 -- down for C.TIME.leave_ms (`ui.leaving`, NewView.form `is-leaving`) and
--- then gives way to the launcher.
-local function leave_new(roster: Roster)
+-- then gives way to the launcher, or to the page or layer it opened from
+-- (`back_to`, put back by the next render: lib/new_agent.luau `restore`).
+-- A start puts back no page: the new agent's card drops in under it.
+local function leave_new(roster: Roster, started: boolean?)
 	local ui = roster.ui
 	local sheet = ui.sheet
+	local origin = if sheet ~= nil then Route.extra(sheet).origin else nil
+	if started and origin ~= nil then origin.page = nil end
 	queue_frame(roster, nil, "main.app")
 	ui.sheet = nil
 	ui.leaving = sheet
 	tern.timer(C.TIME.leave_ms, function()
 		if ui.leaving == sheet then
 			ui.leaving = nil
+			-- A sheet opened during the exit (`,` for Settings) dropped the
+			-- origin (`open_sheet`), or still holds the screen.
+			if sheet ~= nil and Route.extra(sheet).origin ~= nil and ui.sheet == nil then (ui :: any).back_to = sheet end
 			pcall(function()
 				roster.cx:render()
 			end)
@@ -1902,7 +1909,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				if status == "done" then
 					-- Where the picked card sat (lib/new_picks.luau).
 					require("./lib/new_picks").record(tern, extra.pick, os.time())
-					leave_new(roster)
+					leave_new(roster, true)
 				else
 					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()
 					require("./lib/fx").render_later(roster, 3200)
@@ -3120,6 +3127,11 @@ end
 -- `brief` (a new agent): the message the form starts with; nothing is sent.
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, brief: string?)
 	local ui = roster.ui
+	-- A sheet opened while a new-agent form slides away: that form puts
+	-- nothing back (`leave_new`).
+	if ui.leaving ~= nil then Route.extra(ui.leaving).origin = nil end
+	-- What the new-agent form closes, to put back when it leaves.
+	local origin = if kind == "new" then New.origin(ui) else nil
 	-- A sheet replaces any open popover (lib/pop.luau); a project page keeps
 	-- its unsaved appearance draft under it.
 	require("./lib/pop").close_all(ui, true)
@@ -3132,6 +3144,12 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ui.page = nil
 		local direct = value ~= nil and value ~= ""
 		local ctx = ctx_of(roster)
+		-- The page's project by its folder: a project of the same name in
+		-- another Focus is not it (lib/new_agent.luau `restore`).
+		if origin ~= nil and origin.page ~= nil then
+			local project = require("./lib/v_page").project(ctx, origin.page.name)
+			origin.page_cwd = if project ~= nil then project.cwd else nil
+		end
 		ctx.past = (roster :: any).focus_past or Past.view(ctx.now)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
@@ -3159,6 +3177,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		local extra = Route.extra(sheet)
 		extra.row = C.narrow(ui.settings_cols, ui.settings_rows)
 		ui.sheet = sheet
+		extra.origin = origin
 		ui.leaving = nil
 		if direct then
 			-- The tapped plus raises the keyboard; move to the shared field
@@ -3509,6 +3528,7 @@ local function reset_setting(roster: Roster, row: number?)
 end
 
 -- The project cards and back chip return focus to the stable form field.
+-- A form that opened at step 2 has no step 1 behind it: back leaves it.
 local function new_step(roster: Roster, cwd: string?)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "new" then return end
@@ -3516,6 +3536,10 @@ local function new_step(roster: Roster, cwd: string?)
 	if cwd ~= nil then
 		New.select(sheet, ctx, cwd)
 		focus_field(roster, sheet, "prompt")
+		return
+	end
+	if New.leaves(sheet) then
+		close_sheet(roster)
 		return
 	end
 	New.back(sheet, ctx)
@@ -6200,10 +6224,13 @@ local function on_focus(roster: Roster, id: string)
 					focus_field(roster, sheet, "prompt")
 					return
 				elseif pane ~= nil then
+					-- The agent's card, not the page the form opened from.
+					extra.origin = nil
 					close_sheet(roster)
 					select_pane(roster, pane, "start")
 					return
 				elseif session ~= nil then
+					extra.origin = nil
 					close_sheet(roster)
 					resume_session(roster, session.file)
 					return
@@ -6520,6 +6547,20 @@ end
 
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
+	-- The page or layer a closed new-agent form opened from (`leave_new`),
+	-- unless another sheet opened since. A page comes back only while its
+	-- project is in the list (a Focus change or its last session's close
+	-- can take it out).
+	local back_to = (ui :: any).back_to
+	if back_to ~= nil then
+		(ui :: any).back_to = nil
+		local Page = require("./lib/v_page")
+		local reveal = if ui.sheet ~= nil then nil else New.restore(ui, back_to, function(name: string, cwd: string?): boolean
+			local project = Page.project(ctx, name)
+			return project ~= nil and (cwd == nil or project.cwd == cwd)
+		end)
+		if reveal ~= nil then queue_frame(roster, { reveal }, nil, "start") end
+	end
 	Lanes.prepare(ctx)
 	-- The ask's form may come from the transcript after the list that showed
 	-- its card, so each render settles omp 19's folded choices' kinds.

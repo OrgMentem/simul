@@ -1,5 +1,43 @@
 # Simul changelog
 
+## Changes in 0.250.0
+
+- **The new-agent form goes back where you started it** (user,
+  2026-11-26: "if i click "Start" on a simul layer that fills a prompt in
+  the composer, i cant easily get back to the prior page"). Opening the
+  form closed the project page and the view menu's layer list or layer
+  sheet, and nothing brought them back: `←` showed the project list and
+  `Esc` or `×` showed the bare projects view. Now the form keeps what it
+  closed and puts it back once its exit is over (`Esc`, `×`, `←`). A form
+  that opened at step 2 (a layer's draft such as Health's Fix, a project
+  page's fix or `n`, a project card's `+`) has no step 1 behind it, so its
+  `←` and a fresh `⌫` on an empty message close it too, while the message
+  is still the one it opened with; a message you changed goes with `←` to
+  the project list, as before. A page fix scrolls the page back to its
+  checks. `←`'s tooltip names where it goes ("Back to release", "Back to
+  the layer", "Back to the projects"). A start still ends on the projects
+  view, where the new agent's card drops in; it brings back a layer list
+  or sheet but no page. A page whose project left the list while the form
+  was up (a Focus change, its last session closed) stays closed, and so
+  does one whose name now belongs to another project's folder. A sheet
+  you open during the form's exit (`,` for Settings) cancels the return.
+  `←` from a project list the form reached keeps to that list. A form
+  opened by the launcher keeps `←` to its project list. Opening an agent
+  or resuming a session from the form's details goes to that agent, not
+  back.
+- **Checks.** `tests/new_agent.test.luau` (when `←` leaves, its label, the
+  restore, its view and Focus guards) and the new
+  `tests/new_origin.test.sh` (the real roster through the exit timer and
+  the render: `←`, `⌫` and `Esc` from a page and a layer sheet, a typed
+  message, a start, the launcher). Sandbox, fixture: Health's Fix on a
+  scrolled projects view, then `←`, kept the scroll; a page's "Fix with
+  agent", then `Esc` or `←`, brought the page back at 1280 × 860 and
+  390 × 844.
+- Not changed: a tap on a card's Fix while the layer sheet is open only
+  closes the sheet, as before (a tap outside a popover closes it first),
+  so no form opens. The visible `←` shows no word: only its tooltip and
+  label name the place.
+
 ## Changes in 0.249.2
 
 - **A crew's member tabs show on a phone on its side** (user, 2026-11-26:

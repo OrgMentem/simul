@@ -528,8 +528,8 @@ function V.form(ctx: C.ViewCtx): any
 			U.el("button", {
 				key = "back",
 				class = "ar-naf-lead",
-				title = "Back to the projects (⌫ on an empty message) · " .. form.cwd,
-				attrs = { ["aria-label"] = "Back to the projects" },
+				title = New.back_label(sheet) .. " (⌫ on an empty message) · " .. form.cwd,
+				attrs = { ["aria-label"] = New.back_label(sheet) },
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),

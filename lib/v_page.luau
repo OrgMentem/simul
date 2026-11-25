@@ -611,6 +611,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			return true
 		end
 		if fix.kind == "agent" then
+			page.back_at = "checks"
 			hooks.open_new(cwd, fix.brief)
 		elseif fix.kind == "remove-worktree" then
 			if page.confirm ~= value then
@@ -638,6 +639,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		end
 	elseif act == "page-new" then
 		if cwd ~= nil then
+			page.back_at = nil
 			hooks.open_new(cwd, nil)
 		end
 	end

@@ -110,8 +110,12 @@ Each form starts with Worktree off, the default model and automatic thinking.
 In the model picker, type to search. Use `↑` and `↓` to select, `Enter` or a tap to choose, and `Esc` to close.
 The dock shows your omp shortcuts for model and thinking. Model roles refresh on the Mac.
 
-To return to step 1, choose `←` or the project tile in the composer's bar.
+When the form opened at step 1, choose `←` or the project tile in the composer's bar to return to it.
+When it opened at step 2, from a project card's `+`, a layer's action or a project page, `←` closes the form.
+If you changed the message, `←` returns to step 1 with your message, so you can choose another project.
 A fresh `Backspace` in an empty message also goes back. `Esc` closes the form.
+When you close the form, the project page, the layer list or the layer sheet you started from comes back.
+After a start, the projects view shows the new agent's card.
 On the [phone](phone.md), the same form opens the new agent on your Mac.
 
 ## After you send

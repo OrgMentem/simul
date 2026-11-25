@@ -404,6 +404,8 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	local fresh = extra.form.fresh
 	extra.form.fresh = nil
 	extra.step = 1
+	-- Back at the list, the form is the launcher's: its ‹ shows step 1 again.
+	extra.direct = nil
 	extra.moved = nil
 	TextEdit.set(extra.filter, "")
 	sheet.sel = 1
@@ -416,6 +418,69 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 		extra.searching = true
 		TextEdit.set(extra.filter, fresh.name)
 	end
+end
+
+-- Where the form opened from (0.250.0): the project page and the view
+-- menu's layer list or layer sheet, which opening the form closes, and the
+-- view under them. Leaving the form (Esc, ×, a start) puts them back
+-- (`restore`; a start puts back no page, so the new agent's card shows as
+-- it drops in). A form that opened at step 2 (a layer's draft, a page's
+-- fix, a card's ＋) has no step 1 behind it: its ‹ and its ⌫ on an empty
+-- message leave the form too (`leaves`). Before, ‹ showed the project list
+-- and every exit the bare roster, so the page or layer you started from was
+-- gone (user, 2026-11-26).
+function NewAgent.origin(ui: any): any
+	return { view = ui.view, page = ui.page, layers_open = ui.layers_open, layer_edit = ui.layer_edit }
+end
+
+-- Whether ‹ (or ⌫ on an empty message) leaves the form rather than showing
+-- step 1: it opened at step 2 and leaving loses no typing (the message is
+-- empty or still the one it opened with). A message you typed goes to step
+-- 1 with ‹, as before, to move to another project. Nothing goes back while
+-- a start is on its way.
+function NewAgent.leaves(sheet: C.Sheet): boolean
+	local extra = sheet :: any
+	if extra.direct ~= true or extra.step ~= 2 or extra.pending ~= nil then return false end
+	local text = extra.form.prompt.text
+	return text == "" or text == extra.opened_with
+end
+
+-- What ‹ goes back to, for its label.
+function NewAgent.back_label(sheet: C.Sheet): string
+	local extra = sheet :: any
+	if not NewAgent.leaves(sheet) then return "Back to the projects" end
+	local origin = extra.origin or {}
+	if origin.layer_edit ~= nil then return "Back to the layer" end
+	if origin.layers_open ~= nil then return "Back to the layers" end
+	if origin.page ~= nil then return "Back to " .. tostring(origin.page.name) end
+	return if origin.view == "agents" then "Back to the agents" else "Back to the projects"
+end
+
+-- Puts back what the form closed, once its exit is over; returns the path
+-- to reveal (the page's section the start came from), if any. `shows`:
+-- whether a project of that name and folder is in the list now (a Focus
+-- change or its last session's close while the form was up can take it
+-- out). A page or a layer menu that opened since is kept, and the view must
+-- be the one the form opened over: a project page belongs to it.
+function NewAgent.restore(ui: any, sheet: C.Sheet, shows: (name: string, cwd: string?) -> boolean): string?
+	local extra = sheet :: any
+	local origin = extra.origin
+	extra.origin = nil
+	if origin == nil or ui.view ~= origin.view then return nil end
+	local reveal: string? = nil
+	if ui.page == nil and origin.page ~= nil and shows(origin.page.name, origin.page_cwd) then
+		local page = origin.page
+		page.confirm = nil
+		if page.back_at ~= nil then
+			reveal = "main.app.body.pg.scroll.cols.main." .. page.back_at
+			page.back_at = nil
+		end
+		ui.page = page
+	end
+	if ui.layers_open == nil and ui.layer_edit == nil then
+		ui.layers_open, ui.layer_edit = origin.layers_open, origin.layer_edit
+	end
+	return reveal
 end
 
 -- New project: the search becomes the name field.
@@ -507,8 +572,11 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt:
 	if direct == true and cwd ~= nil and cwd ~= "" then
 		NewAgent.select(sheet, ctx, cwd)
 		sheet.pick = { how = "direct" }
+		sheet.direct = true
 	end
 	if prompt ~= nil then TextEdit.set(sheet.form.prompt, prompt) end
+	-- The message it opened with: ‹ leaves while it is unchanged (`leaves`).
+	sheet.opened_with = sheet.form.prompt.text
 	return sheet
 end
 

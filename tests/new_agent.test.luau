@@ -72,6 +72,45 @@ check("pending start keeps its directory", extra.form.cwd == "~/new-place")
 extra.step = 2
 NewAgent.back(sheet, ctx)
 check("pending start cannot go back", extra.step == 2)
+do
+	-- A form opened at step 2 leaves on ‹ and puts back what it closed.
+	local shown = function() return true end
+	local page = { name = "alpha", confirm = "1.2", back_at = "checks" }
+	local ui = { view = "projects", page = page, layer_edit = "health" }
+	local direct = NewAgent.create(ctx, "/work/alpha", true, "fix it")
+	Route.extra(direct).origin = NewAgent.origin(ui)
+	ui.page, ui.layer_edit = nil, nil
+	check("a form opened at step 2 leaves on back", NewAgent.leaves(direct))
+	check("its back names the layer it came from", NewAgent.back_label(direct) == "Back to the layer")
+	TextEdit.set(Route.extra(direct).form.prompt, "fix it, and the tests")
+	check("a message you changed goes to the project list with it", not NewAgent.leaves(direct) and NewAgent.back_label(direct) == "Back to the projects")
+	TextEdit.set(Route.extra(direct).form.prompt, "")
+	check("an empty message leaves", NewAgent.leaves(direct))
+	TextEdit.set(Route.extra(direct).form.prompt, "fix it")
+	Route.extra(direct).pending = "start-id"
+	check("nothing leaves while a start is on its way", not NewAgent.leaves(direct))
+	Route.extra(direct).pending = nil
+	local reveal = NewAgent.restore(ui, direct, shown)
+	check("leaving puts the page and the layer sheet back, at the section it started from",
+		ui.page == page and ui.layer_edit == "health" and reveal == "main.app.body.pg.scroll.cols.main.checks")
+	check("the page's pending confirmation is gone", page.confirm == nil and page.back_at == nil)
+	check("a second restore puts nothing back", (function()
+		ui.page = nil
+		return NewAgent.restore(ui, direct, shown) == nil and ui.page == nil
+	end)())
+	local hidden = NewAgent.create(ctx, "/work/alpha", true)
+	local origin = NewAgent.origin({ view = "projects", page = { name = "alpha" } })
+	origin.page_cwd = "/work/alpha"
+	Route.extra(hidden).origin = origin
+	local focused = { view = "projects" }
+	check("a page whose project left the list stays closed", NewAgent.restore(focused, hidden, function() return false end) == nil and focused.page == nil)
+	local launcher = NewAgent.create(ctx, "/work/alpha")
+	Route.extra(launcher).origin = NewAgent.origin({ view = "projects", page = page })
+	NewAgent.select(launcher, ctx, "/work/beta")
+	check("a form opened at step 1 goes back to its list", not NewAgent.leaves(launcher) and NewAgent.back_label(launcher) == "Back to the projects")
+	local other = { view = "agents" }
+	check("another view keeps its own state", NewAgent.restore(other, launcher, shown) == nil and other.page == nil)
+end
 check("missing list has no project rows", #NewAgent.projects({ now = 1000 }) == 0)
 do
 	-- Three starts in two days outweigh one ten minutes ago (each counts less by e every two days).

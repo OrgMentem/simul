@@ -110,7 +110,7 @@ local function info(view: any, counts: any): { string }
 	local out = {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
 		if follow then "With \"Choose\" you pick areas by hand until the Focus changes, you pick \"Follow Focus\", or Simul reloads."
-			else "Follow Focus is off, so Simul starts at \"All\". \"Choose\" keeps the areas you pick until Simul reloads.",
+			else "Follow Focus is off in Settings › Focus. \"Choose\" keeps your areas until Simul reloads.",
 	}
 	if #counts.areas == 0 then table.insert(out, "Add an area in Settings › Areas to get area rows.") end
 	return out
@@ -182,6 +182,21 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}
 	if note then table.insert(top_kids, U.text("ar-fc-note", note, "note")) end
+	-- Where following bites, the way out (user, 2026-11-25, design E of
+	-- prototype/follow-focus): under the dimmed reason, and atop the rows
+	-- when a Focus change ended your All or Choose (its button gives that
+	-- view back). Both turn follow_focus off; Settings › Focus turns it on.
+	-- Taps only: the keyboard cursor stays on the rows and Edit mapping.
+	local stop = "Stop following Focus"
+	if hint ~= nil then
+		table.insert(rows, control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.icon("eye-off"), U.text("", stop, "t") }, nil, plain))
+	elseif ctx.focus_ended ~= nil and view.kind == "follow" then
+		local mode = ctx.focus_ended.mode
+		table.insert(rows, 1, U.div("ar-fc-ended", {
+			U.text("ar-fc-et", if mode ~= nil then mode .. " came on, so the view follows it." else "Your Focus ended, so the view follows Focus again.", "t"),
+			control("stop", "ar-btn is-primary ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }, nil, plain),
+		}, "ended"))
+	end
 	local top = U.div("ar-fc-top", top_kids, "top")
 	local list = if plain then U.div("ar-fc-list", rows, "list") else U.keep_scroll("ar-fc-list", rows, "list", true)
 	return top, list

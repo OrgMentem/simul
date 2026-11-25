@@ -1522,7 +1522,7 @@ export type Settings = {
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
 	-- Whether a roster starts at "Follow Focus" and the window's export and
-	-- jumps take the Focus's areas (0.233.0; user, 2026-11-25: "build the
+	-- jumps take the Focus's areas (0.234.0; user, 2026-11-25: "build the
 	-- follow mac focus setting, on by default"). Off: Simul still reads the
 	-- Focus for Settings › Focus, but no view follows it; a roster starts at
 	-- "All" and keeps "All" or "Choose" across Focus changes
@@ -2242,6 +2242,7 @@ export type ViewCtx = {
 	focus_folders: { [string]: { string } }?,
 	focus_areas_file: any?, -- the roster's cached areas Reg; avoids a contracts/areas cycle
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
+	focus_ended: { override: any, mode: string? }?, -- a Focus change ended All or Choose (lib/focus_view.luau)
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
 	focus_counts: any?, -- lib/focus_counts.State; no contracts/model cycle
 	matched_projects: { [string]: { Agent } }?, -- nil means no search filter

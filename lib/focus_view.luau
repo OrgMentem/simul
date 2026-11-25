@@ -36,11 +36,16 @@
 -- Choose restores it, or takes every areas file area when none was saved.
 -- The override's existing lifetime clears this memory too. Never keep a
 -- second view in ui, and never include no-area or stale areas file names.
--- 2026-11-25 (0.233.0): the follow_focus setting (Contracts.Settings), on
+-- 2026-11-25 (0.234.0): the follow_focus setting (Contracts.Settings), on
 -- by default. Off, nil means All, "Follow Focus" is no choice, `e` swaps
 -- All and Choose (Choose takes the set All remembered), and the identity
 -- leaves out the Focus, so All and Choose last until a reload or the
 -- setting comes back on. Turning it on or off ends any override.
+-- A Focus change that ends All or Choose while following is on keeps it in
+-- `roster.focus_ended` (memory only, like the override), so the Areas menu
+-- can offer "Stop following Focus" and V.stop can give that view back
+-- (user, 2026-11-25, design E of prototype/follow-focus). Any pick, the
+-- setting turning off, or a list with no Focus drops it.
 local C = require("./contracts")
 local Areas = require("./areas")
 local Links = require("./links")
@@ -55,7 +60,7 @@ end
 function V.resolve(roster: any)
 	local list = roster.list
 	if list == nil or list.focus == nil then
-		roster.focus_override, roster.focus_view, roster.focus_counts = nil, nil, nil
+		roster.focus_override, roster.focus_view, roster.focus_counts, roster.focus_ended = nil, nil, nil, nil
 		if roster.ui ~= nil then roster.ui.focus_panel, roster.ui.focus_cursor = nil, nil end
 		return
 	end
@@ -68,7 +73,13 @@ function V.resolve(roster: any)
 		identity = table.concat(parts, "|")
 	end
 	local previous = roster.focus_view
-	if previous ~= nil and previous.identity ~= identity then roster.focus_override = nil end
+	if previous ~= nil and previous.identity ~= identity then
+		if follow and previous.follow and roster.focus_override ~= nil then
+			roster.focus_ended = { override = roster.focus_override, mode = file.mode }
+		end
+		roster.focus_override = nil
+	end
+	if not follow then roster.focus_ended = nil end
 	local override = roster.focus_override
 	local kind = if override == nil then (if follow then "follow" else "all") elseif override.all then "all" else "choose"
 	-- `mapped` comes from a window that reads the setting; an older one sends `view` alone.
@@ -88,9 +99,19 @@ function V.same(a: { string }?, b: { string }?): boolean
 	return true
 end
 
+-- "Stop following Focus" (lib/focus_controls.luau): after the roster turned
+-- follow_focus off and resolved again, the All or Choose a Focus change
+-- ended comes back. `ended` is the record the roster held before the switch.
+function V.stop(roster: any, ended: any?)
+	if ended == nil or V.following(roster) or roster.focus_view == nil then return end
+	roster.focus_override = ended.override
+	roster.focus_view = nil
+end
+
 -- No IO and no UI bindings. The roster refreshes once after a successful act.
 function V.change(roster: any, act: string, name: string?): boolean
 	if roster.focus_view == nil then return false end
+	roster.focus_ended = nil
 	if act == "focus-follow" then
 		if not V.following(roster) then return false end
 		roster.focus_override = nil

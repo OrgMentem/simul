@@ -1141,7 +1141,7 @@ export type Settings = {
 	-- 0.168.0: on the phone, Tern's own top bar goes while the roster is on
 	-- screen (base.css, root class `is-barless`); on by default since 0.169.0.
 	bar_hide: boolean,
-	-- 0.233.0 (Contracts.Settings): views follow the Focus; on by default.
+	-- 0.234.0 (Contracts.Settings): views follow the Focus; on by default.
 	follow_focus: boolean,
 	-- 0.173.0 (Contracts.Settings): Simul's arrival banner, and which of
 	-- Tern's agent banners show while the roster is focused (`hide`,

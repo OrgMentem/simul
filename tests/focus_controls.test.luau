@@ -16,7 +16,7 @@ list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"
 for _,a in list.agents do a.areas=if a.pane==101 then {"dev"} else {"pim"} end
 list.agents[1].areas={}
 local r={list=list,settings={},ui={view="agents",lane="needs",cursor={},drafts={},settings_cols=160,settings_rows=48}}
-local function refresh() Search.refresh(r,{},{},sample.now,true); return {settings=r.settings,ui=r.ui,focus_view=r.focus_view,focus_counts=r.focus_counts,logos={}} end
+local function refresh() Search.refresh(r,{},{},sample.now,true); return {settings=r.settings,ui=r.ui,focus_view=r.focus_view,focus_ended=r.focus_ended,focus_counts=r.focus_counts,logos={}} end
 local ctx=refresh()
 check("empty no-area row stays absent",not F.no_area({no_area={agents=0,projects={}}}))
 local function action(node) return node.p.actions and node.p.actions.click end
@@ -96,9 +96,24 @@ check("no Focus on: Follow Focus stays, dimmed, beside All and Choose",#segs==3 
 check("no Focus on: Follow Focus is the lit choice until you pick All",r.focus_view.kind=="follow" and Fake.has_class(segs[1],"is-on") and not Fake.has_class(segs[2],"is-on"))
 local hint=Fake.by_class(VM.panel(ctx),"ar-fc-hint")
 check("dimmed Follow Focus: its reason stands in place of the area rows",#hint==1 and string.find(Fake.text(hint[1]),"No program reports your Focus yet",1,true)~=nil and #Fake.by_class(VM.panel(ctx),"ar-fc-row")==0)
+check("dimmed Follow Focus offers to stop following",string.find(Fake.text(VM.panel(ctx)),"Stop following Focus",1,true)~=nil)
 for _,block in {"sheet","page","closed"} do
 	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
 	if block=="sheet" then r.ui.sheet={kind="keys"} elseif block=="page" then r.ui.page={} else r.ui.search_open=false end
 	check(block.." gives the keys back",not F.open(ctx))
 end
 r.ui.sheet=nil; r.ui.page=nil; r.ui.layers_open=nil
+
+-- 0.234.0: a Focus change that ends All says so and offers to stop following.
+list=copy(sample.list); for _,a in list.agents do a.areas={"dev"} end
+list.focus_home="/test"; list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
+list.focus={mode="Work",view={"dev"},how="mode"}; r.list=list; r.settings={}; ctx=refresh()
+r.ui.search_open=nil; r.ui.focus_panel=nil; r.ui.layers_open=true
+check("no note while nothing ended",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
+Search.Focus.change(r,"focus-all"); ctx=refresh()
+list.focus={mode="Personal",view={"pim"},how="mode"}; ctx=refresh()
+local ended=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
+check("the note names the Focus that came on",#ended==1 and string.find(Fake.text(ended[1]),"Personal came on",1,true)~=nil)
+check("its button stops following",Fake.by_key(ended[1],"stop")~=nil and action(Fake.by_key(ended[1],"stop"))=="focus-stop")
+Search.Focus.change(r,"focus-follow"); ctx=refresh()
+check("any pick drops the note",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)

@@ -167,14 +167,23 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	elseif not view.exists then table.insert(info, "Add an area in Settings › Areas to create the areas file.")
 	elseif #columns == 0 and howto == nil then table.insert(info, "No Focus exists yet, and no area lists one.") end
 	local body: { any } = {}
+	-- The follow_focus switch leads the page (user, 2026-11-25, design A of
+	-- prototype/follow-focus): it is the setting these checks feed. The row
+	-- is General's row (sheets.css `.ar-set`); a tap on it sends `set=`, the
+	-- switch sends a change event that roster.luau reads (F.is_switch).
+	local following = ctx.settings.follow_focus ~= false
+	table.insert(body, U.el("div", { key = "follow", class = "ar-set ar-fmap-follow", actions = { click = "set=follow_focus" } }, {
+		U.div("ar-set-b", { U.text("ar-set-l", "Follow Focus", "l"), U.text("ar-set-h", "Show only the areas mapped to your current Focus.", "h") }, "b"),
+		U.div("ar-set-r", { U.div("ar-set-sw", { U.node("switch", { key = "sw", on = following, aria = "Follow Focus" }) }, "t") }, "r"),
+	}))
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then
 		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
 	end
+	local verb = if following then "Follows" else "Reads"
 	local from = if focus == nil then nil
-		elseif ctx.settings.follow_focus == false then "Follow Focus is off, so no view follows your Focus"
-		elseif focus.source == "mac" then "Follows this Mac's Focus"
-		elseif focus.source == "file" then "Follows the focus file" .. (if focus.by ~= nil then " from " .. focus.by else "")
+		elseif focus.source == "mac" then verb .. " this Mac's Focus"
+		elseif focus.source == "file" then verb .. " the focus file" .. (if focus.by ~= nil then " from " .. focus.by else "")
 		elseif focus.blocked == "denied" then "Simul cannot read your Mac's Focus; info says how to fix it"
 		else "No program reports your Focus yet; info says how to add one"
 	if from ~= nil then table.insert(body, U.text("ar-fmap-status", from, "source")) end
@@ -220,6 +229,11 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		table.insert(body, U.text("ar-fmap-error", U.sentence(state.error.why), "error"))
 	end
 	return { U.div("ar-focus-settings", body, "focus") }
+end
+
+-- Whether a change event's id is the follow_focus switch atop this page.
+function F.is_switch(id: string): boolean
+	return string.match(id, "%.focus%.follow%.r%.t%.sw$") ~= nil
 end
 
 function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean

@@ -141,3 +141,20 @@ check("on: Follow Focus is a part again",table.concat((FC.parts(r.focus_view)),"
 local simul = require("../simul")
 check("follow_focus is on by default; a stored false and a toggle turn it off",simul.settings(nil).follow_focus==true and simul.settings({}).follow_focus==true
 	and simul.settings({follow_focus=false}).follow_focus==false and simul.toggle(simul.settings({}),"follow_focus").follow_focus==false)
+
+-- 0.234.0: a Focus change that ends Choose is kept for "Stop following Focus".
+r=roster(); r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
+act("focus-area","pim")
+local chosen=table.concat(r.focus_view.areas,",")
+r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
+check("a Focus change keeps the Choose it ended",r.focus_view.kind=="follow" and r.focus_ended~=nil and r.focus_ended.mode=="Personal" and table.concat(r.focus_ended.override.areas,",")==chosen)
+local ended=r.focus_ended
+r.settings.follow_focus=false; Search.current(r,sample.now)
+check("turning following off drops the record",r.focus_ended==nil and r.focus_view.kind=="all")
+Search.Focus.stop(r,ended); Search.current(r,sample.now)
+check("stop gives the ended Choose back with following off",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")==chosen and not r.focus_view.follow)
+r.list.focus={mode="Work",view=nil,mapped={"dev"},how="mode"}; refresh()
+check("and the next Focus change keeps it",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")==chosen)
+r.settings.follow_focus=true; refresh()
+r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
+check("a Focus change with nothing picked records nothing",r.focus_ended==nil)

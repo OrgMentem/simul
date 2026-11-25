@@ -115,6 +115,8 @@ type Roster = {
 	repo_input: { text: string?, repos: { C.LayerRepo }, minute: number, root: string? }?,
 	repos_wanted: boolean?,
 	focus_override: { all: boolean?, areas: { string }?, before: { string }? }?, -- memory only, never saved
+	-- The All or Choose a Focus change ended, and that Focus (lib/focus_view.luau); memory only.
+	focus_ended: { override: any, mode: string? }?,
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
 	focus_view: C.RosterFocus?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
@@ -604,6 +606,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		list = list,
 		raw_list = roster.list,
 		focus_view = roster.focus_view,
+		focus_ended = roster.focus_ended,
 		focus_others = (roster :: any).focus_others,
 		focus_counts = roster.focus_counts,
 		focus_folders = if focus ~= nil then focus.folders else nil,
@@ -4879,6 +4882,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		return
 	end
+	-- "Stop following Focus" in the Areas menu (lib/focus_controls.luau):
+	-- follow_focus goes off, then the All or Choose a Focus change ended
+	-- comes back (Search.Focus.stop).
+	if act == "focus-stop" then
+		local ended = roster.focus_ended
+		if roster.settings.follow_focus ~= false then toggle_setting(roster, "follow_focus") end
+		Search.current(roster, os.time())
+		Search.Focus.stop(roster, ended)
+		Lanes.release(ui)
+		refilter(roster)
+		want_layers(roster)
+		return
+	end
 	if act == "focus-map" then
 		require("./lib/areas_editor").bind(roster)
 		require("./lib/focus_ui").act(ctx_of(roster), act, value)
@@ -6931,6 +6947,13 @@ tern.block.define("roster", {
 					cx:render()
 					return
 				end
+			end
+			-- Settings › Focus leads with the follow_focus switch (lib/focus_ui.luau).
+			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 4 and require("./lib/focus_ui").is_switch(ev.id) then
+				if type(ev.value) == "boolean" and ev.value == (roster.settings.follow_focus ~= false) then return end
+				toggle_setting(roster, "follow_focus")
+				cx:render()
+				return
 			end
 			local row = Sheets.parse_switch(ev.id)
 			local field = if row ~= nil then Sheets.SETTINGS[row] else nil

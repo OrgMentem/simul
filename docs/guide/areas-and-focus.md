@@ -40,6 +40,23 @@ Simul cannot read one.
 A Focus with no selected areas shows everything. Agents with no area stay
 visible when you follow a Focus.
 
+When a Focus comes on or ends, the view follows it again, also after you
+picked **All** or **Choose**. The Areas menu then says which Focus came on
+and offers **Stop following Focus**, which gives your view back.
+
+## Stop following the Focus
+
+Switch off **Follow Focus** at the top of **Settings → Focus**, or select
+**Stop following Focus** in the Areas menu. Then:
+
+- Simul starts at **All**, and the Areas menu has no **Follow Focus**.
+- A Focus change keeps your view. **All** and **Choose** last until Simul
+  reloads.
+- `e` switches **All** and your last **Choose**.
+- Settings → Focus still shows the active Focus and your checks.
+
+The setting applies to every window. Switch it on again in Settings → Focus.
+
 ## Use the Mac's Focus
 
 macOS keeps the Focus in a protected folder. To let Simul read it:

@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.234.0
+
+You can stop Simul following the Focus (user, 2026-11-25: "build the
+follow mac focus setting, on by default", then designs A and E of the
+`prototype/follow-focus` sandbox).
+
+- **Settings › Focus starts with a Follow Focus switch**, on by default:
+  "Show only the areas mapped to your current Focus." Off, Simul starts
+  at All, the Areas menu has no Follow Focus, `e` switches All and your
+  last Choose, and a Focus change keeps your view. The export, the jumps
+  and the notices show every area. Simul still reads the Focus, so the
+  page still shows it ("Reads this Mac's Focus"). The setting applies to
+  every window.
+- **The Areas menu offers "Stop following Focus" where following
+  bites.** Under the dimmed Follow Focus reason, and in a note atop the
+  rows when a Focus change ended your All or Choose ("Personal came on,
+  so the view follows it."). The note's button also gives that All or
+  Choose back. Any pick in the menu drops the note.
+
 ## Changes in 0.233.0
 
 Popups in four tiers (user, 2026-11-25, after the popups audit and its

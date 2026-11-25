@@ -555,6 +555,17 @@ do
 	local _, status2, why = step(card("error"), { want(2, { kind = "text", text = "x" }) }, { done = {}, submitted = true })
 	check("omp's error after Submit refuses the answer", status2 == "refused" and why == "First: Required", why)
 end
+-- A form of 19 questions (2026-11-26, ARENA's): the card lists them all.
+do
+	local fields = {}
+	for i = 1, 19 do
+		table.insert(fields, { label = "Verdict " .. i, kind = "choice", items = { { id = "o", kind = "option", label = "keep", picked = false, recommended = false } }, multi = false })
+	end
+	local big = { step = "question", question = "", items = {}, multi = false, tabs = {}, tab_ids = {}, answers = {}, buttons = { submit = "s" }, labels = { submit = "Submit" }, form = true, card = true, fields = fields }
+	local live = Ask.dialog(big :: any).live :: C.Live
+	check("a 19-question form keeps every question", #(live.fields :: { any }) == 19 and live.more == nil, tostring(#(live.fields or {})))
+end
+
 
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))

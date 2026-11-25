@@ -977,7 +977,7 @@ function Ask.dialog(read: Read): C.Dialog
 			live.submit = read.labels.next or read.labels.submit
 			local fields: { C.FormField } = {}
 			for i, field in read.fields or {} do
-				if i > LIMIT.options then
+				if i > LIMIT.fields then
 					live.more = (live.more or 0) + 1
 					continue
 				end

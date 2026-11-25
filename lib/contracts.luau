@@ -337,6 +337,7 @@ Contracts.LIMIT = {
 	jobs = 12,
 	question = 600, -- a dialog's question; also an answer of your own (the card's field, omp's field)
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
+	fields = 40, -- a form's fields on a card (the list drops the rest: Live.more)
 	option = 80,
 	answers = 8, -- a dialog review's rows
 	answer = 200, -- one review row's answer, or a question's name

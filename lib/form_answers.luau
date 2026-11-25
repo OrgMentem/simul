@@ -427,11 +427,11 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 	end
 	local shown = live.fields or {}
 	local tab = spec.tabs[tab_at]
-	if #shown ~= math.min(#tab.fields, LIMIT.options) then
+	if #shown ~= math.min(#tab.fields, LIMIT.fields) then
 		return false
 	end
 	for j, fi in tab.fields do
-		if j > LIMIT.options then
+		if j > LIMIT.fields then
 			break
 		end
 		if not same_field(spec.fields[fi], shown[j]) then
@@ -440,7 +440,7 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 	end
 	state.tab, state.review = tab_at, nil
 	for j, fi in tab.fields do
-		if j > LIMIT.options then
+		if j > LIMIT.fields then
 			break
 		end
 		local seen = shown[j]
@@ -701,8 +701,8 @@ function FormAnswers.kinds(list: C.List)
 		local live = if dialog ~= nil then dialog.live else nil
 		local fields = if live ~= nil and live.all == true then live.fields else nil
 		local spec = if fields ~= nil then FormAnswers.source(agent.pane) else nil
-		-- The list keeps a form's first LIMIT.options fields (Live.more).
-		if fields ~= nil and spec ~= nil and #fields == math.min(#spec.fields, LIMIT.options) then
+		-- The list keeps a form's first LIMIT.fields fields (Live.more).
+		if fields ~= nil and spec ~= nil and #fields == math.min(#spec.fields, LIMIT.fields) then
 			for i, shown in fields do
 				local kind = spec.fields[i].kind
 				if shown.folded and shown.kind ~= "text" and kind ~= "text" then

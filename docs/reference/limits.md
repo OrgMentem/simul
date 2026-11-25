@@ -112,13 +112,12 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A folded long paste or window reload can prevent Simul from recognizing a message that omp returned to its editor.
 - **Interrupt and send** gives up after 30 seconds if the turn continues. A pending attachment in omp's editor can hold a send.
 - A new agent's first-message error can go unreported after a reload, after two minutes, or if omp does not return the text to its editor.
-- If Simul cannot read a dialog, answer in the pane. Large dialogs can use simpler rows; older tabbed forms show at most eight fields per tab.
+- If Simul cannot read a dialog, answer in the pane. Large dialogs can use simpler rows. A form shows at most 40 questions (per tab in older tabbed forms); answer the rest in the pane.
 - omp gives no answer receipt. If the dialog does not change within five seconds, Simul reports `Not answered: omp did not take the answer`.
 - You cannot add a note while typing in omp's composer. On the phone, tap the note field if its menu does not raise the keyboard.
 - Dragging from an option can hide the phone keyboard. Tab changes can briefly show an older or dimmed tab.
 - In omp 19's card, every question is open. **Note** notes the row you touched last. To note another row, touch and hold it and choose **Add a note**.
 - An ask an agent makes from an `eval` cell (`tool.ask(…)`) shows its fieldsets' legends and text only when the cell writes the form as one plain string or reads it from a file (`read("local://…")` or a full path). A form held in a variable shows only what omp's pane shows: the legend and text of its open fieldset.
-- omp 19's card shows a form's first eight questions. Answer the rest in the pane.
 
 ## Classifier and progress
 

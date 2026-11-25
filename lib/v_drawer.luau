@@ -847,8 +847,8 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 	end
 	local groups, intro = card_groups(body)
 	local spec = require("./form_answers").source(m.pane)
-	-- The list keeps a form's first LIMIT.options fields (Live.more).
-	if spec ~= nil and #fields ~= math.min(#spec.fields, C.LIMIT.options) then
+	-- The list keeps a form's first LIMIT.fields fields (Live.more).
+	if spec ~= nil and #fields ~= math.min(#spec.fields, C.LIMIT.fields) then
 		spec = nil
 	end
 	m.spec = spec

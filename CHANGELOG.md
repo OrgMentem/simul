@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.251.0
+
+- **An ask card shows up to 40 questions, not 8** (user, 2026-11-26: "why
+  only 8 questions? show all of them in the card"). The list kept a form's
+  first `LIMIT.options` (8) fields, the cap for a question's options, so
+  ARENA's 19 questions showed as 8 and the rest could be answered only in
+  the pane. Forms now have their own cap, `LIMIT.fields` (40), in the
+  list (lib/ask.luau `Ask.dialog`), the card's answers
+  (lib/form_answers.luau) and the card (lib/v_drawer.luau). A question
+  still shows at most 8 options.
+
 ## Changes in 0.250.1
 
 - **An ask card shows each fieldset's text, and an `eval` cell's ask shows

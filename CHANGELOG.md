@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.231.4
+
+- **The dimmed "Follow Focus" text gives the how-to itself.** In place of
+  "Settings › Focus says how to add one", it says: on a Mac, load Simul's
+  Hammerspoon module and give Hammerspoon Full Disk Access; elsewhere, have
+  a script write `~/.local/state/simul/focus.json`, in the format from the
+  guide's Shown areas and Focus page. It fits the menu on a Mac and a phone.
+
 ## Changes in 0.231.3
 
 - **A dimmed "Follow Focus" says why in place of the area rows.** While

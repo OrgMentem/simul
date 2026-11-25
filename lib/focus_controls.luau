@@ -88,10 +88,14 @@ end
 -- Why "Follow Focus" is dimmed, or nil. While it is the choice this stands
 -- in place of the area rows, so the reason is seen at once (user,
 -- 2026-11-25: "the hint text should be in place of the area list so users
--- know immediately why it's greyed").
+-- know immediately why it's greyed"), with the how-to itself, not a pointer
+-- to Settings (the user: "there's space there").
 local function dim_reason(view: any): string?
 	if follow_present(view) then return nil end
-	if view.file.source ~= true then return "No program reports your Focus yet, so every agent shows. Settings › Focus says how to add one." end
+	if view.file.source ~= true then
+		return "No program reports your Focus yet, so every agent shows. On a Mac, load Simul's Hammerspoon module and give Hammerspoon Full Disk Access. "
+			.. "Elsewhere, have a script write ~/.local/state/simul/focus.json; the guide's Shown areas and Focus page gives its format."
+	end
 	return "No Focus is on, so every agent shows until one comes on."
 end
 

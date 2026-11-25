@@ -3420,7 +3420,7 @@ local function close_btw(cx: any, pane: number)
 	end)
 	local close = if read and type(layer) == "table" then simul.btw_close({ layer = layer.main }) else nil
 	if close ~= nil then
-		cx.session:event(pane, { ev = "action", id = close, act = "close" })
+		cx.session:event(pane, { ev = "action", id = close, act = "close", sf = Ask.surface_id(layer) })
 	end
 end
 
@@ -3443,10 +3443,10 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 		close_btw(cx, pane)
 		local saved = field.text
 		local saved_len = Ask.utf16_len(saved)
-		cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = saved_len, text = text, cursor = Ask.utf16_len(text), len = saved_len })
+		cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = saved_len, text = text, cursor = Ask.utf16_len(text), len = saved_len, sf = field.sf })
 		press(field)
 		if saved ~= "" then
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = saved, cursor = saved_len, len = 0 })
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = saved, cursor = saved_len, len = 0, sf = field.sf })
 		end
 	end)
 end
@@ -3505,7 +3505,7 @@ local real_verbs = {
 		local typed = if field ~= nil then field.text else ""
 		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
 			return through_composer(cx, pane, text, function(composer: simul.Composer)
-				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit" })
+				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 			end)
 		end
 		return attempt(function()
@@ -3515,7 +3515,7 @@ local real_verbs = {
 	end,
 	steer = function(cx: any, pane: number, text: string): (boolean, string?)
 		return through_composer(cx, pane, text, function(field: simul.Composer)
-			cx.session:event(pane, { ev = "action", id = field.id, act = "submit" })
+			cx.session:event(pane, { ev = "action", id = field.id, act = "submit", sf = field.sf })
 		end)
 	end,
 	follow_up = function(cx: any, pane: number, text: string): (boolean, string?)
@@ -3549,8 +3549,8 @@ local real_verbs = {
 			local saved = field.text
 			local now = if string.find(saved, "%S") ~= nil then text .. "\n\n" .. saved else text
 			local len = Ask.utf16_len(now)
-			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit" })
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len })
+			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit", sf = field.sf })
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
 		end)
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
@@ -3576,7 +3576,7 @@ local real_verbs = {
 		local field = read_composer(cx, pane)
 		return attempt(function()
 			if field ~= nil then
-				cx.session:event(pane, { ev = "action", id = field.id, act = "interrupt" })
+				cx.session:event(pane, { ev = "action", id = field.id, act = "interrupt", sf = field.sf })
 			else
 				cx.agents:interrupt(pane)
 			end

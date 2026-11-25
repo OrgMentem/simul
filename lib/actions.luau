@@ -1056,8 +1056,9 @@ end
 -- it waits (nil: no ack yet, and the pane's later records wait behind it) and
 -- `ctx.waiting` reads the pane again soon; after WAIT_S it is refused with the
 -- plan's reason.
-local function send_events(cx: any, ctx: Ctx, pane: number, events: { Ask.Event }): (boolean, string?)
-	for _, ev in events do
+-- The events go to the surface the dialog was read from (`read.sf`, Ask.stamp).
+local function send_events(cx: any, ctx: Ctx, pane: number, events: { Ask.Event }, read: Ask.Read?): (boolean, string?)
+	for _, ev in Ask.stamp(events, if read ~= nil then read.sf else nil) do
 		local sent, err
 		if ev.ev == "keys" then
 			sent, err = ctx.verbs.keys(cx, pane, ev.text)
@@ -1116,7 +1117,7 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		end
 		return ack
 	end
-	local sent, err = send_events(cx, ctx, pane, events)
+	local sent, err = send_events(cx, ctx, pane, events, read)
 	if not sent then
 		forms[record.id] = nil
 		return make_ack(ctx, "failed", err or "omp did not take the answer")
@@ -1159,7 +1160,7 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return make_ack(ctx, "refused", why)
 	end
 	waits[record.id] = nil
-	local sent, err = send_events(cx, ctx, pane, events)
+	local sent, err = send_events(cx, ctx, pane, events, read)
 	if not sent then
 		return make_ack(ctx, "failed", err or "omp did not take the answer")
 	end

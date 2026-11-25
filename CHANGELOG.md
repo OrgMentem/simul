@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.251.1
+
+- **Answers, steers and recalls reach omp 19.2 again** (user, 2026-11-26:
+  "when i input text in Other and Submit, my view switches to a new active
+  card, yet the ask was not dispatched"). omp 19.2 takes a node event only
+  when it names the surface it is for (`sf`, as Tern's own clicks do); it
+  dropped every event Simul sent, and logged "TSP: ignored malformed or
+  unknown event". So a card's Submit folded the card, the pane never
+  changed, and after 15 s the answer was refused ("omp did not take the
+  answers in time"). The same held for every other event to omp's
+  composer: a reply over typed text, a steer, a recall of a queued
+  message, an interrupt, and closing a BTW sheet. Each now names the
+  surface of the read it came from (`surface.id`: lib/ask.luau
+  `Ask.surface_id`, `Ask.stamp`; `simul.composer`'s `sf`). Proven in a
+  sandbox with a real omp 19.2.1 on Tern 0.9.35: before the fix, Other
+  with text and a plain pick both timed out with the pane unchanged; after
+  it, omp returned `{"channel": "probe answer"}` and `{"channel":
+  "stable"}`, and a reply over a draft in omp's field went and put the
+  draft back. Test: `form: each event names the surface the dialog was
+  read from`.
+
 ## Changes in 0.251.0
 
 - **An ask card shows up to 40 questions, not 8** (user, 2026-11-26: "why

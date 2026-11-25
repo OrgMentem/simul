@@ -194,6 +194,9 @@ export type Read = {
 	-- The dialog's root node as the pane drew it (`Ask.dialog` copies it into
 	-- the list's `tree`).
 	root: any?,
+	-- The id of the surface the read came from (the read's `surface.id`),
+	-- which every event to the dialog names (`Ask.stamp`).
+	sf: string?,
 }
 
 export type Event = { [string]: any }
@@ -859,8 +862,33 @@ function Ask.read(tree: any): Read?
 	end
 	if read ~= nil then
 		read.root = root
+		read.sf = Ask.surface_id(tree)
 	end
 	return read
+end
+
+-- The id of the surface a read of a pane came from (`surface.id`), or nil.
+function Ask.surface_id(tree: any): string?
+	local surface = if type(tree) == "table" then tree.surface else nil
+	local id = if type(surface) == "table" then surface.id else nil
+	return if type(id) == "string" and id ~= "" then id else nil
+end
+
+-- `events` as omp takes them: each names surface `sf`. omp 19.2 drops a node
+-- event without its surface's id, as Tern's own clicks carry it ("TSP:
+-- ignored malformed or unknown event" in omp's log; 2026-11-26, omp 19.2.1,
+-- Tern 0.9.35: every answer from a card did nothing).
+function Ask.stamp(events: { Event }, sf: string?): { Event }
+	if sf == nil then
+		return events
+	end
+	local out: { Event } = {}
+	for i, ev in events do
+		local copy = table.clone(ev)
+		copy.sf = copy.sf or sf
+		out[i] = copy
+	end
+	return out
 end
 
 -- The id of omp 19's ask card in a read of a pane's `main` region one level

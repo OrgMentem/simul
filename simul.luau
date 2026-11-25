@@ -1573,8 +1573,10 @@ end
 -- `j.line/input`, under `omp.editor`; the field itself has no role). `text` is
 -- what is typed there; `ghost` omp's inline guess after the caret: with
 -- `composer.predictions` and an empty field, the whole predicted next message
--- (with typed text, only the rest of it). Nil when the tree holds none.
-export type Composer = { id: string, text: string, ghost: string? }
+-- (with typed text, only the rest of it). `sf`: the surface's id, which each
+-- event to the field names (omp 19.2 drops one without it; lib/ask.luau
+-- `Ask.stamp`). Nil when the tree holds none.
+export type Composer = { id: string, text: string, ghost: string?, sf: string? }
 
 function simul.composer(tree: any): Composer?
 	if type(tree) ~= "table" then
@@ -1595,10 +1597,13 @@ function simul.composer(tree: any): Composer?
 			for _, child in node.c do
 				local p = if type(child) == "table" then child.p else nil
 				if child.k == "editor" and type(child.id) == "string" and type(p) == "table" then
+					local surface = tree.surface
+					local sf = if type(surface) == "table" and type(surface.id) == "string" and surface.id ~= "" then surface.id else nil
 					return {
 						id = child.id,
 						text = if type(p.text) == "string" then p.text else "",
 						ghost = if type(p.ghost) == "string" and p.ghost ~= "" then p.ghost else nil,
+						sf = sf,
 					}
 				end
 			end

@@ -1753,6 +1753,25 @@ do
 	check("form: the form gone after Submit is done, and the pane's later record goes",
 		ack_of(acks, "900.b1.1") ~= nil and ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2") ~= nil, show(ack_of(acks, "900.b1.1")))
 
+	-- omp 19.2 drops a node event that does not name its surface (2026-11-26,
+	-- "TSP: ignored malformed or unknown event"): each event names the
+	-- surface the dialog was read from.
+	Actions.reset()
+	world = new_world()
+	local surfaced = tree("choice")
+	surfaced.surface = { id = "s:1" }
+	world.dialogs[5] = Ask.read(surfaced)
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	cycle(box({ answer_rec("900.b1.5", target({ sqlite })) }), nil, ctx)
+	local named, sent = true, 0
+	for _, call in world.calls do
+		if call.verb == "event" then
+			sent += 1
+			named = named and call.ev.sf == "s:1"
+		end
+	end
+	check("form: each event names the surface the dialog was read from", sent > 0 and named, tostring(sent))
+
 	-- omp's errors after Submit refuse it, with each field's.
 	Actions.reset()
 	world = new_world()

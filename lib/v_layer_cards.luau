@@ -71,19 +71,21 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
 	local items = Shapes.items(col, row.cwd, cell, ctx.ui)
 	local act = cell.act
-	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = if act ~= nil then { click = act } else nil }, kids)
+	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = if act ~= nil then { click = act } else nil }, kids)
 	if #items == 0 then return node, HEIGHT.line end
 	table.insert(items, 1, node)
 	return U.div("ar-lblock", items, Shapes.folder_key(row.cwd)), HEIGHT.line + (#items - 1) * HEIGHT.item
 end
 
--- The quiet folders: a count, then their names.
-local function quiet_line(rows: { Row }, ctx: C.ViewCtx): any
+-- The quiet folders: a count, then their names. A tap shows them as lines
+-- of their own (after the loud ones, `layers=quiet:<layer>`), and a tap on
+-- the line then left hides them again.
+local function quiet_line(rows: { Row }, ctx: C.ViewCtx, id: string, open: boolean): any
 	local names: { string } = {}
 	for _, row in rows do table.insert(names, C.project_label(ctx.settings, row.name)) end
-	return U.el("div", { class = "ar-prow ar-lquiet", key = "quiet", title = table.concat(names, ", ") }, {
+	return U.el("div", { class = "ar-prow ar-lquiet" .. (if open then " is-open" else ""), key = "quiet", title = if open then "Hide the quiet projects" else "Show the quiet projects: " .. table.concat(names, ", "), actions = { click = "layers=quiet:" .. id } }, {
 		U.text("ar-pstate", tostring(#rows) .. " quiet", "n"),
-		U.text("ar-lquiet-names", table.concat(names, " · "), "names"),
+		if open then U.icon("chevron-up") else U.text("ar-lquiet-names", table.concat(names, " · "), "names"),
 	})
 end
 
@@ -138,6 +140,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	if head_acts ~= nil then table.insert(kids, head_acts) end
 	if legend ~= nil then table.insert(kids, legend) end
 	local quiet: { Row } = {}
+	local hushed: { Facts.Line } = {}
 	local loud: { Facts.Line } = {}
 	-- cell.bits holds exactly the layer card's picked facts (LayerViews.row_facts).
 	for _, l in lines do
@@ -145,7 +148,17 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		local empty = view.shape == "list" and #cell.bits == 0 and cell.weight <= 0
 			and cell.tap == nil and (cell.actions == nil or #cell.actions == 0) and (cell.items == nil or #cell.items == 0)
 			and (cell.own == nil or Facts.weight(cell.own) == 0)
-		if cell.quiet or empty then table.insert(quiet, by[l.cwd]) else table.insert(loud, l) end
+		if cell.quiet or empty then
+			table.insert(quiet, by[l.cwd])
+			table.insert(hushed, l)
+		else
+			table.insert(loud, l)
+		end
+	end
+	-- A tap on the quiet line shows the quiet folders after the loud ones.
+	local quiet_open = #quiet > 0 and Shapes.is_open(ctx.ui, "quiet:" .. col.id)
+	if quiet_open then
+		for _, l in hushed do table.insert(loud, l) end
 	end
 	local height = HEIGHT.head + HEIGHT.gap + (if legend ~= nil then HEIGHT.legend else 0)
 	if head_acts ~= nil then height += HEIGHT.line end
@@ -202,7 +215,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		end
 	end
 	if #quiet > 0 then
-		table.insert(kids, quiet_line(quiet, ctx))
+		table.insert(kids, quiet_line(quiet, ctx, col.id, quiet_open))
 		height += HEIGHT.line
 	end
 	return U.div("ar-pbox ar-lcard is-" .. view.shape, kids, "l-" .. col.id), height, stops

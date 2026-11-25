@@ -1,5 +1,37 @@
 # Simul changelog
 
+## Changes in 0.245.0
+
+More layer rows and lines do their own layer's action (user, 2026-11-25:
+"do all recommended").
+
+- **Health and Context open the project page at their section.** A tap
+  on Health's row (or line, or widget) opens the page scrolled to its
+  checks; Context's opens it at the start. "N more on the page" now opens
+  the page too.
+- **The Agents line opens the agent that needs you most.** In cards by
+  layer, a project's Agents line with an agent that needs you opens that
+  agent's card in the needs-you lane, a crew member's in its crew card.
+  Without one, the line does nothing.
+- **A provider action can open a link** (`{"kind":"link","url":…}`): a web
+  page, or a link a Tern plugin claims. Simul refuses `file:`,
+  `javascript:`, `data:`, `vbscript:`, `blob:` and `about:` links and a
+  web link with no host or with a user part. Rumen 0.16.0 is the first
+  user: its row opens Rumen filtered to the project
+  (`rumen-project:<id>`).
+- **The quiet line opens.** A tap on a layer card's "N quiet" line shows
+  those projects as lines after the others; a second tap hides them. Each
+  roster keeps its own.
+- **A table row's right-click menu opens its project page**, as a list
+  line's project name does.
+- **On the phone, a tap that would act only on the Mac's window does
+  nothing**: Git, Forge (Forge Queue and the count links), and a
+  provider's `open` and `link` actions (class `is-mac`). The phone runs no
+  window half, so these opened on the Mac where the phone does not show
+  them. Before, only header widgets were blocked, which would now block
+  Health's and Agents' widgets too. Sandbox: a phone touch on a Forge row
+  sent no link; the same touch at Mac size did.
+
 ## Changes in 0.244.0
 
 Settings has four tabs, each for one question (user, 2026-11-25:

@@ -232,8 +232,29 @@ local PLACES: { [string]: boolean } = { line = true, row = true, off = true }
 local SUMS: { [string]: boolean } = { num = true, money = true, tokens = true }
 -- An action's kinds (lib/layer_act.luau), each with its icon and tooltip
 -- when the answer gives none.
-local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", refresh = "refresh" }
-local ACTION_TITLES: { [string]: string } = { draft = "New agent with this prompt", open = "Open the file", refresh = "Ask the layer again" }
+local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", refresh = "refresh", link = "external-link" }
+local ACTION_TITLES: { [string]: string } = { draft = "New agent with this prompt", open = "Open the file", refresh = "Ask the layer again", link = "Open the link" }
+
+-- A link Simul opens through Tern's link route (`cx:open`): a web address
+-- with a host, or a custom scheme a Tern plugin claims (`rumen-project:`,
+-- `tern-forge-queue:`), at most MAX_PATH characters and without spaces or
+-- control characters. Never a file, script or data URL.
+local NO_SCHEME: { [string]: boolean } = { file = true, javascript = true, data = true, vbscript = true, blob = true, about = true }
+function Layers.link_url(v: any): string?
+	if type(v) ~= "string" or #v > Layers.MAX_PATH or string.find(v, "[%c%s]") or utf8.len(v) == nil then
+		return nil
+	end
+	local scheme = string.match(v, "^([%a][%w+.%-]*):")
+	if scheme == nil then return nil end
+	scheme = string.lower(scheme)
+	if scheme == "http" or scheme == "https" then
+		-- A plain host, with an optional port: no user part.
+		local host = string.match(v, "^[%a]+://([^/?#]+)")
+		host = if host ~= nil then (string.gsub(host, ":%d+$", "")) else nil
+		return if host ~= nil and string.match(host, "^[%w][%w%.%-]*$") ~= nil then v else nil
+	end
+	return if NO_SCHEME[scheme] then nil else v
+end
 
 local function icon_of(v: any): string?
 	return if type(v) == "string" and #v <= 40 and string.match(v, "^[a-z0-9][a-z0-9:-]*$") then v else nil
@@ -329,9 +350,9 @@ end
 
 -- One action (version 2) of a header (`header`: a draft needs its own
 -- `cwd`), a folder's line or an item. Nil when it is out of shape: an
--- unknown kind, an open with no absolute `path`, a `cwd` that is not
--- absolute. A refresh runs the provider for all its folders, so it takes
--- no `cwd`.
+-- unknown kind, an open with no absolute `path`, a link with no usable `url`
+-- (Layers.link_url), a `cwd` that is not absolute. A refresh runs the
+-- provider for all its folders, so it takes no `cwd`.
 local function action_of(raw: any, header: boolean, runnable: boolean, tap: boolean?): C.LayerAction?
 	if type(raw) ~= "table" or type(raw.kind) ~= "string" or ACTION_ICONS[raw.kind] == nil then
 		return nil
@@ -356,6 +377,11 @@ local function action_of(raw: any, header: boolean, runnable: boolean, tap: bool
 	elseif kind == "open" then
 		a.path = path_of(raw.path)
 		if a.path == nil then
+			return nil
+		end
+	elseif kind == "link" then
+		a.url = Layers.link_url(raw.url)
+		if a.url == nil then
 			return nil
 		end
 	end

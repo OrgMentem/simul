@@ -253,7 +253,7 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number, titl
 	local out: { any } = table.create(last - first + 1)
 	for i = first, last do
 		local b = bits[i]
-		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "") .. (if b.act ~= nil then " is-link" else "")
+		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "") .. (if b.act ~= nil then " is-link" .. Shapes.mac(b.act) else "")
 		local key = BIT_KEY[b.kind or ""]
 		if key ~= nil then
 			for j = 1, i - 1 do
@@ -277,7 +277,7 @@ Projects.sort_columns = function(ctx: C.ViewCtx): { Facts.Column } return column
 local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string): any
 	local act = cell.act
 	return U.el("span", {
-		class = "ar-hwidget" .. (if act ~= nil and cell.tap == nil then " is-go" else ""),
+		class = "ar-hwidget" .. (if act ~= nil and cell.tap == nil then " is-go" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil),
 		key = prefix .. col.id,
 		title = if cell.tap then cell.title else col.label .. ": " .. cell.title,
 		actions = if act ~= nil then { click = act } else nil,
@@ -390,7 +390,7 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, ctx: 
 	local items = Shapes.items(col, cwd, cell, ctx.ui)
 	local act = cell.act
 	local node = U.el("div", {
-		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else ""),
+		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil),
 		key = if #items > 0 then "row" else "lr-" .. col.id,
 		title = cell.title,
 		actions = if act ~= nil then { click = act } else nil,

@@ -107,6 +107,11 @@ function Sheet.act(ui: any, act: string, value: string): string?
 			require("./v_layer_shapes").expand(ui, string.sub(value, 7))
 			return nil
 		end
+		-- A layer card's quiet line shows or hides its quiet folders.
+		if string.sub(value, 1, 6) == "quiet:" then
+			require("./v_layer_shapes").toggle(ui, value)
+			return nil
+		end
 		-- The menu's own values: its tabs and the sort.
 		if require("./view_menu").act(ui, value) then return nil end
 		-- `menu` (the eye) opens or closes the menu; `close` closes it.

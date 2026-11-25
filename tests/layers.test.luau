@@ -615,6 +615,12 @@ do
 		{ text = "Refresh", tap = { kind = "refresh" } },
 		{ text = "Explain", tap = run },
 		{ text = "Blank draft", tap = { kind = "draft", cwd = "/work/b" }, actions = {{ kind = "draft", cwd = "/work/b" }} },
+		{ key = "web", text = "Web", tap = { kind = "link", url = "https://github.com/acme/a/issues/7" } },
+		{ text = "Plugin", tap = { kind = "link", url = "rumen-project:atlas" } },
+		{ text = "Script", tap = { kind = "link", url = "javascript:alert(1)" } },
+		{ text = "File", tap = { kind = "link", url = "file:///etc/passwd" } },
+		{ text = "User part", tap = { kind = "link", url = "https://evil@host/x" } },
+		{ text = "Space", tap = { kind = "link", url = "https://host/a b" } },
 	}
 	Layers.provider_take("tracker", raw, true)
 	local p = Layers.provider("tracker") :: any
@@ -637,6 +643,24 @@ do
 	local blank = folder.items[6]
 	check("v2: a tap and a button can open a blank draft in another folder",
 		blank.tap.kind == "draft" and blank.tap.prompt == nil and blank.tap.cwd == "/work/b" and blank.actions[1].cwd == blank.tap.cwd)
+	check("v2: a link keeps a web address with a host or a plugin's scheme",
+		folder.items[7].tap.url == "https://github.com/acme/a/issues/7" and folder.items[7].tap.icon == "external-link"
+			and folder.items[7].tap.title == "Open the link" and folder.items[8].tap.url == "rumen-project:atlas")
+	check("v2: a script, file, user-part or spaced link is dropped, not the line",
+		folder.items[9].tap == nil and folder.items[10].tap == nil and folder.items[11].tap == nil and folder.items[12].tap == nil and #folder.items == 12)
+	do
+		local LayerAct = require("../lib/layer_act")
+		local opened: { string } = {}
+		local hooks = { columns = function() return { col } end, open_new = function() end, open_file = function() end,
+			open_url = function(url: string) table.insert(opened, url) end }
+		local id = LayerAct.tap_id("tracker", "/work/a", "web", folder.items[7].tap)
+		LayerAct.run("layer-act", string.sub(id, #"layer-act=" + 1), hooks)
+		check("v2: a link tap opens its url", opened[1] == "https://github.com/acme/a/issues/7", tostring(opened[1]))
+		check("phone: a file, a link, Git and Forge act only on the Mac; a draft and a page do not",
+			LayerAct.mac_only(nil, "link") and LayerAct.mac_only(nil, "open") and LayerAct.mac_only("git=/w", nil)
+				and LayerAct.mac_only("open-url=https://h/x", nil) and not LayerAct.mac_only(nil, "draft")
+				and not LayerAct.mac_only("page-at=checks:/w", nil) and not LayerAct.mac_only("agent-needs=/w", nil))
+	end
 	for _, bad in { 0.5, -1, 4, "3" } do
 		a.weight = bad
 		Layers.provider_take("tracker", raw, true)

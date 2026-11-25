@@ -310,13 +310,14 @@ Each action has a `kind`:
 | `draft` | Opens the new-agent form. You review the prompt and open the new agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). Omit both prompt fields to open a blank draft. `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
 | `open` | Opens the file in Tern's editor, beside Simul. | `path` (an absolute path). Required. |
 | `refresh` | Runs the provider again at once, for all its folders. | None. |
+| `link` | Opens a link through Tern's link route on the Mac: a web page, as Tern opens any link, or a link that a Tern plugin claims (for example `rumen-project:<id>` or `tern-forge-queue://queue?repo=owner/name`). | `url`, at most 1024 characters, with no spaces. A web link (`http` or `https`) must name a host. Simul refuses `file:`, `javascript:`, `data:`, `vbscript:`, `blob:` and `about:` links. Required. |
 
 Every action can also have:
 
 - `label`: the button's text. Without it the button
   shows only its icon.
 - `icon`: a Tern icon name. Default: `sparkle` for a draft, `file` for an
-  open, `refresh` for a refresh.
+  open, `refresh` for a refresh, `external-link` for a link.
 - `title`: the tooltip, at most 200 characters. Default: the label, else a
   short text for the kind.
 - `key`: a name for the action. A tap finds an
@@ -325,8 +326,12 @@ Every action can also have:
   before the change never runs another action.
 
 Simul drops an action of another kind, an `open` without an absolute path,
-a `draft` whose `cwd` is not absolute, and a header `draft` with an inline
-prompt but no `cwd`. It also drops a duplicate action key in the same list.
+a `link` without a usable `url`, a `draft` whose `cwd` is not absolute, and
+a header `draft` with an inline prompt but no `cwd`. It also drops a
+duplicate action key in the same list.
+
+On the phone, `open` and `link` actions show without a tap: they would act
+on the Mac's window, which the phone does not show.
 
 #### Request a draft on tap
 

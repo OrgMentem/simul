@@ -208,6 +208,7 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { a
 		focus = function(path: string?) table.insert(log, "focus " .. tostring(path)) end,
 		notice = function(text: string) table.insert(log, "notice " .. text) end,
 		settings = function(tab: string) table.insert(log, "settings " .. tab) end,
+		reveal = function(path: string) table.insert(log, "reveal " .. path) end,
 	}
 	return roster, hooks, log, writes
 end
@@ -438,6 +439,25 @@ do
 		submissions == 1 and ctx.ui.page.edit == edit and edit.title.text == "Pending alias" and edit.kind == "initial" and not edit.field)
 	act("page-edit-cancel")
 	check("save: Cancel closes the pending editor without another submit", not ctx.ui.page.edit and submissions == 1)
+end
+
+-- A layer's row opens the page of its folder's project, at the section
+-- that layer sums up (`page-at`, lib/health_layers.luau).
+do
+	store = {}
+	local ctx = ctx_of(nil)
+	local roster, hooks, log = harness(ctx)
+	Page.act(roster, "page-at", "start:" .. CWD, hooks)
+	check("page-at: Context's row opens its project's page scrolled to the start",
+		roster.ui.page ~= nil and roster.ui.page.name == "raven-kit" and log[#log] == "reveal main.app.body.pg.scroll.cols.main.start", tostring(log[#log]))
+	Page.act(roster, "page-close", nil, hooks)
+	local seen = #log
+	Page.act(roster, "page-at", "top:" .. CWD, hooks)
+	check("page-at: a table row's menu opens the page at its top", roster.ui.page ~= nil and #log == seen)
+	Page.act(roster, "page-close", nil, hooks)
+	Page.act(roster, "page-at", "checks:/no/such/folder", hooks)
+	Page.act(roster, "page-at", "secrets:" .. CWD, hooks)
+	check("page-at: a folder with no card or an unknown section opens nothing", roster.ui.page == nil and #log == seen)
 end
 
 do

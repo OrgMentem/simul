@@ -604,14 +604,19 @@
 	justify-content: center;
 	color: var(--t2);
 }
-/* Tern's git API is Mac only, so no tap on iOS (user, 2026-11-04). */
+/* What a tap does there shows only on the Mac (the Git block, a file in
+   Tern's editor, a link through the Mac window's link route), so no tap on
+   iOS (user, 2026-11-04, for Git; LayerAct.mac_only). A button inside such
+   a row that works on the phone (a draft) keeps its tap. */
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.ar-hwidget.is-go { pointer-events: none; cursor: default; }
+	.is-mac, .is-mac * { pointer-events: none; }
+	.ar-lact:not(.is-mac), .ar-lact:not(.is-mac) * { pointer-events: auto; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-hwidget.is-go { pointer-events: none; cursor: default; }
+	.is-mac, .is-mac * { pointer-events: none; }
+	.ar-lact:not(.is-mac), .ar-lact:not(.is-mac) * { pointer-events: auto; }
 }
 /* end short copy */
 

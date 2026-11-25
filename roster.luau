@@ -4842,6 +4842,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				if deferred then roster.cx:render() end
 			end,
 			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
+			open_url = function(url: string) perform(roster, "open-url", url, nil, nil) end,
 			-- The cards this roster shows (its area focus applied).
 			shown = function(cwd: string): boolean
 				local scope: C.List? = (roster :: any).focus_scope or roster.list
@@ -4916,7 +4917,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A project's page (lib/v_page.luau): what it needs of this file comes in
 		-- as hooks (roster.luau is at Luau's local limit).
 		local Page = require("./lib/v_page")
-		if act == "page-open" then
+		if act == "page-open" or act == "page-at" then
 			leave_editor(roster)
 		end
 		if act == "page-key" then
@@ -4959,6 +4960,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end,
 			settings = function(tab: string)
 				perform(roster, "sheet-settings", tab, nil, nil)
+			end,
+			reveal = function(path: string)
+				queue_frame(roster, { path }, nil, "start")
 			end,
 		})
 		return
@@ -5483,10 +5487,37 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "open-url" then
 		-- A forge row (Forge Queue filtered to its repository) or count (its
-		-- page on the forge; lib/layer_sources.luau forge_fact).
-		if value ~= nil and (string.match(value, "^https://[%w%.%-]+/") ~= nil or string.match(value, "^tern%-forge%-queue://queue%?repo=") ~= nil) then
-			local ok, err = pcall(function() roster.cx:open(value) end)
-			if not ok then notice(roster, "Cannot open " .. value .. ": " .. tostring(err)) end
+		-- page on the forge; lib/layer_sources.luau forge_fact), or a
+		-- provider's `link` action (lib/layer_act.luau).
+		local url = Layers.link_url(value)
+		if url ~= nil then
+			local ok, err = pcall(function() roster.cx:open(url) end)
+			if not ok then notice(roster, "Cannot open " .. url .. ": " .. tostring(err)) end
+		end
+	elseif act == "agent-needs" then
+		-- The Agents line or widget of a folder (lib/layer_sources.luau): the
+		-- card of its project's agent that needs you most, in the needs-you
+		-- lane's order, opens in the agents view (as `row-open`).
+		local list = roster.list
+		if value ~= nil and list ~= nil then
+			-- A crew member stands in the lane by its crew's card (`agent.crew`).
+			local mine: { [number]: number } = {}
+			for _, project in Model.projects(list, os.time(), roster.repo_projects) do
+				if project.cwd == value then
+					for _, agent in project.agents do
+						if agent.lane == "needs" and agent.state ~= "parked" then
+							mine[agent.pane] = mine[agent.pane] or agent.pane
+							if agent.crew ~= nil then mine[agent.crew] = mine[agent.crew] or agent.pane end
+						end
+					end
+				end
+			end
+			for _, pane in roster.order.needs or {} do
+				if mine[pane] ~= nil then
+					perform(roster, "row-open", tostring(mine[pane]), nil, nil)
+					break
+				end
+			end
 		end
 	elseif act == "git-agent" then
 		-- `g` or the open card's branch icon: the agent's folder in the git
@@ -6880,6 +6911,14 @@ tern.block.define("roster", {
 			-- A row of a layer's table card (lib/v_layer_shapes.luau): its
 			-- folder's line, as a tap on a list's line.
 			perform(roster, "stop-go", (ev :: any).item, nil, nil)
+			cx:render()
+			return
+		elseif ev.ev == "action" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil
+			and ev.act == require("./lib/v_layer_shapes").PAGE_MENU then
+			-- The menu entry of a row of a layer's table card
+			-- (lib/v_layer_shapes.luau): the row's project page.
+			local cwd = require("./lib/v_layer_shapes").row_folder((ev :: any).item)
+			if cwd ~= nil then perform(roster, "page-at", "top:" .. cwd, nil, nil) end
 			cx:render()
 			return
 		elseif ev.ev == "select" and require("./lib/drawer").select(roster, ev) then

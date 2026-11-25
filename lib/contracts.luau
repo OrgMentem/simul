@@ -2160,7 +2160,8 @@ export type LayerBit = { text: string, tone: string?, kind: string?, act: string
 -- layer card header's `actions` (LayerProvider.actions).
 -- LayerAction: a button or a line's tap (lib/layer_act.luau): `draft` opens the new-agent
 -- sheet in `cwd` (else the folder's) with `prompt` and never sends; `open`
--- opens the file `path`; `refresh` runs the source now (Source.refresh) for
+-- opens the file `path`; `link` opens `url` through Tern's link route;
+-- `refresh` runs the source now (Source.refresh) for
 -- `cwd`, the folder, or every folder of the card when on its header.
 -- `label` may be empty (an icon button); `title` is its tooltip. `key`:
 -- found by it, not its place, when the act comes back (a leftover
@@ -2168,7 +2169,7 @@ export type LayerBit = { text: string, tone: string?, kind: string?, act: string
 -- LayerItem: a line under a folder: its text, an optional second line, a
 -- tone and its own actions. `key` is stable while the item stands (the act
 -- names it).
-export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, key: string? }
+export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, url: string?, key: string? }
 export type LayerItem = { key: string, text: string, sub: string?, tone: string?, tap: LayerAction?, actions: { LayerAction }? }
 export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }

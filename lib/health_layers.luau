@@ -277,6 +277,13 @@ local function always(): boolean
 	return true
 end
 
+-- What a tap on a Health or Context row, line or widget does: the project
+-- page of the folder's card, scrolled to the section the layer sums up
+-- (`checks` or `start`, lib/v_page.luau; roster.luau `page-at`).
+function HealthLayers.page_act(section: string, cwd: string): string
+	return "page-at=" .. section .. ":" .. cwd
+end
+
 HealthLayers.HEALTH = {
 	id = "health",
 	label = "Health",
@@ -293,7 +300,10 @@ HealthLayers.HEALTH = {
 		local dirs: { [string]: any } = {}
 		remember(ctx.folders or {}, ctx.now)
 		for _, cwd in ctx.folders or {} do
-			dirs[cwd] = HealthLayers.health_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.now, ctx.budget)
+			local fact = HealthLayers.health_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.now, ctx.budget)
+			-- A tap opens the project page at its checks (HealthLayers.page_act).
+			fact.act = HealthLayers.page_act("checks", cwd)
+			dirs[cwd] = fact
 		end
 		return {
 			cols = { { id = "failing", label = "Failing" }, { id = "passes", label = "Passing" } },
@@ -321,7 +331,9 @@ HealthLayers.CONTEXT = {
 		local folders: { string } = ctx.folders or {}
 		remember(folders, ctx.now)
 		for _, cwd in folders do
-			dirs[cwd] = HealthLayers.context_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.budget)
+			local fact = HealthLayers.context_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.budget)
+			fact.act = HealthLayers.page_act("start", cwd)
+			dirs[cwd] = fact
 		end
 		local budget: number? = ctx.budget
 		return {

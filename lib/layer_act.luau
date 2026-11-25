@@ -4,25 +4,39 @@
 -- action of a layer card's header (empty folder), of a folder's line (empty
 -- key) or of one of its items. A line tap uses a key or a content hash. The
 -- roster finds the action again in the fact table, so a node carries no
--- prompt or path. Three kinds: `draft` fills a new agent's prompt in its
--- folder and never sends; `open` opens a file; `refresh` runs the layer's
--- source now, for the folder or for every folder of the card.
+-- prompt or path. Four kinds: `draft` fills a new agent's prompt in its
+-- folder and never sends; `open` opens a file; `link` opens a URL through
+-- Tern's link route; `refresh` runs the layer's source now, for the folder
+-- or for every folder of the card.
 local Layers = require("./layers")
 local LayerAct = {}
 
 -- What the roster hands in (roster.luau is at Luau's local limit):
 -- columns() the fact table's columns now (Projects.columns; a hook, as
 -- lib/v_projects.luau requires lib/layer_sources.luau, which requires the
--- sources) · open_new(cwd, prompt) opens the new-agent sheet with the prompt
--- · open_file(path) asks the window to open a file · shown(cwd) whether the
+-- sources) · open_new(cwd, prompt) opens the new-agent
+-- sheet with the prompt · open_file(path) asks the window to open a file ·
+-- open_url(url) opens a link · shown(cwd) whether the
 -- roster still shows that folder's card (a draft that waits on its run is
 -- dropped when the card went, e.g. after a focus change).
 export type Hooks = {
 	columns: () -> { any },
 	open_new: (cwd: string, prompt: string?, deferred: boolean?) -> (),
 	open_file: (path: string) -> (),
+	open_url: (url: string) -> (),
 	shown: ((cwd: string) -> boolean)?,
 }
+
+-- Whether what a tap does shows only on the Mac: the Git block, a file in
+-- Tern's editor, or a link through the Mac window's link route. The phone
+-- runs no window half (no `route.link`), and a block's `cx:open` reaches the
+-- Mac's window, so the phone draws these without a tap (projects.css
+-- `is-mac`). `act` is a node's act; `kind` the provider action's kind.
+function LayerAct.mac_only(act: string?, kind: string?): boolean
+	if kind == "open" or kind == "link" then return true end
+	if act == nil then return false end
+	return string.sub(act, 1, 4) == "git=" or string.sub(act, 1, 9) == "open-url="
+end
 
 local function escape(s: string): string
 	return (string.gsub(s, "[%%|]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end))
@@ -50,7 +64,7 @@ local function tap_slot(tap: any): string
 		else
 			-- The parser removes NUL from text and rejects it in paths.
 			local content = table.concat({
-				tap.kind, tap.cwd or "", tap.path or "", tap.prompt or "", tap.prompt_from or "",
+				tap.kind, tap.cwd or "", tap.path or "", tap.url or "", tap.prompt or "", tap.prompt_from or "",
 				tap.label or "", tap.icon or "", tap.title or "",
 			}, "\0")
 			slot = "u" .. LayerAct.sha256(content)
@@ -149,6 +163,8 @@ function LayerAct.run(act: string, value: any, hooks: Hooks): boolean
 		end
 	elseif a.kind == "open" and a.path ~= nil then
 		hooks.open_file(a.path)
+	elseif a.kind == "link" and a.url ~= nil then
+		hooks.open_url(a.url)
 	elseif a.kind == "refresh" then
 		local run: ((cwds: { string }) -> ())? = col.refresh
 		if run == nil then

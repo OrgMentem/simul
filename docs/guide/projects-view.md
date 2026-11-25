@@ -26,9 +26,12 @@ Each agent has a line with a status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. The lamp of an agent that
 needs you has the warning colour, and its title is bold. The rows of your
 layers come after the agents, under a thin line. Select a layer's row to do
-that layer's action: Git's row opens the folder in Tern's Git block, and a
-provider can give its row an action. A row without an action does nothing.
-Select the mark or the name to open the project page. A parked agent has a
+that layer's action: Git's row opens the folder in Tern's Git block, Forge's
+opens Forge Queue, Health's and Context's open the project page at its
+checks or its start, and a provider can give its row an action. A row
+without an action does nothing. On the phone, the actions that would act
+on the Mac's window (Git, Forge, a provider's file or link) show without a
+tap. Select the mark or the name to open the project page. A parked agent has a
 bring-back control. An exited agent leaves the list.
 Use the history at the foot of the card to [find and resume a past session](find-sessions.md).
 
@@ -164,7 +167,9 @@ chip sorts the projects inside each area and keeps the areas in their order.
   Its facts count the agents that need you, work, or are idle, and give the
   last past session's age and title and how many sessions are older. Its
   **New agent** fact is a button, not a count (see
-  [New agent](#new-agent)).
+  [New agent](#new-agent)). In cards by layer, select the line of a
+  project with an agent that needs you to open that agent's card, the one
+  that needs you most.
 - **git** shows a non-default branch, `●N` changed files (including
   untracked files), and `↑N` commits to push. Zero counts stay hidden.
   Changes take the warning colour when no agent works in the project.
@@ -209,6 +214,7 @@ day, one folder at a time.
   page. A project whose checks all pass is quiet. A reading older than a
   day shows its age and a button that takes a new reading. Its card in
   cards by layer has a button that takes a new reading of every project.
+  Select the row to open the project page at its checks.
 - **context** shows what a new agent starts with, as one bar for each
   project in cards by layer. Each bar has three parts: what every project
   starts with (the start of a new agent in an empty folder: omp's prompt,
@@ -218,7 +224,8 @@ day, one folder at a time.
   files, and the skills and MCP servers of its own config). With a
   [start budget](settings.md#start-budget) set, a line across every bar marks it, and a
   start over it is bold. While projects are grouped by area, each area's
-  group says what its folders above add.
+  group says what its folders above add. Select a project's bar to open
+  the project page at its start.
 
 The parts are estimates, as on the page: omp gives one count for the whole
 start. Each reading runs omp twice, once in the project folder and once in
@@ -295,13 +302,16 @@ with no value goes last either way. The cards keep the layers' order.
 Select a project's name on a line to open its project page. Select the rest
 of the line to do the layer's action (Git opens the Git block; a provider
 can choose one for a folder or an item, such as opening a file). A line
-without an action does nothing. A table row does the layer's action only.
+without an action does nothing. A table row does the layer's action; its
+right-click menu opens the project page.
 Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts
 projects with only idle agents and no session in the last 30 days there;
 Git puts a
 branch alone, or changes an agent is working on, there; Forge puts issues
 without a pull request there. A provider marks its own quiet projects.
+Select the quiet line to show those projects as lines after the others,
+and select it again to hide them.
 
 `j` and `k` (or `↓` and `↑`) step through every line of these cards, as
 they step through agents' lines: card by card in the layers' order, each

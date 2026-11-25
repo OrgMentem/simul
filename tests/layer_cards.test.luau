@@ -71,6 +71,37 @@ check("forge: the PR folder is a line; issues alone are quiet", table.concat(lin
 check("forge: a line with no act of its own does nothing, and draws no hover", table.concat(taps(forge), ",") == "-" and #Fake.by_class(forge, "is-still") == 1)
 check("git: a line's name opens its project page; the line opens the git block",
 	table.concat(lines(git), ",") == "page-open=fresh" and table.concat(taps(git), ",") == "git=/r/fresh" and #Fake.by_class(git, "is-still") == 0)
+check("phone: the Git line acts on the Mac only; Forge's line without a repository has no act to mark",
+	#Fake.by_class(git, "is-mac") >= 1 and Fake.has_class(Fake.by_class(git, "ar-lline")[1], "is-mac") and #Fake.by_class(forge, "is-mac") == 0)
+
+-- The quiet line shows the quiet folders as lines after the loud ones, and
+-- hides them again (`layers=quiet:<layer>`, lib/v_layer_sheet.luau).
+do
+	local Sheet = require("../lib/v_layer_sheet")
+	local quiet = Fake.by_key(forge, "quiet") :: Fake.Node
+	check("quiet: the line's tap names its layer", Fake.act(quiet) == "layers=quiet:forge" and not Fake.has_class(quiet, "is-open"))
+	local state = { settings = {}, logos = {}, ui = {} } :: any
+	local function forge_card(): Fake.Node
+		return Fake.by_key(U.div("root", LayerCards.render(state, cols, rows, 3, bits) :: { any }, "projects"), "l-forge") :: Fake.Node
+	end
+	Sheet.act(state.ui, "layers", "quiet:forge")
+	local open = forge_card()
+	check("quiet: a tap shows the quiet folders after the loud ones", table.concat(lines(open), ",") == "page-open=b,page-open=a"
+		and Fake.has_class(Fake.by_key(open, "quiet") :: Fake.Node, "is-open"))
+	local other = Fake.by_key(U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any }, "projects"), "l-forge") :: Fake.Node
+	check("quiet: another roster keeps its quiet folders folded", table.concat(lines(other), ",") == "page-open=b")
+	Sheet.act(state.ui, "layers", "quiet:forge")
+	check("quiet: a second tap hides them", table.concat(lines(forge_card()), ",") == "page-open=b")
+end
+
+-- A table row's menu opens its project page (roster.luau `page-at=top:`):
+-- its id names the row's folder.
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	local stop = Shapes.stop_id("tracker", "/w/a:b=c")
+	check("table: a row's id gives its folder back, act and all", Shapes.row_folder(tostring(#stop) .. ":" .. stop .. "git=/w/a:b=c") == "/w/a:b=c"
+		and Shapes.row_folder("x") == nil and Shapes.row_folder("99:" .. stop) == nil)
+end
 check("the head counts every folder with facts", Fake.text(Fake.by_key(forge, "head") :: Fake.Node):find("2", 1, true) ~= nil)
 check("no layer on: nothing to draw", LayerCards.render(ctx, {}, rows, 3, bits) == nil)
 

@@ -126,6 +126,8 @@ do
 	check("agents: the cell keeps the source weight", a.weight == 2)
 	check("agents: only idle agents are quiet", lanes["/w/b"].quiet and not a.quiet)
 	check("agents: no agent, no cell", lanes["/w/c"] == nil)
+	check("agents: a folder with an agent that needs you opens that agent's card; the others do nothing",
+		a.act == "agent-needs=/w/a" and lanes["/w/b"].act == nil and lanes["/w/d"].act == nil)
 	local day = 86400
 	local now = 100 * day
 	local function past(sessions: { C.PastSession }, lanes: { [string]: C.LayerLanes }?): Facts.Cell?

@@ -228,7 +228,11 @@ local AGENTS: Source = {
 		local function add(cwd: string)
 			if dirs[cwd] ~= nil then return end
 			local sessions = if ctx.carded(cwd) then past[cwd] or none else none
-			dirs[cwd] = agents_fact(lanes[cwd], sessions, ctx.now, ctx.recent_s, ctx.short_age)
+			local fact = agents_fact(lanes[cwd], sessions, ctx.now, ctx.recent_s, ctx.short_age)
+			-- With an agent that needs you, a tap opens the card of the one
+			-- that needs you most (roster.luau `agent-needs`).
+			if fact ~= nil and lanes[cwd] ~= nil and lanes[cwd].needs > 0 then fact.act = "agent-needs=" .. cwd end
+			dirs[cwd] = fact
 		end
 		for cwd in lanes do add(cwd) end
 		for cwd in past do add(cwd) end

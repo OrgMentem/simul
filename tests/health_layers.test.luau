@@ -164,6 +164,9 @@ do
 	check("context: no budget, no tone", HealthLayers.context_fact(probe(), CWD, nil).bits[1].tone == nil)
 	local answer = HealthLayers.CONTEXT.answer({ folders = { CWD }, probes = { [CWD] = probe() }, budget = nil, now = NOW })
 	check("context: no budget, no mark; the start is a stack of its three parts", answer.view.mark == nil and answer.cols[1].kind == "tokens" and table.concat(answer.cols[1].stack, ",") == "shared,above,own")
+	local health = HealthLayers.HEALTH.answer({ folders = { CWD }, probes = { [CWD] = probe() }, budget = 24000, now = NOW })
+	check("health and context: a tap opens the project page at the checks or the start",
+		health.dirs[CWD].act == "page-at=checks:" .. CWD and answer.dirs[CWD].act == "page-at=start:" .. CWD)
 	local other = "/work/dev/kiln"
 	local grouped = HealthLayers.CONTEXT.answer({
 		folders = { CWD, other, "/work/ops/mail" },

@@ -146,6 +146,20 @@ function Page.project(ctx: C.ViewCtx, name: string): Model.Project?
 	return nil
 end
 
+-- The project whose card stands for folder `cwd` (a layer's facts are by
+-- folder), or nil.
+function Page.name_of(ctx: C.ViewCtx, cwd: string): string?
+	if ctx.list == nil then
+		return nil
+	end
+	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
+		if project.name ~= "" and project.cwd == cwd then
+			return project.name
+		end
+	end
+	return nil
+end
+
 -- Parts -----------------------------------------------------------------------------
 
 local function signed(n: number): string
@@ -400,7 +414,8 @@ end
 -- What the roster hands in (roster.luau is at Luau's local limit):
 --   ctx() the view context · commit(name, value) queues one settings change ·
 --   png(path) resolves the PNG for Save · action(act, payload) asks the window ·
---   open_new(cwd, brief) opens step 2 · focus(path) selects an editor · notice(text)
+--   open_new(cwd, brief) opens step 2 · focus(path) selects an editor · notice(text) ·
+--   reveal(path) scrolls a node of the page into view, at the top
 export type Hooks = {
 	ctx: () -> C.ViewCtx,
 	commit: (name: string, value: any) -> boolean?,
@@ -411,6 +426,7 @@ export type Hooks = {
 	notice: (text: string) -> (),
 	-- Opens a Settings tab by name (a "settings" fix, lib/checks.luau).
 	settings: (tab: string) -> (),
+	reveal: (path: string) -> (),
 }
 
 -- Writes a kv map the host reads (several windows' blocks write it, so through
@@ -515,15 +531,30 @@ local function map_with(current: any, name: string, value: any): { [string]: any
 	return out
 end
 
+-- The page's sections a layer can open it at (`page-at=<section>:<folder>`:
+-- Health's row the checks, Context's the start, a table row's menu its top;
+-- lib/health_layers.luau, lib/v_layer_shapes.luau).
+local SECTIONS: { [string]: boolean } = { checks = true, start = true, top = true }
+
 -- The page's acts. True when `act` was one of them.
 function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boolean
 	local ui = roster.ui
-	if act == "page-open" then
+	if act == "page-open" or act == "page-at" then
+		local name, section = value or "", nil
+		if act == "page-at" then
+			local at, cwd = string.match(value or "", "^(%a+):(/.*)$")
+			if at == nil or not SECTIONS[at] then return true end
+			name, section = Page.name_of(hooks.ctx(), cwd :: string) or "", at
+			if name == "" then return true end
+		end
 		if ui.page and ui.page.edit and not Appearance.drop_clean(ui.page, hooks.ctx().settings, hooks) then
 			hooks.notice("Save or cancel the project changes first.")
 			return true
 		end
-		Page.open(roster, value or "", hooks)
+		Page.open(roster, name, hooks)
+		if section ~= nil and section ~= "top" and ui.page ~= nil then
+			hooks.reveal("main.app.body.pg.scroll.cols.main." .. section)
+		end
 		return true
 	elseif string.sub(act, 1, 5) ~= "page-" then
 		return false

@@ -55,6 +55,23 @@ function Shapes.is_stop(id: string?): boolean
 	return id ~= nil and string.sub(id, 1, 6) == "layer:"
 end
 
+-- A table row's menu entry for its project page, and the folder a table
+-- row's id names (`<length>:<stop><act>`, table_body).
+Shapes.PAGE_MENU = "Open the project page"
+function Shapes.row_folder(item: string): string?
+	local size, first = string.match(item, "^(%d+):()")
+	if size == nil then return nil end
+	local last = (first :: number) + (tonumber(size) :: number) - 1
+	if last > #item then return nil end
+	return string.match(string.sub(item, first :: number, last), "^layer:[^:]+:(/.*)$")
+end
+
+-- The class of a node whose tap shows only on the Mac (LayerAct.mac_only):
+-- the phone draws it without a tap (projects.css `is-mac`).
+function Shapes.mac(act: string?, kind: string?): string
+	return if LayerAct.mac_only(act, kind) then " is-mac" else ""
+end
+
 -- The shapes a column can take: a list always; a table with values; bars
 -- with a number to draw.
 function Shapes.available(col: Facts.Column): { string }
@@ -181,7 +198,7 @@ function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cel
 	local bits = U.div("ar-lbits", bit_nodes(cell), "bits")
 	if cell.act ~= nil and cell.tap == nil then
 		bits.p.actions = { click = cell.act }
-		bits.p.class ..= " is-go"
+		bits.p.class ..= " is-go" .. Shapes.mac(cell.act)
 	end
 	local out: { any } = { bits }
 	local trend = if trends then cell_trend(col, cell) else nil
@@ -202,7 +219,7 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 		if a.label ~= "" then table.insert(kids, U.el("span", { class = "ar-lact-l", text = a.label, title = a.label, key = "l" })) end
 		table.insert(out, U.el("button", {
 			key = "a" .. tostring(n),
-			class = "ar-lact" .. (if a.label == "" then " is-icon" else ""),
+			class = "ar-lact" .. (if a.label == "" then " is-icon" else "") .. Shapes.mac(nil, a.kind),
 			title = a.title or a.label,
 			actions = { click = LayerAct.id(col.id, cwd, item, n, a.key) },
 		}, kids))
@@ -217,6 +234,18 @@ function Shapes.expand(ui_state: any, key: string)
 	local open = expanded[ui_state]
 	if open == nil then open = {}; expanded[ui_state] = open end
 	open[key] = true
+end
+
+-- A disclosure that closes again (a layer card's quiet line).
+function Shapes.toggle(ui_state: any, key: string)
+	local open = expanded[ui_state]
+	if open == nil then open = {}; expanded[ui_state] = open end
+	open[key] = if open[key] then nil else true
+end
+
+function Shapes.is_open(ui_state: any, key: string): boolean
+	local open = expanded[ui_state]
+	return open ~= nil and open[key] == true
 end
 
 -- The visible items and, when collapsed, the key of their disclosure.
@@ -243,14 +272,14 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 		local click = if tap then LayerAct.tap_id(col.id, cwd, item.key, tap) else act
 		local title = (tap and tap.title) or item.text .. (if item.sub ~= nil then "\n" .. item.sub else "")
 		local kids: { any } = {
-			U.el("span", { class = "ar-litem-b", key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
+			U.el("span", { class = "ar-litem-b" .. Shapes.mac(click, if tap then tap.kind else nil), key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
 				U.text("ar-litem-t", item.text, "t"),
 				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
 			}),
 		}
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
-		local node = U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else ""), kids, "i-" .. item.key)
+		local node = U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else "") .. (if tap then Shapes.mac(nil, tap.kind) else ""), kids, "i-" .. item.key)
 		if tap then node.p.title, node.p.actions = title, { click = click } end
 		table.insert(out, node)
 	end
@@ -386,7 +415,9 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 		-- A native select event carries only its row id. Keep both the stop
 		-- and the action we drew; either string can contain punctuation.
 		local id = tostring(#stop) .. ":" .. stop .. act
-		table.insert(rows, { id = id, cells = cells, title = l.cell.title })
+		-- A table row has one tap (the layer's act), so its project page is
+		-- in the row's menu (roster.luau opens it with `page-at=top:`).
+		table.insert(rows, { id = id, cells = cells, title = l.cell.title, menu = { Shapes.PAGE_MENU } })
 		if ctx.ui.cursor_keys == true and ctx.ui.cursor_file == stop then selected = id end
 	end
 	local native = ui().table(heads, rows, { selectable = true, selected = selected })
@@ -435,7 +466,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
 		local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
 		local act = l.cell.act
-		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = if act ~= nil then { click = act } else nil }, kids))
+		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else "") .. Shapes.mac(act, if l.cell.tap then l.cell.tap.kind else nil), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = if act ~= nil then { click = act } else nil }, kids))
 	end
 	return out
 end

@@ -1150,6 +1150,21 @@ do
 		check("layers: a row with no act of its own does nothing, tapped or under ⏎", table.concat(acts, ",") == "-,-"
 			and Fake.act(row_of("tracker") :: Fake.Node) == nil and Fake.act(row_of("forge") :: Fake.Node) == nil
 			and Fake.has_class(row_of("forge") :: Fake.Node, "is-still"), table.concat(acts, ","))
+		-- With its repository (Simul's own read), the forge row opens Forge
+		-- Queue filtered to it, and each count its page.
+		forge.u = "github.com/acme/alpha"
+		local row = row_of("forge") :: Fake.Node
+		local stop: string? = nil
+		for _, entry in Projects.order(ctx) do
+			if entry.file == "layer:forge:/work/alpha" then stop = entry.act end
+		end
+		check("layers: the forge row and ⏎ open Forge Queue filtered to the repository",
+			Fake.act(row) == "open-url=tern-forge-queue://queue?repo=acme/alpha" and stop == Fake.act(row) and not Fake.has_class(row, "is-still"), tostring(Fake.act(row)))
+		check("layers: each forge count opens its page",
+			Fake.act(Fake.by_key(row, "pr") :: Fake.Node) == "open-url=https://github.com/acme/alpha/pulls"
+				and Fake.act(Fake.by_key(row, "is") :: Fake.Node) == "open-url=https://github.com/acme/alpha/issues"
+				and Fake.has_class(Fake.by_key(row, "pr") :: Fake.Node, "is-link"))
+		forge.u = nil
 		ctx.ui.cursor_file = "layer:tracker:/work/alpha"
 		ctx.ui.cursor_keys = true
 		check("layers: the cursor's row draws as the cursor", Fake.has_class(row_of("tracker") :: Fake.Node, "is-cursor") and not Fake.has_class(row_of("forge") :: Fake.Node, "is-cursor"))

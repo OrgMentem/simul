@@ -106,9 +106,10 @@ end
 
 do
 	Layers.reset()
-	Layers.merge({ forge = { ["/work/a"] = { pr = 0, is = 0 }, ["/bad/pr"] = { pr = -1, is = 0 }, ["/bad/is"] = { pr = 1, is = "2" }, ["/bad/missing"] = { pr = 1 } } }, FORGE)
+	Layers.merge({ forge = { ["/work/a"] = { pr = 0, is = 0, u = "github.com/acme/a" }, ["/work/b"] = { pr = 1, is = 0, u = "github.com/acme/../b" }, ["/bad/pr"] = { pr = -1, is = 0 }, ["/bad/is"] = { pr = 1, is = "2" }, ["/bad/missing"] = { pr = 1 } } }, FORGE)
 	local forge = Layers.view().forge
 	check("merge: zero forge counts stay, bad or missing counts drop the folder", forge["/work/a"] ~= nil and forge["/work/a"].pr == 0 and forge["/bad/pr"] == nil and forge["/bad/is"] == nil and forge["/bad/missing"] == nil)
+	check("merge: Simul's own forge read keeps a repository of three plain parts only", forge["/work/a"].u == "github.com/acme/a" and forge["/work/b"] ~= nil and forge["/work/b"].u == nil)
 	Layers.merge({ git = { ["/work/a"] = { b = "a1b2c3d", def = false, d = 0, a = 0, t = 0 } }, forge = {} }, GIT)
 	check("merge: a git poll leaves the forge counts", Layers.view().forge["/work/a"] ~= nil)
 	check("merge: detached commit names and zero counts stay", Layers.view().git["/work/a"].b == "a1b2c3d" and not Layers.view().git["/work/a"].def)
@@ -295,14 +296,14 @@ do
 	check("forge: the folders Simul's read covered and did not answer are missing; a folder it has not read is not",
 		table.concat(missing, ",") == "/work/b,/work/c")
 	local raw = answer()
-	raw.forge = { ["/work/a"] = { pr = 9, is = 9 }, ["/work/b"] = { pr = 2, is = 0 }, ["/work/x"] = { pr = 5, is = 5 } }
+	raw.forge = { ["/work/a"] = { pr = 9, is = 9 }, ["/work/b"] = { pr = 2, is = 0, u = "github.com/acme/b" }, ["/work/x"] = { pr = 5, is = 5 } }
 	Layers.provider_take("tracker", raw, false)
 	check("forge: a provider that answers forge turns the chip on", Layers.view().have.forge and Layers.provider("tracker").forge)
 	check("forge: a describe answer fills no counts", Layers.view().forge["/work/b"] == nil)
 	Layers.provider_take("tracker", raw, true, missing)
 	local forge = Layers.view().forge
 	check("forge: Simul's own count wins", forge["/work/a"].pr == 1)
-	check("forge: the provider fills an asked folder", forge["/work/b"] ~= nil and forge["/work/b"].pr == 2)
+	check("forge: the provider fills an asked folder, without a repository", forge["/work/b"] ~= nil and forge["/work/b"].pr == 2 and forge["/work/b"].u == nil)
 	check("forge: a folder not asked stays empty", forge["/work/x"] == nil)
 	local rev = Layers.rev()
 	Layers.merge({ forge = { ["/work/a"] = { pr = 1, is = 1 } } }, { git = false, forge = true, repos = false, dirs = { "/work/a", "/work/b", "/work/c" } })

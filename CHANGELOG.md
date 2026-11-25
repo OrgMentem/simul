@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.243.0
+
+The Forge layer links to the work it counts (user, 2026-11-25: "on a
+forge row, give the issues/pr a hyperlink").
+
+- **A Forge row opens Forge Queue filtered to the repository**
+  (`tern-forge-queue://queue?repo=owner/name`): an open queue takes the
+  filter, else Forge Queue opens beside. `⏎` on the row and a tap on its
+  header widget do the same. Without Forge Queue, nothing opens.
+- **Each count opens its page on the forge**: `N PRs` opens
+  `https://host/owner/repo/pulls`, `N issues` its `/issues` (GitHub and
+  Forgejo share both paths).
+- `tools/layers.sh` now gives each forge folder its repository
+  (`"u": "host/owner/repo"`), from the origin it already parsed and
+  checked. A provider's forge counts carry none, so their row and counts
+  stay without a link.
+
 ## Changes in 0.242.0
 
 A layer's row does that layer's action, or nothing (user, 2026-11-25:

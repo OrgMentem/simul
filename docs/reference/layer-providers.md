@@ -124,7 +124,7 @@ The program writes one JSON object to standard output and exits 0:
 | `dirs.*.weight` | no | Version 2. An integer from 0 to 3. Cards by layer list heavier lines first, except bars, which sort by value. Without a valid weight, the strongest tone sets the weight: `bad` 3, `warn` 2, `accent` 1, otherwise 0. |
 | `dirs.*.title` | no | The line's tooltip for this provider, at most 200 characters. Default: the label and the facts. |
 | `dirs.*.quiet` | no | `true` when these facts need no look now. With cards by layer, the quiet folders share one line at the foot of the provider's card. Default `false`. |
-| `forge` | no | Its presence says the provider can fill the **forge** chip. Its values (`pr` open pull requests, `is` open issues) count only for the folders the request listed in `forge`. Simul's own forge count always wins. |
+| `forge` | no | Its presence says the provider can fill the **forge** chip. Its values (`pr` open pull requests, `is` open issues) count only for the folders the request listed in `forge`. Simul's own forge count always wins. A provider's counts carry no repository, so they have no links to Forge Queue or the forge's pages. |
 
 ### Safety bounds
 

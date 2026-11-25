@@ -1010,7 +1010,8 @@ function fixture.layers(now: number): C.Layers
 	end
 	if have.forge then
 		for name, facts in LAYER_FORGE do
-			out.forge["/work/" .. name] = table.clone(facts)
+			-- The repository tools/layers.sh reads from the origin.
+			out.forge["/work/" .. name] = { pr = facts.pr, is = facts.is, u = "forge.example/acme/" .. name }
 		end
 	end
 	table.sort(out.repos, function(a: C.LayerRepo, b: C.LayerRepo): boolean

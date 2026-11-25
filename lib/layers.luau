@@ -135,13 +135,19 @@ local function git_of(raw: any): C.LayerGit?
 	return { b = raw.b, def = raw.def == true, d = d, a = a, t = t }
 end
 
-local function forge_of(raw: any): C.LayerForge?
+-- `own`: Simul's own read (tools/layers.sh), whose `u` names the repository
+-- (`host/owner/repo`). A provider's counts carry no repository.
+local function forge_of(raw: any, own: boolean): C.LayerForge?
 	if type(raw) ~= "table" then
 		return nil
 	end
 	local pr, is = count(raw.pr), count(raw.is)
 	if pr == nil or is == nil then
 		return nil
+	end
+	local u = raw.u
+	if own and type(u) == "string" and string.match(u, "^[%w%._%-]+/[%w%._%-]+/[%w%._%-]+$") ~= nil then
+		return { pr = pr, is = is, u = u }
 	end
 	return { pr = pr, is = is }
 end
@@ -690,7 +696,7 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 			for _, dir in asked.dirs do
 				if rank[dir] ~= nil then
 					own_forge_dirs[dir] = true
-					own_forge[dir] = forge_of(raw.forge[dir])
+					own_forge[dir] = forge_of(raw.forge[dir], true)
 					if own_forge[dir] ~= nil then
 						for _, counts in provider_forge do counts[dir] = nil end
 					end
@@ -701,7 +707,7 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 			own_forge, own_forge_dirs = {}, {}
 			provider_forge = {}
 			for dir, entry in raw.forge do
-				if type(dir) == "string" then own_forge[dir] = forge_of(entry) end
+				if type(dir) == "string" then own_forge[dir] = forge_of(entry, true) end
 			end
 		end
 		changed = rebuild_forge() or changed
@@ -879,7 +885,7 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		Layers.wanted()
 		local counts: { [string]: C.LayerForge } = {}
 		for _, dir in forge_dirs do
-			local f = if own_forge_dirs[dir] and not own_forge[dir] then forge_of(raw.forge[dir]) else nil
+			local f = if own_forge_dirs[dir] and not own_forge[dir] then forge_of(raw.forge[dir], false) else nil
 			if f ~= nil then
 				counts[dir] = f
 			end

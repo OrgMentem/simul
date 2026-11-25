@@ -2114,7 +2114,8 @@ export type Work = {
 -- commit's epoch second (0 with no commit). No behind count: the collector
 -- never fetches, so one would be as old as the last fetch.
 -- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
--- GitHub (gh), a Forgejo token, or a provider that fills forge.
+-- GitHub (gh), a Forgejo token, or a provider that fills forge; `u` its
+-- repository (`host/owner/repo`), from Simul's own read only.
 -- LayerRepo: a git repo under an area's folder (tools/layers.sh: one level
 -- down, or two inside a folder that is no repo), its name `n`, folder `c`,
 -- last commit `t`, omp session count `s` and newest session day `l`
@@ -2127,11 +2128,13 @@ export type Work = {
 -- `have.forge`: whether this machine can fill the forge chip (gh, a Forgejo
 -- token or a provider); without it the chip is not shown.
 export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
-export type LayerForge = { pr: number, is: number }
+export type LayerForge = { pr: number, is: number, u: string? }
 export type LayerRepo = { n: string, c: string, t: number, s: number?, l: string? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
-export type LayerBit = { text: string, tone: string?, kind: string? }
+-- LayerBit: one fact's text, tone and look; `act` what a tap on it alone
+-- does (a built-in's only: the forge counts link to their pages).
+export type LayerBit = { text: string, tone: string?, kind: string?, act: string? }
 -- What a layer can give besides its bits (docs/reference/layer-providers.md,
 -- "Values and views"), for the
 -- shapes its card can take. LayerCol: a value per folder in `vals`, `kind`

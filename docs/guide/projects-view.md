@@ -185,6 +185,10 @@ chip sorts the projects inside each area and keeps the areas in their order.
   `~/.config/simul/forgejo/<host>`). The built-in Forge read checks at most
   64 folders per run. It gives visible cards priority and rotates through
   the folders, keeping earlier counts until it checks them again.
+  Select a project's Forge row to open the Forge Queue plugin filtered to
+  that repository (without Forge Queue, nothing opens). Select a count to
+  open the repository's pull requests or issues page. Counts that a
+  provider supplies have no links, and their row does nothing.
 - **health** and **context** show each project's checks and its start;
   see [Health and Context](#health-and-context).
 

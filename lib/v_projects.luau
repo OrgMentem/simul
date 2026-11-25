@@ -246,20 +246,21 @@ end
 
 -- A cell's facts: each bit's class names its kind (`is-branch`, `is-dirty`,
 -- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
--- `is-accent`, `is-strong`). The built-ins keep their node keys.
+-- `is-accent`, `is-strong`). The built-ins keep their node keys. A bit with
+-- an act of its own (the forge counts: their pages) is a link (`is-link`).
 local BIT_KEY: { [string]: string } = { branch = "br", dirty = "d", push = "a", pr = "pr", issue = "is" }
 local function fact_range(bits: { Facts.Bit }, first: number, last: number, title: string?): { any }
 	local out: { any } = table.create(last - first + 1)
 	for i = first, last do
 		local b = bits[i]
-		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "")
+		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "") .. (if b.act ~= nil then " is-link" else "")
 		local key = BIT_KEY[b.kind or ""]
 		if key ~= nil then
 			for j = 1, i - 1 do
 				if bits[j].kind == b.kind then key = nil; break end
 			end
 		end
-		table.insert(out, U.el("span", { class = class, text = b.text, title = title or b.text, key = key or tostring(i) }))
+		table.insert(out, U.el("span", { class = class, text = b.text, title = if b.act ~= nil then "Open " .. b.text else title or b.text, key = key or tostring(i), actions = if b.act ~= nil then { click = b.act } else nil }))
 	end
 	return out
 end

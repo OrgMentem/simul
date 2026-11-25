@@ -188,13 +188,26 @@ local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string
 end
 
 -- Forge: open PRs and issues; nothing when both are 0. Quiet: issues alone
--- (no PR waits for a review or a merge).
+-- (no PR waits for a review or a merge). With its repository (`u`, Simul's
+-- own read), the row opens Forge Queue filtered to it, and each count its
+-- page on the forge (GitHub and Forgejo share `/pulls` and `/issues`).
 local function forge_fact(f: C.LayerForge): Fact?
 	if f.pr <= 0 and f.is <= 0 then return nil end
+	local u = f.u
+	local web = if u ~= nil then "open-url=https://" .. u else nil
 	local parts: { [string]: Bit } = {}
-	if f.pr > 0 then parts.pr = { text = plural(f.pr, "PR", "PRs"), kind = "pr" } end
-	if f.is > 0 then parts.is = { text = plural(f.is, "issue", "issues"), kind = "issue" } end
-	return { bits = bits_of(parts, { "pr", "is" }), title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"), weight = if f.pr > 0 then 1 else 0, quiet = f.pr == 0, vals = { pr = f.pr, is = f.is }, parts = parts }
+	if f.pr > 0 then parts.pr = { text = plural(f.pr, "PR", "PRs"), kind = "pr", act = if web then web .. "/pulls" else nil } end
+	if f.is > 0 then parts.is = { text = plural(f.is, "issue", "issues"), kind = "issue", act = if web then web .. "/issues" else nil } end
+	local repo = if u ~= nil then string.match(u, "^[^/]+/(.+)$") else nil
+	return {
+		bits = bits_of(parts, { "pr", "is" }),
+		title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"),
+		act = if repo ~= nil then "open-url=tern-forge-queue://queue?repo=" .. repo else nil,
+		weight = if f.pr > 0 then 1 else 0,
+		quiet = f.pr == 0,
+		vals = { pr = f.pr, is = f.is },
+		parts = parts,
+	}
 end
 
 local AGENTS: Source = {

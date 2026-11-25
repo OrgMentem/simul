@@ -5463,6 +5463,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if value ~= nil and string.sub(value, 1, 1) == "/" then
 			make_action(roster, "git", nil, nil, { cwd = value })
 		end
+	elseif act == "open-url" then
+		-- A forge row (Forge Queue filtered to its repository) or count (its
+		-- page on the forge; lib/layer_sources.luau forge_fact).
+		if value ~= nil and (string.match(value, "^https://[%w%.%-]+/") ~= nil or string.match(value, "^tern%-forge%-queue://queue%?repo=") ~= nil) then
+			local ok, err = pcall(function() roster.cx:open(value) end)
+			if not ok then notice(roster, "Cannot open " .. value .. ": " .. tostring(err)) end
+		end
 	elseif act == "git-agent" then
 		-- `g` or the open card's branch icon: the agent's folder in the git
 		-- block, beside the agent's pane.

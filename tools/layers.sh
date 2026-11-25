@@ -21,7 +21,7 @@
 # folders neither answers.
 #
 # Output: {"git":{dir:{"b":branch,"def":default branch,"d":changed,"a":ahead,"t":last commit epoch}},
-#          "forge":{dir:{"pr":open PRs,"is":open issues}},
+#          "forge":{dir:{"pr":open PRs,"is":open issues,"u":"host/owner/repo"}},
 #          "repos":[{"n":name,"c":dir,"t":last commit epoch,"s":sessions,"l":newest session day (optional)}]}
 PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
 export PATH
@@ -145,7 +145,8 @@ if [ "$want_repos" = 1 ]; then
 fi
 
 # Forge gives open PRs and issues of each card folder's origin, as rows
-# "dir pr is" in forge.*.
+# "dir pr is host/owner/repo" in forge.*. Simul links the counts to the
+# repository's pages on https://host/owner/repo.
 : >"$tmp/gh.map"
 if [ "$want_forge" = 1 ]; then
 	set -f
@@ -163,13 +164,13 @@ if [ "$want_forge" = 1 ]; then
 		case "$host$o$r" in *[!A-Za-z0-9._-]*) continue ;; esac
 		if [ "$host" = github.com ] && [ "$have_gh" = 1 ]; then
 			q="$q r$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(states: OPEN) { totalCount } issues(states: OPEN) { totalCount } }"
-			printf 'r%s\t%s\n' "$i" "$d" >>"$tmp/gh.map"
+			printf 'r%s\t%s\t%s\n' "$i" "$d" "$host/$o/$r" >>"$tmp/gh.map"
 			i=$((i + 1))
 		elif [ -s "$tokens/$host" ]; then
 			hdr="$tmp/h.$host"
 			[ -f "$hdr" ] || printf 'Authorization: token %s\n' "$(head -n 1 "$tokens/$host" | tr -d '[:space:]')" >"$hdr"
 			( curl -fsS -m 10 -H @"$hdr" "https://$host/api/v1/repos/$o/$r" 2>/dev/null |
-				jq -r --arg d "$d" 'select(.open_pr_counter != null and .open_issues_count != null) | [$d, .open_pr_counter, .open_issues_count] | @tsv' \
+				jq -r --arg d "$d" --arg u "$host/$o/$r" 'select(.open_pr_counter != null and .open_issues_count != null) | [$d, .open_pr_counter, .open_issues_count, $u] | @tsv' \
 				>"$tmp/forge.fj.$i" ) &
 			i=$((i + 1))
 		fi
@@ -178,9 +179,9 @@ if [ "$want_forge" = 1 ]; then
 		# A missing repo makes gh exit 1 with the other repos' data still on stdout.
 		gh api graphql -f query="{$q }" 2>/dev/null |
 			jq -r --rawfile map "$tmp/gh.map" '
-				($map | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $dir
+				($map | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: {d: .[1], u: .[2]}}) | from_entries) as $dir
 				| (.data // {}) | to_entries[] | select(.value != null and $dir[.key] != null)
-				| [$dir[.key], .value.pullRequests.totalCount, .value.issues.totalCount] | @tsv' \
+				| [$dir[.key].d, .value.pullRequests.totalCount, .value.issues.totalCount, $dir[.key].u] | @tsv' \
 			>"$tmp/forge.gh" 2>/dev/null
 	fi
 	wait
@@ -195,6 +196,6 @@ jq -n -c \
 	def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
 	{
 		git: (rows($git) | map({key: .[0], value: {b: .[1], def: (.[2] == "true"), d: (.[3] | tonumber), a: (.[4] | tonumber), t: (.[5] | tonumber)}}) | from_entries),
-		forge: (rows($forge) | map({key: .[0], value: {pr: (.[1] | tonumber), is: (.[2] | tonumber)}}) | from_entries),
+		forge: (rows($forge) | map({key: .[0], value: ({pr: (.[1] | tonumber), is: (.[2] | tonumber)} + (if (.[3] // "") != "" then {u: .[3]} else {} end))}) | from_entries),
 		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber), s: (.[3] | tonumber)} + (if .[4] != "" then {l: .[4]} else {} end)) | sort_by(-.t))
 	}' 2>/dev/null

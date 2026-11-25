@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.248.5
+
+- **Several loose workers no longer squeeze a crew's title** (user,
+  2026-11-25, phone screenshot). The crew header named every loose worker
+  in one line that never shrank: six untagged workers read `omp, omp, omp,
+  omp, omp, omp loose`, and the title beside it wrapped to two letters a
+  line down most of the card. One loose worker is still named; several
+  now read as a count (`6 loose`), with their names in the tooltip and on
+  their tabs.
+- **Checks.** `tests/view_agents.test.luau`: one loose worker is named,
+  two are counted and not listed. A new fixture scenario, `crew-loose`,
+  has a finished lead with three untagged idle workers
+  (`plugin.simul.fixture-crew-loose`).
+
 ## Changes in 0.248.4
 
 - **A slash command leaves the reply field while omp runs it** (user,

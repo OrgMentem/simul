@@ -173,8 +173,10 @@ end
 
 -- The crew header's right end: a lamp per worker in its own lane's colour (one
 -- that needs you in its reason's palette tone, U.lane_class, and its reason
--- in the title), their count, and first a loose worker by name (CONTEXT.md:
--- loose child).
+-- in the title), their count, and first its loose workers (CONTEXT.md: loose
+-- child): one by name, several by count with the names in the title, so the
+-- mark keeps one width however many there are (six untagged `omp` workers
+-- spelt out squeezed the crew's title to a column of letters on a phone).
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew): any
 	local kids, loose = {}, {}
 	for _, pane in crew.members do
@@ -192,8 +194,9 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew): any
 	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
 	if #loose > 0 then
 		local names = table.concat(loose, ", ")
-		table.insert(out, 1, U.el("span", { key = "loose", class = "ar-crew-loose", title = names .. ": the lead finished without it" },
-			{ U.icon("warn"), U.text("ar-crew-loose-t", names .. " loose", "t") }))
+		local said = if #loose == 1 then loose[1] else tostring(#loose)
+		table.insert(out, 1, U.el("span", { key = "loose", class = "ar-crew-loose", title = names .. ": the lead finished without " .. (if #loose == 1 then "it" else "them") },
+			{ U.icon("warn"), U.text("ar-crew-loose-t", said .. " loose", "t") }))
 	end
 	return U.el("span", { key = "count", class = "ar-crew-count" }, out)
 end

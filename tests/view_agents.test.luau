@@ -2374,7 +2374,13 @@ do
 	w2.loose = true
 	ctx.ui.open = nil
 	local loose_head = Fake.by_class(app_of(ctx), "ar-crew-loose")[1]
-	check("a loose worker is named in the closed crew's header", loose_head ~= nil and string.find(Fake.text(loose_head), " loose", 1, true) ~= nil)
+	check("a loose worker is named in the closed crew's header", loose_head ~= nil and string.find(Fake.text(loose_head), Crew.short(w2) .. " loose", 1, true) ~= nil)
+	-- Several loose workers: a count, not a list of names that squeezes the title.
+	w3.loose = true
+	local loose_many = Fake.text(Fake.by_class(app_of(ctx), "ar-crew-loose")[1] or {})
+	check("several loose workers are counted in the header, not listed", string.find(loose_many, "2 loose", 1, true) ~= nil
+		and string.find(loose_many, Crew.short(w2), 1, true) == nil)
+	w3.loose = nil
 	ctx.ui.open = 106
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)

@@ -137,6 +137,7 @@ fixture.SCENARIOS = {
 	"focus",
 	"crew-asks",
 	"crew-both",
+	"crew-loose",
 	"empty",
 	"calm",
 	"busy3",
@@ -1268,6 +1269,9 @@ type Spec = {
 	dialog: C.Dialog?, -- the transcript's dialog; one with `ask` gets its first question
 	ask: { AskQuestion }?, -- the dialog open in its pane (waiting_input only)
 	hands: { { to: number, ago: number } }?,
+	-- Its lead, for a worker the lead's turn never handed work to (a loose
+	-- child once the lead finishes; scenario `crew-loose`).
+	spawned_by: number?,
 	turn_age: number?,
 	prompt_from: string?,
 	prediction: string?, -- omp's guess at the next message (its composer's ghost text)
@@ -2369,6 +2373,18 @@ local function specs_of(name: string): { Spec }
 		for _, spec in built do
 			if spec.pane == 9006 then spec.state, spec.age, spec.from, spec.alert, spec.result = "working", 599, nil, false, nil end
 		end
+	elseif name == "crew-loose" then
+		-- LEAD finished without the work it handed out: its three untagged
+		-- workers sit idle and loose, and the crew header counts them.
+		built = baseline()
+		for _, spec in built do
+			if spec.pane == 9003 then
+				spec.state, spec.from, spec.result, spec.hands, spec.progress = "idle", "working", "done", nil, nil
+				spec.reason, spec.text = { kind = "done", source = "rules" }, "Done. I edited files only."
+			elseif spec.pane == 9004 or spec.pane == 9006 or spec.pane == 9007 then
+				spec.state, spec.title, spec.spawned_by, spec.ask = "idle", "omp", 9003, nil
+			end
+		end
 	elseif name == "tiers" then
 		built = baseline()
 		for _, spec in built do
@@ -2803,6 +2819,7 @@ function fixture.turns(now: number): C.Turns
 	-- (never one of its own children, so a reply does not make a ring).
 	local parents: { [number]: number } = {}
 	for _, view in views(now) do
+		if view.spec.spawned_by ~= nil then parents[view.spec.pane] = view.spec.spawned_by end
 		for _, hand in view.spec.hands or {} do
 			if parents[hand.to] == nil and parents[view.spec.pane] ~= hand.to and hand.to ~= view.spec.pane then
 				parents[hand.to] = view.spec.pane

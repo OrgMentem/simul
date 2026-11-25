@@ -83,18 +83,22 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 	--ar-c3: var(--ansi5);
 	--ar-c4: var(--ansi2);
 	/* 0.239.0: the rest turn the theme's blue to other hues (oklch, so its
-	   lightness and strength stay) or drop its colour. The bright terminal
+	   lightness stays) or drop most of its colour. The bright terminal
 	   colours were here, and many themes (carbonfox) draw them as twins of
 	   the normal ones (user, 2026-11-25: "looks like duplicates"). No hue
-	   near red (0-40) or yellow (80-110). */
-	--ar-c5: oklch(from var(--ansi4) l c 180);
-	--ar-c6: oklch(from var(--ansi4) l c 215);
-	--ar-c7: oklch(from var(--ansi4) l c 280);
-	--ar-c8: oklch(from var(--ansi4) l c 330);
-	--ar-c9: oklch(from var(--ansi4) l c 125);
-	--ar-c10: oklch(from var(--ansi4) l calc(c / 3) h);
+	   near red (0-40) or yellow (80-110). 0.240.0: a colour strength of at
+	   least 0.1, so a muted blue (Nord, Rosé Pine, Gruvbox: 0.05-0.07) still
+	   gives hues apart, and slate, grey and stone at three lightnesses, as
+	   a tint alone left them alike in every theme (modelled over 14 themes:
+	   pairs as close as the carbonfox twins went from 75 to 19). */
+	--ar-c5: oklch(from var(--ansi4) l max(c, 0.1) 180);
+	--ar-c6: oklch(from var(--ansi4) l max(c, 0.1) 215);
+	--ar-c7: oklch(from var(--ansi4) l max(c, 0.1) 280);
+	--ar-c8: oklch(from var(--ansi4) l max(c, 0.1) 330);
+	--ar-c9: oklch(from var(--ansi4) l max(c, 0.1) 125);
+	--ar-c10: oklch(from var(--ansi4) calc(l - 0.12) calc(max(c, 0.1) / 3) h);
 	--ar-c11: oklch(from var(--ansi4) l 0 h);
-	--ar-c12: oklch(from var(--ansi4) l calc(c / 3) 60);
+	--ar-c12: oklch(from var(--ansi4) calc(l + 0.12) calc(max(c, 0.1) / 3) 60);
 }
 
 /* ------------------------------------------------ the active text field */

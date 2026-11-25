@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.240.0
+
+The tile colours hold up in other themes (user, 2026-11-25: "will it
+work equally well for other themes?", then "yes, test it and ship
+both").
+
+- **The derived hues have a colour strength of at least 0.1** (oklch
+  `max(c, 0.1)`). A theme with a muted blue (Nord, Rosé Pine, Gruvbox)
+  gave pale hues that looked alike.
+- **Slate is darker and stone lighter than grey**, so the three neutrals
+  differ by lightness, not only by a faint tint.
+- Modelled over 14 themes (each colour at the tile's 32 % over the
+  theme's background), the pairs as close as the carbonfox twins went
+  from 75 to 19. Nord went from 14 to 1 and Rosé Pine from 15 to 1. What
+  remains is mostly the theme's own blue or green beside a fixed hue
+  (blue and indigo in carbonfox, Tokyo Night and Kanagawa). Tern draws
+  `max()` and `calc()` inside `oklch(from …)` exactly as modelled
+  (probed pixel by pixel).
+
 ## Changes in 0.239.0
 
 - **The twelve tile colours are twelve different colours** (user,

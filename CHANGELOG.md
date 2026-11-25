@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.231.1
+
+- **The grip on a layer row stands upright:** two dots wide and three
+  tall, the way a row that moves up and down shows it.
+
 ## Changes in 0.231.0
 
 - **The view menu names its toggle and marks the rows that drag.** A

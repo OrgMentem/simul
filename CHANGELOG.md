@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.228.3
+
+- **The hidden count is back atop the area list, with no height of its
+  own.** "4 agents hidden · 1 needs you" lies over the gap under the tabs,
+  so the Areas menu keeps its size from tab to tab. It leaves the ⓘ text.
+- **The ⓘ text no longer makes the Areas menu taller.** It covers the area
+  rows, from under the ⓘ to the menu's foot, and scrolls inside when it is
+  longer. An old rule grew the menu to 420 px whenever an ⓘ in it was open.
+
 ## Changes in 0.228.2
 
 - **The Areas menu keeps its height across its tabs.** The line "4 agents

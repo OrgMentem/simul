@@ -9,6 +9,7 @@
    table's columns), not under them. */
 :is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] :has(.ar-info.is-open) { z-index: 30; }
 :is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b {
+	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -50,9 +51,10 @@
 .ar-info-pop.is-end { right: -4px; }
 .ar-info-pop.is-start { left: -4px; }
 /* The notch: a square turned on its corner, centred under the ⓘ, on the
-   callout's top edge. The ⓘ's box draws it, since the callout clips its own
-   children (it scrolls long text). */
-.ar-info.is-open::after {
+   callout's top edge. The ⓘ's button draws it, since the callout clips its
+   own children (it scrolls long text) and may take its place from a box
+   further up (view-menu.css). */
+.ar-info.is-open > .ar-info-b::after {
 	content: '';
 	position: absolute;
 	top: calc(100% + 3px);

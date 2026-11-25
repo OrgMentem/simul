@@ -25,8 +25,6 @@
 	30% { background: rgb(from var(--accent) r g b / 40%); transform: none; }
 	100% { background: var(--chip-bg); }
 }
-/* A short menu grows to show an open layer description. */
-.ar-vm:has(.ar-info.is-open) { min-height: 420px; }
 .ar-vm-sortpop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 3; display: flex; flex-direction: column; width: 290px; max-width: calc(100% - 4px); padding: 4px 6px 6px; box-sizing: border-box; border: 1px solid var(--l3); border-radius: 14px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 16px 36px -10px rgb(0 0 0 / 60%); animation: ar-info-in 140ms ease-out; }
 .ar-vm-sorthead { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-left: 8px; }
 .ar-vm-sortlist { display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
@@ -77,17 +75,22 @@
 .ar-app .ar-vm-tab.is-on { background: var(--ar-sel); color: var(--t1); }
 .ar-vm-tab .sf-icon { flex: none; width: 14px; height: 14px; }
 .ar-vm-tn { min-width: 0; overflow: hidden; color: var(--t3); text-overflow: ellipsis; white-space: nowrap; }
-.ar-vm .ar-fc-top { position: relative; z-index: 2; padding-bottom: 4px; }
-/* The areas' ⓘ has Edit mapping after it (36 px, a phone 44, and a 4 px gap):
-   its text lines up with the row's end, not the ⓘ's, so it stays on screen. */
-.ar-vm .ar-fc-top .ar-info-pop.is-end { right: -44px; }
+/* The top row positions nothing, so its line and ⓘ's text take their place
+   from the section (.ar-vm-sec): the line over the gap above the rows, the
+   text from under the ⓘ to the rows' end, scrolling inside. Hung from the ⓘ,
+   a text taller than the rows grew the menu (user, 2026-11-25). */
+.ar-vm .ar-fc-top { padding-bottom: 4px; }
+.ar-vm .ar-fc-top .ar-info { position: static; }
+.ar-vm .ar-fc-note { top: 38px; }
+.ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { top: 41px; right: 0; bottom: 0; left: 0; width: auto; max-width: none; max-height: none; }
 /* A layer's sheet takes the menu's place in the menu's own box. */
 .ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
 .ar-vm.is-sheet > .ar-ledit { flex: none; }
 @media (max-width: 640px) {
 	/* Half the screen at most (user, 2026-11-24): the cards above stay in sight. */
 	.ar-vm { left: 6px; right: 6px; bottom: 64px; width: auto; max-height: 50%; padding: 10px; border-radius: 22px; }
-	.ar-vm .ar-fc-top .ar-info-pop.is-end { right: -52px; }
+	.ar-vm .ar-fc-note { top: 50px; }
+	.ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { top: 54px; }
 	.ar-vm-line { min-height: 48px; }
 	.ar-app .ar-vm-row.ar-vm-row { height: 48px; font-size: 15px; }
 	.ar-app .ar-vm-b.ar-vm-b { width: 44px; height: 44px; border-radius: 22px; }
@@ -111,6 +114,8 @@
 /* A phone on its side: the menu keeps its Mac width over the row. */
 @media (max-height: 500px) {
 	.ar-vm { left: 6px; right: auto; bottom: 64px; width: 380px; max-height: calc(100% - 76px); }
+	.ar-vm .ar-fc-note { top: 50px; }
+	.ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { top: 50px; }
 	/* Leave the fade and the foot row clear. */
 	.ar-grid-sort .ar-vm-sortlist { max-height: clamp(38px, calc(100vh - 280px), 152px); }
 }

@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.237.0
+
+- **The project palette's Icon tab offers 24 symbols** (user,
+  2026-11-25: "can we add more icons?"): Bug, Rocket, Brain, Idea, Chart,
+  Shield, Puzzle, Chip, Laptop, Camera, Microphone and Cart join the
+  twelve, in two more rows. None is a glyph Simul uses for anything else.
+  The palette keeps one height for every kind, now Icon's four rows
+  (254 px on the Mac, 302 px on the phone).
+
 ## Changes in 0.236.0
 
 The project palette takes the view menu's look (user, 2026-11-25: "the

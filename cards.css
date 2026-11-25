@@ -2707,13 +2707,14 @@
 }
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The member tabs: one row as wide as its tabs, up to the card's width less
-   its margin; past that it scrolls sideways (Crew.order puts the members
+   its side margins (--m, which the narrow and short blocks below change with
+   the margin); past that it scrolls sideways (Crew.order puts the members
    that need you first). Without a cap the row ran out of the card. */
-.ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; max-width: calc(100% - 20px); overflow-x: auto; }
+.ar-crew [data-role='ar.crew-tabs'] { --m: 10px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) .ar-card-cache { display: none; }
 @media (max-width: 520px) {
-	.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; }
+	.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }
 	.ar-crew-count { font-size: 11px; }
 }
 .ar-crew { min-width: 0; max-width: 100%; }
@@ -2727,7 +2728,7 @@
 	.ar-crew-heading { width: 100%; }
 	.ar-crew [data-role='ar.crew-tabs'] { align-self: flex-start; }
 	.sf-region[data-surface='plugin.simul.roster'] .ar-crew .ar-card-main { padding: 4px 10px; }
-	.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px; }
+	.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px; --m: 10px; }
 }
 
 /* Asks (lib/v_asks.luau). */

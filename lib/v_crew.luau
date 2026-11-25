@@ -88,11 +88,12 @@ end
 
 -- Each member's name on its tab, lamp, loose mark and buttons: its tag
 -- (Crew.short). Members that share a tag (a forked session, two titles that
--- start the same, untitled `omp`s) add the first word of three letters or
--- more that no other such member's title holds, else a number in pane order
--- (`omp 1`, `omp 2`). User, 2026-11-26: "two agents with the same title
--- beginning (happens for forked sessions, or just because omp gives two
--- sessions the same start)".
+-- start the same, untitled `omp`s) add the first word of 3 to 12 letters
+-- that no other such member's title holds, else a number in pane order
+-- (`omp 1`, `omp 2`). The cap keeps a long word from pushing the question
+-- out of a closed crew's one-line preview. User, 2026-11-26: "two agents
+-- with the same title beginning (happens for forked sessions, or just
+-- because omp gives two sessions the same start)".
 function Crew.names(list: C.List?, crew: C.Crew): { [number]: string }
 	local names: { [number]: string } = {}
 	local groups: { [string]: { C.Agent } } = {}
@@ -117,7 +118,7 @@ function Crew.names(list: C.List?, crew: C.Crew): { [number]: string }
 		for i, member in group do
 			local said: string? = nil
 			for _, word in words[i] do
-				if #word < 3 then continue end
+				if #word < 3 or #word > 12 then continue end
 				local shared = false
 				for j, other in words do
 					if j == i then continue end

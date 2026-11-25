@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.249.1
+
+Two faults a review of 0.249.0 found, both worse than 0.248.7:
+
+- **A long title word no longer pushes a question out of a closed crew's
+  line.** A member's name could take a word of any length from its title
+  (`W1 WWWW…`), and the one-line preview puts the name before the
+  question. A name word now has 3 to 12 letters; a member with none gets
+  its number.
+- **The tab row is as wide as the card allows at each margin.** The cap
+  took 20 px off the card's width in every layout, but at 520 px or
+  narrower the row's margins are 6 px, so a row that just fit in 0.248.7
+  scrolled by 8 px. The cap now follows the margin (`--m`). Sandbox, crew
+  of ten: the row is the card's width less 20 px wide, 12 px on a phone
+  (346 of 360), and 20 px in a 480 × 450 window.
+- **Checks.** `tests/view_agents.test.luau`: a 100-letter word falls back
+  to a number.
+- Not changed: on a phone on its side (874 × 402) the open crew card
+  draws its tab row 4 px high, so no tab shows. 0.248.7 did the same.
+
 ## Changes in 0.249.0
 
 - **A crew's member tabs scroll sideways** (user, 2026-11-26: "the tab

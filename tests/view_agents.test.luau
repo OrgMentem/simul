@@ -2394,6 +2394,11 @@ do
 	check("members that share a tag get distinct names", tn[1] == "LEAD 1" and tn[2] == "LEAD 2" and tn[3] == "omp 1" and tn[4] == "omp 2"
 		and tn[5] == "Fix links" and tn[6] == "Fix dates" and tn[7] == "W2", table.concat({ tn[1], tn[2], tn[3], tn[4], tn[5], tn[6], tn[7] }, "|"))
 	check("the tabs take the lead, then who needs you, then pane order", table.concat(Crew.order(twin_crew), ",") == "1,6,2,3,4,5,7")
+	-- A word over 12 letters is never a name: the closed card's one-line
+	-- preview puts the name before the question.
+	local long = { agents = { { pane = 1, title = "LEAD: Ship" }, { pane = 2, title = "W1: " .. string.rep("W", 100) }, { pane = 3, title = "W1: tags" } } }
+	local ln = Crew.names(long :: any, { root = 1, members = { 1, 2, 3 }, needs = {}, edges = {}, lane = "idle" } :: any)
+	check("a long title word falls back to a number", ln[2] == "W1 1" and ln[3] == "W1 tags", tostring(ln[2]) .. "|" .. tostring(ln[3]))
 	ctx.ui.open = 106
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)

@@ -196,7 +196,11 @@ function M.focus_parse(assertions, configurations)
     if label and not seen[label] then
       seen[label] = true
       table.insert(result.modes, label)
-      local symbol, tint = name(mode.symbolImageName), name(mode.tintColorName)
+      -- A mode Apple draws with its own glyph names it in
+      -- symbolDescriptorImageName (Reduce Interruptions: "_gm", the Apple
+      -- Intelligence mark); symbolImageName then holds a stand-in moon.
+      local symbol = name(mode.symbolDescriptorImageName) or name(mode.symbolImageName)
+      local tint = name(mode.tintColorName)
       if symbol or tint then result.looks[label] = { symbol = symbol, tint = tint } end
     end
   end

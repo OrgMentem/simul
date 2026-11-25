@@ -37,6 +37,9 @@ function H.run(source)
 		"parser: names sort independently of identifiers")
 	eq(p.looks.Atlas.symbol, "globe", "parser: symbol")
 	eq(p.looks.Fern.tint, "systemMintColor", "parser: tint")
+	local own = H.config()
+	own.data[1].modeConfigurations["mode.f"].mode.symbolDescriptorImageName = "_gm"
+	eq(M.focus_parse(H.assertions(), own).looks.Fern.symbol, "_gm", "parser: Apple's own glyph beats the stand-in symbol")
 	local n = 0; for _ in p.looks do n += 1 end
 	eq(n, 6, "parser: six looks")
 	eq(M.focus_parse(H.assertions("mode.b"), c).mode, "Brook", "parser: active identifier maps to name")

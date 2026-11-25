@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.228.4
+
+- **Reduce Interruptions wears its own glyph, not Do Not Disturb's moon.**
+  macOS keeps a stand-in moon in `symbolImageName` and the real symbol,
+  the Apple Intelligence mark (`_gm`), in `symbolDescriptorImageName`.
+  The Hammerspoon hook now writes the real one, and Simul carries it.
+
 ## Changes in 0.228.3
 
 - **The hidden count is back atop the area list, with no height of its

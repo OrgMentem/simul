@@ -62,7 +62,7 @@ case ${1:-start} in
         Study:{symbol:"graduationcap.fill",tint:"systemOrangeColor"},
         Sleep:{symbol:"bed.double.fill",tint:"systemIndigoColor"},
         "Do Not Disturb":{symbol:"moon.fill",tint:"systemIndigoColor"},
-        "Reduce Interruptions":{symbol:"moon.fill",tint:"systemIndigoColor"}
+        "Reduce Interruptions":{symbol:"_gm",tint:"systemIndigoColor"}
       },at:$at,by:"fixture"
     }' >"$tmp"
     mv "$tmp" "$FOCUS"

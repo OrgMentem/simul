@@ -21,7 +21,7 @@ function Sym.ids(cache: { [string]: string | false }, cx: BlockCx, focus: C.Focu
 	if focus == nil or focus.looks == nil then return out end
 	for _, look in focus.looks do
 		local symbol = look.symbol
-		if symbol == nil or #symbol > 64 or not string.match(symbol, "^[%w%.]+$") then continue end
+		if symbol == nil or #symbol > 64 or not string.match(symbol, "^[%w%._]+$") then continue end
 		local id = cache[symbol]
 		if id == nil then
 			local n = 0

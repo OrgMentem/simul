@@ -92,11 +92,11 @@ end
 -- to Settings (the user: "there's space there").
 local function dim_reason(view: any): string?
 	if follow_present(view) then return nil end
-	if view.file.source ~= true then
-		return "No program reports your Focus yet, so every agent shows. On a Mac, load Simul's Hammerspoon module and give Hammerspoon Full Disk Access. "
-			.. "Elsewhere, have a script write ~/.local/state/simul/focus.json; the guide's Shown areas and Focus page gives its format."
+	if view.file.source ~= nil then return "No Focus is on, so every agent shows until one comes on." end
+	if view.file.blocked == "denied" then
+		return "Simul cannot read your Mac's Focus, so every agent shows. " .. Identity.FDA
 	end
-	return "No Focus is on, so every agent shows until one comes on."
+	return "No program reports your Focus yet, so every agent shows. Have " .. Identity.SCRIPT
 end
 
 local function info(view: any): { string }

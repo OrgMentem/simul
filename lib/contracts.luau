@@ -40,7 +40,8 @@ export type Focus = {
 	by: string?, at: number?,
 	direct: { string }?, -- direct file names before areas file resolution; nil means no list
 	unknown: { string }?, -- direct names absent from this poll's areas file
-	source: boolean?, -- a version 1 focus file was there (some program writes it)
+	source: string?, -- where the Focus came from: "file" (a written focus file) or "mac" (macOS itself)
+	blocked: string?, -- with no source, why the Mac was not read: "denied" (no Full Disk Access), "absent", "error"
 }
 
 export type RosterFocus = {
@@ -79,7 +80,8 @@ function Contracts.read_focus(raw: any): Focus?
 		direct = focus_strings(raw.direct), unknown = focus_strings(raw.unknown),
 		by = if type(raw.by) == "string" then raw.by else nil,
 		at = if type(raw.at) == "number" then raw.at else nil,
-		source = raw.source == true,
+		source = if raw.source == "file" or raw.source == "mac" then raw.source else nil,
+		blocked = if type(raw.blocked) == "string" then raw.blocked else nil,
 	}
 end
 
@@ -99,7 +101,7 @@ function Contracts.focus_key(focus: Focus, full: boolean?): string
 		table.insert(parts, "unknown")
 		for _, name in focus.unknown or {} do table.insert(parts, string.format("%q", name)) end
 		table.insert(parts, if focus.known_present then "known-list" else "no-known-list")
-		table.insert(parts, if focus.source then "source" else "no-source")
+		table.insert(parts, "source:" .. (focus.source or "") .. ":" .. (focus.blocked or ""))
 		for _, mode in focus.known or {} do table.insert(parts, string.format("%q", mode)) end
 		table.insert(parts, "looks")
 		local names = {}

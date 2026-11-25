@@ -9,11 +9,12 @@
 --    modes array has a dim fallback badge and a quiet alert mark. Only info
 --    explains it. An absent array never implies that a name became stale.
 -- 3. Without a focus file, show areas file modes. With no mode names, retain
---    area rows, no columns, one quiet state line and info. With no program
---    that writes the focus file (Focus.source false), one quiet line says so
---    and info holds the how-to: Hammerspoon on a Mac, any script
---    elsewhere (user, 2026-11-25: users install the hooks
---    themselves; Focus must work without the Mac's). With no areas file,
+--    area rows, no columns, one quiet state line and info. One quiet line
+--    says where the Focus comes from: this Mac (lib/mac_focus.luau), a
+--    written focus file (it wins), or nothing yet; then info leads with the
+--    how-to (F.howto): Full Disk Access for Tern on a Mac, a script
+--    elsewhere (user, 2026-11-25: Simul follows the Mac's Focus itself;
+--    Hammerspoon keeps the hotkeys only). With no areas file,
 --    match Areas' pending-file state, not its pending seed areas as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
 --    mode badge. Simul snooze remains a bare outline moon, never a filled badge.
@@ -71,6 +72,17 @@ F.TINTS = {
 	systemGrayColor = "neutral",
 } :: { [string]: string }
 F.GLYPH = "compass"
+
+-- What to do while Simul has no Focus to follow, or nil once it has a
+-- source (or before the first poll). The Areas menu (lib/focus_controls.luau)
+-- and Settings › Focus say the same steps.
+F.FDA = "Give Tern Full Disk Access: System Settings › Privacy & Security › Full Disk Access, switch on Tern. Simul then follows your Mac's Focus, your own Focus modes included."
+F.SCRIPT = "a script write ~/.local/state/simul/focus.json; the guide's Shown areas and Focus page gives its format."
+function F.howto(focus: C.Focus?): { string }?
+	if focus == nil or focus.source ~= nil then return nil end
+	if focus.blocked == "denied" then return { "Simul cannot read your Mac's Focus yet.", F.FDA, "Or have " .. F.SCRIPT } end
+	return { "No program reports your Focus yet.", "Have " .. F.SCRIPT }
+end
 
 export type Mode = { name: string, symbol: string?, tone: string }
 
@@ -138,30 +150,33 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local state = AreasEditor.state(ctx.ui)
 	local ex = extra(ctx)
 	-- Before the first poll nothing is known, so nothing is said.
-	local sourceless = focus ~= nil and focus.source ~= true
+	local howto = F.howto(focus)
 	local status = if not view.writable then "Read only"
 		elseif not view.exists then "No file yet: your first change makes it"
-		elseif #columns == 0 and not sourceless then "No Focus known" else ""
-	-- With no writer the how-to leads: the callout scrolls past 320 px.
-	local info: { string } = {}
-	if sourceless then
-		table.insert(info, "Simul reads the Focus from ~/.local/state/simul/focus.json ($XDG_STATE_HOME/simul/focus.json when that is set) and never writes it.")
-		table.insert(info, "On a Mac, load Simul's Hammerspoon module and give Hammerspoon Full Disk Access.")
-		table.insert(info, "On any system, have your own script write the file. The guide's Shown areas and Focus page gives its format.")
+		elseif #columns == 0 and howto == nil then "No Focus known" else ""
+	-- With no source the how-to leads: the callout scrolls past 320 px.
+	local info: { string } = table.clone(howto or {})
+	if focus ~= nil and focus.source == "file" then
+		table.insert(info, "A written focus file wins over the Mac's own Focus. Delete ~/.local/state/simul/focus.json to follow the Mac again.")
 	end
 	table.insert(info, "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything.")
 	if #columns > 0 then
-		table.insert(info, "A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted.")
+		table.insert(info, "A dim badge with an alert names a Focus in the areas file that the Focus list no longer has; it may have been renamed or deleted.")
 	end
 	if not view.writable then table.insert(info, 'Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.')
 	elseif not view.exists then table.insert(info, "Add an area in Settings › Areas to create the areas file.")
-	elseif #columns == 0 and not sourceless then table.insert(info, "Neither the focus file nor the areas file names a Focus yet.") end
+	elseif #columns == 0 and howto == nil then table.insert(info, "Neither the Focus list nor the areas file names a Focus yet.") end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then
 		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
 	end
-	if sourceless then table.insert(body, U.text("ar-fmap-status", "No program reports your Focus yet; info says how to add one", "source")) end
+	local from = if focus == nil then nil
+		elseif focus.source == "mac" then "Follows this Mac's Focus"
+		elseif focus.source == "file" then "Follows the focus file" .. (if focus.by ~= nil then " from " .. focus.by else "")
+		elseif focus.blocked == "denied" then "Simul cannot read your Mac's Focus; info says how to fix it"
+		else "No program reports your Focus yet; info says how to add one"
+	if from ~= nil then table.insert(body, U.text("ar-fmap-status", from, "source")) end
 	-- ⓘ's text hangs from it (lib/info.luau), over the matrix.
 	local names: { any } = { U.div("ar-fmap-corner", {
 		require("./info").mark(ctx.ui, "focus-map", "About this table", info, { align = "start" }),

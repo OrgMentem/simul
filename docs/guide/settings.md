@@ -89,10 +89,11 @@ See [Shown areas and Focus](areas-and-focus.md) to select areas for Simul.
 ## Focus
 
 Each check selects an area for a Focus. With no checks for a Focus,
-Simul shows everything. Simul reads the Focus from a focus file that
-another program writes: Hammerspoon on a Mac, or your own script on any
-system. Until one does, this tab says so, and its info button says
-how to add one. See [Shown areas and Focus](areas-and-focus.md) for setup.
+Simul shows everything. On a Mac, Simul reads the Focus from macOS when
+Tern has Full Disk Access; elsewhere, from a focus file that your own
+script writes. A line at the top says where the Focus comes from. When
+Simul cannot read one, the line says so, and its info button says what to
+do. See [Shown areas and Focus](areas-and-focus.md) for setup.
 
 ## Use the keyboard
 

@@ -43,6 +43,11 @@ Clicking the item opens `hammerspoon://simul` and performs the same action.
 
 ## Load the Hammerspoon module
 
+The module is a template for the hotkey, the bar clicks and the kanata
+layer. Simul does not need it, and you can change or drop any binding.
+It does not read the Focus: Simul does that itself (see
+[Shown areas and Focus](areas-and-focus.md)).
+
 For `tern plugin install`, add this to `~/.hammerspoon/init.lua` on macOS:
 
 ```lua
@@ -58,7 +63,7 @@ For an installation under `~/.local/share/tern-plugins`, load
 `~/.local/share/tern-plugins/simul/current/hammerspoon/simul.lua`.
 After installing or replacing the module, choose **Reload Config** in
 Hammerspoon or run `open -g hammerspoon://reload`.
-For macOS Focus, see [Shown areas and Focus](areas-and-focus.md).
+If you gave Hammerspoon Full Disk Access only for the Focus, you can take it away.
 
 ## Use the kanata agent layer
 

@@ -45,14 +45,19 @@ assert(not string.find(Fake.text(tree),"A check",1,true),"prose only behind info
 require("../lib/info").act(ctx.ui,"info","focus-map")
 assert(string.find(Fake.text(Fake.by_class(render(),"ar-fmap-corner")[1]),"A check",1,true),"info hangs its prose from the table's corner")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(Fake.by_key(tree,"source")~=nil,"no program writes the focus file: one quiet line says so")
+assert(Fake.by_key(tree,"source")~=nil and string.find(Fake.text(Fake.by_key(tree,"source")),"No program reports",1,true),"no source: one quiet line says so")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(string.find(Fake.text(render()),"simul/focus.json",1,true) and string.find(Fake.text(render()),"your own script",1,true) and string.find(Fake.text(render()),"Hammerspoon",1,true),"the how-to stays behind info")
+assert(string.find(Fake.text(render()),"simul/focus.json",1,true) and not string.find(Fake.text(render()),"Hammerspoon",1,true),"the script how-to stays behind info, with no Hammerspoon")
+focus.blocked="denied"
+assert(string.find(Fake.text(Fake.by_key(render(),"source")),"cannot read your Mac's Focus",1,true),"no Full Disk Access: the line says Simul cannot read the Mac")
+assert(string.find(Fake.text(render()),"Full Disk Access",1,true),"no Full Disk Access: info says how to give it")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-focus.source=true
-assert(Fake.by_key(render(),"source")==nil,"a written focus file: no line")
+focus.source,focus.blocked="mac",nil
+assert(Fake.text(Fake.by_key(render(),"source"))=="Follows this Mac's Focus","the Mac's own Focus: the line says so")
+focus.source,focus.by="file","my-hook"
+assert(Fake.text(Fake.by_key(render(),"source"))=="Follows the focus file from my-hook","a written focus file: the line names its writer")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(not string.find(Fake.text(render()),"your own script",1,true),"a written focus file: no how-to")
+assert(not string.find(Fake.text(render()),"Have a script",1,true) and string.find(Fake.text(render()),"wins over the Mac",1,true),"a written focus file: no how-to, and how to go back to the Mac")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
 local action=Fake.act(cell)

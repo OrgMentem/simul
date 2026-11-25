@@ -50,7 +50,7 @@ assert(build(false).agents[1].areas == nil)
 F.poll(agents, io, locals)
 assert(calls == 30, "first poll: 30 distinct anchors")
 for _, a in agents do assert(F.current.areas[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
-assert(focus_reads == 1 and F.current.focus.mode == "Work" and F.current.focus.source == true)
+assert(focus_reads == 1 and F.current.focus.mode == "Work" and F.current.focus.source == "file")
 assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.focus.known == 2)
 assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
 assert(table.concat(F.current.areas[1], ",") == "oss,dev", "linked worktree uses its main checkout")
@@ -133,11 +133,11 @@ assert(focus_reads == 4)
 focus_text = "not JSON"
 F.poll(agents, io, locals)
 assert(F.current.focus.mode == nil and F.current.focus.view == nil and #F.current.focus.known == 0 and next(F.current.focus.looks) == nil)
-assert(F.current.focus.source == false, "a broken focus file is no source")
+assert(F.current.focus.source == nil, "a broken focus file is no source")
 focus_text = nil
 F.poll(agents, io, locals)
 assert(F.current.focus.view == nil and focus_reads == 6)
-assert(F.current.focus.source == false and Model.read(build(true)).focus.source == false, "no focus file: no source, in the roster too")
+assert(F.current.focus.source == nil and F.current.focus.blocked == "absent" and Model.read(build(true)).focus.source == nil, "no focus file: no source, in the roster too")
 focus_text = '{"version":1,"mode":"Personal"}'
 assert(F.path(function(k) return ({HOME="/Users/real", SIMUL_FIXTURE="1"})[k] end) == nil)
 areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'

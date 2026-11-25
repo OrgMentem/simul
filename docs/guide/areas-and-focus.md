@@ -21,13 +21,15 @@ eye-off count says how many agents out of view need you.
 
 ## Follow the Focus
 
-Simul reads the active Focus from a focus file. It never writes that file,
-and it never changes your Focus. Until a program writes the file,
-**Settings → Focus** says so, and its info button says how to add one.
+On a Mac, Simul reads the active Focus from macOS, including Focus modes
+that you made yourself. Elsewhere, it reads a focus file that your own
+tool writes. Simul never changes your Focus. **Settings → Focus** says
+where the Focus comes from, and its info button says what to do when
+Simul cannot read one.
 
-1. Choose the program that writes the focus file:
-    - On a Mac, use Simul's Hammerspoon module. See [Use the Mac's Focus](#use-the-macs-focus).
-    - On any system, use your own script. See [Use another tool](#use-another-tool).
+1. Let Simul read the Focus:
+    - On a Mac, give Tern Full Disk Access. See [Use the Mac's Focus](#use-the-macs-focus).
+    - On Linux or Windows, use your own script. See [Use another tool](#use-another-tool).
 2. In **Settings → Focus**, choose which areas to show for each Focus.
 3. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
    Look for the Focus name and badge. With no Focus on, **Follow Focus** is
@@ -40,26 +42,28 @@ visible when you follow a Focus.
 
 ## Use the Mac's Focus
 
-1. Install [Hammerspoon](https://www.hammerspoon.org) and
-   [load the Simul module](bar-and-hotkey.md).
-2. In **System Settings → Privacy & Security → Full Disk Access**, enable Hammerspoon.
-3. Reload Hammerspoon.
+macOS keeps the Focus in a protected folder. To let Simul read it:
 
-Hammerspoon reads the Mac's Focus and writes the focus file. Set
-`simul.config.focus` before `simul.start()` in your Hammerspoon configuration:
+1. Open **System Settings → Privacy & Security → Full Disk Access**.
+2. Switch on **Tern**. If Tern is not in the list, add it with **+**.
 
-| Value | What Hammerspoon does |
-| --- | --- |
-| `"auto"` | Read the Mac's Focus while Simul is live and its attention file is fresh. |
-| `true` | Read the Mac's Focus without waiting for Simul. |
-| `false` | Do not read the Mac's Focus or write the focus file. Choose this for another writer. |
+Every program that runs in Tern then has this access too. Simul sees a
+change on the Mac, or on your iPhone with **Share Across Devices** on,
+within a few seconds. Your own Focus modes show with their names, symbols
+and colours.
 
-The Hammerspoon console shows whether the gate is open and the Focus files are readable.
+Simul reads two files that Apple does not document. A macOS update can
+change them. If that happens, Simul shows every agent until it is fixed.
+
+From macOS 27.3, you can give Tern access to selected folders only. Then
+Simul needs `~/Library/DoNotDisturb`. If macOS does not offer that folder,
+use another tool.
 
 ## Use another tool
 
-Use another tool on Linux, on Windows, or on a Mac without Hammerspoon.
-On a Mac with the Simul module, set `simul.config.focus = false` first.
+Use another tool on Linux, on Windows, or on a Mac where Tern has no Full
+Disk Access. A focus file wins over the Mac's Focus: delete it to follow
+the Mac again.
 Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`:
 
 ```json

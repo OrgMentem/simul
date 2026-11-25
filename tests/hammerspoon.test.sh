@@ -11,8 +11,6 @@ if grep -qF ']========]' "$source"; then echo 'FAIL source string delimiter coll
   printf 'local source = [========[\n'
   cat "$source"
   printf '\n]========]\n'
-  for suite in parser text writer lifecycle faults; do
-    printf 'require("../helpers/hammerspoon_%s")(source)\n' "$suite"
-  done
+  printf 'require("../helpers/hammerspoon_hotkeys")(source)\n'
 } > "$tmp/run.luau"
 luau "$tmp/run.luau"

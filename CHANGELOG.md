@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.232.0
+
+- **Simul follows the Mac's Focus itself, with no Hammerspoon.** With no
+  focus file, Simul reads macOS's own Focus files, so the Focus changes
+  from the Mac, Control Center and the iPhone show within a few seconds.
+  Focus modes that you made yourself work too, with their names, symbols
+  and colours. Tern needs Full Disk Access for this.
+- **Settings › Focus says where the Focus comes from:** "Follows this
+  Mac's Focus", "Follows the focus file from …", "Simul cannot read your
+  Mac's Focus" or "No program reports your Focus yet". Without Full Disk
+  Access, its ⓘ and the Areas menu say how to give it.
+- **A focus file still wins over the Mac.** A script on Linux or Windows
+  works as before; on a Mac, delete the file to follow the Mac again. A
+  file of another version no longer hides the Mac's Focus.
+- **The Hammerspoon module is the hotkeys only.** It no longer reads the
+  Focus or writes the focus file, and `simul.config.focus` is gone. Treat
+  it as a template: Simul does not need it.
+- `prototype/focus/run mac [MODE]`, `mac-deny` and `mac-absent` fake the
+  Mac's Focus store in a sandbox (`SIMUL_MAC_FOCUS_DB`, temp folders only).
+
 ## Changes in 0.231.4
 
 - **The dimmed "Follow Focus" text gives the how-to itself.** In place of

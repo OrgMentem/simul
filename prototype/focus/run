@@ -1,7 +1,10 @@
 #!/bin/bash
 # Focus-data sandbox only. No prototype UI, real agent or real bar call.
-# start opens it; stop closes it. focus [MODE] writes the test file
-# atomically; absent removes that test file. No command touches home config.
+# start opens it; stop closes it. focus [MODE] writes the test focus file
+# atomically; absent removes it. mac [MODE] writes a fake macOS Focus store
+# (built-in modes plus two of a person's own) that Simul reads with no focus
+# file; mac-deny makes it unreadable, as with no Full Disk Access; mac-absent
+# removes it. No command touches home config or the real Focus.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -15,6 +18,8 @@ export SIMUL_FOCUS_LATE_S=${SIMUL_FOCUS_LATE_S:-12}
 export XDG_CONFIG_HOME=$XDG/config XDG_STATE_HOME=$XDG/state
 export PATH=$XDG_STATE_HOME/bin:$PATH
 FOCUS=$XDG_STATE_HOME/simul/focus.json
+export SIMUL_MAC_FOCUS_DB=$XDG/macdb
+MACDB=$SIMUL_MAC_FOCUS_DB
 t() { "$SB" --front --plugin "$here" "$NAME" "$@"; }
 setup() {
   mkdir -p "$XDG_CONFIG_HOME/simul" "$XDG_STATE_HOME/bin"
@@ -30,8 +35,8 @@ SH
   "areas": [
     { "name": "dev", "paths": ["/Users/fixture/@dev"], "modes": ["Work", "Development"] },
     { "name": "oss", "paths": ["/Users/fixture/@dev/rumen"], "projects_folder": false, "modes": ["Work"] },
-    { "name": "research", "paths": ["/Users/fixture/@research", "/Users/fixture/@dev/zotio"], "modes": ["Work", "Study"] },
-    { "name": "pim", "paths": ["/Users/fixture/@pim"], "modes": ["Personal"] },
+    { "name": "research", "paths": ["/Users/fixture/@research", "/Users/fixture/@dev/zotio"], "modes": ["Work", "Study", "Deep Work"] },
+    { "name": "pim", "paths": ["/Users/fixture/@pim"], "modes": ["Personal", "Café"] },
     { "name": "clients", "paths": ["/Users/fixture/@clients"], "modes": ["Study"] }
   ],
   "editors": { "simul": { "seeded": 1 } }
@@ -67,6 +72,25 @@ case ${1:-start} in
     cat "$FOCUS"
     ;;
   absent) rm -f "$FOCUS";;
-  file) printf '%s\n' "$FOCUS"; if [ -f "$FOCUS" ]; then cat "$FOCUS"; else echo '(absent: everything)'; fi;;
-  *) echo 'Usage: prototype/focus/run [start|stop|sync|focus [MODE]|absent|file]' >&2; exit 2;;
+  mac)
+    shift
+    mkdir -p "$MACDB"
+    chmod 755 "$MACDB"
+    jq -n '{data:[{modeConfigurations:{
+      "com.apple.focus.work":{mode:{name:"Work",symbolImageName:"person.lanyardcard.fill",tintColorName:"systemTealColor"}},
+      "com.apple.focus.personal-time":{mode:{name:"Personal",symbolImageName:"person.fill",tintColorName:"systemPurpleColor"}},
+      "com.apple.donotdisturb.mode.default":{mode:{name:"Do Not Disturb",symbolImageName:"moon.fill",tintColorName:"systemIndigoColor"}},
+      "com.apple.donotdisturb.mode.leaffill":{mode:{name:"Deep Work",symbolImageName:"leaf.fill",tintColorName:"systemGreenColor",semanticType:-1}},
+      "com.apple.donotdisturb.mode.8F3C2A":{mode:{name:"Café",symbolImageName:"cup.and.saucer.fill",tintColorName:"systemBrownColor",semanticType:-1}}
+    }}]}' >"$MACDB/ModeConfigurations.json.tmp" && mv "$MACDB/ModeConfigurations.json.tmp" "$MACDB/ModeConfigurations.json"
+    id=$(jq -rn --arg m "$*" '{"Work":"com.apple.focus.work","Personal":"com.apple.focus.personal-time","Do Not Disturb":"com.apple.donotdisturb.mode.default","Deep Work":"com.apple.donotdisturb.mode.leaffill","Café":"com.apple.donotdisturb.mode.8F3C2A"}[$m] // ""')
+    jq -n --arg id "$id" --argjson at "$(( $(date +%s) - 978307200 ))" \
+      'if $id == "" then {data:[{storeInvalidationRecords:[]}]} else {data:[{storeAssertionRecords:[{assertionStartDateTimestamp:$at,assertionDetails:{assertionDetailsModeIdentifier:$id}}]}]} end' \
+      >"$MACDB/Assertions.json.tmp" && mv "$MACDB/Assertions.json.tmp" "$MACDB/Assertions.json"
+    echo "fake Mac Focus: ${*:-(none)}"
+    ;;
+  mac-deny) chmod 000 "$MACDB"/*.json;;
+  mac-absent) rm -rf "$MACDB";;
+  file) printf '%s\n' "$FOCUS"; if [ -f "$FOCUS" ]; then cat "$FOCUS"; else echo '(absent: the Mac, else everything)'; fi;;
+  *) echo 'Usage: prototype/focus/run [start|stop|sync|focus [MODE]|absent|mac [MODE]|mac-deny|mac-absent|file]' >&2; exit 2;;
 esac

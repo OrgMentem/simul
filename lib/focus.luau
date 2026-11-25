@@ -26,9 +26,12 @@
 -- Tests inject file IO into the poll boundary. The fixture sandbox route
 -- uses SIMUL_FIXTURE_EXPORT=1, temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a
 -- sketchybar stub first on PATH. Simul never writes focus.json (in Simul's
--- own state folder): Hammerspoon or any script may (docs/guide/areas-and-focus.md). `source`
--- says whether a version 1 focus file was there, so Settings › Focus can say
--- how to add a writer. prototype/focus/run owns manual fixture writes.
+-- own state folder): any script may (docs/guide/areas-and-focus.md). With
+-- no focus file, Simul reads the Mac's own Focus (lib/mac_focus.luau): a
+-- written file wins, so a person's own writer overrides the Mac. `source`
+-- says which ("file" or "mac"); `blocked` says why neither was read
+-- ("denied": Tern has no Full Disk Access), so Settings › Focus and the
+-- Areas menu can say what to do. prototype/focus/run owns manual fixture writes.
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
 -- function names remain the anchors when implementation moves the lines.
@@ -144,6 +147,7 @@
 
 local Areas = require("./areas")
 local J = require("./ojson")
+local Mac = require("./mac_focus")
 local Store = require("./areas_file")
 local C = require("./contracts")
 local F = {}
@@ -153,7 +157,10 @@ local areas_file_key: string? = nil
 local which_cache: { [string]: { string } } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
+local focus_blocked: string? = nil
 local focus_value: any = nil
+local file_checked: string? = nil
+local file_valid = false
 local folder_cache: { [string]: { string } } = {}
 
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
@@ -209,11 +216,22 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?)
 	local ok, text = false, nil
 	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
 	text = if ok and type(text) == "string" then text else nil
-	if focus_value == nil or areas_file_changed or text ~= focus_text then
-		focus_text = text
+	-- Only a version 1 file overrides the Mac; another one is no writer.
+	if text ~= nil and text ~= file_checked then
+		local raw = J.decode(text)
+		file_checked, file_valid = text, J.is_obj(raw) and J.number(J.get(raw, "version")) == 1
+	end
+	if text ~= nil and not file_valid then text = nil end
+	local source, blocked = if text ~= nil then "file" else nil, nil
+	if text == nil then
+		text, blocked = Mac.read(io.fs, io.getenv)
+		if text ~= nil then source = "mac" end
+	end
+	if focus_value == nil or areas_file_changed or text ~= focus_text or blocked ~= focus_blocked then
+		focus_text, focus_blocked = text, blocked
 		local focus = Areas.focus(text, reg)
 		local raw = if text ~= nil then J.decode(text) else nil
-		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw = nil end
+		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw, source = nil, nil end
 		local by, at = J.get(raw, "by"), J.number(J.get(raw, "at"))
 		local direct, unknown = nil, {}
 		local names = J.get(raw, "areas")
@@ -233,7 +251,7 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?)
 			known = Areas.known(text), looks = Areas.looks(text),
 			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,
-			direct = direct, unknown = unknown, source = raw ~= nil,
+			direct = direct, unknown = unknown, source = source, blocked = blocked,
 		}
 	end
 	F.current = { areas = areas, focus = focus_value, areas_file = key, home = home, reg = reg }

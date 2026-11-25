@@ -111,8 +111,9 @@ local function button(key: string, class: string, title: string, act: string, ki
 end
 
 -- A layer's row: its switch (check, icon, name), then its pen while it is
--- on. A div, not a button: Tern's `drag` starts from neither a button nor a
--- field. The pen is a button, so a drag from it does nothing.
+-- on, then its grip (Tern's `grip` icon: it says the row drags). A div,
+-- not a button: Tern's `drag` starts from neither a button nor a field.
+-- The pen is a button, so a drag from it does nothing.
 local function line(layer: any): any
 	local title = (if layer.on then "Turn off " else "Turn on ") .. layer.label .. ": " .. layer.title
 	local kids: { any } = {
@@ -125,6 +126,7 @@ local function line(layer: any): any
 	if layer.on then
 		table.insert(kids, button("e", "ar-vm-b", layer.label .. " sheet", "layer-edit=" .. layer.name, { U.icon("pen") }))
 	end
+	table.insert(kids, U.el("span", { key = "g", class = "ar-vm-grip", attrs = { ["aria-hidden"] = "true" } }, { U.icon("grip") }))
 	return U.div("ar-vm-line", kids, layer.name)
 end
 
@@ -148,7 +150,7 @@ local function layers(ctx: any): any
 	-- M.dragged turns the drop into a layer-view order.
 	ctx.ui.vm_drag_ids = ids
 	local kids: { any } = {
-		U.div("ar-vm-head", { pivot_seg(ctx) }, "head"),
+		U.div("ar-vm-head", { U.text("ar-vm-gl", "Group by:", "gl"), pivot_seg(ctx) }, "head"),
 		U.el("div", { key = "list", class = "ar-vm-list", drag = "vm-drag" }, rows),
 	}
 	return U.div("ar-vm-sec is-layers", kids, "layers")

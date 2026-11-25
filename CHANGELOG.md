@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.231.0
+
+- **The view menu names its toggle and marks the rows that drag.** A
+  "Group by:" label now sits before the project / layer toggle at the head
+  of **Layers**, and each layer row ends with Tern's grip dots, so you can
+  see that it drags. The iPhone app now has drag too.
+
 ## Changes in 0.230.0
 
 - **Simul keeps its areas and Focus files in its own folders.** Areas are

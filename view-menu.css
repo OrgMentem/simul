@@ -52,6 +52,7 @@
 .ar-vm-pv.is-on { background: var(--ar-sel); color: var(--t1); }
 .ar-vm-pv .sf-icon { flex: none; width: 13px; height: 13px; }
 .ar-vm-pivot:hover .ar-vm-pv:not(.is-on) { color: var(--t1); }
+.ar-vm-gl { flex: none; color: var(--t3); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
 /* The chip ends the grid's head, as a line-order chip ends a layer card's head. */
 .ar-keep-inner > .ar-grid-sort { position: relative; z-index: 3; display: flex; flex: none; order: -1; justify-content: flex-end; width: 100%; min-width: 0; margin-bottom: -6px; }
 .ar-grid-sort > .ar-vm-lorder.ar-vm-lorder { max-width: 100%; margin-right: 0; }
@@ -65,6 +66,9 @@
 .ar-app .ar-vm-row.is-on { color: var(--t1); }
 .ar-vm-row > .sf-icon { flex: none; width: 15px; height: 15px; color: var(--t3); }
 .ar-vm-row.is-on > .sf-icon { color: var(--t2); }
+/* The grip says the row drags (Tern's `grip` icon, quiet ink). */
+.ar-vm-grip { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 100%; margin-right: 2px; color: var(--t3); }
+.ar-vm-grip .sf-icon { width: 14px; height: 14px; }
 .ar-vm-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-app .ar-vm-b.ar-vm-b { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: none; color: var(--t2); }
 .ar-vm-b .sf-icon { width: 14px; height: 14px; }

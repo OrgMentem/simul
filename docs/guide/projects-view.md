@@ -137,12 +137,13 @@ the eye puts the keyboard away and keeps your query.
 **Layers** lists the layers in their order. Select a layer's name to turn it
 on or off; a check marks the layers that are on. Agents is on until you
 turn it off. To change the order, press and drag a layer to its new place
-(on a phone, touch and hold, then drag). The pen is not a handle. The one
+(on a phone, touch and hold, then drag). The dots at the right end of each
+row show that the row drags. The pen is not a handle. The one
 order sets the widgets beside the name, the agent lines and rows on a
 project card, and the cards by layer. To give the widgets beside the name
 an order of their own, use the [layout file](../reference/layout-file.md).
 
-Use the pivot at the head of **Layers** to switch between
+Use the **Group by:** toggle at the head of **Layers** to switch between
 [cards by project and cards by layer](#cards-by-project-or-by-layer).
 The sort chip sits on what it sorts: one above the project grid, or one on
 each layer card for its own lines.

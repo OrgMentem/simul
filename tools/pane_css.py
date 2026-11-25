@@ -31,7 +31,7 @@ combinator after the region, a nested `&` outside a region rule) has no copy.
 import re
 import sys
 
-ROOTS = ("ar-app", "ar-dock", "ar-scrim", "ar-sheet-layer")
+ROOTS = ("ar-app", "ar-dock", "ar-sheet-layer")
 WIDTH = re.compile(r"^\(\s*max-width:\s*(\d+)px\s*\)$")
 
 

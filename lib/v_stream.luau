@@ -566,8 +566,7 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 	-- A tap inside stays inside (lib/pop.luau); the roster keeps the open
 	-- card's HUD only while it draws.
 	panel.p.actions = { click = "pop-stay" }
-	local drawn: any = ctx
-	drawn.hud_drawn = detail.pane
+	ctx.ui.hud_drawn = detail.pane
 	return panel
 end
 

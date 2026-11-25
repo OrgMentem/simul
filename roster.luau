@@ -3090,10 +3090,9 @@ end
 -- `brief` (a new agent): the message the form starts with; nothing is sent.
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, brief: string?)
 	local ui = roster.ui
-	-- A sheet replaces any open popover (lib/pop.luau).
-	if require("./lib/pop").open_kind(ui) then
-		require("./lib/pop").close_all(ui)
-	end
+	-- A sheet replaces any open popover (lib/pop.luau); a project page keeps
+	-- its unsaved appearance draft under it.
+	require("./lib/pop").close_all(ui, true)
 	if kind == "new" and ui.page and ui.page.edit then
 		notice(roster, "Save or cancel the project appearance first.")
 		return
@@ -4819,7 +4818,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	local ui = roster.ui
 	-- Taps outside a popover are filtered at the event boundary
 	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
-	if act == "pop-stay" then return end
+	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
+	-- behind one) do nothing more: lib/pop.luau `outside` closed it already.
+	if act == "pop-stay" or act == "pop-close" then return end
 	require("./lib/pop").before(ui, act, value)
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
@@ -6374,11 +6375,14 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- popover (lib/pop.luau); drags and wheels still scroll the content.
 	-- A HUD card whose pill no longer draws (its turn finished, its agent
 	-- moved, its jobs ended) must not take the next tap or come back later.
+	-- lib/v_stream.luau records on `ui` (shared by a crew member's copy of
+	-- ctx) the pane whose HUD card drew in this render.
 	if ui.picks then
 		for pane in ui.picks do
-			if pane ~= (ctx :: any).hud_drawn then ui.picks[pane] = nil end
+			if pane ~= ui.hud_drawn then ui.picks[pane] = nil end
 		end
 	end
+	ui.hud_drawn = nil
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	return U.node("col", nil, { app })
 end
@@ -6797,9 +6801,12 @@ tern.block.define("roster", {
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		if ev.ev == "action" then require("./lib/cursor_mark").hide(roster.ui) end
 		-- A tap outside the open popover only closes it (lib/pop.luau).
+		local was = require("./lib/pop").open_kind(roster.ui)
 		if require("./lib/pop").outside(roster.ui, ev) then
 			roster.tap = nil
-			if ev.ev == "focus" then queue_frame(roster, nil, "main.app") end
+			-- A cancelled palette lets go of its title field too, so the next
+			-- tap on the title focuses it again.
+			if ev.ev == "focus" or was == "palette" then queue_frame(roster, nil, "main.app") end
 			cx:render()
 			return
 		end

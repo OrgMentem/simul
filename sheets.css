@@ -671,7 +671,6 @@
 @media (max-height: 500px) {
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-sheet-layer .sf-ov-head { padding: 8px 12px; }
-		& .ar-sheet-layer .sf-ov-meta { display: none; }
 		& .ar-sheet-layer .sf-ov-body { overflow-y: auto; padding-bottom: 24px; scroll-padding-bottom: 24px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 		& .ar-pref-content { flex: none; overflow: visible; }
 		& .ar-pref-scroll { flex: none; overflow: visible; padding-bottom: 0; mask-image: none; }

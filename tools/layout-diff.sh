@@ -249,10 +249,10 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 		# The Mac client can clamp the window to its 720 px minimum width.
 		t size "$width" "$height" >/dev/null
 	fi
-	wait_for '.ar-sheet.is-keys' '.count == 1'
+	wait_for '.ar-sheet-layer.is-keys' '.count == 1'
 	dump keys
-	t click '.ar-sheet.is-keys .ar-btn'
-	wait_for '.ar-sheet.is-keys' '.count == 0'
+	t click '.ar-sheet-layer.is-keys .ar-sheet-f .ar-btn'
+	wait_for '.ar-sheet-layer.is-keys' '.count == 0'
 
 	if [ "$phone" = on ]; then
 		t click '.ar-row-lane'

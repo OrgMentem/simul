@@ -9,7 +9,7 @@
 -- (lib/info.luau) is a tip, not a popover, and keeps its own rule.
 local Pop = {}
 
-function Pop.open_kind(ui: any): string?
+local function raw_kind(ui: any): string?
 	if ui.layer_edit or ui.layers_open then return "view" end
 	if ui.vm_sort_open then return "projects" end
 	if ui.vm_lines_open then return "lines" end
@@ -18,10 +18,20 @@ function Pop.open_kind(ui: any): string?
 	return nil
 end
 
-function Pop.close_all(ui: any)
+-- The popover that takes taps and esc; none while a sheet or the marked
+-- pop-out is up (the layer above owns the input then).
+function Pop.open_kind(ui: any): string?
+	if ui.sheet ~= nil or ui.ask_pop ~= nil then return nil end
+	return raw_kind(ui)
+end
+
+-- `keep_draft`: a sheet over a project page keeps its unsaved appearance
+-- draft (the palette comes back when the sheet closes); every other close
+-- discards it, never saves it.
+function Pop.close_all(ui: any, keep_draft: boolean?)
 	ui.layers_open, ui.layer_edit, ui.focus_panel, ui.focus_cursor = nil, nil, nil, nil
 	ui.vm_sort_open, ui.vm_lines_open, ui.picks, ui.info = nil, nil, nil, nil
-	if ui.page then ui.page.edit = nil end -- Discard the appearance draft, never save it.
+	if ui.page and not keep_draft then ui.page.edit = nil end
 end
 
 -- Keep the state to one popover whose trigger still draws in this view
@@ -29,14 +39,14 @@ end
 -- none behind that would take the next tap).
 function Pop.prepare(ui: any)
 	if ui.sheet or ui.ask_pop then
-		if Pop.open_kind(ui) then Pop.close_all(ui) end
+		if raw_kind(ui) then Pop.close_all(ui, true) end
 		return
 	end
 	if ui.view ~= "projects" or ui.page or ui.pivot == "layer" then ui.vm_sort_open = nil end
 	if ui.view ~= "projects" or ui.page or ui.pivot ~= "layer" then ui.vm_lines_open = nil end
 	if ui.layers_open or ui.layer_edit then ui.vm_sort_open, ui.vm_lines_open = nil, nil end
 	if ui.page and ui.page.edit then ui.layers_open, ui.layer_edit, ui.focus_panel, ui.focus_cursor = nil, nil, nil, nil end
-	if ui.picks and Pop.open_kind(ui) ~= "hud" then ui.picks = nil end
+	if ui.picks and raw_kind(ui) ~= "hud" then ui.picks = nil end
 end
 
 local function trigger(act: string?, value: any): string?
@@ -72,8 +82,21 @@ function Pop.outside(ui: any, ev: any): boolean
 	local id = ev.id or ""
 	if ev.ev == "focus" and id == "main.app" then return false end
 	if trigger(ev.act, ev.value) then return false end
-	if kind == "palette" and (string.find(id, ".pg.head.appearance", 1, true) or string.find(id, ".pg.head.title.", 1, true)) then return false end
-	if kind == "view" and (string.match(id, "%.vm%.") or string.match(id, "%.vm$") or ui.focus_panel and id == require("./search").ROW) then return false end
+	-- The palette's head bar (mark, title field, Save, Cancel) is its own.
+	if kind == "palette" and (string.find(id, ".pg.head.", 1, true) or string.sub(id, -8) == ".pg.head") then return false end
+	if kind == "view" then
+		if string.match(id, "%.vm%.") or string.match(id, "%.vm$") then return false end
+		-- The areas' acts are the menu's own wherever they come from (the
+		-- Mac dock's hints send them too).
+		local act = ev.act or ""
+		if string.sub(act, 1, 3) == "fc-" or string.sub(act, 1, 6) == "focus-" then return false end
+		if ev.ev == "focus" and id == require("./search").ROW then
+			-- Areas opened from find (⇥) keep find; a tap on find otherwise
+			-- closes the menu and still focuses find.
+			if not ui.focus_panel then Pop.close_all(ui) end
+			return false
+		end
+	end
 	if (kind == "lines" or kind == "projects") and (string.match(id, "%.sortpop%.") or string.match(id, "%.sortpop$")) then return false end
 	if kind == "hud" and string.find(id, ".pillbox.hc", 1, true) then return false end
 	Pop.close_all(ui)

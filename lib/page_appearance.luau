@@ -96,7 +96,7 @@ local function choice(key: string, label: string, class: string, selected: boole
 	}, { child })
 end
 
-local KINDS = { { "initial", "Initial" }, { "icon", "Icon" }, { "file", "File" } }
+local KINDS = { { "initial", "Initial", "type" }, { "icon", "Icon", "grid" }, { "file", "File", "image" } }
 
 -- Offer files the roster has actually loaded, never placeholders or sample art.
 local function file_choices(ctx: C.ViewCtx, edit: any): any?
@@ -121,34 +121,45 @@ local function file_choices(ctx: C.ViewCtx, edit: any): any?
 	return if #items > 0 then U.div("ar-pg-logos", items, "logos") else nil
 end
 
+-- The view menu's look (0.235.0; user, 2026-11-25, design B of the palette
+-- prototype): the kinds are its tab strip at the foot, and the box keeps one
+-- height for every kind (page.css), so the tabs never move under the finger.
 local function palette(page: C.PageUi, ctx: C.ViewCtx, issue: string?): any
 	local edit = page.edit
 	local kinds = {}
 	for _, kind in KINDS do
-		table.insert(kinds, choice(kind[1], kind[2], "ar-pg-kind", kind[1] == edit.kind, "page-kind=" .. kind[1], U.text("ar-btn-l", kind[2])))
+		table.insert(kinds, choice(kind[1], kind[2], "ar-pg-kind", kind[1] == edit.kind, "page-kind=" .. kind[1],
+			U.div("ar-pg-kind-in", { U.icon(kind[3]), U.text("ar-btn-l", kind[2], "l") }, "in")))
 	end
-	local rows = { U.div("ar-pg-kinds", kinds, "kinds") }
+	local rows = {}
 	if edit.kind == "file" then
 		local logos = file_choices(ctx, edit)
 		if logos then table.insert(rows, logos) end
 		table.insert(rows, U.div("ar-field ar-pg-f ar-pg-path" .. (if edit.field == "path" then " is-active" else " ar-pg-no-caret"), {
 			editor(edit.path, edit.path.text, "/path/to/logo.png", "PNG file path", 4),
 		}, "path"))
+	elseif edit.kind == "initial" then
+		-- The mark itself in each colour, two rows of four: the room Icon's symbols take.
+		local tiles = {}
+		for n = 1, 8 do
+			table.insert(tiles, choice("c" .. n, "Colour " .. n, "ar-pg-sw ar-pg-tile is-c" .. n, n == edit.color, "page-colour=" .. n,
+				U.mark(page.name, trim(edit.title.text), "initial")))
+		end
+		table.insert(rows, U.div("ar-pg-colours ar-pg-tiles", tiles, "colours"))
 	else
 		local swatches = {}
 		for n = 1, 8 do
 			table.insert(swatches, choice("c" .. n, "Colour " .. n, "ar-pg-sw is-c" .. n, n == edit.color, "page-colour=" .. n, U.el("span", { class = "ar-pg-dot" })))
 		end
-		table.insert(rows, U.div("ar-pg-colours", { U.text("ar-pg-sn", "Colour"), U.div("ar-pg-sws", swatches, "swatches") }, "colours"))
-		if edit.kind == "icon" then
-			local symbols = {}
-			for _, icon in Mark.icons do
-				table.insert(symbols, choice(icon[1], icon[2], "ar-pg-symbol", icon[1] == edit.icon, "page-icon=" .. icon[1], Mark.glyph(U, icon[1])))
-			end
-			table.insert(rows, U.div("ar-pg-grid", symbols, "grid"))
+		table.insert(rows, U.div("ar-pg-colours", { U.div("ar-pg-sws", swatches, "swatches") }, "colours"))
+		local symbols = {}
+		for _, icon in Mark.icons do
+			table.insert(symbols, choice(icon[1], icon[2], "ar-pg-symbol", icon[1] == edit.icon, "page-icon=" .. icon[1], Mark.glyph(U, icon[1])))
 		end
+		table.insert(rows, U.div("ar-pg-grid", symbols, "grid"))
 	end
 	if issue then table.insert(rows, U.text("ar-pg-error", issue, "error")) end
+	table.insert(rows, U.div("ar-pg-kinds", kinds, "kinds"))
 	local box = U.div("ar-pg-appearance", rows, "appearance")
 	box.p.actions = { click = "pop-stay" } -- a tap inside stays inside (lib/pop.luau)
 	return box

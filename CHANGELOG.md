@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.236.0
+
+The project palette takes the view menu's look (user, 2026-11-25: "the
+project rename sheet has styling different to other similar screens",
+then design B of the `prototype/page-palette` sandbox).
+
+- **Initial, Icon and File are the view menu's tab strip, at the
+  palette's foot**, with an icon each and the accent tint for the open
+  one (was a black tab on top).
+- **The palette keeps one height for every kind**, so the tabs never move
+  under the finger (they jumped 80 px on the Mac). Initial uses the room
+  to show the mark in each of the eight colours.
+- The chosen colour, symbol and logo show the accent tint, not a ring; the
+  `Colour` label is gone.
+
 ## Changes in 0.235.0
 
 A reload keeps your All or Choose (user, 2026-11-25: "persist choose

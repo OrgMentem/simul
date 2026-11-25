@@ -8,7 +8,7 @@
 .ar-pg-mark{display:flex;align-items:center;gap:3px;flex:none;height:40px}
 .ar-pg-mark>.sf-icon{color:var(--t3)}
 .ar-pg-back{flex:none}
-.ar-pg-mark .ar-ptile,.ar-pg-mark .sf-image,.ar-pg-mark .sf-img-frame{width:30px;height:30px;border-radius:8px;font:600 15px var(--sans)}
+.ar-pg-mark .ar-ptile,.ar-pg-mark .sf-image,.ar-pg-mark .sf-img-frame,.ar-pg-tile .ar-ptile{width:30px;height:30px;border-radius:8px;font:600 15px var(--sans)}
 .ar-pg-title{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;max-width:100%}
 .ar-pg-title .ar-pg-title-field{flex:1 1 180px;width:180px;min-width:0}
 .ar-pg-title-field:not(.is-active){display:flex;flex-direction:row;align-items:center;gap:6px}
@@ -59,28 +59,27 @@
 .ar-pg-ct{flex:1 1 auto;min-width:0;font-size:12.5px;color:var(--t2)}
 .ar-pg-cd{flex:none;font:12px var(--mono);color:var(--t1)}
 .ar-pg-chip{display:inline-flex;align-items:center;flex:none;height:19px;padding:0 6px;border-radius:6px;background:var(--chip-bg);font-size:11px;color:var(--sf-c-accent)}
-/* The header sits at the foot (like every other screen); the palette rises from it, outside the page scroller. */
-.ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:304px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:5px;border:1px solid var(--l2);border-radius:var(--ar-rc);background:rgb(from var(--tv-bg) r g b / 100%)}
+/* The header sits at the foot (like every other screen); the palette rises from it, outside the page scroller. It takes the view menu's look (view-menu.css): its padding, its tab strip at the foot, the accent tint for what is chosen. One height for every kind (Icon's, measured), so the tabs never move. */
+.ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:340px;min-height:178px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--l2);border-radius:var(--ar-rc);background:rgb(from var(--tv-bg) r g b / 100%)}
 .ar-pg-kinds,.ar-pg-colours,.ar-pg-sws,.ar-pg-logos,.ar-pg-grid{display:flex;align-items:center}
-.ar-pg-kinds{gap:2px;padding:3px;border-radius:8px;background:var(--l1)}
-.ar-pg-grid{flex-wrap:wrap}
-.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo{display:flex;align-items:center;justify-content:center;border-radius:6px}
-.ar-pg-kind{flex:1 1 0;height:32px}
-.ar-pg .ar-pg-kind.is-on{background:var(--tv-bg);font-weight:600}
-.ar-pg-colours{gap:5px;padding:0 3px}
+.ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--ar-ri);background:var(--well)}
+.ar-pg-grid,.ar-pg-tiles{flex-wrap:wrap}
+.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo{display:flex;align-items:center;justify-content:center;border-radius:var(--ar-ri)}
+.ar-pg .ar-pg-kind{flex:1 1 0;min-width:0;height:100%;padding:0 10px;border-radius:8px;color:var(--t2);font:500 13px/1 var(--sans)}
+.ar-pg-kind-in{display:flex;align-items:center;gap:7px}
 .ar-pg-sws{flex:1;min-width:0}
 .ar-pg-sw{flex:1 1 0;min-width:0;height:32px}
 .ar-pg-dot{width:16px;height:16px;border-radius:50%;background:color-mix(in srgb,var(--ar-tile) 32%,transparent)}
-.ar-pg-sw.is-on,.ar-pg-logo.is-on{box-shadow:inset 0 0 0 2px var(--accent)}
+.ar-pg .ar-pg-tile{flex:0 0 25%;height:56px}
 .ar-pg-symbol,.ar-pg-logo{flex:0 0 16.666%;height:38px}
-.ar-pg .ar-pg-symbol.is-on{background:var(--l2);box-shadow:inset 0 0 0 1px var(--t3)}
-.ar-pg-appearance button:hover{background:var(--l1)}
+.ar-pg .ar-pg-appearance :is(.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo).is-on{background:var(--ar-sel);color:var(--t1)}
+.ar-pg .ar-pg-appearance button:not(.is-on):hover{background:var(--sf-shade)}
 .ar-pg .ar-pg-symbol .sf-icon{width:18px;height:18px}
 .ar-pg-logo .sf-image,.ar-pg-logo .sf-img-frame{width:26px;height:26px;border-radius:5px;pointer-events:none}
 .ar-pg-error{padding:2px 4px;font:12px var(--sans);color:var(--sf-c-error)}
 .ar-pg-f .ar-set-preview{min-height:0}
 .ar-pg-f.ar-pref-field:not(.is-active) .sf-editor{inset:0}
-.ar-pg-mark .ar-ptile:not(.is-logo){background:color-mix(in srgb,var(--ar-tile) 32%,transparent)}
+:is(.ar-pg-mark,.ar-pg-tile) .ar-ptile:not(.is-logo){background:color-mix(in srgb,var(--ar-tile) 32%,transparent)}
 .ar-pg-seg:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8){background:var(--ar-tile)}
 .ar-pg-g1{flex:1 1 0}.ar-pg-g2{flex:2 1 0}.ar-pg-g3{flex:3 1 0}.ar-pg-g4{flex:4 1 0}.ar-pg-g5{flex:5 1 0}.ar-pg-g6{flex:6 1 0}.ar-pg-g7{flex:7 1 0}.ar-pg-g8{flex:8 1 0}.ar-pg-g9{flex:9 1 0}.ar-pg-g10{flex:10 1 0}.ar-pg-g11{flex:11 1 0}.ar-pg-g12{flex:12 1 0}.ar-pg-g13{flex:13 1 0}.ar-pg-g14{flex:14 1 0}.ar-pg-g15{flex:15 1 0}.ar-pg-g16{flex:16 1 0}.ar-pg-g17{flex:17 1 0}.ar-pg-g18{flex:18 1 0}.ar-pg-g19{flex:19 1 0}.ar-pg-g20{flex:20 1 0}.ar-pg-g21{flex:21 1 0}.ar-pg-g22{flex:22 1 0}.ar-pg-g23{flex:23 1 0}.ar-pg-g24{flex:24 1 0}.ar-pg-g25{flex:25 1 0}.ar-pg-g26{flex:26 1 0}.ar-pg-g27{flex:27 1 0}.ar-pg-g28{flex:28 1 0}.ar-pg-g29{flex:29 1 0}.ar-pg-g30{flex:30 1 0}.ar-pg-g31{flex:31 1 0}.ar-pg-g32{flex:32 1 0}.ar-pg-g33{flex:33 1 0}.ar-pg-g34{flex:34 1 0}.ar-pg-g35{flex:35 1 0}.ar-pg-g36{flex:36 1 0}.ar-pg-g37{flex:37 1 0}.ar-pg-g38{flex:38 1 0}.ar-pg-g39{flex:39 1 0}.ar-pg-g40{flex:40 1 0}.ar-pg-g41{flex:41 1 0}.ar-pg-g42{flex:42 1 0}.ar-pg-g43{flex:43 1 0}.ar-pg-g44{flex:44 1 0}.ar-pg-g45{flex:45 1 0}.ar-pg-g46{flex:46 1 0}.ar-pg-g47{flex:47 1 0}.ar-pg-g48{flex:48 1 0}.ar-pg-g49{flex:49 1 0}.ar-pg-g50{flex:50 1 0}
 @media (max-width:900px){.ar-pg-cols{flex-direction:column;align-items:stretch}.ar-pg-main,.ar-pg-side{flex:none}}
@@ -97,13 +96,18 @@
 	.ar-pg-head.is-editing .ar-pg-fill{display:none}
 	.ar-pg-title-field{min-height:40px}
 	.ar-pg .ar-pg-head .ar-pg-title button{width:40px;height:40px}
-	.ar-pg-appearance{max-width:342px}
-	.ar-pg-kind,.ar-pg-symbol,.ar-pg-logo,.ar-pg-sw{height:44px}
+	.ar-pg-appearance{max-width:none;min-height:214px;padding:10px}
+	.ar-pg-symbol,.ar-pg-logo,.ar-pg-sw{height:44px}
+	.ar-pg-kinds{height:48px}
+	.ar-pg .ar-pg-kind{font-size:14px}
+	.ar-pg .ar-pg-tile{height:68px}
+	.ar-pg-tile .ar-ptile{width:36px;height:36px;border-radius:10px;font-size:17px}
 }
 @media(max-height:500px){
 	/* The page scrolls as one block here (no scroller to mask): the bar sticks to its foot, blurred, under an edge that fades the page out above it. Tern draws no masked backdrop blur, so the edge fades a tint. */
 	.ar-pg-head{height:48px;position:sticky;bottom:0;z-index:2;background:rgb(from var(--page) r g b / 72%);backdrop-filter:blur(12px)}
 	.ar-pg-head::before{content:'';position:absolute;left:0;right:0;bottom:100%;height:24px;background:linear-gradient(180deg,transparent,rgb(from var(--page) r g b / 72%));pointer-events:none}
 	.ar-pg-scroll{mask-image:none;-webkit-mask-image:none}
-	.ar-pg-appearance{max-height:calc(100vh - 150px);overflow-y:auto}
+	.ar-pg-appearance{min-height:min(178px,calc(100vh - 150px));max-height:calc(100vh - 150px);overflow-y:auto}
+	.ar-pg-kinds{position:sticky;bottom:0;z-index:1}
 }

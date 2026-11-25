@@ -60,9 +60,13 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- assistant entries (tool calls and final text), user prompts, hidden
 -- messages as stubs of their kind, and an ask call's start as a stub
 -- (`tool_start`: omp's restore runs a pending ask again). A candidate longer
--- than the line cap is cut to cap + 1 bytes (`advance` stubs it); when the
--- candidates exceed the output cap the oldest are left out, except the last
--- todo result, which is kept whenever the read holds one.
+-- than the line cap is cut to cap + 1 bytes (`advance` stubs it); an
+-- assistant entry that holds an ask call (`ask_cap`) may take the output cap,
+-- since its form is what the card shows (2026-11-26: FAULTS's ask, a 75 KB
+-- entry of thinking and a form with tables, became a stub, and the card
+-- showed omp's clipped pills). When the candidates exceed the output cap the
+-- oldest are left out, except the last todo result, which is kept whenever
+-- the read holds one.
 local READER = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
@@ -101,7 +105,7 @@ else
 fi
 first_line=1
 if [ "$skip" = 1 ]; then first_line=2; fi
-head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
+head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" -v ask_cap="$out_cap" '
 index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 && index($0, "\"toolName\":\"ask\"") && match($0, /"toolCallId":"[^"]*"/) {
   print "{\"type\":\"tool_start\",\"toolName\":\"ask\"," substr($0, RSTART, RLENGTH) "}"
   next
@@ -121,7 +125,8 @@ index($0, "{\"type\":\"custom_message\"") == 1 {
 }
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"handoff\"") || index($0, "\"toolName\":\"spawn\""))) {
-  if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+  c = (index($0, "\"role\":\"assistant\"") && (index($0, "\"name\":\"ask\"") || index($0, "tool.ask("))) ? ask_cap : cap
+  if (length($0) > c) print substr($0, 1, c + 1); else print $0
   next
 }
 match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"developer\"" || substr($0, RSTART, RLENGTH) == "\"role\":\"custom\"") {
@@ -235,7 +240,12 @@ function Transcript.advance(stdout: string, size: number, state: ReadState): ({ 
 		end
 		local line = string.sub(stdout, at, newline - 1)
 		at = newline + 1
-		if #line > limit then
+		-- An ask call's entry may take the output cap (READER's `ask_cap`).
+		local cap = if #line > limit and string.find(line, '"role":"assistant"', 1, true)
+				and (string.find(line, '"name":"ask"', 1, true) or string.find(line, "tool.ask(", 1, true))
+			then C.TIME.progress_out_bytes
+			else limit
+		if #line > cap then
 			table.insert(lines, stub(string.sub(line, 1, 512)))
 		elseif line ~= "" then
 			table.insert(lines, line)

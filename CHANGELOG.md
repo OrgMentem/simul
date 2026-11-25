@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.251.2
+
+- **A long ask keeps its form on the card** (user, 2026-11-26, phone
+  shot of FAULTS: Question 2's options read "B. Show the replace…" and
+  "A. Keep the real te…"). The transcript reader cuts each line at 64 KiB,
+  and FAULTS's ask entry, thinking plus a form with two tables, was 75 KB.
+  It became a stub, so the card had no form and drew omp's folded pills,
+  which omp clips itself. An assistant entry that holds an ask call
+  (`"name":"ask"`, or `tool.ask(` in an eval cell) may now take the
+  output cap, 256 KiB, in the reader (`ask_cap`) and in
+  `Transcript.advance`. Checks: `line cap: an ask call's entry comes back
+  whole` (tests/reader.test.sh) and `ask context: an ask call's entry over
+  the line cap stays whole`.
+
 ## Changes in 0.251.1
 
 - **Answers, steers and recalls reach omp 19.2 again** (user, 2026-11-26:

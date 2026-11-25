@@ -132,6 +132,12 @@ printf '%s\n' "$A" >> "$f"
 reader "$f" -1 - $big 200 262144
 check "line cap: a long line comes back cut to cap + 1 bytes" '[ "$(sed -n 2p "$tmp/body" | wc -c | tr -d " ")" = 202 ] && [ "$(wc -l < "$tmp/body" | tr -d " ")" = 3 ]'
 check "line cap: the lines around it are whole" '[ "$(sed -n 1p "$tmp/body")" = "$U" ] && [ "$(sed -n 3p "$tmp/body")" = "$A" ]'
+# An assistant entry that holds an ask call may take the output cap: its form
+# is what the card shows (2026-11-26, a 75 KB ask entry became a stub).
+ASK_BIG='{"type":"message","id":"ab","message":{"role":"assistant","content":[{"type":"thinking","thinking":"'"$(head -c 600 /dev/zero | tr '\0' t)"'"},{"type":"toolCall","id":"a1","name":"ask","arguments":{"html":"<form></form>"}}]}}'
+printf '%s\n' "$ASK_BIG" > "$f"
+reader "$f" -1 - $big 200 262144
+check "line cap: an ask call's entry comes back whole" 'body_is "$ASK_BIG"'
 
 # Over the output cap: the newest candidates, and the last todo result in front.
 { printf '%s\n' "$T"; numbered 60; } > "$f"

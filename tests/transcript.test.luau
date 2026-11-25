@@ -2059,6 +2059,12 @@ do
 		5000000, Transcript.start("/tmp/s.jsonl"))
 	check("ask context: a capped ask answer is told from another capped tool result",
 		stubs[1] == '{"gap":"answer"}' and stubs[2] == '{"gap":"line"}', show(stubs))
+	-- An ask call's entry over the line cap stays whole (its form is the
+	-- card's; 2026-11-26, FAULTS's 75 KB entry).
+	local long_ask = '{"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"' .. string.rep("t", cap)
+		.. '"},{"type":"toolCall","id":"a9","name":"ask","arguments":{"html":"<form></form>"}}]}}'
+	local kept = Transcript.advance("@@ 5000000 1:2 5000000 0 0\n" .. long_ask .. "\n", 5000000, Transcript.start("/tmp/s.jsonl"))
+	check("ask context: an ask call's entry over the line cap stays whole", kept[1] == long_ask, show(#(kept[1] or "")))
 	facts = Transcript.parse(pane, {
 		res("a5", "ask"),
 		msg({ text("Kept over a long result."), call("g0", "bash", { command = "true" }) }),

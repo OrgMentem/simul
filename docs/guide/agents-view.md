@@ -13,7 +13,7 @@ or choose **? keys** for the [keyboard reference](../reference/keys.md).
 A note at the top tells you when another window has an agent that needs you.
 If the window is open, open Simul there. If it is closed, click the note to find its agents.
 `The bar follows window 2` tells you which window supplies the bar item.
-To include those agents here, use [**Settings → General → List the agents of every Tern window**](settings.md).
+To include those agents here, use [**Settings → Display → List the agents of every Tern window**](settings.md#display).
 
 ## Read the lanes
 
@@ -51,7 +51,7 @@ Choose **×** (`x`) to close the agent. Confirm before stopping a working turn;
 for other agents, **Undo** (`u` or `⌘Z`) restores recent closes, newest first, within six seconds.
 
 Click a lane name to move the cursor there. The highlighted card receives your keystrokes.
-[**Settings → General → Active card**](settings.md) can mark it with a ring or dim the other cards.
+[**Settings → Display → Active card**](settings.md#display) can mark it with a ring or dim the other cards.
 
 ## Read a card
 
@@ -150,7 +150,7 @@ A wheel or trackpad scrolls the lane without opening a different card. Scroll ov
 With no field active, `⌥↑` and `⌥↓` scroll a page inside the card.
 
 Changes animate once. Reloading does not replay them. Reduced motion turns these animations off.
-To show only headers in the other lanes, turn on [**Settings → General → Headers only in other lanes while a card is open**](settings.md).
+To show only headers in the other lanes, turn on [**Settings → Display → Headers only in other lanes while a card is open**](settings.md#display).
 
 ### Read the rail
 
@@ -159,7 +159,7 @@ The wider accent pip marks the open card. Pips show order, not the screen positi
 In Needs you, a bright pip means you have not seen the card since it began waiting. Seen cards dim.
 Idle keeps its rail visible, with a gap between the warm and cold groups.
 
-[**Settings → General → Palette**](settings.md) changes the rail tones, the reason badges, and the project view's reason icons.
+[**Settings → Display → Palette**](settings.md#display) changes the rail tones, the reason badges, and the project view's reason icons.
 It also colours each mark that stands for one agent that needs you: a crew card's worker lamps and member tabs, and the lamps and reason words in the new-agent form.
 When the palette mutes that agent's reason, its mark uses the text colour, so it still stands apart from an idle agent.
 Lane counts and "needs you" totals keep the warning tone, because they count every kind.

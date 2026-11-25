@@ -19,7 +19,7 @@
 -- (`project_root`) and SIMUL_ROOTS. Until `editors.simul.seeded`
 -- is set, each of their folders that is no area's projects folder shows as a pending
 -- area (named after the folder, `"from": "seed"`), and the first write
--- (always a person's act in settings › Areas or the new-project step) adds
+-- (always a person's act in Settings › Projects or the new-project step) adds
 -- them under the same lock and sets `seeded` to 1. A area deleted after that
 -- never comes back. A areas file no program may write is never seeded.
 --

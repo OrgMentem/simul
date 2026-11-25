@@ -7,7 +7,7 @@ You can then choose how much context to carry into your next reply.
 
 ## Check whether idle compaction is on
 
-Open [**Settings → General → Idle compaction**](settings.md) in Simul (`,`).
+Open [**Settings → Replies → Idle compaction**](settings.md#cold-cache) in Simul (`,`).
 The row says **On** or **Off**. When it is on, the row shows omp's token threshold,
 timing, and preferred compaction method. A key explains the cache line.
 
@@ -146,7 +146,7 @@ Your message stays in the field. If Simul proceeds without asking, the row above
 
 ### When Simul asks
 
-Choose when Simul asks in [**Settings → General → Ask about the summary before you send**](settings.md#cache-and-compaction).
+Choose when Simul asks in [**Settings → Replies → Ask about the summary before you send**](settings.md#cold-cache).
 On **Review**, **Always follow the recommendation** accepts the current recommendation and selects **Never** for future sends.
 
 ## A cold agent without a summary
@@ -155,7 +155,7 @@ Open the cold warning to compare shake, snapcompact, compact, or handoff on the 
 There is no full context to restore from a summary. Each choice runs immediately; sending a reply never waits for the panel.
 Tap outside the panel, tap ×, or press Esc to close it.
 
-[**Settings → General → Cold cache warning**](settings.md) sets the price at which the warning appears.
+[**Settings → Replies → Cold cache warning**](settings.md#cold-cache) sets the price at which the warning appears.
 With no catalog price, the warning starts at 100K tokens. At least one choice must save 20% compared with sending as is.
 An undoable summary always offers choices, regardless of this setting.
 

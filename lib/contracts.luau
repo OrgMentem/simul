@@ -1524,9 +1524,10 @@ export type Settings = {
 	-- Whether a roster starts at "Follow Focus" and the window's export and
 	-- jumps take the Focus's areas (0.234.0; user, 2026-11-25: "build the
 	-- follow mac focus setting, on by default"). Off: Simul still reads the
-	-- Focus for Settings › Focus, but no view follows it; a roster starts at
-	-- "All" and keeps "All" or "Choose" across Focus changes
-	-- (lib/focus_view.luau). Nil reads as on.
+	-- Focus for the Focus table in Settings › Projects, but no view follows
+	-- it; a roster starts at "All" and keeps "All" or "Choose" across Focus
+	-- changes (lib/focus_view.luau). Nil reads as on. Since 0.244.0 the Areas
+	-- menu turns it (Follow Focus, Stop following Focus); Settings has no switch.
 	follow_focus: boolean?,
 	-- Which banners announce an agent while the roster is the focused pane of
 	-- the tab shown (0.173.0; user, 2026-11-19: "separate to two toggles, one

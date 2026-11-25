@@ -5,7 +5,7 @@ in a dialog, [answer the dialog](dialogs.md) instead. An exited or parked agent 
 
 1. Click the reply field or press `⇥` to type.
 2. Enter your message. Use `⇧⏎` for a new line or **×** to empty the field.
-3. Press `⌘⏎` or choose **Send**. For plain Return, see [**Settings → General → Return key**](settings.md).
+3. Press `⌘⏎` or choose **Send**. For plain Return, see [**Settings → Replies → Return key**](settings.md#replies).
 
 Each agent keeps its own draft when you move to another card. A mark on the card shows it has a draft.
 
@@ -96,7 +96,7 @@ Sending another reply from the card closes omp's BTW history sheet in its pane w
 ## Marks on a reply
 
 On a finished turn, a mark shows where the agent asks you to decide, answer or act.
-Enable [**Settings → General → Mark what the agent asks**](settings.md) to see marks.
+Enable [**Settings → Replies → Mark what the agent asks**](settings.md#replies) to see marks.
 They need the [classifier](../decides/index.md); a turn that uses phrase rules has no marks.
 
 --8<-- "docs/assets/diagrams/marks.svg"
@@ -157,7 +157,7 @@ An empty answer does not count. Edit the lines directly to change your answers. 
 
 Quick replies send without replacing your draft. On a card that is not working, `⌃1` to `⌃4` send the first four
 configured actions, even while you type. The shortcuts never select an option or send **done**.
-Change the buttons, their order, their prompts and when they appear in [**Settings → Replies**](settings.md).
+Change the buttons, their order, their prompts and when they appear in [**Settings → Replies → Quick actions**](settings.md#quick-actions).
 
 --8<-- "docs/assets/diagrams/quick.svg"
 

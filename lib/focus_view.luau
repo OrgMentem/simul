@@ -40,10 +40,12 @@
 -- The override's existing lifetime clears this memory too. Never keep a
 -- second view in ui, and never include no-area or stale areas file names.
 -- 2026-11-25 (0.234.0): the follow_focus setting (Contracts.Settings), on
--- by default. Off, nil means All, "Follow Focus" is no choice, `e` swaps
--- All and Choose (Choose takes the set All remembered), and the identity
--- leaves out the Focus, so All and Choose last until the setting comes
--- back on. Turning it on or off ends any override.
+-- by default. Off, nil means All, `e` swaps All and Choose (Choose takes the
+-- set All remembered), and the identity leaves out the Focus, so All and
+-- Choose last until the setting comes back on. Turning it on or off ends any
+-- override. Since 0.244.0 the Areas menu alone turns it: "Stop following
+-- Focus" off, and "Follow Focus" on (roster.luau turns the setting on before
+-- V.change, which refuses a follow while it is off).
 -- A Focus change that ends All or Choose while following is on keeps it in
 -- `roster.focus_ended` (memory only, like the override), so the Areas menu
 -- can offer "Stop following Focus" and V.stop can give that view back
@@ -165,6 +167,7 @@ function V.change(roster: any, act: string, name: string?): boolean
 	if roster.focus_view == nil then return false end
 	roster.focus_ended = nil
 	if act == "focus-follow" then
+		-- The roster turns following on first (Settings has no switch).
 		if not V.following(roster) then return false end
 		roster.focus_override = nil
 	elseif act == "focus-all" or (act == "focus-toggle-all" and roster.focus_view.kind ~= "all") then

@@ -27,11 +27,11 @@ Cards show elapsed time as `now`, `3m`, `2h`, or `3d`, for example.
 The name comes from the pane title, then the program name, then the project.
 
 Tern announces agents you are not looking at; Simul adds no other notice.
-Choose which banners appear on Simul in [**Settings → General**](settings.md).
+Choose which banners appear on Simul in [**Settings → Alerts**](settings.md#alerts).
 
 ## Sound
 
-Turn on [**Settings → General → Sound when an agent needs you**](settings.md)
+Turn on [**Settings → Alerts → Sound when an agent needs you**](settings.md#alerts)
 to hear when an agent starts waiting or ends a turn. Simul skips the focused
 pane and any pane Tern has already announced. Only one window plays the sound.
 

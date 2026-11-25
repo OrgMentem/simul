@@ -437,9 +437,9 @@ function Cases.boundaries(R)
 	u.view="projects"; u.layers={repos=true,git=true}
 	R.look(r)
 	check("the old Repos chip alone does not request discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
-	u.sheet=Route.sheet("settings"); Route.extra(u.sheet).page=3
+	u.sheet=Route.sheet("settings"); Route.extra(u.sheet).page=4
 	R.look(r)
-	check("Areas requests all discovered repositories even with active focus",Layers.wanted().repos and #R.ctx(r).layers.repos==3)
+	check("Settings › Projects (its areas) requests all discovered repositories even with active focus",Layers.wanted().repos and #R.ctx(r).layers.repos==3)
 	local actions=#r.outbox
 	act(r,"bx-start")
 	local setup=Route.extra(u.sheet).form
@@ -887,6 +887,11 @@ function Cases.override_actions(R)
 		kept=reload(off,scene("Personal"))
 		check("with Follow Focus off a reload keeps Choose across a Focus change",kept.focus_view.kind=="choose"
 			and kept.focus_view.areas[1]=="pim" and kept.focus_ended==nil)
+		-- 0.244.0: Settings has no Follow Focus switch; the Areas menu's Follow
+		-- Focus turns following on again.
+		R.perform(off,"focus-follow",nil,nil,nil)
+		check("Follow Focus with following off turns it on and follows",off.settings.follow_focus==true
+			and off.focus_view~=nil and off.focus_view.kind=="follow" and off.focus_override==nil)
 		H.values.settings=before_settings
 	end
 	local settings=H.values.settings

@@ -126,8 +126,6 @@
 .ar-fc-ended { display: flex; flex: none; align-items: center; gap: 8px; margin: 6px; padding: 8px 8px 8px 10px; border-radius: var(--ar-ri); background: rgb(from var(--ar-primary) r g b / 14%); font: 12px/1.35 var(--sans); }
 .ar-fc-et { flex: 1 1 0; min-width: 0; color: var(--t2); }
 .ar-fc-ended .ar-fc-stop { margin: 0; }
-/* Settings › Focus: the follow_focus row over the source line. */
-.ar-fmap-follow { margin-bottom: 10px; }
 .ar-app .ar-fc-row.ar-fc-row { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--ar-ri); color: var(--t1); font: 14px/1 var(--sans); text-align: left; }
 .ar-fc-row + .ar-fc-row { border-top: 1px solid var(--l1); }
 .ar-fc-area { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

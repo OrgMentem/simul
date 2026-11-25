@@ -115,15 +115,18 @@ hold_shot() {
 	sleep 1.5
 }
 # A choice setting (its button in the settings sheet, by label) set from the
-# sheet at wide. A tap in the phone shell can leave the reply field focused,
-# where `,` would be typed: Esc first. Esc closes the sheet and the open card
-# with it.
+# sheet at wide; `$2` is the key of the tab that holds it (3, Display, by
+# default: the palette and the active card). A tap in the phone shell can
+# leave the reply field focused, where `,` would be typed: Esc first. Esc
+# closes the sheet and the open card with it.
 set_choice() {
 	local rect x y
 	t key escape
 	sleep 0.5
 	t key ,
 	sleep 1
+	t key "${2:-3}"
+	sleep 0.5
 	t ctl move 1100 500 >/dev/null
 	t ctl wheel 0 2000 >/dev/null
 	sleep 0.8
@@ -312,6 +315,8 @@ if [ "${1:-}" = active ]; then
 	done
 	t key ,
 	sleep 1
+	t key 3
+	sleep 0.5
 	t ctl move 1100 500 >/dev/null
 	t ctl wheel 0 2000 >/dev/null
 	sleep 0.8
@@ -334,6 +339,13 @@ if [ "${1:-}" = idle ]; then
 	shot idle-compacted-wide-light
 	t theme dark
 	t key ,
+	sleep 1
+	# Replies: idle compaction sits under its Cold cache group.
+	t key 2
+	sleep 0.5
+	t ctl move 1100 500 >/dev/null
+	t ctl wheel 0 300 >/dev/null
+	sleep 0.8
 	shot idle-settings
 	t key escape
 	t log
@@ -427,9 +439,9 @@ if [ "${1:-}" = settings ]; then
 	t size 1280 860
 	t key ,
 	t key 1
-	shot settings-general-wide-dark
+	shot settings-alerts-wide-dark
 	t theme light
-	shot settings-general-wide-light
+	shot settings-alerts-wide-light
 	t theme dark
 	t key 1
 	sleep 0.5
@@ -441,6 +453,8 @@ if [ "${1:-}" = settings ]; then
 	check_shot settings-switch-reopened
 	t key backspace
 	t click '.ar-pref-tab:nth-child(2)'
+	# Replies' settings rows come first: four downs reach the first action.
+	for _ in 1 2 3 4; do t key down; done
 	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
 	# The first tap opens the editor; wait for its field to take focus.
 	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor.focused'
@@ -457,9 +471,11 @@ if [ "${1:-}" = settings ]; then
 	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
 	t key escape
 	t key backspace
-	t key 1
-	for _ in 1 2 3 4 5 6 7; do t key down; done
-	t click '.ar-choice-segments .ar-choice:nth-child(2)'
+	# The Return key: Replies' fourth row, under the classifier, the marks
+	# and Dismiss reports by themselves.
+	t key 2
+	for _ in 1 2 3; do t key down; done
+	t click '.ar-set.is-cur .ar-set-sw:nth-child(2) .ar-choice'
 	check_shot settings-return-choice
 	t key backspace
 	t key escape
@@ -474,11 +490,11 @@ if [ "${1:-}" = settings ]; then
 	check_shot settings-close-button
 	t key ,
 	t theme light
-	sleep 0.5 # Wait for the sheet before scrolling.
-	# The classifier model row's list (0.126.0, lib/model_pick.luau): a tap on
-	# its field, then a filter over the fixture's roles and models.
-	t ctl move 1100 500 >/dev/null
-	t ctl wheel 0 600 >/dev/null
+	sleep 0.5 # Wait for the sheet.
+	# The classifier model row's list (0.126.0, lib/model_pick.luau), Replies'
+	# first row: a tap on its field, then a filter over the fixture's roles
+	# and models.
+	t key 2
 	sleep 0.8
 	t click '.ar-mp-f .sf-editor'
 	t type 'sonnet'
@@ -545,7 +561,7 @@ if [ "${1:-}" = widget ]; then
 	t log
 	exit
 fi
-# Capture the general settings and phone roster with the baseline fixture.
+# Capture the alerts settings and phone roster with the baseline fixture.
 if [ "${1:-}" = case ]; then
 	start
 	scenario baseline
@@ -553,9 +569,9 @@ if [ "${1:-}" = case ]; then
 	t size 1280 860
 	t key ,
 	t key 1
-	shot settings-general-wide-dark
+	shot settings-alerts-wide-dark
 	t theme light
-	shot settings-general-wide-light
+	shot settings-alerts-wide-light
 	t key escape
 	t theme dark
 	t size 390 844

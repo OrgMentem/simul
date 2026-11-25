@@ -147,10 +147,10 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | Keys | Does |
 | --- | --- |
 | `↑` `↓` | Choose a row (also j/k) |
-| `1` | General |
+| `1` | Alerts |
 | `2` | Replies |
-| `3` | Areas |
-| `4` | Focus |
+| `3` | Display |
+| `4` | Projects |
 | `⇥` | Next page (⇧⇥ previous) |
 | `←` `→` | Change a choice (also h/l); the classifier model: off and back |
 | `⌫` | Reset to default |
@@ -204,7 +204,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 <!-- keys:end -->
 
 **Shift-Return** always adds a line. **Command-Return** always sends.
-[**Settings → General → Return key**](../guide/settings.md) controls Return alone.
+[**Settings → Replies → Return key**](../guide/settings.md) controls Return alone.
 **Auto** treats a small Mac pane like a phone. Choose **Send** or **New line**
 if you want the same action at every size.
 

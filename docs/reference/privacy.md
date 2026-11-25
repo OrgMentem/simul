@@ -10,7 +10,7 @@ for one feature do not control the other.
 
 ## Control the requests
 
-- **Classifier:** In Simul, open **Settings → General → Classifier model**
+- **Classifier:** In Simul, open **Settings → Replies → Classifier model**
   and choose `off` to use local phrase rules. Simul also uses those rules
   if omp does not run, lacks a credential, or returns no usable result.
   In some cases, the classifier makes a second request to separate requests

@@ -43,9 +43,9 @@ end
 -- Follow Focus always shows; with no Focus on it is dimmed (user,
 -- 2026-11-24: "yes show it dimmed when no focus is on"), and while it is
 -- the choice every agent shows until a Focus comes on. With follow_focus
--- off it is no choice (lib/focus_view.luau).
+-- off it is still a choice: picking it turns following back on (roster.luau;
+-- 0.244.0, when Settings lost its switch).
 function F.parts(view: any): ({ string }, string)
-	if view.follow == false then return { "all", "choose" }, view.kind end
 	return { "follow", "all", "choose" }, view.kind
 end
 
@@ -110,9 +110,9 @@ local function info(view: any, counts: any): { string }
 	local out = {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
 		if follow then "With \"Choose\" you pick areas by hand until the Focus changes or you pick \"Follow Focus\". A reload keeps them."
-			else "Follow Focus is off in Settings › Focus. \"Choose\" keeps your areas, also when Simul reloads.",
+			else "You stopped following Focus, so \"All\" and \"Choose\" stay, also when Simul reloads. \"Follow Focus\" follows it again.",
 	}
-	if #counts.areas == 0 then table.insert(out, "Add an area in Settings › Areas to get area rows.") end
+	if #counts.areas == 0 then table.insert(out, "Add an area in Settings › Projects to get area rows.") end
 	return out
 end
 
@@ -179,13 +179,13 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		U.div("ar-fc-lens", lens, "lens"),
 		-- ⓘ's text hangs from it (lib/info.luau), over the rows however far they scroll.
 		require("./info").mark(ui, "areas", "About shown areas", info(view, counts), { keep = not plain }),
-		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
+		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Projects)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}
 	if note then table.insert(top_kids, U.text("ar-fc-note", note, "note")) end
 	-- Where following bites, the way out (user, 2026-11-25, design E of
 	-- prototype/follow-focus): under the dimmed reason, and atop the rows
 	-- when a Focus change ended your All or Choose (its button gives that
-	-- view back). Both turn follow_focus off; Settings › Focus turns it on.
+	-- view back). Both turn follow_focus off; Follow Focus turns it back on.
 	-- Taps only: the keyboard cursor stays on the rows and Edit mapping.
 	local stop = "Stop following Focus"
 	if hint ~= nil then
@@ -223,7 +223,7 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	if not F.open(ctx) and ui.layers_open == true then
 		if act == "fc-map" then
 			ui.layers_open = nil
-			run("sheet-settings", nil, nil, nil); run("settings-page", "4", nil, nil)
+			run("sheet-settings", "projects.focus", nil, nil)
 		end
 		return true
 	end
@@ -238,7 +238,7 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	end
 	if act == "fc-close" then close()
 	elseif act == "fc-map" then
-		close(); run("sheet-settings", nil, nil, nil); run("settings-page", "4", nil, nil)
+		close(); run("sheet-settings", "projects.focus", nil, nil)
 	elseif act == "fc-move" then
 		ui.focus_cursor = (cur + (n or tonumber(value) or 1)) % (last + 1)
 		focus(if ui.focus_cursor > 0 and ui.focus_cursor < last then require("./view_menu").areas_path(ui) .. ".r" .. tostring(ui.focus_cursor) else nil)
@@ -249,7 +249,7 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 		if to ~= at then run("focus-" .. parts[to], nil, nil, nil) end
 	elseif act == "fc-activate" then
 		if cur == last then
-			close(); run("sheet-settings", nil, nil, nil); run("settings-page", "4", nil, nil)
+			close(); run("sheet-settings", "projects.focus", nil, nil)
 			return true
 		elseif cur > #counts.areas then run("focus-toggle-all", nil, nil, nil)
 		elseif cur > 0 then run("focus-area", counts.areas[cur].name, nil, nil) end

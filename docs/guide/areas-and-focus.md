@@ -6,7 +6,7 @@ With no areas or Focus configured, all agents stay visible.
 
 ## Choose areas in this window
 
-1. In **Settings → Areas**, create an area and add its folders.
+1. In **Settings → Projects → Areas**, create an area and add its folders.
 2. Select the eye at the start of **Find**, then the **Areas** tab. In Find, `Tab` opens it too.
 3. Pick **Choose** and select the areas to show. Pick **All** to show everything.
    Each window keeps its pick when Simul reloads.
@@ -24,14 +24,14 @@ eye-off count says how many agents out of view need you.
 
 On a Mac, Simul reads the active Focus from macOS, including Focus modes
 that you made yourself. On Linux or Windows, it reads a focus file that
-your own script writes. Simul never changes your Focus. **Settings → Focus** says
+your own script writes. Simul never changes your Focus. **Settings → Projects → Focus** says
 where the Focus comes from, and its info button says what to do when
 Simul cannot read one.
 
 1. Let Simul read the Focus:
     - On a Mac, give Tern Full Disk Access. See [Use the Mac's Focus](#use-the-macs-focus).
     - On Linux or Windows, use your own script. See [Use another tool](#use-another-tool).
-2. In **Settings → Focus**, choose which areas to show for each Focus.
+2. In **Settings → Projects → Focus**, choose which areas to show for each Focus.
 3. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
    Look for the Focus name and badge. With no Focus on, **Follow Focus** is
    dimmed, and the menu says why in place of the area rows. You can still
@@ -48,16 +48,17 @@ applies to a Focus that changed while Simul was reloading.
 
 ## Stop following the Focus
 
-Switch off **Follow Focus** at the top of **Settings → Focus**, or select
-**Stop following Focus** in the Areas menu. Then:
+The Areas menu offers **Stop following Focus** where following changes your
+view: when a Focus change ends your **All** or **Choose**, and while no Focus
+is on. Select it to turn following off. Your **All** or **Choose** comes back,
+or Simul starts at **All**. Focus changes then no longer change your view, and
+your choice stays when Simul reloads. Use `e` to switch between **All** and
+your last **Choose**.
 
-- Simul starts at **All**, and the Areas menu has no **Follow Focus**.
-- A Focus change keeps your view. **All** and **Choose** stay when Simul
-  reloads.
-- `e` switches **All** and your last **Choose**.
-- Settings → Focus still shows the active Focus and your checks.
-
-The setting applies to every window. Switch it on again in Settings → Focus.
+The eye's **Areas** tab always offers **Follow Focus**, **All** and **Choose**.
+Select **Follow Focus** to turn following on again. Following on or off
+applies to every window.
+Choose **Edit mapping** to open [**Settings → Projects → Focus**](settings.md#focus) without changing whether Simul follows Focus.
 
 ## Use the Mac's Focus
 
@@ -93,7 +94,7 @@ Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`:
 - `mode` is the exact Focus name. Set it to `null` or omit it for no Focus.
 - `modes` lists every Focus name. `looks` maps names to optional `symbol` and `tint` strings.
 - `at` is the time in Unix seconds. `by` names the writer.
-- `areas` is optional: area names to show, in place of the **Settings → Focus** checks.
+- `areas` is optional: area names to show, in place of the **Settings → Projects → Focus** checks.
 
 Keep `modes` and `looks` as they are if your tool cannot supply them.
 Write a temporary file in the same folder, then rename it over
@@ -113,9 +114,9 @@ Write `"mode":null` the same way to clear it.
 Simul keeps areas in `${XDG_CONFIG_HOME:-~/.config}/simul/areas.json`, next
 to its other settings. Simul uses the `agent-areas` file format (version 1)
 but not its file, and needs no other program.
-For help choosing areas, select **New agent** in Settings → Areas. Review the first message, then send it when you want omp to look at your folders.
+For help choosing areas, select **New agent** in Settings → Projects → Areas. Review the first message, then send it when you want omp to look at your folders.
 
 An area's first folder is its projects folder unless `projects_folder` is
 `false`. If no area supplies a projects folder, the new-project form uses
 its configured roots.
-Choose which repositories appear as projects in [Settings › Areas](settings.md#areas).
+Choose which repositories appear as projects in [**Settings → Projects → Areas**](settings.md#areas).

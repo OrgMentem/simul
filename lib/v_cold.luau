@@ -76,7 +76,7 @@ local function log(roster: any, offer: any, event: string, choice: string?)
 	if not ok then tern.log.warn("simul: cannot start cold-return log append") end
 end
 
--- The counters in Settings → General: sends with the idle summary and no
+-- The counters in Settings › Replies (Cold cache): sends with the idle summary and no
 -- plan, the ones Simul asked about, and the recommendations taken.
 local function count(shown: number, accepted: number, sends: number)
 	local raw = get(Cold.COUNTS_KEY)
@@ -850,7 +850,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		-- Take it now, and from now on send without asking (Cold.Settings `ask`).
 		if follow and rec_way ~= nil and data(ctx).settings.ask ~= "follow" then
 			table.insert(kids, U.el("button", { key = "follow", class = "ar-cold-follow",
-				title = "Take the recommendation now, and from now on send without asking (Settings → General)",
+				title = "Take the recommendation now, and from now on send without asking (Settings › Replies)",
 				actions = { click = "cold-follow=" .. pane .. ":" .. rec_way } }, { U.text("ar-cold-follow-t", "Always follow the recommendation", "t") }))
 		end
 	end
@@ -1067,7 +1067,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		if pane ~= nil then s.alt[pane] = alt == "1" end
 	elseif act == "cold-follow" then
 		-- "Always follow the recommendation": from now on Simul sends without
-		-- asking (Settings → General undoes it), and takes it now, on the
+		-- asking (Settings › Replies undoes it), and takes it now, on the
 		-- agent's own role.
 		local settings = Cold.settings(get(Cold.SETTINGS_KEY))
 		settings.ask = "follow"

@@ -149,7 +149,9 @@ local PART: { [string]: string } = {
 -- Names each part's copy row after that part: the parts share `menu`, so each
 -- named part gets a copy of it with its own label. `parts` maps a part's key
 -- to its noun (an open card's by default); `other` names every other part
--- that carries `menu` (a project card's lines).
+-- that carries `menu` (a project card's lines). An open card's quick replies
+-- lead with the way to their settings (0.244.0, the settings refactor: a
+-- setting that acts in one place gets a way to it from there).
 function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string]: string }?, other: string?)
 	if menu == nil then
 		return
@@ -164,6 +166,10 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 				if type(entry) == "table" and entry.id == "copy" then
 					own[i] = { id = "copy", label = "Copy " .. noun .. " text" }
 				end
+			end
+			if map == PART and p.key == "quick" then
+				table.insert(own, 2, item("sheet-settings=replies.quick-actions", "Edit quick actions"))
+				if own[3] ~= nil and own[3] ~= "-" then table.insert(own, 3, "-") end
 			end
 			p.actions.menu = own
 		end

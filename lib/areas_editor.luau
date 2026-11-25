@@ -9,7 +9,7 @@
 --   the new-project step, basic: the areas as pills, the one used last
 --     chosen, the folder line following the pill, ⇥ the next one; in list
 --     mode a small "+ folder" adds an area
---   settings › Areas: a mode switch,
+--   Settings › Projects, its Areas group: a mode switch,
 --     list     one line per area: its name and its projects folder (its first
 --              path), the projects it holds, ↑ ↓ to order, a trash with undo,
 --              an add line
@@ -439,7 +439,7 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 		if p == nil then
 			return { why = if text == "" then "Type the folder's path" else why or "" }
 		end
-		return { why = "⏎ adds an area with this projects folder (settings › Areas keeps it) and chooses it", adding = p }
+		return { why = "⏎ adds an area with this projects folder (Settings › Projects keeps it) and chooses it", adding = p }
 	end
 	if NewFolder.is_path(text) then
 		local cwd, name = NewFolder.resolve(text, "~")
@@ -585,7 +585,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
 	end
 	if view.mode == "list" and view.writable then
-		table.insert(kids, chip("add", "+ Folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "Add an area (Settings › Areas keeps it)"))
+		table.insert(kids, chip("add", "+ Folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "Add an area (Settings › Projects keeps it)"))
 	end
 	local lines: { any } = {
 		U.text("ar-naf-making-h", if S.adding then "Add an area" else "New project", "h"),
@@ -599,7 +599,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	return U.div("ar-naf-making ar-bx-making", lines, "making")
 end
 
--- Fields (settings › Areas) ------------------------------------------------------------------
+-- Fields (Settings › Projects, Areas) ---------------------------------------------------------
 
 local function field_row(id: string): (number, string)
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
@@ -765,7 +765,7 @@ function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 	return true
 end
 
--- The roster's key hook: a key for a field of settings › Areas, or ⇥ (⇧⇥)
+-- The roster's key hook: a key for an areas field of Settings › Projects, or ⇥ (⇧⇥)
 -- over the areas while a new project is named. True when used.
 function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string) -> ()): boolean
 	local S = cur(ctx)
@@ -949,9 +949,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	return true
 end
 
--- Settings › Areas -----------------------------------------------------------------------------
-
-B.PAGE = "Areas"
+-- Settings › Projects, Areas ------------------------------------------------------------------
 
 local function row(k: number, class: string, kids: { any }): any
 	return U.el("div", { key = "row-" .. k, class = "ar-set ar-bx-set " .. class }, kids)

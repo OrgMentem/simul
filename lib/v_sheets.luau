@@ -31,27 +31,44 @@ local ModelPick = require("./model_pick")
 
 local Sheets = {}
 
-export type Setting = { name: string, label: string, hint: string, default: boolean | string }
+-- `page`: the tab that shows the row (Sheets.PAGES); `head`: a group heading
+-- drawn over the row.
+export type Setting = { name: string, label: string, hint: string, default: boolean | string, page: number, head: string? }
+
+-- The tabs (0.244.0; user, 2026-11-25, on the settings refactor: "should
+-- this item be in settings, or in the UI closer to the change it makes?",
+-- then "consider a minimal set of tab groupings"). Each tab answers one
+-- question: Alerts, how and when Simul calls you; Replies, how it reads a
+-- turn and what happens when you answer; Display, what it shows and how it
+-- looks on this screen; Projects, where projects live, which areas each
+-- Focus shows and how large a start may be. Projects holds the areas
+-- (lib/areas_editor.luau) and the Focus table (lib/focus_ui.luau), which
+-- were tabs of their own.
+Sheets.PAGES = { "Alerts", "Replies", "Display", "Projects" }
+Sheets.ALERTS, Sheets.REPLIES, Sheets.DISPLAY, Sheets.PROJECTS = 1, 2, 3, 4
 
 -- The settings rows. The values live in `tern.kv` `settings` (the window
--- writes them); the labels and hints live here with the sheet.
+-- writes them); the labels and hints live here with the sheet. A tab's rows
+-- are next to each other, in the order the tab shows them, so the cursor
+-- steps through them (Sheets.page_bounds). Replies comes last: its quick
+-- actions are the rows after these (`#Sheets.SETTINGS + n`).
 Sheets.SETTINGS = {
-	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting, or ends a turn that Tern did not announce", default = false },
-	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false },
-	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
-	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
-	{ name = "ask_marks", label = "Mark what the agent asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true },
-	{ name = "classify_model", label = "Classifier model", hint = "The model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model },
-	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
-	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
-	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a dismissed card's rail pip and the idle count turn red", default = "5" },
-	{ name = "snooze_return", label = "Dismissed cards at the alert", hint = "A dismissed card whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
-	{ name = "thumb", label = "Phone controls side", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
-	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true },
-	{ name = "arrival_banner", label = "Simul's arrival banner", hint = "A banner on the needs-you lane names each agent that comes into it; off, the card's sheen, badge and rail pulse still show", default = true },
-	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While you are on Simul. A bell and a failed shell command always show.", default = "hide" },
-	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
-	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000" },
+	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting, or ends a turn that Tern did not announce", default = false, page = 1 },
+	{ name = "arrival_banner", label = "Simul's arrival banner", hint = "A banner on the needs-you lane names each agent that comes into it; off, the card's sheen, badge and rail pulse still show", default = true, page = 1 },
+	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While you are on Simul. A bell and a failed shell command always show.", default = "hide", page = 1 },
+	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a dismissed card's rail pip and the idle count turn red", default = "5", page = 1 },
+	{ name = "snooze_return", label = "Dismissed cards at the alert", hint = "A dismissed card whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay", page = 1 },
+	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal", page = 3 },
+	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring", page = 3 },
+	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false, page = 3 },
+	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false, page = 3 },
+	{ name = "thumb", label = "Phone controls side", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right", page = 3, head = "Phone" },
+	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true, page = 3 },
+	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000", page = 4 },
+	{ name = "classify_model", label = "Classifier model", hint = "The model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model, page = 2 },
+	{ name = "ask_marks", label = "Mark what the agent asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true, page = 2 },
+	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you; needs the classifier", default = false, page = 2 },
+	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto", page = 2 },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -71,22 +88,44 @@ function Sheets.last_row(count: number): number
 	return #Sheets.SETTINGS + count + (if count < C.LIMIT.actions then 1 else 0)
 end
 
--- Areas (0.98.0) is settings › Areas: the folders new projects go in, kept as
--- the areas of Simul's areas file (lib/areas_editor.luau draws it).
--- Focus maps each Focus to the areas it shows (lib/focus_ui.luau).
-Sheets.PAGES = { "General", "Replies", "Areas", "Focus" }
+-- The settings rows' layout: each row's setting and tab, in row order. An
+-- open sheet saved under another layout does not come back
+-- (lib/view_state.luau): its row number would name another setting, maybe
+-- on another tab (0.244.0 moved rows between tabs and kept their count).
+function Sheets.layout(): string
+	local parts: { string } = {}
+	for _, field in Sheets.SETTINGS do
+		table.insert(parts, field.name .. ":" .. tostring(field.page))
+	end
+	return table.concat(parts, ",")
+end
 
 function Sheets.page(sheet: C.Sheet): number
 	return Route.extra(sheet).page or 1
 end
 
+-- A tab's number by its name in lower case ("replies"), or nil.
+function Sheets.page_named(name: string): number?
+	for i, title in Sheets.PAGES do
+		if string.lower(title) == name then return i end
+	end
+	return nil
+end
+
+-- The open tab's cursor rows: its settings rows, then on Replies the quick
+-- actions. The areas and the Focus table on Projects have no row cursor:
+-- their controls take taps and fields.
 function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
 	local sheet = ctx.ui.sheet
 	local page = if sheet ~= nil then Sheets.page(sheet) else 1
-	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.last_row(#(ctx.settings.actions or {})) end
-	-- Areas and Focus have no row cursor: their controls take taps.
-	if page == 3 or page == 4 then return AreasEditor.FIRST, AreasEditor.FIRST end
-	return 1, #Sheets.SETTINGS
+	local first: number?, last: number? = nil, nil
+	for i, field in Sheets.SETTINGS do
+		if field.page == page then
+			first, last = first or i, i
+		end
+	end
+	if page == Sheets.REPLIES then last = Sheets.last_row(#(ctx.settings.actions or {})) end
+	return first or 1, last or 1
 end
 
 function Sheets.select_page(ctx: C.ViewCtx, page: number)
@@ -134,7 +173,7 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	local field = extra.field
 	if field == "quick" then
 		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
-	elseif sheet.kind == "settings" and Sheets.page(sheet) == 3 then
+	elseif sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
 		return AreasEditor.active_path(sheet)
 	end
 	return ModelPick.field_path(sheet)
@@ -227,78 +266,90 @@ end
 
 -- Settings ------------------------------------------------------------------------------
 
+-- One settings row (Sheets.SETTINGS[i]): a switch, a choice's segments, or
+-- the classifier's model field.
+local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Setting): any
+	-- The classifier's model is a field over omp's roles and models.
+	if field.name == "classify_model" then
+		return ModelPick.row(ctx, sheet, i, field.label, field.hint)
+	end
+	local values: any = ctx.settings
+	local options = C.CHOICES[field.name]
+	local choice = options ~= nil
+	local on = values[field.name] == true
+	local right: { any } = {}
+	if options ~= nil then
+		local current = C.read_choice(field.name, values[field.name])
+		local segments: { any } = {}
+		for _, option in options do
+			local button = U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
+				class = "ar-choice" .. (if current == option[1] then " is-primary" else ""),
+			})
+			-- "(default)" sits under the chosen button itself, only when the
+			-- chosen one is the default: under the group it read as naming
+			-- the last button (user, 2026-11-16).
+			table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == options[1][1]
+				then { button, U.text("ar-set-d", "(default)", "d") }
+				else { button }))
+		end
+		table.insert(right, U.div("ar-choice-segments", segments, "segments"))
+	else
+		-- The switch sits at the right edge; at its default a quiet marker
+		-- names it so, as on the choices. The wrapper is keyed (`t`): an
+		-- unkeyed one put its place (`.r.0.sw`) into the switch's change
+		-- id, which Sheets.parse_switch did not read, so a tap on the
+		-- switch only flipped Tern's own drawing (0.129.0 to 0.168.0).
+		-- Backspace restores a row's default.
+		local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
+		table.insert(right, U.div("ar-set-sw", if on == field.default
+			then { toggle, U.text("ar-set-d", "(default)", "d") }
+			else { toggle }, "t"))
+	end
+	return U.el("div", {
+		key = "row-" .. i,
+		class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
+		actions = if choice then nil else { click = "set=" .. field.name },
+	}, {
+		U.div("ar-set-b", { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }, "b"),
+		U.div("ar-set-r", right, "r"),
+	})
+end
+
+-- A group's heading inside a tab, in the keys sheet's style. Its key
+-- (`g-<name>`, "Cold cache" gives `g-cold-cache`) is where
+-- `settings-page=<tab>.<name>` opens the tab (roster.luau).
+local function group(title: string): any
+	return U.text("ar-sheet-group", title, "g-" .. (string.gsub(string.lower(title), "%s+", "-")))
+end
+
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
-	local values: any = ctx.settings
 	local page = Sheets.page(sheet)
 	local body: { any } = {}
-	if page == 1 then
-	for _, node in require("./v_cold").settings_rows(ctx) do table.insert(body, node) end
-	-- omp's idle compaction, read-only (lib/v_idle.luau).
-	table.insert(body, require("./v_idle").settings_row(ctx))
 	for i, field in Sheets.SETTINGS do
-		-- The classifier's model is a field over omp's roles and models.
-		if field.name == "classify_model" then
-			table.insert(body, ModelPick.row(ctx, sheet, i, field.label, field.hint))
-			continue
+		if field.page == page then
+			if field.head ~= nil then table.insert(body, group(field.head)) end
+			table.insert(body, setting_row(ctx, sheet, i, field))
 		end
-		local options = C.CHOICES[field.name]
-		local choice = options ~= nil
-		local on = values[field.name] == true
-		local right: { any } = {}
-		if options ~= nil then
-			local current = C.read_choice(field.name, values[field.name])
-			local segments: { any } = {}
-			for _, option in options do
-				local button = U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
-					class = "ar-choice" .. (if current == option[1] then " is-primary" else ""),
-				})
-				-- "(default)" sits under the chosen button itself, only when the
-				-- chosen one is the default: under the group it read as naming
-				-- the last button (user, 2026-11-16).
-				table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == options[1][1]
-					then { button, U.text("ar-set-d", "(default)", "d") }
-					else { button }))
-			end
-			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
-		else
-			-- The switch sits at the right edge; at its default a quiet marker
-			-- names it so, as on the choices. The wrapper is keyed (`t`): an
-			-- unkeyed one put its place (`.r.0.sw`) into the switch's change
-			-- id, which Sheets.parse_switch did not read, so a tap on the
-			-- switch only flipped Tern's own drawing (0.129.0 to 0.168.0).
-			-- Backspace restores a row's default.
-			local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
-			table.insert(right, U.div("ar-set-sw", if on == field.default
-				then { toggle, U.text("ar-set-d", "(default)", "d") }
-				else { toggle }, "t"))
-		end
-		table.insert(body, U.el("div", {
-			key = "row-" .. i,
-			class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
-			actions = if choice then nil else { click = "set=" .. field.name },
-		}, {
-			U.div("ar-set-b", { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }, "b"),
-			U.div("ar-set-r", right, "r"),
-		}))
 	end
-	end
-	if page == 2 then
-		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS) do
-			table.insert(body, node)
-		end
-	elseif page == 3 then
-		for _, node in AreasEditor.settings_page(ctx) do
-			table.insert(body, node)
-		end
-	elseif page == 4 then
-		for _, node in require("./focus_ui").settings_page(ctx) do
-			table.insert(body, node)
-		end
+	if page == Sheets.REPLIES then
+		-- A send to an agent whose cache went cold, and what omp does to an
+		-- idle agent (read only, lib/v_idle.luau); then the quick actions,
+		-- whose rows follow the settings rows (lib/v_quick.luau).
+		table.insert(body, group("Cold cache"))
+		for _, node in require("./v_cold").settings_rows(ctx) do table.insert(body, node) end
+		table.insert(body, require("./v_idle").settings_row(ctx))
+		table.insert(body, group("Quick actions"))
+		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS) do table.insert(body, node) end
+	elseif page == Sheets.PROJECTS then
+		table.insert(body, group("Areas"))
+		for _, node in AreasEditor.settings_page(ctx) do table.insert(body, node) end
+		table.insert(body, group("Focus"))
+		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
-	local areas_field = page == 3 and AreasEditor.state(ctx.ui).field ~= nil
+	local areas_field = page == Sheets.PROJECTS and AreasEditor.state(ctx.ui).field ~= nil
 	local model_field = ModelPick.editing(sheet)
 	local editing_field = extra.field == "quick" or areas_field or model_field
 	local buttons: { any } = if editing_field
@@ -333,7 +384,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
 	local side = if touch(ctx) then "bottom" else "right"
 	return U.node("overlay", {
-		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == 4 then 1 else 0.85) else "lg",
+		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == Sheets.PROJECTS then 1 else 0.85) else "lg",
 		head = "Settings", icon = "sliders",
 		foot = "layer.scrim.sheet.foot",
 	}, {

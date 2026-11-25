@@ -628,7 +628,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- lists them all. A search's lists are its matches.
 		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now),
 		summaries = Past.summaries(),
-		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 3 then Layers.view() else (roster :: any).focus_layers or Layers.view(),
+		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- Closes waiting for their undo time (lib/close_undo.luau): out of
@@ -1138,7 +1138,7 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 		roster.raw_repo_projects = chosen
 	end
 	local sheet = roster.ui.sheet
-	local wanted = roster.raw_repo_projects ~= nil or (sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == 3)
+	local wanted = roster.raw_repo_projects ~= nil or (sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS)
 	if wanted ~= roster.repos_wanted then
 		roster.repos_wanted = wanted
 		changed = true
@@ -3505,14 +3505,11 @@ local function sheet_change(roster: Roster)
 		elseif field == "model" then
 			require("./lib/model_pick").commit(sheet, (roster :: any).mp_api)
 			return
-		elseif Sheets.page(sheet) == 3 then
-			-- Settings › Areas: "save" commits the field with the typing.
-			local AreasEditor = require("./lib/areas_editor")
-			if AreasEditor.state(roster.ui).field ~= nil and AreasEditor.field_commit(ctx_of(roster)) then
+		elseif Sheets.page(sheet) == Sheets.PROJECTS and require("./lib/areas_editor").state(roster.ui).field ~= nil then
+			-- Settings › Projects: "save" commits the areas field with the typing.
+			if require("./lib/areas_editor").field_commit(ctx_of(roster)) then
 				queue_frame(roster, nil, "main.app")
 			end
-			return
-		elseif Sheets.page(sheet) == 4 then
 			return
 		end
 		local setting = Sheets.SETTINGS[sheet.sel]
@@ -3600,7 +3597,7 @@ local function sheet_cancel(roster: Roster)
 		focus_field(roster, sheet, nil)
 		return
 	end
-	-- Esc in a field of settings › Areas stops the typing (lib/areas_editor.luau).
+	-- Esc in an areas field of Settings › Projects stops the typing (lib/areas_editor.luau).
 	local AreasEditor = require("./lib/areas_editor")
 	local areas = AreasEditor.state(roster.ui)
 	if sheet.kind == "settings" and areas.field ~= nil then
@@ -4877,6 +4874,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if act == "focus-follow" or act == "focus-all" or act == "focus-area" or act == "focus-toggle-all" or act == "focus-choose" then
+		-- Follow Focus in the Areas menu turns following back on (0.244.0:
+		-- Settings has no switch for it; "Stop following Focus" turns it off).
+		if act == "focus-follow" and roster.settings.follow_focus == false then toggle_setting(roster, "follow_focus") end
 		Search.current(roster, os.time())
 		if Search.Focus.change(roster, act, value) then
 			Lanes.release(ui)
@@ -4904,7 +4904,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if string.sub(act, 1, 3) == "bx-" then
-		-- Settings › Areas and the new-project step's areas (lib/areas_editor.luau).
+		-- Settings › Projects' areas and the new-project step's areas (lib/areas_editor.luau).
 		local AreasEditor = require("./lib/areas_editor")
 		AreasEditor.bind(roster)
 		AreasEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(cwd: string, brief: string)
@@ -4956,6 +4956,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end,
 			notice = function(text: string)
 				notice(roster, text)
+			end,
+			settings = function(tab: string)
+				perform(roster, "sheet-settings", tab, nil, nil)
 			end,
 		})
 		return
@@ -5102,6 +5105,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		set_view(roster, "projects")
 	elseif act == "sheet-settings" then
 		open_sheet(roster, "settings", nil)
+		-- `sheet-settings=<tab>[.<group>]` (a card part's menu, a check's fix,
+		-- Edit mapping) opens that tab, at that group.
+		if value ~= nil and value ~= "" then perform(roster, "settings-page", value, nil, nil) end
 	elseif act == "sheet-keys" then
 		open_sheet(roster, "keys", nil)
 	elseif act == "sheet-restart" then
@@ -5186,7 +5192,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "settings-page" or string.match(act, "^settings%-page%-%d$") ~= nil then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then
-			local requested = tonumber(value) or tonumber(string.match(act, "(%d)$"))
+			-- A tab by number (its button, `1` to `4`), or by name with a group to
+			-- open at (`replies`, `projects.focus`: Sheets.page_named).
+			local name, group = string.match(value or "", "^(%a+)%.?([%a%-]*)$")
+			local requested = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (if name ~= nil then Sheets.page_named(name) else nil)
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
@@ -5194,12 +5203,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			require("./lib/areas_editor").state(ui).field = nil
 			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.PAGES + 1)
 			Sheets.select_page(ctx_of(roster), page)
-			-- The Replies page opens at its top: its first line and what a card
-			-- shows in each state sit over the first action (lib/v_quick.luau).
-			local top = if Sheets.page(sheet) == 2 then "layer.scrim.sheet.content.body.inner.note"
-				elseif Sheets.page(sheet) == 4 then "layer.scrim.sheet.content.body"
+			-- A tab opens at its first row, or at the heading of the group named
+			-- (lib/v_sheets.luau `group`).
+			local top = if group ~= nil and group ~= "" then "layer.scrim.sheet.content.body.inner.g-" .. group
 				else C.path_sheet_row(sheet.sel, sheet.kind)
 			queue_frame(roster, { top, "layer.scrim.sheet.content.tabs" }, "main.app", "start")
+			if group ~= nil and group ~= "" then
+				-- A sheet that this act opened is still rising, and its scroller
+				-- takes no reveal until the rise (260 ms) is over: as the
+				-- new-agent list's (open_sheet), the group's comes again after it.
+				tern.timer(320, function()
+					if roster.ui.sheet == sheet and Sheets.page(sheet) == page then
+						queue_frame(roster, { top }, nil, "start")
+					end
+				end)
+			end
 		end
 	elseif act == "settings-reset" then
 		reset_setting(roster, tonumber(value))
@@ -5938,8 +5956,8 @@ local function on_focus(roster: Roster, id: string)
 	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
 	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
 	local ui = roster.ui
-	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == 3 then
-		-- A field of settings › Areas takes the typing (lib/areas_editor.luau).
+	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == Sheets.PROJECTS then
+		-- An areas field of Settings › Projects takes the typing (lib/areas_editor.luau).
 		local AreasEditor = require("./lib/areas_editor")
 		AreasEditor.bind(roster)
 		local path = AreasEditor.focus(ctx_of(roster), id)
@@ -6226,7 +6244,7 @@ local function dump(roster: Roster): any
 		layer_schema = require("./lib/layer_views").SCHEMA,
 		btw_dismissed = dismissed,
 		focus = Search.Focus.dump(roster, tern.json.array),
-		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),
+		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, Sheets.layout()),
 	}
 end
 
@@ -6289,7 +6307,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		counter = 1,
 	}
 	restore(saved, ui)
-	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui, #Sheets.SETTINGS)
+	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui, Sheets.layout())
 	-- A new-agent form saved open puts its search in the row on a narrow pane.
 	if ui.sheet ~= nil and ui.sheet.kind == "new" then
 		Route.extra(ui.sheet).row = C.narrow(cx.cols, cx.rows)
@@ -6741,7 +6759,7 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		-- Settings › Areas' fields, and ⇥ over the areas while naming a new
+		-- The areas fields of Settings › Projects, and ⇥ over the areas while naming a new
 		-- project (lib/areas_editor.luau).
 		if roster.ui.sheet ~= nil and type(key) == "table" then
 			local AreasEditor = require("./lib/areas_editor")
@@ -6956,20 +6974,13 @@ tern.block.define("roster", {
 				return
 			end
 			local sheet = roster.ui.sheet
-			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 3 then
+			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
 				local AreasEditor = require("./lib/areas_editor")
 				AreasEditor.bind(roster)
 				if AreasEditor.change(ctx_of(roster), ev) then
 					cx:render()
 					return
 				end
-			end
-			-- Settings › Focus leads with the follow_focus switch (lib/focus_ui.luau).
-			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == 4 and require("./lib/focus_ui").is_switch(ev.id) then
-				if type(ev.value) == "boolean" and ev.value == (roster.settings.follow_focus ~= false) then return end
-				toggle_setting(roster, "follow_focus")
-				cx:render()
-				return
 			end
 			local row = Sheets.parse_switch(ev.id)
 			local field = if row ~= nil then Sheets.SETTINGS[row] else nil

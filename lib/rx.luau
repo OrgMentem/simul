@@ -1,5 +1,5 @@
 --!strict
--- The pattern dialect of settings › Areas (pattern mode): a small regular
+-- The pattern dialect of Settings › Projects, Areas (pattern mode): a small regular
 -- expression subset. Tern's API has no regex and Luau has only Lua patterns,
 -- which an agent (or a user) would write wrong as often as right. Carried
 -- over from the areas prototype (branch prototype/areas). Only Simul

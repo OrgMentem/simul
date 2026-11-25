@@ -3,33 +3,20 @@
 Press `,` or choose the sliders icon. Settings opens beside the cards on a
 wide pane and below it on a narrow or short pane. Settings persist across windows.
 
-![General settings](../assets/screenshots/settings-general-wide-light.png#only-light)
-![General settings](../assets/screenshots/settings-general-wide-dark.png#only-dark)
+![Alerts settings](../assets/screenshots/settings-alerts-wide-light.png#only-light)
+![Alerts settings](../assets/screenshots/settings-alerts-wide-dark.png#only-dark)
 
-## General
-
-### Agents and lanes
+## Alerts
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Sound when an agent needs you | Off | Plays a sound in one window when an agent starts waiting or finishes a turn that Tern did not announce. |
-| List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
-| Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
-| Active card | Ring | Marks the card that has the keys. **Ring** outlines it; **Spotlight** fades the other cards. See [The Agents view](agents-view.md). |
-| Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
-| Return key | Auto | **Auto** sends in a large Mac pane and adds a line on the phone or in a small Mac pane. Choose **Send** or **New line** to use the same action everywhere. |
-| Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
-| Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
-| Start budget | 32k | Sets the most tokens a new agent should start with: **32k**, **16k**, **24k**, **48k** or **Off**. omp's own start is about 20k, so a project over 32k adds about 10k of its own. A project over the budget gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
-
-### Banners
-
-These settings control announcements while Simul is the focused pane of the visible tab.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
 | Simul's arrival banner | On | Names each card as it enters the needs-you lane. With this off, the card still shines, its badge appears and its rail pip pulses. |
 | Tern's agent banners on Simul | Hide | Controls Tern's banners for a finished, failed or waiting agent. **Hide** suppresses them; **Show** lets Tern show them. Bells and failed shell commands still show. |
+| Snooze alert | 5 minutes | Wakes a snoozed card before its cache goes cold. Choose 2, 5, 10 or 15 minutes. You can change the alert on each snoozed card. See [The prompt cache](../concepts/prompt-cache.md). |
+| Dismissed cards at the alert | Stay | **Stay** leaves dismissed cards in idle and turns the rail pip and idle count red at the alert. **Back to needs you** returns the card to the queue. |
+
+The two banner settings control announcements while Simul is the focused pane of the visible tab.
 
 Choose **When Simul's can't** to show Tern's banner only when Simul cannot show its own:
 
@@ -39,27 +26,28 @@ Choose **When Simul's can't** to show Tern's banner only when Simul cannot show 
 
 With this choice, Simul in the unfocused pane of a split shows no banner of its own. Tern shows its banner there.
 
-### Finished turns and replies
+## Replies
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Classifier model | `@smol` | Chooses an omp role or model to read finished turns. Choose **off** for phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
-| Dismiss reports by themselves (experimental) | Off | Moves a finished turn to idle if the classifier finds no request. It can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
 | Mark what the agent asks | On | Marks requests on the open card. Tap a mark to answer it. Marks need the classifier. See [Reply to an agent](replying.md). |
+| Dismiss reports by themselves (experimental) | Off | Moves a finished turn to idle if the classifier finds no request. It can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
+| Return key | Auto | **Auto** sends in a large Mac pane and adds a line on the phone or in a small Mac pane. Choose **Send** or **New line** to use the same action everywhere. |
 
-### Cache and compaction
+### Cold cache
+
+**Asked on N of M sends · K recommendations taken** shows how often Simul asked before a send and how often you took its recommendation.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Snooze alert | 5 minutes | Wakes a snoozed card before its cache goes cold. Choose 2, 5, 10 or 15 minutes. You can change the alert on each snoozed card. See [The prompt cache](../concepts/prompt-cache.md). |
-| Dismissed cards at the alert | Stay | **Stay** leaves dismissed cards in idle and turns the rail pip and idle count red at the alert. **Back to needs you** returns the card to the queue. |
 | Cold cache warning | $1 | Warns when the estimated next send reaches $0.50, $1, $2 or $5. **Off** stops the warning. Cards with a summary still show their choices. See [Cold agents and compaction](cold-returns.md). |
 | Ask about the summary before you send | When unsure | **Every time** asks before sending. **Never** follows the recommendation unless the model or role changes while Simul prepares it. If either changes, Simul asks. **When unsure** also asks if the recommendation is uncertain or the full context is still cached. See [Cold agents and compaction](cold-returns.md). |
 | Idle compaction | Off in omp | Shows omp's setting. Change it in omp, not in Simul. See [Cold agents and compaction](cold-returns.md). |
 
-## Replies
+### Quick actions
 
-This tab controls the [quick replies](replying.md) on a card. It starts with
+Use this list to change the [quick replies](replying.md) on a card. It starts with
 the built-in buttons. The preview shows each state's buttons and their keys.
 
 1. Tap a button in the preview to edit it, or choose **Add an action**.
@@ -73,7 +61,31 @@ Another warning tells you if no action appears on any turn. With the classifier 
 Use the trash or clear both fields to remove a button. **Undo** restores it.
 Choose **defaults** to restore the built-in list. See [Reply to an agent](replying.md) for what each button sends.
 
-## Areas
+## Display
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
+| Active card | Ring | Marks the card that has the keys. **Ring** outlines it; **Spotlight** fades the other cards. See [The Agents view](agents-view.md). |
+| Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
+| List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
+
+### Phone
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
+| Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
+
+## Projects
+
+### Start budget
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Start budget | 32k | Sets the most tokens a new agent should start with: **32k**, **16k**, **24k**, **48k** or **Off**. omp's own start is about 20k, so a project over 32k adds about 10k of its own. A project over the budget gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
+
+### Areas
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -86,20 +98,22 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 The first change saves the list if there is no areas file yet.
 See [Shown areas and Focus](areas-and-focus.md) to select areas for Simul.
 
-## Focus
+### Focus
 
 Each check selects an area for a Focus. With no checks for a Focus,
 Simul shows everything. On a Mac, Simul reads the Focus from macOS when
 Tern has Full Disk Access; elsewhere, from a focus file that your own
-script writes. A line at the top says where the Focus comes from. When
+script writes. A line above the checks says where the Focus comes from. When
 Simul cannot read one, the line says so, and its info button says what to
 do. See [Shown areas and Focus](areas-and-focus.md) for setup.
 
+To follow or stop following a Focus, open the eye in Find and choose the **Areas** tab.
+
 ## Use the keyboard
 
-- Choose a tab with `1` (General), `2` (Replies), `3` (Areas) or `4` (Focus). Use `Tab` or `Shift+Tab` to move between tabs.
-- Use `↑` and `↓` or `j` and `k` to select a row on General or Replies.
+- Choose a tab with `1` (Alerts), `2` (Replies), `3` (Display) or `4` (Projects). Use `Tab` or `Shift+Tab` to move between tabs.
+- Use `↑` and `↓` or `j` and `k` to select a row on any tab. On Projects, only **Start budget** takes the cursor. Click or tap the Areas and Focus controls.
 - Press `Enter` or `Space` to toggle a switch, step through a choice or edit a field. Use `←` and `→` or `h` and `l` for choices.
-- A **(default)** label marks an unchanged General row. Press `Backspace` outside a field to restore the selected row's default.
+- A **(default)** label marks an unchanged row. On any tab, press `Backspace` outside a field to restore the selected row's default.
 - While editing a quick reply, `Tab` switches fields and digits enter text. `Enter` saves; `Esc` cancels the edit. Changing tabs saves the field.
 - Press `Esc` outside an editor, choose **Close** or click outside the sheet to return to Simul.

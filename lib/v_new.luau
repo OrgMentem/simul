@@ -356,7 +356,7 @@ end
 -- Step 1 while naming a new project: the folder the name makes and what the
 -- start does, over the search row whose field is the name.
 local function making(ctx: C.ViewCtx, extra: any, root: string): any
-	-- With areas (settings › Areas), their pills and the chosen projects folder's folder.
+	-- With areas (Settings › Projects), their pills and the chosen projects folder's folder.
 	local areas = require("./areas_editor").making(ctx, extra)
 	if areas ~= nil then
 		return areas

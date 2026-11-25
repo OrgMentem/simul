@@ -39,7 +39,7 @@ letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
 `history` for an old layer that Agents now includes, and `repos` only for
 internal polling. Neither has a chip or layer card. Choose
 repositories to show as projects in
-[Settings › Areas](../guide/settings.md#areas).
+[**Settings → Projects → Areas**](../guide/settings.md#areas).
 Simul checks every provider, regardless of how many you install. It ignores
 folders. Simul remembers which chips are on, by id.
 
@@ -239,7 +239,7 @@ kinds in `wants` in the describe answer. Each run's request then has a
 | `lanes` | The agents in the folder by lane: `needs` (needs you), `working`, `idle`. Every folder of `dirs` has an entry. |
 | `git` | `branch`, `default` (whether it is the default branch), `changed` (changed files), `ahead` (commits to push) and `last_commit` (epoch seconds, 0 with no commit). Only Git folders. While a provider that wants `git` is on, Simul checks up to 64 folders every 30 seconds, even when the **git** chip is off. Other folders keep their last results until their turn. |
 | `past` | `sessions` (past omp sessions in the folder), `last_at` (epoch seconds) and `last_title` (at most 120 characters) of the newest. Only folders with a past session. |
-| `carded` | `true` if any Simul pane's area focus includes a project card from an agent or a session in this folder. `false` if all Simul panes hide the card or only a repository choice in Settings › Areas adds the folder. Every request folder has an entry. |
+| `carded` | `true` if any Simul pane's area focus includes a project card from an agent or a session in this folder. `false` if all Simul panes hide the card or only a repository choice in Settings › Projects › Areas adds the folder. Every request folder has an entry. |
 | `areas` | The area's name, as Simul groups the project. Simul omits folders without a known area. When panes have different names, the lowest pane with a name wins. |
 | `checks` | What a new agent starts with: `total` tokens and the `shared`, `above` and `own` parts. `failing` counts the checks that failed. `at` gives the time of the check in epoch seconds. Simul omits a folder if its check has not run, is running or failed to finish. |
 

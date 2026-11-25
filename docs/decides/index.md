@@ -29,7 +29,7 @@ reason. A wait for a working partner can keep an agent out of **needs you**.
 
 The classifier reads a finished turn to find what the agent asks of you.
 Choose an omp role or a model under
-[**Settings → General → Classifier model**](../guide/settings.md).
+[**Settings → Replies → Classifier model**](../guide/settings.md#replies).
 Choose **off** to use only the phrase rules. omp supplies the model
 credentials. See [Privacy](../reference/privacy.md) for what leaves your machine.
 
@@ -80,7 +80,7 @@ from any other agent ends it, even one from a different receiver.
 ## Reports that leave by themselves
 
 You can reply to a report or dismiss it with `d`. To let Simul dismiss
-reports, turn on [**Settings → General → Dismiss reports by themselves
+reports, turn on [**Settings → Replies → Dismiss reports by themselves
 (experimental)**](../guide/settings.md). Only a turn the classifier calls
 **done** qualifies. A phrase-rule result never does.
 

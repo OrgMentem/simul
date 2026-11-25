@@ -343,6 +343,13 @@ check("each other open part names itself (Tern copies only the held part)", (fun
 		and ctx_line ~= nil and entry(menu_of(ctx_line), "copy").label == "Copy context line text"
 		and has(menu_of(quick), "dismiss=7")
 end)())
+check("an open card's quick replies lead with the way to their settings, and no other part has it", (function(): boolean
+	local quick = menu_of(Fake.by_key(open_card, "quick"))
+	local first = if quick ~= nil then quick[2] else nil
+	return type(first) == "table" and first.id == "sheet-settings=replies.quick-actions" and first.label == "Edit quick actions"
+		and quick[3] == "-" and not has(menu_of(Fake.by_key(open_card, "main")), "sheet-settings=replies.quick-actions")
+		and not has(menu_of(Fake.by_key(open_card, "ctx")), "sheet-settings=replies.quick-actions")
+end)())
 ui.open = nil
 
 ui.view = "projects"
@@ -453,20 +460,40 @@ do
 	settings.sound = true -- a changed row shows no Reset, only the marker is gone
 	local sctx = ctx_of(sample.list)
 	sctx.ui.sheet = Route.sheet("settings")
-	local layer = Sheets.render(sctx) :: Fake.Node
-	local switches = Fake.all(layer, function(n: Fake.Node): boolean
-		return n.k == "switch"
-	end)
-	local toggles = 0
-	for _, field in Sheets.SETTINGS do
-		if type(field.default) == "boolean" then toggles += 1 end
+	-- Each tab draws its own rows (Sheets.SETTINGS `page`), so a row is found
+	-- in the render of its tab.
+	local tabs: { Fake.Node } = {}
+	for p = 1, #Sheets.PAGES do
+		Sheets.select_page(sctx, p)
+		tabs[p] = Sheets.render(sctx) :: Fake.Node
 	end
-	check("each on/off setting is a native switch", #switches == toggles, tostring(#switches))
+	Sheets.select_page(sctx, 1)
+	local layer = tabs[1]
+	local rows_by_name: { [string]: number } = {}
+	for i, field in Sheets.SETTINGS do
+		rows_by_name[field.name] = i
+	end
+	local function row_node(i: number): Fake.Node?
+		return Fake.by_key(tabs[Sheets.SETTINGS[i].page], "row-" .. tostring(i))
+	end
+	local function row_switch(i: number): Fake.Node?
+		local row = row_node(i)
+		return if row ~= nil then Fake.by_key(row, "sw") else nil
+	end
+	local toggles, switched = 0, 0
+	for i, field in Sheets.SETTINGS do
+		if type(field.default) == "boolean" then
+			toggles += 1
+			local switch = row_switch(i)
+			if switch ~= nil and switch.k == "switch" then switched += 1 end
+		end
+	end
+	check("each on/off setting is a native switch in its tab", switched == toggles, tostring(switched))
 	local values: any = settings
 	local follows = true
 	for i, field in Sheets.SETTINGS do
 		if type(field.default) == "boolean" then
-			local switch = Fake.by_key(Fake.by_key(layer, "row-" .. tostring(i)), "sw")
+			local switch = row_switch(i)
 			follows = follows and switch ~= nil and switch.p.on == values[field.name]
 		end
 	end
@@ -477,54 +504,56 @@ do
 	local resolves = true
 	for i, field in Sheets.SETTINGS do
 		if type(field.default) == "boolean" then
-			local switch = Fake.by_key(Fake.by_key(layer, "row-" .. tostring(i)), "sw")
-			local id = if switch ~= nil then Fake.event_id(layer, switch, "layer") else nil
+			local switch = row_switch(i)
+			local id = if switch ~= nil then Fake.event_id(tabs[field.page], switch, "layer") else nil
 			resolves = resolves and id ~= nil and Sheets.parse_switch(id) == i
 		end
 	end
 	check("a tap on a switch reaches its setting: the change id Tern builds names the row", resolves)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-1") :: Fake.Node) == "set=" .. Sheets.SETTINGS[1].name)
+	local sound_node, windows_node = row_node(rows_by_name.sound), row_node(rows_by_name.all_windows)
 	check(
 		"a toggle row offers no Reset; a row at its default says (default) under the switch",
-		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.by_key(Fake.by_key(layer, "row-2"), "reset") == nil
-			and string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(default)", 1, true) == nil
-			and string.find(Fake.text(Fake.by_key(layer, "row-2") :: Fake.Node), "(default)", 1, true) ~= nil
+		Fake.by_key(sound_node, "reset") == nil and Fake.by_key(windows_node, "reset") == nil
+			and string.find(Fake.text(sound_node :: Fake.Node), "(default)", 1, true) == nil
+			and string.find(Fake.text(windows_node :: Fake.Node), "(default)", 1, true) ~= nil
 	)
+	local switches = Fake.all(layer, function(n: Fake.Node): boolean
+		return n.k == "switch"
+	end)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.t.sw") == 2)
-	local rows_by_name: { [string]: number } = {}
-	for i, field in Sheets.SETTINGS do
-		rows_by_name[field.name] = i
-	end
 	check(
 		"a change on another node names no row",
 		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.t.sw") == nil
 			and Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-7.r.logo.editor") == nil
 	)
 	-- The palette: one segmented row (signal, multicolour, mono), signal chosen by default.
-	local palette_row = Fake.by_key(layer, "row-" .. tostring(rows_by_name.palette))
+	local palette_row = row_node(rows_by_name.palette)
 	local segments = if palette_row ~= nil then Fake.by_class(palette_row, "ar-choice") else {}
 	check("the palette is one row with a segmented control of three choices", #segments == 3 and Fake.act(segments[2]) == "choice=palette:multicolour" and Fake.act(segments[3]) == "choice=palette:mono")
 	check("the default palette (signal) is the chosen segment, marked (default)", Fake.has_class(segments[1], "is-primary") and not Fake.has_class(segments[2], "is-primary") and Fake.by_key(palette_row, "d") ~= nil and Fake.by_key(palette_row, "reset") == nil)
 	settings.palette = "mono"
+	Sheets.select_page(sctx, Sheets.SETTINGS[rows_by_name.palette].page)
 	local mono_layer = Sheets.render(sctx) :: Fake.Node
+	Sheets.select_page(sctx, 1)
 	local mono_row = Fake.by_key(mono_layer, "row-" .. tostring(rows_by_name.palette))
 	check("another palette is the chosen segment, with no (default) and no Reset", Fake.has_class(Fake.by_class(mono_row, "ar-choice")[3], "is-primary") and Fake.by_key(mono_row, "d") == nil and Fake.by_key(mono_row, "reset") == nil)
 	settings.palette = nil
 	local quiet_row = rows_by_name.quiet
-	local quiet_node = if quiet_row ~= nil then Fake.by_key(layer, "row-" .. quiet_row) else nil
+	local quiet_node = if quiet_row ~= nil then row_node(quiet_row) else nil
 	check(
 		"the quiet carousel is a switch of its own, off, and its row flips it",
-		quiet_row ~= nil and switches[quiet_row].p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet"
+		quiet_row ~= nil and (row_switch(quiet_row) :: Fake.Node).p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet"
 	)
 	local auto_row = rows_by_name.auto_dismiss
-	local auto_node = if auto_row ~= nil then Fake.by_key(layer, "row-" .. auto_row) else nil
+	local auto_node = if auto_row ~= nil then row_node(auto_row) else nil
 	check(
 		"dismiss reports by themselves is an experimental switch, off, and its row flips it",
-		auto_row ~= nil and switches[auto_row].p.on == false and Fake.act(auto_node :: Fake.Node) == "set=auto_dismiss" and string.find(Fake.text(auto_node :: Fake.Node), "(experimental)", 1, true) ~= nil
+		auto_row ~= nil and (row_switch(auto_row) :: Fake.Node).p.on == false and Fake.act(auto_node :: Fake.Node) == "set=auto_dismiss" and string.find(Fake.text(auto_node :: Fake.Node), "(experimental)", 1, true) ~= nil
 	)
 	local classify_row = rows_by_name.classify_model
-	local classify_node = if classify_row ~= nil then Fake.by_key(layer, "row-" .. classify_row) else nil
+	local classify_node = if classify_row ~= nil then row_node(classify_row) else nil
 	local editor = if classify_node ~= nil then Fake.path(classify_node, "row-" .. classify_row .. ".r.combo.mpf.editor") else nil
 	local off = if classify_node ~= nil then Fake.by_key(classify_node, "off") else nil
 	check(
@@ -542,17 +571,23 @@ do
 	check("a narrow pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
 	sctx.ui.settings_cols, sctx.ui.settings_rows = 100, 20
 	check("a short pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
-	-- The new projects folder (0.92.0) left General for settings › Areas (0.98.0).
-	check("General has no new projects folder row", rows_by_name.project_root == nil)
-	Sheets.select_page(sctx, 2)
+	sctx.ui.settings_cols, sctx.ui.settings_rows = nil, nil
+	-- The new projects folder (0.92.0) left the settings rows for the areas (0.98.0).
+	check("no tab has a new projects folder row", rows_by_name.project_root == nil)
+	Sheets.select_page(sctx, Sheets.REPLIES)
 	local replies = Sheets.render(sctx)
-	check("Replies has a line per quick action, the add line and no switches", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
+	local reply_switches = 0
+	for _, field in Sheets.SETTINGS do
+		if field.page == Sheets.REPLIES and type(field.default) == "boolean" then reply_switches += 1 end
+	end
+	check("Replies has a line per quick action, the add line, and no switch but its settings rows'", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == reply_switches)
 	local first, last = Sheets.page_bounds(sctx)
-	check("Replies cursor stays within its rows, the add line last", first == #Sheets.SETTINGS + 1 and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
-	check("the settings sheet has General, Replies, Areas and Focus", table.concat(Sheets.PAGES, ",") == "General,Replies,Areas,Focus")
-	Sheets.select_page(sctx, 3)
-	local areas = Sheets.render(sctx)
-	check("Areas: no row cursor, and with no areas file it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(areas), "Read only", 1, true) ~= nil)
+	check("Replies cursor runs from its first settings row to the add line", first == rows_by_name.classify_model and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
+	check("the settings sheet has Alerts, Replies, Display and Projects", table.concat(Sheets.PAGES, ",") == "Alerts,Replies,Display,Projects")
+	Sheets.select_page(sctx, Sheets.PROJECTS)
+	local projects = Sheets.render(sctx)
+	first, last = Sheets.page_bounds(sctx)
+	check("Projects: the cursor has the start budget row alone, and with no areas file the areas say so", first == rows_by_name.start_budget and last == first and sctx.ui.sheet.sel == first and string.find(Fake.text(projects), "Read only", 1, true) ~= nil)
 end
 
 -- Leave crew and join crew: only an agent with a spawn lineage and a session.

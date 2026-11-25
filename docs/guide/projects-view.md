@@ -3,7 +3,7 @@
 Open **Projects** to see agents that share a project on one card. On a wide
 window the cards fill three columns. Named Tern sessions with a known
 project still get a card when no agent runs there.
-Choose repositories in [Settings › Areas](settings.md#areas) to show them
+Choose repositories in [**Settings → Projects → Areas**](settings.md#areas) to show them
 as projects even when they have no agent. Select the project name to open
 its page, or press `n` to open a new agent in that folder.
 If a project already uses the repository's folder, you see one card. If only
@@ -91,9 +91,9 @@ or the folder name. The folder and Tern session keep their original names.
 - **Checks** lists each problem beside its fixes. Choose **show N passing**
   to see checks that passed. Checks flag context files that do not load,
   files over 4,000 tokens or 20% of the starting context, a start over
-  your [start budget](settings.md), and failures to read the starting
+  your [start budget](settings.md#start-budget), and failures to read the starting
   context. **Fix with agent** prepares a message in the project folder for
-  you to review before sending.
+  you to review before sending. For a start over budget, choose **Tighten with agent** or use **Change the budget** to open [**Settings → Projects → Start budget**](settings.md#start-budget).
 - For leftover Git worktrees and confirmed task clones, select **Remove**
   twice to confirm. Checkouts and task folders that another storage
   system manages have no Remove action.
@@ -216,7 +216,7 @@ day, one folder at a time.
   the project add (an area's `AGENTS.md`, and the skills and MCP servers of
   an area's `.agents` bundle), and what the project adds itself (its context
   files, and the skills and MCP servers of its own config). With a
-  [start budget](settings.md) set, a line across every bar marks it, and a
+  [start budget](settings.md#start-budget) set, a line across every bar marks it, and a
   start over it is bold. While projects are grouped by area, each area's
   group says what its folders above add.
 

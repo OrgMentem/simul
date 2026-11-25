@@ -53,9 +53,9 @@ end
 
 -- `shown`: the sessions the open session explorer lists (search filters them),
 -- so its selected row saves as the file the user sees there.
--- `rows`: the settings sheet's row count (#Sheets.SETTINGS), kept with an
--- open settings sheet.
-function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: number?): any
+-- `rows`: the settings rows' layout (lib/v_sheets.luau `Sheets.layout`),
+-- kept with an open settings sheet.
+function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: (number | string)?): any
 	local choices: any = {}
 	for name, kind in FIELDS do
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
@@ -79,9 +79,10 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 			local selected = if shown ~= nil then shown[sheet.sel] else nil
 			if selected ~= nil then choices.sheet.restore_file = selected.file end
 		elseif sheet.kind == "settings" then
-			-- The settings rows it had: a row added or removed later moves
-			-- every row number after it (a quick reply's edit would land on
-			-- another slot), so restore drops a sheet saved with other rows.
+			-- The settings rows it had: a row added, removed or moved later
+			-- changes what each row number names (a quick reply's edit would
+			-- land on another slot), so restore drops a sheet saved under
+			-- another layout.
 			choices.sheet.rows = rows
 		end
 	end
@@ -104,8 +105,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 		prompt_shown = if state ~= nil then state.prompt_shown else nil }
 end
 
--- `rows`: the settings sheet's row count now (#Sheets.SETTINGS).
-function ViewState.restore(raw: any, ui: any, rows: number?): State
+-- `rows`: the settings rows' layout now (lib/v_sheets.luau `Sheets.layout`).
+function ViewState.restore(raw: any, ui: any, rows: (number | string)?): State
 	local state: State = { restored = false, pending = false, generation = 0, scheduled = false }
 	if type(raw) ~= "table" or raw.schema ~= SCHEMA or type(raw.choices) ~= "table" then return state end
 	local choices = raw.choices

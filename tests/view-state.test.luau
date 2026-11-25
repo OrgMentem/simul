@@ -8,8 +8,9 @@ end
 local function ui()
 	return { view = "agents", lane = "needs", cursor = { needs = 7 }, drafts = {} }
 end
--- `saved_rows`, `rows`: the settings sheet's row count when saved and now.
-local function restored(value, saved_rows: number?, rows: number?)
+-- `saved_rows`, `rows`: the settings rows' layout (a count before 0.244.0)
+-- when saved and now.
+local function restored(value, saved_rows: (number | string)?, rows: (number | string)?)
 	local target = ui()
 	return V.restore(V.dump(value or target, nil, nil, nil, saved_rows or 20), target, rows or 20), target
 end
@@ -80,6 +81,12 @@ do
 	local old_save = ui()
 	V.restore(raw, old_save, 20)
 	check("a settings sheet saved with other rows, or before rows were kept, is not restored (its row would name another setting or slot)", after_row.sheet == nil and old_save.sheet == nil)
+	-- 0.244.0 moved rows between tabs and kept their count: a sheet saved
+	-- under the old layout (a count) is not restored under the new one.
+	local layout = require("../lib/v_sheets").layout()
+	local _, upgraded = restored(moved, 16, layout)
+	local _, same = restored(moved, layout, layout)
+	check("a settings sheet saved under another layout (rows moved between tabs) is not restored; the same layout is", upgraded.sheet == nil and same.sheet ~= nil and same.sheet.sel == 19)
 	local slot_edit = ui()
 	slot_edit.sheet = { kind = "settings", sel = 19, page = 2, field = "quick", part = "label", edit = { label = { text = "continue", cursor = 3 }, prompt = { text = ".", cursor = 1 } } }
 	local _, from_slots = restored(slot_edit, 20, 20)

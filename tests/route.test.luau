@@ -476,10 +476,11 @@ do
 	check("tab chooses the next page and shift-tab the previous", route(settings, { name = "tab" }).act == "settings-page" and route(settings, { name = "tab", shift = true }).n == -1)
 	check("backspace resets the selected setting", act_of(route(settings, { name = "backspace" })) == "settings-reset")
 	check("space changes the selected setting", act_of(route(settings, { name = "space", text = " " })) == "sheet-change")
-	check("General rows take choice arrows", act_of(route(settings, { name = "right" })) == "setting-step")
+	check("Alerts rows take choice arrows", act_of(route(settings, { name = "right" })) == "setting-step")
 	Route.extra(settings.ui.sheet).page = 2
-	check("text rows do not take choice arrows", act_of(route(settings, { name = "right" })) == "none")
-	check("text rows hide the choice hint", not Route.holds(Route.state(settings), "sheet:settings-choice"))
+	-- Every tab has choice rows since 0.244.0 (Replies: Return key and the classifier).
+	check("Replies rows take choice arrows too", act_of(route(settings, { name = "right" })) == "setting-step")
+	check("Replies shows the choice hint", Route.holds(Route.state(settings), "sheet:settings-choice"))
 	check("⌥↑ and ⌥↓ move the quick action at the cursor; plain ↑ still moves the cursor", act_of(route(settings, { name = "up", alt = true })) == "quick-move" and route(settings, { name = "up", alt = true }).n == -1
 		and route(settings, { name = "down", alt = true }).n == 1 and act_of(route(settings, { name = "up" })) ~= "quick-move")
 
@@ -490,7 +491,7 @@ do
 	check("a quick reply being edited takes ⏎", act_of(route(quick, { name = "enter" })) == "field-key")
 	check("esc still leaves a quick reply being edited", act_of(route(quick, { name = "escape" })) == "sheet-cancel")
 	check("⇥ goes to the quick reply's other field", act_of(route(quick, { name = "tab" })) == "sheet-field" and route(quick, { name = "tab", shift = true }).n == -1)
-	check("3 is the Areas page", act_of(route(settings, { name = "3", text = "3" })) == "settings-page" and route(settings, { name = "3", text = "3" }).value == "3")
+	check("3 is the Display page", act_of(route(settings, { name = "3", text = "3" })) == "settings-page" and route(settings, { name = "3", text = "3" }).value == "3")
 
 	local keys = make({ sheet = Route.sheet("keys") })
 	check("esc and ? close the keys sheet", act_of(route(keys, { name = "escape" })) == "sheet-cancel" and act_of(route(keys, { name = "/", text = "?", shift = true })) == "sheet-cancel")

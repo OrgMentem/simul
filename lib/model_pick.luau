@@ -1,5 +1,5 @@
 --!strict
--- The classifier model row of settings › General (0.126.0): one field that
+-- The classifier model row of Settings › Replies (0.126.0): one field that
 -- shows the choice (`@smol` and the model omp's smol role names) beside
 -- `off`. A tap or ⏎ makes it a filter over every omp role (`ctx.model_roles`,
 -- which the window reads from `omp config get modelRoles`) and omp's model

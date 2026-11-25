@@ -10,8 +10,9 @@ local U = require("./ui")
 local Checks = {}
 
 -- kind "agent" (`brief`: opens the new-agent form with it), "remove-worktree"
--- (`path`), "open-file" (`path`), "omp" (`screen`) or "probe" (probe again).
-export type Fix = { kind: string, label: string, brief: string?, path: string?, screen: string? }
+-- (`path`), "open-file" (`path`), "omp" (`screen`), "probe" (probe again) or
+-- "settings" (`tab`: opens that Settings tab, lib/v_sheets.luau `page_named`).
+export type Fix = { kind: string, label: string, brief: string?, path: string?, screen: string?, tab: string? }
 export type Check = { id: string, ok: boolean, text: string, sub: string?, fixes: { Fix } }
 
 -- A loaded context file is big over this many tokens, or over this share of the start.
@@ -133,7 +134,8 @@ function Checks.split_text(split: Probe.Split): string
 end
 
 -- The start over the budget (Settings.start_budget, 0.198.0): what each part
--- adds, and a fix that asks an agent to cut what this project adds.
+-- adds, a fix that asks an agent to cut what this project adds, and the way
+-- to the budget itself (0.244.0: Settings › Projects, where it moved).
 local function budget_check(total: number, budget: number, split: Probe.Split?): Check
 	if total <= budget then
 		return { id = "budget", ok = true, text = "The start is under the " .. Probe.k(budget) .. " budget", fixes = {} }
@@ -154,6 +156,7 @@ local function budget_check(total: number, budget: number, split: Probe.Split?):
 					.. (if parts ~= nil then " " .. parts .. "." else "")
 					.. " Find what this repo adds (its context files, and the skills and MCP servers of its own config or its area's `.agents` bundle) that agents do not need at the start, and propose cuts that bring it under the budget without losing a rule. Show me the diff and wait for my go-ahead before you write anything.",
 			},
+			{ kind = "settings", label = "Change the budget", tab = "projects" },
 		},
 	}
 end

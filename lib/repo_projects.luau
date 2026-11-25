@@ -2,7 +2,7 @@
 -- Repositories as projects (0.197.0; user, 2026-11-21: the Repos chip
 -- "doesnt match the pivot/rotate of the other layers ... i think the real fix
 -- is to add them as projects", then design C of the area-repos prototype:
--- "A with exclusions"). Settings › Areas decides: an area's switch "Its
+-- "A with exclusions"). Settings › Projects (Areas) decides: an area's switch "Its
 -- repositories are projects" takes the git repositories under its folders
 -- that were active in the last 30 days (an omp session or a commit); each
 -- repository's own switch, under the area's folded list, leaves one out or

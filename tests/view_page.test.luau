@@ -207,8 +207,26 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { a
 		end,
 		focus = function(path: string?) table.insert(log, "focus " .. tostring(path)) end,
 		notice = function(text: string) table.insert(log, "notice " .. text) end,
+		settings = function(tab: string) table.insert(log, "settings " .. tab) end,
 	}
 	return roster, hooks, log, writes
+end
+
+-- The failing budget check's second fix opens Settings › Projects, where the
+-- budget is (0.244.0).
+do
+	local probes = { [CWD] = probe(CWD) }
+	local ctx = ctx_of("raven-kit", { start_budget = "16000" }, probes)
+	local roster, hooks, log = harness(ctx, probes)
+	local checks = Page.checks(probes[CWD], CWD, C.budget(ctx.settings))
+	local at = nil
+	for i, c in checks do
+		if c.id == "budget" then at = i end
+	end
+	local fix = if at ~= nil then checks[at].fixes[2] else nil
+	check("checks: the failing budget check offers Change the budget", fix ~= nil and fix.kind == "settings" and fix.label == "Change the budget")
+	Page.act(roster, "page-fix", tostring(at) .. ".2", hooks)
+	check("checks: Change the budget opens Settings › Projects", log[#log] == "settings projects", tostring(log[#log]))
 end
 
 do
@@ -559,11 +577,13 @@ do
 		if row.scope == "page" then hasPage = true end
 	end
 	check("keys: the page's rows are in the one table", hasPage)
-	check("keys: the settings sheet's third page is Areas (no Logos page)", (function()
+	check("keys: the settings sheet's pages are Alerts, Replies, Display and Projects (no Logos page)", (function()
+		local labels = {}
 		for _, row in Keys do
-			if row.act == "settings-page-3" then return row.label == "Areas" end
+			local n = tonumber(string.match(row.act or "", "^settings%-page%-(%d)$"))
+			if n ~= nil then labels[n] = row.label end
 		end
-		return false
+		return table.concat(labels, ",") == "Alerts,Replies,Display,Projects"
 	end)())
 end
 

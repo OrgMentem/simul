@@ -69,7 +69,7 @@ It shows how often the project you wanted was the first card.
 4. Press `Enter` or choose the next arrow. The message screen shows the folder name and a **new** tag.
 
 Simul uses the only selected area with a projects folder, or the last area you used, or the first available area.
-Choose the projects folder for each area in [Settings → Areas](settings.md#areas).
+Choose the projects folder for each area in [**Settings → Projects → Areas**](settings.md#areas).
 If no area has a projects folder, Simul uses your saved new-projects folder.
 If you have not set one, it uses the first folder in `SIMUL_ROOTS`, or your home folder if the list is empty.
 To set `SIMUL_ROOTS`, separate the folder paths with colons.
@@ -97,7 +97,7 @@ To continue existing work instead, open an agent or [resume a past session](find
 
 1. Enter the first message. You can paste images. The field grows and then scrolls as you type.
 2. Choose any options for the new agent in the composer's bar.
-3. Choose the round send button. The message also follows [**Settings → General → Return key**](settings.md).
+3. Choose the round send button. The message also follows [**Settings → Replies → Return key**](settings.md#replies).
 
 | Option | What it does |
 | --- | --- |

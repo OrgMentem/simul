@@ -40,6 +40,11 @@ git block and Files pane entries.
 pinned. If the pane belongs to another window, Simul reports
 `no Files pane: no pane … in this window`.
 
+## Edit quick actions
+
+Right-click the quick replies row on an open card, or hold it on a phone.
+The first entry, **Edit quick actions**, opens [**Settings → Replies**](../guide/settings.md#quick-actions).
+
 ## Copy text
 
 | Entry | What goes on the clipboard |

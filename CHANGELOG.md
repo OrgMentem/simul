@@ -1,5 +1,42 @@
 # Simul changelog
 
+## Changes in 0.244.0
+
+Settings has four tabs, each for one question (user, 2026-11-25:
+"should this item be in settings, or in the UI closer to the change it
+makes? … consider a minimal set of tab groupings", then "yes" to the
+advice).
+
+- **Alerts**: how and when Simul calls you. Sound, Simul's arrival
+  banner, Tern's agent banners, Snooze alert, Dismissed cards at the
+  alert.
+- **Replies**: how Simul reads a turn and what happens when you answer.
+  Classifier model, Mark what the agent asks, Dismiss reports by
+  themselves (it acts on the classifier's reading, as the marks do),
+  Return key; then a Cold cache group (the ask rate, Cold cache warning,
+  Ask about the summary, omp's idle compaction) and the Quick actions.
+- **Display**: what Simul shows and how it looks on this screen. Palette,
+  Active card, Headers only in other lanes, List the agents of every Tern
+  window; then a Phone group (controls side, Tern's top bar).
+- **Projects**: Start budget (it was on General), then the areas and the
+  Focus table, which were the Areas and Focus tabs.
+- General held 19 rows on five subjects; no tab now holds more than six
+  settings rows. The keys `1` to `4` still choose the tabs, and every tab
+  takes `↑ ↓`, `← →` and `⌫` (Projects on its Start budget row; the areas
+  and the Focus table take taps).
+- **Follow Focus has no switch in Settings.** The view menu's Areas tab
+  always offers Follow Focus, All and Choose, and picking Follow Focus
+  while following is off turns it back on. Before, Stop following Focus
+  turned it off there, but only Settings turned it on, and the lens hid
+  Follow Focus while it was off. Stop following Focus still shows where
+  following changes your view (no Focus on, or a Focus change ended your
+  All or Choose).
+- Two ways to a setting from where it acts: a failing start-budget check
+  on a project's page has **Change the budget** (Settings › Projects), and
+  an open card's quick replies menu starts with **Edit quick actions**
+  (Settings › Replies, at its Quick actions group). Edit mapping in the
+  Areas menu opens the Focus table in Settings › Projects.
+
 ## Changes in 0.243.0
 
 The Forge layer links to the work it counts (user, 2026-11-25: "on a

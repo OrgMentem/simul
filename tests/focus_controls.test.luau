@@ -78,7 +78,7 @@ act("fc-type",nil,nil,{name="x",text="x"})
 check("other key returns to search only",not F.open(ctx) and r.ui.layers_open==nil and calls[#calls][1]=="search-edit")
 act("fc-open"); act("fc-open"); check("tab again closes the menu",not F.open(ctx) and r.ui.layers_open==nil)
 act("fc-open"); act("fc-map")
-check("Edit mapping opens Focus settings",calls[#calls-1][1]=="sheet-settings" and calls[#calls][1]=="settings-page" and calls[#calls][2]=="4" and not F.open(ctx))
+check("Edit mapping opens the Focus table in Settings › Projects",calls[#calls][1]=="sheet-settings" and calls[#calls][2]=="projects.focus" and not F.open(ctx))
 for _,bad in {"unmapped","domains"} do
 	r.focus_override=nil; list.focus={mode=if bad=="unmapped" then "Work" else nil,view=nil,how=bad,direct=if bad=="domains" then {"missing"} else nil,unknown=if bad=="domains" then {"missing"} else nil}
 	ctx=refresh(); r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true

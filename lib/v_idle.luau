@@ -1,8 +1,8 @@
 --!strict
 -- omp's idle compaction in Settings (user, 2026-11-17: "I don't see any
 -- mention in settings"; "the settings page is ambiguous. It's got the pills
--- for 200k and remote with no real clarity"): a read-only row on the first
--- page. One sentence says what omp will do, with omp's own values and words
+-- for 200k and remote with no real clarity"): a read-only row on Settings ›
+-- Replies, under Cold cache. One sentence says what omp will do, with omp's own values and words
 -- (its settings "Idle Compaction" and "Idle Compaction Threshold", the method
 -- "Server compaction"); a key draws the card's cache line in short pieces;
 -- the last line says where to change it in omp. The values come from the
@@ -47,7 +47,7 @@ local function key_row(kind: string, text: string, icon: string?): any
 	return U.div("ar-idle-key-r", kids, kind)
 end
 
--- The row for the settings sheet's first page.
+-- The row for Settings › Replies (lib/v_sheets.luau, the Cold cache group).
 function V.settings_row(ctx: any): any
 	local idle = if ctx.list ~= nil and ctx.list.facts ~= nil then ctx.list.facts.idle else nil
 	local on = idle ~= nil and idle.enabled and idle.threshold > 0

@@ -157,7 +157,7 @@ local function probed(now: number, at: number): string
 end
 
 local FIX_ICONS: { [string]: string } = {
-	agent = "sparkle", ["remove-worktree"] = "trash", ["open-file"] = "file", omp = "terminal", probe = "refresh",
+	agent = "sparkle", ["remove-worktree"] = "trash", ["open-file"] = "file", omp = "terminal", probe = "refresh", settings = "sliders",
 }
 
 local function button(key: string, label: string, act: string?, class: string?, icon: string?): any
@@ -409,6 +409,8 @@ export type Hooks = {
 	open_new: (cwd: string, brief: string?) -> (),
 	focus: (path: string?) -> (),
 	notice: (text: string) -> (),
+	-- Opens a Settings tab by name (a "settings" fix, lib/checks.luau).
+	settings: (tab: string) -> (),
 }
 
 -- Writes a kv map the host reads (several windows' blocks write it, so through
@@ -592,6 +594,8 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			hooks.action("omp-screen", { cwd = cwd, screen = fix.screen })
 		elseif fix.kind == "probe" then
 			Page.request(roster, cwd)
+		elseif fix.kind == "settings" and fix.tab ~= nil then
+			hooks.settings(fix.tab)
 		end
 	elseif act == "page-new" then
 		if cwd ~= nil then

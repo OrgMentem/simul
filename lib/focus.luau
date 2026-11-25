@@ -30,7 +30,7 @@
 -- no focus file, Simul reads the Mac's own Focus (lib/mac_focus.luau): a
 -- written file wins, so a person's own writer overrides the Mac. `source`
 -- says which ("file" or "mac"); `blocked` says why neither was read
--- ("denied": Tern has no Full Disk Access), so Settings › Focus and the
+-- ("denied": Tern has no Full Disk Access), so Settings › Projects and the
 -- Areas menu can say what to do. prototype/focus/run owns manual fixture writes.
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
@@ -182,7 +182,7 @@ end
 -- The only production entry point that computes areas. Tests inject IO;
 -- the runtime creates it on the first poll, never on a render. `off`: the
 -- follow_focus setting is off (Contracts.Settings). The Focus is still read
--- for Settings › Focus, but `view` is nil, so the export, the jumps and
+-- for the Focus table in Settings › Projects, but `view` is nil, so the export, the jumps and
 -- the notices show every area; `mapped` keeps what the Focus maps to, so a
 -- roster that turns following on draws it before the next poll.
 function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: boolean?)

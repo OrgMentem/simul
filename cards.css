@@ -1424,8 +1424,16 @@
 [data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) > .sf-editor.capped > .sf-ed-scroll {
 	max-height: 80px !important;
 }
+/* Tern's caret follow scrolls the caret's box, which is var(--sf-lh) tall:
+   the terminal grid's line (16.5px at the default font), or 20px inside
+   omp's ask form and card. A 20px caret plus the border outgrew the 19.5px
+   line of a dialog's Other or note field, so each key scrolled the text
+   3px and the next render put it back (user, 2026-11-26: "typing a
+   character on the first line … results in the text bouncing"). The box is
+   16.5px plus a transparent 3px, 19.5px in every field, whatever --sf-lh is. */
 [data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f,.ar-naf-field.is-message) .sf-editor.capped .sf-caret {
 	box-sizing: content-box;
+	height: 16.5px;
 	border-bottom: 3px solid transparent;
 	background-clip: content-box;
 }

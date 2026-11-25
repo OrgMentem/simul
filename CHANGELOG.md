@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.252.3
+
+- **A dialog's Other and note fields no longer bounce as you type**
+  (user, 2026-11-26: "typing a character on the first line … results in
+  the text bouncing", "on an ask in the Other or notes fields"). Tern draws
+  an editor's caret `--sf-lh` tall, and omp's ask form and card set that to
+  20px. With Simul's 3px transparent caret border the caret's box was 23px
+  in a 19.5px line, so Tern's caret follow scrolled the text by up to 3px
+  and the next render scrolled it back. The caret is now 16.5px plus the
+  3px border in every capped Simul field (reply, dialog fields, Settings,
+  project page, new-agent message), whatever `--sf-lh` is (cards.css).
+- **Checks.** Fixture sandbox (`askdrawer`, FORM's Other field, 1280 ×
+  860), eleven keys sent as real key events, the text's offset read about
+  every 50 ms: 0.252.0 moved it between 0, 2 and 3px; this build kept it
+  at 0. Not checked against a live omp 19 ask card, which sets the same
+  20px.
+
 ## Changes in 0.252.2
 
 - **An eval cell's ask shows its form while omp's feed runs** (user,

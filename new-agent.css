@@ -594,7 +594,7 @@
 	color: var(--t1);
 	font: 13px/1.5 var(--sans);
 }
-/* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). Tern scrolls a 16.5px box, so a transparent border makes up the line. */
+/* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). The caret's box is one 19.5px line (cards.css, the `.sf-caret` rule). */
 [data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped {
 	align-items: stretch;
 	overflow: hidden;

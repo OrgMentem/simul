@@ -136,7 +136,8 @@ type Roster = {
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
 	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
-	sent_out: { [string]: { pane: number, at: number } }, -- a send's action id -> its card folded at the send (`fold_sent`)
+	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
+	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
@@ -855,6 +856,7 @@ end
 -- card's stack rolls it (lib/carousel.luau).
 local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
+	roster.picks += 1
 	local list = Search.current(roster, os.time())
 	-- A card whose close waits for its undo time, selected on purpose, is
 	-- taken back first (lib/close_undo.luau claim).
@@ -1832,6 +1834,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- `done` or `sent` keeps it folded until the list moves the agent on
 		-- (LEAVING_MS more); a refusal or a failed delivery brings it back,
 		-- with the notice or the draft's reason and text.
+		local failed = status == "not_sent" or status == "not_delivered" or status == "refused" or status == "failed"
 		local out = roster.sent_out[id]
 		if out ~= nil then
 			roster.sent_out[id] = nil
@@ -1842,7 +1845,30 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			else
 				roster.leaving_at[out.pane], roster.leaving_from[out.pane] = nil, nil
+				-- The send handed the open card on: a failure opens the card it
+				-- left again, with its reason and text, while you are still on
+				-- the card the send opened, typing nothing, with no find over
+				-- the lane, nothing over it, and no close of the failed card
+				-- waiting for its undo (user, 2026-11-26: "when such errors
+				-- sending occur, i don't know about it because i end on a
+				-- different card").
+				local here = if ui.open ~= nil then ui.drafts[tostring(ui.open)] else nil
+				if failed and out.hand_to ~= nil and ui.open == out.hand_to and roster.picks == out.picks and ui.view == "agents" and ui.page == nil and ui.sheet == nil
+					and ui.editing == nil and (here == nil or Reply.typed(here) == "") and not Search.active(ui)
+					and not require("./lib/close_undo").held(roster, out.pane)
+				then
+					select_pane(roster, out.pane, "start")
+				end
 			end
+		end
+		-- A reply that did not go while its card is not on screen: the notice
+		-- names the agent, since the card's own line is out of sight. It does
+		-- not replace a notice still showing (an answer's refusal).
+		local shown = ui.notice ~= nil and ui.notice.expires > os.time()
+		if record.act == "send" and failed and record.pane ~= nil and not C.card_on_screen(ui, record.pane) and not shown then
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
+			local line = Reply.failure(status, detail) or "Not sent"
+			notice(roster, if agent ~= nil then line .. " (" .. agent.title .. ")" else line)
 		end
 		if record.act == "answer" then
 			-- The card marks the answer as gone through until the list shows the
@@ -3712,11 +3738,11 @@ local function fold_sent(roster: Roster, agent: C.Agent, id: string)
 		return
 	end
 	Lanes.release(roster.ui)
-	roster.sent_out[id] = { pane = agent.pane, at = os.time() }
 	local hand_to = fold_out(roster, agent)
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")
 	end
+	roster.sent_out[id] = { pane = agent.pane, at = os.time(), hand_to = hand_to, picks = roster.picks }
 end
 
 -- The confirm button (⏎ on a confirmation, ⌘⏎ in the new-agent sheet): a
@@ -6493,6 +6519,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		out_dirty = false,
 		closing = {},
 		sent_out = {},
+		picks = 0,
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,

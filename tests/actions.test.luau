@@ -765,6 +765,21 @@ do
 		and count(plain, "steer") + count(plain, "ask") == 0)
 end
 
+-- A window half that just loaded has no agent list yet: a send waits for
+-- it rather than being refused as "the agent changed" (user, 2026-11-26).
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	ctx.listed = false
+	local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
+	local early = Actions.handle(nil, roundtrip(outbox), nil, ctx)
+	check("unlisted: a send before the first list gets no ack and reads nothing", ack_of(early, "900.b1.1") == nil and count(world, "transcript") == 0)
+	ctx.listed = true
+	local later = Actions.handle(nil, roundtrip(outbox), roundtrip(early), ctx)
+	check("unlisted: the same send goes once the list exists", ack_of(later, "900.b1.1") ~= nil and ack_of(later, "900.b1.1").status == "sending", show(ack_of(later, "900.b1.1")))
+end
+
 -- A send: sending, queued, confirming, sent. `handle` never asks; `ask` runs once.
 do
 	Actions.reset()

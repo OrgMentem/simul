@@ -213,6 +213,7 @@ do
 
 	local cases = {
 		{ status = "not_sent", detail = nil, copy = "Not sent: the agent changed" },
+		{ status = "not_sent", detail = "the agent is gone", copy = "Not sent: the agent is gone" },
 		{ status = "not_delivered", detail = "the pane closed", copy = "Not delivered: the pane closed" },
 		{ status = "unconfirmed", detail = nil, copy = "Delivery not confirmed" },
 		{ status = "refused", detail = nil, copy = "Not sent: the agent changed" },

@@ -1,5 +1,44 @@
 # Simul changelog
 
+## Changes in 0.253.0
+
+- **A failed reply no longer goes unseen** (user, 2026-11-26: "when such
+  errors sending occur, i don't know about it because i end on a
+  different card"). A send to a needs-you card folds that card and opens
+  the next one at once. A refusal brought the card back closed, so its
+  reason showed only if you went back to it. Now a refusal opens the
+  failed card again if you are still on the card that the send opened,
+  picked no card since, are not typing, have no find over the lane and no
+  close of the failed card waits for its undo. Otherwise, while that card
+  is off screen, the dock says the reason and names the agent, unless
+  another notice still shows (roster.luau `absorb`).
+- **A refused reply says which check failed.** Every refusal before the
+  send (`not_sent`) showed `Not sent: the agent changed`, whatever the
+  window's reason was: `the agent is gone`, `its state changed`, `its
+  session changed`, `the agent is working` and others. The card now shows
+  that reason (`Reply.failure`), as a refusal of an answer already did.
+- **No refusals in the first moments after a reload.** A window half that
+  loads starts with an empty agent list until its first poll ends. A send
+  that reached it in that time (the block's action link runs at once)
+  found no agent and was refused as `Not sent: the agent changed`. A
+  release reloads every half: Simul went live five times between 06:56 and
+  07:04 that morning. The user saw the refusal on WTREE at 07:01:50, 53 s
+  after the 07:00:57 release; the agent had been idle since 06:59:33. That
+  is the likely cause; the window's reason was not kept, so it is not
+  proven. A record that names an agent now waits until the window's first
+  list (`ctx.listed`, lib/actions.luau `handle`); receipts and records
+  that name no agent go on as before.
+- **Checks.** `tests/actions.test.luau` (a send before the first list
+  waits, then goes), `tests/reply.test.luau` (a `not_sent` reason shows),
+  `tests/send_fail.test.sh` (the real roster: a refusal reopens the card
+  with its reason and text; after another card was picked, the dock names
+  the agent instead).
+  Fixture sandbox (`busy3`, 1280 × 860, `fixture-send-not_delivered`, a
+  typed reply from the open card): this build kept that card open with
+  `Not delivered: omp needs updating` and the text in its field; 0.252.3
+  in the same steps opened the next card, with the failed card closed
+  above it. The dock notice and the phone were not checked in a sandbox.
+
 ## Changes in 0.252.3
 
 - **A dialog's Other and note fields no longer bounce as you type**

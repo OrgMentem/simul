@@ -26,6 +26,22 @@ local KEPT: { [string]: string } = {
 	failed = "Not sent",
 }
 
+-- The line a send that did not go through shows, with the window's reason
+-- (`detail`) when it gave one; nil for a status that is no such outcome. A
+-- refusal says why (an answer's "the question changed", a reply's "the
+-- agent is gone"), not the generic line (user, 2026-11-13 and 2026-11-26:
+-- "not sent: the agent changed", with no way to tell which check failed).
+function Reply.failure(status: string, detail: string?): string?
+	if status == "not_delivered" then
+		return if detail then "Not delivered: " .. detail else "Not delivered"
+	elseif status == "failed" and detail then
+		return detail
+	elseif (status == "refused" or status == "not_sent") and detail then
+		return "Not sent: " .. detail
+	end
+	return KEPT[status]
+end
+
 local STATES: { [string]: boolean } = { draft = true, sent = true, not_sent = true, not_delivered = true, unconfirmed = true, refused = true, failed = true, done = true }
 for state in IN_FLIGHT do
 	STATES[state] = true
@@ -339,10 +355,10 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 		draft.last_sent, draft.last_digest = flight.text, flight.digest
 	elseif status == "not_delivered" then
 		flight.state, flight.failed_at = status, os.time()
-		flight.detail = if ack.detail then "Not delivered: " .. ack.detail else "Not delivered"
+		flight.detail = Reply.failure(status, ack.detail)
 	elseif KEPT[status] then
 		flight.state = status
-		flight.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "Not sent: " .. ack.detail else KEPT[status]
+		flight.detail = Reply.failure(status, ack.detail)
 		if status ~= "unconfirmed" then
 			flight.failed_at = os.time()
 		end
@@ -405,13 +421,11 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	elseif status == "not_delivered" then
 		restore(draft, released)
 		draft.state, draft.failed_at = status, os.time()
-		draft.detail = if ack.detail then "Not delivered: " .. ack.detail else "Not delivered"
+		draft.detail = Reply.failure(status, ack.detail)
 	elseif KEPT[status] then
 		restore(draft, released)
 		draft.state = status
-		-- A refusal says why (an answer's: "the question changed", …), not
-		-- the generic line (user, 2026-11-13: "not sent: the agent changed").
-		draft.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "Not sent: " .. ack.detail else KEPT[status]
+		draft.detail = Reply.failure(status, ack.detail)
 		if status ~= "unconfirmed" then
 			draft.failed_at = os.time()
 		end

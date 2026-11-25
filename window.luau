@@ -494,6 +494,10 @@ local Cross: {
 	-- A new agent's first message is still watched (lib/actions.luau
 	-- `watch_starts`): `act_for` looks at it while its roster holds nothing.
 	starting: boolean?,
+	-- Whether a poll of this window half has built `agents`. Until then the
+	-- list is empty, and a record that names an agent waits for it
+	-- (lib/actions.luau `handle`, `ctx.listed`).
+	listed: boolean?,
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 
 function Cross.visible(): { Agent }
@@ -1949,6 +1953,7 @@ local function poll_fixture(cx: WindowCx)
 	end
 	Cross.Focus.poll(list, nil, nil, settings.follow_focus == false)
 	agents = list
+	Cross.listed = true
 	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
 	places = Places.derive(fixture.sessions(), {}, fixture.PLACE_IO)
@@ -2176,6 +2181,7 @@ local function poll(cx: WindowCx)
 	end
 	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false)
 	agents = list
+	Cross.listed = true
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)
 	-- Read with no safe point before it is set: a bring or close that ends
@@ -4406,6 +4412,7 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		now = os.time(),
 		roster_pane = pane,
 		agents = agents,
+		listed = Cross.listed == true,
 		background = background,
 		project_sessions = project_sessions,
 		home = tern.getenv("HOME"),

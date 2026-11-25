@@ -207,7 +207,7 @@ A failure gets **retry** and **work through it**; a blocked to-do gets **work th
 | `queued` | Tern accepted the text for delivery. |
 | `confirming` | Simul waits for the text to appear in omp's transcript. |
 | `sent` | omp shows the text, or Tern accepted it for another agent. A typed reply clears; a quick reply leaves the draft alone. |
-| `Not sent: the agent changed` | The card now belongs to a different agent. Simul sent nothing. |
+| `Not sent: …` | Simul sent nothing, and the line says why: `the agent is gone`, `its state changed` (its state, or when that state began, is not what the card showed), `its session changed`, `its directory changed`, `the agent is working`, `answer in its pane`. `the agent changed` alone means the card now belongs to a different agent. |
 | `Not sent: omp put it back in its composer` | omp returned the queued text to its field. |
 | `not delivered: …` | Tern reported a delivery error or omp refused the prompt. Read the reason. |
 | `Delivery not confirmed` | The text did not appear after 60 seconds without work. The draft stays; Simul does not retry. |
@@ -215,6 +215,8 @@ A failure gets **retry** and **work through it**; a blocked to-do gets **work th
 For ordinary sends, the send icon pulses, then rises and fades. A quick reply pulses and flashes on its button instead.
 With reduced motion, the send icon dims, then disappears. A keyboard shortcut with its button hidden shows a line of text instead.
 A send to a needs-you agent folds its card and opens the next one. A refusal brings back the card, draft and reason.
+If you are still on the card the send opened and have typed nothing there, a refusal opens the failed card again.
+Otherwise, if its card is off screen, the dock names the agent and the reason.
 
 If you repeat your last text, the first send asks you to confirm. Send again only if you want a second copy.
 After unconfirmed delivery, the card warns that the text may have arrived. A quick reply can repeat after the next turn.

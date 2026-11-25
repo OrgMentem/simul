@@ -174,6 +174,9 @@ export type Ctx = {
 	-- (lib/spill.luau). Without them such a record fails.
 	data: string?,
 	read: ((path: string, max_bytes: number) -> string?)?,
+	-- False until a poll of this window half has built `agents`: a record
+	-- that names an agent waits for that list (nil: it exists).
+	listed: boolean?,
 }
 
 type Message = { role: string, text: string }
@@ -1410,11 +1413,19 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			ack = make_ack(ctx, "refused", "expired")
 		elseif full == nil then
 			ack = make_ack(ctx, "failed", gone)
+		elseif ctx.listed == false and (full.identity ~= nil or full.act == "restart") then
+			-- A window half that just loaded has no list yet, so every agent
+			-- would read as gone: a send right after a release was refused as
+			-- "the agent changed" (user, 2026-11-26). It waits for the list;
+			-- the pane's records that need no list (a transcript read) go on.
+			continue
 		else
 			ack = act(cx, full, ctx)
 		end
 		if ack == nil then
-			waiting[record.pane :: number] = true
+			if record.pane ~= nil then
+				waiting[record.pane] = true
+			end
 			continue
 		end
 		map[record.id] = ack

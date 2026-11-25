@@ -479,6 +479,38 @@ do
 	check("a saved guess comes back as a guess", saved ~= nil and saved.predicted == "Ship it." and saved.buf.text == "Ship it.")
 end
 
+-- A command omp runs leaves the field at once, so the next text can be typed
+-- while omp works on it; a failure brings it back to an empty field only.
+do
+	local function running(pane: number)
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(pane), 1000)
+		typed(draft, "/compact")
+		local action = Reply.action(ui, draft, 3, 2000)
+		local dispatch = { draft = action.id, command = { name = "compact" } }
+		Reply.on_ack(draft, { status = "sending", gen = "g1", at = 1 })
+		Reply.on_ack(draft, { status = "confirming", gen = "g1", at = 2, detail = "omp is compacting the context", dispatch = dispatch })
+		return draft, dispatch
+	end
+
+	local draft, dispatch = running(30)
+	check("a running command empties the field", draft.state == "confirming" and Reply.text(draft) == "" and draft.detail == "omp is compacting the context")
+	typed(draft, "next step")
+	Reply.on_ack(draft, { status = "confirming", gen = "g1", at = 3, detail = "Generating handoff…", dispatch = dispatch })
+	check("a later confirming ack keeps the next text", Reply.text(draft) == "next step")
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 4, detail = "context compacted", dispatch = dispatch })
+	check("the outcome keeps the next text", draft.state == "sent" and Reply.text(draft) == "next step" and draft.last_sent == "/compact")
+
+	local failed, fdispatch = running(31)
+	Reply.on_ack(failed, { status = "failed", gen = "g1", at = 4, detail = "Compaction failed: Nothing to compact", dispatch = fdispatch })
+	check("a failed command comes back to an empty field", failed.state == "failed" and Reply.text(failed) == "/compact")
+
+	local typed_on, tdispatch = running(32)
+	typed(typed_on, "keep me")
+	Reply.on_ack(typed_on, { status = "failed", gen = "g1", at = 4, detail = "Compaction failed", dispatch = tdispatch })
+	check("a failed command never replaces the next text", Reply.text(typed_on) == "keep me")
+end
+
 -- A working agent's send carries its delivery mode.
 do
 	local ui = new_ui()

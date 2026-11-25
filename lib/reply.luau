@@ -291,25 +291,34 @@ function Reply.owns(draft: C.Draft, id: string): boolean
 	return draft.id == id or flight_of(draft, id) ~= nil
 end
 
--- The draft's send leaves the field for the pinned queue once omp holds it
--- (a steer or follow-up to a working agent): the field empties, unless it
--- was edited meanwhile, and takes the next text.
-local function pin(draft: C.Draft, status: C.Status)
+-- The sent text leaves the field: it empties, unless it was typed on after
+-- the send, when only the new text stays. Returns the field's images when it
+-- emptied.
+local function release(draft: C.Draft): { string }?
 	local sent = draft.sent_text or draft.buf.text
-	local images: { string }? = nil
-	-- The send's pastes, as they were when it went, go with it, also when the
-	-- field keeps text typed on after it (a recall needs them to know the
-	-- text omp holds).
-	local pastes = draft.sent_pastes
 	if draft.buf.text == sent then
-		images = draft.buf.images
+		local images = draft.buf.images
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
+		return images
 	elseif string.sub(draft.buf.text, 1, #sent) == sent then
 		-- Typed on after the send: only the new text stays.
 		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
 		TextEdit.set(draft.buf, rest)
 	end
+	return nil
+end
+
+-- The draft's send leaves the field for the pinned queue once omp holds it
+-- (a steer or follow-up to a working agent): the field empties, unless it
+-- was edited meanwhile, and takes the next text.
+local function pin(draft: C.Draft, status: C.Status)
+	local sent = draft.sent_text or draft.buf.text
+	-- The send's pastes, as they were when it went, go with it, also when the
+	-- field keeps text typed on after it (a recall needs them to know the
+	-- text omp holds).
+	local pastes = draft.sent_pastes
+	local images = release(draft)
 	local flights = draft.flights or {}
 	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, digest = draft.sent_digest, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
@@ -343,6 +352,14 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 	end
 end
 
+-- A command that failed after its text left the field (`release`) comes back
+-- to it for a retry, unless the next text is there already.
+local function restore(draft: C.Draft, released: boolean)
+	if released and draft.sent_text ~= nil and blank(draft.buf.text) then
+		TextEdit.set(draft.buf, draft.sent_text)
+	end
+end
+
 -- Applies an ack to its draft: sending, queued, confirming, sent (the draft
 -- clears), not_sent, not_delivered, unconfirmed (the text stays; no retry).
 -- A steer or follow-up that omp holds (queued, confirming) leaves the field
@@ -358,11 +375,17 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	if draft.id == nil or id ~= draft.id then return end
 	local status = ack.status
 	-- A slash command never waits in omp's queue: while omp works on it the
-	-- draft says what omp shows (lib/commands.luau).
+	-- draft says what omp shows (lib/commands.luau), and the field is free
+	-- for the next text (user, 2026-11-25: "when i send /handoff or
+	-- /compact … i want to prepare my next msg").
 	local command = ack.dispatch ~= nil and ack.dispatch.command ~= nil
+	local released = command and draft.state == "confirming"
 	if (status == "queued" or status == "confirming") and draft.mode ~= nil and draft.mode ~= "interrupt" and not command then
 		pin(draft, status)
 	elseif IN_FLIGHT[status] then
+		if command and status == "confirming" and not released then
+			release(draft)
+		end
 		draft.state, draft.detail = status, if command then ack.detail else nil
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
@@ -380,9 +403,11 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		-- A slash command's outcome says what it did (lib/commands.luau).
 		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
 	elseif status == "not_delivered" then
+		restore(draft, released)
 		draft.state, draft.failed_at = status, os.time()
 		draft.detail = if ack.detail then "Not delivered: " .. ack.detail else "Not delivered"
 	elseif KEPT[status] then
+		restore(draft, released)
 		draft.state = status
 		-- A refusal says why (an answer's: "the question changed", …), not
 		-- the generic line (user, 2026-11-13: "not sent: the agent changed").

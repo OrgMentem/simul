@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.248.4
+
+- **A slash command leaves the reply field while omp runs it** (user,
+  2026-11-25: "when i send /handoff or /compact in simul, i think the text
+  stays in the composer, but i want to prepare my next msg"). A `/handoff`
+  or `/compact` could hold the field for minutes while omp wrote its
+  summary, and text typed meanwhile was joined to the command. Now the
+  field empties once omp has the command, and the line above it still
+  says what omp does (`omp is handing off the context`). Text you type
+  there stays after the outcome. The send key waits until the command
+  ends, as before. If omp refuses the command or it fails, the command
+  comes back to the field when the field is empty; text you typed stays.
+  A `/btw` question also leaves the field.
+- A `/compact` sent to a working agent still waits in the field for the
+  turn's end: that text is what goes then.
+- **Checks.** `tests/reply.test.luau`: a running command empties the
+  field, typed text survives the outcome, a failure restores only an empty
+  field. `tests/actions.test.luau`: a pending side question now frees the
+  field.
+
 ## Changes in 0.248.3
 
 - **In Spotlight, only the banners stay bright on the card that holds

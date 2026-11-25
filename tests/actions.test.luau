@@ -661,7 +661,7 @@ for _, outcome in {"refused", "accepted", "silent"} do
 	local draft = { id=record.id, pane=5, mode="steer", state="sending", buf={text="?again"}, sent_text="?again" }
 	local Reply = require("../lib/reply")
 	Reply.on_ack(draft, waiting)
-	check("a pending side question does not leave the field for the queue", draft.buf.text == "?again" and draft.flights == nil)
+	check("a pending side question frees the field and stays out of the queue", draft.buf.text == "" and draft.flights == nil)
 	table.insert(world.messages[5], {role="side", text="unrelated"})
 	table.insert(world.messages[5], user("?again"))
 	local expected = if outcome == "accepted" then "sent" elseif outcome == "refused" then "failed" else "unconfirmed"

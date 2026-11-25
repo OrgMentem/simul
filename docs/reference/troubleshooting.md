@@ -4,7 +4,7 @@
 
 Updating omp does not change a running session. To restart idle agents:
 
-1. On the Mac, choose **Restart older omp** (`r`) in the dock. On the phone, hold the projects toggle and choose **Restart older omp · N**.
+1. On the Mac, choose **Restart older omp** (`r`) in the dock. On the phone, hold the lane toggle and choose **Restart older omp · N**.
 2. Check the listed agents and their current and target versions. To restart just one agent, use **Restart on omp** *version* in its card menu.
 3. Use Tab or the arrow keys to move from **Cancel** to the restart button. Press Enter to confirm. Escape or a click outside cancels.
 4. Read the result in the notice. The restart resumes the same session with the same flags.
@@ -50,7 +50,7 @@ If omp has not written a session file yet, quit it in its pane instead.
 Closing a Tern window leaves its sessions running. Restart Tern to reopen the window with its agents intact.
 To find an agent without restarting:
 
-1. On the Mac, click the closed-window note. On the phone, hold the projects toggle and tap **Window N is closed: …**.
+1. On the Mac, click the closed-window note. On the phone, hold the lane toggle and tap **Window N is closed: …**.
 2. Or use Find. Enter `window:2` for window 2, or `window:first` for the first window. Title, project and folder also match.
 3. Check the window tag on the row. Find shows closed-window agents even when Simul does not normally list them.
 

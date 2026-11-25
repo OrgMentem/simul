@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.241.0
+
+Restart older omp moves to the agents' hold (user, 2026-11-25:
+"simul's restart older omp should be on the agents hold menu, nit the
+project hold").
+
+- **Restart older omp · N moved to the lane toggle's hold** on the phone,
+  at the top, above the agents you left. The projects toggle's hold no
+  longer has it.
+
 ## Changes in 0.240.0
 
 The tile colours hold up in other themes (user, 2026-11-25: "will it

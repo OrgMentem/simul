@@ -5120,8 +5120,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if crew ~= nil then
 			local pick = tonumber(pane)
 			if act == "crew-step" then
-				local at = table.find(crew.members, Route.Crew.picked(ui, crew)) or 1
-				pick = crew.members[(at - 1 + (n or 1)) % #crew.members + 1]
+				local order = Route.Crew.order(crew)
+				local at = table.find(order, Route.Crew.picked(ui, crew)) or 1
+				pick = order[(at - 1 + (n or 1)) % #order + 1]
 			end
 			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
 				leave_editor(roster)

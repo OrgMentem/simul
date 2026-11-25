@@ -138,6 +138,7 @@ fixture.SCENARIOS = {
 	"crew-asks",
 	"crew-both",
 	"crew-loose",
+	"crew-many",
 	"empty",
 	"calm",
 	"busy3",
@@ -2384,6 +2385,23 @@ local function specs_of(name: string): { Spec }
 			elseif spec.pane == 9004 or spec.pane == 9006 or spec.pane == 9007 then
 				spec.state, spec.title, spec.spawned_by, spec.ask = "idle", "omp", 9003, nil
 			end
+		end
+	elseif name == "crew-many" then
+		-- LEAD's crew grows to nine: a fork of the lead with its title, two
+		-- untitled `omp`s, a second W1 and two titles that start the same.
+		-- The tab row scrolls on a phone, and each name stays distinct.
+		built = baseline()
+		local extra = {
+			idle_agent(9501, "LEAD: Ship the release", "release", 300, "I forked to try the other tag order."),
+			idle_agent(9502, "omp", "release", 280, "Ready."),
+			idle_agent(9503, "omp", "release", 260, "Ready."),
+			idle_agent(9504, "W1: Check the release tags", "release", 240, "The tags match."),
+			idle_agent(9505, "Fix the changelog links", "release", 220, "The links resolve."),
+			idle_agent(9506, "Fix the changelog dates", "release", 200, "The dates are in order."),
+		}
+		for _, spec in extra do
+			spec.spawned_by = 9003
+			table.insert(built, spec)
 		end
 	elseif name == "tiers" then
 		built = baseline()

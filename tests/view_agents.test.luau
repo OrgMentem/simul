@@ -2381,6 +2381,19 @@ do
 	check("several loose workers are counted in the header, not listed", string.find(loose_many, "2 loose", 1, true) ~= nil
 		and string.find(loose_many, Crew.short(w2), 1, true) == nil)
 	w3.loose = nil
+	-- Members that share a tag get distinct names: a word only their own title
+	-- holds, else a number in pane order (a fork, untitled `omp`s).
+	local twins = { agents = {
+		{ pane = 1, title = "LEAD: Ship the release" }, { pane = 2, title = "LEAD: Ship the release" },
+		{ pane = 3, title = "omp" }, { pane = 4, title = "omp" },
+		{ pane = 5, title = "Fix the changelog links" }, { pane = 6, title = "Fix the changelog dates" },
+		{ pane = 7, title = "W2: Check the package" },
+	} }
+	local twin_crew: any = { root = 1, members = { 1, 2, 3, 4, 5, 6, 7 }, needs = { 6 }, edges = {}, lane = "needs" }
+	local tn = Crew.names(twins :: any, twin_crew)
+	check("members that share a tag get distinct names", tn[1] == "LEAD 1" and tn[2] == "LEAD 2" and tn[3] == "omp 1" and tn[4] == "omp 2"
+		and tn[5] == "Fix links" and tn[6] == "Fix dates" and tn[7] == "W2", table.concat({ tn[1], tn[2], tn[3], tn[4], tn[5], tn[6], tn[7] }, "|"))
+	check("the tabs take the lead, then who needs you, then pane order", table.concat(Crew.order(twin_crew), ",") == "1,6,2,3,4,5,7")
 	ctx.ui.open = 106
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)

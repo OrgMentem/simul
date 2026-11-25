@@ -186,6 +186,10 @@ For single-lane and landscape controls, see [Phone](phone.md).
 A crew card groups a lead agent with the workers that report to it, including their own workers.
 It takes one place in the lane and one pip on the rail. Lamps show each member's lane.
 Switch member tabs to read a different member without moving the crew card.
+The tabs start with the lead, then each member that needs you, then the rest in the order they started.
+When the tabs do not fit the card, the row scrolls sideways.
+Members that share a tag get a word from their own title, for example `W1 notes` and `W1 tags`.
+If no such word exists, as with a forked session or untitled `omp` agents, they get a number: `omp 1`, `omp 2`.
 
 Crew requests follow the [same queue order](../decides/queue.md) as individual requests.
 Finding one member keeps the whole crew card; Projects filters individual rows.

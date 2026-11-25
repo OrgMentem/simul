@@ -1,5 +1,34 @@
 # Simul changelog
 
+## Changes in 0.249.0
+
+- **A crew's member tabs scroll sideways** (user, 2026-11-26: "the tab
+  row on the card doesnt fit, but i cant horizontally scroll it either").
+  The row was as wide as its tabs and ran out of the card, so a crew of
+  seven on the phone hid three tabs with no way to reach them. The row now
+  stops at the card's edge and scrolls sideways. A tab you pick keeps the
+  row where it is, and `;` `'` scroll the picked tab into view.
+- **The lead's tab comes first, then the members that need you**, then the
+  rest in pane order (the order they started). So the tab past the right
+  edge is never one that needs you. The header lamps and `;` `'` take the
+  same order.
+- **Members that share a tag get distinct names** (the user: "two agents with
+  the same title beginning (happens for forked sessions, or just because
+  omp gives two sessions the same start)"). Each such member adds the
+  first word of three letters or more that only its own title holds
+  (`W1 notes`, `W1 tags`; `Fix links`, `Fix dates`). A member with no such
+  word, as a fork with the lead's title or an untitled `omp`, gets a
+  number in pane order (`LEAD 1`, `LEAD 2`, `omp 1`, `omp 2`). The names
+  are on the tabs, the lamps' tooltips, the loose mark, the closed card's
+  line and the Close and land buttons.
+- **Checks.** `tests/view_agents.test.luau`: distinct names for a fork,
+  two `omp`s and two titles that start the same; the tab order. A new
+  fixture scenario, `crew-many`, has a crew of ten with all three cases.
+  In a phone-shell sandbox a touch drag scrolled the row, and the offset
+  stayed after a tab pick, after 4 s of renders and after a height change;
+  on a 760 px Mac window, nine `'` presses scrolled the picked tab into
+  view. Not proven: a swipe on the iPhone itself.
+
 ## Changes in 0.248.7
 
 - **Spotlight and arrival banners, after a review** (user, 2026-11-25:

@@ -2706,7 +2706,10 @@
 & .ar-crew-act:hover { background: var(--sf-shade); }
 }
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
+/* The member tabs: one row as wide as its tabs, up to the card's width less
+   its margin; past that it scrolls sideways (Crew.order puts the members
+   that need you first). Without a cap the row ran out of the card. */
+.ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; max-width: calc(100% - 20px); overflow-x: auto; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) .ar-card-cache { display: none; }
 @media (max-width: 520px) {

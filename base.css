@@ -82,15 +82,19 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 	--ar-c2: var(--ansi6);
 	--ar-c3: var(--ansi5);
 	--ar-c4: var(--ansi2);
-	--ar-c5: var(--ansi12);
-	--ar-c6: var(--ansi14);
-	--ar-c7: var(--ansi13);
-	--ar-c8: var(--ansi10);
-	/* 0.238.0: three blends of those and the terminal's grey, for twelve. */
-	--ar-c9: color-mix(in srgb, var(--ansi4), var(--ansi5));
-	--ar-c10: color-mix(in srgb, var(--ansi6), var(--ansi2));
-	--ar-c11: var(--ansi8);
-	--ar-c12: color-mix(in srgb, var(--ansi12), var(--ansi13));
+	/* 0.239.0: the rest turn the theme's blue to other hues (oklch, so its
+	   lightness and strength stay) or drop its colour. The bright terminal
+	   colours were here, and many themes (carbonfox) draw them as twins of
+	   the normal ones (user, 2026-11-25: "looks like duplicates"). No hue
+	   near red (0-40) or yellow (80-110). */
+	--ar-c5: oklch(from var(--ansi4) l c 180);
+	--ar-c6: oklch(from var(--ansi4) l c 215);
+	--ar-c7: oklch(from var(--ansi4) l c 280);
+	--ar-c8: oklch(from var(--ansi4) l c 330);
+	--ar-c9: oklch(from var(--ansi4) l c 125);
+	--ar-c10: oklch(from var(--ansi4) l calc(c / 3) h);
+	--ar-c11: oklch(from var(--ansi4) l 0 h);
+	--ar-c12: oklch(from var(--ansi4) l calc(c / 3) 60);
 }
 
 /* ------------------------------------------------ the active text field */

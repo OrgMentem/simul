@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.239.0
+
+- **The twelve tile colours are twelve different colours** (user,
+  2026-11-25, of the palette: "looks like duplicates"). Colours 5-8 were
+  the terminal's bright blue, cyan, magenta and green, which carbonfox
+  and many themes draw as twins of the normal ones, and 9-12 were blends
+  of the same four. Now the theme's blue is turned to other hues (oklch,
+  so its lightness stays): sea, teal, indigo, magenta and olive, then
+  slate, grey and stone. Still nothing near red or yellow.
+- The palette lists them hue by hue, and each swatch is named (Blue, Sky,
+  Teal…) instead of numbered.
+- Projects whose own colour (none set) was 5, 6 or 8 now show sea, teal
+  or magenta instead of a twin of 1, 2 or 4. The unknown project's tile
+  is slate (10).
+
 ## Changes in 0.238.0
 
 - **A project page offers twelve tile colours** (user, 2026-11-25: "the

@@ -15,6 +15,10 @@ M.icons = {
 -- The tile colours a page can pick (`is-c1`..`is-c12`, base.css); a name's
 -- own colour (Model.color) keeps to the first eight.
 M.COLOURS = 12
+-- The palette's order: hue by hue (blue, sky, teal, sea, green, olive,
+-- magenta, violet, indigo), then slate, grey and stone.
+M.COLOUR_ORDER = { 1, 2, 6, 5, 4, 9, 8, 3, 7, 10, 11, 12 }
+M.COLOUR_NAMES = { "Blue", "Sky", "Violet", "Green", "Sea", "Teal", "Indigo", "Magenta", "Olive", "Slate", "Grey", "Stone" }
 
 local known: { [string]: boolean } = {}
 for _, entry in M.icons do known[entry[1]] = true end

@@ -812,7 +812,7 @@ do
 		local color = Model.color(name)
 		stable = stable and color == Model.color(name)
 		in_range = in_range and color >= 1 and color <= 8 and color == math.floor(color)
-		never_slate = never_slate and color ~= 7
+		never_slate = never_slate and color ~= 7 and color ~= 10
 		if not seen[color] then
 			seen[color] = true
 			count += 1
@@ -820,7 +820,7 @@ do
 	end
 	check("color: stable for a name", stable)
 	check("color: always 1 to 8", in_range)
-	check("color: 7 is only for the unknown project", never_slate and Model.color("") == 7)
+	check("color: slate (10) is only for the unknown project; 7 is never a default", never_slate and Model.color("") == 10)
 	check("color: names spread over the seven colours", count == 7, tostring(count))
 	check("color: case does not change it", Model.color("Ledger-App") == Model.color("ledger-app"))
 end

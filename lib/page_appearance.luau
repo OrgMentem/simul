@@ -141,15 +141,15 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx, issue: string?): any
 	elseif edit.kind == "initial" then
 		-- The mark itself in each colour, three rows of four: the room Icon's symbols take.
 		local tiles = {}
-		for n = 1, Mark.COLOURS do
-			table.insert(tiles, choice("c" .. n, "Colour " .. n, "ar-pg-sw ar-pg-tile is-c" .. n, n == edit.color, "page-colour=" .. n,
+		for _, n in Mark.COLOUR_ORDER do
+			table.insert(tiles, choice("c" .. n, Mark.COLOUR_NAMES[n], "ar-pg-sw ar-pg-tile is-c" .. n, n == edit.color, "page-colour=" .. n,
 				U.mark(page.name, trim(edit.title.text), "initial")))
 		end
 		table.insert(rows, U.div("ar-pg-colours ar-pg-tiles", tiles, "colours"))
 	else
 		local swatches = {}
-		for n = 1, Mark.COLOURS do
-			table.insert(swatches, choice("c" .. n, "Colour " .. n, "ar-pg-sw is-c" .. n, n == edit.color, "page-colour=" .. n, U.el("span", { class = "ar-pg-dot" })))
+		for _, n in Mark.COLOUR_ORDER do
+			table.insert(swatches, choice("c" .. n, Mark.COLOUR_NAMES[n], "ar-pg-sw is-c" .. n, n == edit.color, "page-colour=" .. n, U.el("span", { class = "ar-pg-dot" })))
 		end
 		table.insert(rows, U.div("ar-pg-colours", { U.div("ar-pg-sws", swatches, "swatches") }, "colours"))
 		local symbols = {}

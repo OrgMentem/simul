@@ -1075,17 +1075,18 @@ end
 
 -- Projects ----------------------------------------------------------------------
 
--- The colours of base.css `--ar-c1`..`--ar-c8`; 7 is slate and belongs to the
--- unknown project alone.
+-- The colours of base.css `--ar-c1`..`--ar-c12` a name gets by itself (7 was
+-- slate until 0.239.0 and is not handed out, so no default moved); 10 is
+-- slate and belongs to the unknown project alone.
 local PALETTE = { 1, 2, 3, 4, 5, 6, 8 }
-local UNKNOWN_COLOR = 7
+local UNKNOWN_COLOR = 10
 
 -- The colours a project's page set (`settings.colors`, project name -> 1..12;
 -- the roster hands them in with each view context): they win over the one a
 -- name gives.
 Model.colors = {} :: { [string]: number }
 
--- A stable colour index 1..8 for a project name ("" gets 7, slate), or the
+-- A stable colour index (PALETTE) for a project name ("" gets 10, slate), or the
 -- colour its page set.
 function Model.color(project: string): number
 	if project == "" then

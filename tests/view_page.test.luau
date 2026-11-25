@@ -227,7 +227,8 @@ do
 		and Fake.act(Fake.by_key(initial, "appearance")) == "pop-stay"
 		and require("../lib/pop").outside(outside, { ev = "action", act = "page-open", id = "main.app.pg.scroll.cols" }) and outside.page.edit == nil)
 	local swatches = Fake.by_class(initial, "ar-pg-sw")
-	check("mark: twelve swatches show the project's saved colour", #swatches == 12 and Fake.has_class(swatches[5], "is-on"))
+	check("mark: twelve swatches show the project's saved colour", #swatches == 12
+		and Fake.has_class(Fake.by_key(Fake.by_key(initial, "colours"), "c5"), "is-on"))
 	act("page-title")
 	check("title: the same native field now has focus and a UTF-16 caret", log[#log] == "focus " .. Page.TITLE
 		and Fake.event_id(initial, Fake.path(initial, Page.TITLE), "main") == Page.TITLE and Fake.path(tree(ctx), Page.TITLE).p.cursor == 8)

@@ -114,7 +114,10 @@ type Roster = {
 	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
 	repo_input: { text: string?, repos: { C.LayerRepo }, minute: number, root: string? }?,
 	repos_wanted: boolean?,
-	focus_override: { all: boolean?, areas: { string }?, before: { string }? }?, -- memory only, never saved
+	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
+	focus_override: { all: boolean?, areas: { string }?, before: { string }? }?,
+	-- The override a reload gave back, until the first list with a Focus resolves it.
+	focus_restored: { identity: string, override: any }?,
 	-- The All or Choose a Focus change ended, and that Focus (lib/focus_view.luau); memory only.
 	focus_ended: { override: any, mode: string? }?,
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
@@ -6215,6 +6218,7 @@ local function dump(roster: Roster): any
 		line_orders = require("./lib/line_order").dump(ui),
 		layer_schema = require("./lib/layer_views").SCHEMA,
 		btw_dismissed = dismissed,
+		focus = Search.Focus.dump(roster, tern.json.array),
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),
 	}
 end
@@ -6283,7 +6287,10 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	if ui.sheet ~= nil and ui.sheet.kind == "new" then
 		Route.extra(ui.sheet).row = C.narrow(cx.cols, cx.rows)
 	end
-	local settings = read_settings(nil)
+	-- The shared settings now, not the defaults: the first list resolves the
+	-- Focus view, and a kept Choose needs the real follow_focus (FocusView.load).
+	local ok_settings, raw_settings = pcall(tern.kv.get, SETTINGS_KEY)
+	local settings = read_settings(if ok_settings then raw_settings else nil)
 	return {
 		cx = cx,
 		pane = cx.pane,
@@ -6297,6 +6304,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		order = lane_orders(nil),
 		settings = settings,
 		settings_sig = settings_sig(settings),
+		settings_source = if ok_settings then raw_settings else nil,
+		focus_restored = Search.Focus.load(saved),
 		pending = {},
 		pending_appearance = {},
 		stamps = {},

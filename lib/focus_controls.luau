@@ -109,8 +109,8 @@ local function info(view: any, counts: any): { string }
 		else nil
 	local out = {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
-		if follow then "With \"Choose\" you pick areas by hand until the Focus changes, you pick \"Follow Focus\", or Simul reloads."
-			else "Follow Focus is off in Settings › Focus. \"Choose\" keeps your areas until Simul reloads.",
+		if follow then "With \"Choose\" you pick areas by hand until the Focus changes or you pick \"Follow Focus\". A reload keeps them."
+			else "Follow Focus is off in Settings › Focus. \"Choose\" keeps your areas, also when Simul reloads.",
 	}
 	if #counts.areas == 0 then table.insert(out, "Add an area in Settings › Areas to get area rows.") end
 	return out

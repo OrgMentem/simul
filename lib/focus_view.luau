@@ -3,10 +3,13 @@
 -- prepares folder areas on data changes; rendering only reads the cache.
 --
 -- Focus override decisions (brief 2b2b).
--- 1. Roster.focus_override is memory-only: nil follows, {all=true} shows all,
+-- 1. Roster.focus_override: nil follows, {all=true} shows all,
 --    {areas={...}} chooses. Mac and phone share one record; another roster
---    has its own. Reload rebuilds the records and returns to follow. Nothing
---    writes the override to ui, kv, the focus file, or a window half.
+--    has its own. The block state keeps it with the Focus identity it was
+--    picked under (V.dump, V.load; 2026-11-25, 0.235.0): a reload gives it
+--    back under that identity, and a Focus that changed meanwhile ends it
+--    as a live change does. Nothing writes it to ui, kv, the focus file,
+--    or a window half.
 --    Search.refresh resolves Roster.focus_view before ANY projection. It holds
 --    kind, areas (nil means all), file, how, and unknown names separately
 --    from the raw list. All returns that exact list, without copying it.
@@ -39,8 +42,8 @@
 -- 2026-11-25 (0.234.0): the follow_focus setting (Contracts.Settings), on
 -- by default. Off, nil means All, "Follow Focus" is no choice, `e` swaps
 -- All and Choose (Choose takes the set All remembered), and the identity
--- leaves out the Focus, so All and Choose last until a reload or the
--- setting comes back on. Turning it on or off ends any override.
+-- leaves out the Focus, so All and Choose last until the setting comes
+-- back on. Turning it on or off ends any override.
 -- A Focus change that ends All or Choose while following is on keeps it in
 -- `roster.focus_ended` (memory only, like the override), so the Areas menu
 -- can offer "Stop following Focus" and V.stop can give that view back
@@ -62,6 +65,8 @@ function V.resolve(roster: any)
 	if list == nil or list.focus == nil then
 		roster.focus_override, roster.focus_view, roster.focus_counts, roster.focus_ended = nil, nil, nil, nil
 		if roster.ui ~= nil then roster.ui.focus_panel, roster.ui.focus_cursor = nil, nil end
+		-- A list with no Focus clears what a reload kept too; no list yet keeps it.
+		if list ~= nil then roster.focus_restored = nil end
 		return
 	end
 	local file = list.focus
@@ -73,6 +78,16 @@ function V.resolve(roster: any)
 		identity = table.concat(parts, "|")
 	end
 	local previous = roster.focus_view
+	-- The All or Choose the block state kept (V.load), at the first resolve.
+	local restored = roster.focus_restored
+	roster.focus_restored = nil
+	if previous == nil and restored ~= nil then
+		if restored.identity == identity then
+			roster.focus_override = restored.override
+		elseif follow and restored.identity ~= "off" then
+			roster.focus_ended = { override = restored.override, mode = file.mode }
+		end
+	end
 	if previous ~= nil and previous.identity ~= identity then
 		if follow and previous.follow and roster.focus_override ~= nil then
 			roster.focus_ended = { override = roster.focus_override, mode = file.mode }
@@ -97,6 +112,43 @@ function V.same(a: { string }?, b: { string }?): boolean
 	if a == nil or b == nil or #a ~= #b then return false end
 	for i, name in a do if b[i] ~= name then return false end end
 	return true
+end
+
+-- The override for the block state (roster.luau `dump`), with the identity
+-- it was picked under; nil when Simul follows. Before the first resolve the
+-- record a reload gave back goes out again. `array` marks JSON arrays, so an
+-- empty Choose stays a list.
+function V.dump(roster: any, array: (any) -> any): any?
+	local identity, override = nil, roster.focus_override
+	if roster.focus_view ~= nil then
+		identity = roster.focus_view.identity
+	elseif roster.focus_restored ~= nil then
+		identity, override = roster.focus_restored.identity, roster.focus_restored.override
+	end
+	if identity == nil or override == nil then return nil end
+	local function names(list: { string }?): any?
+		return if list ~= nil then array(table.clone(list)) else nil
+	end
+	if override.all then return { identity = identity, all = true, before = names(override.before) } end
+	return { identity = identity, areas = names(override.areas) }
+end
+
+-- The record V.dump saved, or nil when it is not one. V.resolve gives it back.
+function V.load(saved: any): { identity: string, override: any }?
+	local raw = if type(saved) == "table" then saved.focus else nil
+	if type(raw) ~= "table" or type(raw.identity) ~= "string" then return nil end
+	local function names(list: any): { string }?
+		if type(list) ~= "table" then return nil end
+		local out = {}
+		for _, name in ipairs(list) do
+			if type(name) == "string" and name ~= "" then table.insert(out, name) end
+		end
+		return out
+	end
+	if raw.all == true then return { identity = raw.identity, override = { all = true, before = names(raw.before) } } end
+	local areas = names(raw.areas)
+	if areas == nil then return nil end
+	return { identity = raw.identity, override = { areas = areas } }
 end
 
 -- "Stop following Focus" (lib/focus_controls.luau): after the roster turned

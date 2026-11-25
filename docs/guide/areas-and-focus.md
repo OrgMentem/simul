@@ -9,6 +9,7 @@ With no areas or Focus configured, all agents stay visible.
 1. In **Settings → Areas**, create an area and add its folders.
 2. Select the eye at the start of **Find**, then the **Areas** tab. In Find, `Tab` opens it too.
 3. Pick **Choose** and select the areas to show. Pick **All** to show everything.
+   Each window keeps its pick when Simul reloads.
 
 When you have at least one area, **Projects** groups cards by area.
 Unmatched cards appear under **No area**.
@@ -42,7 +43,8 @@ visible when you follow a Focus.
 
 When a Focus comes on or ends, the view follows it again, also after you
 picked **All** or **Choose**. The Areas menu then says which Focus came on
-and offers **Stop following Focus**, which gives your view back.
+and offers **Stop following Focus**, which gives your view back. This also
+applies to a Focus that changed while Simul was reloading.
 
 ## Stop following the Focus
 
@@ -50,7 +52,7 @@ Switch off **Follow Focus** at the top of **Settings → Focus**, or select
 **Stop following Focus** in the Areas menu. Then:
 
 - Simul starts at **All**, and the Areas menu has no **Follow Focus**.
-- A Focus change keeps your view. **All** and **Choose** last until Simul
+- A Focus change keeps your view. **All** and **Choose** stay when Simul
   reloads.
 - `e` switches **All** and your last **Choose**.
 - Settings → Focus still shows the active Focus and your checks.

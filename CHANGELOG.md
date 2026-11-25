@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.235.0
+
+A reload keeps your All or Choose (user, 2026-11-25: "persist choose
+across reloads").
+
+- **Each window keeps its All, its Choose and the areas you checked
+  when Simul reloads.** Simul saves the pick with the window's own
+  state, together with the Focus you picked it under. With Follow Focus
+  on, a Focus that changed while Simul was reloading ends the pick as a
+  live change does, and the Areas menu offers it back with **Stop
+  following Focus**. With Follow Focus off, the pick stays.
+- **The Areas menu's info no longer says a reload ends Choose.**
+- A new window reads the shared settings before its first list, not the
+  defaults, so the first view already obeys Follow Focus.
+
 ## Changes in 0.234.0
 
 You can stop Simul following the Focus (user, 2026-11-25: "build the

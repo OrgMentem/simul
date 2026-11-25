@@ -852,12 +852,43 @@ function Cases.override_actions(R)
 		and r.focus_override==nil and draft.buf.text=="heldej")
 	H.block.key(r,{name="escape"},H.cx)
 	check("escape after override releases target",not contains(R.ctx(r).list,102) and r.ui.editing==nil)
-	act("focus-all")
-	local saved=H.block.save(r)
-	local reloaded=R.init(H.cx,saved)
-	check("reload does not restore override",reloaded.focus_override==nil and reloaded.focus_view==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
 	H.tern.fs=fs
+	-- The block state keeps All and Choose with the Focus they were picked under.
+	do
+		local function reload(from,list)
+			local again=R.init(H.cx,H.block.save(from))
+			if list~=nil then R.adopt(again,list,os.time()) end
+			return again
+		end
+		local p=R.init(H.cx,nil); R.adopt(p,scene("Work"),os.time())
+		R.perform(p,"focus-all",nil,nil,nil)
+		local kept=reload(p,scene("Work"))
+		check("reload keeps All under the same Focus",kept.focus_view.kind=="all" and kept.focus_override.all==true)
+		R.perform(p,"focus-area","dev",nil,nil)
+		kept=reload(p,scene("Work"))
+		check("reload keeps Choose under the same Focus",kept.focus_view.kind=="choose"
+			and #kept.focus_view.areas==1 and kept.focus_view.areas[1]=="pim")
+		kept=reload(reload(p,nil),scene("Work"))
+		check("a reload before the first list keeps Choose for the next one",kept.focus_view.kind=="choose" and kept.focus_view.areas[1]=="pim")
+		local changed=reload(p,scene("Personal"))
+		check("a Focus that changed meanwhile ends Choose and offers it back",changed.focus_override==nil
+			and changed.focus_view.kind=="follow" and changed.focus_ended~=nil
+			and changed.focus_ended.override.areas[1]=="pim" and changed.focus_ended.mode=="Personal")
+		local bare=scene("Work"); bare.focus=nil
+		local dropped=reload(p,bare)
+		check("a list with no Focus drops the kept Choose",dropped.focus_restored==nil and dropped.focus_override==nil)
+		R.perform(p,"focus-follow",nil,nil,nil)
+		check("Follow Focus saves no override",H.block.save(p).focus==nil)
+		local before_settings=H.values.settings
+		H.values.settings={follow_focus=false}
+		local off=R.init(H.cx,nil); R.adopt(off,scene("Work"),os.time())
+		R.perform(off,"focus-area","dev",nil,nil)
+		kept=reload(off,scene("Personal"))
+		check("with Follow Focus off a reload keeps Choose across a Focus change",kept.focus_view.kind=="choose"
+			and kept.focus_view.areas[1]=="pim" and kept.focus_ended==nil)
+		H.values.settings=before_settings
+	end
 	local settings=H.values.settings
 	H.values.settings={}; R.sync(r,os.time())
 	do

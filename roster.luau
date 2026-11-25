@@ -6373,16 +6373,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local app = U.div(class, children, "app")
 	-- With no scrim, a tap on the content's empty room closes the open
 	-- popover (lib/pop.luau); drags and wheels still scroll the content.
-	-- A HUD card whose pill no longer draws (its turn finished, its agent
-	-- moved, its jobs ended) must not take the next tap or come back later.
-	-- lib/v_stream.luau records on `ui` (shared by a crew member's copy of
-	-- ctx) the pane whose HUD card drew in this render.
-	if ui.picks then
-		for pane in ui.picks do
-			if pane ~= ui.hud_drawn then ui.picks[pane] = nil end
-		end
-	end
-	ui.hud_drawn = nil
+	require("./lib/pop").prune_huds(ui)
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	return U.node("col", nil, { app })
 end

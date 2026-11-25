@@ -34,12 +34,34 @@ function Pop.close_all(ui: any, keep_draft: boolean?)
 	if ui.page and not keep_draft then ui.page.edit = nil end
 end
 
+-- The panes whose HUD card drew in this render (lib/v_stream.luau). A
+-- module table, not `ui`: a crew member renders with copies of ctx and ui
+-- (lib/v_crew.luau).
+local drawn: { [number]: boolean } = {}
+
+function Pop.hud_drawn(pane: number)
+	drawn[pane] = true
+end
+
+-- After a render: drop each HUD pick whose card did not draw (its turn
+-- finished, its agent moved, its jobs ended), so it takes no later tap.
+function Pop.prune_huds(ui: any)
+	if ui.picks then
+		for pane in ui.picks do
+			if not drawn[pane] then ui.picks[pane] = nil end
+		end
+	end
+	table.clear(drawn)
+end
+
 -- Keep the state to one popover whose trigger still draws in this view
 -- (a view or pivot switch, a page, a sheet or the marked pop-out leave
--- none behind that would take the next tap).
+-- none behind that would take the next tap). Under a sheet the project
+-- palette's draft stays, and so does a tip the sheet opened.
 function Pop.prepare(ui: any)
 	if ui.sheet or ui.ask_pop then
-		if raw_kind(ui) then Pop.close_all(ui, true) end
+		local kind = raw_kind(ui)
+		if kind ~= nil and kind ~= "palette" then Pop.close_all(ui, true) end
 		return
 	end
 	if ui.view ~= "projects" or ui.page or ui.pivot == "layer" then ui.vm_sort_open = nil end

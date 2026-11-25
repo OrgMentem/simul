@@ -1087,9 +1087,6 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		if #d.paths > 1 then
 			table.insert(notes, "Also " .. table.concat(table.move(d.paths, 2, #d.paths, 1, {}), ", "))
 		end
-		if #d.grants > 0 or #d.limits > 0 then
-			table.insert(notes, "omp: " .. (if #d.grants > 0 then "allow " .. table.concat(d.grants, ", ") else "") .. (if #d.grants > 0 and #d.limits > 0 then " · " else "") .. (if #d.limits > 0 then "deny " .. table.concat(d.limits, ", ") else ""))
-		end
 		if #notes > 0 then
 			table.insert(left, U.text("ar-set-h", table.concat(notes, " · "), "notes"))
 		end

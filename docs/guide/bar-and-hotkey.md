@@ -63,7 +63,6 @@ For an installation under `~/.local/share/tern-plugins`, load
 `~/.local/share/tern-plugins/simul/current/hammerspoon/simul.lua`.
 After installing or replacing the module, choose **Reload Config** in
 Hammerspoon or run `open -g hammerspoon://reload`.
-If you gave Hammerspoon Full Disk Access only for the Focus, you can take it away.
 
 ## Use the kanata agent layer
 
@@ -97,12 +96,15 @@ One Tern window supplies the queue. Here is a schema 2 example:
 | `at` | Time of the last update, in Unix seconds. Treat the file as stale after three minutes. |
 | `queue` | Agents that need you, in [queue order](../decides/queue.md), with one entry for each crew (its first member in the queue). An empty list means no agent needs you. |
 | `active` | Focused pane in the window that supplies the queue, or `null` if that pane is outside the queue. |
+| `focus` | The Focus Simul follows: `mode` (its name, or `null`) and `view` (the areas it shows, or `null` for all). The queue holds only agents in view. |
+| `elsewhere` | How many agents that need you are out of view. |
 | `pane`, `project` | Tern pane number and project name for a queue entry. |
 | `title` | Session title, or `null` if the name repeats the project or program. |
 | `state` | Cache state at the time of the update: `warm`, `expiring`, `cold`, or `unknown`. |
 | `deadline`, `ttl` | Cache expiry in Unix seconds and cache lifetime in seconds. Both are `null` when the lifetime is unknown. |
 | `since` | Time the agent began waiting or finished its turn, in Unix seconds. |
 | `seen` | Whether you have seen the agent since then. Treat a missing field as `false`. |
+| `areas` | The areas of a queue entry, deepest first; `[]` for none. |
 
 A focused pane can remain unseen if its turn ended behind another app.
 Tern clears its alert when you look. Simul replaces the file atomically

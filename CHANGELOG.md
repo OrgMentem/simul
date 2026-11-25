@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.232.1
+
+- **Shorter Focus how-to.** Without Full Disk Access, Settings › Focus's ⓘ
+  says only "In System Settings › Privacy & Security › Full Disk Access,
+  switch on Tern", then the script choice; the status line above already
+  says Simul cannot read the Focus. Other lines say less: "No Focus yet",
+  "A dim badge … names a Focus that is gone".
+- **The Areas menu's ⓘ** says "Add an area in Settings › Areas" only when
+  there is no area, and says the "Choose" rule in one sentence.
+- **Settings › Areas no longer shows "omp: allow … · deny …" under an
+  area.** omp does not read Simul's areas file; Simul keeps those keys
+  as they are.
+- **Docs:** the attention file table lists `focus`, `elsewhere` and each
+  entry's `areas`; the Focus file's optional `areas` list is documented;
+  the agent-areas model-rule paragraph is gone. If you gave Hammerspoon
+  Full Disk Access only for the Focus, you can take it away.
+
 ## Changes in 0.232.0
 
 - **Simul follows the Mac's Focus itself, with no Hammerspoon.** With no

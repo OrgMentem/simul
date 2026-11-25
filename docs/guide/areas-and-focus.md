@@ -8,7 +8,7 @@ With no areas or Focus configured, all agents stay visible.
 
 1. In **Settings → Areas**, create an area and add its folders.
 2. Select the eye at the start of **Find**, then the **Areas** tab. In Find, `Tab` opens it too.
-3. Pick **choose** and select the areas to show. Pick **all** to clear the selection.
+3. Pick **Choose** and select the areas to show. Pick **All** to show everything.
 
 When you have at least one area, **Projects** groups cards by area.
 Unmatched cards appear under **No area**.
@@ -22,8 +22,8 @@ eye-off count says how many agents out of view need you.
 ## Follow the Focus
 
 On a Mac, Simul reads the active Focus from macOS, including Focus modes
-that you made yourself. Elsewhere, it reads a focus file that your own
-tool writes. Simul never changes your Focus. **Settings → Focus** says
+that you made yourself. On Linux or Windows, it reads a focus file that
+your own script writes. Simul never changes your Focus. **Settings → Focus** says
 where the Focus comes from, and its info button says what to do when
 Simul cannot read one.
 
@@ -72,13 +72,13 @@ Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`:
 
 - `version` must be `1`.
 - `mode` is the exact Focus name. Set it to `null` or omit it for no Focus.
-- `modes` lists known names. `looks` maps names to optional `symbol` and `tint` strings.
-- `at` is the time in Unix seconds. `by` identifies the writer.
+- `modes` lists every Focus name. `looks` maps names to optional `symbol` and `tint` strings.
+- `at` is the time in Unix seconds. `by` names the writer.
+- `areas` is optional: area names to show, in place of the **Settings → Focus** checks.
 
-Omit `areas` when writing `mode`. Preserve existing `modes` and `looks`
-if your tool cannot supply them. Write a temporary file in the same folder,
-then rename it over `focus.json`. The last writer wins. This short script
-reports **Work** and leaves out `modes` and `looks`:
+Keep `modes` and `looks` as they are if your tool cannot supply them.
+Write a temporary file in the same folder, then rename it over
+`focus.json`. The last writer wins. This short script reports **Work**:
 
 ```sh
 dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
@@ -95,9 +95,6 @@ Simul keeps areas in `${XDG_CONFIG_HOME:-~/.config}/simul/areas.json`, next
 to its other settings. Simul uses the `agent-areas` file format (version 1)
 but not its file, and needs no other program.
 For help choosing areas, select **New agent** in Settings → Areas. Review the first message, then send it when you want omp to look at your folders.
-
-Use `restricted` for restricted definitions, `allow` and `deny` within an
-area, and top-level `deny` for exclusions. Simul ignores the old `neutral` key.
 
 An area's first folder is its projects folder unless `projects_folder` is
 `false`. If no area supplies a projects folder, the new-project form uses

@@ -99,15 +99,16 @@ local function dim_reason(view: any): string?
 	return "No program reports your Focus yet, so every agent shows. Have " .. Identity.SCRIPT
 end
 
-local function info(view: any): { string }
+local function info(view: any, counts: any): { string }
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
 		else nil
-	return {
+	local out = {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
-		"With \"Choose\" you pick the areas here by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", or when Simul reloads.",
-		"Add an area in Settings › Areas to get area rows.",
+		"With \"Choose\" you pick areas by hand until the Focus changes, you pick \"Follow Focus\", or Simul reloads.",
 	}
+	if #counts.areas == 0 then table.insert(out, "Add an area in Settings › Areas to get area rows.") end
+	return out
 end
 
 local function stack(projects: { any }, ctx: C.ViewCtx): any
@@ -172,7 +173,7 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 	local top_kids: { any } = {
 		U.div("ar-fc-lens", lens, "lens"),
 		-- ⓘ's text hangs from it (lib/info.luau), over the rows however far they scroll.
-		require("./info").mark(ui, "areas", "About shown areas", info(view), { keep = not plain }),
+		require("./info").mark(ui, "areas", "About shown areas", info(view, counts), { keep = not plain }),
 		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}
 	if note then table.insert(top_kids, U.text("ar-fc-note", note, "note")) end

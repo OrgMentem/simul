@@ -100,7 +100,7 @@ assert(Fake.by_key(tree,"source")==nil,"before the first poll nothing is said ab
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
 files[path]='{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
-assert(string.find(Fake.text(tree),"No Focus known",1,true))
+assert(string.find(Fake.text(tree),"No Focus yet",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
 ctx.list.focus=focus

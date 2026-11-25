@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.228.1
+
+- **The Areas tabs fit again while a Focus is on.** "All" no longer
+  carries the count of hidden agents, which squeezed the tabs on a phone
+  to "Follow Foc…", "…" and "Choo…". The count is now one quiet line atop
+  the area list: "4 agents hidden · 1 needs you".
+
 ## Changes in 0.228.0
 
 - **Focus badges use Apple's own symbols.** Sleep shows the bed, Work

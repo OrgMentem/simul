@@ -105,8 +105,6 @@
 .ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
 .ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
 .ar-fc-label { overflow: hidden; text-overflow: ellipsis; }
-.ar-fc-hidden { display: flex; flex: none; align-items: center; gap: 3px; color: var(--t3); font: 400 12px/1 var(--sans); }
-.ar-app .ar-fc-hidden .sf-icon { width: 12px; height: 12px; }
 .ar-app .ar-fc-info.ar-fc-info { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--ar-ri); color: var(--t3); }
 .ar-app .ar-fc-seg.is-on, .ar-app .ar-fc-info.is-on { background: var(--ar-sel); color: var(--t1); }
 /* Follow Focus with no Focus on: dimmed, lit or not. */

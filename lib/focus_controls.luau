@@ -125,10 +125,6 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		local kids = {}
 		if part == "follow" then table.insert(kids, Identity.badge(mode(view), nil, ctx.focus_symbols)) end
 		table.insert(kids, U.text("ar-fc-label", label, "label"))
-		-- No warning in the lens: it squeezed "All" to an ellipsis on a phone.
-		if part == "all" and counts.hidden > 0 then
-			table.insert(kids, U.div("ar-fc-hidden", { U.icon("eye-off"), U.text("", tostring(counts.hidden), "count") }, "hidden"))
-		end
 		local dim = part == "follow" and not follow_present(view)
 		table.insert(lens, control(part, "ar-fc-seg" .. (if part == lit then " is-on" else "") .. (if dim then " is-dim" else "") .. (if cur == 0 and part == lit then " is-cur" else ""),
 			if dim then label .. " (no Focus is on)" else label, "focus-" .. part, kids, part == lit, plain))
@@ -151,14 +147,19 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		require("./info").mark(ui, "areas", "About shown areas", info(view), { keep = not plain }),
 		control("map", "ar-fc-info ar-vm-map" .. (if cur == #rows + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}, "top")
-	-- A focus file whose areas are all unknown: one quiet line atop the rows
-	-- (user, 2026-11-25: "a simple text line at the top of the area list").
-	-- Not a row: the cursor's indexes count rows only.
+	-- One quiet line atop the rows, not a row (the cursor's indexes count
+	-- rows only): a focus file whose areas are all unknown (user,
+	-- 2026-11-25: "a simple text line at the top of the area list"), else
+	-- what is out of view. The hidden count sat in "All" and squeezed the
+	-- tabs to ellipses on a phone (user, 2026-11-25).
+	local note = if F.unresolved(view) then "Focus file names no known area: showing all areas"
+		elseif counts.hidden > 0 then tostring(counts.hidden) .. (if counts.hidden == 1 then " agent" else " agents") .. " hidden"
+			.. (if counts.need > 0 then " · " .. tostring(counts.need) .. (if counts.need == 1 then " needs" else " need") .. " you" else "")
+		else nil
 	local kids = rows
-	if F.unresolved(view) then
-		local what = "Focus file names no known area"
+	if note then
 		kids = table.clone(rows)
-		table.insert(kids, 1, U.text("ar-fc-note", what .. ": showing all areas", "note"))
+		table.insert(kids, 1, U.text("ar-fc-note", note, "note"))
 	end
 	local list = if plain then U.div("ar-fc-list", kids, "list") else U.keep_scroll("ar-fc-list", kids, "list", true)
 	return top, list

@@ -391,10 +391,8 @@ function Page.render(ctx: C.ViewCtx): any?
 		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings)), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", { look_card(ctx, page), folders_card(folders), omp_card(cwd) }, "side"),
 	}, "cols")
-	local dismiss = if page.edit then U.el("button", {
-		key = "dismiss", class = "ar-pg-dismiss", title = "Cancel project changes", actions = { click = "page-edit-cancel" },
-	}) else nil
-	return U.div("ar-pg", { U.div("ar-pg-scroll", { body }, "scroll"), Appearance.head(ctx, page, cwd), dismiss }, "pg")
+	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).
+	return U.div("ar-pg", { U.div("ar-pg-scroll", { body }, "scroll"), Appearance.head(ctx, page, cwd) }, "pg")
 end
 
 -- Acts --------------------------------------------------------------------------------------------

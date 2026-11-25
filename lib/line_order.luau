@@ -182,7 +182,8 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 				actions = { click = "vm-lines=" .. col.id .. ":pick:" .. opt.key },
 			}, kids))
 		end
-		table.insert(out, U.el("div", { key = "sortpop", class = "ar-vm-sortpop is-card", attrs = { role = "menu", ["aria-label"] = "Sort lines by" } }, {
+		table.insert(out, U.el("div", { key = "sortpop", class = "ar-vm-sortpop is-card", attrs = { role = "menu", ["aria-label"] = "Sort lines by" },
+			actions = { click = "pop-stay" } }, {
 			U.div("ar-vm-sorthead", {
 				U.text("ar-vm-h", "Sort lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {

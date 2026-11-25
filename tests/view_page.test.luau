@@ -221,9 +221,11 @@ do
 	local edit = ctx.ui.page.edit
 	local initial = tree(ctx)
 	check("mark: opening it leaves the keyboard down", edit.field == nil and #log == 0)
+	local outside = { page = { edit = {} } }
 	check("mark: the palette has three sources, defaults to Initial and closes on an outside tap",
 		#Fake.by_class(initial, "ar-pg-kind") == 3 and Fake.has_class(Fake.by_key(initial, "initial"), "is-on")
-		and Fake.act(Fake.by_key(initial, "dismiss")) == "page-edit-cancel")
+		and Fake.act(Fake.by_key(initial, "appearance")) == "pop-stay"
+		and require("../lib/pop").outside(outside, { ev = "action", act = "page-open", id = "main.app.pg.scroll.cols" }) and outside.page.edit == nil)
 	local swatches = Fake.by_class(initial, "ar-pg-sw")
 	check("mark: eight swatches show the project's saved colour", #swatches == 8 and Fake.has_class(swatches[5], "is-on"))
 	act("page-title")

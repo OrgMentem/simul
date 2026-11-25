@@ -35,8 +35,8 @@ ctx.past = { [cwd] = {
 local reading = render()
 check("loaded list enables resume", Fake.act(Fake.by_key(reading, "resume")) == "sheet-change"
 	and not Fake.has_class(Fake.by_key(reading, "resume"), "is-off"))
-check("head names the folder and count", Fake.text(Fake.by_key(reading, "head"))
-	== "ledger-app · past sessions 2 sessions, newest first")
+check("head names the folder and count", Fake.by_key(reading, "sheet").p.head == "ledger-app · past sessions"
+	and Fake.by_key(reading, "sheet").p.meta == "2 sessions, newest first")
 check("summary waits for the host", Fake.by_key(reading, "none").p.text == "Reading the session…")
 
 ctx.summaries = { ["/s/ledger-1.jsonl"] = false }
@@ -54,7 +54,7 @@ check("full summary keeps its text and file controls", Fake.by_key(full, "prompt
 
 Sessions.act(sheet, "sessions-pick", "2", 2)
 local selected = render()
-check("phone selection shows its detail and keeps the pane key", Fake.has_class(selected, "is-detail")
+check("phone selection shows its detail and keeps the pane key", Route.extra(sheet).detail == true
 	and Fake.by_key(selected, "d2") ~= nil and Fake.has_class(Fake.by_key(selected, "row-2"), "is-sel")
 	and Fake.act(Fake.by_key(selected, "back")) == "sessions-back")
 Sessions.act(sheet, "sessions-back", nil, 2)

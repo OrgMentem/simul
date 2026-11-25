@@ -149,7 +149,9 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx, issue: string?): any
 		end
 	end
 	if issue then table.insert(rows, U.text("ar-pg-error", issue, "error")) end
-	return U.div("ar-pg-appearance", rows, "appearance")
+	local box = U.div("ar-pg-appearance", rows, "appearance")
+	box.p.actions = { click = "pop-stay" } -- a tap inside stays inside (lib/pop.luau)
+	return box
 end
 
 function A.head(ctx: C.ViewCtx, page: C.PageUi, cwd: string?): any

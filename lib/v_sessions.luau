@@ -292,8 +292,6 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	local current = list[sheet.sel]
 	local name = basename(extra.cwd or "")
-	local head = Sheets.head("history", name .. " · past sessions",
-		U.plural(#list, "session", "sessions") .. ", newest first")
 	local body = U.div("ar-ses-panes", {
 		U.div("ar-ses-list", rows, "list"),
 		-- Keyed by the selection, so a new one starts at the top of the pane.
@@ -306,8 +304,9 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 			title = "Resume the selected session in a new tab",
 		}),
 		U.button("close", "Close", "sheet-cancel", { caps = caps("sheet-cancel") }),
-	}, "j k move")
-	return U.div("ar-sheet is-sessions" .. (if extra.detail == true then " is-detail" else ""), { head, body, foot }, "sheet")
+	}, nil)
+	return Sheets.panel(ctx, "sessions", "history", name .. " · past sessions",
+		U.plural(#list, "session", "sessions") .. ", newest first", body, foot)
 end
 
 return Sessions

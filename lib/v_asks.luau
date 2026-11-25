@@ -525,13 +525,21 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	if nav ~= nil then
 		table.insert(kids, nav)
 	end
+	local pop = U.div("ar-mk-pop is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group), kids, "pop")
+	-- On a touch screen (the settings sheet's rule) a bottom drawer with no
+	-- scrim, so the card behind it keeps its scroll (user, 2026-11-25: "no
+	-- blur/dim behind the Marked-request pop-out").
+	if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then
+		pop.p.class ..= " is-drawer"
+		return U.node("col", nil, { U.node("overlay", { key = "askpop", side = "bottom", size = "sm", head = "" }, { pop }) })
+	end
 	return U.node("col", nil, {
 		U.node("overlay", {
 			key = "askpop",
 			anchor = { node = Bubble.ctx_path(path, agent.pane), side = "below" },
 			size = "sm",
 			head = "",
-		}, { U.div("ar-mk-pop is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group), kids, "pop") }),
+		}, { pop }),
 	})
 end
 

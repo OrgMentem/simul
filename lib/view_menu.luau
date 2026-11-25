@@ -234,27 +234,6 @@ function M.up(ui: any): boolean
 	return ui.layers_open == true or ui.layer_edit ~= nil
 end
 
--- The acts the menu's own controls send; any other act comes from behind it.
-local OWN: { [string]: boolean } = { layers = true, layer = true, ["layer-edit"] = true, ["layer-view"] = true, pivot = true, info = true }
-
--- True when `act` came from a control behind the open menu: the roster
--- then closes the menu instead of acting, as a tap past a popover does.
--- The areas' acts (`fc-`, `focus-`) are the menu's own; a card's
--- `layers=items:` (more items) is not.
-function M.outside(ui: any, act: string, value: string?): boolean
-	if not M.up(ui) then
-		if not ui.vm_sort_open then return false end
-		-- Only the grid sort is open. A tap past it closes it, as for the eye.
-		if act == "info" then return value ~= "sort" end
-		return act ~= "layers" or not (value == "close" or value == "grid-sort" or value == "stay"
-			or value == "sort-fallback" or string.sub(value or "", 1, 5) == "sort:")
-	end
-	if act == "layers" and value == "grid-sort" then return true end
-	if act == "layers" and value ~= nil and string.sub(value, 1, 6) == "items:" then return true end
-	if OWN[act] then return false end
-	return string.sub(act, 1, 3) ~= "fc-" and string.sub(act, 1, 6) ~= "focus-"
-end
-
 -- A tap in find hides the menu (view-menu.css); it closes it too, so a
 -- key typed there reaches find.
 function M.close(ui: any)

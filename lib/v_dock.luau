@@ -85,7 +85,16 @@ end
 function Dock.render(ctx: C.ViewCtx): any
 	local state = Route.state(ctx)
 	local hints: { any } = {}
+	local sheet = ctx.ui.sheet
+	-- Each fact once: the dock leaves out the keys an open sheet's own foot
+	-- buttons already show with their caps (esc, ⏎).
+	local dedupe = sheet ~= nil and sheet.kind ~= "new"
 	for index, row in Route.rows(state) do
+		if dedupe and sheet then
+			if row.act == "sheet-cancel" then continue end
+			if row.act == "sheet-change" and (sheet.kind == "sessions" or state.field ~= nil) then continue end
+			if row.act == "sheet-confirm" and (sheet.kind ~= "restart" or #(Route.extra(sheet).targets or {}) > 0) then continue end
+		end
 		if row.act == nil or not IN_TOP_BAR[row.act] then
 			local caps = not (row.act == "send" and not state.editing)
 			local save = row.act == "sheet-change" and state.field == "quick"

@@ -159,3 +159,21 @@
 	.ar-app.ar-app .ar-row .is-zero > .ar-row-n { display: none; }
 	.ar-app.ar-app .ar-row .ar-row-lt:not(.ar-row-pt) { overflow: visible; }
 }
+
+/* The popover tier (lib/pop.luau; user, 2026-11-25, popups prototype): the
+   view menu, both sort lists, a working card's to-do or jobs card and the
+   project palette share one look: an opaque panel, the card radius, one
+   border, one shadow, one opening. This rule wins over each surface's own
+   and over the phone and short-window radius rules; those layouts keep
+   their anchor, list height and tap targets. */
+.ar-app.ar-app :is(.ar-vm, .ar-vm-sortpop, .ar-s-hc, .ar-pg-appearance) {
+	background: rgb(from var(--pop-bg) r g b / 100%);
+	border: 1px solid var(--l2);
+	border-radius: var(--ar-rc);
+	box-shadow: 0 16px 40px -12px rgb(0 0 0 / 55%);
+	backdrop-filter: none;
+	animation: ar-info-in 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-app.ar-app :is(.ar-vm, .ar-vm-sortpop, .ar-s-hc, .ar-pg-appearance) { animation: none; }
+}

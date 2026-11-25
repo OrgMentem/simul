@@ -1,12 +1,15 @@
 --!strict
--- The layer (CSS in sheets.css): one sheet at a time over a scrim. Kinds
+-- The layer (CSS in sheets.css): one sheet at a time, each Tern's own
+-- overlay over a scrim (`Sheets.panel`; Settings builds its own). Kinds
 -- (Contracts SheetKind): settings, keys (rows from lib/keys.luau), restart,
--- close, interrupt, new agent, the session explorer (lib/v_sessions.luau).
+-- close, interrupt, bring, new agent, the session explorer
+-- (lib/v_sessions.luau).
 --
--- Custom sheets use `layer.scrim.sheet.body`; settings inserts `content`
+-- Sheets use `layer.scrim.sheet.<child>`; settings inserts `content`
 -- before `body` for its page tabs (Contracts.path_sheet_row). Close,
--- interrupt and restart name what they act on and start on Cancel. Clicks
--- reach the sheet without pointer-events overrides (Tern 0.9.6 and later).
+-- interrupt and restart name what they act on and start on their confirm
+-- button (lib/route.luau `Route.sheet`). Clicks reach the sheet without
+-- pointer-events overrides (Tern 0.9.6 and later).
 --
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
 -- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
@@ -165,13 +168,6 @@ end
 
 -- Parts ---------------------------------------------------------------------------------
 
-function Sheets.head(icon: string, title: string, sub: string): any
-	return U.div("ar-sheet-h", {
-		U.icon(icon),
-		U.div("ar-sheet-t", { U.text("ar-sheet-title", title, "title"), U.text("ar-sheet-sub", sub, "sub") }, "t"),
-	}, "head")
-end
-
 function Sheets.foot(buttons: { any }, note: string?): any
 	local children = table.clone(buttons)
 	if note ~= nil then
@@ -180,8 +176,22 @@ function Sheets.foot(buttons: { any }, note: string?): any
 	return U.div("ar-sheet-f", children, "foot")
 end
 
-local function sheet_node(kind: string, parts: { any }): any
-	return U.div("ar-sheet is-" .. kind, parts, "sheet")
+local function touch(ctx: C.ViewCtx): boolean
+	return (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
+end
+
+-- Every blocking sheet but Settings (user, 2026-11-25, popups prototype):
+-- Tern's own overlay over the layer's scrim, centred on the Mac, a bottom
+-- drawer on a touch screen (the settings rule), its buttons in the foot.
+function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any): any
+	local bottom = touch(ctx)
+	local large = kind == "keys" or kind == "sessions"
+	return U.node("overlay", {
+		key = "sheet", role = "ar." .. kind, head = title, meta = sub, icon = icon,
+		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
+		size = if bottom and large then 0.85 elseif large then "lg" else "sm",
+		foot = "layer.scrim.sheet.foot",
+	}, { body, foot })
 end
 
 local function agent_line(ctx: C.ViewCtx, agent: C.Agent?, fallback: string): any
@@ -199,8 +209,8 @@ local function chosen(sheet: C.Sheet): string
 	return if sheet.cancel then " is-cursor" else ""
 end
 
--- Cancel first, then the confirm button; `cancel` (the sheet's) says which one
--- has the cursor.
+-- Cancel, then the confirm button; `cancel` (the sheet's) says which one
+-- has the cursor (the confirm button when the sheet opens).
 local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
 	local buttons = {
 		U.button("cancel", "Cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") }),
@@ -318,7 +328,10 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			actions = { click = "settings-page=" .. i },
 		}, children))
 	end
-	local side = if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then "bottom" else "right"
+	-- A second copy of the tabs in the foot row: shown only on a phone on
+	-- its side, where it sits left of Close (sheets.css, kit C12 R3).
+	table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
+	local side = if touch(ctx) then "bottom" else "right"
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == 4 then 1 else 0.85) else "lg",
 		head = "Settings", icon = "sliders",
@@ -349,16 +362,11 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		end
 		local now = valid[row.scope .. ":" .. row.label] == true
 		local children = { U.keycap(Route.binding(row, state.return_sends ~= false)), U.text("ar-key-l", row.label) }
-		if now then
-			table.insert(children, U.text("ar-key-now", "Now"))
-		end
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
-	return sheet_node("keys", {
-		Sheets.head("keyboard", "Keys", "The keys that work on your active card or open sheet are marked now"),
+	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",
 		U.div("ar-sheet-b", body, "body"),
-		Sheets.foot({ U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
-	})
+		Sheets.foot({ U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil))
 end
 
 -- Confirmations ----------------------------------------------------------------------------
@@ -446,11 +454,9 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
 		elseif one then "It resumes its session in its pane, on the newest omp"
 		else "Each agent resumes its session in its pane; working and waiting agents stay unchanged"
-	return sheet_node("restart", {
-		Sheets.head("app-omp", title, note),
+	return Sheets.panel(ctx, "restart", "app-omp", title, note,
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "Restart", false, #targets > 0),
-	})
+		confirm_foot(sheet, "Restart", false, #targets > 0))
 end
 
 -- Where a background agent runs, as its sheets name it ("window 2" with a
@@ -484,11 +490,10 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 		table.insert(body, U.text("ar-sheet-p", "To keep it as it is, restart Tern instead: closed windows open again", "restart"))
 	end
-	return sheet_node("bring", {
-		Sheets.head("log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?", "It closes in " .. where .. " and resumes its session in a new tab here"),
+	return Sheets.panel(ctx, "bring", "log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?",
+		"It closes in " .. where .. " and resumes its session in a new tab here",
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "Bring here", false, row ~= nil),
-	})
+		confirm_foot(sheet, "Bring here", false, row ~= nil))
 end
 
 local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
@@ -498,11 +503,9 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		if row.working then
 			table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 		end
-		return sheet_node("close", {
-			Sheets.head("x", "Close " .. row.title .. "?", "This ends its program in " .. window_of(row.window) .. "."),
+		return Sheets.panel(ctx, "close", "x", "Close " .. row.title .. "?", "This ends its program in " .. window_of(row.window) .. ".",
 			U.div("ar-sheet-b", body, "body"),
-			confirm_foot(sheet, "Close agent", true, true),
-		})
+			confirm_foot(sheet, "Close agent", true, true))
 	end
 	local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane)
 	local title = title_of(ctx.list, sheet)
@@ -514,23 +517,19 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
 		table.insert(body, U.text("ar-sheet-p", string.format("Its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))
 	end
-	return sheet_node("close", {
-		Sheets.head("x", "Close " .. title .. "?", "This ends its program."),
+	return Sheets.panel(ctx, "close", "x", "Close " .. title .. "?", "This ends its program.",
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "Close agent", true, true),
-	})
+		confirm_foot(sheet, "Close agent", true, true))
 end
 
 local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local title = title_of(ctx.list, sheet)
-	return sheet_node("interrupt", {
-		Sheets.head("warning", "Interrupt " .. title .. "?", "This stops the turn. The agent stays open."),
+	return Sheets.panel(ctx, "interrupt", "warning", "Interrupt " .. title .. "?", "This stops the turn. The agent stays open.",
 		U.div("ar-sheet-b", {
 			agent_line(ctx, Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
 			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),
 		}, "body"),
-		confirm_foot(sheet, "Interrupt", true, true),
-	})
+		confirm_foot(sheet, "Interrupt", true, true))
 end
 
 -- The layer ---------------------------------------------------------------------------------
@@ -562,12 +561,13 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	-- The inline new-agent form has its own cancel button, not a scrim.
 	local backdrop = U.el("button", {
 		key = "backdrop",
-		class = if sheet.kind == "settings" then "ar-sheet-bg" else "ar-backdrop",
+		class = "ar-sheet-bg",
 		attrs = { ["aria-label"] = "Close" },
 		actions = { click = if sheet.kind == "settings" then "settings-close" else "sheet-cancel" },
 	})
 	-- "layer" is the region's name in the path; the col carries no key.
-	return U.node("col", nil, { U.div((if sheet.kind == "settings" then "ar-sheet-layer" else "ar-scrim is-" .. sheet.kind) .. C.pane_class((C.desk(ctx.ui))), { backdrop, content }, "scrim") })
+	local layer = "ar-sheet-layer is-" .. sheet.kind .. (if sheet.kind == "sessions" and Route.extra(sheet).detail then " is-detail" else "")
+	return U.node("col", nil, { U.div(layer .. C.pane_class((C.desk(ctx.ui))), { backdrop, content }, "scrim") })
 end
 
 return Sheets

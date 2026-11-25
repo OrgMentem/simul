@@ -1,5 +1,37 @@
 # Simul changelog
 
+## Changes in 0.233.0
+
+Popups in four tiers (user, 2026-11-25, after the popups audit and its
+prototype: yes to every page but the scrim behind the marked pop-out).
+
+- **Every blocking sheet is Tern's own overlay over the dim, blurred
+  scrim.** Keys, the restart review, Bring here, Close, Interrupt and the
+  past-session explorer are centred on the Mac (Settings stays a right
+  side sheet) and are a bottom drawer on the phone, so Cancel and the
+  confirm button sit at the thumb instead of the top of the screen. The
+  keys are the same: `x` then ⏎ still closes, Tab moves to Cancel, esc or
+  a tap outside cancels.
+- **Keys** has no "Now" chip on each row: the keys that work now are
+  bright, the rest dim.
+- **The Mac dock** no longer repeats a key that the open sheet's own
+  buttons show (esc Close, ⏎ Resume it).
+- **The past-session explorer** drops its "j k move" note; the dock shows
+  j k.
+- **Settings on the phone** puts its page tabs directly above Close, and
+  in the foot row when the phone is on its side.
+- **One popover look and one rule.** The view menu, both sort lists, a
+  working card's to-do or jobs card and the project palette share one
+  panel, corner, border and shadow. Esc closes the open one, a tap outside
+  it only closes it (a tap on a line behind the line sort no longer also
+  opens the project page), one tap on another popover's trigger switches
+  to it, and a sheet clears it.
+- **The marked-request pop-out** is a bottom drawer on the phone, with no
+  dim or blur, so the card behind it still scrolls. The Mac keeps today's
+  pop-out.
+- The cold popup's scrim dims at 55 %, as the sheets do; the ask bubble's
+  motion has a reduced-motion rule.
+
 ## Changes in 0.232.1
 
 - **Shorter Focus how-to.** Without Full Disk Access, Settings › Focus's ⓘ

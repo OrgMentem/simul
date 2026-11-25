@@ -60,7 +60,6 @@
 .ar-pg-cd{flex:none;font:12px var(--mono);color:var(--t1)}
 .ar-pg-chip{display:inline-flex;align-items:center;flex:none;height:19px;padding:0 6px;border-radius:6px;background:var(--chip-bg);font-size:11px;color:var(--sf-c-accent)}
 /* The header sits at the foot (like every other screen); the palette rises from it, outside the page scroller. */
-.ar-pg-dismiss{position:absolute;inset:0;z-index:1}
 .ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:304px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:5px;border:1px solid var(--l2);border-radius:var(--ar-rc);background:rgb(from var(--tv-bg) r g b / 100%)}
 .ar-pg-kinds,.ar-pg-colours,.ar-pg-sws,.ar-pg-logos,.ar-pg-grid{display:flex;align-items:center}
 .ar-pg-kinds{gap:2px;padding:3px;border-radius:8px;background:var(--l1)}

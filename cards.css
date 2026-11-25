@@ -2819,6 +2819,8 @@
 & .ar-mk-pick.is-on {border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 }
 .ar-mk-pop{display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px}
+/* On a touch screen the pop-out is a bottom drawer (lib/v_asks.luau): the drawer's width. */
+.ar-mk-pop.is-drawer{min-width:0}
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--t3)}
 .ar-mk-step.is-off{opacity:.3}
 @media (max-width:520px){.ar-mk-tray{margin-left:6px}.ar-mk-items{max-height:30vh}}
@@ -2899,6 +2901,11 @@
 @keyframes ar-mk-shrink{0%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0;transform:translate(46%,calc(50% + 26px)) scale(0.08)}}
 .ar-mk-lift.is-closing .ar-mk-rail{animation:ar-mk-rail-out 200ms cubic-bezier(0.5,0,0.75,0.2) both}
 @keyframes ar-mk-rail-out{0%{transform:none}100%{transform:translate(0,100%)}}
+/* Reduced motion: the bubble shows its end state at once. */
+@media (prefers-reduced-motion: reduce){
+.ar-mk-tray.is-opening,.ar-mk-tray.is-opening::after,.ar-mk-lift.is-opening .ar-mk-rail,.ar-mk-lift.is-closing .ar-mk-rail{animation:none}
+.ar-mk-tray.is-closing{animation:none;opacity:0}
+}
 /* The options of a pick (0.128.0): a chip may shrink to the row and cuts
    its words with … (its title holds them all); the one the agent recommends
    carries a star and an edge in its request's palette tone (`is-t-<tone>`

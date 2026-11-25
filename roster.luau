@@ -3090,6 +3090,10 @@ end
 -- `brief` (a new agent): the message the form starts with; nothing is sent.
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, brief: string?)
 	local ui = roster.ui
+	-- A sheet replaces any open popover (lib/pop.luau).
+	if require("./lib/pop").open_kind(ui) then
+		require("./lib/pop").close_all(ui)
+	end
 	if kind == "new" and ui.page and ui.page.edit then
 		notice(roster, "Save or cancel the project appearance first.")
 		return
@@ -4813,13 +4817,10 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
-	-- With the view menu up, a tap on a control behind it only closes the
-	-- menu (lib/view_menu.luau); then a card by layer's line order list
-	-- (lib/line_order.luau), which any other act closes.
-	if require("./lib/view_menu").outside(ui, act, value) then
-		perform(roster, "layers", "close", nil, nil)
-		return
-	end
+	-- Taps outside a popover are filtered at the event boundary
+	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
+	if act == "pop-stay" then return end
+	require("./lib/pop").before(ui, act, value)
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
@@ -6369,11 +6370,16 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		queue_frame(roster, { "main.app.body.projects.inner." .. where .. ".l-" .. reveal }, nil, "start")
 	end
 	local app = U.div(class, children, "app")
-	-- With no scrim, a tap on the content's empty room closes the view menu;
-	-- drags and wheels still scroll the content.
-	if require("./lib/view_menu").up(ui) or ui.vm_sort_open then
-		app.p.actions = { click = "layers=close" }
+	-- With no scrim, a tap on the content's empty room closes the open
+	-- popover (lib/pop.luau); drags and wheels still scroll the content.
+	-- A HUD card whose pill no longer draws (its turn finished, its agent
+	-- moved, its jobs ended) must not take the next tap or come back later.
+	if ui.picks then
+		for pane in ui.picks do
+			if pane ~= (ctx :: any).hud_drawn then ui.picks[pane] = nil end
+		end
 	end
+	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	return U.node("col", nil, { app })
 end
 
@@ -6458,6 +6464,7 @@ tern.block.define("roster", {
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
 		local ui = roster.ui
+		require("./lib/pop").prepare(ui)
 		C.note_size(roster.ui, cx.cols, cx.rows)
 		if roster.excess then
 			return {
@@ -6676,6 +6683,15 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- Esc closes the open popover (lib/pop.luau) before anything else.
+		if type(key) == "table" and key.name == "escape"
+			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
+			local page = roster.ui.page
+			if page and page.edit then queue_frame(roster, nil, "main.app") end
+			require("./lib/pop").close_all(roster.ui)
+			cx:render()
+			return true
+		end
 		-- Esc closes a layer's sheet, then the sort's list, then the view menu.
 		if roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil and type(key) == "table"
 			and key.name == "escape" and not key.meta and not key.ctrl and not key.alt
@@ -6780,6 +6796,13 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		if ev.ev == "action" then require("./lib/cursor_mark").hide(roster.ui) end
+		-- A tap outside the open popover only closes it (lib/pop.luau).
+		if require("./lib/pop").outside(roster.ui, ev) then
+			roster.tap = nil
+			if ev.ev == "focus" then queue_frame(roster, nil, "main.app") end
+			cx:render()
+			return
+		end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
 			return

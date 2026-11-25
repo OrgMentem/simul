@@ -84,7 +84,8 @@ function Cases.run(R)
 		tap("layers","tab:areas")
 		check("the Areas tab shows the area rows",Fake.by_key(VM.panel(R.ctx(r)),"r1")~=nil)
 		tap("layers","grid-sort")
-		check("a tap on the chip behind the eye only dismisses the eye",not r.ui.layers_open and not r.ui.vm_sort_open)
+		check("a tap on the sort chip behind the eye switches to the sort list",not r.ui.layers_open and r.ui.vm_sort_open)
+		r.ui.vm_sort_open=nil
 		r.ui.search_open=true
 		TextEdit.set(Search.buffer(r.ui),"ledger")
 		tap("layers","grid-sort")
@@ -93,8 +94,9 @@ function Cases.run(R)
 		tap("layers","stay")
 		tap("info","sort")
 		check("the popover's empty room and About control keep it open",r.ui.vm_sort_open and r.ui.info=="sort")
-		tap("page-open","ledger-app")
-		check("a tap on a project past the popover only dismisses it",not r.ui.vm_sort_open and not r.ui.info and not r.ui.page)
+		-- The tap reaches the block as an event: lib/pop.luau takes it before any act.
+		check("a tap on a project past the popover only dismisses it",require("../../lib/pop").outside(r.ui,{ev="action",act="page-open",value="ledger-app",id="main.app.body.projects.inner.c1.p-ledger-app"})
+			and not r.ui.vm_sort_open and not r.ui.info and not r.ui.page)
 		tap("layers","grid-sort"); tap("layers","grid-sort")
 		check("a second tap on the chip dismisses it",not r.ui.vm_sort_open and not r.ui.layers_open)
 	end

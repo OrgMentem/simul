@@ -75,55 +75,10 @@
 }
 }
 
-/* The layer: a dim scrim, a click-to-close backdrop and one sheet. */
-.ar-scrim {
-	position: absolute;
-	left: 0;
-	right: 0;
-	top: 0;
-	bottom: 56px;
-	width: 100%;
-	display: flex;
-	flex-direction: row;
-	align-items: flex-start;
-	justify-content: center;
-	padding-top: 40px;
-	background: rgb(from var(--page) r g b / 55%);
-	backdrop-filter: blur(3px);
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-backdrop {
-	position: absolute;
-	left: 0;
-	right: 0;
-	top: 0;
-	bottom: 0;
-	width: 100%;
-	height: 100%;
-	cursor: default;
-}
-
-.ar-sheet {
-	position: relative;
-	z-index: 1;
-	display: flex;
-	flex-direction: column;
-	flex: 0 1 680px;
-	min-width: 0;
-	max-width: calc(100% - 32px);
-	max-height: calc(100% - 96px);
-	border-radius: 14px;
-	background: var(--modal-bg);
-	color: var(--t1);
-	/* The layer region draws in Tern's terminal font; the sheet uses the UI's. */
-	font-family: var(--sans);
-	box-shadow: 0 0 0 1px var(--l2), 0 24px 64px rgba(0, 0, 0, 0.45);
-	overflow: hidden;
-}
-.ar-sheet.is-keys {
-	flex-basis: 760px;
-}
-
-/* Settings alone uses Tern's native side sheet / drawer. */
+/* Every blocking sheet (user, 2026-11-25, popups prototype): Tern's own
+   overlay over a dim, blurred scrim. Settings is a right side sheet on a
+   wide pane; the others are centred; all are a bottom drawer on a touch
+   screen (lib/v_sheets.luau `Sheets.panel`). */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-sheet-layer { position: absolute; inset: 0 0 56px; font-family: var(--sans); }
 	& .ar-sheet-bg { position: absolute; inset: 0; width: 100%; height: 100%; background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
@@ -145,33 +100,20 @@
 	& .ar-set-d { color: var(--t3); font-size: 10.5px; opacity: 0.8; white-space: nowrap; }
 	& .ar-sheet-layer .ar-choice-segments { align-items: flex-start; }
 	& .ar-choice-segments .ar-set-sw { align-items: center; }
+	& .ar-sheet-layer.ar-sheet-layer .sf-ov-meta { font: 12px/1.35 var(--sans); color: var(--t2); }
+	& .ar-sheet-layer .sf-ov-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+	/* The cursor on a confirmation's buttons: it starts on the confirm button. */
+	& .ar-sheet-f .ar-btn.is-cursor { outline: 2px solid var(--accent); outline-offset: 1px; }
+	& .ar-sheet-f .ar-btn .kbd { font-size: 11.5px; }
+	/* Settings' second tab row, in the foot: only on a phone on its side. */
+	& .ar-pref-foot-tabs { display: none; }
+	& [data-role='ar.keys'] .sf-ov-card { width: 740px; }
+	& [data-role='ar.sessions'] .sf-ov-card { width: 920px; height: 640px; }
+	/* Keys that work now are bright, the rest dim. */
+	& .ar-key-row:not(.is-now) .ar-key-l { color: var(--t3); }
+	& .ar-key-row.is-now .ar-key-l { color: var(--t1); }
 }
 
-.ar-sheet-h {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	flex: none;
-	padding: 14px 18px 10px;
-}
-.ar-sheet-h .sf-icon {
-	color: var(--accent);
-}
-.ar-sheet-t {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-.ar-sheet-title {
-	font: 600 14px var(--sans);
-	color: var(--t1);
-	overflow-wrap: anywhere;
-}
-.ar-sheet-sub {
-	font: 12px/1.35 var(--sans);
-	color: var(--t2);
-}
 
 .ar-sheet-b {
 	display: flex;
@@ -220,21 +162,7 @@
 	font: 12px var(--sans);
 	color: var(--t3);
 }
-/* The cursor on a sheet's buttons: a confirmation starts on Cancel. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-sheet .ar-btn.is-cursor {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-.ar-sheet .ar-btn .kbd {
-	font-size: 11.5px;
-}
-
 /* Session explorer (lib/v_sessions.luau). */
-.ar-sheet.is-sessions {
-	flex-basis: 920px;
-	height: calc(100% - 96px);
-	max-height: 640px;
-}
 .ar-ses-panes {
 	display: flex;
 	flex-direction: row;
@@ -534,11 +462,6 @@
 	background: var(--ar-sel);
 	color: var(--t1);
 }
-.ar-key-now {
-	flex: none;
-	font: 11.5px var(--sans);
-	color: var(--accent);
-}
 
 /* The launcher expands in place, keeping its prompt path and tap focus. */
 .ar-new-panel {
@@ -576,13 +499,6 @@
 	.ar-hint.is-low {
 		display: none;
 	}
-	.ar-sheet {
-		max-width: calc(100% - 24px);
-	}
-	.ar-sheet.is-keys {
-		flex-basis: 720px;
-		max-width: calc(100% - 24px);
-	}
 }
 /* pane copy (tools/pane_css.py) */
 .ar-dock:where(.pw-1100) {
@@ -595,27 +511,11 @@
 :where(.pw-1100) .ar-hint.is-low {
 	display: none;
 }
-:where(.pw-1100) .ar-sheet {
-	max-width: calc(100% - 24px);
-}
-:where(.pw-1100) .ar-sheet.is-keys {
-	flex-basis: 720px;
-	max-width: calc(100% - 24px);
-}
 /* end pane copy */
 
 /* ----------------------------------------------- narrow (max-width 640px) */
 
 @media (max-width: 640px) {
-	.ar-sheet,
-	.ar-sheet.is-keys {
-		flex-basis: 100%;
-		max-width: calc(100% - 16px);
-		max-height: calc(100% - 96px);
-	}
-	.ar-sheet-h {
-		padding: 12px 14px 8px;
-	}
 	.ar-sheet-b {
 		padding: 4px 10px 12px;
 	}
@@ -642,18 +542,10 @@
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-sheet-layer { bottom: 0; }
 		& .ar-sheet-layer .kbds { display: none; }
-		& .ar-sheet-layer .ar-btn { min-height: 34px; }
-	}
-	/* No dock below: the scrim reaches the bottom edge. */
-	.ar-scrim {
-		bottom: 0;
+		& .ar-sheet-layer .ar-btn { min-height: 34px; padding: 0 14px; }
 	}
 	.ar-sheet-note {
 		display: none;
-	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-sheet .ar-btn {
-		min-height: 34px;
-		padding: 0 14px;
 	}
 	/* No dock but while a notice lasts. */
 	.ar-dock {
@@ -677,18 +569,10 @@
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-sheet-layer { bottom: 0; }
 		& .ar-sheet-layer .kbds { display: none; }
-		& .ar-sheet-layer .ar-btn { min-height: 34px; }
-	}
-	/* No dock below: the scrim reaches the bottom edge. */
-	.ar-scrim {
-		bottom: 0;
+		& .ar-sheet-layer .ar-btn { min-height: 34px; padding: 0 14px; }
 	}
 	.ar-sheet-note {
 		display: none;
-	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-sheet .ar-btn {
-		min-height: 34px;
-		padding: 0 14px;
 	}
 	/* No dock but while a notice lasts. */
 	.ar-dock {
@@ -717,16 +601,15 @@
 		& .ar-sheet-layer .ar-choice-setting .ar-set-r { align-self: flex-end; }
 		/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
 		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
-	}
-	.ar-sheet,
-	.ar-sheet.is-keys {
-		flex-basis: 100%;
-		max-width: calc(100% - 12px);
-		max-height: calc(100% - 96px);
-	}
-	/* The footer key notes and the key caps go. */
-	.ar-sheet .kbds {
-		display: none;
+		/* Settings' tabs sit low, directly above the foot (kit C12 R3). */
+		& .ar-pref-content > .ar-pref-tabs { order: 1; }
+		/* The keys sheet keeps its key caps: they are its content. */
+		& .ar-sheet-layer .ar-key-row .kbds { display: flex; min-width: 0; }
+		& [data-role='ar.keys'] .sf-ov-card,
+		& [data-role='ar.sessions'] .sf-ov-card { width: 100%; height: 85%; }
+		/* Sessions: the list alone; a tapped row's detail replaces it. */
+		& .ar-sheet-layer.is-detail .ar-ses-list { display: none; }
+		& .ar-sheet-layer.is-detail .ar-ses-pane { display: block; }
 	}
 	/* List alone; summary replaces it. */
 	.ar-ses-list {
@@ -749,12 +632,6 @@
 	.ar-ses-pane {
 		display: none;
 		padding: 10px 14px 14px;
-	}
-	.ar-sheet.is-sessions.is-detail .ar-ses-list {
-		display: none;
-	}
-	.ar-sheet.is-sessions.is-detail .ar-ses-pane {
-		display: block;
 	}
 	.sf-region[data-surface='plugin.simul.roster'] {
 & .ar-ses-back {
@@ -781,10 +658,6 @@
 		flex-basis: 45%;
 	}
 	[data-surface^='plugin.simul.'] :is(.ar-set-r,.ar-pg-f) .sf-editor { padding-top: 9px; padding-bottom: 9px; }
-	.ar-key-row .kbds {
-		display: flex;
-		min-width: 0;
-	}
 
 	/* Replying hides lane facts too (user, 2026-11-04: "see more of the card as they respond"). */
 	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-replying .ar-lhead {
@@ -802,20 +675,13 @@
 		& .ar-sheet-layer .sf-ov-body { overflow-y: auto; padding-bottom: 24px; scroll-padding-bottom: 24px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 		& .ar-pref-content { flex: none; overflow: visible; }
 		& .ar-pref-scroll { flex: none; overflow: visible; padding-bottom: 0; mask-image: none; }
-	}
-	.ar-sheet,
-	.ar-sheet.is-keys {
-		max-height: calc(100% - 16px);
-	}
-	.ar-sheet-h {
-		padding: 8px 14px 6px;
+		/* Settings' tabs move into the foot row, left of Close (kit C12 R3). */
+		& .ar-pref-content > .ar-pref-tabs { display: none; }
+		& .ar-pref-foot-tabs { display: flex; flex: 1 1 0; min-width: 0; padding: 0; }
+		& .ar-sheet-layer .ar-key-row .kbds { display: none; }
 	}
 	.ar-sheet-f {
 		padding: 8px 14px 10px;
-	}
-	/* Keep this after the phone's .ar-key-row .kbds override. */
-	.ar-sheet .kbds {
-		display: none;
 	}
 }
 

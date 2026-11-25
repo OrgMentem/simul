@@ -17,7 +17,7 @@
    buttons, 8% text over the panel and 14% on hover, no ring. */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-cold-layer { position: absolute; inset: 0; font-family: var(--sans); color: var(--t1); }
-	& .ar-cold-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--page) r g b / 62%); backdrop-filter: blur(3px); cursor: default; }
+	& .ar-cold-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
 	& .sf-overlay.at-node[data-role='ar.coldpop'] .sf-ov-card { max-width: calc(100% - 16px); }
 	& button.ar-cold-x { flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer; }
 	& button.ar-cold-x:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }

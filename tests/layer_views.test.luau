@@ -195,10 +195,10 @@ do
 	phone.ui.pivot = "layer"
 	root = U.div("app", Sheet.floating(phone), "app")
 	check("cards by layer have no project sort", Fake.by_key(root, "sort0") == nil and Fake.act(Fake.by_key(root, "pivot") :: Fake.Node) == "pivot=project")
-	check("a control behind the menu only closes it; its own acts do not", VM.outside(phone.ui, "lane") and not VM.outside(phone.ui, "layer") and not VM.outside(phone.ui, "pivot")
-		and not VM.outside(phone.ui, "focus-area") and not VM.outside(phone.ui, "fc-map"))
-	phone.ui.layers_open = nil
-	check("with the menu down nothing is outside it", not VM.outside(phone.ui, "lane"))
+	local Pop = require("../lib/pop")
+	check("a control inside the menu is the menu's own", not Pop.outside(phone.ui, { ev = "action", act = "layer", id = "main.app.vm.layers.list.git" }) and phone.ui.layers_open == true)
+	check("a tap behind the menu only closes it", Pop.outside(phone.ui, { ev = "action", act = "lane", id = "main.app.body.row.lane" }) and phone.ui.layers_open == nil)
+	check("with the menu down nothing is outside it", not Pop.outside(phone.ui, { ev = "action", act = "lane", id = "main.app.body.row.lane" }))
 end
 
 do

@@ -561,8 +561,14 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. (id :: string) },
 		}, { U.icon("x") }),
 	}
-	return U.div("ar-s-hc", { U.div("ar-s-hc-head", head, "head"),
+	local panel = U.div("ar-s-hc", { U.div("ar-s-hc-head", head, "head"),
 		U.keep_scroll("ar-s-hc-body", kids, "body", ctx.ui.editing ~= nil or ctx.ui.search_open == true) }, "hc")
+	-- A tap inside stays inside (lib/pop.luau); the roster keeps the open
+	-- card's HUD only while it draws.
+	panel.p.actions = { click = "pop-stay" }
+	local drawn: any = ctx
+	drawn.hud_drawn = detail.pane
+	return panel
 end
 
 -- Adds the open working card's body to `out`: the stream, then the pill's

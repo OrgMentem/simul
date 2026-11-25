@@ -85,13 +85,19 @@ local function control(key: string, class: string, label: string, act: string, k
 	return if plain then node else U.keep_tap(node, act)
 end
 
-local function info(view: any): { string }
+-- What is out of view leads ⓘ's text: a line of its own came and went with
+-- the tab and moved the menu's height (user, 2026-11-25: "it should get no
+-- new space"); in "All" it squeezed the tabs on a phone.
+local function info(view: any, counts: any): { string }
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
 		elseif not follow_present(view) then "No Focus is on. \"Follow Focus\" (dimmed) shows every agent until one comes on."
 		else nil
+	local out = if counts.hidden > 0 then tostring(counts.hidden) .. (if counts.hidden == 1 then " agent is" else " agents are") .. " out of view"
+		.. (if counts.need > 0 then "; " .. tostring(counts.need) .. (if counts.need == 1 then " needs" else " need") .. " you. " else ". ")
+		else ""
 	return {
-		(if reason then reason .. " " else "") .. "Agents in no area always show.",
+		out .. (if reason then reason .. " " else "") .. "Agents in no area always show.",
 		"With \"Choose\" you pick the areas here by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Simul reloads.",
 		"Add an area in Settings › Areas to get area rows.",
 	}
@@ -144,22 +150,16 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 	local top = U.div("ar-fc-top", {
 		U.div("ar-fc-lens", lens, "lens"),
 		-- ⓘ's text hangs from it (lib/info.luau), over the rows however far they scroll.
-		require("./info").mark(ui, "areas", "About shown areas", info(view), { keep = not plain }),
+		require("./info").mark(ui, "areas", "About shown areas", info(view, counts), { keep = not plain }),
 		control("map", "ar-fc-info ar-vm-map" .. (if cur == #rows + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}, "top")
-	-- One quiet line atop the rows, not a row (the cursor's indexes count
-	-- rows only): a focus file whose areas are all unknown (user,
-	-- 2026-11-25: "a simple text line at the top of the area list"), else
-	-- what is out of view. The hidden count sat in "All" and squeezed the
-	-- tabs to ellipses on a phone (user, 2026-11-25).
-	local note = if F.unresolved(view) then "Focus file names no known area: showing all areas"
-		elseif counts.hidden > 0 then tostring(counts.hidden) .. (if counts.hidden == 1 then " agent" else " agents") .. " hidden"
-			.. (if counts.need > 0 then " · " .. tostring(counts.need) .. (if counts.need == 1 then " needs" else " need") .. " you" else "")
-		else nil
+	-- A focus file whose areas are all unknown: one quiet line atop the rows
+	-- (user, 2026-11-25: "a simple text line at the top of the area list").
+	-- Not a row: the cursor's indexes count rows only.
 	local kids = rows
-	if note then
+	if F.unresolved(view) then
 		kids = table.clone(rows)
-		table.insert(kids, 1, U.text("ar-fc-note", note, "note"))
+		table.insert(kids, 1, U.text("ar-fc-note", "Focus file names no known area: showing all areas", "note"))
 	end
 	local list = if plain then U.div("ar-fc-list", kids, "list") else U.keep_scroll("ar-fc-list", kids, "list", true)
 	return top, list

@@ -75,6 +75,10 @@
 .ar-fc-scope::after { content: ''; position: absolute; right: -2px; top: 6px; bottom: 6px; width: 1px; background: var(--l2); }
 .ar-fc-scope:hover, .ar-fc-scope.is-on { background: var(--sf-shade); }
 .ar-fc-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* With a count of agents out of view that need you, the row has no room for
+   the words below 760 px: they went to a lone "…" (user, 2026-11-25). The
+   count stays; the words come back in the menu's Follow Focus tab. */
+@media (max-width: 760px) { .ar-fc-scope.has-need .ar-fc-name { display: none; } }
 .ar-app .ar-row .ar-fbadge { width: 16px; height: 16px; }
 .ar-app .ar-row .ar-fbadge .sf-icon { width: 10px; height: 10px; color: inherit; }
 .ar-fc-eye, .ar-fc-need { display: flex; flex: none; align-items: center; gap: 3px; }

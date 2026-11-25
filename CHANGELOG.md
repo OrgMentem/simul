@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.228.2
+
+- **The Areas menu keeps its height across its tabs.** The line "4 agents
+  hidden · 1 needs you" from 0.228.1 came and went with the tab, so the
+  menu grew and shrank. The count now leads the ⓘ text instead: "4 agents
+  are out of view; 1 needs you."
+- **The eye no longer shows a lone "…".** In a window 760 px wide or less,
+  when agents out of view need you, the eye drops the area name and keeps
+  the count. The menu's Follow Focus tab still names the Focus.
+
 ## Changes in 0.228.1
 
 - **The Areas tabs fit again while a Focus is on.** "All" no longer

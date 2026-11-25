@@ -205,7 +205,7 @@ do
 	end
 	check("the preview shows what a card in each state shows, in card order", mini("working") == "recap|status|wrap up|then test" and mini("failed") == "continue|retry|work through it|recap", mini("working") .. " / " .. mini("failed"))
 	check("a line per action and the add line after the last", Fake.by_key(root, "row-34") ~= nil and Fake.has_class(Fake.by_key(root, "row-35") :: Fake.Node, "is-add") and Fake.by_key(root, "row-36") == nil)
-	check("the first line moves only down, the last only up", Fake.act(Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "down") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "up") :: Fake.Node) == "qa-up=14")
+	check("the actions' lines drag by a grip, with no arrows", Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "grip") ~= nil and Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") == nil and Fake.by_key(Fake.by_key(root, "row-35") :: Fake.Node, "grip") == nil)
 	local off = page(ctx_of({ classify_model = "off" }))
 	check("with the classifier off the page says the rules decide asks and offers", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 2)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))

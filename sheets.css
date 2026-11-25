@@ -686,11 +686,9 @@
 
 /* The settings lists that Tern's `drag` reorders (quick actions, areas:
    lib/v_quick.luau, lib/areas_editor.luau): a column with the body's gap,
-   each row with the eye menu's grip (view-menu.css `.ar-grip`). The phone's
-   Tern has no drag yet, so it keeps ↑ ↓ and no grip; a Mac drags and shows
-   no arrows. */
+   each row with the eye menu's grip (view-menu.css `.ar-grip`), on the Mac
+   and the phone alike. */
 .ar-set-drag { display: flex; flex-direction: column; gap: inherit; }
-html:not(.tn-phone) .ar-set-drag .ar-qa-move.ar-qa-move, html.tn-phone .ar-set-drag .ar-grip { display: none; }
 
 /* Areas (lib/areas_editor.luau). */
 .ar-bx-f { flex: 1 1 0; min-width: 0; }

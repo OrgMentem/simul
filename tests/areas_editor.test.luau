@@ -175,7 +175,7 @@ check("the home folder and / are never a projects folder", B.valid_path("~") == 
 local body = page(ctx)
 check("list mode: a line per area with its name and projects folder fields", Fake.by_key(body, "bxf-name-1") ~= nil and Fake.by_key(body, "bxf-path-2") ~= nil and string.find(Fake.text(body), "~/@research", 1, true) ~= nil)
 check("list mode: the projects folder used last is marked", string.find(Fake.text(body), "Last used", 1, true) ~= nil)
-check("list mode: move, remove and the add line", Fake.find(body, function(n) return Fake.act(n) == "bx-del=1" end) ~= nil and Fake.by_key(body, "bxf-add") ~= nil)
+check("list mode: remove and the add line", Fake.find(body, function(n) return Fake.act(n) == "bx-del=1" end) ~= nil and Fake.by_key(body, "bxf-add") ~= nil)
 local function has_path(tree: any, id: string): boolean
 	local full = B.field_path(id)
 	local rest = string.match(full, "%.inner%.(.*)$")

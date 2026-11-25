@@ -904,15 +904,6 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 				return nil
 			end)
 		end
-	elseif act == "bx-up" or act == "bx-down" then
-		local d = view.reg.areas[tonumber(value or "") or 0]
-		if d ~= nil then
-			local name = d.name
-			B.write(ctx, ROW.list, function(tree: any): string?
-				Areas.move(tree, name, if act == "bx-up" then -1 else 1)
-				return nil
-			end)
-		end
 	elseif act == "bx-place" then
 		-- A row dragged from place `from` to place `to` (Sheets.dragged), on
 		-- the order this roster shows; a file that no longer has that order
@@ -1078,13 +1069,10 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	-- The last walk only: a fresh walk of the home folder is too slow for a
 	-- render (regex mode and ↻ walk; the counts follow them).
 	local walk = if walk_cache ~= nil then walk_cache.result else nil
-	local count = #view.reg.areas
 	-- The area rows sit in one list that Tern's `drag` reorders (a drop is
 	-- `bx-drag`, Sheets.dragged turns it into `bx-place`); not while a field
 	-- has the typing, whose row would move under it, nor while this roster's
-	-- change is being saved (another window's is caught by Areas.place). ↑
-	-- and ↓ stay for the phone, whose Tern has no drag yet (sheets.css shows
-	-- them there only).
+	-- change is being saved (another window's is caught by Areas.place).
 	local still = not writable or S.field ~= nil or S.saving == true
 	local rows: { any } = {}
 	for n, d in view.reg.areas do
@@ -1128,8 +1116,6 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(side, U.chip(if view.last == d.name then "Last used" else "Default", nil, "d"))
 		end
 		if writable then
-			table.insert(side, U.ibutton("up", "arrow-up", "Move it up", if n > 1 then "bx-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
-			table.insert(side, U.ibutton("down", "arrow-down", "Move it down", if n < count then "bx-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
 			table.insert(side, U.ibutton("del", "trash", "Remove the area (the folder stays)", "bx-del=" .. n, "ar-qa-del"))
 			table.insert(side, U.grip())
 		end

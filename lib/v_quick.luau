@@ -390,19 +390,14 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 end
 
 -- One action's line, closed: drag it by its grip (or any part that is not a
--- field or a button) to a new place; ↑ and ↓ move it one place on the phone,
--- whose Tern has no drag yet (quick.css); ⌥↑ and ⌥↓ move the line at the
--- cursor.
+-- field or a button) to a new place; ⌥↑ and ⌥↓ move the line at the cursor.
 local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number, cur: string): any
-	local count = #(ctx.settings.actions or {})
 	local side: { any } = {}
 	local notes = Quick.notes(a.prompt, known(ctx))
 	if #notes > 0 and notes[1].tone == "warn" then
 		table.insert(side, U.el("span", { key = "warn", class = "ar-qa-line-warn", title = notes[1].text }, { U.icon("warn") }))
 	end
 	table.insert(side, state_pills(a, n))
-	table.insert(side, U.ibutton("up", "arrow-up", "Move it up (earlier on the card) · ⌥↑", if n > 1 then "qa-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
-	table.insert(side, U.ibutton("down", "arrow-down", "Move it down (later on the card) · ⌥↓", if n < count then "qa-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
 	table.insert(side, U.ibutton("del", "trash", "Remove the quick action", "qa-del=" .. n, "ar-qa-del"))
 	table.insert(side, U.grip())
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set" .. cur }, {

@@ -188,7 +188,6 @@ do
 	local added = Areas.add(tree, "~/@research", home)
 	check("add names a area after its folder", added == "research")
 	check("add refuses a second area with the same projects folder", (Areas.add(tree, "/Users/u/@research/", home)) == nil)
-	check("move reorders", Areas.move(tree, "research", -1) and J.get(J.get(tree, "areas").items[2], "name") == "research")
 	local function order(): string
 		local names = {}
 		for _, n in J.get(tree, "areas").items do table.insert(names, J.get(n, "name")) end
@@ -197,6 +196,7 @@ do
 	local function names(): { string }
 		return string.split(order(), ",")
 	end
+	check("place moves an area up to before its target", Areas.place(tree, "research", "notes", names()) and order() == "dev,research,notes")
 	check("place moves an area down to after its target", Areas.place(tree, "dev", "notes", names()) and order() == "research,notes,dev")
 	check("place moves an area up to before its target", Areas.place(tree, "dev", "research", names()) and order() == "dev,research,notes")
 	check("place refuses an unknown area or the same place", not Areas.place(tree, "dev", "dev", names()) and not Areas.place(tree, "nope", "dev", names()))

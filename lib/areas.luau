@@ -645,21 +645,6 @@ function Areas.set_projects_folder(tree: any, name: string, path: string, home: 
 	return nil
 end
 
--- Moves the area `name` by `delta` places in the list.
-function Areas.move(tree: any, name: string, delta: number): boolean
-	local _, i = Areas.find(tree, name)
-	local items = area_nodes(tree)
-	if i == nil then
-		return false
-	end
-	local to = i + delta
-	if to < 1 or to > #items then
-		return false
-	end
-	items[i], items[to] = items[to], items[i]
-	return true
-end
-
 -- Moves the area `name` to the place of the area `at` (a drag): before it
 -- when it moves up, after it when it moves down; the others keep their order.
 -- `seen` is the list's order the drag was made on: the areas Areas.read

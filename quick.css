@@ -82,7 +82,7 @@
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
 }
 & .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
-& .ar-qa-move, & .ar-qa-del { width: 26px; height: 26px; flex: none; color: var(--t3); }
+& .ar-qa-del { width: 26px; height: 26px; flex: none; color: var(--t3); }
 & .ar-qa-del:hover { color: var(--sf-c-error); }
 & .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
 & .ar-qa-link {
@@ -90,7 +90,6 @@
 	color: var(--sf-c-accent); font: 11.5px var(--sans);
 }
 }
-.ar-qa-move.is-off { opacity: 0.3; }
 .ar-qa-line-warn { display: flex; color: var(--sf-c-warning); }
 .ar-qa-line-warn .sf-icon { width: 14px; height: 14px; }
 /* The line after the last: "＋ add an action". */

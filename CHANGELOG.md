@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.248.1
+
+The phone drags too (user, 2026-11-25: "actually, the iOS darg support is
+working and live").
+
+- **No more ↑ ↓ on the settings lists.** The phone shows the grip and
+  drags (touch and hold, then drag), as the Mac does; the arrow buttons,
+  their `bx-up`/`bx-down` acts, `Areas.move` and the `html.tn-phone` swap
+  are gone. `⌥↑` `⌥↓` still move the quick action at the cursor.
+- Checked in a sandbox in the phone shell (402 × 874): the grip shows, no
+  arrow does, and a touch drag reorders. Not checked on the physical
+  iPhone.
+
 ## Changes in 0.248.0
 
 Settings' ordered lists drag, as the eye menu's layers do (user,

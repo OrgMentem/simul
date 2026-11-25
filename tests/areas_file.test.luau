@@ -329,9 +329,10 @@ do
 	check("modes: no areas file means no names", #Areas.modes(Areas.read(nil)) == 0)
 	local ok1 = write(w, {}, function(t) return Areas.rename(t, "dev", "code") end)
 	check("modes: a rename keeps the list", ok1 == true and modes_of("code") == "Work")
+	local seen: { string } = {}
+	for _, a in Areas.read(w.files[REG]).areas do table.insert(seen, a.name) end
 	local ok2 = write(w, {}, function(t)
-		Areas.move(t, "pim", -1)
-		return nil
+		return if Areas.place(t, "pim", seen[1], seen) then nil else "not placed"
 	end)
 	check("modes: a move keeps the list", ok2 == true and modes_of("pim") == "Personal,Do Not Disturb" and Areas.read(w.files[REG]).areas[1].name == "pim")
 	local ok3 = write(w, {}, function(t)

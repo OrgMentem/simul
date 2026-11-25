@@ -178,11 +178,11 @@ check("list mode: the projects folder used last is marked", string.find(Fake.tex
 check("list mode: move, remove and the add line", Fake.find(body, function(n) return Fake.act(n) == "bx-del=1" end) ~= nil and Fake.by_key(body, "bxf-add") ~= nil)
 local function has_path(tree: any, id: string): boolean
 	local full = B.field_path(id)
-	local rest = string.match(full, "%.inner%.(row%-.*)$")
+	local rest = string.match(full, "%.inner%.(.*)$")
 	return Fake.path(tree, "body." .. rest) ~= nil
 end
 check("each field's path names its editor in the page", has_path(body, "name-1") and has_path(body, "path-2") and has_path(body, "add"))
-check("the field paths are the rows' editors", B.field_path("name-2") == "layer.scrim.sheet.content.body.inner.row-1012.r.pair.bxf-name-2.editor")
+check("the field paths are the rows' editors, in the areas' drag list", B.field_path("name-2") == "layer.scrim.sheet.content.body.inner.bx.row-1012.r.pair.bxf-name-2.editor")
 -- The area switch includes active repositories. Both the row and switch write the same choice.
 ctx.layers = { repos = {
 	{ n = "current", c = HOME .. "/@research/current", t = 1 },

@@ -12,8 +12,10 @@
 -- pointer-events overrides (Tern 0.9.6 and later).
 --
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
--- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
--- reply's button text and prompt in settings). The new-agent flow uses
+-- `body.inner.qa.row-<n>.r.label.editor` and `….r.prompt.editor` (a quick
+-- reply's button text and prompt in settings; `qa` is the quick actions'
+-- `drag` list, `bx` the areas'; the add line sits after the list, at
+-- `body.inner.row-<n>`). The new-agent flow uses
 -- `main.app.new.body.prompt.editor` for both its filter and message.
 -- `Sheets.field_path` names the focus target; `parse_focus` reads its event.
 
@@ -86,6 +88,28 @@ local SCOPE_NAMES: { [string]: string } = {
 -- that adds one (lib/v_quick.luau). `count`: the quick actions.
 function Sheets.last_row(count: number): number
 	return #Sheets.SETTINGS + count + (if count < C.LIMIT.actions then 1 else 0)
+end
+
+-- The node path of the sheet's cursor row: a quick action's row sits in the
+-- `qa` drag list, the add line after it does not (lib/v_quick.luau, which
+-- counts the list's rows in `qa_count` at each render).
+function Sheets.row_path(sheet: C.Sheet): string
+	local count = Route.extra(sheet).qa_count or C.LIMIT.actions
+	local quick = sheet.kind == "settings" and sheet.sel > #Sheets.SETTINGS and sheet.sel <= #Sheets.SETTINGS + count
+	return C.path_sheet_row(sheet.sel, sheet.kind, if quick then "qa" else nil)
+end
+
+-- A drop in one of the settings lists (Tern's `drag`: `{act, item = <row
+-- path>, value = <0-based index>}`) as the list's own act: `qa-place` or
+-- `bx-place`, valued `<from>:<to>` (1-based places in the list), or nil.
+function Sheets.dragged(ev: any): (string?, string?)
+	if (ev.act ~= "qa-drag" and ev.act ~= "bx-drag") or type(ev.value) ~= "number" or type(ev.item) ~= "string" then return nil, nil end
+	local row = tonumber(string.match(ev.item, "row%-(%d+)$"))
+	if row == nil then return nil, nil end
+	local first = if ev.act == "qa-drag" then #Sheets.SETTINGS else AreasEditor.LIST_ROW
+	local from = row - first
+	if from < 1 then return nil, nil end
+	return (if ev.act == "qa-drag" then "qa-place" else "bx-place"), from .. ":" .. (math.floor(ev.value) + 1)
 end
 
 -- The settings rows' layout: each row's setting and tab, in row order. An
@@ -172,7 +196,7 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	end
 	local field = extra.field
 	if field == "quick" then
-		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
+		return Sheets.row_path(sheet) .. ".r." .. (extra.part or "label") .. ".editor"
 	elseif sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
 		return AreasEditor.active_path(sheet)
 	end
@@ -183,7 +207,10 @@ end
 -- action and its part, "label" or "prompt"; or the new-agent "prompt"), or nil
 -- for any other node. The roster checks the action against the list.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
-	local row, part = string.match(id, "%.body%.inner%.row%-(%d+)%.r%.(%a+)%.editor$")
+	local row, part = string.match(id, "%.body%.inner%.qa%.row%-(%d+)%.r%.(%a+)%.editor$")
+	if row == nil then
+		row, part = string.match(id, "%.body%.inner%.row%-(%d+)%.r%.(%a+)%.editor$")
+	end
 	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
 		return if n >= 1 then "quick" else nil, n, part

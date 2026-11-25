@@ -126,7 +126,7 @@ local function line(layer: any): any
 	if layer.on then
 		table.insert(kids, button("e", "ar-vm-b", layer.label .. " sheet", "layer-edit=" .. layer.name, { U.icon("pen") }))
 	end
-	table.insert(kids, U.el("span", { key = "g", class = "ar-vm-grip", attrs = { ["aria-hidden"] = "true" } }, { U.icon("grip") }))
+	table.insert(kids, U.grip())
 	return U.div("ar-vm-line", kids, layer.name)
 end
 

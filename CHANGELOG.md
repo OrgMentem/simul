@@ -1,5 +1,46 @@
 # Simul changelog
 
+## Changes in 0.248.0
+
+Settings' ordered lists drag, as the eye menu's layers do (user,
+2026-11-25: "simul has up/down arrows for some list reordering (ie, areas
+in settings). but tern now supports drag and drag").
+
+- **Drag a quick action or an area to its new place.** Settings ›
+  Replies › Quick actions and Settings › Projects › Areas are each one
+  Tern `drag` list; each line carries the eye menu's grip. A drop is one
+  save: the quick actions go out as before, the areas file is written once
+  (Areas.place: the area takes the dropped-on area's place). The cursor
+  stays on its quick action, and `⌥↑` `⌥↓` still move it one place.
+- **The phone keeps ↑ ↓.** The iPhone's Tern cannot drag yet, so in the
+  phone shell the lines show the arrows and no grip; a Mac shows the grip
+  and no arrows (`html.tn-phone`).
+- **No drag while a field has the typing**, so a line never moves under
+  the caret; the line being edited keeps its place in the tree even when
+  another window adds or removes an action (`qa_count` holds still). The
+  add line sits after the quick actions' list, so it does not drag. No
+  area drag while this window saves an areas change; a drop made on an
+  order the file no longer shows (a change from any window) is refused
+  with "Not saved" rather than guessed at (Areas.place compares the order
+  Areas.read shows). With two areas of one name, the list shows the
+  first: a drop never carries it past the hidden one.
+- A drop the block refuses (a failed save) shows in the new place until
+  Tern puts the line back, about 1.5 s later (probe, Tern 0.9.34: a `drag`
+  list whose block renders the old order returns to it after ~1.5 s).
+- One grip for every drag list (`U.grip`, `.ar-grip`; the eye menu's was
+  `.ar-vm-grip`). The model picker's and the quick actions' roster-prefixed
+  rules moved into their nested blocks, to stay under the styles margin.
+- Proven in a fixture sandbox (Tern 0.9.34, pointer drags with `ctl`):
+  a quick action dragged down and up lands where dropped and is saved;
+  the add line does not drag; areas dragged down
+  and up rewrite `areas.json` in the new order; the phone shell shows ↑ ↓
+  and no grip; editing a quick action after a drag still focuses its
+  field. `tools/shots.sh settings` passes, and the model picker's pixels
+  match the base. Not tried on a physical iPhone (its Tern cannot drag),
+  nor on a Mac Tern older than 0.9.32, which hides the arrows and cannot
+  drag: there `⌥↑` `⌥↓` still move a quick action, and areas cannot be
+  reordered (as the eye menu's layers).
+
 ## Changes in 0.247.1
 
 - **A long session's ask shows on its card** (user, 2026-11-25: "why am

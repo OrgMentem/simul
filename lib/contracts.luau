@@ -2412,8 +2412,11 @@ function Contracts.card_on_screen(ui: Ui, pane: number): boolean
 	return ui.page == nil and ui.sheet == nil and Contracts.open_pane(ui) == pane
 end
 
-function Contracts.path_sheet_row(n: number, kind: SheetKind): string
-	return (if kind == "settings" then "layer.scrim.sheet.content.body.inner.row-" else "layer.scrim.sheet.body.row-") .. tostring(n)
+-- A sheet row's node path. `group` is the key of a list the row sits in
+-- inside the settings body (`qa` the quick actions, `bx` the areas: their
+-- `drag` containers, lib/v_sheets.luau `row_path`).
+function Contracts.path_sheet_row(n: number, kind: SheetKind, group: string?): string
+	return (if kind == "settings" then "layer.scrim.sheet.content.body.inner." .. (if group ~= nil then group .. "." else "") .. "row-" else "layer.scrim.sheet.body.row-") .. tostring(n)
 end
 
 -- Root classes on `ar-app` (CSS decides the layout; the phone shares the state):

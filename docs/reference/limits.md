@@ -5,6 +5,7 @@
 - A small Mac pane can use phone controls. While the phone holds the pane, menus and drawers on the Mac can use the phone layout.
 - Lane changes can jump during another card action, a resize, or when a lane or the all-clear panel appears or disappears.
 - Cards do not glide between lanes before Tern 0.9.27.
+- Dragging a quick action or an area in Settings works on the Mac only, until the iPhone's Tern can drag: the phone shows the up and down arrows instead. A Mac Tern older than 0.9.32 shows no arrows and cannot drag: use `⌥↑` and `⌥↓` for a quick action; areas cannot be reordered there. A line cannot be dragged while you edit a field or while an areas change is being saved. A drop that cannot be saved shows in its new place for about 1.5 seconds, then goes back.
 
 ## Cache, compaction, and cold returns
 

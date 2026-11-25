@@ -684,6 +684,14 @@
 	}
 }
 
+/* The settings lists that Tern's `drag` reorders (quick actions, areas:
+   lib/v_quick.luau, lib/areas_editor.luau): a column with the body's gap,
+   each row with the eye menu's grip (view-menu.css `.ar-grip`). The phone's
+   Tern has no drag yet, so it keeps ↑ ↓ and no grip; a Mac drags and shows
+   no arrows. */
+.ar-set-drag { display: flex; flex-direction: column; gap: inherit; }
+html:not(.tn-phone) .ar-set-drag .ar-qa-move.ar-qa-move, html.tn-phone .ar-set-drag .ar-grip { display: none; }
+
 /* Areas (lib/areas_editor.luau). */
 .ar-bx-f { flex: 1 1 0; min-width: 0; }
 .ar-bx-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
@@ -706,20 +714,9 @@
 & .ar-mp-row { flex-wrap: wrap; align-items: flex-start; }
 & .ar-mp-row .ar-set-b { flex: 1 1 0; }
 & .ar-mp-row .ar-mp-r { flex: 0 0 52%; flex-direction: column; align-items: stretch; gap: 6px; }
-}
-.ar-mp-r .ar-set-d { align-self: flex-end; }
-.ar-mp-combo { display: flex; align-items: stretch; gap: 6px; }
-.ar-mp-combo .ar-choice { flex: none; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-mp-combo .ar-mp-f { flex: 1 1 0; min-width: 0; }
-.ar-mp-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
-.ar-mp-f * { font-family: var(--mono); font-size: 12.5px; }
-.ar-mp-f.is-bad .sf-editor { border-color: var(--sf-c-error); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-mp-chip { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; cursor: pointer; }
-.ar-mp-v { flex: none; font-weight: 600; color: var(--t1); }
-.ar-mp-to { flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
-.ar-mp-chip .sf-icon { width: 12px; height: 12px; color: var(--t3); }
-.ar-mp-bad { font: 11.5px/1.35 var(--sans); color: var(--sf-c-error); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-mp-list {
+& .ar-mp-combo .ar-mp-f { flex: 1 1 0; min-width: 0; }
+& .ar-mp-chip { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; cursor: pointer; }
+& .ar-mp-list {
 	flex: 1 1 100%;
 	width: 100%;
 	min-width: 0;
@@ -734,6 +731,17 @@
 	border-radius: 8px;
 	background: var(--l1);
 }
+}
+.ar-mp-r .ar-set-d { align-self: flex-end; }
+.ar-mp-combo { display: flex; align-items: stretch; gap: 6px; }
+.ar-mp-combo .ar-choice { flex: none; }
+.ar-mp-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
+.ar-mp-f * { font-family: var(--mono); font-size: 12.5px; }
+.ar-mp-f.is-bad .sf-editor { border-color: var(--sf-c-error); }
+.ar-mp-v { flex: none; font-weight: 600; color: var(--t1); }
+.ar-mp-to { flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.ar-mp-chip .sf-icon { width: 12px; height: 12px; color: var(--t3); }
+.ar-mp-bad { font: 11.5px/1.35 var(--sans); color: var(--sf-c-error); }
 .ar-mp-sec { padding: 6px 8px 2px; font: 600 11.5px var(--sans); color: var(--t3); }
 .sf-region[data-surface='plugin.simul.roster'] {
 & .ar-mp-opt {

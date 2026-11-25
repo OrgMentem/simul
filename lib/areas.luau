@@ -660,6 +660,37 @@ function Areas.move(tree: any, name: string, delta: number): boolean
 	return true
 end
 
+-- Moves the area `name` to the place of the area `at` (a drag): before it
+-- when it moves up, after it when it moves down; the others keep their order.
+-- `seen` is the list's order the drag was made on: the areas Areas.read
+-- shows (an object with a valid name, the first of each name). False when
+-- the file no longer shows that order (a change saved meanwhile, from this
+-- window or another), or when the move would carry the shown area past a
+-- hidden one of its name, which would then be the one shown.
+function Areas.place(tree: any, name: string, at: string, seen: { string }): boolean
+	local items = area_nodes(tree)
+	local first: { [string]: number } = {}
+	local order: { string } = {}
+	for k, node in items do
+		local n = J.get(node, "name")
+		if J.is_obj(node) and Areas.valid_name(n) and first[n] == nil then
+			first[n] = k
+			table.insert(order, n)
+		end
+	end
+	local i, j = first[name], first[at]
+	if table.concat(order, "\n") ~= table.concat(seen, "\n") or i == nil or j == nil or i == j then
+		return false
+	end
+	for k = i + 1, j - 1 do
+		if J.get(items[k], "name") == name then
+			return false
+		end
+	end
+	table.insert(items, j, table.remove(items, i))
+	return true
+end
+
 -- A pattern's folders into the areas file: each folder that is no area's
 -- projects folder becomes an area marked `"from": "pattern"`; an area the pattern
 -- made earlier whose folder it no longer matches goes, unless it holds other

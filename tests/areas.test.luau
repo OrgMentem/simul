@@ -189,6 +189,28 @@ do
 	check("add names a area after its folder", added == "research")
 	check("add refuses a second area with the same projects folder", (Areas.add(tree, "/Users/u/@research/", home)) == nil)
 	check("move reorders", Areas.move(tree, "research", -1) and J.get(J.get(tree, "areas").items[2], "name") == "research")
+	local function order(): string
+		local names = {}
+		for _, n in J.get(tree, "areas").items do table.insert(names, J.get(n, "name")) end
+		return table.concat(names, ",")
+	end
+	local function names(): { string }
+		return string.split(order(), ",")
+	end
+	check("place moves an area down to after its target", Areas.place(tree, "dev", "notes", names()) and order() == "research,notes,dev")
+	check("place moves an area up to before its target", Areas.place(tree, "dev", "research", names()) and order() == "dev,research,notes")
+	check("place refuses an unknown area or the same place", not Areas.place(tree, "dev", "dev", names()) and not Areas.place(tree, "nope", "dev", names()))
+	check("place refuses an order the file no longer has", not Areas.place(tree, "dev", "notes", { "research", "dev", "notes" }) and order() == "dev,research,notes")
+	check("place refuses when the file shows an area the drag did not", not Areas.place(tree, "dev", "research", { "dev", "notes" }) and order() == "dev,research,notes")
+	-- The list shows the first area of each name; a second one stays behind it.
+	local twin = J.decode('{"version":1,"areas":[{"name":"a","paths":["~/one"]},{"name":"b","paths":["~/b"]},{"name":"a","paths":["~/two"]},{"name":"c","paths":["~/c"]}]}')
+	local function twins(): string
+		local out = {}
+		for _, n in J.get(twin, "areas").items do table.insert(out, J.get(n, "name") .. ":" .. J.get(n, "paths").items[1]) end
+		return table.concat(out, ",")
+	end
+	check("place moves the shown area over a hidden twin of another name", Areas.place(twin, "b", "a", { "a", "b", "c" }) and twins() == "b:~/b,a:~/one,a:~/two,c:~/c")
+	check("place refuses to carry the shown area past its hidden twin", not Areas.place(twin, "a", "c", { "b", "a", "c" }) and twins() == "b:~/b,a:~/one,a:~/two,c:~/c")
 	local node, at = Areas.remove(tree, "research")
 	check("remove gives the node back for an undo", node ~= nil and at == 2 and Areas.find(tree, "research") == nil)
 	check("insert puts it back", Areas.insert(tree, node, at) == nil and J.get(J.get(tree, "areas").items[2], "name") == "research")

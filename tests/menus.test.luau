@@ -528,6 +528,13 @@ do
 		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.t.sw") == nil
 			and Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-7.r.logo.editor") == nil
 	)
+	-- A drop in a settings list names its line's place and the place it went to.
+	local q = #Sheets.SETTINGS
+	local qa_act, qa_value = Sheets.dragged({ ev = "action", act = "qa-drag", item = "main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 3), value = 0 })
+	local bx_act, bx_value = Sheets.dragged({ ev = "action", act = "bx-drag", item = "main.layer.scrim.sheet.content.body.inner.bx.row-1012", value = 2 })
+	check("a dragged quick action or area becomes its list's place act", qa_act == "qa-place" and qa_value == "3:1" and bx_act == "bx-place" and bx_value == "2:3"
+		and Sheets.dragged({ ev = "action", act = "qa-drag", item = "row-x", value = 1 }) == nil and Sheets.dragged({ ev = "action", act = "vm-drag", item = "row-20", value = 1 }) == nil)
+	check("a quick action's field focus is read from its drag list's path", (Sheets.parse_focus("main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 2) .. ".r.prompt.editor")) == "quick")
 	-- The palette: one segmented row (signal, multicolour, mono), signal chosen by default.
 	local palette_row = row_node(rows_by_name.palette)
 	local segments = if palette_row ~= nil then Fake.by_class(palette_row, "ar-choice") else {}

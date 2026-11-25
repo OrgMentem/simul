@@ -44,6 +44,8 @@ B.WALK_MS = 60000
 -- The settings rows' keys (the page has no row cursor: its controls take taps and fields).
 B.FIRST = 1000
 local ROW = { agent = 1000, ro = 1001, mode = 1002, add = 1005, pattern = 1006, list = 1010 }
+-- The area rows are `row-<LIST_ROW + n>`, in the `bx` drag list (Sheets.dragged).
+B.LIST_ROW = ROW.list
 
 -- What one roster's screen holds now, by its `ui` table (each roster in the
 -- host VM has its own; only the areas file and walk caches are shared). Every
@@ -601,18 +603,20 @@ end
 
 -- Fields (Settings › Projects, Areas) ---------------------------------------------------------
 
-local function field_row(id: string): (number, string)
+-- A field's row, its group (the area rows sit in the `bx` drag list) and
+-- its path inside the row.
+local function field_row(id: string): (number, string?, string)
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
 	if kind ~= nil then
-		return ROW.list + (tonumber(n) :: number), ".r.pair.bxf-" .. id
+		return ROW.list + (tonumber(n) :: number), "bx", ".r.pair.bxf-" .. id
 	end
-	return ROW[id] or ROW.add, ".r.w.bxf-" .. id
+	return ROW[id] or ROW.add, nil, ".r.w.bxf-" .. id
 end
 
 -- The node path of a field (the sheet focuses it).
 function B.field_path(id: string): string
-	local row, rest = field_row(id)
-	return C.path_sheet_row(row, "settings") .. rest .. ".editor"
+	local row, group, rest = field_row(id)
+	return C.path_sheet_row(row, "settings", group) .. rest .. ".editor"
 end
 
 -- The path of the field with the typing, or nil.
@@ -909,6 +913,22 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 				return nil
 			end)
 		end
+	elseif act == "bx-place" then
+		-- A row dragged from place `from` to place `to` (Sheets.dragged), on
+		-- the order this roster shows; a file that no longer has that order
+		-- (a change saved meanwhile, here or in another window) refuses it
+		-- (Areas.place), rather than moving the area somewhere else.
+		local from, to = string.match(value or "", "^(%d+):(%d+)$")
+		local d = view.reg.areas[tonumber(from) or 0]
+		local target = view.reg.areas[math.min(tonumber(to) or 0, #view.reg.areas)]
+		if d ~= nil and target ~= nil and d ~= target then
+			local name, at = d.name, target.name
+			local seen: { string } = {}
+			for _, a in view.reg.areas do table.insert(seen, a.name) end
+			B.write(ctx, ROW.list, function(tree: any): string?
+				return if Areas.place(tree, name, at, seen) then nil else "the areas changed meanwhile: drag it again"
+			end)
+		end
 	elseif act == "bx-del" then
 		local d = view.reg.areas[tonumber(value or "") or 0]
 		if d ~= nil then
@@ -1059,6 +1079,14 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	-- render (regex mode and ↻ walk; the counts follow them).
 	local walk = if walk_cache ~= nil then walk_cache.result else nil
 	local count = #view.reg.areas
+	-- The area rows sit in one list that Tern's `drag` reorders (a drop is
+	-- `bx-drag`, Sheets.dragged turns it into `bx-place`); not while a field
+	-- has the typing, whose row would move under it, nor while this roster's
+	-- change is being saved (another window's is caught by Areas.place). ↑
+	-- and ↓ stay for the phone, whose Tern has no drag yet (sheets.css shows
+	-- them there only).
+	local still = not writable or S.field ~= nil or S.saving == true
+	local rows: { any } = {}
 	for n, d in view.reg.areas do
 		local f = S.field
 		local projects_folder = projects_folder_of(d)
@@ -1103,15 +1131,17 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(side, U.ibutton("up", "arrow-up", "Move it up", if n > 1 then "bx-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
 			table.insert(side, U.ibutton("down", "arrow-down", "Move it down", if n < count then "bx-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
 			table.insert(side, U.ibutton("del", "trash", "Remove the area (the folder stays)", "bx-del=" .. n, "ar-qa-del"))
+			table.insert(side, U.grip())
 		end
 		-- Let the controls wrap together so a phone keeps the fields wide.
 		if #side > 0 then table.insert(pair, U.div("ar-set-r", side, "side")) end
 		table.insert(left, 1, U.div("ar-set-r ar-bx-pair", pair, "pair"))
 		if not d.no_projects_folder then repo_rows(ctx, view, d, choices, left) end
-		table.insert(body, row(ROW.list + n, "ar-bx-rule" .. (if n == 1 then " is-first" else ""), {
+		table.insert(rows, row(ROW.list + n, "ar-bx-rule" .. (if n == 1 then " is-first" else ""), {
 			U.div("ar-set-b ar-bx-col", left, "r"),
 		}))
 	end
+	table.insert(body, U.el("div", { key = "bx", class = "ar-set-drag", drag = if still then nil else "bx-drag" }, rows))
 	if writable then
 		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ Add an area: ~/…", nil, true) }, "w") }
 		local f = S.field

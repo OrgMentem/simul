@@ -66,11 +66,12 @@
 .ar-app .ar-vm-row.is-on { color: var(--t1); }
 .ar-vm-row > .sf-icon { flex: none; width: 15px; height: 15px; color: var(--t3); }
 .ar-vm-row.is-on > .sf-icon { color: var(--t2); }
-/* The grip says the row drags (Tern's `grip` icon, quiet ink). Tern draws
-   it three dots wide; turned, it stands two wide and three tall, the way a
-   row that moves up and down shows it. */
-.ar-vm-grip { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 100%; margin-right: 2px; color: var(--t3); }
-.ar-vm-grip .sf-icon { transform: rotate(90deg); }
+/* The grip says the row drags (Tern's `grip` icon, quiet ink; U.grip, also
+   in the settings lists, sheets.css). Tern draws it three dots wide;
+   turned, it stands two wide and three tall, the way a row that moves up
+   and down shows it. */
+.ar-grip { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 100%; margin-right: 2px; color: var(--t3); }
+.ar-grip .sf-icon { transform: rotate(90deg); }
 .ar-vm-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-app .ar-vm-b.ar-vm-b { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: none; color: var(--t2); }
 .ar-vm-b .sf-icon { width: 14px; height: 14px; }

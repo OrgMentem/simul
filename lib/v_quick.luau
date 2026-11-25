@@ -389,9 +389,10 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	})
 end
 
--- One action's line, closed: ↑ and ↓ move it one place (user, 2026-11-11,
--- after a two-tap grab handle: "thats unintuitive. switch to up/down arrows
--- for now"); ⌥↑ and ⌥↓ move the line at the cursor.
+-- One action's line, closed: drag it by its grip (or any part that is not a
+-- field or a button) to a new place; ↑ and ↓ move it one place on the phone,
+-- whose Tern has no drag yet (quick.css); ⌥↑ and ⌥↓ move the line at the
+-- cursor.
 local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number, cur: string): any
 	local count = #(ctx.settings.actions or {})
 	local side: { any } = {}
@@ -403,6 +404,7 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 	table.insert(side, U.ibutton("up", "arrow-up", "Move it up (earlier on the card) · ⌥↑", if n > 1 then "qa-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))
 	table.insert(side, U.ibutton("down", "arrow-down", "Move it down (later on the card) · ⌥↓", if n < count then "qa-down=" .. n else nil, "ar-qa-move" .. (if n < count then "" else " is-off")))
 	table.insert(side, U.ibutton("del", "trash", "Remove the quick action", "qa-del=" .. n, "ar-qa-del"))
+	table.insert(side, U.grip())
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set" .. cur }, {
 		U.div("ar-set-r ar-qa-fields is-closed", {
 			field("label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a)),
@@ -429,27 +431,41 @@ local function head_row(extra: any): any
 end
 
 -- The Replies page; `first` is #Sheets.SETTINGS, so action n is row first + n
--- and the add line the row after the last action.
+-- and the add line the row after the last action. The first `extra.qa_count`
+-- lines sit in one list that Tern's `drag` reorders (`qa-drag`;
+-- Sheets.dragged turns a drop into `qa-place`), the rest after it: the add
+-- line, so nothing drags it. No drag while a field has the typing, and the
+-- count holds still then, so the line being edited keeps its path
+-- (Sheets.row_path) when another window adds or removes an action.
 function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first: number): { any }
 	local actions = ctx.settings.actions or {}
+	if extra.field ~= "quick" or extra.qa_count == nil then extra.qa_count = #actions end
+	local count = extra.qa_count
 	local body: { any } = { head_row(extra), preview_block(actions, ctx.settings.classify_model == "off") }
+	local rows: { any }, after: { any } = {}, {}
 	for n = 1, #actions + 1 do
 		local i = first + n
 		local cur = if sheet.sel == i then " is-cur" else ""
+		local line: any = nil
 		if extra.field == "quick" and sheet.sel == i and extra.edit ~= nil then
-			table.insert(body, edit_row(ctx, extra, n, i, cur))
+			line = edit_row(ctx, extra, n, i, cur)
 		elseif actions[n] ~= nil then
-			table.insert(body, closed_row(ctx, actions[n], n, i, cur))
+			line = closed_row(ctx, actions[n], n, i, cur)
 		elseif #actions < C.LIMIT.actions then
 			-- The line after the last: a tap on it edits a new action.
-			table.insert(body, U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-add" .. cur }, {
+			line = U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-add" .. cur }, {
 				U.div("ar-set-r ar-qa-fields is-closed is-add", {
 					field("label", { text = "", cursor = 0 }, false, "＋ Add an action"),
 					field("prompt", { text = "", cursor = 0 }, false, ""),
 				}, "r"),
-			}))
+			})
 		end
+		if line ~= nil then table.insert(if n <= count then rows else after, line) end
 	end
+	if #rows > 0 then
+		table.insert(body, U.el("div", { key = "qa", class = "ar-set-drag", drag = if extra.field ~= nil then nil else "qa-drag" }, rows))
+	end
+	for _, line in after do table.insert(body, line) end
 	return body
 end
 

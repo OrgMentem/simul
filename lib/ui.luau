@@ -216,6 +216,13 @@ function U.ibutton(key: string, icon: string, label: string, act: string?, class
 	}, { U.icon(icon) })
 end
 
+-- A row's drag handle in a list with Tern's `drag` (the eye menu's layers,
+-- the settings lists): Tern's `grip` icon in a span, since a drag starts
+-- from neither a button nor a field (view-menu.css `.ar-grip`).
+function U.grip(): any
+	return U.el("span", { key = "grip", class = "ar-grip", attrs = { ["aria-hidden"] = "true" } }, { U.icon("grip") })
+end
+
 -- Feedback glyphs (user, 2026-11-09, C11: motion and icons, not words). The
 -- words go to the title and accessible name; cards.css animates the classes.
 -- Only a `send` rises while its act is on its way. Every other glyph waits in

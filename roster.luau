@@ -3267,7 +3267,7 @@ local function begin_quick(roster: Roster, n: number, part: string?)
 	focus_field(roster, sheet, "quick")
 	-- The states under the button text come into view too.
 	local path = Sheets.field_path(sheet)
-	queue_frame(roster, { C.path_sheet_row(sheet.sel, sheet.kind) .. ".r.when" }, path)
+	queue_frame(roster, { Sheets.row_path(sheet) .. ".r.when" }, path)
 end
 
 -- Saves the edited quick action through Contracts.action: a label alone sends
@@ -3369,6 +3369,26 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 		list[n], list[to] = list[to], list[n]
 		if save_actions(roster, list) and sheet.sel == #Sheets.SETTINGS + n then
 			sheet.sel = #Sheets.SETTINGS + to
+		end
+	elseif act == "qa-place" then
+		-- A line dragged from place `n` to place `to` (Sheets.dragged). The
+		-- cursor stays on its action.
+		local to = tonumber(string.match(value or "", "^%d+:(%d+)$") or "")
+		if n == nil or to == nil or list[n] == nil then
+			return
+		end
+		to = math.clamp(to, 1, #list)
+		if to == n then
+			return
+		end
+		table.insert(list, to, table.remove(list, n))
+		if save_actions(roster, list) then
+			local cur = sheet.sel - #Sheets.SETTINGS
+			if cur == n then
+				sheet.sel = #Sheets.SETTINGS + to
+			elseif cur >= math.min(n, to) and cur <= math.max(n, to) and cur <= #list then
+				sheet.sel += if n < to then -1 else 1
+			end
 		end
 	elseif act == "qa-del" then
 		if n == nil or list[n] == nil then
@@ -5294,7 +5314,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			-- A tab opens at its first row, or at the heading of the group named
 			-- (lib/v_sheets.luau `group`).
 			local top = if group ~= nil and group ~= "" then "layer.scrim.sheet.content.body.inner.g-" .. group
-				else C.path_sheet_row(sheet.sel, sheet.kind)
+				else Sheets.row_path(sheet)
 			queue_frame(roster, { top, "layer.scrim.sheet.content.tabs" }, "main.app", "start")
 			if group ~= nil and group ~= "" then
 				-- A sheet that this act opened is still rising, and its scroller
@@ -5339,7 +5359,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
 			end
 			-- The cursor row stays in sight inside the sheet's own scroller.
-			local path = if ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else C.path_sheet_row(ui.sheet.sel, ui.sheet.kind)
+			local path = if ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else Sheets.row_path(ui.sheet)
 			queue_frame(roster, { path }, nil)
 		end
 	elseif act == "sheet-toggle" then
@@ -7075,8 +7095,10 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil
-			-- A dragged layer row in the view menu (Tern 0.9.32 `drag`).
+			-- A dragged layer row in the view menu, or a dragged line of a
+			-- settings list (Tern 0.9.32 `drag`).
 			local drag_act, drag_value = require("./lib/view_menu").dragged(roster.ui, ev)
+			if drag_act == nil then drag_act, drag_value = Sheets.dragged(ev) end
 			if drag_act ~= nil then act, value = drag_act, drag_value end
 			if value == nil then
 				-- Tern splits `name=value` itself; this covers an unsplit one.

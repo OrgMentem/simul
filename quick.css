@@ -58,8 +58,8 @@
 .ar-qa-chip.is-held { padding: 0 3px; }
 .ar-qa-chip.is-mini { position: static; height: 14px; padding: 0 4px; font-size: 9.5px; line-height: 14px; border: 0; background: transparent; }
 
-/* Settings: one line per action. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-set.ar-qa-set { gap: 10px; padding: 9px 10px 7px; align-items: center; }
+/* Settings: one line per action (its own padding and the line being
+   edited: the roster-prefixed block below). */
 .ar-qa-set .ar-qa-fields.is-closed { display: flex; flex-direction: row; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
 .ar-qa-set .ar-qa-f.is-label { flex: none; }
 .ar-qa-set .ar-qa-f.is-prompt { flex: 1 1 auto; min-width: 0; }
@@ -70,18 +70,25 @@
 }
 .ar-qa-set .ar-qa-preview { cursor: text; }
 .ar-qa-side { display: flex; align-items: center; gap: 4px; flex: none; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-pill {
-	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
-}
 .ar-qa-pill-t {
 	padding: 1px 8px; border: 1px solid var(--l2); border-radius: 999px;
 	font: 11.5px var(--sans); white-space: nowrap;
 }
 .ar-qa-pill-t.is-more, .ar-qa-pill-t.is-none { color: var(--t3); border-style: dashed; }
 .sf-region[data-surface='plugin.simul.roster'] {
+& .ar-set.ar-qa-set { gap: 10px; padding: 9px 10px 7px; align-items: center; }
+& .ar-set.ar-qa-set.is-editing { flex-direction: column; align-items: stretch; padding-top: 14px; }
+& .ar-qa-pill {
+	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
+}
 & .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
 & .ar-qa-move, & .ar-qa-del { width: 26px; height: 26px; flex: none; color: var(--t3); }
 & .ar-qa-del:hover { color: var(--sf-c-error); }
+& .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
+& .ar-qa-link {
+	flex: none; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
+	color: var(--sf-c-accent); font: 11.5px var(--sans);
+}
 }
 .ar-qa-move.is-off { opacity: 0.3; }
 .ar-qa-line-warn { display: flex; color: var(--sf-c-warning); }
@@ -93,8 +100,7 @@
 }
 .ar-qa-set .ar-qa-fields.is-add .ar-qa-f.is-prompt { display: none; }
 
-/* The line being edited. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-set.ar-qa-set.is-editing { flex-direction: column; align-items: stretch; padding-top: 14px; }
+/* The line being edited (its padding: above). */
 .ar-qa-set.is-editing .ar-set-r.is-wide.is-fields.ar-qa-edit {
 	flex: 1 1 auto; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px;
 }
@@ -103,7 +109,6 @@
 .ar-qa-edit > .ar-qa-f.is-label { flex: 1 1 0; }
 .ar-qa-pick { display: flex; flex-direction: column; gap: 4px; }
 .ar-qa-opts { display: flex; flex-wrap: wrap; gap: 4px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
 .ar-qa-when .sf-icon { width: 11px; height: 11px; }
 /* "rules": a state the phrase rules decide while the classifier is off. */
 .ar-qa-ruled {
@@ -119,10 +124,6 @@
 .ar-qa-head { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px; }
 .ar-qa-head-t { flex: 1 1 auto; font: 11.5px/1.35 var(--sans); color: var(--t3); }
 .ar-qa-head.is-undo .ar-qa-head-t { color: var(--t2); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-qa-link {
-	flex: none; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
-	color: var(--sf-c-accent); font: 11.5px var(--sans);
-}
 
 /* What a card shows in each state, over the list. */
 .ar-qa-prev {

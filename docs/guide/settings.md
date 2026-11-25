@@ -53,7 +53,9 @@ the built-in buttons. The preview shows each state's buttons and their keys.
 1. Tap a button in the preview to edit it, or choose **Add an action**.
 2. Enter the button text and the message or command to send. If you leave one field empty, Simul uses the other field for both.
 3. Tap the state chips to choose when the button appears. For text sent to a working agent, choose **Steer** or **After the turn**.
-4. Choose **Save**. Use the up and down arrows to change the order of the buttons.
+4. Choose **Save**.
+
+To change the order of the buttons on a Mac, drag a line by the dots at its right end to its new place, or press `⌥↑` and `⌥↓` on the selected line. On the phone, use the up and down arrows.
 
 A warning identifies duplicate button text, unknown commands and commands omp refuses while working.
 Another warning tells you if no action appears on any turn. With the classifier off, phrase rules decide asks and offers.
@@ -91,7 +93,7 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | --- | --- | --- |
 | Set up with an agent | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
 | The areas are | A list | Enter names and folders in order, or choose **A regex** to match whole folder paths. The info button shows the shared areas file. |
-| Area names and folders | Existing areas, or your configured project roots | Add, rename, reorder or remove an area. Removing an area leaves its folders in place. |
+| Area names and folders | Existing areas, or your configured project roots | Add, rename, reorder or remove an area. On a Mac, drag an area by the dots at its right end to reorder it; on the phone, use the up and down arrows. The first area is the default for a new project. Removing an area leaves its folders in place. |
 | Its repositories are projects | Off | Include repositories under the area's folders that had an omp session or a commit in the last 30 days. Open **N of M are projects** to leave one out or include an older repository. |
 | Regex | Empty | Preview matching folders, then press `Enter` to save them as areas. Use `~` for your home folder. |
 

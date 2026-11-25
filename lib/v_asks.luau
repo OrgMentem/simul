@@ -276,10 +276,12 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 		})
 	end
 	local kids: { any } = {}
+	-- Without matching detail the list supplies only a preview.
+	local detail = ctx.detail
+	local cut = detail == nil or detail.pane ~= agent.pane or detail.cut == true
 	for _, part in layout.parts do
 		if part.md ~= nil then
-			-- A text cut at LIMIT.full_text may end in a fence its cut closed.
-			table.insert(kids, U.md(part.md, part.key, ctx, agent, ctx.detail ~= nil and ctx.detail.cut == true))
+			table.insert(kids, U.md(part.md, part.key, agent.cwd, cut))
 		elseif part.table ~= nil then
 			table.insert(kids, draw_table(part.table :: Asks.Table, part.key))
 		else

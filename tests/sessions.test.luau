@@ -45,12 +45,20 @@ local files = {}
 for i = 1, 14 do files[i] = "lib/file" .. i .. ".luau" end
 ctx.summaries["/s/ledger-1.jsonl"] = {
 	started = sample.now - 1800, ended = sample.now - 120, turns = 4, model = "test-model",
-	prompt = string.rep("é", 1201), outcome = "**Done.**", files = files, more = true,
+	prompt = string.rep("é", 1201), outcome = "```sh\npwd\n```", files = files, more = true,
 }
 local full = render()
 check("full summary keeps its text and file controls", Fake.by_key(full, "prompt").p.text == string.rep("é", 1200) .. "…"
 	and Fake.act(Fake.by_key(full, "f1")) == "session-glimpse=" .. cwd .. "/lib/file1.luau"
 	and Fake.by_key(full, "f13") == nil and Fake.by_key(full, "more").p.text == "+2+ more")
+local function outcome(root)
+	return Fake.find(Fake.by_key(root, "outcome"), function(n) return n.k == "md" end)
+end
+local md = outcome(full)
+check("the last reply uses native Markdown in the session folder", md.p.text == "```sh\npwd\n```"
+	and md.p.cwd == cwd and md.p.icons == true and md.p.head == "always" and md.p.run ~= false)
+ctx.summaries["/s/ledger-1.jsonl"].outcome_cut = true
+check("a cut last reply never offers Run", outcome(render()).p.run == false)
 
 Sessions.act(sheet, "sessions-pick", "2", 2)
 local selected = render()

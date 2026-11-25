@@ -55,6 +55,10 @@ spot to move through the lane. Scroll inside the message to read it without movi
 On the first card, its header takes the place of the previous header.
 To open the agent's pane on the Mac, double-tap its header or tap its message.
 
+On a [code block](agents-view.md#use-a-code-block), tap **Copy** to copy the code or **Run** to see its output inside the card.
+
+![Shell output under a command on the open card](../assets/screenshots/code-phone.png)
+
 Tap the check mark on a Needs you card to dismiss it. The bar tells you where it went.
 A working card has **×** and a stop control in its empty reply field.
 On an open idle card, **×** closes the card. A parked agent offers **Bring back**.

@@ -135,12 +135,13 @@ Click the selected button again or choose **×** to close the panel.
 
 ### Use a code block
 
-Choose **Copy** to copy the code. For shell code, **Run** opens a terminal tab in the agent's folder.
-It runs the code only if the shell can switch to that folder. Review the command before you run it.
-Run supports zsh, bash, and fish as your terminal shell. With another shell, copy the code instead.
+Choose the **Copy** icon to copy the code. A check appears in its place.
+For shell code, review the command before you choose **Run** (the play icon).
+It runs in the agent's folder. Read the output below the code, then choose **×** to clear it.
+You can use both icons without hovering. Expand a folded prompt or reply to run a command from the full text.
 
-Incomplete messages or code fences can have no buttons. Expand a folded prompt or reply to see its buttons.
-Some blocks offer only **Copy**, including long commands and commands with tabs or a trailing backslash.
+![A shell command and its output inside the agent's card](../assets/screenshots/code-wide-light.png#only-light)
+![A shell command and its output inside the agent's card](../assets/screenshots/code-wide-dark.png#only-dark)
 
 ## Step through a lane
 

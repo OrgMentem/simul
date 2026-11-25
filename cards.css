@@ -672,40 +672,6 @@
 .ar-md img {
 	max-width: 100%;
 }
-/* A fenced code block in agent text (lib/ui.luau `code_block`, lib/code.luau):
-   Tern draws the code; a head above it holds the language and the icon
-   buttons (`.ar-ibtn`, thumb-sized on touch), copy and, on a shell block, run.
-   They always show: the iPhone has no hover, which was all that showed Tern's
-   own "Copy". A run on its way breathes as `U.wait_glyph`; the global
-   reduced-motion rule (base.css) stills the copy's pop. Styles sit 0.4 KiB
-   under tests/styles.test.sh's margin: keep these few. */
-.ar-code {
-	margin: 10px 0;
-	border-radius: 10px;
-	background: var(--code-bg, var(--l1));
-	overflow: hidden;
-}
-.ar-code-head {
-	display: flex;
-	justify-content: flex-end;
-	align-items: center;
-	padding-left: 12px;
-}
-.ar-code-lang {
-	margin-right: auto;
-	font: 11px var(--mono);
-	color: var(--t3);
-}
-/* Tern's own head (a "Copy" word on hover) gives way to ours. */
-.ar-code .code-head { display: none; }
-.ar-code .md .code { margin: 0; }
-.ar-code .md .code pre { padding-top: 0; }
-.ar-code-ok {
-	display: flex;
-	color: var(--ok);
-	animation: ar-pop-in 360ms both;
-}
-
 /* One-line rows: idle agents, and (`is-row`) parked agents and the agents of
    closed windows in any lane. */
 .ar-card.is-idle,

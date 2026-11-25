@@ -1,7 +1,7 @@
 # Compatibility
 
-Use Tern 0.9.27 or later for [installation](../install.md), lane animations
-and the queue hover card. On older clients, the queue shows a tooltip.
+Use Tern 0.9.29 or later on each client. Earlier versions cannot restrict
+**Run** to complete messages in the agent's folder.
 
 If you use an older Tern client, check the requirement for each feature:
 
@@ -11,6 +11,8 @@ If you use an older Tern client, check the requirement for each feature:
 | Reading part of a file | 0.9.12 |
 | Correct placement of the lane rail and reply controls | 0.9.14 |
 | Status counts in the **Plugin segments** widget | 0.9.17 |
+| Lane animations and the queue hover card | 0.9.27 |
+| [Code controls in an agent's folder](../guide/agents-view.md#use-a-code-block) | 0.9.29 |
 
 ## omp
 

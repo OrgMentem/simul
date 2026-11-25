@@ -9,12 +9,6 @@
 	text-transform: none;
 }
 
-/* Agent text is untrusted: Tern's own one-click Run stays hidden. Simul runs
-   only a closed shell fence, through its own icon (lib/code.luau). */
-[data-surface^='plugin.simul.'] .sf-md .code-run {
-	display: none;
-}
-
 /* Hide Tern's top bar on the phone (the `bar_hide` setting, 0.168.0; user,
    2026-11-18): while the roster's tab is the one shown, the phone shell drops
    its 52 px bar (`#tn-ph-top`: ☰, the tab's title, Inbox, ⋯, +) and the pane

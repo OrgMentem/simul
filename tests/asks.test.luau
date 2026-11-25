@@ -215,6 +215,21 @@ check("reply: an ask's mark has its number among the asks and its group's tone, 
 	and Fake.by_key(mark3, "badge").p.text == "2" and Fake.has_class(mark3, "is-t-you") and not Fake.has_class(mark3, "is-quiet"))
 check("reply: a step's mark is quiet, with no number, in its group's tone, and a tap opens it", mark1 ~= nil and Fake.by_key(mark1, "badge") == nil
 	and Fake.has_class(mark1, "is-quiet") and Fake.has_class(mark1, "is-t-mute") and Fake.act(mark1) == "ask-open=7:1")
+do
+	local source = TEXT .. "\n\n```sh\npwd\n```"
+	local context = ctx_of()
+	local marked = agent_of({ text = source })
+	local function md()
+		return Fake.find(VAsks.reply(context, marked, "text"), function(n) return n.k == "md" and string.find(n.p.text, "```sh", 1, true) ~= nil end)
+	end
+	context.detail = { pane = 7, text = source, cut = false }
+	local whole = md()
+	check("a fence beside an ask uses the agent's folder", whole.p.cwd == marked.cwd and whole.p.run ~= false)
+	context.detail.cut = true
+	check("a cut detail with an ask disables Run", md().p.run == false)
+	context.detail.pane, context.detail.cut = 8, false
+	check("a marked list preview cannot use another pane's detail to enable Run", md().p.run == false)
+end
 check("reply: the tones follow the palette, as the header's pill does",
 	Fake.has_class(Fake.by_key(VAsks.reply((ctx_of({ palette = "multicolour" })), agent, "text"), "m3"), "is-t-ask")
 		and Fake.has_class(Fake.by_key(VAsks.reply((ctx_of({ palette = "multicolour" })), agent, "text"), "m1"), "is-t-do"))

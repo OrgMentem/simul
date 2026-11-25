@@ -1,6 +1,6 @@
 # Install
 
-Use Tern 0.9.27 or later. See [Compatibility](reference/compatibility.md).
+Use Tern 0.9.29 or later. See [Compatibility](reference/compatibility.md).
 
 Read [Privacy and data](reference/privacy.md) before using the classifier
 or cold-return recommendations. Each can send agent text to a model provider.

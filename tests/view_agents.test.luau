@@ -74,7 +74,6 @@ local function ctx_of(over)
 		settings = over.settings or SETTINGS,
 		now = NOW,
 		detail = over.detail,
-		code_reg = {}, -- lib/code.luau `Code.view` gives every render one
 	}
 end
 
@@ -224,9 +223,7 @@ do
 	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
 end
 
--- The open card shows the whole text exactly, as Markdown: its code block as
--- its own block (lib/code.luau) with a copy icon and, as `lua` runs in no
--- shell, no run icon.
+-- The open card passes the complete source and the agent's folder to Tern.
 do
 	local ctx = ctx_of({ open = 101, cursor = { needs = 101 }, detail = { pane = 101, text = LONG, cut = false, unavailable = false, pending = false } })
 	local root = app_of(ctx)
@@ -234,15 +231,9 @@ do
 	local md = Fake.all(card, function(n)
 		return n.k == "md"
 	end)
-	local texts = {}
-	for _, n in md do
-		table.insert(texts, n.p.text)
-	end
-	check("an open card shows detail.text exactly as Markdown", #md == 3 and table.concat(texts, "\n") == LONG and md[2].p.text == "```lua\nlocal x = 1\n```")
-	local block = Fake.find(card, function(n) return Fake.has_class(n, "ar-code") end)
-	local acts = {}
-	Fake.walk(block, function(n) if n.p.actions ~= nil then table.insert(acts, n.p.actions.click) end end)
-	check("an open card's code block has a copy icon and no run outside a shell", #acts == 1 and string.match(acts[1], "^code%-copy=101:%x+$") ~= nil)
+	check("an open card keeps the full message in one native Markdown node", #md == 1 and md[1].p.text == LONG)
+	check("the native code head uses the card's folder", #md == 1 and md[1].p.cwd == by_pane(ctx.list, 101).cwd
+		and md[1].p.run ~= false and md[1].p.icons == true and md[1].p.head == "always")
 	check("an open card has the class is-open and is the cursor", Fake.has_class(card, "is-open") and Fake.has_class(card, "is-cursor"))
 	check("an open card names its need sentence", string.find(text_of(card), "Which do you want: migrate now", 1, true) ~= nil)
 	local order = {}
@@ -267,17 +258,29 @@ do
 	local cut = ctx_of({ open = 101, detail = { pane = 101, text = LONG, cut = true, unavailable = false, pending = false } })
 	local cut_card = card_of(app_of(cut), by_pane(cut.list, 101))
 	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "The rest is in the pane", 1, true) ~= nil)
+	check("Run stays off for a cut final message", Fake.find(cut_card, function(n) return n.k == "md" and n.p.text == LONG end).p.run == false)
 
 	-- An earlier reply the feed holds only the end of starts at its first
 	-- whole line under a note, never with "…" before a half word.
 	local tail = "re-document is code.\n- A fence that opens on a list marker stays Markdown."
 	local part = ctx_of({ open = 101, detail = { pane = 101, text = "Done.", cut = false, unavailable = false, pending = false,
 		earlier = { { text = tail, cut = true }, { text = "Whole reply.", after = { "async-result" } } } } })
-	local part_text = text_of(card_of(app_of(part), by_pane(part.list, 101)))
+	local part_card = card_of(app_of(part), by_pane(part.list, 101))
+	local part_text = text_of(part_card)
+	check("Run stays off when an earlier reply lost its start", Fake.find(Fake.by_key(part_card, "reply1"), function(n) return n.k == "md" end).p.run == false)
 	check("a cut earlier reply starts at a whole line under a note that its start is in the pane",
 		string.find(part_text, "Its start is in the pane", 1, true) ~= nil and string.find(part_text, "re-document", 1, true) == nil
 		and string.find(part_text, "A fence that opens", 1, true) ~= nil and string.find(part_text, "…", 1, true) == nil
 		and select(2, string.gsub(part_text, "Its start is in the pane", "")) == 1, part_text)
+
+	part.detail.earlier = { { text = LONG } }
+	local preview = Fake.by_key(card_of(app_of(part), by_pane(part.list, 101)), "reply1")
+	local fold = string.match(Fake.act(preview), "^stream%-toggle=(.*)$")
+	check("a folded earlier reply disables Run", Fake.find(preview, function(n) return n.k == "md" end).p.run == false)
+	part.ui.folds = { [fold] = true }
+	local expanded = Fake.by_key(card_of(app_of(part), by_pane(part.list, 101)), "reply1")
+	local whole_md = Fake.find(expanded, function(n) return n.k == "md" end)
+	check("opening the whole earlier reply enables Run in its folder", whole_md.p.cwd == by_pane(part.list, 101).cwd and whole_md.p.run ~= false)
 
 	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
 	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
@@ -1055,11 +1058,13 @@ do
 	local open_card = open_card_of(c)
 	local body = Fake.by_key(open_card, "body")
 	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
-	local parts = {}
-	for _, n in Fake.all(Fake.by_key(body, "i2"), function(n) return n.k == "md" end) do
-		table.insert(parts, n.p.text)
-	end
-	check("stream: messages stay whole", table.concat(parts, "\n") == LONG)
+	local messages = Fake.all(Fake.by_key(body, "i2"), function(n) return n.k == "md" end)
+	check("stream: a whole message uses its agent's folder in one node", #messages == 1 and messages[1].p.text == LONG
+		and messages[1].p.cwd == by_pane(c.list, 105).cwd and messages[1].p.run ~= false)
+	local clipped = open_ctx()
+	clipped.detail.stream.items[2].text = string.rep("é", C.LIMIT.stream_text - 1) .. "…"
+	local clipped_md = Fake.find(Fake.by_key(open_card_of(clipped), "i2"), function(n) return n.k == "md" end)
+	check("stream: Run stays off for a capped message", clipped_md.p.run == false)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)
@@ -1980,6 +1985,14 @@ do
 	c6.btw.record.answer = "Four."
 	local answered = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
 	check("an answered side question has no state word", answered == nil)
+	for _, status in { "running", "cancelled", "error", "interrupted", "complete" } do
+		c6.btw.record.status = status
+		c6.btw.record.answer = "```sh\npwd\n```"
+		local btw = Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw")
+		local md = Fake.find(btw, function(n) return n.k == "md" end)
+		check("a side answer only offers Run when complete: " .. status, (md.p.run ~= false) == (status == "complete")
+			and md.p.cwd == (if status == "complete" then by_pane(c6.list, 101).cwd else nil))
+	end
 end
 
 -- Loading and no agents.
@@ -2165,10 +2178,6 @@ do
 				return
 			end
 			if n.k == "md" then
-				return
-			end
-			-- A code block's language is the agent's own info string (lib/code.luau).
-			if Fake.has_class(n, "ar-code-lang") then
 				return
 			end
 			for _, field in { p.text or false, p.title or false, p.placeholder or false, (p.attrs and p.attrs["aria-label"]) or false } do

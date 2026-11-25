@@ -259,11 +259,6 @@ local function think_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem)
 	return U.div("ar-s-thinkw", { row }, "i" .. tostring(i))
 end
 
--- omp's message, whole; its code blocks run in the agent's folder.
-local function text_node(ctx: C.ViewCtx, at: U.CodeAt, i: number, item: C.StreamItem): any
-	return U.el("div", { key = "i" .. tostring(i), class = "ar-s-msg" }, { U.md(item.text or "", "md", ctx, at) })
-end
-
 -- The stream -------------------------------------------------------------------------
 
 local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C.Stream, kit: Kit, working: boolean): { any }
@@ -278,7 +273,8 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C
 			heads[pane] = nil
 		end
 		if g.kind == "text" then
-			table.insert(kids, text_node(ctx, { pane = pane, cwd = cwd }, g.first, g.items[1]))
+			local text = g.items[1].text or ""
+			table.insert(kids, U.div("ar-s-msg", { U.md(text, "md", cwd, U.clipped(text, C.LIMIT.stream_text)) }, "i" .. tostring(g.first)))
 		elseif g.kind == "thoughts" then
 			for k, item in g.items do
 				table.insert(kids, think_node(ui, pane, g.idx[k], item))

@@ -41,8 +41,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 ## Display and alerts
 
-- Quoted code blocks offer Copy but not Run. Ambiguous list fences can stay Markdown, and text after a list's code block starts a new list.
-- Run in fish can trigger your folder-change handlers.
+- [Code blocks](../guide/agents-view.md#use-a-code-block) offer only **Copy** when Simul does not know the agent's folder or shows only part of the message.
 - Bottom rail markers can disappear in a short pane. Use `j` and `k` to reach their cards.
 - A reload can lose scrolling, animation progress and text selection outside fields.
 - Only long omp replies keep a reading position, separately on each client. Working, dialog and parked cards keep none. In a crew card, each member's tab keeps its own.

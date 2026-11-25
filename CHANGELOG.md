@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.252.0
+
+- **Run shell code without leaving the card.** Review the command, then use
+  Tern's play icon to run it in the agent's folder. The output appears below
+  the code instead of in a new tab. Copy turns into a check. Both icons stay
+  visible without hover; an unknown folder or a shortened message leaves
+  only Copy. In a Tern 0.9.35 sandbox, a click and a phone-shell tap both
+  ran `pwd` in the requested folder. Clear removed the output.
 ## Changes in 0.251.2
 
 - **A long ask keeps its form on the card** (user, 2026-11-26, phone

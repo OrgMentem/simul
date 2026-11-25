@@ -1129,7 +1129,7 @@ export type ActKind =
 	| "settings"
 	| "omp-screen" -- omp's own screen payload.screen (/extensions …) in payload.cwd: a new tab, shown, no model turn
 	| "open-file" -- the file payload.path in Tern's editor, beside the roster's pane
-	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once; with payload.command (a code block's run, lib/code.luau) that text typed there and run
+	| "terminal" -- open a shell tab in payload.cwd and focus it
 	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
 	| "files" -- Tern's Files pane (the file tree) for agent payload.pane's folder: its tab comes forward, it takes the focus and the pane shows
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or the session explorer)
@@ -1336,6 +1336,7 @@ export type ClosedSession = { file: string, at: number, cwd: string, title: stri
 export type PastSummary = {
 	prompt: string?,
 	outcome: string?,
+	outcome_cut: boolean?, -- the byte cap cut the last reply
 	started: number?,
 	ended: number?,
 	turns: number?,
@@ -2326,12 +2327,8 @@ export type ViewCtx = {
 	undo: { pane: number, title: string, gen: number, count: number }?,
 	-- Rows a copy came from a moment ago (a check pops on each) and the agents
 	-- the new-agent form started a moment ago (their card drops in), by node
-	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>", "c<code block id>"; panes.
+	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.
 	copied: { [string]: number }?, -- row key stem -> the copy's stamp (ms)
-	-- Code blocks (lib/code.luau): what this render's ids stand for, and the
-	-- runs that wait for the window's ack.
-	code_reg: { [string]: any }?,
-	code_runs: { [string]: boolean }?,
 	started: { [number]: boolean }?,
 	-- The started cards whose drop-in still plays (Fx.DROP_MS): the lanes'
 	-- layout transition waits for them (lib/v_lanes.luau `hand_motion`).

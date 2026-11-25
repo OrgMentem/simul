@@ -925,18 +925,17 @@ local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key
 		end
 		table.insert(kids, U.text("ar-card-note", if agent.undrawn == true then "Its start shows in its pane after a restart" else "Its start is in the pane", "start"))
 	end
-	-- A reply that lost its start may have lost a fence's opener: its code
-	-- blocks get no icons (U.md `cut`).
+	-- A reply that lost its start may also have lost a fence's opener.
 	if Prompt.text_lines(text) <= Prompt.CLAMP_LINES then
-		table.insert(kids, U.md(text, "md", ctx, agent, reply.cut))
+		table.insert(kids, U.md(text, "md", agent.cwd, reply.cut))
 		return U.div("ar-earlier", kids, key)
 	end
 	local id = reply_id(reply.text)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
 	-- A chevron under the text says it opens (down) or cuts again (up), as
 	-- the `asks` tray's fold does; on the cut reply it sits on the fade. The
-	-- cut one's preview clips its code, so its blocks get icons once open.
-	table.insert(kids, U.md(text, "md", ctx, agent, reply.cut or not opened))
+	-- cut preview hides part of the code, so Run waits until it opens.
+	table.insert(kids, U.md(text, "md", agent.cwd, reply.cut or not opened))
 	table.insert(kids, U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }))
 	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), kids, key)
 	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
@@ -970,7 +969,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 			table.insert(out, after_line(detail.after, "after"))
 		end
 		-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
-		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", ctx, agent, detail.cut))
+		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", agent.cwd, detail.cut))
 		if detail.cut then
 			table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
 		end
@@ -1356,10 +1355,8 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		answer = record.error
 	end
 	if answer ~= "" then
-		-- Only a complete answer is whole: one omp is still writing, or one
-		-- that stopped, failed or was cancelled part way, may end inside a
-		-- fence (its last line a fence still being typed), so no icons.
-		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", ctx, agent, record.status ~= "complete") }, "body"))
+		-- An unfinished answer or error can end halfway through a command.
+		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", agent.cwd, record.status ~= "complete" or record.error ~= nil) }, "body"))
 	end
 	-- A question asked a moment ago grows in; one read later (a reload, a card
 	-- opened again) is just there.

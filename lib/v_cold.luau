@@ -765,7 +765,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		-- the true cost is broader than simply the first cache write"): the
 		-- room each leaves, the first send, each turn after it, and when the
 		-- summary's cheaper turns win back its dearer first send.
-		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question",
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", run = false,
 			text = lead .. "The full context is still cached for " .. cached_for(f, ctx.now) .. ". Continue from it, or from the summary?" }))
 		local window = f.here.model.window
 		local function used(tokens: number): string
@@ -790,7 +790,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 				if warm_decision ~= nil and rec_way == "keep" then rec_reason else nil),
 		}))
 	elseif step == "model" and f.cheaper ~= nil then
-		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", text = lead .. "Which model runs the next step?" }))
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", run = false, text = lead .. "Which model runs the next step?" }))
 		local function sends(q: Cold.Prices): string
 			return "Keep the summary " .. cost(q, "keep") .. " · Snapcompact " .. cost(q, "snap")
 		end
@@ -805,7 +805,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 				ask_span(" · Use when the next task suits a smaller model. The agent stays on " .. role .. ".", "dim") }, nil, st.model == "move"),
 		}))
 	elseif step == "method" then
-		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question",
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", run = false,
 			text = lead .. "How should the agent continue" .. (if move then " on **" .. role .. "**" else "") .. "?" }))
 		local list: { any } = {}
 		for _, key in rows do

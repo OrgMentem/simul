@@ -279,10 +279,10 @@ function Past.summary_argv(files: { string }, os: string): { string }
 	return args
 end
 
--- The text of a JSON string's inside as grep cut it: with its closing quote,
--- or cut at a byte cap (then a cut escape or UTF-8 character is dropped and
--- the text ends in `…`). Trimmed; nil when nothing is left or it cannot be read.
-local function json_text(body: string, decode: (string) -> any): string?
+-- Decode the text up to its closing quote or the byte cap. Drop any partial
+-- escape or UTF-8 character before adding an ellipsis to cut text.
+-- The second result distinguishes a byte cut from a literal trailing ellipsis.
+local function json_text(body: string, decode: (string) -> any): (string?, boolean)
 	local cut = true
 	if string.sub(body, -1) == '"' and #(string.match(body, '(\\*)"$') or "") % 2 == 0 then
 		body, cut = string.sub(body, 1, -2), false
@@ -302,13 +302,13 @@ local function json_text(body: string, decode: (string) -> any): string?
 	end
 	local ok, value = pcall(decode, '["' .. body .. '"]')
 	if not ok or type(value) ~= "table" or type(value[1]) ~= "string" then
-		return nil
+		return nil, cut
 	end
 	local text = string.match(value[1], "^%s*(.-)%s*$") or ""
 	if text == "" then
-		return nil
+		return nil, cut
 	end
-	return if cut then text .. "…" else text
+	return (if cut then text .. "…" else text), cut
 end
 Past.json_text = json_text
 
@@ -355,7 +355,9 @@ function Past.parse_summaries(out: string, decode: (string) -> any): { [string]:
 				sum.prompt = if body ~= nil then json_text(body, decode) else nil
 			elseif tag == "O" then
 				local body = string.match(value, '^"type":"text","text":"(.*)$')
-				sum.outcome = if body ~= nil then json_text(body, decode) else nil
+				if body ~= nil then
+					sum.outcome, sum.outcome_cut = json_text(body, decode)
+				end
 			elseif tag == "E" then
 				sum.ended = Cache.iso(string.match(value, '^"timestamp":"([^"]*)"$'))
 			elseif tag == "M" then

@@ -3770,7 +3770,7 @@ local real_verbs = {
 	end,
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
-	shell = function(cx: any, cwd: string, command: string?): (number?, string?)
+	shell = function(cx: any, cwd: string): (number?, string?)
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 			return nil, "no such directory: " .. cwd
@@ -3783,27 +3783,6 @@ local real_verbs = {
 		end
 		if pane == nil then
 			return nil, "Tern did not open the tab"
-		end
-		-- A code block's run (lib/code.luau `Code.paste`): typed at the new
-		-- shell's prompt as one group behind the shell's own `cd`, then Enter.
-		-- Only zsh, bash and fish get it; another shell keeps its tab, with
-		-- nothing typed.
-		if command ~= nil then
-			local Code = require("./lib/code")
-			local read_ok, info = pcall(function()
-				return cx.session:pane(pane)
-			end)
-			local program = if read_ok and info ~= nil then info.program else nil
-			local kind = Code.shell(program)
-			if kind == nil then
-				return nil, "the tab opened, but run needs zsh, bash or fish (this shell: " .. tostring(program or "unknown") .. "); copy the code instead"
-			end
-			local typed, err = pcall(function()
-				cx:run(pane, Code.paste(kind, cwd, command))
-			end)
-			if not typed then
-				return nil, "the tab opened, but the code was not typed: " .. plain_error(err)
-			end
 		end
 		return pane, nil
 	end,
@@ -4082,8 +4061,8 @@ local fixture_verbs = {
 	open_file = function(cx: any, path: string): (boolean, string?)
 		return real_verbs.open_file(cx, path)
 	end,
-	shell = function(_cx: any, cwd: string, command: string?): (number?, string?)
-		return fixture.verbs.shell(cwd, command)
+	shell = function(_cx: any, cwd: string): (number?, string?)
+		return fixture.verbs.shell(cwd)
 	end,
 	-- The fixture's folders are not on disk; a real one (a repos line with
 	-- SIMUL_LAYERS=real) opens Tern's real git block.

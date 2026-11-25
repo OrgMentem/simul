@@ -5,10 +5,9 @@
 -- design B of prototype/run-commands, 2026-11-25). Window half.
 --
 -- A run is a shell pane in Tern's deck: Simul opens a tab in the project's
--- folder (without moving your view), types the command there as a code
--- block's Run does (lib/code.luau `Code.paste`) and parks the pane. Its
--- program keeps running in no tab; Simul is its handle, and Tern's deck
--- shows its card. Each tick reads the pane (`running`, `last`, gone) and,
+-- folder without moving your view, types the command with `Code.paste`, and
+-- parks the pane. Its program keeps running in no tab; Simul is its handle,
+-- and Tern's deck shows its card. Each tick reads the pane (`running`, `last`, gone) and,
 -- while it runs with no address known, its last 80 lines for a local URL.
 --
 -- The roster asks through its outbox (act `run`, lib/actions.luau): run,

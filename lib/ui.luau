@@ -117,65 +117,22 @@ function U.menu_around_fields(children: { any }, menu: any): { any }
 	return children
 end
 
--- Where a text's code blocks belong: the agent's pane (0 for none), which
--- leads each icon's value so a double tap that lands on one still jumps
--- (Route.second_tap), and the folder a run uses.
-export type CodeAt = { pane: number?, cwd: string? }
-
--- One closed fence as its own block (lib/code.luau): Tern draws the code, and
--- a head over it holds the language and the icon buttons. Copy is on every
--- block; run on a shell block of a usable folder. A copy pops a check in place
--- of its glyph (C11); a run's glyph breathes until the window acks it.
-local function code_block(part: any, key: string, ctx: C.ViewCtx, at: CodeAt): any
-	local id = Code.note(ctx.code_reg :: any, part, at.cwd)
-	local value = tostring(at.pane or 0) .. ":" .. id
-	local head: { any } = {}
-	if part.lang ~= nil then
-		table.insert(head, U.text("ar-code-lang", part.lang, "lang"))
-	end
-	local stamp = if ctx.copied ~= nil then ctx.copied["c" .. id] else nil
-	local copy = U.ibutton("copy", "copy", "Copy the code", "code-copy=" .. value)
-	if stamp ~= nil then
-		-- Keyed by the stamp: a second copy pops again.
-		copy.c = { U.el("span", { key = "ok" .. tostring(math.floor(stamp)), class = "ar-code-ok" }, { U.icon("check") }) }
-		copy.p.title, copy.p.attrs = "Copied", { ["aria-label"] = "Copied" }
-	end
-	table.insert(head, copy)
-	if Code.runs(part.lang, part.code, at.cwd) then
-		local label = "Run in a new terminal tab in " .. (at.cwd :: string)
-		local run = U.ibutton("run", "play", label, "code-run=" .. value)
-		if ctx.code_runs ~= nil and ctx.code_runs[id] == true then
-			-- On its way to the window: no click, the glyph breathes.
-			run.p.actions = nil
-			run.c = { U.wait_glyph("play", label) }
-		end
-		table.insert(head, run)
-	end
-	return U.el("div", { key = key, class = "ar-code" }, {
-		U.el("div", { key = "h", class = "ar-code-head" }, head),
-		U.el("div", { key = "b" }, { ui().md(part.fence) }),
-	})
+-- The feed and transcript cap a prompt or stream message with a final ellipsis.
+-- At the cap a literal ellipsis is indistinguishable from a cut.
+function U.clipped(text: string, limit: number): boolean
+	return #text >= limit and string.sub(text, -#"…") == "…" and (utf8.len(text) or #text) >= limit
 end
 
--- Agent text as Markdown. With `at`, each closed code fence is drawn by
--- `code_block` with copy and run icons (`ctx` gives their ids and feedback).
--- A text known to be cut (`cut`: its start or end is gone, or a fold shows
--- only its top) keeps Tern's own blocks: a fence there may be half of one,
--- or its close may be the cut. Otherwise the text is one Markdown node.
-function U.md(text: string, key: string?, ctx: C.ViewCtx?, at: CodeAt?, cut: boolean?): any
-	local parts = if ctx ~= nil and ctx.code_reg ~= nil and at ~= nil and not cut then Code.parts(text) else nil
-	if parts == nil then
-		return U.el("div", { class = "ar-md", key = key }, { ui().md(text) })
-	end
-	local kids: { any } = {}
-	for i, part in parts do
-		if part.code ~= nil then
-			table.insert(kids, code_block(part, "c" .. i, ctx :: C.ViewCtx, at :: CodeAt))
-		elseif string.find(part.md :: string, "%S") then
-			table.insert(kids, U.el("div", { key = "m" .. i, class = "ar-md-part" }, { ui().md(part.md :: string) }))
-		end
-	end
-	return U.el("div", { class = "ar-md", key = key }, kids)
+-- Keep the text in one Markdown node so references, lists and fences share
+-- one parser. Never let Run fall back to the roster pane's folder.
+function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
+	local folder = if not cut and Code.folder(cwd) then cwd else nil
+	return U.div("ar-md", { ui().md(text, {
+		cwd = folder,
+		run = if folder == nil then false else nil,
+		icons = true,
+		head = "always",
+	}) }, key)
 end
 
 -- The caps of one KEYS row: one cap per key; a shift+letter row keeps its one

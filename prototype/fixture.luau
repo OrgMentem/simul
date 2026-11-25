@@ -134,6 +134,7 @@ type Message = { role: string, text: string }
 
 fixture.SCENARIOS = {
 	"baseline",
+	"code",
 	"focus",
 	"crew-asks",
 	"crew-both",
@@ -2409,6 +2410,12 @@ local function specs_of(name: string): { Spec }
 			if spec.pane == 9011 then spec.cache = { age = 600, ttl = 3600 } end
 			if spec.pane == 9012 then spec.cache = { age = 2400, ttl = 3600 } end
 		end
+	elseif name == "code" then
+		built = baseline()
+		local head = built[1]
+		head.title = "LEDGER: Check the export format"
+		head.text = "The staging export keeps four decimal places. Compare the old and new formats:\n\n```sh\nprintf 'Old: %.2f\\nNew: %.4f\\n' 12.3456 12.3456\n```"
+		head.prediction, head.reason, head.progress = nil, nil, nil
 	elseif name == "calm" then
 		built = calm()
 	elseif name == "busy3" or name == "background" then
@@ -4572,10 +4579,9 @@ function verbs.close_background(pane: number): (boolean, string?)
 	return true, nil
 end
 
--- `cx.layout:new_tab({ cwd })`: a shell tab, shown; with `command`, a code
--- block's run typed there. The fixture only records it.
-function verbs.shell(cwd: string, command: string?): (number?, string?)
-	record("shell", 0, nil, command)
+-- `cx.layout:new_tab({ cwd })`: record the request without opening a tab.
+function verbs.shell(_cwd: string): (number?, string?)
+	record("shell", 0)
 	if not fixture.enabled then
 		return nil, "the fixture is off"
 	end

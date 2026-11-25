@@ -51,8 +51,7 @@ local BUBBLE_CHARS = 40
 -- LINE_CHARS when nil): each of its lines wraps, and an empty line (a
 -- paragraph's gap) counts half. lib/v_card.luau counts earlier replies too.
 -- A reference definition draws nothing, nor does the gap after it, so
--- neither counts (lib/code.luau puts a text's definitions at the top of each
--- Markdown part). A fence's lines are code, never definitions: a line that
+-- neither counts. A fence's lines are code, never definitions: a line that
 -- starts with three backticks or tildes opens or closes one (near enough
 -- for a count).
 function Prompt.text_lines(text: string, width: number?): number
@@ -82,12 +81,11 @@ local text_lines = Prompt.text_lines
 
 -- The lines a list of nodes takes at `width` characters a line: their
 -- texts, and two lines for each button (a dialog's row, a quick reply) and
--- field. A code block's head (lib/ui.luau `code_block`) counts nothing: its
--- fence's own lines, counted with the code, stand for it.
+-- field. The fence's own lines stand for the native code head.
 local function lines_of(nodes: { any }, width: number): number
 	local n = 0
 	for _, node in nodes do
-		if type(node) == "table" and type(node.p) == "table" and node.p.class ~= "ar-code-head" then
+		if type(node) == "table" and type(node.p) == "table" then
 			local p = node.p
 			if type(p.text) == "string" and p.text ~= "" then
 				n += text_lines(p.text, width)
@@ -153,16 +151,19 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local kids = child.c or {}
 	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
 	local bubble: any
-	-- The prompt's Markdown, drawn again without code icons while it is cut.
-	local prompt_md: string? = nil
+	local id = "p" .. tostring(stream.answers_at or stream.started or 0)
+	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
+	local cuttable: boolean
 	local thumbs_node: any = nil
 	if answers ~= nil and #answers > 0 then
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
+		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 	else
 		local prompt = stream.prompt
 		if prompt == nil or string.find(prompt, "%S") == nil then
 			return
 		end
+		local clipped = U.clipped(prompt, C.LIMIT.prompt)
 		-- Agent prompts name their sender and omit the transport metadata.
 		local envelope = Transcript.envelope(prompt)
 		local from = Transcript.prefix(prompt)
@@ -176,23 +177,19 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		-- their `@` paths (lib/images.luau).
 		local thumbs, text = Images.sent(ctx, prompt)
 		prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
-		prompt_md = prompt
+		cuttable = long and text_lines(prompt, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
-			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), { U.md(prompt, "md", ctx, agent) }, "b"),
+			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), {
+				U.md(prompt, "md", agent.cwd, clipped or (cuttable and not opened) or thumbs ~= nil),
+			}, "b"),
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 		thumbs_node = thumbs
 	end
 	-- A long response: a bubble of more than CLAMP_LINES lines is cut, and a
 	-- tap opens or cuts it; a chevron after its time says which.
-	if long and lines_of(bubble.c[1].c or {}, BUBBLE_CHARS) > Prompt.CLAMP_LINES then
-		local id = "p" .. tostring(stream.answers_at or stream.started or 0)
-		local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
+	if cuttable then
 		bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
-		-- The cut bubble clips its code: its blocks get icons once open.
-		if not opened and prompt_md ~= nil then
-			bubble.c[1] = U.div("ar-prompt-b", { U.md(prompt_md, "md", ctx, agent, true) }, "b")
-		end
 		bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
 		local meta = bubble.c[2]
 		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, {

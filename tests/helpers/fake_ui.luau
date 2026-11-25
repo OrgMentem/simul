@@ -21,8 +21,10 @@ Fake.ui = {
 	node = function(kind: string, props: { [string]: any }?, children: { any }?): Node
 		return make(kind, props, children)
 	end,
-	md = function(text: string): Node
-		return make("md", { text = text })
+	md = function(text: string, opts: { [string]: any }?): Node
+		local props = table.clone(opts or {})
+		props.text = text
+		return make("md", props)
 	end,
 }
 

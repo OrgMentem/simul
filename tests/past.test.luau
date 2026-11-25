@@ -231,6 +231,10 @@ do
 	check("parse_summaries: 18 minutes from the name's time to the last message, 4 turns", a ~= nil and a.ended ~= nil and a.started ~= nil and a.ended - a.started == 18 * 60 and a.turns == 4)
 	check("parse_summaries: files without omp URLs", a ~= nil and a.files ~= nil and table.concat(a.files, ",") == "lib/a.luau,lib/b.luau" and a.more == nil)
 	check("parse_summaries: no prompt and no reply, or no facts at all, is no summary", found["/s/-w/2026-11-04T00-00-00-000Z_b.jsonl"] == nil and found["/s/-w/gone.jsonl"] == nil)
+	local cut = Past.parse_summaries('@@@ sum /s/cut.jsonl\nO "type":"text","text":"wait\n', decode)["/s/cut.jsonl"]
+	local whole = Past.parse_summaries('@@@ sum /s/whole.jsonl\nO "type":"text","text":"wait…"\n', decode)["/s/whole.jsonl"]
+	check("parse_summaries: a cut reply carries the cut flag", cut.outcome == "wait…" and cut.outcome_cut == true)
+	check("parse_summaries: a literal ellipsis does not mark a reply as cut", whole.outcome == "wait…" and whole.outcome_cut == false)
 	local many = { "@@@ sum /s/m.jsonl", 'O "type":"text","text":"ok"', "T 1" }
 	for i = 1, C.LIMIT.summary_files + 1 do
 		table.insert(many, "F f" .. tostring(i))

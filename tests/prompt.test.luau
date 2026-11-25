@@ -5,6 +5,7 @@
 -- when a long response leaves the box at its top, its prompt cut to three
 -- lines that a tap opens.
 local Fake = require("./helpers/fake_ui")
+local C = require("../lib/contracts")
 local Prompt = require("../lib/v_prompt")
 local U = require("../lib/ui")
 U.use(Fake.ui)
@@ -24,7 +25,7 @@ local MID = string.rep("word ", 80) -- about nine lines: opens at its end
 local LONG = string.rep("word ", 400) -- far past one text box
 local BIG_PROMPT = string.rep("Check the release notes. ", 12) -- past three lines
 local function agent(pane: number): any
-	return { pane = pane, lane = "needs" }
+	return { pane = pane, lane = "needs", cwd = "/repo" }
 end
 local function ctx_for(pane: number, prompt: string?, folds: any?): any
 	return { now = NOW, ui = { view = "agents", folds = folds }, detail = { pane = pane, stream = { items = {}, omitted = 0, whole = true, prompt = prompt, started = NOW - 120 } } }
@@ -42,6 +43,10 @@ local function render(pane: number, prompt: string?, shown: string?, response: s
 	Prompt.decorate(ctx, agent(pane), body_of(response))
 	return Prompt.peek(ctx, agent(pane), shown, path_of)
 end
+
+check("prompt sizing skips reference definitions and their gap, but counts definition-shaped prose and code",
+	Prompt.text_lines("[a]: one\n\nText") == 1 and Prompt.text_lines("Text\n[a]: one") == 2
+		and Prompt.text_lines("```text\n[a]: one\n[b]: two\n```") == 4)
 
 local at, shown1 = render(1, "Fix it.", nil, MID)
 check("an opened card scrolls its text box to the end", at == "card1.body.inner", tostring(at))
@@ -113,6 +118,15 @@ check("once opened it shows whole, and the next tap cuts it", Fake.has_class(ope
 	and Fake.act(opened) == "stream-toggle=5:p880")
 local mid = bubble_of(BIG_PROMPT, MID)
 check("a long prompt over about a box of response is whole", not Fake.has_class(mid, "is-cuttable"))
+local function markdown(bubble)
+	return Fake.find(bubble, function(n) return n.k == "md" end)
+end
+check("a folded prompt never offers Run", markdown(cut).p.run == false)
+check("an expanded prompt uses the agent's folder", markdown(opened).p.cwd == "/repo" and markdown(opened).p.run ~= false)
+local prefix = "[worker session] "
+local capped = prefix .. string.rep("é", C.LIMIT.prompt - #prefix - 1) .. "…"
+check("a capped prompt stays copy-only after its sender prefix comes off and the bubble opens",
+	markdown(bubble_of(capped, LONG, { ["5:p880"] = true })).p.run == false)
 
 -- A prompt that names an image shows it over the bubble in place of its
 -- path; a file that no longer reads keeps its path as text.

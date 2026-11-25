@@ -227,7 +227,7 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 		local outcome = summary.outcome
 		if outcome ~= nil then
 			table.insert(kids, U.text("ar-ses-k", "Last reply", "k-outcome"))
-			table.insert(kids, U.div("ar-ses-outcome", { U.md(outcome, "md", ctx, { cwd = cwd }) }, "outcome"))
+			table.insert(kids, U.div("ar-ses-outcome", { U.md(outcome, "md", cwd, summary.outcome_cut) }, "outcome"))
 		end
 		local files = summary.files
 		if files ~= nil and #files > 0 then

@@ -1080,7 +1080,7 @@ end
 local PALETTE = { 1, 2, 3, 4, 5, 6, 8 }
 local UNKNOWN_COLOR = 7
 
--- The colours a project's page set (`settings.colors`, project name -> 1..8;
+-- The colours a project's page set (`settings.colors`, project name -> 1..12;
 -- the roster hands them in with each view context): they win over the one a
 -- name gives.
 Model.colors = {} :: { [string]: number }

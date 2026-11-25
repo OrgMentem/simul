@@ -1934,9 +1934,9 @@ function Contracts.project_label(settings: Settings?, name: string): string
 	return if settings and settings.display_names then settings.display_names[name] or name else name
 end
 
--- Colours: a whole number 1..8.
+-- Colours: a whole number 1..Mark.COLOURS.
 local function color(value: any): number?
-	return if type(value) == "number" and value >= 1 and value <= 8 and value == math.floor(value) then value else nil
+	return if type(value) == "number" and value >= 1 and value <= Mark.COLOURS and value == math.floor(value) then value else nil
 end
 
 function Contracts.read_colors(raw: any): { [string]: number }

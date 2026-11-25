@@ -102,15 +102,7 @@
 	border-radius: 6px;
 	font-size: 11px;
 }
-.ar-naf-panel .is-c1 { --nc: var(--ar-c1); }
-.ar-naf-panel .is-c2 { --nc: var(--ar-c2); }
-.ar-naf-panel .is-c3 { --nc: var(--ar-c3); }
-.ar-naf-panel .is-c4 { --nc: var(--ar-c4); }
-.ar-naf-panel .is-c5 { --nc: var(--ar-c5); }
-.ar-naf-panel .is-c6 { --nc: var(--ar-c6); }
-.ar-naf-panel .is-c7 { --nc: var(--ar-c7); }
-.ar-naf-panel .is-c8 { --nc: var(--ar-c8); }
-.ar-naf-panel .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--nc) 32%, transparent); }
+.ar-naf-panel .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-tile) 32%, transparent); }
 
 /* The content fills the room above the foot row and scrolls once taller. */
 .ar-app .ar-naf-scroll,

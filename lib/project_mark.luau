@@ -12,6 +12,10 @@ M.icons = {
 	{ "laptop", "Laptop" }, { "camera", "Camera" }, { "mic", "Microphone" }, { "cart", "Cart" },
 }
 
+-- The tile colours a page can pick (`is-c1`..`is-c12`, base.css); a name's
+-- own colour (Model.color) keeps to the first eight.
+M.COLOURS = 12
+
 local known: { [string]: boolean } = {}
 for _, entry in M.icons do known[entry[1]] = true end
 

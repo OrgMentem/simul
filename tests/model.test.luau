@@ -1059,7 +1059,7 @@ do
 	local invalid: { { any } } = {
 		{ "project", "" }, { "project", "a\0b" }, { "project", string.rep("x", C.LIMIT.project_key + 1) },
 		{ "label", "a\nb" }, { "label", "\255" }, { "label", string.rep("é", C.LIMIT.display_name + 1) },
-		{ "kind", "Icon" }, { "icon", "made-up" }, { "color", 0 }, { "color", 9 }, { "color", 1.5 },
+		{ "kind", "Icon" }, { "icon", "made-up" }, { "color", 0 }, { "color", 13 }, { "color", 1.5 },
 		{ "path", "x\0y" }, { "path", "\255" }, { "path", string.rep("é", C.LIMIT.logo_path // 2 + 1) },
 	}
 	for _, test in invalid do

@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.238.0
+
+- **A project page offers twelve tile colours** (user, 2026-11-25: "the
+  initial tab tiles look a bit lost in the extra space now, can you add
+  more colours?"). Indigo, sea and lavender (blends of the terminal's
+  blue, cyan, magenta and green) and the terminal's grey join the eight;
+  still no red or yellow, which mean states. Initial shows them in three
+  rows of four, filling the palette; Icon keeps one row of swatches. A
+  project's own colour, when none is set, is unchanged.
+- The focus menu's and the new-agent form's tiles take the shared tile
+  colour instead of copies of the palette.
+
 ## Changes in 0.237.0
 
 - **The project palette's Icon tab offers 24 symbols** (user,

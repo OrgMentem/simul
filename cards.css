@@ -141,7 +141,7 @@
 	display: flex;
 	flex: none;
 }
-.ar-hd-tile:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8) .ar-ptile:not(.is-logo) {
+.ar-hd-tile .ar-ptile:not(.is-logo) {
 	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
 }
 /* The reason (0.159.0; user, 2026-11-18, prototype kind-edge design F): its

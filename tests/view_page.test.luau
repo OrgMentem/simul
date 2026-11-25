@@ -227,7 +227,7 @@ do
 		and Fake.act(Fake.by_key(initial, "appearance")) == "pop-stay"
 		and require("../lib/pop").outside(outside, { ev = "action", act = "page-open", id = "main.app.pg.scroll.cols" }) and outside.page.edit == nil)
 	local swatches = Fake.by_class(initial, "ar-pg-sw")
-	check("mark: eight swatches show the project's saved colour", #swatches == 8 and Fake.has_class(swatches[5], "is-on"))
+	check("mark: twelve swatches show the project's saved colour", #swatches == 12 and Fake.has_class(swatches[5], "is-on"))
 	act("page-title")
 	check("title: the same native field now has focus and a UTF-16 caret", log[#log] == "focus " .. Page.TITLE
 		and Fake.event_id(initial, Fake.path(initial, Page.TITLE), "main") == Page.TITLE and Fake.path(tree(ctx), Page.TITLE).p.cursor == 8)
@@ -242,7 +242,7 @@ do
 		and last_key(initial) == "kinds" and last_key(icon) == "kinds")
 	check("icon: the header previews the glyph and colour, without saving", Fake.has_class(Fake.by_key(icon, "mark"), "is-c6")
 		and #Fake.by_class(Fake.by_key(icon, "mark"), "ar-mark-flask") == 1 and not ctx.settings.mark_icons and #writes == 0)
-	act("page-colour", "9")
+	act("page-colour", "13")
 	act("page-icon", "unknown")
 	check("icon: invalid colour and glyph acts do not change the draft", edit.color == 6 and edit.icon == "flask")
 	act("page-kind", "file")

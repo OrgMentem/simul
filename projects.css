@@ -198,7 +198,7 @@
 	background: none;
 }
 .ar-ptile.is-logo.is-missing { background: var(--l1); color: var(--t2); border: 1px dashed var(--t3); }
-:is(.ar-pbox,.ar-rline):is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8) .ar-ptile:not(.is-logo) {
+.ar-pbox:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8,.is-c9,.is-c10,.is-c11,.is-c12) .ar-ptile:not(.is-logo) {
 	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
 }
 /* A logo passes the tap to its control, not Tern's zoom. */

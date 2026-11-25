@@ -139,15 +139,7 @@
 .ar-fc-tile .ar-ptile { width: 22px; height: 22px; font: 600 11px/1 var(--sans); }
 .ar-fc-more { margin-left: 5px; color: var(--t3); font: 12px/1 var(--sans); }
 .ar-fc-count { flex: none; min-width: 16px; color: var(--sf-c-warning); font: 600 12px/1 var(--sans); text-align: right; }
-.ar-fc-tile.is-c1 { --fc-tile: var(--ar-c1); }
-.ar-fc-tile.is-c2 { --fc-tile: var(--ar-c2); }
-.ar-fc-tile.is-c3 { --fc-tile: var(--ar-c3); }
-.ar-fc-tile.is-c4 { --fc-tile: var(--ar-c4); }
-.ar-fc-tile.is-c5 { --fc-tile: var(--ar-c5); }
-.ar-fc-tile.is-c6 { --fc-tile: var(--ar-c6); }
-.ar-fc-tile.is-c7 { --fc-tile: var(--ar-c7); }
-.ar-fc-tile.is-c8 { --fc-tile: var(--ar-c8); }
-.ar-fc-tile .ar-ptile:not(.is-logo) { background: rgb(from var(--fc-tile) r g b / 32%); }
+.ar-fc-tile .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-tile) 32%, transparent); }
 /* It rises out of the foot row. */
 @keyframes ar-fc-open { from { opacity: 0; transform: translateY(6px); } }
 /* Touch: thumb-sized parts. */

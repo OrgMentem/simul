@@ -139,16 +139,16 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx, issue: string?): any
 			editor(edit.path, edit.path.text, "/path/to/logo.png", "PNG file path", 4),
 		}, "path"))
 	elseif edit.kind == "initial" then
-		-- The mark itself in each colour, two rows of four: the room Icon's symbols take.
+		-- The mark itself in each colour, three rows of four: the room Icon's symbols take.
 		local tiles = {}
-		for n = 1, 8 do
+		for n = 1, Mark.COLOURS do
 			table.insert(tiles, choice("c" .. n, "Colour " .. n, "ar-pg-sw ar-pg-tile is-c" .. n, n == edit.color, "page-colour=" .. n,
 				U.mark(page.name, trim(edit.title.text), "initial")))
 		end
 		table.insert(rows, U.div("ar-pg-colours ar-pg-tiles", tiles, "colours"))
 	else
 		local swatches = {}
-		for n = 1, 8 do
+		for n = 1, Mark.COLOURS do
 			table.insert(swatches, choice("c" .. n, "Colour " .. n, "ar-pg-sw is-c" .. n, n == edit.color, "page-colour=" .. n, U.el("span", { class = "ar-pg-dot" })))
 		end
 		table.insert(rows, U.div("ar-pg-colours", { U.div("ar-pg-sws", swatches, "swatches") }, "colours"))
@@ -250,7 +250,7 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 		if edit.kind == "icon" and Mark.valid_icon(value) then edit.icon = value; blur(edit, hooks) end
 	elseif act == "page-colour" then
 		local n = tonumber(value)
-		if edit.kind ~= "file" and n and n % 1 == 0 and n >= 1 and n <= 8 then edit.color = n; blur(edit, hooks) end
+		if edit.kind ~= "file" and n and n % 1 == 0 and n >= 1 and n <= Mark.COLOURS then edit.color = n; blur(edit, hooks) end
 	elseif act == "page-file-pick" then
 		local path = if value and ctx.settings.logos and Mark.kind(ctx.settings, value) == "file" then ctx.settings.logos[value] else nil
 		if edit.kind == "file" and path then TextEdit.set(edit.path, path); blur(edit, hooks) end

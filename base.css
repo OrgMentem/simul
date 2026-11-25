@@ -86,6 +86,11 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 	--ar-c6: var(--ansi14);
 	--ar-c7: var(--ansi13);
 	--ar-c8: var(--ansi10);
+	/* 0.238.0: three blends of those and the terminal's grey, for twelve. */
+	--ar-c9: color-mix(in srgb, var(--ansi4), var(--ansi5));
+	--ar-c10: color-mix(in srgb, var(--ansi6), var(--ansi2));
+	--ar-c11: var(--ansi8);
+	--ar-c12: color-mix(in srgb, var(--ansi12), var(--ansi13));
 }
 
 /* ------------------------------------------------ the active text field */
@@ -132,6 +137,10 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 .is-c6 { --ar-tile: var(--ar-c6); }
 .is-c7 { --ar-tile: var(--ar-c7); }
 .is-c8 { --ar-tile: var(--ar-c8); }
+.is-c9 { --ar-tile: var(--ar-c9); }
+.is-c10 { --ar-tile: var(--ar-c10); }
+.is-c11 { --ar-tile: var(--ar-c11); }
+.is-c12 { --ar-tile: var(--ar-c12); }
 
 .sf-main[data-surface='plugin.simul.roster'] {
 	display: flex;

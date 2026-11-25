@@ -45,13 +45,12 @@ local function build(on)
 	local snapshot = if on then F.current else nil
 	return W.build({window="main", gen="g", now=100, agents=agents, queue=simul.attention(agents, 100), others={}, areas=if snapshot ~= nil then snapshot.areas else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
 end
-F.poll(false, agents, io, locals)
-assert(reads == 0 and calls == 0 and F.current == nil)
+assert(reads == 0 and calls == 0 and F.current == nil, "no IO before the first poll")
 assert(build(false).agents[1].areas == nil)
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(calls == 30, "first poll: 30 distinct anchors")
 for _, a in agents do assert(F.current.areas[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
-assert(focus_reads == 1 and F.current.focus.mode == "Work")
+assert(focus_reads == 1 and F.current.focus.mode == "Work" and F.current.focus.source == true)
 assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.focus.known == 2)
 assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
 assert(table.concat(F.current.areas[1], ",") == "oss,dev", "linked worktree uses its main checkout")
@@ -95,16 +94,16 @@ do
 	print("ok raw transport and export refuse every old field")
 end
 clock += 3000
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(calls == 30, "quiet poll: zero which calls")
-assert(focus_reads == 2, "exactly one focus read per enabled poll")
+assert(focus_reads == 2, "exactly one focus read per poll")
 assert(W.key(build(true)) == key)
 Model.projects(decoded, 100)
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
 U.use(Fake.ui)
-local render_settings = simul.settings({domain_focus=true})
+local render_settings = simul.settings(nil)
 render_settings.actions = require("../lib/contracts").default_actions()
 local rendered = Lanes.render({
 	list=decoded, now=100, settings=render_settings,
@@ -113,11 +112,11 @@ local rendered = Lanes.render({
 assert(rendered ~= nil and focus_reads == 2 and calls == 30, "one real lane render reads no focus and calls no which")
 assert(calls == 30, "render model: zero which calls")
 locals[2] = nil
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(#F.current.areas[2] == 0, "remote path cannot match this Mac's areas file")
 clock += 3000
 areas_file = '{"version":1,"areas":[]}'
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(calls == 59 and #F.current.areas[1] == 0, "areas file change clears all local anchor results")
 local remote = table.clone(first)
 remote.window = "other"
@@ -128,30 +127,27 @@ for _, a in merged.agents do
 	if a.pane == 99 then assert(table.concat(a.areas, ",") == "oss,dev") end
 end
 local off_merged = W.merge(build(false), {remote}, 100)
-for _, a in off_merged.agents do assert(a.areas == nil, "off drops another window's old area data") end
+for _, a in off_merged.agents do assert(a.areas == nil, "a list built before its first poll drops another window's old area data") end
 assert(off_merged.focus == nil)
 assert(focus_reads == 4)
 focus_text = "not JSON"
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(F.current.focus.mode == nil and F.current.focus.view == nil and #F.current.focus.known == 0 and next(F.current.focus.looks) == nil)
+assert(F.current.focus.source == false, "a broken focus file is no source")
 focus_text = nil
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(F.current.focus.view == nil and focus_reads == 6)
-local last_reads, last_calls = reads, calls
-local off_key = simul.queue_key(simul.queue_entries(agents, 100))
+assert(F.current.focus.source == false and Model.read(build(true)).focus.source == false, "no focus file: no source, in the roster too")
 focus_text = '{"version":1,"mode":"Personal"}'
-F.poll(false, agents, io, locals)
-assert(reads == last_reads and calls == last_calls and focus_reads == 6)
-assert(simul.queue_key(simul.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
 assert(F.path(function(k) return ({HOME="/Users/real", SIMUL_FIXTURE="1"})[k] end) == nil)
 areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 clock += 3000
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 local read_before, focus_before, which_before = reads, focus_reads, calls
 local began = os.clock()
 for _ = 1, 1000 do
 	clock += 3000
-	F.poll(true, agents, io, locals)
+	F.poll(agents, io, locals)
 end
 local elapsed = os.clock() - began
 assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
@@ -159,37 +155,17 @@ print(string.format("ok   unchanged poll cost: 1 areas file + 1 focus read, 0 wh
 local before_text_change = calls
 areas_file ..= "\n"
 clock += 3000
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(calls == before_text_change + 29, "changed areas file file text clears the cache even when decoded content matches")
 clock += 3000
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 assert(calls == before_text_change + 29, "a rebuilt view with unchanged text keeps the cache")
 print("ok   areas file text changes invalidate lookup results; unchanged text retains them")
--- Switching back on before a poll must not pair new agents with the old snapshot.
-assert(F.current.focus.mode == "Personal")
-local next_agents = table.clone(agents)
-next_agents[1] = table.clone(agents[1])
-next_agents[1].cwd, next_agents[1].home = "/outside", nil
-focus_text = '{"version":1,"mode":"Work"}'
-local before_off_reads, before_off_calls = focus_reads, calls
-F.poll(false, next_agents, io, locals)
-agents = next_agents
-assert(F.current == nil and focus_reads == before_off_reads and calls == before_off_calls)
 local function export_on()
 	local current = F.current
 	local entries = simul.queue_entries(agents, 100, if current ~= nil then current.areas else nil)
 	return simul.attention_json(simul.attention_file(entries, true, 100, nil, if current ~= nil then current.focus else nil), json)
 end
-local pending_list, pending_export = build(true), export_on()
-assert(pending_list.focus == nil and pending_export.focus == nil, "on without a poll: no focus keys")
-for _, row in pending_list.agents do assert(row.areas == nil) end
-for _, row in pending_export.queue do assert(row.areas == nil) end
-F.poll(true, agents, io, locals)
-local resumed_list, resumed_export = build(true), export_on()
-assert(resumed_list.focus.mode == "Work" and resumed_export.focus.mode == "Work")
-assert(#resumed_list.agents[1].areas == 0 and #F.current.areas[1] == 0, "next enabled poll uses the new agents")
-assert(focus_reads == before_off_reads + 1)
-print("ok   on/off/on: no stale snapshot before the next enabled poll")
 for _, case in {
 	{ '{"version":1,"modes":[]}', true },
 	{ '{"version":1,"modes":["Work"]}', true },
@@ -199,13 +175,13 @@ for _, case in {
 	{ 'broken', false },
 } do
 	focus_text = case[1]
-	F.poll(true, agents, io, locals)
+	F.poll(agents, io, locals)
 	assert(F.current.focus.known_present == case[2], "poll preserves only a usable modes array")
 	assert(Model.read(build(true)).focus.known_present == case[2], "roster preserves array presence")
 end
 print("ok   known modes presence: empty, populated, absent, malformed and unsupported version")
 focus_text = '{"version":1,"mode":"Work","areas":["missing","dev","missing","other"]}'
-F.poll(true, agents, io, locals)
+F.poll(agents, io, locals)
 local direct = Model.read(build(true)).focus
 assert(table.concat(direct.direct, ",") == "missing,dev,missing,other")
 assert(table.concat(direct.unknown, ",") == "missing,other")

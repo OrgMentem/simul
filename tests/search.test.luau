@@ -114,7 +114,9 @@ for _, id in { "agents", "projects" } do
 	check("search control has one focus action: " .. id, control ~= nil and Fake.act(control) == nil and #Fake.by_class(control, "ar-keep-tap") == 1)
 end
 local rows = Route.rows(Route.state(ctx))
-check("search dock has only its two editor commands", #rows == 2 and rows[1].act == "search-keep" and rows[2].act == "search-clear")
+local acts = {}
+for _, row in rows do table.insert(acts, row.act) end
+check("search dock has the areas key and its two editor commands", table.concat(acts, ",") == "fc-open,search-keep,search-clear")
 ui.sheet = Route.sheet("keys")
 check("sheet precedes search", act({ name = "escape" }) == "sheet-cancel")
 ui.sheet = nil

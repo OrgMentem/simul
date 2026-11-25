@@ -12,7 +12,7 @@ local NativeEdit = require("./native_edit")
 local F = {}
 
 function F.ready(ctx: any): boolean
-	return ctx.settings.domain_focus == true and ctx.focus_view ~= nil and ctx.focus_counts ~= nil
+	return ctx.focus_view ~= nil and ctx.focus_counts ~= nil
 end
 
 -- Whether ⇥ opened the menu's areas from find: its keys drive them.
@@ -88,11 +88,12 @@ end
 local function info(view: any): { string }
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
+		elseif view.file.source ~= true then "No program reports your Focus yet, so \"Follow Focus\" (dimmed) shows every agent. Settings › Focus says how to add one."
 		elseif not follow_present(view) then "No Focus is on. \"Follow Focus\" (dimmed) shows every agent until one comes on."
 		else nil
 	return {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
-		"With \"Choose\" you pick the areas here by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", when you turn off \"Show areas (experimental)\", or when Simul reloads.",
+		"With \"Choose\" you pick the areas here by hand. The choice ends when the Focus or the focus file's areas change, when you go back to \"Follow Focus\", or when Simul reloads.",
 		"Add an area in Settings › Areas to get area rows.",
 	}
 end

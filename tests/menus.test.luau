@@ -304,7 +304,6 @@ end
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
 local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = false, arrival_banner = false, actions = C.default_actions() }
-settings.domain_focus = false
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -550,12 +549,10 @@ do
 	check("Replies has a line per quick action, the add line and no switches", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
 	local first, last = Sheets.page_bounds(sctx)
 	check("Replies cursor stays within its rows, the add line last", first == #Sheets.SETTINGS + 1 and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
-	check("the settings sheet has General, Replies and Areas", table.concat(Sheets.PAGES, ",") == "General,Replies,Areas")
+	check("the settings sheet has General, Replies, Areas and Focus", table.concat(Sheets.PAGES, ",") == "General,Replies,Areas,Focus")
 	Sheets.select_page(sctx, 3)
 	local areas = Sheets.render(sctx)
 	check("Areas: no row cursor, and with no areas file it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(areas), "Read only", 1, true) ~= nil)
-	Sheets.select_page(sctx, 4)
-	check("a hidden fourth page leaves Areas unchanged", Sheets.page(sctx.ui.sheet) == 3)
 end
 
 -- Leave crew and join crew: only an agent with a spawn lineage and a session.

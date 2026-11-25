@@ -45,7 +45,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `,` | Settings |
 | `?` | Keys |
 
-## Areas and Focus (experimental)
+## Areas and Focus
 
 | Keys | Does |
 | --- | --- |

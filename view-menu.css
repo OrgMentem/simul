@@ -83,6 +83,10 @@
 .ar-vm .ar-fc-top .ar-info { position: static; }
 .ar-vm .ar-fc-note { top: 38px; }
 .ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { top: 41px; right: 0; bottom: 0; left: 0; width: auto; max-width: none; max-height: none; }
+/* With few area rows (none yet: a new user's first look) the text would
+   have a line or two of room, so an open ⓘ gives the rows that much height;
+   a list taller than that keeps its size (0.229.0). */
+.ar-vm-sec.is-areas:has(.ar-fc-top .ar-info.is-open) > .ar-fc-list { min-height: 200px; }
 /* A layer's sheet takes the menu's place in the menu's own box. */
 .ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
 .ar-vm.is-sheet > .ar-ledit { flex: none; }

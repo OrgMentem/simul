@@ -13,9 +13,9 @@ B.use({
 	fs={exists=function() return true end, read=function() return raw end, write=function() writes += 1 end},
 	now=function() return 0 end,
 })
-for _, on in {false, true} do
+do
 	Store.forget()
-	local ctx = {ui={}, settings=simul.settings({domain_focus=on}), now=100}
+	local ctx = {ui={}, settings=simul.settings(nil), now=100}
 	local sheet = {filter={text="App", cursor=3}}
 	B.begin(ctx.ui)
 	B.state(ctx.ui).sel = "oss"
@@ -37,7 +37,7 @@ for _, on in {false, true} do
 	sheet.filter.text = "~/repos/one"
 	assert(B.finish(ctx, sheet) == "nudge" and writes == 0, "+ folder cannot select the no-projects folder area")
 	assert(B.layer_roots(nil, nil) == "/Users/u/dev", "both non-projects folder paths leave repos roots")
-	print("ok   projects folder:false pill, folder target, repos roots; domain_focus=" .. tostring(on))
+	print("ok   projects folder:false pill, folder target, repos roots")
 end
 raw = '{"version":1,"areas":[{"name":"oss","paths":["~/repos/one"],"projects_folder":false}],"editors":{"simul":{"seeded":1}}}'
 Store.forget()

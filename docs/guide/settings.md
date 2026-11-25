@@ -20,7 +20,6 @@ wide pane and below it on a narrow or short pane. Settings persist across window
 | Return key | Auto | **Auto** sends in a large Mac pane and adds a line on the phone or in a small Mac pane. Choose **Send** or **New line** to use the same action everywhere. |
 | Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
 | Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
-| Show areas (experimental) | Off | Adds area choices to Find, groups projects by area and shows the Focus tab. See [Shown areas and Focus](areas-and-focus.md). |
 | Start budget | 32k | Sets the most tokens a new agent should start with: **32k**, **16k**, **24k**, **48k** or **Off**. omp's own start is about 20k, so a project over 32k adds about 10k of its own. A project over the budget gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
 
 ### Banners
@@ -89,9 +88,11 @@ See [Shown areas and Focus](areas-and-focus.md) to select areas for Simul.
 
 ## Focus
 
-Turn on **General → Show areas (experimental)** to see this tab.
-Each check selects an area for a macOS Focus. With no checks for a Focus,
-Simul shows everything. See [Shown areas and Focus](areas-and-focus.md) for setup.
+Each check selects an area for a Focus. With no checks for a Focus,
+Simul shows everything. Simul reads the Focus from a focus file that
+another program writes: Hammerspoon on a Mac, or `agent-areas` or a script
+on any system. Until one does, this tab says so, and its info button says
+how to add one. See [Shown areas and Focus](areas-and-focus.md) for setup.
 
 ## Use the keyboard
 

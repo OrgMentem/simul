@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.229.0
+
+- **Areas and Focus are no longer experimental.** The "Show areas
+  (experimental)" switch is gone: Find's eye always has its Areas tab,
+  Projects groups its cards by area, Settings has its Focus tab, and `4`
+  and `e` always work. Areas need only the areas file, which Simul already
+  read and wrote with the switch off; `agent-areas` stays optional.
+- **With no area yet, Projects draws no groups.** Before, the switch put
+  every card under one "No area" label.
+- **Focus works with any program that writes the focus file.** Hammerspoon
+  on a Mac, `agent-areas focus mode` or your own script on Linux and
+  Windows. Until a program writes it, Settings › Focus says "No program
+  reports your Focus yet", and its ⓘ says how to add one. The Areas menu's
+  ⓘ points there too. With few or no area rows, an open ⓘ gives the rows
+  200 px, so its text has room; a longer list keeps its size.
+- **Hammerspoon's `focus = "auto"` now follows Simul alone.** It reads the
+  Mac's Focus while Simul is live and its attention file is fresh.
+- **Shift+E no longer toggles All and Follow Focus.** Only a plain `e`
+  does, at rest and in the Areas menu.
+
 ## Changes in 0.228.4
 
 - **Reduce Interruptions wears its own glyph, not Do Not Disturb's moon.**

@@ -337,7 +337,6 @@ local function load_shared(for_write: boolean?): any
 	if not ok and for_write then error("could not read the saved settings", 0) end
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
-		if value.domain_focus == nil then value.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
 		if for_write and value.logos == nil then value.logos = fixture.logos() end
 		ok = true
 	end
@@ -453,7 +452,7 @@ local Cross: {
 	-- every call (about 0.07 ms awake, four times that in App Nap), and the
 	-- poll's safe points and drivers ask for it many times a second.
 	Slice: any,
-	Focus: any, -- lazy: an enabled poll loads lib/focus once
+	Focus: any, -- lib/focus: each poll's areas and Focus snapshot
 	visible: () -> { Agent },
 	matches: (number) -> boolean,
 	folders: () -> (),
@@ -498,21 +497,20 @@ local Cross: {
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 
 function Cross.visible(): { Agent }
-	return if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.visible(true, agents) else agents
+	return Cross.Focus.visible(agents)
 end
 
 function Cross.matches(pane: number): boolean
-	return not settings.domain_focus or Cross.Focus == nil or Cross.Focus.matches(true, pane)
+	return Cross.Focus.matches(pane)
 end
 
 function Cross.folders()
-	if settings.domain_focus and Cross.Focus ~= nil then
-		Cross.Focus.folders(places, background, function(cwd: string): string?
-			local _, home = project_of(cwd, true)
-			return home
-		end)
-	end
+	Cross.Focus.folders(places, background, function(cwd: string): string?
+		local _, home = project_of(cwd, true)
+		return home
+	end)
 end
+Cross.Focus = require("./lib/focus")
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
@@ -853,11 +851,11 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		places = places,
 		dialogs = dialogs,
 		background = background,
-		areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas else nil,
-		focus = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
-		focus_areas_file = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas_file else nil,
-		focus_home = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
-		folder_areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
+		areas = if Cross.Focus.current ~= nil then Cross.Focus.current.areas else nil,
+		focus = if Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
+		focus_areas_file = if Cross.Focus.current ~= nil then Cross.Focus.current.areas_file else nil,
+		focus_home = if Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
+		folder_areas = if Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -868,7 +866,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	refresh_segments()
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock,
 	-- one entry per needs-you card (simul.cards).
-	local widget_ok, widget_err = pcall(Cross.Widget.update, simul.cards(if settings.domain_focus then simul.attention(Cross.visible(), now) else queue), lanes, now)
+	local widget_ok, widget_err = pcall(Cross.Widget.update, simul.cards(simul.attention(Cross.visible(), now)), lanes, now)
 	if not widget_ok then
 		tern.log.warn("simul widget: " .. tostring(widget_err))
 	end
@@ -1854,7 +1852,7 @@ end
 local function export_step(now: number, focused: number?)
 	local held = simul.lease(tern.kv.get(LEASE_KEY))
 	local dir = publish.dir()
-	local snapshot = if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.current else nil
+	local snapshot = Cross.Focus.current
 	local focus = if snapshot ~= nil then snapshot.focus else nil
 	local queue = simul.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.areas else nil)
 	local elsewhere: number? = nil
@@ -1949,12 +1947,7 @@ local function poll_fixture(cx: WindowCx)
 		simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 		WModel.mark_reasons(list, turns_view, dialogs)
 	end
-	if settings.domain_focus then
-		Cross.Focus = Cross.Focus or require("./lib/focus")
-		Cross.Focus.poll(true, list)
-	elseif Cross.Focus ~= nil then
-		Cross.Focus.poll(false, list)
-	end
+	Cross.Focus.poll(list)
 	agents = list
 	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
@@ -2176,17 +2169,12 @@ local function poll(cx: WindowCx)
 			WModel.mark_reasons(list, view, found)
 		end
 	end
-	if settings.domain_focus then
-		-- The host's parked registry names local panes, including those absent
-		-- from this window's pane list. Keep their main-checkout anchors too.
-		if locals ~= nil then
-			for pane in parked_ids do locals[pane] = true end
-		end
-		Cross.Focus = Cross.Focus or require("./lib/focus")
-		Cross.Focus.poll(true, list, nil, locals)
-	elseif Cross.Focus ~= nil then
-		Cross.Focus.poll(false, list)
+	-- The host's parked registry names local panes, including those absent
+	-- from this window's pane list. Keep their main-checkout anchors too.
+	if locals ~= nil then
+		for pane in parked_ids do locals[pane] = true end
 	end
+	Cross.Focus.poll(list, nil, locals)
 	agents = list
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)
@@ -2784,12 +2772,9 @@ end
 local function jump_recent(cx: WindowCx)
 	poll_if_due(cx)
 	local focused = cx.session:focused()
-	local history = recent
-	if settings.domain_focus then
-		history = {}
-		for _, pane in recent do
-			if Cross.matches(pane) then table.insert(history, pane) end
-		end
+	local history = {}
+	for _, pane in recent do
+		if Cross.matches(pane) then table.insert(history, pane) end
 	end
 	local pane = simul.previous_agent(history, focused)
 	local target = if pane ~= nil then Model.by_pane(agents, pane) else nil
@@ -3383,9 +3368,6 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 		return
 	end
 	load_shared()
-	if not settings.domain_focus and not settings.sound then
-		return
-	end
 	for _, item in agent_rows(cx, (pane_infos(cx))) do
 		if item.pane == ev.pane then
 			-- The turn ended now, unless a poll already saw the pane idle.

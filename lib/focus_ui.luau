@@ -1,7 +1,7 @@
 --!strict
 -- Focus structure decisions (brief 2b2a, 2026-11-14).
 -- 1. Roster badges and the matrix read list.focus.known/looks, never files.
---    Before the first enabled poll they show areas file modes with the neutral
+--    Before the first poll they show areas file modes with the neutral
 --    compass fallback. The next list supplies the looks. known_present records
 --    whether the usable focus file has a modes array (including an empty one).
 -- 2. Columns: known modes in writer order; current mode if absent; areas file
@@ -9,7 +9,11 @@
 --    modes array has a dim fallback badge and a quiet alert mark. Only info
 --    explains it. An absent array never implies that a name became stale.
 -- 3. Without a focus file, show areas file modes. With no mode names, retain
---    area rows, no columns, one quiet state line and info. With no areas file,
+--    area rows, no columns, one quiet state line and info. With no program
+--    that writes the focus file (Focus.source false), one quiet line says so
+--    and info holds the how-to: Hammerspoon on a Mac, agent-areas or any
+--    script elsewhere (user, 2026-11-25: users install the hooks
+--    themselves; Focus must work without the Mac's). With no areas file,
 --    match Areas' pending-file state, not its pending seed areas as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
 --    mode badge. Simul snooze remains a bare outline moon, never a filled badge.
@@ -20,7 +24,6 @@
 --    its repos. Unmatched cards use no area; no card means no header.
 --    Keep the engaged-target rule: a retained out-of-view card needs a group
 --    until its editor/sheet releases the keys; do not drop it during grouping.
--- Off: no page 4 (key 4 does nothing), badges, headers, new nodes or classes.
 -- Brief 2b2b supplies the roster's resolved view; the matrix still describes the file.
 -- CSS measured before edits: 228471 loaded bytes. Reserve 12171 loaded bytes
 -- for 2b2b: prototype b.css 11-65,93-120 (6204); c.css 2-45,101-125 (5340);
@@ -126,7 +129,6 @@ local function extra(ctx: C.ViewCtx): any
 end
 
 function F.settings_page(ctx: C.ViewCtx): { any }
-	if not ctx.settings.domain_focus then return {} end
 	local list = ctx.raw_list or ctx.list
 	local focus = if list ~= nil then list.focus else nil
 	local view = AreasEditor.view(ctx)
@@ -135,19 +137,27 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local columns = F.columns(reg, focus)
 	local state = AreasEditor.state(ctx.ui)
 	local ex = extra(ctx)
+	-- Before the first poll nothing is known, so nothing is said.
+	local sourceless = focus ~= nil and focus.source ~= true
 	local status = if not view.writable then "Read only"
 		elseif not view.exists then "No file yet: your first change makes it"
-		elseif #columns == 0 then "No Focus known" else ""
+		elseif #columns == 0 and not sourceless then "No Focus known" else ""
 	local info = { "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything.",
 		"A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted." }
 	if not view.writable then table.insert(info, 'Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.')
 	elseif not view.exists then table.insert(info, "Add an area in Settings › Areas to create the areas file.")
-	elseif #columns == 0 then table.insert(info, "Neither the focus file nor the areas file names a Focus yet.") end
+	elseif #columns == 0 and not sourceless then table.insert(info, "Neither the focus file nor the areas file names a Focus yet.") end
+	if sourceless then
+		table.insert(info, "Simul reads the Focus from agent-areas/focus.json in your state folder (~/.local/state, or $XDG_STATE_HOME) and never writes it.")
+		table.insert(info, "On a Mac, load Simul's Hammerspoon module and give Hammerspoon Full Disk Access.")
+		table.insert(info, "On any system, run agent-areas focus mode Work (agent-areas focus mode --clear ends it), or have your own script write the file. The guide's Shown areas and Focus page gives its format.")
+	end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then
 		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
 	end
+	if sourceless then table.insert(body, U.text("ar-fmap-status", "No program reports your Focus yet; info says how to add one", "source")) end
 	-- ⓘ's text hangs from it (lib/info.luau), over the matrix.
 	local names: { any } = { U.div("ar-fmap-corner", {
 		require("./info").mark(ctx.ui, "focus-map", "About this table", info, { align = "start" }),
@@ -195,8 +205,7 @@ end
 function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
 	if act ~= "focus-map" then return false end
 	local sheet = ctx.ui.sheet
-	if not ctx.settings.domain_focus or sheet == nil or sheet.kind ~= "settings"
-		or (sheet :: any).page ~= 4 then return true end
+	if sheet == nil or sheet.kind ~= "settings" or (sheet :: any).page ~= 4 then return true end
 	local ex = extra(ctx)
 	local area, mode = string.match(value or "", "^([^|]+)|(.+)$")
 	if area == nil or mode == nil then return true end

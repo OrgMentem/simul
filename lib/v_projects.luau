@@ -59,7 +59,7 @@
 -- (lib/v_card.luau). Needs-you agents come first among the lines, as in the
 -- agents view's lanes.
 --
--- With domain_focus and GROUP_BY_AREA on, the poll areas file orders groups.
+-- With GROUP_BY_AREA on and at least one area, the poll areas file orders groups.
 -- Each card occurs once. Past-only cards use the cached folder areas; live cards use their
 -- agents' areas. Each group owns its masonry.
 -- Grouped paths insert `g-<area>.body.cols` before a project's column.
@@ -87,10 +87,6 @@ local Areas = require("./areas")
 local Projects = {}
 Projects.GROUP_BY_AREA = true
 
-local function grouped(ctx: C.ViewCtx): boolean
-	return Projects.GROUP_BY_AREA and ctx.settings.domain_focus == true
-end
-
 local UNKNOWN = "Unknown project"
 
 
@@ -109,6 +105,11 @@ local function group_areas_file(ctx: AreaCtx): Areas.AreasFile
 		areas_file_text, areas_file = text, Areas.read(text)
 	end
 	return areas_file :: Areas.AreasFile
+end
+
+-- No area yet: no group headers, not one "No area" header over every card.
+local function grouped(ctx: C.ViewCtx): boolean
+	return Projects.GROUP_BY_AREA and #group_areas_file(ctx).areas > 0
 end
 
 local function group_of(ctx: AreaCtx, reg: Areas.AreasFile, areas: { [string]: boolean }): string

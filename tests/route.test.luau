@@ -739,7 +739,6 @@ do
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, guess = true, past = true, stop = true, older = true, crew = true, held = true,
-						domain_focus = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true,
 						search = kind == "keys", page = true, page_edit = false,
 					}
@@ -768,7 +767,7 @@ do
 		-- states: at rest, find open, and the lens panel over find.
 		for _, search in {false, true} do
 			for _, panel in {false, true} do
-				if Route.holds({domain_focus=true,search=search,focus_panel=panel}, row.when) then seen=true end
+				if Route.holds({search=search,focus_panel=panel}, row.when) then seen=true end
 			end
 		end
 		if not seen then

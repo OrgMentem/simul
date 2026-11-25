@@ -15,7 +15,7 @@ list.focus_home="/test"
 list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
 for _,a in list.agents do a.areas=if a.pane==101 then {"dev"} else {"pim"} end
 list.agents[1].areas={}
-local r={list=list,settings={domain_focus=true},ui={view="agents",lane="needs",cursor={},drafts={},settings_cols=160,settings_rows=48}}
+local r={list=list,settings={},ui={view="agents",lane="needs",cursor={},drafts={},settings_cols=160,settings_rows=48}}
 local function refresh() Search.refresh(r,{},{},sample.now,true); return {settings=r.settings,ui=r.ui,focus_view=r.focus_view,focus_counts=r.focus_counts,logos={}} end
 local ctx=refresh()
 check("empty no-area row stays absent",not F.no_area({no_area={agents=0,projects={}}}))
@@ -94,12 +94,9 @@ check("no areas file has no area rows",#r.focus_counts.areas==0)
 local segs=Fake.by_class(VM.panel(ctx),"ar-fc-seg")
 check("no Focus on: Follow Focus stays, dimmed, beside All and Choose",#segs==3 and Fake.has_class(segs[1],"is-dim") and not Fake.has_class(segs[2],"is-dim"))
 check("no Focus on: Follow Focus is the lit choice until you pick All",r.focus_view.kind=="follow" and Fake.has_class(segs[1],"is-on") and not Fake.has_class(segs[2],"is-on"))
-for _,block in {"sheet","page","closed","off"} do
-	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true; r.settings.domain_focus=true
-	if block=="sheet" then r.ui.sheet={kind="keys"} elseif block=="page" then r.ui.page={} elseif block=="closed" then r.ui.search_open=false else r.settings.domain_focus=false end
+for _,block in {"sheet","page","closed"} do
+	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
+	if block=="sheet" then r.ui.sheet={kind="keys"} elseif block=="page" then r.ui.page={} else r.ui.search_open=false end
 	check(block.." gives the keys back",not F.open(ctx))
 end
 r.ui.sheet=nil; r.ui.page=nil; r.ui.layers_open=nil
-r.settings.domain_focus=false; ctx=refresh()
-check("off removes the eye in Agents and clears panel state",VM.eye(ctx,true,false)==nil and r.ui.focus_panel==nil and r.ui.focus_cursor==nil)
-local before=#calls; act("fc-open"); check("off control has no action",#calls==before)

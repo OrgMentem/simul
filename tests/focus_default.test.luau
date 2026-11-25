@@ -21,28 +21,27 @@ local failures = 0
 local function check(name, ok)
  if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
 end
-local function ctx(view, on)
- return {ui={}, settings={domain_focus=on, actions={}}, now=0,
+local function ctx(view)
+ return {ui={}, settings={actions={}}, now=0,
   list={agents={}, places={}, background={}, focus={view=view}}, focus_view={kind="follow",areas=view}}
 end
 local function resolve(c)
  return B.resolve(c, {filter={text="My project"}})
 end
 for _, case in {
- {"single", {"dev"}, true, "dev"},
- {"projects_folder false", {"set"}, true, "pim"},
- {"one usable projects folder", {"dev", "set"}, true, "dev"},
- {"home unusable", {"home"}, true, "pim"},
- {"root unusable", {"root"}, true, "pim"},
- {"multiple", {"dev", "pim"}, true, "pim"},
- {"nil", nil, true, "pim"},
- {"off", {"dev"}, false, "pim"},
+ {"single", {"dev"}, "dev"},
+ {"projects_folder false", {"set"}, "pim"},
+ {"one usable projects folder", {"dev", "set"}, "dev"},
+ {"home unusable", {"home"}, "pim"},
+ {"root unusable", {"root"}, "pim"},
+ {"multiple", {"dev", "pim"}, "pim"},
+ {"nil", nil, "pim"},
 } do
- local c = ctx(case[2], case[3])
+ local c = ctx(case[2])
  B.begin(c.ui, c)
- check(case[1], resolve(c).area.name == case[4])
+ check(case[1], resolve(c).area.name == case[3])
 end
-local c = ctx({"dev"}, true)
+local c = ctx({"dev"})
 B.begin(c.ui, c)
 check("single area path", resolve(c).cwd == "~/@dev/my-project")
 c.focus_view.areas = {"pim"}
@@ -59,7 +58,7 @@ c.focus_view.areas = {"pim"}
 check("mode change preserves typed path", B.resolve(c, typed).cwd == "/tmp/typed-project" and typed.filter.text == "/tmp/typed-project")
 
 -- Areas file maintenance must retain the project hidden by Work.
-c = ctx({"dev"}, true)
+c = ctx({"dev"})
 c.raw_list = {agents={}, background={}, places={
  {name="alpha", cwd="/Users/fixture/@dev/alpha", session=1},
  {name="notes", cwd="/Users/fixture/@pim/notes", session=2},

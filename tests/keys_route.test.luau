@@ -63,12 +63,9 @@ for _, view in { "agents", "projects" } do
 	local held = context({ view = view })
 	held.held = { ["101"] = {} }
 	add(view .. "/undo", held)
-	local focus = context({ view = view })
-	focus.settings.domain_focus = true
-	add(view .. "/focus-enabled", focus, "focus-rest")
+	add(view .. "/focus-rest", context({ view = view }), "focus-rest")
 	for _, panel in { false, true } do
 		focus = context({ view = view, search_open = true, focus_panel = panel, layers_open = panel or nil })
-		focus.settings.domain_focus = true
 		add(view .. "/focus-search/" .. tostring(panel), focus, if panel then "focus" else "search")
 	end
 	add(view .. "/search", context({ view = view, search_open = true }), "search")
@@ -88,13 +85,10 @@ local crew = Route.state(context({ open = 101 }))
 crew.crew = true
 table.insert(cases, { name = "card/crew", state = crew })
 
-for _, enabled in { false, true } do
-	for page = 1, (if enabled then 4 else 3) do
-		local ctx = context({ sheet = Route.sheet("settings") })
-		ctx.settings.domain_focus = enabled
-		Route.extra(ctx.ui.sheet).page = page
-		add("settings/" .. tostring(enabled) .. "/" .. page, ctx, "settings")
-	end
+for page = 1, 4 do
+	local ctx = context({ sheet = Route.sheet("settings") })
+	Route.extra(ctx.ui.sheet).page = page
+	add("settings/" .. page, ctx, "settings")
 end
 for _, field in { "quick", "model", "folder" } do
 	local ctx = context({ sheet = Route.sheet("settings") })
@@ -264,10 +258,6 @@ local ALLOW = {
 	-- says outside a field; the field's own rows replace that row in the dock.
 	{ surface = "settings-model", act = "settings-page", keys = { tab = true }, reason = "the page row's ⇥, kept while a field is open" },
 	{ surface = "settings-folder", act = "settings-page", keys = { tab = true }, reason = "the page row's ⇥, kept while a field is open" },
-	-- Focus reads `e` by name or text, so a keyboard that sends Shift+e as a
-	-- name-only event toggles too; KEYS lists the key once, as `e`.
-	{ surface = "focus-rest", act = "focus-toggle-all", keys = { E = true }, reason = "e read without Shift" },
-	{ surface = "focus", act = "focus-toggle-all", keys = { E = true }, reason = "e read without Shift" },
 	-- With Return set to new lines, a dialog's Return picks the option under
 	-- the cursor, as omp's own dialog does; its row names ⌘⏎ for sending.
 	{ surface = "answer", act = "dialog-pick", keys = { enter = true }, reason = "omp's own Return-picks when Return does not send" },

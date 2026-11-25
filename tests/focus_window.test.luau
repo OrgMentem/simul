@@ -28,22 +28,21 @@ for i,cwd in {"/home/a","/work/b","/work/c","/home/d"} do
  T.agents[i]={pane=i,cwd=cwd,name="agent"..i,project="p"..i,program="omp",state="waiting_input",since=i,alert=false,focused=false}
 end
 R.place(T.agents,100)
-F.poll(false,T.agents,io)
-assert(F.visible(false,T.agents)==T.agents and reads==0 and calls==0)
+assert(F.visible(T.agents)==T.agents and F.matches(1) and reads==0 and calls==0,"before the first poll every agent shows and nothing is read")
 -- A fifth agent in no area (a remote one, or a folder no area lists) stays in
 -- the Work view; the four-agent roster below keeps its two-agent view.
 local loose={pane=5,cwd="/none",name="agent5",project="p5",program="omp",state="waiting_input",since=5,alert=false,focused=false}
 local five={T.agents[1],T.agents[2],T.agents[3],T.agents[4],loose}
 R.place(five,100)
-F.poll(true,five,io)
-assert(#F.visible(true,five)==3 and F.matches(true,5) and not F.matches(true,1) and not F.matches(true,4),"no area shows; another area hides")
-F.poll(true,T.agents,io)
-assert(#F.visible(true,T.agents)==2 and F.visible(true,T.agents)==F.visible(true,T.agents))
+F.poll(five,io)
+assert(#F.visible(five)==3 and F.matches(5) and not F.matches(1) and not F.matches(4),"no area shows; another area hides")
+F.poll(T.agents,io)
+assert(#F.visible(T.agents)==2 and F.visible(T.agents)==F.visible(T.agents))
 local function folder_anchor(cwd) anchors+=1 return if cwd=="/wt" then "/work/repo" else nil end
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
 assert(F.current.folder_areas["/wt"][1]=="work")
 local n=calls
-F.poll(true,T.agents,io)
+F.poll(T.agents,io)
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
 assert(calls==n and anchors==2,"quiet folder poll does no area or anchor work")
 local snapshot=F.current
@@ -54,7 +53,7 @@ assert(list.facts.others[1].needs==0 and list.facts.others[1].idle==1,"local vie
 local summary=W.summary(list)
 assert(summary.needs==2 and #summary.focus_agents==4)
 assert(list.focus==snapshot.focus and list.focus_areas_file==areas_file)
-local queue=R.queue_entries(F.visible(true,T.agents),100,snapshot.areas)
+local queue=R.queue_entries(F.visible(T.agents),100,snapshot.areas)
 local wire=R.attention_json(R.attention_file(queue,true,100,nil,snapshot.focus,2),T.tern.json)
 assert(wire.elsewhere==2 and #wire.queue==2)
 assert(R.file_key(wire)==R.queue_key(queue,nil,snapshot.focus,2))
@@ -85,13 +84,13 @@ function T.run(api)
  local focus = F.current.focus
  local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end,window_key=function() return "main" end}
  local Search=require("../lib/search")
- local roster={list=list,settings={domain_focus=true},ui={cursor={},drafts={}}}
+ local roster={list=list,settings={},ui={cursor={},drafts={}}}
  Search.refresh(roster,{},nil,100,true)
  assert(Search.Focus.change(roster,"focus-all"))
  Search.refresh(roster,{},nil,100,true)
  local override=roster.focus_override
  assert(roster.focus_scope==list and #roster.focus_scope.agents==4)
- assert(F.current.focus==focus and #F.visible(true,T.agents)==2,"roster All never reaches the window snapshot")
+ assert(F.current.focus==focus and #F.visible(T.agents)==2,"roster All never reaches the window snapshot")
  assert(W.summary(list).needs==summary.needs,"roster All never reaches WModel.summary")
  api.publish(cx)
  -- Fresh 0.117.1 records can survive the reload in the unchanged kv keys.

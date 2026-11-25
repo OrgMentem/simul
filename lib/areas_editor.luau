@@ -401,7 +401,7 @@ function B.begin(ui: any, ctx: C.ViewCtx?)
 	S.sel = nil
 	S.adding = false
 	-- Capture once on entry. Later polls must not change a draft's projects folder.
-	if ctx ~= nil and ctx.settings.domain_focus then
+	if ctx ~= nil then
 		local names = if ctx.focus_view ~= nil then ctx.focus_view.areas else nil
 		local view = B.view(ctx)
 		local areas = B.areas(view)

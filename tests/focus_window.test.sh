@@ -20,7 +20,7 @@ return {
  ask=real_verbs.ask, steer=real_verbs.steer,
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus
-  T.store.settings={domain_focus=true,sound=true}
+  T.store.settings={sound=true}
   load_shared()
   poll_if_due=function() end
   reveal=function(_,pane) table.insert(T.jumps,pane) end

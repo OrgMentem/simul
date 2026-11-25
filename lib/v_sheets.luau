@@ -49,7 +49,6 @@ Sheets.SETTINGS = {
 	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While you are on Simul. A bell and a failed shell command always show.", default = "hide" },
 	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
 	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000" },
-	{ name = "domain_focus", label = "Show areas (experimental)", hint = "Find gets a panel with Follow Focus, All and Choose; the projects view groups its cards by area", default = false },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -71,12 +70,8 @@ end
 
 -- Areas (0.98.0) is settings › Areas: the folders new projects go in, kept as
 -- the areas of the agent-areas areas file (lib/areas_editor.luau draws it).
-Sheets.PAGES = { "General", "Replies", "Areas" }
-local FOCUS_PAGES = { "General", "Replies", "Areas", "Focus" }
-
-function Sheets.pages(ctx: C.ViewCtx): { string }
-	return if ctx.settings.domain_focus == true then FOCUS_PAGES else Sheets.PAGES
-end
+-- Focus maps each Focus to the areas it shows (lib/focus_ui.luau).
+Sheets.PAGES = { "General", "Replies", "Areas", "Focus" }
 
 function Sheets.page(sheet: C.Sheet): number
 	return Route.extra(sheet).page or 1
@@ -94,8 +89,7 @@ end
 function Sheets.select_page(ctx: C.ViewCtx, page: number)
 	local sheet = ctx.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" then return end
-	if page == 4 and ctx.settings.domain_focus ~= true then return end
-	Route.extra(sheet).page = (page - 1) % #Sheets.pages(ctx) + 1
+	Route.extra(sheet).page = (page - 1) % #Sheets.PAGES + 1
 	sheet.sel = Sheets.page_bounds(ctx)
 end
 
@@ -287,7 +281,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		for _, node in AreasEditor.settings_page(ctx) do
 			table.insert(body, node)
 		end
-	elseif page == 4 and ctx.settings.domain_focus == true then
+	elseif page == 4 then
 		for _, node in require("./focus_ui").settings_page(ctx) do
 			table.insert(body, node)
 		end
@@ -313,9 +307,9 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		else nil
 	if note ~= nil then table.insert(buttons, 1, U.text("ar-sheet-note", note, "note")) end
 	local tabs = {}
-	for i, title in Sheets.pages(ctx) do
+	for i, title in Sheets.PAGES do
 		local children = {}
-		local caps = row_for("settings-page-" .. i, if i == 4 then "sheet:settings-focus" else "sheet:settings-pages")
+		local caps = row_for("settings-page-" .. i, "sheet:settings-pages")
 		if caps ~= nil then table.insert(children, U.keycap(caps)) end
 		table.insert(children, U.text("ar-btn-l", title))
 		table.insert(tabs, U.el("button", {
@@ -349,9 +343,6 @@ local function keys_sheet(ctx: C.ViewCtx): any
 	local body: { any } = {}
 	local last: string? = nil
 	for index, row in Keys do
-		if ctx.settings.domain_focus ~= true and (row.scope == "focus"
-			or row.when == "sheet:settings-focus"
-			or row.when == "focus-ready" or row.when == "focus-search" or row.when == "focus-panel") then continue end
 		if row.scope ~= last then
 			last = row.scope
 			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or U.sentence(row.scope), "g-" .. index))

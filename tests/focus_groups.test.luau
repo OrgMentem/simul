@@ -69,7 +69,7 @@ local function fixture(view)
 		{ n = "repo-old", c = "/empty/old", t = NOW - RP.ACTIVE_S - 1 },
 	}, git = {}, forge = {}, providers = {}, have = { forge = false } }
 	local roster = { list = list, ui = ui }
-	local settings = { domain_focus = true,
+	local settings = {
 		sound = false, all_windows = false, quiet = false, actions = C.default_actions() }
 	local function context()
 		local areas = Areas.read(list.focus_areas_file)
@@ -242,12 +242,13 @@ check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,No area")
 check("fold keeps same grouping", placement(pinned_root, "shared") == "dev")
 for _, entry in Projects.order(pinned.context()) do check("fold removes navigation line", entry.pane ~= 1) end
 
--- No file: before the first enabled poll, each card has no area.
+-- No file: before the first poll, or with no area yet, the cards stay flat:
+-- no "No area" header over every card.
 local before = fixture(nil)
 before.list.focus, before.list.focus_areas_file, before.list.folder_areas = nil, nil, nil
 for _, a in before.list.agents do a.areas = nil end
-local before_root = inspect("before first poll", before.context())
-check("absent areas file has only no-area header", names(before_root) == "No area")
+local before_root = tree(before.context())
+check("absent areas file has no group headers", #Fake.by_class(before_root, "ar-pgroup") == 0 and #Fake.by_class(before_root, "ar-pbox") > 0)
 
 -- Cached areas file/folders must suffice: all rendering/navigation calls reject Areas.which.
 local original_read, original_which = Areas.read, Areas.which
@@ -307,28 +308,6 @@ for _, group in Fake.by_class(per_group_root, "ar-pgroup") do
 	end
 end
 
--- Switch-off parity: the exact old tree and paths, even with a stale focus snapshot.
-local off = fixture(nil)
-local off_ctx = off.context()
-off_ctx.settings.domain_focus = false
-local baseline = table.clone(off_ctx)
-baseline.list = table.clone(off_ctx.list)
-baseline.list.focus, baseline.list.focus_areas_file, baseline.list.folder_areas = nil, nil, nil
-baseline.focus_areas_file, baseline.focus_folders = nil, nil
-local old_tree, old_order = tree(baseline), Projects.order(baseline)
-off_ctx.list.focus.view = { "pim" }
-reads, which = 0, 0
-Areas.read = function(...) reads += 1; return original_read(...) end
-Areas.which = function(...) which += 1; error("D.which with switch off") end
-local off_tree = tree(off_ctx)
-check("off exact node class and action parity", equal(old_tree, off_tree))
-check("off exact navigation parity", equal(old_order, Projects.order(off_ctx)))
-for _, entry in Projects.order(off_ctx) do
-	check("off navigation resolves in rendered tree", Fake.path(off_tree, entry.path) ~= nil)
-end
-check("off no headers", #Fake.by_class(off_tree, "ar-pgroup") == 0)
-check("off no areas file read or lookup", reads == 0 and which == 0)
-Areas.read, Areas.which = original_read, original_which
 
 -- One source switch removes the entire grouped layout, not the focus projection.
 local flat = fixture({ "dev", "pim" })
@@ -336,13 +315,13 @@ flat.settings.pins = { personal = true }
 local flat_ctx = flat.context()
 check("area grouping defaults on", Projects.GROUP_BY_AREA == true)
 local grouped_tree = tree(flat_ctx)
+-- An areas file with no area draws the same flat layout as the switch.
 local flat_baseline = table.clone(flat_ctx)
-flat_baseline.settings = table.clone(flat_ctx.settings)
-flat_baseline.settings.domain_focus = false
+flat_baseline.focus_areas_file = Areas.read('{"version":1,"areas":[]}')
 local expected_flat, expected_order = tree(flat_baseline), Projects.order(flat_baseline)
 Projects.GROUP_BY_AREA = false
 local flat_tree, flat_order = tree(flat_ctx), Projects.order(flat_ctx)
-check("group switch preserves enabled focus", flat_ctx.settings.domain_focus and flat_ctx.focus_view ~= nil)
+check("group switch preserves focus", flat_ctx.focus_view ~= nil)
 check("group switch restores exact flat tree and masonry", equal(flat_tree, expected_flat))
 check("flat projects start with the grid sort", Fake.by_key(flat_tree, "inner").c[1].p.key == "grid-sort")
 check("group switch removes groups and headers", #Fake.by_class(flat_tree, "ar-pgroup") == 0

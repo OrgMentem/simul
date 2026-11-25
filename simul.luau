@@ -1113,8 +1113,6 @@ export type Settings = {
 	-- Play a system sound when an agent starts waiting or ends a turn that
 	-- Tern did not announce.
 	sound: boolean,
-	-- Hidden focus data experiment; no filtering or settings row.
-	domain_focus: boolean,
 	-- List the agents of the other Tern windows in each roster.
 	all_windows: boolean,
 	-- While a card is open, the other lanes show their cards' headers alone
@@ -1162,7 +1160,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, domain_focus = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "32000" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1177,9 +1175,6 @@ function simul.settings(raw: any): Settings
 	out.tern_banners = if raw.tern_banners == nil and raw.banner_hide == false then "show" else Contracts.read_choice("tern_banners", raw.tern_banners)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
-	end
-	if type(raw.domain_focus) == "boolean" then
-		out.domain_focus = raw.domain_focus
 	end
 	if type(raw.all_windows) == "boolean" then
 		out.all_windows = raw.all_windows
@@ -1208,8 +1203,6 @@ function simul.toggle(settings: Settings, name: string): Settings
 	local out = table.clone(settings)
 	if name == "sound" then
 		out.sound = not settings.sound
-	elseif name == "domain_focus" then
-		out.domain_focus = not settings.domain_focus
 	elseif name == "all_windows" then
 		out.all_windows = not settings.all_windows
 	elseif name == "quiet" then

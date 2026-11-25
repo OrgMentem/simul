@@ -14,7 +14,7 @@ end
 local function make(view, text)
 	return {
 		list = sample.list, now = sample.now, stale = false,
-		settings = { domain_focus = true },
+		settings = {},
 		ui = {
 			view = view, lane = "needs", cursor = { needs = 101, projects = 101 },
 			drafts = {}, open = 101, open_in_projects = 101,
@@ -96,10 +96,9 @@ for _, view in { "agents", "projects" } do
 		for _, row in Keys do
 			if row.scope == "focus" then check("ask has no focus row", not Route.holds(state, row.when)) end
 		end
-		for _, blocked in { "off", "sheet", "page", "search closed" } do
+		for _, blocked in { "sheet", "page", "search closed" } do
 			ctx = make(view, text)
-			if blocked == "off" then ctx.settings.domain_focus = false
-			elseif blocked == "sheet" then ctx.ui.sheet = Route.sheet("keys")
+			if blocked == "sheet" then ctx.ui.sheet = Route.sheet("keys")
 			elseif blocked == "page" then ctx.ui.page = { cwd = "/work" }
 			else ctx.ui.search_open = false end
 			state = Route.state(ctx)

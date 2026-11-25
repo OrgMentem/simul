@@ -5,31 +5,30 @@
 --    and fixture polls call the same step. Other publishes and exports reuse
 --    this matching pair, even during a yielded poll. WModel.build carries
 --    list.focus and each agent's cached areas; renders never read a file.
---    No new poll starts across a safe point. The existing switch-off call
---    order stays unchanged. No filter or visual change here.
---    An off poll clears the snapshot before committing its agents. The keys
---    appear with the first poll after the switch goes on, within one poll.
+--    No new poll starts across a safe point. The keys appear with the
+--    window's first poll (Simul 0.229.0: areas and Focus are no longer behind
+--    a setting).
 -- 2. Each window reads independently. Normally their focus differs by at most
 --    one 3 s poll; areas file changes can add Store.CACHE_MS (1.5 s). A paused
 --    or sleeping window has no finite bound. The lease holder's snapshot is
 --    the export's; merged rows keep their originating window's areas.
 -- 3. The host needs no focus. Its stale export has no focus key. Its repos
---    roots respect projects_folder:false regardless of the switch.
--- 4. Only an enabled poll calls Areas.which, cached by cwd + the main-checkout
+--    roots respect projects_folder:false.
+-- 4. Only a poll calls Areas.which, cached by cwd + the main-checkout
 --    anchor from project_of/simul.repo. Areas file content changes clear the
 --    cache. A quiet poll and a render make zero calls. Remote agents have
 --    no areas: areas file paths describe this Mac, not another host's disk.
 -- 5. Live schema 2 adds focus:{mode:string|null,view:[names]|null}; nil view
 --    means everything. Every queue row adds areas:[names], deepest first,
---    including [] for no match. Off or live:false adds no keys. Semantic
---    keys include focus/areas only when enabled; there is no timer write
---    beyond the existing heartbeat. The readers remain unchanged.
--- On-route: simul.settings({domain_focus=true}); the existing Sheets.SETTINGS row.
--- Tests inject file IO into the poll boundary. The fixture-only sandbox
--- route uses SIMUL_AREA_FOCUS=1 and SIMUL_FIXTURE_EXPORT=1,
--- temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a sketchybar stub first on PATH.
--- Simul never writes focus.json. prototype/focus/run owns manual fixture
--- writes. The default path performs no focus IO or area computation.
+--    including [] for no match. live:false adds no keys. Semantic keys
+--    include focus/areas; there is no timer write beyond the existing
+--    heartbeat. The readers remain unchanged.
+-- Tests inject file IO into the poll boundary. The fixture sandbox route
+-- uses SIMUL_FIXTURE_EXPORT=1, temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a
+-- sketchybar stub first on PATH. Simul never writes focus.json: Hammerspoon,
+-- agent-areas or any script may (docs/guide/areas-and-focus.md). `source`
+-- says whether a version 1 focus file was there, so Settings › Focus can say
+-- how to add a writer. prototype/focus/run owns manual fixture writes.
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
 -- function names remain the anchors when implementation moves the lines.
@@ -173,12 +172,8 @@ function F.path(getenv: (string) -> string?): string?
 end
 
 -- The only production entry point that computes areas. Tests inject IO;
--- the runtime creates it only on the first enabled poll, never on a render.
-function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: boolean }?)
-	if not on then
-		F.current = nil
-		return
-	end
+-- the runtime creates it on the first poll, never on a render.
+function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?)
 	if io == nil then
 		if runtime_io == nil then runtime_io = Store.io() end
 		io = runtime_io
@@ -238,7 +233,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 			known = Areas.known(text), looks = Areas.looks(text),
 			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,
-			direct = direct, unknown = unknown,
+			direct = direct, unknown = unknown, source = raw ~= nil,
 		}
 	end
 	F.current = { areas = areas, focus = focus_value, areas_file = key, home = home, reg = reg }
@@ -246,8 +241,8 @@ end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
 -- so lifecycle updates (dismiss, seen, snooze) remain visible without rebuilding.
-function F.visible(on: boolean, agents: { any }): { any }
-	local snapshot = if on then F.current else nil
+function F.visible(agents: { any }): { any }
+	local snapshot = F.current
 	if snapshot == nil or snapshot.focus.view == nil then return agents end
 	if snapshot.raw ~= agents then
 		local visible = {}
@@ -259,8 +254,8 @@ function F.visible(on: boolean, agents: { any }): { any }
 	return snapshot.visible
 end
 
-function F.matches(on: boolean, pane: number): boolean
-	local snapshot = if on then F.current else nil
+function F.matches(pane: number): boolean
+	local snapshot = F.current
 	return snapshot == nil or C.in_view(snapshot.areas[pane], snapshot.focus.view)
 end
 

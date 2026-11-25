@@ -353,13 +353,11 @@ end
 local function read_settings(raw: any): C.Settings
 	if fixture.enabled then
 		raw = if type(raw) == "table" then table.clone(raw) else {}
-		if raw.domain_focus == nil then raw.domain_focus = tern.getenv("SIMUL_AREA_FOCUS") == "1" end
 		if raw.logos == nil then raw.logos = fixture.logos() end
 	end
 	local base = simul.settings(raw)
 	local settings: C.Settings = {
 		sound = base.sound,
-		domain_focus = base.domain_focus,
 		all_windows = base.all_windows,
 		quiet = base.quiet,
 		auto_dismiss = base.auto_dismiss,
@@ -406,7 +404,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
-		tostring(s.domain_focus), tostring(s.bar_hide), tostring(s.arrival_banner), tostring(s.tern_banners),
+		tostring(s.bar_hide), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
@@ -489,9 +487,6 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 	roster.settings, roster.settings_sig = effective, sig
 	if refresh_search then
 		refilter(roster)
-	elseif effective.domain_focus ~= true and (roster.focus_view ~= nil or roster.focus_override ~= nil) then
-		Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), false);
-		(roster :: any).focus_order = true
 	end
 	return true
 end
@@ -602,7 +597,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	end
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
-	local focus = if roster.settings.domain_focus == true then (roster :: any).focus_folders else nil
+	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
 	return {
 		list = list,
@@ -4882,10 +4877,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if act == "focus-map" then
-		if roster.settings.domain_focus == true then
-			require("./lib/areas_editor").bind(roster)
-			require("./lib/focus_ui").act(ctx_of(roster), act, value)
-		end
+		require("./lib/areas_editor").bind(roster)
+		require("./lib/focus_ui").act(ctx_of(roster), act, value)
 		return
 	end
 	if string.sub(act, 1, 3) == "bx-" then
@@ -5172,13 +5165,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then
 			local requested = tonumber(value) or tonumber(string.match(act, "(%d)$"))
-			if requested == 4 and roster.settings.domain_focus ~= true then return end
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
 			if extra.field == "model" then require("./lib/model_pick").stop(sheet, (roster :: any).mp_api) end
 			require("./lib/areas_editor").state(ui).field = nil
-			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.pages(ctx_of(roster)) + 1)
+			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.PAGES + 1)
 			Sheets.select_page(ctx_of(roster), page)
 			-- The Replies page opens at its top: its first line and what a card
 			-- shows in each state sit over the first action (lib/v_quick.luau).
@@ -6485,10 +6477,8 @@ tern.block.define("roster", {
 		end
 		local restore_ready = roster.started
 		ctx.logos = logo_ids(roster, cx)
-		if ctx.settings.domain_focus then
-			local focus_list = ctx.raw_list or ctx.list
-			ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
-		end
+		local focus_list = ctx.raw_list or ctx.list
+		ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
 		ctx.images = image_ids(roster, cx)
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
 		recent(roster, ctx)

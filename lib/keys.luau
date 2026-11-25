@@ -66,7 +66,7 @@ local KEYS: { Key } = {
 	{ scope = "views", keys = { "," }, label = "Settings", act = "sheet-settings", when = "always" },
 	{ scope = "views", keys = { "?" }, label = "Keys", act = "sheet-keys", when = "always" },
 
-	-- Focus is experimental; these rows disappear with its setting.
+	-- Shown areas and Focus (Settings › Areas and Settings › Focus).
 	{ scope = "focus", keys = { "⇥" }, label = "Open areas", act = "fc-open", when = "focus-open" },
 	{ scope = "focus", keys = { "↑", "↓" }, label = "Choose a row", when = "focus-panel" },
 	{ scope = "focus", keys = { "←", "→" }, label = "Change shown areas", when = "focus-panel" },
@@ -150,7 +150,7 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "1" }, label = "General", act = "settings-page-1", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "2" }, label = "Replies", act = "settings-page-2", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "3" }, label = "Areas", act = "settings-page-3", when = "sheet:settings-pages" },
-	{ scope = "settings sheet", keys = { "4" }, label = "Focus", act = "settings-page-4", when = "sheet:settings-focus" },
+	{ scope = "settings sheet", keys = { "4" }, label = "Focus", act = "settings-page-4", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "Next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "Change a choice (also h/l); the classifier model: off and back", when = "sheet:settings-choice" },
 	{ scope = "settings sheet", keys = { "⌫" }, label = "Reset to default", act = "settings-reset", when = "sheet:settings-pages" },

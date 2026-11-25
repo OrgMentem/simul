@@ -14,7 +14,7 @@ list.agents[2].areas={"oss","pim"}; list.agents[2].cwd="/personal/shared"
 list.agents[3].areas={}; list.agents[3].cwd="/loose"
 list.places={{name="past-only",cwd="/personal/past"},{name="loose-place",cwd="/loose/place"}}
 list.folder_areas={["/personal/past"]={"pim"},["/loose/place"]={}}
-local r={list=list,settings={domain_focus=true},ui={cursor={},drafts={}}}
+local r={list=list,settings={},ui={cursor={},drafts={}}}
 local function refresh() Search.refresh(r,{},nil,sample.now,true); return r.focus_counts end
 local function sum(s)
 	local n=s.no_area.once_need
@@ -53,6 +53,6 @@ local build=Search.Counts.build
 local Areas=require("../lib/areas"); local original=Areas.which
 Search.Counts.build=function(...) builds+=1; return build(...) end
 Areas.which=function(...) which+=1; return original(...) end
-r.settings.domain_focus=false; r.focus_override={all=true}; refresh()
-check("off does no counting or area computation",builds==0 and which==0 and r.focus_counts==nil and r.focus_override==nil)
+r.list=copy(list); r.list.focus=nil; r.focus_override={all=true}; refresh()
+check("a list with no focus does no counting or area computation",builds==0 and which==0 and r.focus_counts==nil and r.focus_override==nil)
 Search.Counts.build=build; Areas.which=original

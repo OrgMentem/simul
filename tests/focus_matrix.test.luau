@@ -33,7 +33,7 @@ local io = {
  run=function(argv,opts,cb) runs+=1;argv_saved=argv;callback=cb;assert(opts.stdin==files[path]) end,
 }
 AreasEditor.use(io)
-local ctx={settings={domain_focus=true},ui={sheet={kind="settings",page=4}},list={focus=focus}}
+local ctx={settings={},ui={sheet={kind="settings",page=4}},list={focus=focus}}
 local function render() return U.div("test",F.settings_page(ctx),"root") end
 local tree = render()
 assert(#Fake.by_class(tree,"ar-fmap-col") == 5 and #Fake.by_class(tree,"ar-fmap-name") == 2)
@@ -44,6 +44,15 @@ assert(#eyes==2)
 assert(not string.find(Fake.text(tree),"A check",1,true),"prose only behind info")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 assert(string.find(Fake.text(Fake.by_class(render(),"ar-fmap-corner")[1]),"A check",1,true),"info hangs its prose from the table's corner")
+require("../lib/info").act(ctx.ui,"info","focus-map")
+assert(Fake.by_key(tree,"source")~=nil,"no program writes the focus file: one quiet line says so")
+require("../lib/info").act(ctx.ui,"info","focus-map")
+assert(string.find(Fake.text(render()),"agent-areas focus mode",1,true) and string.find(Fake.text(render()),"Hammerspoon",1,true),"the how-to stays behind info")
+require("../lib/info").act(ctx.ui,"info","focus-map")
+focus.source=true
+assert(Fake.by_key(render(),"source")==nil,"a written focus file: no line")
+require("../lib/info").act(ctx.ui,"info","focus-map")
+assert(not string.find(Fake.text(render()),"agent-areas focus mode",1,true),"a written focus file: no how-to")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
 local action=Fake.act(cell)
@@ -62,9 +71,7 @@ local original_view = AreasEditor.view
 AreasEditor.view = function() error("malformed action must not read the areas file") end
 F.act(ctx,"focus-map","garbage");assert(runs==1,"malformed action guard")
 AreasEditor.view = original_view
-ctx.settings.domain_focus=false
-F.act(ctx,"focus-map","dev|Work");assert(runs==1 and #F.settings_page(ctx)==0,"switch off")
-ctx.settings.domain_focus=true;ctx.ui.sheet.page=3
+ctx.ui.sheet.page=3
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"page guard")
 ctx.ui.sheet.page=4
 files[path]=string.gsub(text,'"tools"','"hand"');Store.forget()
@@ -84,6 +91,7 @@ assert(#Fake.by_class(render(),"ar-fmap-col")==5,"matrix uses the unprojected ro
 ctx.raw_list=nil
 tree=render()
 assert(#Fake.by_class(tree,"ar-fmap-col")==3 and #Fake.by_class(tree,"is-missing")==0)
+assert(Fake.by_key(tree,"source")==nil,"before the first poll nothing is said about the source")
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
 files[path]='{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
@@ -109,4 +117,4 @@ tree=render()
 assert(#Fake.by_class(tree,"is-failed")==1 and #Fake.by_class(tree,"ar-fmap-error")==1,"failed write marks its cell and cause")
 assert(#Fake.by_class(tree,"is-pending")==0,"failed write clears pending")
 assert(table.find(Areas.read(files[path]).areas[1].modes,"Work"),"failed write preserves mapping")
-print("ok no focus, no modes, no areas file, readonly, stale actions and off")
+print("ok no focus, no modes, no areas file, readonly, stale actions and the focus source")

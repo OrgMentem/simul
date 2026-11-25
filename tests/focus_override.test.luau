@@ -20,7 +20,7 @@ list.facts.others = {{window="other",needs=1,working=0,idle=0,focus_agents={{lan
 local past = {["/work/past"]={{file="dev.jsonl"}},["/personal/past"]={{file="pim.jsonl"}}}
 local layers = {repos={{n="work",c="/work/repo"},{n="personal",c="/personal/repo"}}}
 local function roster()
-	return {list=list, settings={domain_focus=true}, ui={drafts={},cursor={},view="agents",search={text="",cursor=0}}}
+	return {list=list, settings={}, ui={drafts={},cursor={},view="agents",search={text="",cursor=0}}}
 end
 local r, second = roster(), roster()
 local function refresh(target) Search.refresh(target or r,past,layers,sample.now,true) end
@@ -57,18 +57,16 @@ check("unknown direct list change ends override",r.focus_override==nil)
 r.focus_override={all=true}; list.focus={mode="Work",view=nil,how="unmapped"}; refresh()
 check("direct list removed ends override",r.focus_override==nil)
 check("unmapped mode retains reason",r.focus_scope==list and r.focus_view.how=="unmapped")
-r.focus_override={all=true}; r.settings.domain_focus=false; refresh()
-check("off clears all focus state",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil and r.focus_folders==nil and r.focus_others==nil and r.focus_scope==nil)
-r.settings.domain_focus=true; refresh()
-check("on begins following",r.focus_view.kind=="follow")
+r.focus_override={all=true}; r.list=copy(list); r.list.focus=nil; refresh()
+check("a list with no focus clears all focus state",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil and r.focus_folders==nil and r.focus_others==nil and r.focus_scope==nil)
+r.list=list; refresh()
+check("focus back begins following",r.focus_view.kind=="follow")
 local transported=C.read_focus({mode="Work",view=nil,how="domains",direct={"a","b"},unknown={"a","b"}})
 check("transport keeps direct and unknown names",table.concat(transported.direct,",")=="a,b" and table.concat(transported.unknown,",")=="a,b")
 local changed=copy(transported); changed.direct={"b","a"}
 check("roster key sees direct identity",C.focus_key(transported,true)~=C.focus_key(changed,true))
 check("export key ignores direct identity",C.focus_key(transported)==C.focus_key(changed))
-local stale=roster(); refresh(stale); stale.settings.domain_focus=false
-check("action rejects an off roster with stale focus",not Search.Focus.change(stale,"focus-all") and stale.focus_override==nil)
-stale.settings.domain_focus=true; stale.focus_view=nil
+local stale=roster(); refresh(stale); stale.focus_view=nil
 check("action waits for the first focus snapshot",not Search.Focus.change(stale,"focus-all"))
 r.list.focus={mode="Work",view={"dev"},direct={"dev","pim"},how="domains"}
 refresh(); r.focus_override={all=true}
@@ -106,7 +104,7 @@ for _,ending in {"mode","direct","follow","off","reload"} do
 	if ending=="mode" then r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
 	elseif ending=="direct" then r.list.focus={mode="Work",direct={"pim"},view={"pim"},how="domains"}; refresh()
 	elseif ending=="follow" then act("focus-follow")
-	elseif ending=="off" then r.settings.domain_focus=false; refresh(); r.settings.domain_focus=true; refresh()
+	elseif ending=="off" then r.list=copy(list); r.list.focus=nil; refresh(); r.list=list; refresh()
 	else r=roster(); refresh() end
 	check(ending.." clears remembered override",r.focus_override==nil)
 	act("focus-choose")

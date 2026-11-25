@@ -50,15 +50,8 @@ local function contains(list,pane)
 	return false
 end
 function Cases.run(R)
-	local init = R.init
-	R.init = function(...)
-		local roster = init(...)
-		roster.settings.domain_focus = true
-		return roster
-	end
 	do
 		local FocusUi=require("../../lib/focus_ui")
-		local AreasEditor=require("../../lib/areas_editor")
 		local action=FocusUi.act
 		local calls=0
 		local r=R.init(H.cx,nil)
@@ -71,17 +64,9 @@ function Cases.run(R)
 			check("focus dispatch carries action",act=="focus-map" and value=="dev|Work")
 			return true
 		end
-		r.settings.domain_focus=true
 		R.perform(r,"focus-map","dev|Work",nil,nil)
 		check("roster dispatches matrix tap",calls==1)
-		r.settings.domain_focus=false
-		R.perform(r,"focus-map","dev|Work",nil,nil)
-		check("off roster never dispatches matrix tap",calls==1)
 		FocusUi.act=action
-		Route.extra(r.ui.sheet).page=3
-		AreasEditor.state(r.ui).field={kind="name",name="dev"}
-		R.perform(r,"settings-page","4",nil,nil)
-		check("off stale page action preserves Areas editor",AreasEditor.state(r.ui).field~=nil and Route.extra(r.ui.sheet).page==3)
 	end
 	do
 		local VM=require("../../lib/view_menu")
@@ -147,12 +132,12 @@ function Cases.run(R)
 	do
 		local saved=H.values.settings
 		local r=R.init(H.cx,nil)
-		H.values.settings={domain_focus=false,display_names={["ledger-app"]="Ledger Studio"}}
+		H.values.settings={display_names={["ledger-app"]="Ledger Studio"}}
 		R.sync(r,os.time()); R.adopt(r,scene(nil),os.time())
 		r.ui.view="agents"; r.ui.lane="needs"
 		TextEdit.set(Search.buffer(r.ui),"Ledger Studio"); R.refilter(r)
 		check("alias search selects a visible agent",r.ui.cursor.needs~=nil and #r.order.needs>0)
-		H.values.settings={domain_focus=false}; R.sync(r,os.time())
+		H.values.settings={}; R.sync(r,os.time())
 		check("resetting an alias in another roster clears its search selection",r.ui.cursor.needs==nil and #r.order.needs==0)
 		H.values.settings=saved
 	end
@@ -446,7 +431,7 @@ function Cases.boundaries(R)
 	local file=r.list.focus_areas_file
 	AreasEditor.use({getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."})
 	local saved=H.values.settings
-	H.values.settings={domain_focus=true}
+	H.values.settings={}
 	u.view="projects"; u.layers={repos=true,git=true}
 	R.look(r)
 	check("the old Repos chip alone does not request discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
@@ -869,17 +854,10 @@ function Cases.override_actions(R)
 	local saved=H.block.save(r)
 	local reloaded=R.init(H.cx,saved)
 	check("reload does not restore override",reloaded.focus_override==nil and reloaded.focus_view==nil)
-	r.settings.domain_focus=false
-	for _,name in {"focus-all","focus-area","focus-follow","focus-toggle-all"} do act(name,"pim") end
-	check("off actions keep no override or counts",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
 	H.tern.fs=fs
 	local settings=H.values.settings
-	H.values.settings={domain_focus=true}; R.sync(r,os.time()); act("focus-all")
-	H.values.settings={domain_focus=false}; R.sync(r,os.time())
-	check("settings sync clears override before another render",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
-	H.values.settings={domain_focus=true}; R.sync(r,os.time())
-	check("settings off/on starts follow",R.ctx(r).focus_view.kind=="follow")
+	H.values.settings={}; R.sync(r,os.time())
 	do
 		local shared, personal = "/test/shared", "/test/personal"
 		local roster, projects = R.init(H.cx,nil), scene("Work")

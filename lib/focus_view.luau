@@ -13,8 +13,8 @@
 -- 2. A changed mode name (including none), or a changed direct areas list,
 --    ends the override. Areas file mode-map edits do not: Choose must survive
 --    editing the matrix. Direct names use the file's order, including unknown
---    names; metadata and looks do not change identity. Off clears everything;
---    on starts at follow. Follow explicitly ends the override.
+--    names; metadata and looks do not change identity. A list with no focus
+--    clears everything; the next starts at follow. Follow explicitly ends the override.
 -- 3. A area toggle starts from the current view; plain All starts from every
 --    areas file area, then applies the toggle. No-area agents stay in every
 --    view, Choose included (Contracts.in_view). An empty Choose set shows only
@@ -44,7 +44,7 @@ local V = {}
 -- Called only by Search.refresh, before any roster projection.
 function V.resolve(roster: any)
 	local list = roster.list
-	if roster.settings ~= nil and roster.settings.domain_focus ~= true or list == nil or list.focus == nil then
+	if list == nil or list.focus == nil then
 		roster.focus_override, roster.focus_view, roster.focus_counts = nil, nil, nil
 		if roster.ui ~= nil then roster.ui.focus_panel, roster.ui.focus_cursor = nil, nil end
 		return
@@ -74,7 +74,7 @@ end
 
 -- No IO and no UI bindings. The roster refreshes once after a successful act.
 function V.change(roster: any, act: string, name: string?): boolean
-	if roster.settings.domain_focus ~= true or roster.focus_view == nil then return false end
+	if roster.focus_view == nil then return false end
 	if act == "focus-follow" then
 		roster.focus_override = nil
 	elseif act == "focus-all" or (act == "focus-toggle-all" and roster.focus_view.kind ~= "all") then

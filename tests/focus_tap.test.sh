@@ -32,7 +32,7 @@ B.use({getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME=data.co
   ran=true
   print(files[argv[5]])
  end})
-local ctx={ui={sheet={kind="settings",page=4}},settings={domain_focus=true},list={focus={known={"Work"},known_present=true}}}
+local ctx={ui={sheet={kind="settings",page=4}},settings={},list={focus={known={"Work"},known_present=true}}}
 local tree=U.div("root",F.settings_page(ctx))
 local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
 if data.hand then

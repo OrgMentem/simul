@@ -40,6 +40,7 @@ export type Focus = {
 	by: string?, at: number?,
 	direct: { string }?, -- direct file names before areas file resolution; nil means no list
 	unknown: { string }?, -- direct names absent from this poll's areas file
+	source: boolean?, -- a version 1 focus file was there (some program writes it)
 }
 
 export type RosterFocus = {
@@ -78,6 +79,7 @@ function Contracts.read_focus(raw: any): Focus?
 		direct = focus_strings(raw.direct), unknown = focus_strings(raw.unknown),
 		by = if type(raw.by) == "string" then raw.by else nil,
 		at = if type(raw.at) == "number" then raw.at else nil,
+		source = raw.source == true,
 	}
 end
 
@@ -97,6 +99,7 @@ function Contracts.focus_key(focus: Focus, full: boolean?): string
 		table.insert(parts, "unknown")
 		for _, name in focus.unknown or {} do table.insert(parts, string.format("%q", name)) end
 		table.insert(parts, if focus.known_present then "known-list" else "no-known-list")
+		table.insert(parts, if focus.source then "source" else "no-source")
 		for _, mode in focus.known or {} do table.insert(parts, string.format("%q", mode)) end
 		table.insert(parts, "looks")
 		local names = {}
@@ -1470,7 +1473,6 @@ export type QuickAction = { label: string, prompt: string, when: { When }, mode:
 
 export type Settings = {
 	sound: boolean,
-	domain_focus: boolean?,
 	-- List the agents of the other Tern windows too, and act on them (user,
 	-- 2026-11-04: "its probably worth building the feature and having a user
 	-- toggle"). Each window then publishes its whole list.

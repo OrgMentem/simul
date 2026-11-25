@@ -70,7 +70,7 @@
    it three dots wide; turned, it stands two wide and three tall, the way a
    row that moves up and down shows it. */
 .ar-vm-grip { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 100%; margin-right: 2px; color: var(--t3); }
-.ar-vm-grip .sf-icon { width: 14px; height: 14px; transform: rotate(90deg); }
+.ar-vm-grip .sf-icon { transform: rotate(90deg); }
 .ar-vm-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-app .ar-vm-b.ar-vm-b { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: none; color: var(--t2); }
 .ar-vm-b .sf-icon { width: 14px; height: 14px; }

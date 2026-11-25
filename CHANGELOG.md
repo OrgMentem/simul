@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.231.2
+
+- **The ⓘ in a layer card's "Sort lines by" says what drags:** "To move
+  this card, drag its layer in the eye menu. Lines do not drag: choose
+  their order below."
+
 ## Changes in 0.231.1
 
 - **The grip on a layer row stands upright:** two dots wide and three

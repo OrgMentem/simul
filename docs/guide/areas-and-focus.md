@@ -27,7 +27,7 @@ and it never changes your Focus. Until a program writes the file,
 
 1. Choose the program that writes the focus file:
     - On a Mac, use Simul's Hammerspoon module. See [Use the Mac's Focus](#use-the-macs-focus).
-    - On any system, use `agent-areas` or your own script. See [Use another tool](#use-another-tool).
+    - On any system, use your own script. See [Use another tool](#use-another-tool).
 2. In **Settings → Focus**, choose which areas to show for each Focus.
 3. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
    Look for the Focus name and badge. With no Focus on, **Follow Focus** is
@@ -59,14 +59,7 @@ The Hammerspoon console shows whether the gate is open and the Focus files are r
 
 Use another tool on Linux, on Windows, or on a Mac without Hammerspoon.
 On a Mac with the Simul module, set `simul.config.focus = false` first.
-With `agent-areas`, use the first command to report **Work** and the second to clear it:
-
-```sh
-agent-areas focus mode Work --by my-hook
-agent-areas focus mode --clear
-```
-
-To write the file directly, use `${XDG_STATE_HOME:-$HOME/.local/state}/agent-areas/focus.json`:
+Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`:
 
 ```json
 {"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill","tint":"systemBlueColor"}},"at":1794450000,"by":"my-hook"}
@@ -79,15 +72,24 @@ To write the file directly, use `${XDG_STATE_HOME:-$HOME/.local/state}/agent-are
 
 Omit `areas` when writing `mode`. Preserve existing `modes` and `looks`
 if your tool cannot supply them. Write a temporary file in the same folder,
-then rename it over `focus.json`. The last writer wins.
+then rename it over `focus.json`. The last writer wins. This short script
+reports **Work** and leaves out `modes` and `looks`:
+
+```sh
+dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
+mkdir -p "$dir"
+printf '{"version":1,"mode":"Work","at":%s,"by":"my-hook"}\n' "$(date +%s)" > "$dir/.focus.tmp"
+mv "$dir/.focus.tmp" "$dir/focus.json"
+```
+
+Write `"mode":null` the same way to clear it.
 
 ## Area files
 
-Simul keeps areas in `${XDG_CONFIG_HOME:-~/.config}/agent-areas/areas.json`.
-The optional `agent-areas` tool reads and writes the same file. Simul does
-not need it.
+Simul keeps areas in `${XDG_CONFIG_HOME:-~/.config}/simul/areas.json`, next
+to its other settings. Simul uses the `agent-areas` file format (version 1)
+but not its file, and needs no other program.
 For help choosing areas, select **New agent** in Settings → Areas. Review the first message, then send it when you want omp to look at your folders.
-With `agent-areas`, `agent-areas which --json` checks area membership.
 
 Use `restricted` for restricted definitions, `allow` and `deny` within an
 area, and top-level `deny` for exclusions. Simul ignores the old `neutral` key.

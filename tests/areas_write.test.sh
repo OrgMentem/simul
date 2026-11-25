@@ -1,11 +1,11 @@
 #!/bin/bash
-# tools/areas-write.sh, the lock and rename of the agent-areas areas_file
+# tools/areas-write.sh, the lock and rename of Simul's areas file
 # (CONTRACT.md §5), on a temp areas_file: a free lock, a lock held by a live
 # pid (refused after about 2 s, exit 3, the file unchanged), a lock whose pid
 # is dead (removed, the write goes through), a file another program changed
 # after Simul's read (exit 4, nothing written), no file yet, and the vendored
 # fixtures' wrapper. XDG_CONFIG_HOME and XDG_STATE_HOME point at the temp
-# folder, and the real ~/.config/agent-areas/areas.json must be exactly
+# folder, and the real ~/.config/simul/areas.json must be exactly
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
@@ -17,7 +17,7 @@ check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi;
 tmp=$(mktemp -d /tmp/ar-areas-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state
-dir=$XDG_CONFIG_HOME/agent-areas
+dir=$XDG_CONFIG_HOME/simul
 reg=$dir/areas.json
 lock=$reg.lock
 mkdir -p "$dir"
@@ -108,7 +108,7 @@ cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
 local Areas = require("./lib/areas")
 local Store = require("./lib/areas_file")
-local path = "/tmp/focus-writer/agent-areas/areas.json"
+local path = "/tmp/focus-writer/simul/areas.json"
 local initial = J.encode(J.decode([[{
   "version":1,"owner":"tools","unknown":{"z":17,"a":[false,null]},
   "areas":[

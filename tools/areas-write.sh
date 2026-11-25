@@ -1,5 +1,5 @@
 #!/bin/sh
-# Simul's write of the agent-areas areas file (CONTRACT.md §5), run by
+# Simul's write of its areas file (agent-areas file format, CONTRACT.md §5), run by
 # lib/areas_file.luau through tern.process.run (tern.fs has no rename and
 # no exclusive create). Simul has read the areas file, changed only its own
 # keys and written the new text to TMP (a file in the areas file's folder);
@@ -10,7 +10,7 @@
 #      program's lock is removed only when its pid is dead (kill -0, then ps
 #      for a pid of another user), never because of its age; the removal
 #      goes through LOCK.break, so a writer that acts on an old reading never
-#      removes a lock another writer took meanwhile (as the agent-areas CLI).
+#      removes a lock another writer took meanwhile.
 #   2. Under the lock, the areas file must still be what Simul read: stdin holds
 #      that text (MODE "present"), or MODE "absent" says there was no file.
 #      Another program changed it: exit 4, and Simul reads and changes again.

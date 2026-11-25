@@ -14,11 +14,11 @@ local focus_text = '{"version":1,"mode":"Work","modes":["Work","Personal"],"look
 local io = {
 	getenv = function(k) return ({HOME=home, XDG_CONFIG_HOME="/tmp/focus-test/config", XDG_STATE_HOME="/tmp/focus-test/state", SIMUL_FIXTURE="1"})[k] end,
 	fs = { exists = function() return true end, read = function(path)
-		if path == "/tmp/focus-test/state/agent-areas/focus.json" then
+		if path == "/tmp/focus-test/state/simul/focus.json" then
 			focus_reads += 1
 			return assert(focus_text, "absent")
 		end
-		assert(path == "/tmp/focus-test/config/agent-areas/areas.json", path)
+		assert(path == "/tmp/focus-test/config/simul/areas.json", path)
 		reads += 1
 		return areas_file
 	end },

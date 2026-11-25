@@ -11,8 +11,8 @@
 -- 3. Without a focus file, show areas file modes. With no mode names, retain
 --    area rows, no columns, one quiet state line and info. With no program
 --    that writes the focus file (Focus.source false), one quiet line says so
---    and info holds the how-to: Hammerspoon on a Mac, agent-areas or any
---    script elsewhere (user, 2026-11-25: users install the hooks
+--    and info holds the how-to: Hammerspoon on a Mac, any script
+--    elsewhere (user, 2026-11-25: users install the hooks
 --    themselves; Focus must work without the Mac's). With no areas file,
 --    match Areas' pending-file state, not its pending seed areas as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
@@ -142,16 +142,20 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local status = if not view.writable then "Read only"
 		elseif not view.exists then "No file yet: your first change makes it"
 		elseif #columns == 0 and not sourceless then "No Focus known" else ""
-	local info = { "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything.",
-		"A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted." }
+	-- With no writer the how-to leads: the callout scrolls past 320 px.
+	local info: { string } = {}
+	if sourceless then
+		table.insert(info, "Simul reads the Focus from ~/.local/state/simul/focus.json ($XDG_STATE_HOME/simul/focus.json when that is set) and never writes it.")
+		table.insert(info, "On a Mac, load Simul's Hammerspoon module and give Hammerspoon Full Disk Access.")
+		table.insert(info, "On any system, have your own script write the file. The guide's Shown areas and Focus page gives its format.")
+	end
+	table.insert(info, "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything.")
+	if #columns > 0 then
+		table.insert(info, "A dim badge with an alert names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted.")
+	end
 	if not view.writable then table.insert(info, 'Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.')
 	elseif not view.exists then table.insert(info, "Add an area in Settings › Areas to create the areas file.")
 	elseif #columns == 0 and not sourceless then table.insert(info, "Neither the focus file nor the areas file names a Focus yet.") end
-	if sourceless then
-		table.insert(info, "Simul reads the Focus from agent-areas/focus.json in your state folder (~/.local/state, or $XDG_STATE_HOME) and never writes it.")
-		table.insert(info, "On a Mac, load Simul's Hammerspoon module and give Hammerspoon Full Disk Access.")
-		table.insert(info, "On any system, run agent-areas focus mode Work (agent-areas focus mode --clear ends it), or have your own script write the file. The guide's Shown areas and Focus page gives its format.")
-	end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then

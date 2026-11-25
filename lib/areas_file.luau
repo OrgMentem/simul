@@ -1,5 +1,6 @@
 --!strict
--- The agent-areas areas file on disk (CONTRACT.md §1, §5, §6): where it is,
+-- Simul's areas file on disk (format: agent-areas CONTRACT.md §1, §5, §6,
+-- at Simul's own path since 0.230.0): where it is,
 -- reading it (cached for a moment in the VM that asks: the file is the one
 -- truth, and another program may change it at any time), and Simul's writes.
 --
@@ -25,7 +26,7 @@
 -- The real file: a sandbox (SIMUL_FIXTURE) uses the areas file only when
 -- XDG_CONFIG_HOME names a folder under /tmp or /private/tmp or /var/folders;
 -- otherwise the areas file is off there, so no fixture run can reach
--- ~/.config/agent-areas/areas.json.
+-- ~/.config/simul/areas.json.
 
 local J = require("./ojson")
 local Areas = require("./areas")
@@ -63,7 +64,7 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 		end
 		config = home .. "/.config"
 	end
-	local dir = (config :: string) .. "/agent-areas"
+	local dir = (config :: string) .. "/simul"
 	local areas_file = dir .. "/areas.json"
 	return { areas_file = areas_file, lock = areas_file .. ".lock", dir = dir }, nil
 end

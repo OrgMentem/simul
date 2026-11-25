@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.230.0
+
+- **Simul keeps its areas and Focus files in its own folders.** Areas are
+  in `~/.config/simul/areas.json` and the Focus in
+  `~/.local/state/simul/focus.json` (or under `$XDG_CONFIG_HOME` and
+  `$XDG_STATE_HOME`), not in `agent-areas` folders. Simul does not move
+  the old files: until you change an area there is no areas file, so
+  Projects draws no area groups and Settings › Focus says "No file yet".
+  The Hammerspoon module writes the new focus file after you reload
+  Hammerspoon; until then, Settings › Focus says no program reports your
+  Focus.
+- **The how-to no longer names `agent-areas`.** Settings › Focus's ⓘ and
+  the guide give the file's path and a short script. The "New agent" prompt
+  in Settings › Areas no longer asks for `agent-areas edit`, and the
+  areas file's ⓘ no longer says the file is shared.
+- **With no focus writer, Settings › Focus's ⓘ starts with the how-to,**
+  and drops the dim-badge line while there are no Focus columns. Before,
+  the how-to sat below the callout's 320 px fold.
+
 ## Changes in 0.229.0
 
 - **Areas and Focus are no longer experimental.** The "Show areas

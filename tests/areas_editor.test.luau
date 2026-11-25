@@ -26,7 +26,7 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local HOME = "/Users/u"
-local REG = "/tmp/xdg/agent-areas/areas.json"
+local REG = "/tmp/xdg/simul/areas.json"
 
 -- The disk: folders (and files) by full path.
 local dirs: { [string]: boolean } = {}

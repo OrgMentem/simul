@@ -1,6 +1,6 @@
 --!strict
--- Areas: the folders new projects go in, kept as the areas of the shared
--- agent-areas areas file (lib/areas.luau, lib/areas_file.luau). The user,
+-- Areas: the folders new projects go in, kept as the areas of Simul's
+-- areas file (lib/areas.luau, lib/areas_file.luau). The user,
 -- 2026-11-12: "the new agent feature really begs some form of base or
 -- grouping of projects, I think, for most users. The current flat structure
 -- is potentially going to overwhelm or frustrate users that are used to
@@ -880,13 +880,11 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		local file = view.path
 		if file == nil then return true end
 		open_new(B.home(), "Help me sort out where my projects live. The areas file is " .. file
-			.. " (agent-areas, version 1): areas, each a name and folders; the first folder is where new projects go. Keep every key you do not change, editors too.\n\n"
+			.. " (version 1): areas, each a name and folders; the first folder is where new projects go. Keep every key you do not change, editors too.\n\n"
 			.. "Look at my folders under ~ (git repositories are projects) and my omp sessions in ~/.omp/agent/sessions, then propose areas. "
 			.. "If a better layout would help, propose folder moves as a list, and move nothing until I agree; after a move, find what still points at the old place (worktrees, remotes, configs). "
-			.. "When I agree, put the whole new text in a temp file. Check that the areas file still matches what you read. "
-			.. "If agent-areas exists, run VISUAL= PROPOSAL=\"$tmp\" EDITOR='cp \"$PROPOSAL\"' agent-areas edit, with tmp set to your temp file's full path. "
-			.. "It checks the text, writes only tools-owned files and refuses concurrent changes. On a conflict, read the file again and redo the change. "
-			.. "Without agent-areas, use a temp file in the same folder and rename it over the areas file only if the original still matches.")
+			.. "When I agree, write the whole new text to a temp file in the same folder. "
+			.. "Rename it over the areas file only if the areas file still matches what you read; otherwise read it again and redo the change.")
 	elseif act == "bx-fold" and value ~= nil then
 		S.open[value] = not S.open[value]
 	elseif act == "bx-switch" and value ~= nil then
@@ -1252,7 +1250,7 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 			U.div("ar-set-r", {
 				U.text("ar-set-l", "The areas are", "l"),
 				require("./info").mark(ctx.ui, "areas-file", "Where the areas are saved",
-					{ "Saved in " .. short(view.path :: string) .. ", shared with agent-areas and omp." .. (if view.exists then "" else " Your first change makes it.") }, { align = "start" }),
+					{ "Saved in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change makes it.") }, { align = "start" }),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
 				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-primary" else ""), title = "Type the folders" }),

@@ -25,8 +25,8 @@
 --    heartbeat. The readers remain unchanged.
 -- Tests inject file IO into the poll boundary. The fixture sandbox route
 -- uses SIMUL_FIXTURE_EXPORT=1, temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a
--- sketchybar stub first on PATH. Simul never writes focus.json: Hammerspoon,
--- agent-areas or any script may (docs/guide/areas-and-focus.md). `source`
+-- sketchybar stub first on PATH. Simul never writes focus.json (in Simul's
+-- own state folder): Hammerspoon or any script may (docs/guide/areas-and-focus.md). `source`
 -- says whether a version 1 focus file was there, so Settings › Focus can say
 -- how to add a writer. prototype/focus/run owns manual fixture writes.
 
@@ -168,7 +168,7 @@ function F.path(getenv: (string) -> string?): string?
 		if home == "" then return nil end
 		state = home .. "/.local/state"
 	end
-	return state .. "/agent-areas/focus.json"
+	return state .. "/simul/focus.json"
 end
 
 -- The only production entry point that computes areas. Tests inject IO;

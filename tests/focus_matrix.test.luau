@@ -23,7 +23,7 @@ assert(F.columns(Areas.read(text),{known={},known_present=true})[1].missing)
 assert(not F.columns(Areas.read(text),{known={}})[1].missing)
 assert(not F.columns(Areas.read(text),nil)[1].missing)
 print("ok absent versus empty modes list")
-local path = "/tmp/focus-matrix/agent-areas/areas.json"
+local path = "/tmp/focus-matrix/simul/areas.json"
 local files, runs, callback, argv_saved = {[path]=text}, 0, nil, nil
 local io = {
  getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME="/tmp/focus-matrix",SIMUL_FIXTURE="1"})[k] end,
@@ -47,12 +47,12 @@ assert(string.find(Fake.text(Fake.by_class(render(),"ar-fmap-corner")[1]),"A che
 require("../lib/info").act(ctx.ui,"info","focus-map")
 assert(Fake.by_key(tree,"source")~=nil,"no program writes the focus file: one quiet line says so")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(string.find(Fake.text(render()),"agent-areas focus mode",1,true) and string.find(Fake.text(render()),"Hammerspoon",1,true),"the how-to stays behind info")
+assert(string.find(Fake.text(render()),"simul/focus.json",1,true) and string.find(Fake.text(render()),"your own script",1,true) and string.find(Fake.text(render()),"Hammerspoon",1,true),"the how-to stays behind info")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 focus.source=true
 assert(Fake.by_key(render(),"source")==nil,"a written focus file: no line")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(not string.find(Fake.text(render()),"agent-areas focus mode",1,true),"a written focus file: no how-to")
+assert(not string.find(Fake.text(render()),"your own script",1,true),"a written focus file: no how-to")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
 local action=Fake.act(cell)

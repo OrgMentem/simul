@@ -20,7 +20,7 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local HOME = "/Users/u"
-local REG = "/tmp/xdg/agent-areas/areas.json"
+local REG = "/tmp/xdg/simul/areas.json"
 
 -- An in-memory disk and a script that acts as tools/areas-write.sh does.
 local function world(env: { [string]: string })
@@ -96,7 +96,7 @@ do
 	local p = Store.paths(function(n: string): string?
 		return ({ HOME = HOME }) [n]
 	end)
-	check("no XDG_CONFIG_HOME: ~/.config/agent-areas/areas.json", p ~= nil and p.areas_file == HOME .. "/.config/agent-areas/areas.json")
+	check("no XDG_CONFIG_HOME: ~/.config/simul/areas.json", p ~= nil and p.areas_file == HOME .. "/.config/simul/areas.json")
 	check("XDG_CONFIG_HOME moves it", (Store.paths(function(n: string): string? return ENV[n] end)).areas_file == REG)
 	local off, why = Store.paths(function(n: string): string?
 		return ({ HOME = HOME, SIMUL_FIXTURE = "1" }) [n]
@@ -109,7 +109,7 @@ do
 	local temp = Store.paths(function(n: string): string?
 		return ({ HOME = HOME, SIMUL_FIXTURE = "1", XDG_CONFIG_HOME = "/tmp/ar-x/config" }) [n]
 	end)
-	check("a sandbox with a temp XDG_CONFIG_HOME uses it", temp ~= nil and temp.areas_file == "/tmp/ar-x/config/agent-areas/areas.json")
+	check("a sandbox with a temp XDG_CONFIG_HOME uses it", temp ~= nil and temp.areas_file == "/tmp/ar-x/config/simul/areas.json")
 end
 
 -- Seed entries from the older store.

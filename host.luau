@@ -2416,7 +2416,7 @@ local function layer_roots(): string
 	local ok, raw = pcall(tern.kv.get, "settings")
 	local setting = simul.settings(if ok then raw else nil).project_root
 	local roots = tern.getenv("SIMUL_ROOTS")
-	-- The areas (the agent-areas areas file's areas, lib/areas_editor.luau) when there are any.
+	-- The areas (Simul's areas file's areas, lib/areas_editor.luau) when there are any.
 	local ok_areas, areas = pcall(function()
 		return require("./lib/areas_editor").layer_roots(setting, roots)
 	end)

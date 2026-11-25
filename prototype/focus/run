@@ -14,16 +14,16 @@ export SIMUL_FIXTURE_EXPORT=1
 export SIMUL_FOCUS_LATE_S=${SIMUL_FOCUS_LATE_S:-12}
 export XDG_CONFIG_HOME=$XDG/config XDG_STATE_HOME=$XDG/state
 export PATH=$XDG_STATE_HOME/bin:$PATH
-FOCUS=$XDG_STATE_HOME/agent-areas/focus.json
+FOCUS=$XDG_STATE_HOME/simul/focus.json
 t() { "$SB" --front --plugin "$here" "$NAME" "$@"; }
 setup() {
-  mkdir -p "$XDG_CONFIG_HOME/agent-areas" "$XDG_STATE_HOME/bin"
+  mkdir -p "$XDG_CONFIG_HOME/simul" "$XDG_STATE_HOME/bin"
   cat >"$XDG_STATE_HOME/bin/sketchybar" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>"${0%/bin/sketchybar}/sketchybar.calls"
 SH
   chmod +x "$XDG_STATE_HOME/bin/sketchybar"
-  cat >"$XDG_CONFIG_HOME/agent-areas/areas.json" <<'JSON'
+  cat >"$XDG_CONFIG_HOME/simul/areas.json" <<'JSON'
 {
   "version": 1,
   "owner": "tools",

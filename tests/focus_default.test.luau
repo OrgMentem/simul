@@ -10,7 +10,7 @@ local areas_file = [[{"version":1,"owner":"tools","areas":[
  {"name":"home","paths":["~"]},
  {"name":"root","paths":["/"]}
 ],"editors":{"simul":{"seeded":1,"last":"pim"}}}]]
-local path = "/tmp/focus-default/agent-areas/areas.json"
+local path = "/tmp/focus-default/simul/areas.json"
 B.use({
  getenv = function(k) return ({HOME="/Users/fixture", XDG_CONFIG_HOME="/tmp/focus-default"})[k] end,
  fs = { exists=function(p) return p == path end, read=function(p) assert(p == path); return areas_file end },

@@ -322,7 +322,7 @@ function M.focus_path(getenv)
     if not home or home == "" then return nil end
     dir = home .. "/.local/state"
   end
-  return dir .. "/agent-areas/focus.json"
+  return dir .. "/simul/focus.json"
 end
 
 -- fs is the small native file API, also supplied by the tests.

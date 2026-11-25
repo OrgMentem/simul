@@ -69,7 +69,7 @@ function Sheets.last_row(count: number): number
 end
 
 -- Areas (0.98.0) is settings › Areas: the folders new projects go in, kept as
--- the areas of the agent-areas areas file (lib/areas_editor.luau draws it).
+-- the areas of Simul's areas file (lib/areas_editor.luau draws it).
 -- Focus maps each Focus to the areas it shows (lib/focus_ui.luau).
 Sheets.PAGES = { "General", "Replies", "Areas", "Focus" }
 

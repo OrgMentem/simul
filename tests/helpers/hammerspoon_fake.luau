@@ -11,7 +11,7 @@ return function(source, setting, attention, fail)
 	f.home = "/fixture/home"
 	f.a = "/fixture/home/Library/DoNotDisturb/DB/Assertions.json"
 	f.c = "/fixture/home/Library/DoNotDisturb/DB/ModeConfigurations.json"
-	f.output = "/fixture/state/agent-areas/focus.json"
+	f.output = "/fixture/state/simul/focus.json"
 	f.attention = "/fixture/state/simul/attention.json"
 	f.export_dir = "/fixture/state/simul"
 	f.dirs[f.export_dir] = true

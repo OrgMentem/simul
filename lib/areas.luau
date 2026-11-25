@@ -1,5 +1,5 @@
 --!strict
--- The agent-areas areas file (`~/@dev/agent-areas/CONTRACT.md`, version 1,
+-- Simul's areas file, in the agent-areas file format (`~/@dev/agent-areas/CONTRACT.md`, version 1,
 -- amendments 1–5): reading it, `which` for a path, the seed merge, and the
 -- changes Simul's editor makes. Pure: the file and the lock are
 -- lib/areas_file.luau's; the tests run every case of the contract's
@@ -7,7 +7,7 @@
 --
 -- An area is a name and its folders; the first folder is its projects folder, where
 -- Simul puts a new project of that area. The
--- areas file is a file Simul, the omp side and a user's scripts share, so a
+-- areas file is a file Simul and a user's own scripts may write, so a
 -- change keeps every key Simul does not own as it found it: Simul changes
 -- only area names, `paths`, `from`, `modes` and `editors.simul` (§5).
 

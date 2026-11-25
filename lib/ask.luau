@@ -880,8 +880,12 @@ end
 -- omp 19's open ask card in a pane, through `surface` (the window's
 -- `cx.session:surface` for that pane): one shallow read of `main` to find it,
 -- then a read of the card alone. Nil when there is none or a read failed.
+-- The shallow read takes as many nodes as Tern gives: a budget cuts `main`'s
+-- children from the end, where the card is, and a long session holds more
+-- than MAX_NODES of them (649 in one, 2026-11-25).
+local MAIN_TOP = { root = "main", depth = 1, nodes = 5000 }
 function Ask.read_card(surface: (opts: { [string]: any }) -> any): Read?
-	local ok, top = pcall(surface, { root = "main", depth = 1, nodes = Ask.MAX_NODES })
+	local ok, top = pcall(surface, MAIN_TOP)
 	local id = if ok then Ask.card_id(top) else nil
 	if id == nil then
 		return nil

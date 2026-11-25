@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.247.1
+
+- **A long session's ask shows on its card** (user, 2026-11-25: "why am
+  i getting 'answer in its pane' here"). `Ask.read_card` found omp 19's
+  ask card as the last top-level node of the pane's `main` region, but it
+  read `main` with a budget of `Ask.MAX_NODES` (600) nodes, and Tern cuts
+  a capped read's children from the end. The DRAG session held 649
+  top-level nodes, so the read stopped before the card, and the card said
+  `Answer in its pane`. The shallow read now asks for 5000 nodes, as
+  `lib/actions.luau` `MAIN_ROWS` does. Probed on the live DRAG pane: the
+  card was node 649 of 649 (`omp.ask.card`). A session with more than
+  5000 top-level nodes still shows `Answer in its pane`.
+
 ## Changes in 0.247.0
 
 A long prompt pastes and sends as it does in omp's own field (user,

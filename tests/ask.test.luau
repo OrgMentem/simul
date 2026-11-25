@@ -508,6 +508,20 @@ do
 	check("the card is found as the last node of `main`", Ask.card_id(main) == "v")
 	table.insert(main.main.c, { id = "w", k = "col", p = { role = "omp.assistant" } })
 	check("a node after it is not an open ask", Ask.card_id(main) == nil)
+	-- Tern cuts a read's children from the end at its node budget, and a long
+	-- session's `main` holds more top-level nodes than Ask.MAX_NODES.
+	local tail = json.decode((cards :: any).start)
+	local function surface(opts: { [string]: any }): any
+		if opts.root ~= "main" then
+			return tail
+		end
+		local kids = {}
+		for i = 1, math.min(649, opts.nodes - 1) do
+			table.insert(kids, { id = "n" .. i, k = "col", p = { role = if i == 649 then "omp.ask.card" else "omp.assistant" } })
+		end
+		return { main = { id = "main", k = "col", c = kids } }
+	end
+	check("the card is found past 600 transcript nodes", Ask.read_card(surface) ~= nil)
 
 	local function want(j: number, extra: any): any
 		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, own = "", text = "", notes = {}, labels = {} }

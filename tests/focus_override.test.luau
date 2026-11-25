@@ -110,3 +110,34 @@ for _,ending in {"mode","direct","follow","off","reload"} do
 	act("focus-choose")
 	check(ending.." Choose starts from current follow",Search.Focus.same(r.focus_view.areas,r.list.focus.view))
 end
+
+-- follow_focus off (0.233.0): All by default, no Follow Focus, and the
+-- Focus no longer ends All or Choose. The window sends view = nil and
+-- keeps the Focus's areas in `mapped`.
+local FC = require("../lib/focus_controls")
+r=roster(); r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
+r.focus_override={areas={"pim"}}; refresh()
+r.settings.follow_focus=false
+check("turning following off ends the override",Search.current(r,sample.now)==list and r.focus_override==nil)
+check("off starts at All with every agent",r.focus_view.kind=="all" and r.focus_view.areas==nil and r.focus_scope==list)
+check("off has no Follow Focus part",table.concat((FC.parts(r.focus_view)),",")=="all,choose")
+check("off refuses Follow Focus",not Search.Focus.change(r,"focus-follow"))
+r.list.focus={mode="Work",view=nil,mapped={"dev"},how="mode"}; refresh()
+check("off ignores the Focus's areas",r.focus_view.kind=="all" and r.focus_scope==list)
+act("focus-area","pim")
+check("off: a toggle starts Choose",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="dev,oss")
+act("focus-toggle-all")
+check("off: e goes to All and remembers Choose",r.focus_view.kind=="all" and table.concat(r.focus_override.before,",")=="dev,oss")
+act("focus-toggle-all")
+check("off: e comes back to that Choose, not to Follow Focus",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="dev,oss")
+r.list.focus={mode="Personal",view=nil,mapped={"pim"},how="mode"}; refresh()
+check("off: a Focus change keeps Choose",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="dev,oss")
+r.list.focus={view=nil,how="none"}; refresh()
+check("off: the Focus ending keeps Choose",r.focus_view.kind=="choose")
+r.list.focus={mode="Personal",view=nil,mapped={"pim"},how="mode"}; refresh()
+r.settings.follow_focus=true; Search.current(r,sample.now)
+check("back on ends Choose and follows the mapped areas before the next poll",r.focus_override==nil and r.focus_view.kind=="follow" and table.concat(r.focus_view.areas,",")=="pim")
+check("on: Follow Focus is a part again",table.concat((FC.parts(r.focus_view)),",")=="follow,all,choose")
+local simul = require("../simul")
+check("follow_focus is on by default; a stored false and a toggle turn it off",simul.settings(nil).follow_focus==true and simul.settings({}).follow_focus==true
+	and simul.settings({follow_focus=false}).follow_focus==false and simul.toggle(simul.settings({}),"follow_focus").follow_focus==false)

@@ -26,12 +26,12 @@ end
 -- design (dev/areas-focus-decisions.md 1; user, 2026-11-25: Sleep and Do
 -- Not Disturb are left out on purpose).
 function F.unresolved(view: any): boolean
-	return view.how == "domains" and view.file.view == nil and #(view.unknown or {}) > 0
+	return view.follow ~= false and view.how == "domains" and (view.file.mapped or view.file.view) == nil and #(view.unknown or {}) > 0
 end
 
 local function mode(view: any): any
 	if view.file.mode ~= nil then return Identity.mode_of(view.file.mode, view.file) end
-	local names = view.file.direct or view.file.view or {}
+	local names = view.file.direct or view.file.mapped or view.file.view or {}
 	local label = if #names > 3 then names[1] .. ", " .. names[2] .. " +" .. tostring(#names - 2) else table.concat(names, ", ")
 	return { name = label, tone = "neutral" }
 end
@@ -42,8 +42,10 @@ end
 
 -- Follow Focus always shows; with no Focus on it is dimmed (user,
 -- 2026-11-24: "yes show it dimmed when no focus is on"), and while it is
--- the choice every agent shows until a Focus comes on.
+-- the choice every agent shows until a Focus comes on. With follow_focus
+-- off it is no choice (lib/focus_view.luau).
 function F.parts(view: any): ({ string }, string)
+	if view.follow == false then return { "all", "choose" }, view.kind end
 	return { "follow", "all", "choose" }, view.kind
 end
 
@@ -100,12 +102,15 @@ local function dim_reason(view: any): string?
 end
 
 local function info(view: any, counts: any): { string }
-	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
+	local follow = view.follow ~= false
+	local reason = if not follow then nil
+		elseif view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
 		else nil
 	local out = {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
-		"With \"Choose\" you pick areas by hand until the Focus changes, you pick \"Follow Focus\", or Simul reloads.",
+		if follow then "With \"Choose\" you pick areas by hand until the Focus changes, you pick \"Follow Focus\", or Simul reloads."
+			else "Follow Focus is off, so Simul starts at \"All\". \"Choose\" keeps the areas you pick until Simul reloads.",
 	}
 	if #counts.areas == 0 then table.insert(out, "Add an area in Settings › Areas to get area rows.") end
 	return out

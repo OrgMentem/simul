@@ -190,5 +190,22 @@ assert(wire.focus.direct == nil and wire.focus.unknown == nil and wire.focus.how
 local fields = 0; for _ in wire.focus do fields += 1 end
 assert(fields == 2, "export focus remains exactly mode and view")
 print("ok   poll retains direct identity and unknown names only in roster transport")
+-- follow_focus off (0.233.0): the Focus is still read, but nothing follows it.
+focus_text = '{"version":1,"mode":"Work"}'
+F.poll(agents, io, locals)
+assert(table.concat(F.current.focus.view, ",") == "dev,oss", "on: the Focus's areas are the view")
+F.poll(agents, io, locals, true)
+local off = Model.read(build(true)).focus
+assert(off.mode == "Work" and off.view == nil, "off: the mode is read, the view is everything")
+assert(table.concat(off.mapped, ",") == "dev,oss", "off: the roster still gets what the Focus maps to")
+assert(export_on().focus.view == json.null, "off: the export shows every area")
+focus_text = '{"version":1,"mode":"Work","areas":["oss"]}'
+F.poll(agents, io, locals)
+assert(not F.matches(3) and #F.visible(agents) < 30, "on: an agent in dev alone is out of an oss view")
+F.poll(agents, io, locals, true)
+assert(F.matches(3) and #F.visible(agents) == 30, "off: jumps and notices see every agent")
+F.poll(agents, io, locals)
+assert(table.concat(F.current.focus.view, ",") == "oss" and not F.matches(3), "back on: the view returns at the next poll")
+print("ok   follow_focus off: mode still read, view nil in roster, export and jumps; mapped kept")
 Areas.which = which
 print("ok   area poll: first 30, quiet 0, render 0; linked worktree, remote host, areas file invalidation and merged rows")

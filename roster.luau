@@ -363,6 +363,7 @@ local function read_settings(raw: any): C.Settings
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
 		bar_hide = base.bar_hide,
+		follow_focus = base.follow_focus,
 		arrival_banner = base.arrival_banner,
 		tern_banners = base.tern_banners,
 		return_key = base.return_key,
@@ -404,7 +405,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
-		tostring(s.bar_hide), tostring(s.arrival_banner), tostring(s.tern_banners),
+		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),

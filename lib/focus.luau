@@ -159,6 +159,7 @@ local runtime_io: any = nil
 local focus_text: string? = nil
 local focus_blocked: string? = nil
 local focus_value: any = nil
+local focus_off = false
 local file_checked: string? = nil
 local file_valid = false
 local folder_cache: { [string]: { string } } = {}
@@ -179,8 +180,12 @@ function F.path(getenv: (string) -> string?): string?
 end
 
 -- The only production entry point that computes areas. Tests inject IO;
--- the runtime creates it on the first poll, never on a render.
-function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?)
+-- the runtime creates it on the first poll, never on a render. `off`: the
+-- follow_focus setting is off (Contracts.Settings). The Focus is still read
+-- for Settings › Focus, but `view` is nil, so the export, the jumps and
+-- the notices show every area; `mapped` keeps what the Focus maps to, so a
+-- roster that turns following on draws it before the next poll.
+function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: boolean?)
 	if io == nil then
 		if runtime_io == nil then runtime_io = Store.io() end
 		io = runtime_io
@@ -227,8 +232,8 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?)
 		text, blocked = Mac.read(io.fs, io.getenv)
 		if text ~= nil then source = "mac" end
 	end
-	if focus_value == nil or areas_file_changed or text ~= focus_text or blocked ~= focus_blocked then
-		focus_text, focus_blocked = text, blocked
+	if focus_value == nil or areas_file_changed or text ~= focus_text or blocked ~= focus_blocked or (off == true) ~= focus_off then
+		focus_text, focus_blocked, focus_off = text, blocked, off == true
 		local focus = Areas.focus(text, reg)
 		local raw = if text ~= nil then J.decode(text) else nil
 		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw, source = nil, nil end
@@ -247,7 +252,7 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?)
 			end
 		end
 		focus_value = {
-			mode = focus.mode, view = focus.view, how = focus.how,
+			mode = focus.mode, view = if off then nil else focus.view, mapped = focus.view, how = focus.how,
 			known = Areas.known(text), looks = Areas.looks(text),
 			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,

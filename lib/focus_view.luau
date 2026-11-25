@@ -36,10 +36,20 @@
 -- Choose restores it, or takes every areas file area when none was saved.
 -- The override's existing lifetime clears this memory too. Never keep a
 -- second view in ui, and never include no-area or stale areas file names.
+-- 2026-11-25 (0.233.0): the follow_focus setting (Contracts.Settings), on
+-- by default. Off, nil means All, "Follow Focus" is no choice, `e` swaps
+-- All and Choose (Choose takes the set All remembered), and the identity
+-- leaves out the Focus, so All and Choose last until a reload or the
+-- setting comes back on. Turning it on or off ends any override.
 local C = require("./contracts")
 local Areas = require("./areas")
 local Links = require("./links")
 local V = {}
+
+-- The follow_focus setting of this roster; nil reads as on.
+function V.following(roster: any): boolean
+	return roster.settings == nil or roster.settings.follow_focus ~= false
+end
 
 -- Called only by Search.refresh, before any roster projection.
 function V.resolve(roster: any)
@@ -50,15 +60,21 @@ function V.resolve(roster: any)
 		return
 	end
 	local file = list.focus
-	local parts = { if file.mode ~= nil then string.format("%q", file.mode) else "none", if file.direct ~= nil then "direct" else "mode" }
-	for _, name in file.direct or {} do table.insert(parts, string.format("%q", name)) end
-	local identity = table.concat(parts, "|")
+	local follow = V.following(roster)
+	local identity = "off"
+	if follow then
+		local parts = { if file.mode ~= nil then string.format("%q", file.mode) else "none", if file.direct ~= nil then "direct" else "mode" }
+		for _, name in file.direct or {} do table.insert(parts, string.format("%q", name)) end
+		identity = table.concat(parts, "|")
+	end
 	local previous = roster.focus_view
 	if previous ~= nil and previous.identity ~= identity then roster.focus_override = nil end
 	local override = roster.focus_override
-	local kind = if override == nil then "follow" elseif override.all then "all" else "choose"
-	local areas = if override == nil then file.view elseif override.all then nil else override.areas
-	roster.focus_view = { kind = kind, areas = areas, file = file, how = file.how, unknown = file.unknown, identity = identity }
+	local kind = if override == nil then (if follow then "follow" else "all") elseif override.all then "all" else "choose"
+	-- `mapped` comes from a window that reads the setting; an older one sends `view` alone.
+	local mapped = file.mapped or file.view
+	local areas = if override == nil then (if follow then mapped else nil) elseif override.all then nil else override.areas
+	roster.focus_view = { kind = kind, areas = areas, file = file, how = file.how, unknown = file.unknown, identity = identity, follow = follow }
 end
 
 function V.view(roster: any): { string }?
@@ -76,11 +92,14 @@ end
 function V.change(roster: any, act: string, name: string?): boolean
 	if roster.focus_view == nil then return false end
 	if act == "focus-follow" then
+		if not V.following(roster) then return false end
 		roster.focus_override = nil
 	elseif act == "focus-all" or (act == "focus-toggle-all" and roster.focus_view.kind ~= "all") then
 		local before = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
 		roster.focus_override = { all = true, before = if before ~= nil then table.clone(before) else nil }
 	elseif act == "focus-toggle-all" then
+		-- Off, nothing follows: `e` goes back to the areas All remembered.
+		if not V.following(roster) then return V.change(roster, "focus-choose") end
 		roster.focus_override = nil
 	elseif act == "focus-choose" then
 		local cache = roster.focus_folders

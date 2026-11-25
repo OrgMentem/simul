@@ -235,6 +235,7 @@ function Search.current(roster: any, now: number): C.List?
 	local list, ui = roster.list, roster.ui
 	if (list == nil or list.focus == nil) and roster.focus_view == nil and roster.focus_override == nil then return list end
 	if roster.focus_view == nil or roster.focus_view.file ~= (list and list.focus)
+		or roster.focus_view.follow ~= Search.Focus.following(roster)
 		or roster.focus_pin ~= Search.Focus.engaged(ui) or roster.focus_sheet ~= ui.sheet
 		or roster.focus_page_edit ~= (ui.page ~= nil and ui.page.edit ~= nil) then
 		Search.refresh(roster, roster.focus_raw_past or {}, roster.focus_raw_layers, now, false)

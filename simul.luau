@@ -1141,6 +1141,8 @@ export type Settings = {
 	-- 0.168.0: on the phone, Tern's own top bar goes while the roster is on
 	-- screen (base.css, root class `is-barless`); on by default since 0.169.0.
 	bar_hide: boolean,
+	-- 0.233.0 (Contracts.Settings): views follow the Focus; on by default.
+	follow_focus: boolean,
 	-- 0.173.0 (Contracts.Settings): Simul's arrival banner, and which of
 	-- Tern's agent banners show while the roster is focused (`hide`,
 	-- `fallback` or `show`; Contracts.CHOICES). 0.172.0's `banner_hide` reads
@@ -1160,7 +1162,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", start_budget = "32000" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1191,6 +1193,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
+	if type(raw.follow_focus) == "boolean" then
+		out.follow_focus = raw.follow_focus
+	end
 	if type(raw.arrival_banner) == "boolean" then
 		out.arrival_banner = raw.arrival_banner
 	end
@@ -1213,6 +1218,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.ask_marks = not settings.ask_marks
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
+	elseif name == "follow_focus" then
+		out.follow_focus = not settings.follow_focus
 	elseif name == "arrival_banner" then
 		out.arrival_banner = not settings.arrival_banner
 	end

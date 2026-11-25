@@ -172,6 +172,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
 	end
 	local from = if focus == nil then nil
+		elseif ctx.settings.follow_focus == false then "Follow Focus is off, so no view follows your Focus"
 		elseif focus.source == "mac" then "Follows this Mac's Focus"
 		elseif focus.source == "file" then "Follows the focus file" .. (if focus.by ~= nil then " from " .. focus.by else "")
 		elseif focus.blocked == "denied" then "Simul cannot read your Mac's Focus; info says how to fix it"

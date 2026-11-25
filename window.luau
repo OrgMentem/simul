@@ -1947,7 +1947,7 @@ local function poll_fixture(cx: WindowCx)
 		simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 		WModel.mark_reasons(list, turns_view, dialogs)
 	end
-	Cross.Focus.poll(list)
+	Cross.Focus.poll(list, nil, nil, settings.follow_focus == false)
 	agents = list
 	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
@@ -2174,7 +2174,7 @@ local function poll(cx: WindowCx)
 	if locals ~= nil then
 		for pane in parked_ids do locals[pane] = true end
 	end
-	Cross.Focus.poll(list, nil, locals)
+	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false)
 	agents = list
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)

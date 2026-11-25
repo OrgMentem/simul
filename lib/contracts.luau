@@ -35,6 +35,9 @@ end
 
 export type Focus = {
 	mode: string?, view: { string }?, how: string?,
+	-- The areas the Focus maps to, also while follow_focus is off (`view`
+	-- is then nil); nil means everything.
+	mapped: { string }?,
 	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
 	known_present: boolean?,
 	by: string?, at: number?,
@@ -47,6 +50,7 @@ export type Focus = {
 export type RosterFocus = {
 	kind: "follow" | "all" | "choose", areas: { string }?,
 	file: Focus, how: string?, unknown: { string }?,
+	follow: boolean, -- the follow_focus setting this view was resolved with
 }
 
 local function focus_strings(raw: any): { string }?
@@ -74,6 +78,7 @@ function Contracts.read_focus(raw: any): Focus?
 	return {
 		mode = if type(raw.mode) == "string" then raw.mode else nil,
 		view = focus_strings(raw.view),
+		mapped = focus_strings(raw.mapped),
 		how = if type(raw.how) == "string" then raw.how else nil,
 		known = focus_strings(raw.known), looks = looks,
 		known_present = raw.known_present == true,
@@ -93,6 +98,8 @@ function Contracts.focus_key(focus: Focus, full: boolean?): string
 	for _, name in focus.view or {} do table.insert(parts, string.format("%q", name)) end
 	if full then
 		table.insert(parts, "meta")
+		table.insert(parts, "mapped")
+		for _, name in focus.mapped or {} do table.insert(parts, string.format("%q", name)) end
 		table.insert(parts, string.format("%q", focus.how or ""))
 		table.insert(parts, string.format("%q", focus.by or ""))
 		table.insert(parts, tostring(focus.at))
@@ -1514,6 +1521,13 @@ export type Settings = {
 	-- then "works! make it default"); base.css, root class `is-barless`. On
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
+	-- Whether a roster starts at "Follow Focus" and the window's export and
+	-- jumps take the Focus's areas (0.233.0; user, 2026-11-25: "build the
+	-- follow mac focus setting, on by default"). Off: Simul still reads the
+	-- Focus for Settings › Focus, but no view follows it; a roster starts at
+	-- "All" and keeps "All" or "Choose" across Focus changes
+	-- (lib/focus_view.luau). Nil reads as on.
+	follow_focus: boolean?,
 	-- Which banners announce an agent while the roster is the focused pane of
 	-- the tab shown (0.173.0; user, 2026-11-19: "separate to two toggles, one
 	-- for simul and one for tern ... a no banner at all case (zen-like

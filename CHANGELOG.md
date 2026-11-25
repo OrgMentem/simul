@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.249.2
+
+- **A crew's member tabs show on a phone on its side** (user, 2026-11-26:
+  "yes fix the sideways one too"). At 500 px high or less the carousel lets
+  every part of the open card shrink (`.ar-card.cs-n0 > * { flex: 0 1
+  auto }`, carousel.css), and that rule beat the tab row's `flex: none`, so
+  the row shrank to its 4 px of padding and no tab showed. 0.248.7 did the
+  same. The tab row's rules now start with `.ar-card`, which outranks it;
+  the two short-layout rules for the row are one rule. Sandbox, crew of
+  ten at 874 × 402: the row is 28 px high, all ten tabs show, and a tap
+  on the seventh picks it. The row keeps its width at 1280 × 860, 760 ×
+  900, 390 × 844 and 480 × 450.
+
 ## Changes in 0.249.1
 
 Two faults a review of 0.249.0 found, both worse than 0.248.7:

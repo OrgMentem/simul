@@ -49,11 +49,12 @@ applies to a Focus that changed while Simul was reloading.
 ## Stop following the Focus
 
 The Areas menu offers **Stop following Focus** where following changes your
-view: when a Focus change ends your **All** or **Choose**, and while no Focus
-is on. Select it to turn following off. Your **All** or **Choose** comes back,
-or Simul starts at **All**. Focus changes then no longer change your view, and
-your choice stays when Simul reloads. Use `e` to switch between **All** and
-your last **Choose**.
+view: as soon as you pick **All** or **Choose** while you follow (the menu
+says that your pick lasts until your Focus changes), when a Focus change ends
+your **All** or **Choose**, and while no Focus is on. Select it to turn
+following off. Your **All** or **Choose** stays, or Simul starts at **All**.
+Focus changes then no longer change your view, and your choice stays when
+Simul reloads. Use `e` to switch between **All** and your last **Choose**.
 
 The eye's **Areas** tab always offers **Follow Focus**, **All** and **Choose**.
 Select **Follow Focus** to turn following on again. Following on or off

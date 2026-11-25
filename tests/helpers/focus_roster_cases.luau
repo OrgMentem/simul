@@ -892,6 +892,15 @@ function Cases.override_actions(R)
 		R.perform(off,"focus-follow",nil,nil,nil)
 		check("Follow Focus with following off turns it on and follows",off.settings.follow_focus==true
 			and off.focus_view~=nil and off.focus_view.kind=="follow" and off.focus_override==nil)
+		-- 0.244.0: Stop following Focus over a Choose picked while following
+		-- keeps that Choose, with following off.
+		H.values.settings={}
+		local keep=R.init(H.cx,nil); R.adopt(keep,scene("Work"),os.time())
+		R.perform(keep,"focus-area","dev",nil,nil)
+		local chosen=table.concat(keep.focus_view.areas,",")
+		R.perform(keep,"focus-stop",nil,nil,nil)
+		check("Stop following Focus keeps the Choose picked while following",keep.settings.follow_focus==false
+			and keep.focus_view~=nil and keep.focus_view.kind=="choose" and table.concat(keep.focus_view.areas,",")==chosen)
 		H.values.settings=before_settings
 	end
 	local settings=H.values.settings

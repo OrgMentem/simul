@@ -186,6 +186,9 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 	-- prototype/follow-focus): under the dimmed reason, and atop the rows
 	-- when a Focus change ended your All or Choose (its button gives that
 	-- view back). Both turn follow_focus off; Follow Focus turns it back on.
+	-- Since 0.244.0 also as soon as an All or Choose is picked while
+	-- following, quieter: it lasts only until the Focus changes, and the
+	-- button keeps it (user, 2026-11-25: "do the small focus fix").
 	-- Taps only: the keyboard cursor stays on the rows and Edit mapping.
 	local stop = "Stop following Focus"
 	if hint ~= nil then
@@ -196,6 +199,11 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 			U.text("ar-fc-et", if mode ~= nil then mode .. " came on, so the view follows it." else "Your Focus ended, so the view follows Focus again.", "t"),
 			control("stop", "ar-btn is-primary ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }, nil, plain),
 		}, "ended"))
+	elseif view.follow ~= false and view.kind ~= "follow" then
+		table.insert(rows, 1, U.div("ar-fc-ended", {
+			U.text("ar-fc-et", (if view.kind == "all" then "Every agent shows" else "Your areas show") .. " until your Focus changes.", "t"),
+			control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }, nil, plain),
+		}, "keep"))
 	end
 	local top = U.div("ar-fc-top", top_kids, "top")
 	local list = if plain then U.div("ar-fc-list", rows, "list") else U.keep_scroll("ar-fc-list", rows, "list", true)

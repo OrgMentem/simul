@@ -28,9 +28,11 @@ advice).
   always offers Follow Focus, All and Choose, and picking Follow Focus
   while following is off turns it back on. Before, Stop following Focus
   turned it off there, but only Settings turned it on, and the lens hid
-  Follow Focus while it was off. Stop following Focus still shows where
-  following changes your view (no Focus on, or a Focus change ended your
-  All or Choose).
+  Follow Focus while it was off. Stop following Focus shows where
+  following changes your view: as soon as you pick All or Choose while
+  you follow (the menu says it lasts until your Focus changes, and the
+  button keeps it), when a Focus change ended your All or Choose, and
+  while no Focus is on.
 - Two ways to a setting from where it acts: a failing start-budget check
   on a project's page has **Change the budget** (Settings › Projects), and
   an open card's quick replies menu starts with **Edit quick actions**

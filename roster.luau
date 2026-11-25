@@ -4887,9 +4887,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	-- "Stop following Focus" in the Areas menu (lib/focus_controls.luau):
 	-- follow_focus goes off, then the All or Choose a Focus change ended
-	-- comes back (Search.Focus.stop).
+	-- comes back (Search.Focus.stop), else the one picked while following.
 	if act == "focus-stop" then
-		local ended = roster.focus_ended
+		local ended = roster.focus_ended or (if roster.focus_override ~= nil then { override = roster.focus_override } else nil)
 		if roster.settings.follow_focus ~= false then toggle_setting(roster, "follow_focus") end
 		Search.current(roster, os.time())
 		Search.Focus.stop(roster, ended)

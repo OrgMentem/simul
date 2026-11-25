@@ -111,6 +111,11 @@ list.focus={mode="Work",view={"dev"},how="mode"}; r.list=list; r.settings={}; ct
 r.ui.search_open=nil; r.ui.focus_panel=nil; r.ui.layers_open=true
 check("no note while nothing ended",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
 Search.Focus.change(r,"focus-all"); ctx=refresh()
+-- 0.244.0: a pick while following lasts until the Focus changes, and the
+-- menu offers to keep it at once.
+local keep=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
+check("All while following says it lasts until the Focus changes, and its button stops following",#keep==1
+	and string.find(Fake.text(keep[1]),"until your Focus changes",1,true)~=nil and action(Fake.by_key(keep[1],"stop"))=="focus-stop")
 list.focus={mode="Personal",view={"pim"},how="mode"}; ctx=refresh()
 local ended=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("the note names the Focus that came on",#ended==1 and string.find(Fake.text(ended[1]),"Personal came on",1,true)~=nil)

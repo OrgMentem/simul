@@ -237,8 +237,8 @@ do
 	act("page-colour", "6")
 	local icon = tree(ctx)
 	local function last_key(t: any): string? local c = Fake.by_key(t, "appearance").c; return c[#c].p.key end
-	check("icon: the colours lead the twelve glyphs; the kind tabs stay at the foot", Fake.by_key(initial, "appearance").c[1].p.key == "colours"
-		and Fake.by_key(icon, "appearance").c[1].p.key == "colours" and #Fake.by_class(icon, "ar-pg-symbol") == 12
+	check("icon: the colours lead the twenty-four glyphs; the kind tabs stay at the foot", Fake.by_key(initial, "appearance").c[1].p.key == "colours"
+		and Fake.by_key(icon, "appearance").c[1].p.key == "colours" and #Fake.by_class(icon, "ar-pg-symbol") == 24
 		and last_key(initial) == "kinds" and last_key(icon) == "kinds")
 	check("icon: the header previews the glyph and colour, without saving", Fake.has_class(Fake.by_key(icon, "mark"), "is-c6")
 		and #Fake.by_class(Fake.by_key(icon, "mark"), "ar-mark-flask") == 1 and not ctx.settings.mark_icons and #writes == 0)

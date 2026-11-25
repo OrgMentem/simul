@@ -6,6 +6,10 @@ M.icons = {
 	{ "folder", "Folder" }, { "terminal", "Terminal" }, { "globe", "Globe" }, { "smartphone", "Phone" },
 	{ "server", "Server" }, { "database", "Database" }, { "cube", "Package" }, { "book", "Book" },
 	{ "pen", "Pen" }, { "wrench", "Wrench" }, { "flask", "Flask" }, { "star", "Star" },
+	-- 0.237.0: twelve more, none a glyph Simul uses for anything else (C13).
+	{ "bug", "Bug" }, { "rocket", "Rocket" }, { "brain", "Brain" }, { "lightbulb", "Idea" },
+	{ "chart", "Chart" }, { "shield", "Shield" }, { "puzzle", "Puzzle" }, { "cpu", "Chip" },
+	{ "laptop", "Laptop" }, { "camera", "Camera" }, { "mic", "Microphone" }, { "cart", "Cart" },
 }
 
 local known: { [string]: boolean } = {}

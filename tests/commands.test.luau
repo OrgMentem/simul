@@ -29,6 +29,7 @@ local function outcome(name: string, text: string, main: any, after: string?, do
 		previous = previous,
 		beside = beside == true,
 		working = Commands.working(dock),
+		handing_off = Commands.handing_off(dock),
 		opened = Commands.opened(layer),
 		settled = settled == true,
 	})
@@ -61,8 +62,9 @@ check("baseline: the newest row", Commands.baseline(tree("typed_before")) == "1u
 check("baseline: a read of every region", Commands.baseline({ main = tree("typed_before") }) == "1u")
 check("baseline: no transcript, none", Commands.baseline(nil) == nil and Commands.baseline({ id = "main", k = "col" }) == nil)
 
--- Unlike foreground compaction, handoff starts with a toast, not a dock
--- loader. Both spellings use omp's compaction errors and completion toast.
+-- omp 19.1 starts a handoff with a loader in its dock (its turn's label may
+-- come first); a start toast counts too. Both spellings use omp's compaction
+-- errors and completion toast.
 local function status(id, words)
 	return { id = id, k = "toast", p = { role = "omp.toast.status", text = words } }
 end
@@ -112,6 +114,24 @@ for _, text in { "/handoff keep the plan", "/compact handoff keep the plan" } do
 		receipt({ handed, complete }, "gone").state == "pending" and receipt({ started, handed, complete }, "gone").state == "pending")
 	local rebuilt = receipt({ handed, complete }, "gone", running.detail)
 	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == cut.detail)
+end
+
+-- omp 19.1's TUI handoff: no start toast, a dock loader while it writes the
+-- summary, then a redrawn transcript and "Compaction complete" (FAULTS,
+-- 2026-11-25: the card waited out its 300 s and said the handoff was not
+-- confirmed).
+do
+	local loader = { id = "dock", k = "col", c = {
+		{ id = "t", k = "row", p = { role = "omp.working.label" }, c = { { k = "text", p = { text = "Working…" } } } },
+		{ id = "l", k = "row", p = { role = "omp.loader" }, c = { { k = "text", p = { text = "Compacting context in the background… (esc to cancel)" } } } },
+	} }
+	check("handing_off: the loader behind a turn's label", Commands.handing_off(loader) and Commands.working(loader) == "Working…")
+	check("handing_off: a turn alone is not a handoff", not Commands.handing_off(tree("turn_dock")))
+	local base = { id = "base", k = "card" }
+	local writing = outcome("handoff", "/handoff", { k = "col", c = { base } }, "base", loader)
+	check("handoff: the dock loader is the start", writing.state == "pending" and writing.detail == "Compacting context in the background…", writing.detail)
+	local done = outcome("handoff", "/handoff", { k = "col", c = { status("end", "Compaction complete") } }, "base", nil, nil, true, false, writing.detail)
+	check("handoff: the redraw's completion toast ends it", done.state == "sent" and done.detail == "Compaction complete", done.detail)
 end
 
 -- /switch: a toast, its first sentence.

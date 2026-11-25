@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.248.6
+
+- **A `/handoff` sent from a card ends when omp finishes it** (user,
+  2026-11-25: FAULTS "finished a /handoff but simul didnt seem to
+  realise"; the card kept "omp is handing off the context", then said
+  delivery was not confirmed). Simul waited for a start toast,
+  "Compacting context in the background…". omp 19.1 shows no such toast:
+  it shows that text as a loader in its dock while it writes the summary
+  (`handleCompactCommand`), then draws the transcript again and toasts
+  "Compaction complete". The card never saw a start, so it waited out its
+  300 s. Now the dock's loader counts as the start, also behind a running
+  turn's own label, and the line above the field says it while omp works.
+- **Checks.** `tests/commands.test.luau`: the loader is the start behind a
+  turn's label, a turn alone is not, and the redraw's toast ends it.
+  Not checked against a live omp 19.1 dock in a sandbox: the loader's
+  role there (`omp.loader` or `omp.working.label`) is inferred from omp's
+  source.
+
 ## Changes in 0.248.5
 
 - **Several loose workers no longer squeeze a crew's title** (user,

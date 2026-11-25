@@ -327,13 +327,13 @@ function Commands.new_rows(tree: any, after: string?): ({ any }, boolean)
 	return out, rebuilt
 end
 
--- What omp shows while it works, from its dock: the loader of a handoff
--- ("Generating handoff…", its key hint left out) or the working label of a
--- turn ("Working…"). Nil when neither shows.
-function Commands.working(dock: any): string?
-	local found: string? = nil
+-- What omp shows while it works, from its dock: each loader ("Generating
+-- handoff…", its key hint left out) and working label ("Working…"), in the
+-- dock's order.
+local function labels(dock: any): { string }
+	local found: { string } = {}
 	local function walk(n: any, depth: number)
-		if found ~= nil or type(n) ~= "table" or depth > 16 then
+		if type(n) ~= "table" or depth > 16 or #found >= 4 then
 			return
 		end
 		local role = role_of(n)
@@ -341,7 +341,9 @@ function Commands.working(dock: any): string?
 			local said = text_of(n, Commands.TEXT)
 			-- "Generating handoff… (esc to cancel)" without its key hint.
 			said = string.match(said, "^(.-)%s*%(.*%)$") or said
-			found = if said ~= "" then said else nil
+			if said ~= "" then
+				table.insert(found, said)
+			end
 			return
 		end
 		if type(n.c) == "table" then
@@ -352,6 +354,28 @@ function Commands.working(dock: any): string?
 	end
 	walk(dock, 0)
 	return found
+end
+
+-- The dock's first label (`labels`), or nil when it shows none.
+function Commands.working(dock: any): string?
+	return labels(dock)[1]
+end
+
+-- omp 19.1 shows a handoff it runs as a loader in its dock while it writes
+-- the summary ("Compacting context in the background… (esc to cancel)":
+-- `handleCompactCommand` and its `backgroundCompaction`), beside the turn's
+-- own label when a turn runs. It shows no toast at the start; at the end it
+-- draws the transcript again and toasts "Compaction complete".
+local HANDOFF_PROGRESS = "Compacting context in the background…"
+
+-- Whether the dock shows a handoff omp is writing.
+function Commands.handing_off(dock: any): boolean
+	for _, said in labels(dock) do
+		if string.sub(said, 1, #HANDOFF_PROGRESS) == HANDOFF_PROGRESS then
+			return true
+		end
+	end
+	return false
 end
 
 -- What a command opened over omp's composer (the `layer` region): its title,
@@ -409,6 +433,7 @@ export type Look = {
 	-- names the command ("handing off", "Compaction failed").
 	beside: boolean,
 	working: string?, -- the dock's label (Commands.working)
+	handing_off: boolean?, -- the dock shows a handoff omp writes (Commands.handing_off)
 	opened: string?, -- what is open over the composer (Commands.opened)
 	-- The agent is not working and the send is SETTLE_S old: a command that
 	-- shows nothing has run.
@@ -434,14 +459,13 @@ local function names(words: string, name: string): boolean
 	return word ~= nil and string.find(string.lower(words), word, 1, true) ~= nil
 end
 
--- omp 19 starts both handoff commands with a status toast. The turn keeps
--- drawing its own rows and can even finish before the handoff does.
-local HANDOFF_PROGRESS = "Compacting context in the background…"
-
+-- A handoff starts with its dock loader (Commands.handing_off) or a status
+-- toast. The turn keeps drawing its own rows and can even finish before the
+-- handoff does.
 local function handoff_outcome(look: Look): Outcome
 	local divider: string? = nil
 	local complete = false
-	local started = look.previous == HANDOFF_PROGRESS
+	local started = look.previous == HANDOFF_PROGRESS or look.handing_off == true
 	for _, row in look.rows do
 		local role = role_of(row)
 		if role == "omp.notice.error" or role == "omp.notice.warning" then

@@ -1724,6 +1724,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 		previous = previous,
 		beside = command.beside == true,
 		working = Commands.working(dock),
+		handing_off = Commands.handing_off(dock),
 		opened = Commands.opened(layer),
 		settled = (agent == nil or agent.state ~= "working") and ctx.now - command.at >= Commands.SETTLE_S,
 	})

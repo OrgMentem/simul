@@ -116,22 +116,34 @@ for _, text in { "/handoff keep the plan", "/compact handoff keep the plan" } do
 	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == cut.detail)
 end
 
--- omp 19.1's TUI handoff: no start toast, a dock loader while it writes the
--- summary, then a redrawn transcript and "Compaction complete" (FAULTS,
--- 2026-11-25: the card waited out its 300 s and said the handoff was not
--- confirmed).
+-- omp 19's TUI handoff, as a sandbox omp 19.2.0 drew it (2026-11-26): no
+-- start toast; while it writes the summary the dock's `omp.working` row holds
+-- an `omp.working.label` "Compacting context in the background…" (Tern lists
+-- the agent idle); then a redrawn transcript (new ids) with an
+-- `omp.compaction` "Handed-off · 12K → 7.6K tokens" and the toast
+-- "Compaction complete". FAULTS, 2026-11-25: the card waited out its 300 s
+-- and said the handoff was not confirmed.
 do
-	local loader = { id = "dock", k = "col", c = {
-		{ id = "t", k = "row", p = { role = "omp.working.label" }, c = { { k = "text", p = { text = "Working…" } } } },
-		{ id = "l", k = "row", p = { role = "omp.loader" }, c = { { k = "text", p = { text = "Compacting context in the background… (esc to cancel)" } } } },
-	} }
-	check("handing_off: the loader behind a turn's label", Commands.handing_off(loader) and Commands.working(loader) == "Working…")
+	local function working(id, words)
+		return { id = id, k = "row", p = { role = "omp.working" }, c = {
+			{ k = "text", p = { role = "omp.working.sep", text = "·" } },
+			{ k = "shimmer", p = { role = "omp.working.label", text = words } },
+			{ k = "row", p = { role = "omp.working.stop" }, c = { { k = "text", p = { text = "Stop" } } } },
+		} }
+	end
+	local alone = { id = "dock", k = "col", c = { working("w", "Compacting context in the background…") } }
+	local beside = { id = "dock", k = "col", c = { working("t", "Working…"), working("w", "Compacting context in the background…") } }
+	check("handing_off: omp's label", Commands.handing_off(alone) and Commands.working(alone) == "Compacting context in the background…")
+	check("handing_off: the label behind a turn's", Commands.handing_off(beside) and Commands.working(beside) == "Working…")
 	check("handing_off: a turn alone is not a handoff", not Commands.handing_off(tree("turn_dock")))
+	check("handing_off: a foreground /compact is not a handoff",
+		not Commands.handing_off({ id = "dock", k = "col", c = { working("w", "Compacting context…") } }))
 	local base = { id = "base", k = "card" }
-	local writing = outcome("handoff", "/handoff", { k = "col", c = { base } }, "base", loader)
-	check("handoff: the dock loader is the start", writing.state == "pending" and writing.detail == "Compacting context in the background…", writing.detail)
-	local done = outcome("handoff", "/handoff", { k = "col", c = { status("end", "Compaction complete") } }, "base", nil, nil, true, false, writing.detail)
-	check("handoff: the redraw's completion toast ends it", done.state == "sent" and done.detail == "Compaction complete", done.detail)
+	local writing = outcome("handoff", "/handoff", { k = "col", c = { base } }, "base", alone)
+	check("handoff: the dock label is the start", writing.state == "pending" and writing.detail == "Compacting context in the background…", writing.detail)
+	local redrawn = { k = "col", c = { { id = "3~1", k = "col", p = { role = "omp.assistant" } }, divider("Handed-off"), status("5~1", "Compaction complete") } }
+	local done = outcome("handoff", "/handoff", redrawn, "base", nil, nil, true, false, writing.detail)
+	check("handoff: the redraw ends it with its token counts", done.state == "sent" and done.detail == "context handed off · 66K → 10K tokens", done.detail)
 end
 
 -- /switch: a toast, its first sentence.

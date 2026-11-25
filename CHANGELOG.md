@@ -63,11 +63,13 @@
   "Compaction complete". The card never saw a start, so it waited out its
   300 s. Now the dock's loader counts as the start, also behind a running
   turn's own label, and the line above the field says it while omp works.
-- **Checks.** `tests/commands.test.luau`: the loader is the start behind a
-  turn's label, a turn alone is not, and the redraw's toast ends it.
-  Not checked against a live omp 19.1 dock in a sandbox: the loader's
-  role there (`omp.loader` or `omp.working.label`) is inferred from omp's
-  source.
+- **Checks.** `tests/commands.test.luau`: the label is the start, also
+  behind a turn's label; a turn alone and a foreground `/compact` are not;
+  the redraw ends it. A sandbox probe with a real omp 19.2.0 (2026-11-26)
+  confirmed the dock shape: an `omp.working` row whose `omp.working.label`
+  reads "Compacting context in the background…", no start toast, Tern
+  listing the agent idle, then a redrawn transcript with a `Handed-off`
+  divider and "Compaction complete". The tests use that shape.
 
 ## Changes in 0.248.5
 

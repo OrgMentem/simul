@@ -361,11 +361,14 @@ function Commands.working(dock: any): string?
 	return labels(dock)[1]
 end
 
--- omp 19.1 shows a handoff it runs as a loader in its dock while it writes
--- the summary ("Compacting context in the background… (esc to cancel)":
--- `handleCompactCommand` and its `backgroundCompaction`), beside the turn's
--- own label when a turn runs. It shows no toast at the start; at the end it
--- draws the transcript again and toasts "Compaction complete".
+-- omp 19 shows a handoff it runs only in its dock while it writes the
+-- summary (`handleCompactCommand` and its `backgroundCompaction`): an
+-- `omp.working` row whose `omp.working.label` says "Compacting context in
+-- the background…" (sandbox omp 19.2.0, 2026-11-26; Tern lists the agent
+-- idle meanwhile). It shows no toast at the start; at the end it draws the
+-- transcript again, with the `omp.compaction` divider, and toasts
+-- "Compaction complete". A foreground /compact's label is "Compacting
+-- context…".
 local HANDOFF_PROGRESS = "Compacting context in the background…"
 
 -- Whether the dock shows a handoff omp is writing.

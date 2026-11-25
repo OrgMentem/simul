@@ -216,12 +216,14 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		}, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"
-	-- Its hold: the agents you left, then the lanes no tap reaches. Tern opens
-	-- the sheet's menu above the row and keeps the order given, so the lanes
-	-- come last, nearest the thumb, and the agents run oldest to newest, the
-	-- newest right above them (user, 2026-11-11: "current items near the
-	-- thumb, agents list above it"). An agent a tier's row already opens is
-	-- left out.
+	-- Its hold: the restart review of agents on an older omp, the agents you
+	-- left, then the lanes no tap reaches. Tern opens the sheet's menu above
+	-- the row and keeps the order given, so the lanes come last, nearest the
+	-- thumb, and the agents run oldest to newest, the newest right above them
+	-- (user, 2026-11-11: "current items near the thumb, agents list above
+	-- it"). An agent a tier's row already opens is left out. The restart row
+	-- sits on top, away from the thumb (user, 2026-11-25: on the agents
+	-- hold, not the projects hold).
 	local lanes = Row.lane_rows(ctx, counts, cur)
 	local held: { [string]: boolean } = {}
 	for _, row in lanes do
@@ -229,6 +231,10 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	end
 	local left = Row.left(ctx)
 	local hold: { any } = {}
+	local restart = Row.restart_row(ctx)
+	if restart ~= nil then
+		table.insert(hold, restart)
+	end
 	for i = #left, 1, -1 do
 		if not held[left[i].id] then
 			table.insert(hold, left[i])
@@ -240,17 +246,26 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "lane",
 		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else ""),
-		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and idle" else "idle") else ""),
+		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for more" else ""),
 		attrs = { ["aria-label"] = if agents then "Lanes: show " .. (if next_lane == "working" then "working" else "needs you") else "Agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
 	}, kids)
+end
+
+-- The restart review of agents on an older omp, for the lane toggle's hold.
+function Row.restart_row(ctx: C.ViewCtx): any?
+	local list = ctx.list
+	if list == nil or list.facts.outdated == 0 then
+		return nil
+	end
+	return { id = "sheet-restart", label = "Restart older omp", icon = "download", detail = tostring(list.facts.outdated) }
 end
 
 -- The view switch --------------------------------------------------------------------
 
 -- Its hold: what the header and its settings icon offer and the row has no
 -- room for: the note's windows (a closed one's row finds its agents),
--- settings and the restart review of agents on an older omp.
+-- settings and the thumb side.
 function Row.view_rows(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	for _, w in Top.note_windows(ctx) do
@@ -261,10 +276,6 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 		end
 	end
 	table.insert(rows, { id = "sheet-settings", label = "Settings", icon = "sliders" })
-	local list = ctx.list
-	if list ~= nil and list.facts.outdated > 0 then
-		table.insert(rows, { id = "sheet-restart", label = "Restart older omp", icon = "download", detail = tostring(list.facts.outdated) })
-	end
 	local other = if ctx.settings.thumb == "left" then "right" else "left"
 	table.insert(rows, { id = "row-thumb=" .. other, label = (if other == "right" then "Right" else "Left") .. " thumb", icon = "arrow-" .. other })
 	return rows

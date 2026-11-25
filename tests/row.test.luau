@@ -118,17 +118,17 @@ end
 -- thumb, and the layers in the projects view.
 do
 	local ctx = ctx_of()
-	check("the agents view: another window's need, settings, restart, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,sheet-restart,row-thumb=left", ids(Row.view_rows(ctx)))
-	local restart = Row.view_rows(ctx)[3]
-	check("the older omp row follows settings and gives the count", restart.label == "Restart older omp" and restart.icon == "download" and restart.detail == tostring(ctx.list.facts.outdated))
+	check("the agents view: another window's need, settings, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,row-thumb=left", ids(Row.view_rows(ctx)))
+	local restart = Row.restart_row(ctx)
+	check("the older omp row gives the count", restart ~= nil and restart.id == "sheet-restart" and restart.label == "Restart older omp" and restart.icon == "download" and restart.detail == tostring(ctx.list.facts.outdated))
 	check("the other window's row names it", Row.view_rows(ctx)[1].label == "Window 2: 1 needs you")
 	local left = ctx_of({ thumb = "left" })
 	check("with the left thumb it offers the right", string.find(ids(Row.view_rows(left)), "row-thumb=right", 1, true) ~= nil)
 	local calm = ctx_of()
 	calm.list.facts.others = { { window = "2", needs = 0, working = 1, idle = 0, bar = false } }
-	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,sheet-restart,row-thumb=left")
+	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
 	calm.list.facts.outdated = 0
-	check("no older omp means no restart row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
+	check("no older omp means no restart row", Row.restart_row(calm) == nil)
 	local projects = ctx_of({ view = "projects", layers = { git = true } })
 	check("the projects view adds no layer rows: the floating button has them", string.find(ids(Row.view_rows(projects)), "layer=", 1, true) == nil, ids(Row.view_rows(projects)))
 end
@@ -203,11 +203,11 @@ do
 	-- its own would fire as well, and a hold would focus the field too.
 	check("＋ is the form's search field over the button: no click, no hold", new.p.actions == nil and Fake.path(U.div("", { row }, "main"), "main.row.plus.new.field.editor") ~= nil and New.ROW == "main.app.row.plus.new.field.editor")
 	local hold = Fake.by_key(row, "lane").p.actions.hold
-	check("the lane toggle's hold: the agents you left oldest first, then idle", hold ~= nil and ids(hold) == "row-open=108,row-open=105,lane=idle", if hold ~= nil then ids(hold) else "no hold")
+	check("the lane toggle's hold: the older omp review, the agents you left oldest first, then idle", hold ~= nil and ids(hold) == "sheet-restart,row-open=108,row-open=105,lane=idle", if hold ~= nil then ids(hold) else "no hold")
 	local warm = ctx_of({ recent = { 109, 105 } })
 	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
 	local tiers = Fake.by_key(Row.render(warm), "lane").p.actions.hold
-	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "row-open=105,row-open=109,row-open=108", if tiers ~= nil then ids(tiers) else "no hold")
+	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "sheet-restart,row-open=105,row-open=109,row-open=108", if tiers ~= nil then ids(tiers) else "no hold")
 	-- Working's half: Tern's spinner while agents work and you look elsewhere,
 	-- the starburst held still when none work, its word when you are on it.
 	local function working_half(ctx): any

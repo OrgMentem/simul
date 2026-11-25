@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.248.2
+
+A lead that waits on the worker it just spawned waits in Working again
+(user, 2026-11-25: PENTST's crew card sat in Needs you while its worker
+ran the scan PENTST waited on).
+
+- **A spawn's link no longer closes before the worker exists.** The lead's
+  hand can reach the host before the new pane's omp writes its feed. On
+  that poll the receiver had no facts, the link closed, and `Links.prepare`
+  still marked its id known, so the link stayed shut for the rest of the
+  lead's turn and the lead fell back to Needs you. A hand to a pane with no
+  facts is now not marked known; the next poll opens the link.
+- A lead caught by the old build stays in Needs you until its turn ends:
+  its ledger already holds the id.
+- Regression test in `tests/links.test.luau`; it fails on 0.248.1.
+
 ## Changes in 0.248.1
 
 The phone drags too (user, 2026-11-25: "actually, the iOS darg support is

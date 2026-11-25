@@ -307,6 +307,21 @@ do
 	check("fresh objects cannot resurrect a closed id", #L.read(reloaded) == 0 and reloaded.turns["1"].known["one-way"] == 20)
 end
 
+-- A spawn's hand can reach the ledger before the new pane's omp writes its
+-- feed (user, 2026-11-25: PENTST's crew sat in needs you while its worker
+-- ran the scan it waited on). The poll without the receiver must not close
+-- the id for the rest of the lead's turn.
+do
+	local hand = { to = 2, at = 20, id = "spawn", expects_reply = true, delivered = true }
+	local early = step({ [1] = agent(1, "idle", 10, "LEAD", { hand }, "awaits") }, nil, 21)
+	check("a hand to a pane with no facts yet stays unknown", #L.read(early) == 0 and (early.turns["1"].known == nil or early.turns["1"].known.spawn == nil))
+	local agents = { agent(1, "idle", 10, "LEAD", { hand }, "awaits"), spawned(agent(2, "working", 22, "WORKER"), 1) }
+	agents[2].prompt_env = envelope("spawn", 1, true)
+	local saved, placed, list = step(agents, early, 30)
+	check("the spawned worker opens the edge once it shows up", exact(saved, "spawn") ~= nil and placed[1].lane == "working" and placed[1].under == 2)
+	check("the crew waits in working, not needs you", #list.crews == 1 and list.crews[1].lane == "working")
+end
+
 -- Old senders still use title/time matching beside envelope-aware senders.
 do
 	local agents = {

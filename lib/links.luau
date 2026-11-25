@@ -471,7 +471,11 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 					closed[h.id] = true
 					continue
 				end
-				known[h.id] = h.at
+				-- A receiver with no facts yet (a pane `spawn` just opened, whose
+				-- omp has not written its feed) closes the edge in reconcile only
+				-- until it shows up: knowing the id now would keep the edge shut for
+				-- the sender's whole turn, and the waiting lead in needs you.
+				if agents[h.to] ~= nil then known[h.id] = h.at end
 			end
 			table.insert(candidates, { from = pane, to = h.to, at = h.at, awaits = false, id = h.id })
 		end

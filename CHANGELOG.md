@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.252.1
+
+- **The feed sends omp's model and thinking keys again under omp 19.2**
+  (`tern-radar-feed: keybindings failed` in `~/.omp/logs` since omp
+  19.2.0, 2026-11-25). omp 19.2.0 removed `@oh-my-pi/pi-tui/keybindings`;
+  the feed now reads `getKeybindings().keysFor(id)` from
+  `@oh-my-pi/pi-coding-agent/config/keybindings/keybindings`, so the feed
+  has `keys` again (it had none since omp 19.2.0). Probed on omp 19.2.1:
+  `ctrl+p`, `shift+ctrl+p`, `shift+tab`.
+
 ## Changes in 0.252.0
 
 - **Run shell code without leaving the card.** Review the command, then use

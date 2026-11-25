@@ -1246,11 +1246,11 @@ function watchSettings(pi: FeedApi): void {
 	}).catch(err => report(pi, "settings registry", err));
 	// omp reads its keybindings once, when the TUI starts (it has no reload
 	// on a file change), so these are the keys this omp answers to.
-	import("@oh-my-pi/pi-tui/keybindings").then((keybindings: { getKeybindings(): { getKeys(id: string): unknown } }) => {
+	import("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings").then((keybindings: { getKeybindings(): { keysFor(id: string): unknown } }) => {
 		const live = keybindings.getKeybindings();
 		const keys = {} as Keys;
 		for (const [name, id] of Object.entries(KEY_IDS) as Array<[keyof Keys, string]>) {
-			const list = live.getKeys(id);
+			const list = live.keysFor(id);
 			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string").slice(0, 8) : [];
 		}
 		// An omp without the TUI's bindings (rpc) has none of the three.

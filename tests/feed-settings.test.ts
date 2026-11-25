@@ -30,7 +30,7 @@ mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 		};
 	},
 }));
-mock.module("@oh-my-pi/pi-tui/keybindings", () => ({ getKeybindings: () => ({ getKeys: () => [] }) }));
+mock.module("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings", () => ({ getKeybindings: () => ({ keysFor: () => [] }) }));
 let usage = { tokens: 460000, contextWindow: 1000000, percent: 46, thresholds: { warn: 0.1, bad: 0.45 } };
 let reads = 0, serial = 0;
 const timers = new Map<number, { fn: () => void; ms: number }>();

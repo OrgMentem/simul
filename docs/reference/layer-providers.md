@@ -289,18 +289,18 @@ the end of their line.
 | --- | --- |
 | `actions` | Buttons on the layer's card header in cards by layer. |
 | `dirs.*.actions` | Buttons at the end of the folder's line. |
-| `dirs.*.tap` | One action for the folder's row on a project card, its header widget and its line in cards by layer. |
+| `dirs.*.tap` | One action for the folder's row on a project card, its header widget and its line in cards by layer (except the project's name, which opens the project page). |
 | `dirs.*.items` | Lines under the folder, in order. Select **N more** to read past the first eight. |
 | `items[].text` | The line's text. Required. |
 | `items[].key` | The item's name. Keep it the same while the item stands. Default: the text. Simul drops later items with the same key. |
 | `items[].sub` | A second line. |
 | `items[].tone` | `bad`, `warn`, `accent` or `strong`. |
 | `items[].actions` | Buttons at the end of the item's line. |
-| `items[].tap` | One action for the item's line. The item does not inherit the folder's tap. |
+| `items[].tap` | One action for the item's line. The item does not inherit the folder's tap: without its own, the item does nothing. |
 
 Use `tap` to run an action without adding a button. Its `label` sets the
-line's tooltip. Without a label, the tooltip describes the action. A line
-with no valid `tap` opens the project page.
+line's tooltip. Without a label, the tooltip describes the action. A row or
+line with no valid `tap` does nothing.
 If a new answer changes a tap without a `key`, Simul ignores clicks from the old line.
 
 Each action has a `kind`:

@@ -41,9 +41,9 @@ local cols = Facts.columns({
 	recent_s = 30 * 86400,
 })
 local rows: { LayerCards.Row } = {
-	{ cwd = "/w/a", name = "a", act = "page-open=a" },
-	{ cwd = "/w/b", name = "b", act = "page-open=b" },
-	{ cwd = "/r/fresh", name = "fresh", act = "page-open=fresh" },
+	{ cwd = "/w/a", name = "a", page = "page-open=a" },
+	{ cwd = "/w/b", name = "b", page = "page-open=b" },
+	{ cwd = "/r/fresh", name = "fresh", page = "page-open=fresh" },
 }
 local function bits(cell: Facts.Cell): { any }
 	local out = {}
@@ -55,13 +55,22 @@ local root = U.div("root", LayerCards.render(ctx, cols, rows, 3, bits) :: { any 
 local forge = Fake.by_key(root, "l-forge") :: Fake.Node
 local git = Fake.by_key(root, "l-git") :: Fake.Node
 check("a card per layer with facts", forge ~= nil and git ~= nil)
+-- Each line's project, as its name's tap: the project's page.
 local function lines(card: Fake.Node): { string }
 	local out = {}
-	for _, n in Fake.by_class(card, "ar-lline") do table.insert(out, Fake.act(n) or "") end
+	for _, n in Fake.by_class(card, "ar-lline") do table.insert(out, Fake.act(Fake.by_key(n, "name") :: Fake.Node) or "") end
+	return out
+end
+-- What a tap on the rest of each line does: the layer's own act, or nothing.
+local function taps(card: Fake.Node): { string }
+	local out = {}
+	for _, n in Fake.by_class(card, "ar-lline") do table.insert(out, Fake.act(n) or "-") end
 	return out
 end
 check("forge: the PR folder is a line; issues alone are quiet", table.concat(lines(forge), ",") == "page-open=b" and Fake.text(Fake.by_key(forge, "quiet") :: Fake.Node):find("1 quiet", 1, true) ~= nil)
-check("git: a repository project's line opens its project page", table.concat(lines(git), ",") == "page-open=fresh")
+check("forge: a line with no act of its own does nothing, and draws no hover", table.concat(taps(forge), ",") == "-" and #Fake.by_class(forge, "is-still") == 1)
+check("git: a line's name opens its project page; the line opens the git block",
+	table.concat(lines(git), ",") == "page-open=fresh" and table.concat(taps(git), ",") == "git=/r/fresh" and #Fake.by_class(git, "is-still") == 0)
 check("the head counts every folder with facts", Fake.text(Fake.by_key(forge, "head") :: Fake.Node):find("2", 1, true) ~= nil)
 check("no layer on: nothing to draw", LayerCards.render(ctx, {}, rows, 3, bits) == nil)
 
@@ -80,10 +89,10 @@ do
 	local ids, acts = {}, {}
 	for _, s in LayerCards.stops do
 		table.insert(ids, s.file)
-		table.insert(acts, s.act)
+		table.insert(acts, s.act or "-")
 	end
 	check("stops: one per loud line, in the cards' order, quiet folders left out",
-		table.concat(ids, ",") == "layer:forge:/w/b,layer:git:/r/fresh" and table.concat(acts, ",") == "page-open=b,page-open=fresh", table.concat(ids, ","))
+		table.concat(ids, ",") == "layer:forge:/w/b,layer:git:/r/fresh" and table.concat(acts, ",") == "-,git=/r/fresh", table.concat(ids, ","))
 	local path = LayerCards.stops[1].path
 	check("stops: the path names the line's node under its card", string.find(path, "%.l%-forge%." .. Shapes.folder_key("/w/b") .. "$") ~= nil, path)
 	check("stops: a folder with dots keeps a path without them", string.find(Shapes.folder_key("/a.b/c"), ".", 1, true) == nil)
@@ -196,8 +205,8 @@ do
 		area = function(cwd: string): string? return area[cwd] end,
 	})
 	local grouped: { LayerCards.Row } = {
-		{ cwd = "/w/a", name = "a", act = "page-open=a", group = "dev" },
-		{ cwd = "/w/b", name = "b", act = "page-open=b", group = "ops" },
+		{ cwd = "/w/a", name = "a", page = "page-open=a", group = "dev" },
+		{ cwd = "/w/b", name = "b", page = "page-open=b", group = "ops" },
 	}
 	local drawn = U.div("root", LayerCards.render({ settings = {}, logos = {}, ui = { layer_views = { health = { shape = "list" } } } } :: any, hcols, grouped, 3, bits) :: { any }, "projects")
 	local health = Fake.by_key(drawn, "l-health") :: Fake.Node
@@ -233,7 +242,7 @@ do
 	local items = {}
 	for i = 1, 13 do table.insert(items, { key = tostring(i), text = tostring(i) }) end
 	local function draw(ui: any, cwd: string): any
-		return U.div("root", Shapes.items({ id = "tasks" } :: any, cwd, { items = items } :: any, "open", ui))
+		return U.div("root", Shapes.items({ id = "tasks" } :: any, cwd, { items = items } :: any, ui))
 	end
 	local state = {}
 	local folder = "/work/a:b=c"
@@ -275,8 +284,8 @@ do
 		short_age = function(t: number): string return tostring(t) end, carded = function(): boolean return true end,
 	})
 	local sorted_rows: { LayerCards.Row } = {
-		{ cwd = "/w/a", name = "a", act = "page-open=a", sorted = 2 },
-		{ cwd = "/w/b", name = "b", act = "page-open=b", sorted = 1 },
+		{ cwd = "/w/a", name = "a", page = "page-open=a", sorted = 2 },
+		{ cwd = "/w/b", name = "b", page = "page-open=b", sorted = 1 },
 	}
 	local function order(pick: any): string
 		local c = { settings = {}, logos = {}, ui = { vm_lines = { forge = pick } } } :: any

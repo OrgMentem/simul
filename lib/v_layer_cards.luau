@@ -30,31 +30,33 @@ LayerCards.where = {} :: { [string]: string }
 
 -- The j/k stops of the last render, card by card in the layers' order
 -- (inside a card its lines as drawn, the quiet line none):
--- the cursor id (Shapes.stop_id), the node to reveal and the line's act.
+-- the cursor id (Shapes.stop_id), the node to reveal and the line's act
+-- (nil: ⏎ does nothing).
 -- A table's rows reveal the table, which keeps its selected row in view.
-export type Stop = { file: string, path: string, act: string }
+export type Stop = { file: string, path: string, act: string? }
 LayerCards.stops = {} :: { Stop }
 
 -- One row of the table: a folder, the name its tile and label come from,
--- what a tap on its line does, its area while the view groups by area
--- (`group`; dev/composable-projects-view.md row 19), and its place among
--- the project cards with their sort (`sorted`; only while a card's lines
--- go by Project order, lib/line_order.luau).
-export type Row = { cwd: string, name: string, act: string, group: string?, sorted: number? }
+-- what a tap on its name does (`page`: the project's page), its area while
+-- the view groups by area (`group`; dev/composable-projects-view.md row
+-- 19), and its place among the project cards with their sort (`sorted`;
+-- only while a card's lines go by Project order, lib/line_order.luau).
+export type Row = { cwd: string, name: string, page: string, group: string?, sorted: number? }
 
 local HEIGHT = { head = 41, line = 28, gap = 14, item = 30, group = 26, legend = 20 }
 
 -- A stop before its card has its place: its id, act and path below the card.
-type CardStop = { file: string, act: string, suffix: string }
+type CardStop = { file: string, act: string?, suffix: string }
 
--- A folder's line: its tile and name, then the cell's facts as cards by
--- project draw them on the layer's own row (Shapes.facts).
+-- A folder's line: its tile and name (a tap opens the project's page), then
+-- the cell's facts as cards by project draw them on the layer's own row
+-- (Shapes.facts). The rest of the line does the cell's own act, or nothing.
 local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any, number)
 	local label = C.project_label(ctx.settings, row.name)
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
-	table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = if cell.tap then cell.title else label, key = "name" }))
+	table.insert(kids, Shapes.name(row, label))
 	-- Keep the source's status (for example "Probe failed") with a line
 	-- that still needs attention but has none of the picked values.
 	if #cell.bits == 0 and cell.own ~= nil and #cell.own > 0 then
@@ -67,8 +69,9 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local acts = Shapes.actions(col, row.cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, row.cwd)
-	local items = Shapes.items(col, row.cwd, cell, row.act, ctx.ui)
-	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = { click = (cell.tap and cell.act) or row.act } }, kids)
+	local items = Shapes.items(col, row.cwd, cell, ctx.ui)
+	local act = cell.act
+	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else ""), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = if act ~= nil then { click = act } else nil }, kids)
 	if #items == 0 then return node, HEIGHT.line end
 	table.insert(items, 1, node)
 	return U.div("ar-lblock", items, Shapes.folder_key(row.cwd)), HEIGHT.line + (#items - 1) * HEIGHT.item
@@ -185,7 +188,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 			height += HEIGHT.group
 		end
 		for _, l in run.lines do
-			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = (l.cell.tap and l.cell.act) or by[l.cwd].act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
+			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = l.cell.act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
 		end
 		if view.shape == "list" then
 			for _, l in run.lines do

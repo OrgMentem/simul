@@ -243,7 +243,7 @@ function Cases.layer_taps(R)
 		local record = r.outbox[#r.outbox]
 		check(pivot .. ": item tap requests its file", record.act == "open-file" and record.payload.path == "/tmp/report")
 		local details = Fake.by_key(Fake.by_key(root, "i-Details"), "b")
-		check(pivot .. ": item without tap does not inherit folder tap", Fake.act(details) == "page-open=ledger-app")
+		check(pivot .. ": item without tap does not inherit folder tap", Fake.act(details) == nil)
 		r.ui.cursor_file = "layer:" .. id .. ":" .. cwd
 		R.perform(r, "stop-go")
 		draft()

@@ -21,8 +21,15 @@ local U = require("./ui")
 
 local Shapes = {}
 
--- A folder's row as the layer card draws it (lib/v_layer_cards.luau Row).
-export type Row = { cwd: string, name: string, act: string }
+-- A folder's row as the layer card draws it (lib/v_layer_cards.luau Row):
+-- `page` opens the project's page from the folder's name.
+export type Row = { cwd: string, name: string, page: string }
+
+-- A folder's name on its line in cards by layer: a tap opens the project's
+-- page. The rest of the line does the layer's own act, or nothing.
+function Shapes.name(row: Row, label: string): any
+	return U.el("span", { class = "ar-pname is-go", text = label, title = label, key = "name", actions = { click = row.page } })
+end
 
 local function ui(): any
 	return (tern :: any).ui
@@ -222,8 +229,10 @@ function Shapes.visible_items(id: string, cwd: string, count: number, ui_state: 
 end
 
 -- A cell's items, each a line under its folder: its text and second line,
--- then its buttons. Without its own tap, the item keeps the original `act`.
-function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: string, ui_state: any): { any }
+-- then its buttons. Without its own tap, the item does the folder's plain
+-- act (never the folder's tap), else nothing.
+function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state: any): { any }
+	local act = if cell.tap then nil else cell.act
 	local out: { any } = {}
 	local items = cell.items
 	if items == nil then return out end
@@ -234,7 +243,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, act: str
 		local click = if tap then LayerAct.tap_id(col.id, cwd, item.key, tap) else act
 		local title = (tap and tap.title) or item.text .. (if item.sub ~= nil then "\n" .. item.sub else "")
 		local kids: { any } = {
-			U.el("span", { class = "ar-litem-b", key = "b", title = title, actions = { click = click } }, {
+			U.el("span", { class = "ar-litem-b", key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
 				U.text("ar-litem-t", item.text, "t"),
 				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
 			}),
@@ -373,7 +382,7 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 			end
 		end
 		local stop = Shapes.stop_id(col.id, l.cwd)
-		local act = (l.cell.tap and l.cell.act) or row.act
+		local act = l.cell.act or ""
 		-- A native select event carries only its row id. Keep both the stop
 		-- and the action we drew; either string can contain punctuation.
 		local id = tostring(#stop) .. ":" .. stop .. act
@@ -415,7 +424,7 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		local kids: { any } = {}
 		local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 		if tile ~= nil then table.insert(kids, tile) end
-		table.insert(kids, U.el("span", { class = "ar-pname", text = label, title = if l.cell.tap then l.cell.title else label, key = "name" }))
+		table.insert(kids, Shapes.name(row, label))
 		if c.stack ~= nil then
 			table.insert(kids, Shapes.stacked(col, c, l.cell.vals or {}, hi))
 		else
@@ -425,7 +434,8 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		end
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))
 		local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, l.cwd)
-		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = { click = (l.cell.tap and l.cell.act) or row.act } }, kids))
+		local act = l.cell.act
+		table.insert(out, U.el("div", { class = "ar-prow ar-lline ar-lbar" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else ""), key = Shapes.folder_key(l.cwd), title = l.cell.title, actions = if act ~= nil then { click = act } else nil }, kids))
 	end
 	return out
 end

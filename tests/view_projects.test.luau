@@ -1144,10 +1144,12 @@ do
 		local ids, acts = {}, {}
 		for _, entry in Projects.order(ctx) do
 			table.insert(ids, entry.file or tostring(entry.pane))
-			if entry.act ~= nil then table.insert(acts, entry.act) end
+			if entry.file ~= nil then table.insert(acts, entry.act or "-") end
 		end
 		check("layers: a card's rows are stops after its agents", table.concat(ids, ",") == "1,layer:tracker:/work/alpha,layer:forge:/work/alpha", table.concat(ids, ","))
-		check("layers: ⏎ on a row opens the project's page", table.concat(acts, ",") == "page-open=alpha,page-open=alpha")
+		check("layers: a row with no act of its own does nothing, tapped or under ⏎", table.concat(acts, ",") == "-,-"
+			and Fake.act(row_of("tracker") :: Fake.Node) == nil and Fake.act(row_of("forge") :: Fake.Node) == nil
+			and Fake.has_class(row_of("forge") :: Fake.Node, "is-still"), table.concat(acts, ","))
 		ctx.ui.cursor_file = "layer:tracker:/work/alpha"
 		ctx.ui.cursor_keys = true
 		check("layers: the cursor's row draws as the cursor", Fake.has_class(row_of("tracker") :: Fake.Node, "is-cursor") and not Fake.has_class(row_of("forge") :: Fake.Node, "is-cursor"))
@@ -1267,7 +1269,7 @@ do
 	ctx.ui.vm_lines = { forge = { key = "project" } }
 	local lines = Fake.by_class(assert(Fake.by_key(tree(ctx), "l-forge")), "ar-lline")
 	check("Project order ranks the displayed project, not the first sorted project with its folder",
-		#lines == 2 and Fake.act(lines[1]) == "page-open=middle" and Fake.act(lines[2]) == "page-open=alpha")
+		#lines == 2 and Fake.act(Fake.by_key(lines[1], "name")) == "page-open=middle" and Fake.act(Fake.by_key(lines[2], "name")) == "page-open=alpha")
 	ctx.layers.forge = {}
 	ctx.ui.search = { text = "alpha", cursor = 5 }
 	ctx.matched_projects = { alpha = { alpha } }

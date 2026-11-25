@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.242.0
+
+A layer's row does that layer's action, or nothing (user, 2026-11-25:
+"tapping a row opens project config, but thats not helpful. id rather no
+action, or a layer-specific action").
+
+- **On a project card, a layer's row no longer opens the project page.**
+  Git's row still opens the Git block, and a provider's `tap` still runs.
+  Forge and any other layer without an action of its own do nothing, and
+  their rows no longer light up under the pointer. `⏎` on such a row does
+  nothing too. The header's mark and name still open the page.
+- **A layer's header widget** follows the same rule: its own act, or
+  nothing.
+- **In cards by layer, the project's name opens the page.** The rest of
+  the line does the layer's action (Git's line now opens the Git block, as
+  its row does), or nothing. A table row does the layer's action only.
+- **An item without its own `tap` does nothing**; before, it opened the
+  project page.
+
 ## Changes in 0.241.0
 
 Restart older omp moves to the agents' hold (user, 2026-11-25:

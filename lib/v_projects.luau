@@ -270,10 +270,13 @@ Projects.bit_nodes = bit_nodes
 Projects.column = column
 Projects.sort_columns = function(ctx: C.ViewCtx): { Facts.Column } return columns(ctx) end -- lib/project_sort.luau
 
-local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string, name: string): any
-	local act = cell.act or (if Layers.valid_id(col.id) then "page-open=" .. name else nil)
+-- A layer's header widget does what its row does: the layer's own act, or
+-- nothing (user, 2026-11-25: a row that opened the project's page "is not
+-- helpful"). The project's page opens from the header's tile and name.
+local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string): any
+	local act = cell.act
 	return U.el("span", {
-		class = "ar-hwidget" .. (if cell.act ~= nil and cell.tap == nil then " is-go" else ""),
+		class = "ar-hwidget" .. (if act ~= nil and cell.tap == nil then " is-go" else ""),
 		key = prefix .. col.id,
 		title = if cell.tap then cell.title else col.label .. ": " .. cell.title,
 		actions = if act ~= nil then { click = act } else nil,
@@ -323,10 +326,10 @@ local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?
 		local bits = cell.head
 		if bits == nil or #bits == 0 then continue end
 		local shown = math.clamp(HEAD_FACTS - count, 0, #bits)
-		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-", name)) end
+		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-")) end
 		if open and shown < #bits then
 			if rest == nil then rest = {} end
-			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-", name))
+			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-"))
 		end
 		count += #bits
 	end
@@ -368,16 +371,11 @@ local function sections(cwd: string?, ctx: C.ViewCtx): { Section }
 	return out
 end
 
--- What a layer's row on a project card does, tapped or under ⏎: its cell's
--- own act (git: the git block), else the project's page, as its line in
--- cards by layer does.
-local function row_act(cell: Facts.Cell, name: string): string
-	return cell.act or ("page-open=" .. name)
-end
-
 -- A layer's row: the same facts as the folder's line in cards by layer,
--- with the layer's icon and name in place of the project's.
-local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name: string, ctx: C.ViewCtx): any
+-- with the layer's icon and name in place of the project's. A tap or ⏎ on
+-- it does the cell's own act (git: the git block; a provider's tap), else
+-- nothing: the project's page opens from the card's header.
+local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, ctx: C.ViewCtx): any
 	local kids: { any } = {
 		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
 		U.el("span", { class = "ar-lrow-name", text = col.label, title = if cell.tap then cell.title else col.label, key = "name" }),
@@ -388,12 +386,13 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, name:
 	local acts = Shapes.actions(col, cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
 	local cursor = ctx.ui.cursor_keys == true and ctx.ui.cursor_file == Shapes.stop_id(col.id, cwd)
-	local items = Shapes.items(col, cwd, cell, if cell.tap then "page-open=" .. name else row_act(cell, name), ctx.ui)
+	local items = Shapes.items(col, cwd, cell, ctx.ui)
+	local act = cell.act
 	local node = U.el("div", {
-		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else ""),
+		class = "ar-prow ar-lrow" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else ""),
 		key = if #items > 0 then "row" else "lr-" .. col.id,
 		title = cell.title,
-		actions = { click = row_act(cell, name) },
+		actions = if act ~= nil then { click = act } else nil,
 	}, kids)
 	if #items == 0 then return node end
 	table.insert(items, 1, node)
@@ -921,7 +920,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 				table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil and after_agents then #box.rows - at + 1 else nil))
 			end
 		elseif s.cell ~= nil and cwd ~= nil then
-			table.insert(children, layer_row(s.col, s.cell, cwd, project.name, ctx))
+			table.insert(children, layer_row(s.col, s.cell, cwd, ctx))
 		end
 	end
 	-- A right-click on the card outside a line (a line has its own menu) and
@@ -1041,7 +1040,7 @@ local function layer_render(ctx: C.ViewCtx): any
 		if cwd ~= nil and box.project.name ~= "" and not shown[cwd] then
 			shown[cwd] = true
 			local group = if reg ~= nil then project_group(ctx, reg, box.project) else nil
-			table.insert(rows, { cwd = cwd, name = box.project.name, act = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[box.project.name] else nil })
+			table.insert(rows, { cwd = cwd, name = box.project.name, page = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[box.project.name] else nil })
 		end
 	end
 	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes)
@@ -1080,7 +1079,7 @@ end
 
 -- A line j/k can move to, with its node path, so roster.luau can reveal the
 -- cursor, and its card: an agent's (`pane`), a past session's (`file`) or a
--- layer stop (`file` its Shapes.stop_id, `act` what ⏎ does).
+-- layer stop (`file` its Shapes.stop_id, `act` what ⏎ does, nil for nothing).
 export type Entry = { pane: number?, file: string?, path: string, box: number, act: string? }
 
 -- The lines in reading order. Cards by project: each card's sections in
@@ -1118,7 +1117,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 					file = Shapes.stop_id(s.col.id, cwd),
 					path = box_path(box, string.format("main.app.body.projects.inner.c%d.p%d.lr-%s", box.col, box.index, s.col.id)),
 					box = box.index,
-					act = row_act(s.cell, box.project.name),
+					act = s.cell.act,
 				})
 			end
 		end

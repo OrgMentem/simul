@@ -25,7 +25,10 @@ mark, plus, or project page.
 Each agent has a line with a status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. The lamp of an agent that
 needs you has the warning colour, and its title is bold. The rows of your
-layers come after the agents, under a thin line. A parked agent has a
+layers come after the agents, under a thin line. Select a layer's row to do
+that layer's action: Git's row opens the folder in Tern's Git block, and a
+provider can give its row an action. A row without an action does nothing.
+Select the mark or the name to open the project page. A parked agent has a
 bring-back control. An exited agent leaves the list.
 Use the history at the foot of the card to [find and resume a past session](find-sessions.md).
 
@@ -285,7 +288,10 @@ card starts with it, and turned round it reads **Lightest first**), **Project or
 by project, with the project sort and pins), or one of the layer's number facts, high to low (a bars card
 starts on its bar's fact). Select the order in use to turn it round. A line
 with no value goes last either way. The cards keep the layers' order.
-Selecting a line opens the project page unless the provider chooses an action for that folder or item, such as opening a file.
+Select a project's name on a line to open its project page. Select the rest
+of the line to do the layer's action (Git opens the Git block; a provider
+can choose one for a folder or an item, such as opening a file). A line
+without an action does nothing. A table row does the layer's action only.
 Each layer decides which projects need no look now.
 Those projects share one quiet line at the foot of its card: Agents puts
 projects with only idle agents and no session in the last 30 days there;

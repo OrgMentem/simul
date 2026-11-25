@@ -187,7 +187,7 @@ do
 	check("the switch is no button, so Tern's drag can start from it", switch.p.tag ~= "button")
 	check("the rows' list drags", (Fake.by_key(root, "list") :: Fake.Node).p.drag == "vm-drag")
 	local a, v = VM.dragged(phone.ui, { act = "vm-drag", item = "main.app.vm.layers.list.git", value = 0 })
-	check("a drop becomes the layers' new order", a == "layer-view" and v == "git:order:git,agents,health,context,forge", tostring(v))
+	check("a drop becomes the layers' new order", a == "layer-view" and v == "git:order:git,agents,run,health,context,forge", tostring(v))
 	local b = VM.dragged(phone.ui, { act = "vm-drag", item = "main.app.vm.layers.list.nope", value = 1 })
 	check("a drop of an unknown row does nothing", b == nil)
 	check("the eye menu has no project sort", Fake.by_key(root, "sort0") == nil and Fake.by_key(root, "sortpop") == nil)

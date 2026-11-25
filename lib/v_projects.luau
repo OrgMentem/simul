@@ -212,6 +212,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		budget = C.budget(ctx.settings),
 		area = if reg ~= nil then function(cwd: string): string? return areas[cwd] end else nil,
 		ui = ctx.ui,
+		window = if ctx.list ~= nil then ctx.list.window else nil,
 	})
 	return columns_of
 end

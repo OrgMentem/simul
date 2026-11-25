@@ -1226,13 +1226,13 @@ do
 		return table.concat(out, ",")
 	end
 	ctx.ui.layers.git = true
-	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,git,forge,health,context", names())
+	check("layers: the list leaves out a provider that is gone; layers your order does not name come last", names() == "agents,git,forge,run,health,context", names())
 	ctx.layers.providers = { tracker }
-	check("layers: the list follows your order; the rest keep theirs", names() == "agents,git,forge,tracker,health,context", names())
+	check("layers: the list follows your order; the rest keep theirs", names() == "agents,git,forge,tracker,run,health,context", names())
 	ctx.ui.layer_order = nil
-	check("layers: agents leads, a provider sits after git, before health, context and forge", names() == "agents,git,tracker,health,context,forge", names())
+	check("layers: agents leads, run after git, a provider after them, before health, context and forge", names() == "agents,git,run,tracker,health,context,forge", names())
 	ctx.layers.have = { forge = false }
-	check("layers: the list leaves out forge with no source", names() == "agents,git,tracker,health,context", names())
+	check("layers: the list leaves out forge with no source", names() == "agents,git,run,tracker,health,context", names())
 	ctx.layers.have = { forge = true }
 	ctx.ui.folded = { alpha = true }
 	ctx.ui.layer_views = { git = { head = { "branch" } } }

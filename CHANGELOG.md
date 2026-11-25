@@ -1,5 +1,34 @@
 # Simul changelog
 
+## Changes in 0.246.0
+
+A **Run** layer starts a project's commands from Simul and keeps track of
+them (user, 2026-11-19: "i want to be able to run zensical docs on simul,
+from simul, so i can view in browser. i also don't want to lose track of
+processes it runs though"; design B of the run-commands prototype,
+2026-11-25).
+
+- **Commands come from the project's folder:** `mkdocs.yml` or
+  `zensical.toml` (`zensical serve` or `mkdocs serve`), `package.json`
+  scripts and `justfile` recipes. **+** on the Run row adds your own
+  (`name: command`, in Tern's prompt). One command per name: yours first.
+- **The Run row has at most three buttons:** your pins, then your own
+  commands; with no pin, servers, then `test`, then `build`. **⋯ N more**
+  shows every command with **Run** and **Pin**.
+- **A run is a shell in Tern's deck.** Simul types the command there and
+  parks the shell, so your view stays where it is. The row's facts show
+  each run (`● docs:8000`, `test ✗1`). Its line has **Open** (its local
+  address, in a browser beside Simul), **Log** or **Hide**, and **Stop**
+  (`⌃C`); a run that ended has **↻** and **✕**. In cards by layer, the
+  Run card lists every project's runs, failed first, with **Stop all**.
+- **The widget bar can show Simul: runs**, with a hover card row for each
+  run.
+- **A project's page has a Commands card:** each command, where it came
+  from, and Pin, ↑, Unpin, Forget and Add.
+- Layer providers cannot take the id `run`.
+
+[Projects › Run commands](docs/guide/projects-view.md#run-commands)
+
 ## Changes in 0.245.1
 
 - **Spotlight no longer fades the arrival banners** (user, 2026-11-25:

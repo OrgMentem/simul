@@ -2271,6 +2271,9 @@ local function safe_poll(cx: WindowCx)
 	if Cross.slice.calls > 1 then
 		Perf.add(perf, "poll.calls", Cross.slice.calls)
 	end
+	-- The runs Simul started (lib/runs.luau): their panes' states and URLs.
+	local ok_runs, err_runs = pcall(require("./lib/runs").tick, cx)
+	if not ok_runs then tern.log.warn("simul runs", tostring(err_runs)) end
 	local ok = status == "done"
 	local open, begins = simul.episode(outage_open, not ok)
 	outage_open = open
@@ -2703,6 +2706,10 @@ end
 -- pane, like the widget's click focuses the head. A pane that is gone
 -- (closed since the view was built) does nothing, quietly.
 tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx)
+	-- The runs widget's buttons (lib/runs.luau).
+	if require("./lib/runs").widget_action(ev :: any, cx) then
+		return true
+	end
 	local pane = Cross.Widget.action_pane(ev :: any)
 	if pane == nil then
 		return
@@ -4757,6 +4764,7 @@ end)
 -- places it (palette › Edit widgets…). No local here: this chunk sits at
 -- Luau's 200-local limit.
 Cross.Widget.init(tern, { head = "plugin." .. ID .. ".attention-head", open = OPEN })
+require("./lib/runs").init(tern)
 
 -- The timer chains. The action loop starts a step after the poll, so the
 -- first poll, the heaviest, never shares its round.

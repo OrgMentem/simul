@@ -897,6 +897,19 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
+-- The Run layer's ops (lib/runs.luau): a run, its pane and its URL, and
+-- your own commands. A failure toasts what Simul could not do.
+local function act_run(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local Runs = require("./runs")
+	local ok, err = Runs.act(cx, record.payload)
+	pcall(Runs.tick, cx)
+	if not ok then
+		if ctx.toast ~= nil then ctx.toast(cx, "Simul could not do that run", err or "failed") end
+		return make_ack(ctx, "failed", err or "failed")
+	end
+	return make_ack(ctx, "done", nil)
+end
+
 -- Tern's git block for a folder the block listed (a project card's git facts,
 -- a repos line, or an agent's folder with that agent's pane beside it).
 local function act_git(cx: any, record: C.Action, ctx: Ctx): C.Ack
@@ -1250,6 +1263,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_open_file(cx, record, ctx)
 	elseif kind == "terminal" then
 		return act_terminal(cx, record, ctx)
+	elseif kind == "run" then
+		return act_run(cx, record, ctx)
 	elseif kind == "git" then
 		return act_git(cx, record, ctx)
 	elseif kind == "files" then

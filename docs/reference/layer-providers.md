@@ -35,7 +35,7 @@ write its layer to a file instead (see
 The provider's **id** is its file name up to the first dot: `ci.sh` is `ci`.
 An id starts with a lower-case letter or a digit, then has lower-case
 letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
-`history`, `git`, `health`, `context`, `forge` or `repos`. Simul reserves
+`history`, `git`, `run`, `health`, `context`, `forge` or `repos`. Simul reserves
 `history` for an old layer that Agents now includes, and `repos` only for
 internal polling. Neither has a chip or layer card. Choose
 repositories to show as projects in
@@ -212,8 +212,8 @@ more than one Simul pane, the lowest pane number wins.
 
 Simul drops a col, total, view field or option that is out of shape, and a
 value for a col the answer does not list. It does not refuse the answer for
-them. The name `agents` belongs to Simul's own layer, and Simul reserves
-`history`; no provider can take them.
+them. The names `agents` and `run` belong to Simul's own layers, and Simul
+reserves `history`; no provider can take them.
 
 ### Context
 

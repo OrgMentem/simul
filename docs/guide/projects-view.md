@@ -108,6 +108,13 @@ or the folder name. The folder and Tern session keep their original names.
 - **In Simul** lets you pin the project to the top of Projects.
 - **Folders** lists the project's folders. Choose **Make primary** to
   change where new agents open.
+- **Commands** lists the commands of the project card's folder for the
+  [Run layer](#run-commands): the commands on the Run row first, then
+  the others. Each line shows the command, where it came from, and any
+  other command with the same name. Choose **Pin** to give a command a
+  button on the row, **↑** to move a pin up, **Unpin** to remove it, and
+  **Forget** to remove a command that you added. **Add** opens Tern's
+  prompt for a new command.
 - **In omp** opens `/extensions`, `/context`, `/model`, or `/settings`
   in a new full-width Mac tab in the primary folder. On the phone, Simul
   stays open and the new tab appears in the sidebar.
@@ -127,7 +134,7 @@ sheet, uncheck **Header** to remove it, or check **Row** for a
 ## Layers
 
 A layer is one kind of fact about every project, such as its Git state or
-its open pull requests. Agents, Git, Health, Context and Forge
+its open pull requests. Agents, Git, Run, Health, Context and Forge
 come with Simul. A [layer provider](../reference/layer-providers.md) that
 you install adds its own layer. Only available sources have a layer, and
 Simul remembers your choices.
@@ -180,6 +187,8 @@ chip sorts the projects inside each area and keeps the areas in their order.
   If a batch times out, Git checks smaller groups. If one folder times
   out on its own, Git keeps its last result and retries it separately
   after five minutes. The other folders continue to update.
+- **run** shows the commands you can run in the project, and the runs
+  that Simul started. See [Run commands](#run-commands).
 - A provider's layer shows its own facts. Facts and buttons wrap, and
   you can hover over clipped text to read it in full. If a folder has
   more than eight items, select **N more** to see the rest.
@@ -196,6 +205,62 @@ chip sorts the projects inside each area and keeps the areas in their order.
   provider supplies have no links, and their row does nothing.
 - **health** and **context** show each project's checks and its start;
   see [Health and Context](#health-and-context).
+
+### Run commands
+
+The **Run** layer starts a project's commands from Simul, for example
+`zensical serve` for a docs site, and keeps track of what it started. It
+is on until you turn it off.
+
+Simul finds a project's commands in the project card's folder:
+
+| File | Commands |
+| --- | --- |
+| `mkdocs.yml` or `zensical.toml` | `docs`: `zensical serve` when the requirements or `pyproject.toml` name zensical, else `mkdocs serve` |
+| `package.json` | each script except `pre…` and `post…` scripts, through pnpm, bun, yarn or npm (from the lock file) |
+| `justfile` | each recipe |
+
+Select **+** on the Run row, or **Add** on the
+[project's page](#review-the-project), to add your own command. Type
+`name: command` (for example `docs: zensical serve`) or only the command.
+When two sources give the same name, the first one wins: your own
+commands, then `mkdocs.yml`, `package.json` and `justfile`.
+
+The Run row has a button for at most three commands. These are your
+pins, then your own commands. When a project has no pins, Simul chooses
+servers (`dev`, `start`, `serve`, `docs`, `preview`), then `test`, then
+`build`. Select **⋯ N more** to show every command, each with **Run** (to
+run it once) and **Pin**. Select **Less** to close the list.
+
+When you run a command, Simul opens a shell in the folder, types the
+command, and puts the shell in Tern's deck. Your view does not move. The
+command keeps running in no tab. Tern's deck and the Run row show it:
+
+- The row's facts show each run: `● docs:8000` while it runs, `test ✗1`
+  when it failed. Select a fact to open its address, or its terminal.
+- Each run has a line with its state and its buttons: **Open** (its
+  local address, in a browser beside Simul), **Log** (its terminal beside
+  Simul; **Hide** puts it back in the deck), and **Stop** (`⌃C`). A run
+  that ended has **↻** to run it again in a new terminal, and **✕** to
+  close the terminal. The old terminal closes with **↻** only when it is
+  in the deck, runs nothing, and you never opened it with **Log**: a
+  terminal you looked at may hold your own work.
+- A second **Run** of a command that runs shows its terminal. It does not
+  start the command again.
+- In cards by layer, the **Run** card lists the runs of every project:
+  failed runs first, then running ones. **Stop all** stops each one.
+- Tern's widget bar can show **Simul: runs** (palette › Edit widgets…):
+  the number of runs and failed runs. Its hover card has **Open**, **Log**,
+  **Stop** or **Close** for each run.
+
+Each Tern window keeps its own runs: Simul in another window does not show
+them.
+
+Simul tracks only the runs that it started. A server that you started in
+your own shell is not on the row. If it holds the same port, Simul's run
+of that command fails. A run needs zsh, bash or fish. If you close a
+run's terminal, the run goes too. If a project's card goes away while a
+run goes on, the **Simul: runs** widget still lists the run.
 
 ### Health and Context
 

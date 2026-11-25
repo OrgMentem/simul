@@ -18,13 +18,17 @@ local LayerAct = {}
 -- sheet with the prompt · open_file(path) asks the window to open a file ·
 -- open_url(url) opens a link · shown(cwd) whether the
 -- roster still shows that folder's card (a draft that waits on its run is
--- dropped when the card went, e.g. after a focus change).
+-- dropped when the card went, e.g. after a focus change) · run(a, cwd,
+-- item) does an action of the Run layer (lib/run_layer.luau), whose kinds
+-- are its own (run, stop, log, hide, open, close, stop-all, more, pin,
+-- unpin, add).
 export type Hooks = {
 	columns: () -> { any },
 	open_new: (cwd: string, prompt: string?, deferred: boolean?) -> (),
 	open_file: (path: string) -> (),
 	open_url: (url: string) -> (),
 	shown: ((cwd: string) -> boolean)?,
+	run: ((a: any, cwd: string?, item: string?) -> ())?,
 }
 
 -- Whether what a tap does shows only on the Mac: the Git block, a file in
@@ -140,6 +144,10 @@ function LayerAct.run(act: string, value: any, hooks: Hooks): boolean
 	end
 	local a, col, cwd, item = LayerAct.find(hooks.columns(), value)
 	if a == nil or col == nil then
+		return true
+	end
+	if col.id == "run" then
+		if hooks.run ~= nil then hooks.run(a, cwd, item) end
 		return true
 	end
 	if a.kind == "draft" then

@@ -152,10 +152,16 @@ _Avoid_: lens (Tern's command lenses), integration, source (alone), plugin
 **Layer source**:
 What supplies one layer: Simul itself for Agents (live agents and past
 sessions: an exited agent is the same work, so it is no layer of its own),
-Git, Health, Context, Forge and Repos, or a layer provider. Every source
+Git, Run, Health, Context, Forge and Repos, or a layer provider. Every source
 answers in one shape, facts by
 folder (`lib/layer_sources.luau`).
 _Avoid_: integration, plugin, provider (only for the programs you install)
+
+**Run** (a run):
+A command that Simul started for you from the Run layer: a shell in the
+project's folder, parked in Tern's deck, that Simul keeps track of until
+you close it. A command is what you can run; a run is one start of it.
+_Avoid_: process, job, task (omp's tool), service
 
 **Fact**:
 One short thing a layer says about one folder, such as `●3`, `2 PRs` or

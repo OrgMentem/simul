@@ -401,9 +401,17 @@ function Page.render(ctx: C.ViewCtx): any?
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
 	local cwd = folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
+	local side = { look_card(ctx, page), folders_card(folders) }
+	-- The Run layer's commands of the card's own folder, where its Run row
+	-- reads them (lib/run_layer.luau), else the primary one.
+	local run_cwd = if project ~= nil and project.cwd ~= nil then project.cwd else cwd
+	if run_cwd ~= nil then
+		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
+	end
+	table.insert(side, omp_card(cwd))
 	local body = U.div("ar-pg-cols", {
 		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings)), start_card(page, probe, ctx.now) }, "main"),
-		U.div("ar-pg-side", { look_card(ctx, page), folders_card(folders), omp_card(cwd) }, "side"),
+		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).
 	return U.div("ar-pg", { U.div("ar-pg-scroll", { body }, "scroll"), Appearance.head(ctx, page, cwd) }, "pg")

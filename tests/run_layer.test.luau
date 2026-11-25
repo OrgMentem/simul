@@ -1,0 +1,176 @@
+--!strict
+-- Run with: luau tests/run_layer.test.luau
+-- The Run layer (lib/run_layer.luau) and the runs' pure parts (lib/runs.luau):
+-- what a folder's files offer, one command per name, the row's three
+-- buttons, a folder's facts, a run's state from its pane, and the URL in its
+-- output.
+require("../lib/layer_act").sha256 = require("./helpers/fake_sha256")
+local RunLayer = require("../lib/run_layer")
+local Runs = require("../lib/runs")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function labels(cmds: { any }): string
+	local out = {}
+	for _, c in cmds do table.insert(out, c.label) end
+	return table.concat(out, ",")
+end
+
+-- A folder of files in memory.
+local function io(files: { [string]: string }): RunLayer.Io
+	return {
+		read = function(path: string): string? return files[path] end,
+		exists = function(path: string): boolean return files[path] ~= nil end,
+		decode = function(text: string): any
+			-- The tests' package.json files: `{"scripts":{"a":"…","b":"…"}}`.
+			local scripts = {}
+			for k, v in string.gmatch(text, '"([^"]+)":"([^"]*)"') do
+				if k ~= "scripts" then scripts[k] = v end
+			end
+			return { scripts = scripts }
+		end,
+	}
+end
+
+-- Detection -------------------------------------------------------------------
+
+do
+	local z = RunLayer.detect("/p", io({ ["/p/mkdocs.yml"] = "", ["/p/docs/requirements.txt"] = "zensical==0.0.74\n" }))
+	check("mkdocs.yml with zensical in the requirements: zensical serve", #z == 1 and z[1].cmd == "zensical serve", labels(z))
+	local m = RunLayer.detect("/p", io({ ["/p/mkdocs.yml"] = "" }))
+	check("mkdocs.yml alone: mkdocs serve", #m == 1 and m[1].cmd == "mkdocs serve")
+	local p = RunLayer.detect("/p", io({
+		["/p/package.json"] = '{"scripts":{"dev":"vite","predev":"x","postbuild":"y","build":"vite build","preview":"vite preview","install":"node setup.js","-x":"y"}}',
+		["/p/pnpm-lock.yaml"] = "",
+	}))
+	check("package.json: scripts through `pnpm run`, no lifecycle hooks, `preview` kept, no option-like name",
+		labels(p) == "build,dev,install,preview" and p[2].cmd == "pnpm run dev", labels(p))
+	check("a script named install runs the script, not the package manager's install", p[3].cmd == "pnpm run install")
+	local j = RunLayer.recipes("set shell := [\"bash\"]\nversion := \"1\"\n# a comment\ntest *args:\n\tcargo test\n@lint: fmt\n\tx\nimport 'other.just'\nfmt:\n")
+	check("justfile: recipes, not settings, assignments or imports", table.concat(j, ",") == "test,lint,fmt", table.concat(j, ","))
+end
+
+-- One command per name ---------------------------------------------------------
+
+do
+	local merged = RunLayer.merge({ { label = "dev", cmd = "make dev" } }, {
+		{ key = "npm:dev", label = "dev", cmd = "npm run dev", yours = false },
+		{ key = "npm:test", label = "test", cmd = "npm run test", yours = false },
+		{ key = "just:test", label = "test", cmd = "just test", yours = false },
+	})
+	check("one command per name: yours first, then the first source", labels(merged) == "dev,test" and merged[1].yours and merged[2].cmd == "npm run test", labels(merged))
+	check("the other sources are named", merged[1].also ~= nil and merged[1].also[1] == "npm run dev" and merged[2].also ~= nil and merged[2].also[1] == "just test")
+end
+
+-- The row's buttons -----------------------------------------------------------------
+
+do
+	local cmds = {}
+	for _, n in { "build", "clean", "dev", "lint", "preview", "test" } do
+		table.insert(cmds, { key = "npm:" .. n, label = n, cmd = "npm run " .. n, yours = false })
+	end
+	check("no pin: servers, then test (three)", labels(RunLayer.shown(cmds, nil)) == "dev,preview,test", labels(RunLayer.shown(cmds, nil)))
+	check("pins alone, in your order", labels(RunLayer.shown(cmds, { "npm:lint", "npm:build" })) == "lint,build")
+	local mine = table.clone(cmds)
+	table.insert(mine, 1, { key = "yours:docs", label = "docs", cmd = "zensical serve", yours = true })
+	check("your own command first, then Simul's pick", labels(RunLayer.shown(mine, nil)) == "docs,dev,preview")
+end
+
+-- A folder's facts ------------------------------------------------------------------
+
+do
+	local cwd = "/w/app"
+	RunLayer.fixture = function(at: string): { any }?
+		if at ~= cwd then return {} end
+		local out = {}
+		for _, n in { "build", "dev", "e2e", "lint", "test" } do
+			table.insert(out, { key = "npm:" .. n, label = n, cmd = "npm run " .. n, yours = false })
+		end
+		return out
+	end
+	local now = 10000
+	RunLayer.set({
+		{ id = "7-npm:dev", cwd = cwd, key = "npm:dev", label = "dev", cmd = "npm run dev", pane = 7, started = now - 600,
+			status = "running", url = "http://localhost:5173/", parked = true, window = "main" } :: any,
+		{ id = "8-npm:test", cwd = cwd, key = "npm:test", label = "test", cmd = "npm run test", pane = 8, started = now - 300,
+			status = "failed", code = 1, ended = now - 120, parked = true, window = "main" } :: any,
+	}, {}, {})
+	check("another window's runs are not this roster's", #(RunLayer.fact(cwd, now, false, "2") :: any).bits == 0)
+	local f = RunLayer.fact(cwd, now, false, "main")
+	check("a folder with runs has a fact", f ~= nil)
+	if f ~= nil then
+		check("its facts are the runs, the failed one bad", #f.bits == 2 and f.bits[1].tone == "bad" and f.bits[1].text == "test ✗1"
+			and f.bits[2].text == "● dev:5173", f.bits[1].text .. " / " .. f.bits[2].text)
+		check("a failed run weighs 3 and is not quiet", f.weight == 3 and f.quiet == false)
+		local buttons = {}
+		for _, a in f.actions do table.insert(buttons, a.label) end
+		-- The row's pick is dev, test, build; dev runs (its line has Stop),
+		-- and test failed, so its button stays.
+		check("the row: the picked commands not running, ⋯ the rest, +", table.concat(buttons, ",") == "test,build,⋯ 2 more,", table.concat(buttons, ","))
+		check("a line for each run, newest first", #f.items == 2 and f.items[1].key == "npm:test" and f.items[2].key == "npm:dev")
+		local acts = {}
+		for _, a in f.items[2].actions do table.insert(acts, a.kind) end
+		check("a running server: Open, Log, Stop", table.concat(acts, ",") == "open,log,stop", table.concat(acts, ","))
+	end
+	local open = RunLayer.fact(cwd, now, true, "main")
+	check("⋯ opens a line for every command not running", open ~= nil and #open.items == 2 + 4)
+	RunLayer.set({}, {}, {})
+	local quiet = RunLayer.fact(cwd, now, false, "main")
+	check("no run: quiet, weight 0, no facts", quiet ~= nil and quiet.quiet and quiet.weight == 0 and #quiet.bits == 0)
+	check("a folder with no command and no run has none", RunLayer.fact("/w/none", now, false) == nil)
+	RunLayer.fixture = nil
+end
+
+-- Runs: the pane's state, the URL, a typed command ----------------------------------
+
+do
+	local r: any = { id = "1-dev", cwd = "/p", key = "dev", label = "dev", cmd = "npm run dev", pane = 1, started = 100, status = "starting", prev = "" }
+	check("a run that is gone", Runs.step(r, nil, 101) == false)
+	Runs.step(r, { running = { line = "npm run dev:docs", ms = 10 } }, 101)
+	check("a command you typed is not the run's", r.status == "starting")
+	Runs.step(r, { running = { line = "builtin cd -q -- '/p' && {$\nnpm run dev:docs$\n}", ms = 10 } }, 101)
+	check("another command in Simul's group is not the run's either", r.status == "starting")
+	Runs.step(r, { running = { line = "builtin cd -q -- '/p' && {$\nnpm run dev$\n}", ms = 10 } }, 101)
+	check("starting, then running on Simul's own line", r.status == "running" and r.seen == true)
+	Runs.step(r, { at_prompt = true, last = { line = "x", status = 1, took_ms = 900 } }, 105)
+	check("ended with a status other than 0: failed", r.status == "failed" and r.code == 1 and r.ended == 105)
+	local s: any = { id = "2-dev", cwd = "/p", key = "dev", label = "dev", cmd = "x", pane = 2, started = 100, status = "running", seen = true, stopping = true, prev = "" }
+	Runs.step(s, { last = { line = "x", status = 0, took_ms = 9 } }, 110)
+	check("ended after Stop: stopped", s.status == "stopped")
+	local old: any = { id = "3", cwd = "/p", key = "k", label = "k", cmd = "x", pane = 3, started = 100, status = "starting", prev = "x\0" .. "0\0" .. "5" }
+	Runs.step(old, { last = { line = "x", status = 0, took_ms = 5 } }, 110)
+	check("the pane's earlier command does not end a new run", old.status == "starting")
+	local done: any = { id = "4", cwd = "/p", key = "k", label = "k", cmd = "x", pane = 4, started = 100, status = "done", ended = 120, seen = true, prev = "" }
+	Runs.step(done, { running = { line = "vim", ms = 5 } }, 130)
+	check("a program started later in an ended run's shell does not revive the run", done.status == "done")
+	local mine: any = { id = "5", cwd = "/p", key = "k", label = "k", cmd = "zensical serve", pane = 5, started = 100, status = "running", seen = true, prev = "" }
+	Runs.step(mine, { running = { line = "vim notes.md", ms = 5 }, last = { line = "zensical serve", status = 0, took_ms = 9 } }, 130)
+	check("another program in the run's shell: the run ended", mine.status == "done")
+
+	check("zensical's address", Runs.url_in({ "Serving /p/site on http://localhost:8000", "Build started" }) == "http://localhost:8000")
+	check("vite's address, colours and 0.0.0.0", Runs.url_in({ "  ➜  Local:   \27[36mhttp://0.0.0.0:5173/\27[39m" }) == "http://localhost:5173/")
+	check("no address off this machine", Runs.url_in({ "see https://example.com/docs" }) == nil)
+	check("no host that only starts with localhost", Runs.url_in({ "http://localhost.evil.example:8000/" }) == nil)
+	check("no user part before a local host", Runs.url_in({ "http://localhost@evil.example/" }) == nil and Runs.url_in({ "http://me@localhost:8000/" }) == nil)
+	check("127.0.0.1 with its port", Runs.url_in({ "Listening on http://127.0.0.1:4000" }) == "http://127.0.0.1:4000")
+	check("a sentence's period is no part of the address", Runs.url_in({ "Open http://localhost:3000." }) == "http://localhost:3000")
+	check("digits after a bracketed host need a colon", Runs.url_in({ "http://[::1]99.evil/" }) == nil and Runs.url_in({ "http://[::1]:8080/" }) == "http://localhost:8080/")
+
+	local l, c = Runs.parse("docs: zensical serve --dev-addr 127.0.0.1:8001")
+	check("`name: command`", l == "docs" and c == "zensical serve --dev-addr 127.0.0.1:8001")
+	local l2, c2 = Runs.parse("  npm run dev  ")
+	check("a bare command is named by its first words", l2 == "npm run" and c2 == "npm run dev")
+	check("a command with a tab is refused", Runs.parse("make\tx") == nil)
+end
+
+if failures > 0 then
+	error(tostring(failures) .. " checks failed")
+end

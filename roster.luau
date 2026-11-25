@@ -52,6 +52,8 @@ local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FI
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
 local simul = require("./simul")
+-- The fixture's /work folders have canned commands (lib/run_layer.luau).
+if fixture.enabled then require("./lib/run_layer").fixture = fixture.run_commands end
 
 -- How often the block looks for news, in milliseconds.
 local LOOK_MS = 250
@@ -2760,6 +2762,14 @@ local function tick()
 	if not ok_open then
 		warn_once("settings_open", "cannot read the settings request", tostring(err_open))
 	end
+	-- The runs the windows report and your own commands (lib/run_layer.luau),
+	-- once a second.
+	local runs_due = false
+	if ticks % 4 == 0 then
+		local ok_runs, due_runs = pcall(require("./lib/run_layer").look)
+		if not ok_runs then warn_once("runs", "cannot read the runs", tostring(due_runs)) end
+		runs_due = ok_runs and due_runs == true
+	end
 	for _, roster in rosters do
 		if not roster.excess then
 			local ok, due = pcall(look, roster)
@@ -2790,7 +2800,7 @@ local function tick()
 				-- omp's tab follows the open card's form tab (lib/drawer.luau).
 				pcall(require("./lib/drawer").after, roster)
 			end
-			if (ok and due) or asked then
+			if (ok and due) or asked or runs_due then
 				pcall(function()
 					roster.cx:render()
 				end)
@@ -4852,6 +4862,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				end
 				return false
 			end,
+			-- The Run layer's buttons (lib/run_layer.luau): a `run` record for
+			-- the home window, which holds the runs this roster shows.
+			run = function(a: any, cwd: string?, item: string?)
+				require("./lib/run_layer").act(a, cwd, item, {
+					send = function(payload: { [string]: any })
+						make_action(roster, "run" :: C.ActKind, nil, nil, payload)
+					end,
+					ui = roster.ui,
+					window = if roster.list ~= nil then roster.list.window else nil,
+				})
+			end,
 		})
 		return
 	end
@@ -5484,6 +5505,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A project's git facts open its folder in Tern's git block.
 		if value ~= nil and string.sub(value, 1, 1) == "/" then
 			make_action(roster, "git", nil, nil, { cwd = value })
+		end
+	elseif act == "run-page" then
+		-- The project page's Commands card (lib/run_layer.luau page_card).
+		if type(value) == "string" then
+			require("./lib/run_layer").page_act(value, {
+				send = function(payload: { [string]: any })
+					make_action(roster, "run" :: C.ActKind, nil, nil, payload)
+				end,
+				ui = roster.ui,
+				window = if roster.list ~= nil then roster.list.window else nil,
+			})
 		end
 	elseif act == "open-url" then
 		-- A forge row (Forge Queue filtered to its repository) or count (its

@@ -181,6 +181,25 @@ function Contracts.places_key(window_key: string?): string
 	return "places_v1:" .. Contracts.window_name(window_key)
 end
 
+-- The runs a window started (lib/runs.luau): `{ rev, at, runs: { Run } }`.
+-- Writer: that window. The rosters read every window's (lib/run_layer.luau).
+function Contracts.runs_key(window_key: string?): string
+	return "runs_v1:" .. Contracts.window_name(window_key)
+end
+-- Your own commands by folder, `{ [cwd]: { { label, cmd } } }`: every window
+-- writes it (`Kv.shared`). Your pins by folder, `{ [cwd]: { key } }` in
+-- your order: the host half's rosters write it.
+Contracts.RUN_CMDS_KEY = "run_cmds_v1"
+Contracts.RUN_PINS_KEY = "run_pins_v1"
+-- One run (lib/runs.luau): a shell pane in the deck, running `cmd` in `cwd`.
+-- `status`: starting, running, done, failed (`code`), stopped. `prev`: the
+-- pane's last command before this run; `seen`: it showed `running`.
+export type Run = {
+	id: string, cwd: string, key: string, label: string, cmd: string, pane: number,
+	started: number, status: string, code: number?, ended: number?, url: string?,
+	parked: boolean?, seen: boolean?, prev: string?, stopping: boolean?, shown: boolean?,
+}
+
 -- The window keys a home window probes for summaries (no key listing exists).
 Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
@@ -1114,6 +1133,7 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
+	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).

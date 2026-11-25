@@ -74,6 +74,9 @@ export type Context = {
 	-- The roster's ui: your choices of each layer's facts and of the
 	-- layers' order (lib/layer_views.luau); nil: the layers' own.
 	ui: any?,
+	-- The roster's home window, by name (Contracts.window_name): Run shows
+	-- only the runs this window started, which it alone can act on.
+	window: string?,
 }
 
 -- `default_on`: on until its chip turns it off
@@ -322,8 +325,26 @@ local HealthLayers = require("./health_layers")
 local HEALTH = HealthLayers.HEALTH :: Source
 local CONTEXT = HealthLayers.CONTEXT :: Source
 
+-- Run (0.244.0): the commands of each folder and the runs Simul started
+-- (lib/run_layer.luau; the windows run them, lib/runs.luau). On by default.
+local RunLayer = require("./run_layer")
+local RUN: Source = {
+	id = RunLayer.ID,
+	label = "Run",
+	icon = "play",
+	title = "Commands to run in each project, and the runs Simul started",
+	weighs = "Projects with a failed run first, then those with a run going.",
+	default_on = true,
+	own_rows = false,
+	wants = { "carded" },
+	shown = always,
+	answer = function(ctx: Context): Answer?
+		return RunLayer.answer(ctx)
+	end,
+}
+
 -- The built-ins, in their order; their ids are no provider's to take.
-Sources.BUILTIN = { AGENTS, GIT, HEALTH, CONTEXT, FORGE } :: { Source }
+Sources.BUILTIN = { AGENTS, GIT, RUN, HEALTH, CONTEXT, FORGE } :: { Source }
 
 -- The providers a `refresh` action asked to run now, by id (the host runs
 -- each at once: Layers.kicked).
@@ -361,9 +382,9 @@ function Sources.kicked(id: string): boolean
 end
 
 -- Every layer in the order the chips and the views show them: agents,
--- git, the providers by id, health, context, forge.
+-- git, run, the providers by id, health, context, forge.
 function Sources.list(layers: C.Layers?): { Source }
-	local out: { Source } = { AGENTS, GIT }
+	local out: { Source } = { AGENTS, GIT, RUN }
 	for _, p in if layers ~= nil then layers.providers else {} do
 		table.insert(out, Sources.provider(p))
 	end

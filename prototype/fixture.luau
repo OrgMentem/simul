@@ -1026,6 +1026,27 @@ end
 -- card), orbit-maps with a shell and past sessions, and kiln-tools with a shell
 -- and no past session (a card that is its header alone). None in the `empty`
 -- scenario, so its projects view keeps the empty state.
+-- The Run layer's commands of the fixture's /work folders, which are not on
+-- disk (lib/run_layer.luau `fixture`): the shapes detection finds. nil for
+-- any other folder, which Simul then reads. raven-kit has twelve scripts,
+-- so its row shows three and `⋯ 9 more`; harbor-ci has `test` twice.
+local RUN_CMDS: { [string]: { { string } } } = {
+	["atlas-docs"] = { { "docs", "docs", "zensical serve" }, { "just:linkcheck", "linkcheck", "just linkcheck" } },
+	["ledger-app"] = { { "npm:build", "build", "pnpm build" }, { "npm:dev", "dev", "pnpm dev" }, { "npm:test", "test", "pnpm test" } },
+	["harbor-ci"] = { { "npm:test", "test", "npm run test" }, { "just:runner", "runner", "just runner --local" }, { "just:test", "test", "just test" } },
+	["raven-kit"] = {},
+}
+for _, n in { "build", "clean", "db:seed", "dev", "e2e", "format", "lint", "preview", "release", "storybook", "test", "typecheck" } do
+	table.insert(RUN_CMDS["raven-kit"], { "npm:" .. n, n, "npm run " .. n })
+end
+function fixture.run_commands(cwd: string): { any }?
+	local list = RUN_CMDS[string.match(cwd, "^/work/(.+)$") or ""]
+	if list == nil then return nil end
+	local out = {}
+	for _, c in list do table.insert(out, { key = c[1], label = c[2], cmd = c[3], yours = false }) end
+	return out
+end
+
 local FIXTURE_HOME = "/Users/fixture"
 
 function fixture.sessions(): { Places.Session }

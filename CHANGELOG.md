@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.248.3
+
+- **In Spotlight, only the banners stay bright on the card that holds
+  them** (user, 2026-11-25: "when the banner is half width, it undims the
+  non-banner half too. that seems wrong?"). 0.245.1 kept that whole card
+  (`ar-ld-host`) at full strength, so a half-width banner lit the card's
+  own half of the header and its body too. Now the fade goes down the path
+  to the banners: the card's other parts, the main part's other rows and
+  the header's other items fade as on the other cards; the banners do not.
+  The card keeps that fade until its banners are gone, so it does not run
+  the way-out fade (`ar-ld-dim`) as well. The new card itself still shows
+  at full strength. That card gets no hover lift (0.85) while it holds
+  banners: the styles have 36 bytes left under the test's margin. Reduced
+  motion now also stops the way-out fade of a card's children in
+  Spotlight. Checked in a sandbox on the `landing` fixture at 1280 × 860
+  dark: with both banners, with one on the right (ATLAS's own half faded)
+  and with one on the left (HARBOR's banner over ATLAS's faded half). The
+  phone and the light theme were not checked; the change sets only opacity.
+
 ## Changes in 0.248.2
 
 A lead that waits on the worker it just spawned waits in Working again

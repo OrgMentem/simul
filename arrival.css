@@ -22,7 +22,16 @@
    to it on the way out. */
 .sf-region[data-surface='plugin.simul.roster'] {
 & .ar-lane .ar-card.ar-ld-lit.cs { opacity: 1; }
-& .ar-lane .ar-card.ar-ld-dim.cs, & .is-spot .ar-ld-dim > * { animation: ar-ld-dim 420ms ease-out both; }
+& .ar-lane .ar-card.ar-ld-dim.cs, & .is-spot .ar-ld-dim:not(.ar-ld-host) > * { animation: ar-ld-dim 420ms ease-out both; }
+}
+/* Spotlight on the card that holds the banners, until they are gone: the
+   banners keep full strength, and the rest of the card fades as the other
+   cards do (no hover lift: the styles are near Tern's size limit). Its
+   header's other half is the card's own, so the fade goes down the path to
+   the banners: the card's other parts, the main part's other rows, the
+   header's other items. */
+.is-spot .ar-ld-host:not(.is-cursor) {
+& > :not(.ar-card-main), & > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading), & > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit) { opacity: 0.5; }
 }
 @keyframes ar-ld-dim { from { opacity: 1; } }
 
@@ -158,7 +167,7 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.simul.roster'] {
-		& .ar-ld-ban, & .ar-ld-dot, & .ar-ld-run, & .ar-rail-bar.ar-ld-grow, & .ar-card.ar-ld-dim, & .ar-ld-fl, & .ar-ld-disc, & .ar-ld-disc .sf-icon, & .ar-ld-box, & .ar-ld-own, & .ar-ld-new { animation: none; }
+		& .ar-ld-ban, & .ar-ld-dot, & .ar-ld-run, & .ar-rail-bar.ar-ld-grow, & .ar-card.ar-ld-dim, & .is-spot .ar-ld-dim > *, & .ar-ld-fl, & .ar-ld-disc, & .ar-ld-disc .sf-icon, & .ar-ld-box, & .ar-ld-own, & .ar-ld-new { animation: none; }
 		& .ar-ld-ping, & .ar-ld-sheen, & .ar-ld-shine, & .ar-ld-stars, & .ar-ld-star, & .ar-ld-tongue, & .ar-ld-ember, & .ar-ld-ring, & .ar-ld-cw { display: none; }
 		& .ar-ld-ban.is-out, & .ar-ld-fl.is-out, & .ar-ld-dot.is-out, & .ar-ld-own.is-out, & .ar-ld-new.is-out { opacity: 0; }
 	}

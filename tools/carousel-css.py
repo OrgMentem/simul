@@ -253,13 +253,16 @@ def travel():
     """The lane's travel: `--j` places (the `cs-j<n>` class, n = places + 8)
     times `--h` (the stack's slot), in the layout widths only; z order, so the
     open card is drawn over the cards that pass behind it."""
-    out = [rule(f"{R} .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
-           rule(f"{R} .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
-           rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
+    # One block under the region: the same rules as `R .ar-lane …` each,
+    # written once (Tern counts the styles' bytes).
+    slots = [rule("& .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
+             rule("& .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
+             rule("& .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
     for lv, z in ((0, 4), (1, 3), (2, 2), (3, 1)):
-        out.append(rule(f"{R} .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
-    out.append(rule(f"{R} .ar-card", "\n".join(
-        rule(f"&.cs-j{n}", f"--jj: {n - MAX_SLOTS};") for n in range(2 * MAX_SLOTS + 1))))
+        slots.append(rule(f"& .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
+    out = [rule(R, "\n".join(slots)),
+           rule(f"{R} .ar-card", "\n".join(
+               rule(f"&.cs-j{n}", f"--jj: {n - MAX_SLOTS};") for n in range(2 * MAX_SLOTS + 1)))]
     return "\n".join(out)
 
 

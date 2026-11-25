@@ -1,5 +1,56 @@
 # Simul changelog
 
+## Changes in 0.248.7
+
+- **Spotlight and arrival banners, after a review** (user, 2026-11-25:
+  "can you refactor anything to get it in? carefully review"). Two review
+  rounds of 0.245.1–0.248.3 found these; all are fixed:
+  - The card that holds the banners now lifts on hover (0.85) as the
+    other cards do. Spotlight's fade is one variable, `--ar-so` (0.5,
+    0.85 under the pointer), set on every card and read by both fades.
+  - A parked card's banners stay bright. A parked card has no header
+    row, so its banners sit directly in the card, where 0.248.3 faded
+    them.
+  - A card that is itself new and holds banners keeps its own arrival
+    marks bright (the edge, the wash and `New`).
+  - The banner card matches the other cards in the carousel. While a
+    banner held, the card was at full strength (0.85 elsewhere), so its
+    own half showed at 0.5 instead of 0.425 and its header band at full
+    strength; when the banners went, the band and the card's edge
+    stepped down. Now the carousel's 0.85 moves into the fade of its
+    parts while a banner holds, the band takes the fade in its colour
+    (`--ar-head` from `rgb(from … / calc(…))`; Tern does not read
+    `calc()` in a `color-mix()` percentage), and on the way out the parts
+    rise as the card falls (`ar-ld-dp`). Measured in a sandbox over 169
+    frames from lit through the way out to plain: the card's own title
+    stayed within 3 of 255 levels. Known gaps, all on the way out and
+    under half a second: with the pointer on the card the title dips
+    from 0.7225 to 0.425 and comes back (the way out starts at 0.425,
+    since Tern does not read `var()` in a keyframe: a sandbox showed the
+    bump); the band brightens by about 1 of 255 levels before it fades;
+    and a card that is already fading after its own arrival, when only
+    a moved hit area makes it the banner card, dips below 0.425 and
+    comes back (0.248.3 jumped there too).
+  - A copy's check on a card keeps its pop when the card's arrival
+    fades out in Spotlight.
+  - Removed a reduced-motion rule from 0.248.3 that never applied (a
+    stronger rule always won). Under reduced motion a carousel card's
+    arrival still fades out, as before 0.245.1: the block's
+    `.ar-card.ar-ld-dim` is weaker than the carousel's fade rule.
+- **Room for it: rules written once under the region.** The motion rules
+  in cards.css, three selector lists in cards.css and new-agent.css, and
+  the carousel's slot and z-order rules (tools/carousel-css.py) now sit
+  in one nested `.sf-region[…]` block each instead of repeating it. The
+  same rules come out in the same order: a script flattened the nesting
+  of the old and new files and compared them. The styles load at 253872
+  bytes, 80 under the test's margin.
+- Checked in sandboxes on the fixture at 1280 × 860 dark against 0.248.3:
+  Spotlight with no arrival, and with the pointer over a Working card,
+  gave the same pixels (only a spinner frame differed); the pointer over
+  the banner card lifts its own half and leaves the banner as it was.
+  The phone, the light theme and a parked banner card were not checked
+  in a sandbox.
+
 ## Changes in 0.248.6
 
 - **A `/handoff` sent from a card ends when omp finishes it** (user,

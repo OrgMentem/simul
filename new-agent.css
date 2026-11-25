@@ -11,11 +11,10 @@
 
 /* A card, a pill, an option or a detail row is itself a field for the phone
    keyboard. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-naf-card, & .ar-naf-pill, & .ar-naf-opt, & .ar-naf-line {
 	position: relative;
+}
 }
 .ar-app .ar-naf-tap,
 .ar-app .ar-tap {
@@ -836,8 +835,9 @@
 	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt { height: 34px; border-radius: 17px; }
 	.ar-app .ar-naf-opt.is-worktree > .ar-naf-opt-l,
 	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt.is-worktree,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt.is-git { padding: 0 8px; }
+	.sf-region[data-surface='plugin.simul.roster'] {
+	& .ar-naf-opt.is-worktree, & .ar-naf-opt.is-git { padding: 0 8px; }
+	}
 	/* Back, the pills and the arrow fit 390 px: a long model ellipsizes. */
 	.ar-app .ar-naf-opts > .ar-naf-mc { height: 34px; }
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-glyph { border-radius: 17px 0 0 17px; }

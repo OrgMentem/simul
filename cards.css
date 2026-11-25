@@ -732,7 +732,9 @@
 }
 /* Spotlight: others fade, hover restores. A card an arrival lights
    (arrival.css, lib/arrival.luau) keeps full strength; on the card that
-   holds the banners (`ar-ld-host`) only the banners do (arrival.css). */
+   holds the banners (`ar-ld-host`) only the banners do (arrival.css).
+   `--ar-so` is the fade, set on every card so both fades share the hover;
+   only the rules that read it skip the active card. */
 .ar-app.is-spot .ar-card.is-cursor {
 	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
 }
@@ -740,11 +742,14 @@
 	border-color: transparent;
 	background: var(--ar-head);
 }
-.ar-app.is-spot .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * {
-	opacity: 0.5;
+.is-spot .ar-card {
+	--ar-so: 0.5;
 }
-.ar-app.is-spot .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host):hover > * {
-	opacity: 0.85;
+.is-spot .ar-card:hover {
+	--ar-so: 0.85;
+}
+.ar-app.is-spot .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * {
+	opacity: var(--ar-so);
 }
 .sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {
 	flex-direction: row;
@@ -2380,8 +2385,8 @@
 
 /* One-shot motion (user, 2026-11-04: "all of them"). Only fresh changes play (`arrived`, `leaving`, `fresh`), so a reload plays nothing. Reduced motion: none. */
 
-/* Quick reply pulse and flash. */
 .sf-region[data-surface='plugin.simul.roster'] {
+/* Quick reply pulse and flash. */
 & .ar-quick.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
@@ -2393,15 +2398,32 @@
 & .ar-quick.is-sent {
 	animation: ar-chip-sent 700ms ease-out;
 }
+/* A card that came into the needs-you lane slides in, lit in the accent. */
+& .ar-card.is-arrived {
+	animation: ar-arrive 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Dismiss slide (dismiss_soon waits for it). Tern steps height (2026-11-04), so the fold is a step. */
+& .ar-card.is-leaving {
+	pointer-events: none;
+	overflow: hidden;
+	animation: ar-leave 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+/* A send omp took drops into its row above the field. */
+& .ar-qitem.is-new {
+	animation: ar-drop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* btw answer grows in; spinner while writing. */
+& .ar-btw.is-new {
+	animation: ar-grow-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* A pasted image's tile scales in under the field. */
+& .ar-attach.is-new {
+	animation: ar-pop-in 240ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
 }
 @keyframes ar-chip-sent {
 	0% { background: rgb(from var(--accent) r g b / 45%); border-color: var(--accent); transform: translateY(-3px); }
 	100% { transform: none; }
-}
-
-/* A card that came into the needs-you lane slides in, lit in the accent. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-arrived {
-	animation: ar-arrive 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* Tern steps colours and drops card box-shadow, so tint holds then ends. */
 @keyframes ar-arrive {
@@ -2410,31 +2432,14 @@
 	99% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
 	100% { opacity: 1; transform: none; }
 }
-
-/* Dismiss slide (dismiss_soon waits for it). Tern steps height (2026-11-04), so the fold is a step. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-leaving {
-	pointer-events: none;
-	overflow: hidden;
-	animation: ar-leave 260ms cubic-bezier(0.4, 0, 1, 1) both;
-}
 @keyframes ar-leave {
 	0% { opacity: 1; transform: none; }
 	99% { opacity: 0; transform: translateX(32px); }
 	100% { opacity: 0; transform: translateX(32px); height: 0; max-height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; border-width: 0; margin-bottom: -8px; }
 }
-
-/* A send omp took drops into its row above the field. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-qitem.is-new {
-	animation: ar-drop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
 @keyframes ar-drop-in {
 	from { opacity: 0; transform: translateY(14px); }
 	to { opacity: 1; transform: none; }
-}
-
-/* btw answer grows in; spinner while writing. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-btw.is-new {
-	animation: ar-grow-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-grow-in {
 	from { opacity: 0; transform: translateY(8px) scale(0.97); }
@@ -2443,11 +2448,6 @@
 .ar-btw-state.is-running {
 	display: inline-flex;
 	align-items: center;
-}
-
-/* A pasted image's tile scales in under the field. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-attach.is-new {
-	animation: ar-pop-in 240ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 @keyframes ar-pop-in {
 	from { opacity: 0; transform: scale(0.6); }
@@ -2543,9 +2543,10 @@
 	gap: 5px;
 }
 /* Started card drops in (lib/fx.luau). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-started,
-.sf-region[data-surface='plugin.simul.roster'] .ar-prow.is-started {
+.sf-region[data-surface='plugin.simul.roster'] {
+& .ar-card.is-started, & .ar-prow.is-started {
 	animation: ar-drop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
 }
 /* Copy check pops and fades. */
 .ar-card,

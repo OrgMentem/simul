@@ -19,20 +19,41 @@
 @keyframes ar-ld-fade { to { opacity: 0; } }
 @keyframes ar-ld-pop { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
 /* Full strength over the carousel's fade and Spotlight's (cards.css), back
-   to it on the way out. */
+   to it on the way out (not a copy's check: it keeps its own pop). */
 .sf-region[data-surface='plugin.simul.roster'] {
 & .ar-lane .ar-card.ar-ld-lit.cs { opacity: 1; }
-& .ar-lane .ar-card.ar-ld-dim.cs, & .is-spot .ar-ld-dim:not(.ar-ld-host) > * { animation: ar-ld-dim 420ms ease-out both; }
+& .ar-lane .ar-card.ar-ld-dim.cs, & .is-spot .ar-ld-dim:not(.ar-ld-host) > :not(.ar-copied) { animation: ar-ld-dim 420ms ease-out both; }
+/* Spotlight on the banner card (below) in the carousel: while a banner
+   holds, the card is at full strength (above) and the carousel's 0.85 moves
+   into the fade of its parts, so they match the other cards. On the way out
+   the card goes back to 0.85 (above) while its parts rise from that folded
+   fade to Spotlight's own, so the two together stay where they were. */
+& .is-spot .ar-card.ar-ld-host.ar-ld-lit.cs { --ar-so: 0.425; }
+& .is-spot .ar-card.ar-ld-host.ar-ld-lit.cs:hover { --ar-so: 0.7225; }
 }
 /* Spotlight on the card that holds the banners, until they are gone: the
-   banners keep full strength, and the rest of the card fades as the other
-   cards do (no hover lift: the styles are near Tern's size limit). Its
-   header's other half is the card's own, so the fade goes down the path to
-   the banners: the card's other parts, the main part's other rows, the
-   header's other items. */
+   banners keep full strength, and so do the card's own arrival marks when
+   it is itself new (the overlay `ar-ld-fx`, `New`); the rest of the card
+   fades as the other cards do (`--ar-so`, cards.css). Its header's other
+   half is the card's own, so the fade goes down the path to the banners:
+   the card's other parts (a parked card's banners sit there), the main
+   part's other rows, the header's other items. The main part and its
+   header stay unfaded, so their band (`--ar-head`, base.css) takes the
+   fade in its colour. */
 .is-spot .ar-ld-host:not(.is-cursor) {
-& > :not(.ar-card-main), & > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading), & > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit) { opacity: 0.5; }
+& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx), & > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading), & > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { opacity: var(--ar-so); }
+& > .ar-card-main { --ar-head: rgb(from var(--t1) r g b / calc(0.06 * var(--ar-so))); }
 }
+/* Its way out in the carousel (above): the parts rise from the folded fade
+   as the card falls to 0.85. The start is 0.425 even under the pointer:
+   Tern does not read `var()` in a keyframe (a sandbox showed the bump).
+   Not under reduced motion either: that block's `.ar-card.ar-ld-dim` is
+   weaker than the card's fade above, so the card still fades there, and
+   its parts must follow it. */
+.is-spot .ar-ld-host.ar-ld-dim.cs:not(.is-cursor) {
+& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx):not(.ar-copied), & > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading), & > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { animation: ar-ld-dp 420ms ease-out both; }
+}
+@keyframes ar-ld-dp { from { opacity: 0.425; } }
 @keyframes ar-ld-dim { from { opacity: 1; } }
 
 /* The new pip grows and settles; rings go out of it twice. */
@@ -167,7 +188,7 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.simul.roster'] {
-		& .ar-ld-ban, & .ar-ld-dot, & .ar-ld-run, & .ar-rail-bar.ar-ld-grow, & .ar-card.ar-ld-dim, & .is-spot .ar-ld-dim > *, & .ar-ld-fl, & .ar-ld-disc, & .ar-ld-disc .sf-icon, & .ar-ld-box, & .ar-ld-own, & .ar-ld-new { animation: none; }
+		& .ar-ld-ban, & .ar-ld-dot, & .ar-ld-run, & .ar-rail-bar.ar-ld-grow, & .ar-card.ar-ld-dim, & .ar-ld-fl, & .ar-ld-disc, & .ar-ld-disc .sf-icon, & .ar-ld-box, & .ar-ld-own, & .ar-ld-new { animation: none; }
 		& .ar-ld-ping, & .ar-ld-sheen, & .ar-ld-shine, & .ar-ld-stars, & .ar-ld-star, & .ar-ld-tongue, & .ar-ld-ember, & .ar-ld-ring, & .ar-ld-cw { display: none; }
 		& .ar-ld-ban.is-out, & .ar-ld-fl.is-out, & .ar-ld-dot.is-out, & .ar-ld-own.is-out, & .ar-ld-new.is-out { opacity: 0; }
 	}

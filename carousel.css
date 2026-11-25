@@ -484,27 +484,29 @@
 		}
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card {
-	--h: 44px;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-idle .ar-card {
-	--h: 34px;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs {
-	--j: var(--jj, 0);
-	position: relative;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs-n0 {
-	z-index: 4;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs-n1 {
-	z-index: 3;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs-n2 {
-	z-index: 2;
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs-n3 {
-	z-index: 1;
+.sf-region[data-surface='plugin.simul.roster'] {
+	& .ar-lane .ar-card {
+		--h: 44px;
+	}
+	& .ar-lane.is-idle .ar-card {
+		--h: 34px;
+	}
+	& .ar-lane .ar-card.cs {
+		--j: var(--jj, 0);
+		position: relative;
+	}
+	& .ar-lane .ar-card.cs-n0 {
+		z-index: 4;
+	}
+	& .ar-lane .ar-card.cs-n1 {
+		z-index: 3;
+	}
+	& .ar-lane .ar-card.cs-n2 {
+		z-index: 2;
+	}
+	& .ar-lane .ar-card.cs-n3 {
+		z-index: 1;
+	}
 }
 .sf-region[data-surface='plugin.simul.roster'] .ar-card {
 	&.cs-j0 {

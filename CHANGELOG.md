@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.245.1
+
+- **Spotlight no longer fades the arrival banners** (user, 2026-11-25:
+  "when simul is in spotlight mode, the banners of incoming cards are
+  dimmed"). Spotlight faded the children of every card but the active
+  one, and a banner sits in the header of the card under the open one.
+  A card an arrival lights (`ar-ld-lit`: the new card, and the card that
+  holds the banners) now keeps full strength in Spotlight, as it already
+  did over the carousel's fade, and fades back over 420 ms when the hold
+  ends (`ar-ld-dim`). Checked in a sandbox on the `landing` fixture at
+  1280 × 860 dark, before and after: the banners and the new card show
+  at full strength, then fade back. The phone and the light theme were
+  not checked; the change sets only opacity.
+
 ## Changes in 0.245.0
 
 More layer rows and lines do their own layer's action (user, 2026-11-25:

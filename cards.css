@@ -730,7 +730,8 @@
 .ar-card.is-idle.is-open {
 	background: var(--ar-head);
 }
-/* Spotlight: others fade, hover restores. */
+/* Spotlight: others fade, hover restores. A card an arrival lights
+   (arrival.css, lib/arrival.luau) keeps full strength, its banners too. */
 .ar-app.is-spot .ar-card.is-cursor {
 	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
 }
@@ -738,10 +739,10 @@
 	border-color: transparent;
 	background: var(--ar-head);
 }
-.ar-app.is-spot .ar-card:not(.is-cursor) > * {
+.ar-app.is-spot .ar-card:not(.is-cursor):not(.ar-ld-lit) > * {
 	opacity: 0.5;
 }
-.ar-app.is-spot .ar-card:not(.is-cursor):hover > * {
+.ar-app.is-spot .ar-card:not(.is-cursor):not(.ar-ld-lit):hover > * {
 	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {

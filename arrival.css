@@ -18,10 +18,11 @@
 .ar-ld-fx { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2; border-radius: inherit; overflow: hidden; pointer-events: none; }
 @keyframes ar-ld-fade { to { opacity: 0; } }
 @keyframes ar-ld-pop { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
-/* Full strength over the carousel's fade, back to it on the way out. */
+/* Full strength over the carousel's fade and Spotlight's (cards.css), back
+   to it on the way out. */
 .sf-region[data-surface='plugin.simul.roster'] {
 & .ar-lane .ar-card.ar-ld-lit.cs { opacity: 1; }
-& .ar-lane .ar-card.ar-ld-dim.cs { animation: ar-ld-dim 420ms ease-out both; }
+& .ar-lane .ar-card.ar-ld-dim.cs, & .is-spot .ar-ld-dim > * { animation: ar-ld-dim 420ms ease-out both; }
 }
 @keyframes ar-ld-dim { from { opacity: 1; } }
 

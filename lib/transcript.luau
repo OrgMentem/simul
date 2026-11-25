@@ -709,7 +709,9 @@ local folds: { [number]: Fold } = {}
 -- after its result: a resumed omp ends the call ("Ask input was cancelled")
 -- and then runs the same call again (`tool_start`), which opens it again.
 -- `said`: what the newest ask call showed with its form (`Transcript.ask_text`),
--- `said_at`: when omp wrote that call.
+-- `said_at`: when omp wrote that call. `file`: for an ask made from an
+-- `eval` cell (`eval_ask`), the file the cell read its form from, read into
+-- `html` once the card asks for the form.
 type Asked = {
 	passwords: { [string]: { [string]: boolean } },
 	answers: { C.Answer }?,
@@ -717,12 +719,42 @@ type Asked = {
 	timed_out: boolean?,
 	call: string?,
 	html: string?,
+	file: string?,
 	form: any?,
-	last: { call: string, html: string?, dialog: C.Dialog? }?,
+	last: { call: string, html: string?, file: string?, dialog: C.Dialog? }?,
 	said: string?,
 	said_at: number?,
 }
 local asked: { [number]: Asked } = {}
+
+-- The arguments of an `ask` an agent made from an `eval` cell
+-- (`tool.ask({ html = … })` in JS or Python), whose call the transcript
+-- holds only as the cell's code (2026-11-25, ARENA built its 19-question form
+-- in Python and asked with `const f = await read("local://4.log"); await
+-- tool.ask({html: f.trim()})`: the card showed no legend or text). `html`:
+-- the form when the cell writes it as one plain string; else `file`: the
+-- path the cell reads (`read("…")`). Nil for any other call.
+local function eval_ask(name: string, args: any): { html: string?, file: string? }?
+	if name ~= "eval" or type(args) ~= "table" or type(args.code) ~= "string" then
+		return nil
+	end
+	local code: string = args.code
+	if string.find(code, "tool%.ask%s*%(") == nil then
+		return nil
+	end
+	-- `html: …` (JS), `"html": …` (a Python dict) or `html=…`, then one
+	-- string that ends the value.
+	local key = "html[\"']?%s*[:=]%s*"
+	local html = string.match(code, key .. "`([^`$]*)`%s*[,}%)]")
+		or string.match(code, key .. '"""(.-)"""%s*[,}%)]')
+		or string.match(code, key .. "'''(.-)'''%s*[,}%)]")
+		or string.match(code, key .. '"([^"\\\n]*)"%s*[,}%)]')
+		or string.match(code, key .. "'([^'\\\n]*)'%s*[,}%)]")
+	if html ~= nil and string.find(html, "<", 1, true) ~= nil then
+		return { html = html }
+	end
+	return { file = string.match(code, "read%(%s*[\"']([^\"'\n]+)[\"']") }
+end
 
 -- The current turn's posts since its last ask answer, oldest first: the
 -- text of each assistant message that holds no ask call, and each `write`
@@ -1181,11 +1213,24 @@ function Transcript.tasks(pane: number): { C.Task }?
 end
 
 -- The whole form of `pane`'s newest ask call that has no answer yet (its
--- `html`, lib/form.luau), parsed once; nil when there is none or it does not
--- parse. The roster's cards keep their own answers to the form from it
+-- `html`, lib/form.luau, or for an `eval` cell's ask the file it read the
+-- form from), parsed once; nil when there is none or it does not parse. The
+-- roster's cards keep their own answers to the form from it
 -- (lib/form_answers.luau, which checks it against the form the pane shows).
 function Transcript.ask_form(pane: number): any?
 	local seen = asked[pane]
+	if seen ~= nil and seen.call ~= nil and seen.html == nil and seen.file ~= nil then
+		-- omp keeps a session's `local://` files beside its file, in `local/`.
+		local name = string.match(seen.file, "^local://(.+)$")
+		local dir = Transcript.sub_dir(Transcript.session(pane))
+		local path = if name ~= nil then (if dir ~= nil and string.find(name, "..", 1, true) == nil then dir .. "/local/" .. name else nil)
+			elseif string.sub(seen.file, 1, 1) == "/" then seen.file
+			else nil
+		if path ~= nil or name == nil then
+			seen.file = nil
+			seen.html = if path ~= nil then Transcript.read_file(path) else nil
+		end
+	end
 	if seen == nil or seen.html == nil then
 		return nil
 	end
@@ -1194,6 +1239,16 @@ function Transcript.ask_form(pane: number): any?
 		seen.form = if ok and form ~= nil then form else false
 	end
 	return if seen.form == false then nil else seen.form
+end
+
+-- A file's text, at most ASK_FILE_BYTES; nil when it cannot be read. Tests
+-- replace it.
+local ASK_FILE_BYTES = 262144
+function Transcript.read_file(path: string): string?
+	local ok, text = pcall(function()
+		return tern.fs.read(path, ASK_FILE_BYTES)
+	end)
+	return if ok and type(text) == "string" then text else nil
 end
 
 -- What `pane`'s newest ask call that has no answer yet showed with its form:
@@ -1679,7 +1734,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local seen = asked[pane]
 			local last = if seen ~= nil then seen.last else nil
 			if entry.toolName == "ask" and seen ~= nil and last ~= nil and seen.call == nil and entry.toolCallId == last.call then
-				seen.call, seen.html, seen.form = last.call, last.html, nil
+				seen.call, seen.html, seen.file, seen.form = last.call, last.html, last.file, nil
 				if last.dialog ~= nil then
 					facts.dialog = last.dialog
 					memo.ask = last.call
@@ -1766,7 +1821,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local asks = false
 			if type(message.content) == "table" then
 				for _, part in message.content do
-					if type(part) == "table" and part.type == "toolCall" and part.name == "ask" then asks = true end
+					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string"
+						and (part.name == "ask" or eval_ask(part.name, part.arguments) ~= nil) then asks = true end
 				end
 			end
 			if not asks then
@@ -1829,16 +1885,19 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							and string.find(part.arguments.content, "%S") ~= nil then
 							add_post(pane, { id = if type(part.id) == "string" then part.id else nil,
 								text = clip_bytes(part.arguments.content, SAID_BYTES) })
-						elseif name == "ask" then
-							local dialog = dialog_of(part.arguments)
+						elseif name == "ask" or eval_ask(name, part.arguments) ~= nil then
+							local args = if name == "ask" then part.arguments else eval_ask(name, part.arguments)
+							local dialog = dialog_of(args)
 							if type(part.id) == "string" then
 								asked[pane] = asked[pane] or { passwords = {} }
-								asked[pane].passwords[part.id] = password_names(part.arguments)
-								local html = if type(part.arguments) == "table" then part.arguments.html else nil
+								asked[pane].passwords[part.id] = password_names(args)
+								local html = if type(args) == "table" then args.html else nil
+								local file = if type(args) == "table" then args.file else nil
 								asked[pane].call = part.id
 								asked[pane].html = if type(html) == "string" then html else nil
+								asked[pane].file = if type(file) == "string" then file else nil
 								asked[pane].form = nil
-								asked[pane].last = { call = part.id, html = asked[pane].html, dialog = dialog }
+								asked[pane].last = { call = part.id, html = asked[pane].html, file = asked[pane].file, dialog = dialog }
 								-- The call's own text stays whole; the posts take the room left.
 								local own = text_of(message.content)
 								own = if string.find(own, "%S") ~= nil then clip_bytes(own, SAID_BYTES) else ""
@@ -1970,7 +2029,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					full.tasks = nil
 					facts.progress = full
 				end
-			elseif message.toolName == "ask" then
+			elseif message.toolName == "ask" or (message.toolName == "eval" and asked[pane] ~= nil and asked[pane].call ~= nil
+				and message.toolCallId == asked[pane].call) then
 				-- Its posts were what it asked about; later ones go with the next call.
 				posts[pane] = nil
 				-- Only a call this turn showed: its form says which answers to mask.
@@ -1978,7 +2038,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil
 				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
 				if seen ~= nil and seen.call ~= nil and message.toolCallId == seen.call then
-					seen.call, seen.html, seen.form = nil, nil, nil
+					seen.call, seen.html, seen.file, seen.form = nil, nil, nil, nil
 				end
 				if answers ~= nil and seen ~= nil then
 					local stream = stream_of(memo)

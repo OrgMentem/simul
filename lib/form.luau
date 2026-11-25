@@ -68,6 +68,10 @@ export type Field = {
 	minlength: number?,
 	maxlength: number?,
 	pattern: string?,
+	-- The text and list lines of its fieldset between the field before it
+	-- (or the legend) and itself, as omp's card shows them above it; empty
+	-- outside a `<fieldset>`, whose text omp shows in the card's intro.
+	lead: { string },
 }
 
 -- `parts` (only from `Form.parse_parts`): a tab's sections as omp
@@ -898,6 +902,7 @@ local function new_field(kind: "one" | "many" | "text"): Field
 		placeholder = "",
 		required = false,
 		type = "",
+		lead = {},
 	}
 end
 
@@ -1414,6 +1419,7 @@ local function fill_questions(sections: { Section })
 	for _, section in sections do
 		local title = spans_text(section.title)
 		local previous = ""
+		local lead: { string } = {}
 		for _, block in section.blocks do
 			local field = block.field
 			if block.kind == "field" and field ~= nil then
@@ -1422,6 +1428,10 @@ local function fill_questions(sections: { Section })
 					lone = field.options[1].label
 				end
 				field.section = title
+				if section.fieldset then
+					field.lead = lead
+				end
+				lead = {}
 				local name = field.label
 				if name == "" then
 					name = previous
@@ -1439,6 +1449,13 @@ local function fill_questions(sections: { Section })
 				previous = ""
 			else
 				previous = if block.kind == "text" then spans_text(block.spans) else ""
+				local lines = if block.kind == "text" then { block.spans } elseif block.kind == "list" then block.items else {}
+				for _, spans in lines do
+					local line = collapse_text(spans_text(spans))
+					if line ~= "" then
+						table.insert(lead, line)
+					end
+				end
 			end
 		end
 	end

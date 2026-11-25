@@ -703,14 +703,16 @@ end
 -- whole card). The groups (a fieldset, or a field outside one) come from
 -- omp's tree; the fields are drawn in omp's roles, so Tern styles them as
 -- omp's (a sandbox showed the copied card styled as in its pane,
--- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, labels, required
--- marks and textareas come from the `ask` call's form
--- (lib/form_answers.luau `source`) when the transcript has it.
+-- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, fieldset text, labels,
+-- required marks and textareas come from the `ask` call's form
+-- (lib/form_answers.luau `source`) when the transcript has it; else omp's
+-- tree gives the legend and text of the one fieldset it shows open.
 
-export type CardGroup = { qs: { number }, legend: string? }
+export type CardGroup = { qs: { number }, legend: string?, texts: { string } }
 
--- omp's groups in its card's body, each with its fields' places (from 1) and
--- its legend when omp shows one; and the intro node.
+-- omp's groups in its card's body, each with its fields' places (from 1),
+-- its legend and the text lines above its first field when omp shows them;
+-- and the intro node.
 local function card_groups(body: any): ({ CardGroup }, any?)
 	local groups: { CardGroup } = {}
 	local intro: any? = nil
@@ -732,11 +734,16 @@ local function card_groups(body: any): ({ CardGroup }, any?)
 		if role == "omp.ask.intro" then
 			intro = kid
 		elseif role == "omp.ask.open" or role == "omp.ask.group" then
-			local group: CardGroup = { qs = {} }
+			local group: CardGroup = { qs = {}, texts = {} }
 			for _, sub in (if type(kid.c) == "table" then kid.c else {}) :: { any } do
 				local sr = role_of(sub)
 				if sr == "omp.ask.legend" then
 					group.legend = spans_text(sub.p.spans)
+				elseif (sr == "omp.ask.text" or sr == "omp.ask.heading") and #group.qs == 0 then
+					local line = spans_text(sub.p.spans)
+					if string.find(line, "%S") ~= nil then
+						table.insert(group.texts, line)
+					end
 				elseif sr == "omp.ask.field" or sr == "omp.ask.fold" then
 					local q = q_of(sub)
 					if q ~= nil then
@@ -748,7 +755,7 @@ local function card_groups(body: any): ({ CardGroup }, any?)
 		elseif role == "omp.ask.fold" then
 			local q = q_of(kid)
 			if q ~= nil then
-				table.insert(groups, { qs = { q } })
+				table.insert(groups, { qs = { q }, texts = {} })
 			end
 		end
 	end
@@ -840,7 +847,8 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 	end
 	local groups, intro = card_groups(body)
 	local spec = require("./form_answers").source(m.pane)
-	if spec ~= nil and #spec.fields ~= #fields then
+	-- The list keeps a form's first LIMIT.options fields (Live.more).
+	if spec ~= nil and #fields ~= math.min(#spec.fields, C.LIMIT.options) then
 		spec = nil
 	end
 	m.spec = spec
@@ -886,16 +894,21 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 	for gi, group in groups do
 		local gkey = "g" .. gi
 		local first = if spec ~= nil and group.qs[1] ~= nil then spec.fields[group.qs[1]] else nil
-		-- Its legend (a fieldset's), then its fields; a field shows its label
+		-- Its legend (a fieldset's), then its fields, each under the
+		-- fieldset's text that comes before it; a field shows its label
 		-- unless it is a fieldset's only one.
 		local legend = if first ~= nil then (if first.section ~= "" then first.section else nil) else group.legend
 		local kids: { any } = {}
 		if legend ~= nil and legend ~= "" then
 			table.insert(kids, U.node("text", { key = "legend", role = "omp.ask.legend", spans = { span(legend) }, wrap = "word" }))
 		end
-		for _, q in group.qs do
+		for qi, q in group.qs do
 			if fields[q] ~= nil then
 				local sf = if spec ~= nil then spec.fields[q] else nil
+				local lead = if sf ~= nil then sf.lead elseif qi == 1 then group.texts else {}
+				for li, line in lead do
+					table.insert(kids, U.node("text", { key = "t" .. q .. "-" .. li, role = "omp.ask.text", spans = { span(line) }, wrap = "word" }))
+				end
 				local labelled = if sf ~= nil then sf.label ~= "" else (#group.qs > 1 or legend == nil)
 				table.insert(kids, card_field(m, mine .. ".body." .. gkey, q, spec, labelled))
 			end

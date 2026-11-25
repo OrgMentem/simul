@@ -701,7 +701,8 @@ function FormAnswers.kinds(list: C.List)
 		local live = if dialog ~= nil then dialog.live else nil
 		local fields = if live ~= nil and live.all == true then live.fields else nil
 		local spec = if fields ~= nil then FormAnswers.source(agent.pane) else nil
-		if fields ~= nil and spec ~= nil and #spec.fields == #fields then
+		-- The list keeps a form's first LIMIT.options fields (Live.more).
+		if fields ~= nil and spec ~= nil and #fields == math.min(#spec.fields, LIMIT.options) then
 			for i, shown in fields do
 				local kind = spec.fields[i].kind
 				if shown.folded and shown.kind ~= "text" and kind ~= "text" then

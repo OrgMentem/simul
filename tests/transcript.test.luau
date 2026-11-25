@@ -2077,6 +2077,51 @@ do
 	Transcript.forget(pane)
 end
 
+-- An ask made from an `eval` cell (2026-11-25, ARENA: a Python cell built a
+-- 19-question form, and a JS cell asked with `read("local://4.log")`): the
+-- transcript holds only the cell's code. The card's form comes from the file
+-- the cell read, beside the session file; a form written in the cell comes
+-- from the code. The cell's result is the answer.
+do
+	local pane = 79
+	local form = '<form><p>Mark each.</p><fieldset><legend>1. notes.md</legend><p>11 Nov · reach: one project</p><label>Verdict <select name="v1"><option>keep</option><option>undo</option></select></label></fieldset></form>'
+	local read_path: string? = nil
+	local was = Transcript.read_file
+	Transcript.read_file = function(path: string): string?
+		read_path = path
+		return form
+	end
+	Transcript.set_sessions({ [pane] = "/s/2026-11-25T16-20-35Z_x.jsonl" })
+	local function cell(id: string, code: string): any
+		return { type = "message", message = { role = "assistant", stopReason = "toolUse", content = {
+			{ type = "toolCall", id = id, name = "eval", arguments = { language = "js", code = code } } } } }
+	end
+	local function done(id: string): any
+		return { type = "message", message = { role = "toolResult", toolCallId = id, toolName = "eval", details = { language = "js" } } }
+	end
+	local facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", content = "Sample the files." } },
+		cell("e0", "print(1)"), done("e0"),
+		cell("e1", 'const f = await read("local://4.log"); const r = await tool.ask({html: f.trim()}); return r;'),
+	}, nil, 100)
+	local spec = Transcript.ask_form(pane)
+	check("eval ask: the form comes from the local:// file the cell read",
+		spec ~= nil and read_path == "/s/2026-11-25T16-20-35Z_x/local/4.log", show(read_path))
+	check("eval ask: a fieldset's field carries its legend and the text above it",
+		spec ~= nil and spec.fields[1].section == "1. notes.md" and table.concat(spec.fields[1].lead, "|") == "11 Nov · reach: one project",
+		show(spec and spec.fields[1].lead))
+	facts = Transcript.parse(pane, { done("e1") }, facts, 101)
+	check("eval ask: the cell's result answers it", Transcript.ask_form(pane) == nil)
+	facts = Transcript.parse(pane, { cell("e2", "await tool.ask({ html: `" .. form .. "` })") }, facts, 102)
+	local literal = Transcript.ask_form(pane)
+	check("eval ask: a form written in the cell needs no file", literal ~= nil and #literal.fields == 1)
+	Transcript.parse(pane, { done("e2"), cell("e3", "await tool.ask({ html: form })") }, facts, 103)
+	check("eval ask: a form held in a variable gives no form", Transcript.ask_form(pane) == nil)
+	Transcript.read_file = was
+	Transcript.set_sessions({})
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

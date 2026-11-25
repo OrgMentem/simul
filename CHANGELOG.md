@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.250.1
+
+- **An ask card shows each fieldset's text, and an `eval` cell's ask shows
+  its form** (user, 2026-11-26: "the ARENA card in simul presents an ask
+  tool, but text is missing"). ARENA built a 19-question form in a Python
+  cell and asked from a JS cell (`const f = await read("local://4.log");
+  await tool.ask({html: f.trim()})`). The transcript held no `ask` call,
+  so the card had no form: every row read "Verdict", with no legend and
+  none of the file, date and reach each fieldset's `<p>` named. Now an
+  `eval` call whose code holds `tool.ask(` counts as an ask
+  (lib/transcript.luau `eval_ask`): its form is the plain string the cell
+  writes after `html`, else the file the cell reads (`local://` resolves
+  to the `local/` folder beside the session file). The cell's result is
+  the answer. The card also draws a fieldset's text above each field
+  (lib/form.luau `Field.lead`), which it dropped for every form; without
+  the form it takes the open fieldset's text from omp's tree. A form of
+  more than eight questions now keeps its form: the card compared all its
+  fields with the eight the list keeps and dropped it. Proven by tests
+  (`eval ask: …`, `card: a fieldset's text shows under its legend`) and a
+  parse of ARENA's real session tail and `local/4.log`: 19 fields, each
+  with its legend and text. The card itself was not looked at in a
+  sandbox.
+
 ## Changes in 0.250.0
 
 - **The new-agent form goes back where you started it** (user,

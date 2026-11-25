@@ -473,7 +473,7 @@ do
 	local cards = require("./samples/cards")
 	local Form = require("../lib/form")
 	local CARD = 9240
-	local html = '<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
+	local html = '<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><p>Stable gets fixes first.</p><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
 	local spec = Form.parse(html)
 	local was = FormAnswers.source
 	FormAnswers.source = function(_pane: number): any
@@ -507,6 +507,16 @@ do
 		table.concat(legends, "|"))
 	check("card: the channel's radios (Other included) and the tier's, Stable picked",
 		#radios == 5 and radios[1].p.tone == "accent", tostring(#radios))
+	-- A fieldset's own text, which omp's tree shows only for its open
+	-- fieldset, comes from the form, under its legend (2026-11-25, ARENA's
+	-- 19 fieldsets each said what to judge in a <p>).
+	local said_in_fieldset = false
+	for _, node in opened[1] ~= nil and opened[1].c or {} do
+		if node.p.role == "omp.ask.text" and node.p.spans[1].t == "Stable gets fixes first." then
+			said_in_fieldset = true
+		end
+	end
+	check("card: a fieldset's text shows under its legend", said_in_fieldset)
 	-- The card's answers draw over omp's even when the agent this render
 	-- holds carries omp's dialog (the user's iPhone: the store held Beta, the
 	-- rows drew omp's Stable).

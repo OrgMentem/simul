@@ -451,6 +451,65 @@ local function final_count(acks): number
 	return n
 end
 
+-- A send too long for the outbox waits in a file (lib/spill.luau): the window
+-- reads it back and sends the whole text; a file that is gone or was changed
+-- fails the send, and a file outside the folder is never read.
+do
+	Actions.reset()
+	local Spill = require("../lib/spill")
+	local files = {}
+	local fs = {
+		read = function(path, max) local t = files[path]; if t == nil or #t > max then error("no file") end; return t end,
+		write = function(path, text) files[path] = text end,
+		list = function() return {} end,
+		mkdir = function() end,
+		remove = function(path) files[path] = nil end,
+		exists = function(path) return files[path] ~= nil end,
+	}
+	local long = string.rep("line of a long pasted prompt\n", 400)
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "idle") })
+	ctx.data = "/data"
+	ctx.read = function(path, max)
+		local ok, text = pcall(fs.read, path, max)
+		return if ok then text else nil
+	end
+	local record = send_rec("900.b1.1", 5, long)
+	check("spill: a long text goes to a file", Spill.out(record, fs, "/data", NOW) and record.payload.text == nil and files[record.payload.spill.path] == long, show(record.payload))
+	check("spill: the record is small", #show(box({ record })) < C.LIMIT.out_bytes)
+	local acks = cycle(box({ record }), nil, ctx)
+	local asked = nil
+	for _, call in world.calls do
+		if call.verb == "ask" then asked = call.text end
+	end
+	check("spill: the window sends the whole text", asked == long and ack_of(acks, "900.b1.1").status ~= "failed", show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	local gone = send_rec("900.b1.2", 5, long)
+	Spill.out(gone, fs, "/data", NOW)
+	files[gone.payload.spill.path] = "changed"
+	local gone_ctx = make_ctx(new_world(), { row(5, "idle") })
+	gone_ctx.data, gone_ctx.read = "/data", ctx.read
+	local gone_acks = cycle(box({ gone }), nil, gone_ctx)
+	check("spill: a changed file fails the send", ack_of(gone_acks, "900.b1.2").status == "failed", show(ack_of(gone_acks, "900.b1.2")))
+	local copy = table.clone(gone)
+	copy.payload = { draft = "900.b1.2", spill = { field = "text", path = "/etc/passwd", bytes = 4 } }
+	files["/etc/passwd"] = "root"
+	check("spill: a file outside its folder is never read", Spill.load(copy, ctx.read, "/data") == nil)
+	local path = record.payload.spill.path
+	Spill.drop(record, fs, "/data")
+	check("spill: the file goes with its record", files[path] == nil)
+	-- The app's copy of this roster may spill a record of the same id in the
+	-- same second: each gets its own file, and each removes only its own.
+	local a, b = send_rec("900.b1.9", 5, long), send_rec("900.b1.9", 5, long .. "b")
+	Spill.out(a, fs, "/data", NOW)
+	Spill.out(b, fs, "/data", NOW)
+	check("spill: two copies' records get their own files", a.payload.spill.path ~= b.payload.spill.path and files[a.payload.spill.path] == long)
+	Spill.drop(b, fs, "/data")
+	check("spill: removing one keeps the other", files[a.payload.spill.path] == long)
+end
+
 -- A side question starts beside the turn. Its new note is the receipt.
 -- A recall takes the newest queued send out of omp and stops its receipt.
 do

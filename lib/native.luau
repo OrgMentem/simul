@@ -22,10 +22,12 @@ local C = require("./contracts")
 local Images = require("./images")
 local Model = require("./model")
 local Page = require("./v_page")
+local Pastes = require("./pastes")
 local Reply = require("./reply")
 local Route = require("./route")
 local Search = require("./search")
 local Sheets = require("./v_sheets")
+local NativeEdit = require("./native_edit")
 local TextEdit = require("./textedit")
 local VDrawer = require("./v_drawer")
 
@@ -38,7 +40,11 @@ export type Hooks = {
 	refilter: (roster: any) -> (),
 	reveal_reply: (roster: any, agent: C.Agent, place: boolean?) -> (),
 	queue_frame: (roster: any, reveals: { string }?, focus: string?, align: string?) -> (),
-	attach_image: (roster: any, buf: any, draft: C.Draft?, path: string) -> (),
+	-- Puts an image's token at the cursor (`path`).
+	attach: (roster: any, buf: any, draft: C.Draft?, path: string?, text: string?) -> (),
+	-- Saves a long paste and gives its token (lib/pastes.luau), nil when its
+	-- file cannot be written.
+	paste_token: (roster: any, buf: any, text: string) -> string?,
 }
 
 -- The node id of the field that takes the text now (the sheet's, else the open
@@ -64,19 +70,38 @@ function Native.path(roster: any, hooks: Hooks): string?
 	return nil
 end
 
--- A paste of a copied image file over a selection: Tern replaces the
--- selection with the path, where a paste key without one is the image's
--- (roster.luau `paste_image`). The selection goes and the image comes in,
--- in one step: nothing runs between the deletion and the token.
-local function pasted_image(ev: any): boolean
-	return type(ev.from) == "number" and type(ev.to) == "number" and ev.from ~= ev.to
-		and type(ev.text) == "string" and Images.pasted_path(ev.text) ~= nil
-end
-
-local function without_text(ev: any): any
+-- A paste over a selection: Tern replaces the selection with the pasted
+-- text, where a paste key without one is the paste (roster.luau
+-- `paste_into`). A copied image file's path brings its image: the selection
+-- goes, then its token comes in, with nothing between. A long text's token
+-- (lib/pastes.luau) replaces the selection in the one edit, one undo step;
+-- when its file cannot be written, the text itself does. Returns the edit to
+-- apply and the image to attach after it.
+local function prepared(roster: any, hooks: Hooks, buf: any, ev: any): (any, string?)
+	if type(ev.from) ~= "number" or type(ev.to) ~= "number" or ev.from == ev.to or type(ev.text) ~= "string" then
+		return ev, nil
+	end
+	-- A stale edit (keys still in flight) goes in as nothing: no file for it.
+	local cleared = table.clone(ev)
+	cleared.text, cleared.cursor = "", ev.from
+	if NativeEdit.apply(buf.text, cleared, false) == nil then
+		return ev, nil
+	end
+	local image = Images.pasted_path(ev.text)
+	if image ~= nil then
+		return cleared, image
+	end
+	local token = if Pastes.big(ev.text) then hooks.paste_token(roster, buf, ev.text) else nil
+	if token == nil then
+		return ev, nil
+	end
 	local out = table.clone(ev)
-	out.text, out.cursor = "", ev.from
-	return out
+	local units = 0
+	for _, code in utf8.codes(token) do
+		units += if code > 0xFFFF then 2 else 1
+	end
+	out.text, out.cursor = token, ev.from + units
+	return out, nil
 end
 
 -- Applies an `edit` event to the field that takes the text. Returns whether
@@ -110,14 +135,17 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		if buf == nil then
 			return false
 		end
-		local image = prompt and pasted_image(ev)
-		local result = (TextEdit.native :: any)(buf, if image then without_text(ev) else ev, single)
+		local edit, image = ev, nil
+		if prompt then
+			edit, image = prepared(roster, hooks, buf, ev)
+		end
+		local result = (TextEdit.native :: any)(buf, edit, single)
 		if result == nil then
 			return false
 		end
-		if image then
+		if image ~= nil then
 			-- The new-agent message has no draft to sync: attach to its buffer.
-			hooks.attach_image(roster, buf, nil, Images.pasted_path(ev.text) :: string)
+			hooks.attach(roster, buf, nil, image)
 		end
 		if sheet.kind == "new" then
 			if filtering and result == "changed" then
@@ -152,16 +180,16 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		return false
 	end
 	local draft = Reply.draft(ui, agent, os.time())
-	local image = pasted_image(ev)
-	local result = Reply.native(draft, if image then without_text(ev) else ev)
+	local edit, image = prepared(roster, hooks, draft.buf, ev)
+	local result = Reply.native(draft, edit)
 	if result == nil then
 		return false
 	end
-	if image then
-		-- Through the draft the edit just changed, not `paste_image`: that goes
+	if image ~= nil then
+		-- Through the draft the edit just changed, not `paste_into`: that goes
 		-- through `Reply.draft`, whose `Reply.sync` would put omp's prediction
 		-- back into the field the deletion emptied, before the image came in.
-		hooks.attach_image(roster, draft.buf, draft, Images.pasted_path(ev.text) :: string)
+		hooks.attach(roster, draft.buf, draft, image)
 	end
 	-- The field grows a line at a time, and the caret may have moved.
 	hooks.reveal_reply(roster, agent)

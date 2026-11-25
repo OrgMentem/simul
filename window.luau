@@ -4430,6 +4430,11 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		background = background,
 		project_sessions = project_sessions,
 		home = tern.getenv("HOME"),
+		data = tern.plugin.data,
+		read = function(path: string, max_bytes: number): string?
+			local ok, text = pcall(tern.fs.read, path, max_bytes)
+			return if ok and type(text) == "string" then text else nil
+		end,
 		verbs = active_verbs,
 		dismiss = dismiss_agent,
 		restart = restart_agents,

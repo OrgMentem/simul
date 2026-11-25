@@ -1,5 +1,55 @@
 # Simul changelog
 
+## Changes in 0.247.0
+
+A long prompt pastes and sends as it does in omp's own field (user,
+2026-11-25: "simul won't let me paste a large prompt, but omp directly in
+a tern pane gives [its large-paste menu] … parity with tern/omp").
+
+- **A long send goes through.** The outbox is one kv value of at most
+  8 KiB, so a reply or a new agent's first message longer than about
+  7 KB stopped at "Too long to send". Such a text now goes in a file
+  beside the outbox (`lib/spill.luau`, in the plugin's data folder): the
+  record names the file, the window reads it back before it sends, and
+  the block removes it with the record. A file a lost record leaves goes
+  after a day. The window reads only files of that folder with a name
+  Simul gives. A send can hold up to 1 MiB.
+- **A long paste folds into a token** (`lib/pastes.luau`), as omp folds
+  one into its marker: a paste of more than 10 lines or 1,000 characters
+  goes to a file in `/tmp/simul`, and the reply field, a dialog answer or
+  the new agent's message holds the file glyph and `#<n>`. A tile below
+  the field shows the number, the size and the first words, and an ×.
+- **The tile offers omp's large-paste menu**: Wrapped (the text in
+  `<attachment>` tags), File (the file's path, for the agent to read) and
+  Inline (the text itself, the default, as omp sends a paste it did not
+  ask about). In a reply the three chips and the × keep the phone's
+  keyboard up.
+- The send puts each paste in, exactly where its token is. A paste whose
+  file macOS removed fails the send with "Pasted text #n is gone: paste it
+  again", and the text stays. A pasted `!` shell command or `$ ` Python
+  still asks for a second send, and a form's text field takes the paste's
+  text. Drafts, queued sends and their recall keep their pastes; a saved
+  draft names only files Simul wrote, and each paste and each long send
+  gets a file of its own, also when the app's copy of the roster pastes
+  in the same second. A long paste over a selection is one undo step.
+- **Tern asks "Allow paste?" for a multi-line paste into Simul** (Tern
+  0.9.34, found in a sandbox: Tern holds the paste behind its risky-paste
+  dialog, and the block gets no key until it is answered). Simul cannot
+  turn the dialog off; both answers now work. Paste Anyway keeps the
+  lines, and Sanitize and Paste gives each line break as NEL (`ESC E`),
+  which a paste now takes as a line break (`TextEdit.line_breaks`) where
+  it used to drop the ESC and leave an `E`. Noted for Stencil in
+  `dev/tern-bug-notes.md`.
+
+Proven: `tests/pastes.test.luau`, the spill checks in
+`tests/actions.test.luau`, `tests/paste_send.test.sh` (the real roster: a
+114-line paste, Wrapped, sent past 8 KiB), and a fixture sandbox (Tern
+0.9.34) at 1280 × 860, 760 × 900, 390 × 844 and 390 × 464 with the phone
+shell: a 114-line paste became a token, Wrapped sent 12,028 characters to
+the fixture agent, the spill file went with its record, File gave a new
+agent the path, and a phone tap on a chip kept typing. The iPhone itself
+was not checked.
+
 ## Changes in 0.246.0
 
 A **Run** layer starts a project's commands from Simul and keeps track of

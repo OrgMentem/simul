@@ -27,6 +27,7 @@ local Code = require("./code")
 local Commands = require("./commands")
 local Feed = require("./feed")
 local Model = require("./model")
+local Spill = require("./spill")
 local StartOptions = require("./start_options")
 local simul = require("../simul")
 
@@ -171,6 +172,11 @@ export type Ctx = {
 	-- field's text): the window reads the pane again soon and handles the
 	-- roster's records then (optional).
 	waiting: ((cx: any, pane: number) -> ())?,
+	-- The plugin's data folder and a read of a file there (at most
+	-- `max_bytes`; nil when it fails): a long text beside the outbox
+	-- (lib/spill.luau). Without them such a record fails.
+	data: string?,
+	read: ((path: string, max_bytes: number) -> string?)?,
 }
 
 type Message = { role: string, text: string }
@@ -1409,10 +1415,14 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			break
 		end
 		local ack: C.Ack?
+		-- A long text waits in a file beside the outbox (lib/spill.luau).
+		local full, gone = Spill.load(record, ctx.read, ctx.data or "")
 		if ctx.now - record.at > C.TIME.action_expiry_s then
 			ack = make_ack(ctx, "refused", "expired")
+		elseif full == nil then
+			ack = make_ack(ctx, "failed", gone)
 		else
-			ack = act(cx, record, ctx)
+			ack = act(cx, full, ctx)
 		end
 		if ack == nil then
 			waiting[record.pane :: number] = true

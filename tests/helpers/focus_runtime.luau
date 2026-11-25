@@ -1,7 +1,7 @@
 --!nonstrict
 -- Runtime for the generated production-entry test copy. No real Tern calls.
 local Fake = require("./fake_ui")
-local H = { values = {}, timers = {}, frames = {}, opened = {}, logs = {}, clock = 1000 }
+local H = { values = {}, files = {}, timers = {}, frames = {}, opened = {}, logs = {}, clock = 1000 }
 local function encode(v)
 	if v == nil then return "null" end
 	if type(v) == "string" then return string.format("%q", v) end
@@ -16,10 +16,31 @@ H.tern = {
 	getenv = function(k) return if k == "HOME" then "/test" else nil end,
 	now = function() return H.clock end,
 	sha256 = require("./fake_sha256"),
-	runtime = { os = "macos" }, plugin = {dir="/tmp/focus-test"}, ui = Fake.ui,
+	runtime = { os = "macos" }, plugin = {dir="/tmp/focus-test", data="/tmp/focus-test-data"}, ui = Fake.ui,
 	kv = { get=function(k) return H.values[k] end, set=function(k,v) H.values[k]=v end },
 	json = { array=function(v) return v or {} end, null=newproxy(), encode=encode, decode=function() error("no serialized fixture") end },
-	fs = { exists=function() return false end, read=function() error("no fixture file") end, write=function() end },
+	-- Only pasted texts (/tmp/simul) and long sends (lib/spill.luau) are kept,
+	-- in `H.files`; every other file is missing, as before.
+	fs = {
+		exists=function(path) return H.files[path] ~= nil end,
+		read=function(path, max)
+			local text = H.files[path]
+			if text == nil or (max ~= nil and #text > max) then error("no fixture file") end
+			return text
+		end,
+		write=function(path, text)
+			if string.find(path, "^/tmp/simul/") or string.find(path, "/outbox/", 1, true) then H.files[path] = text end
+		end,
+		mkdir=function() end,
+		list=function(dir)
+			local out = {}
+			for path in H.files do
+				if string.sub(path, 1, #dir + 1) == dir .. "/" then table.insert(out, string.sub(path, #dir + 2)) end
+			end
+			return out
+		end,
+		remove=function(path) H.files[path] = nil end,
+	},
 	log = { warn=function(...) table.insert(H.logs,{...}) end, info=function() end },
 	block = {define=function(_,spec) H.block=spec end},
 	timer = function(ms,fn) table.insert(H.timers,{ms=ms,fn=fn}); return #H.timers end,

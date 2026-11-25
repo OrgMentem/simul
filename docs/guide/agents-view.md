@@ -219,3 +219,19 @@ The phone hides the git controls. Its menu command still opens the block on the 
 A broken token sends plain text, not an image. You can also type `@` followed by the image path to attach it.
 If the dock says **the Mac's clipboard holds no image**, copy the image again on the Mac.
 From the phone, see [Phone](phone.md).
+
+## Paste a long text
+
+A paste of more than 10 lines or 1,000 characters folds into a numbered token, as in omp's own field. Simul saves the text to a file in `/tmp/simul`.
+
+1. Copy the text.
+2. Click the reply field, a dialog answer, or the message for a new agent.
+3. Press `⌘V`. If Tern asks **Allow paste?**, choose **Paste Anyway** or **Sanitize and Paste**. Both keep the lines.
+4. Below the field, the tile shows the token's number, the size and the first words.
+5. On the tile, pick how the text goes. These are the choices of omp's large-paste menu:
+   - **Inline** sends the text itself. Inline is the default.
+   - **Wrapped** sends the text in `<attachment>` tags.
+   - **File** sends the file's path. The agent reads the file when it needs it.
+6. Click **×** on the tile to remove the paste.
+
+A broken token sends plain text, not the paste. A long send is not limited by the outbox: Simul carries the text in a file beside it.

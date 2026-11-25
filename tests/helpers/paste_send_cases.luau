@@ -1,0 +1,101 @@
+--!nonstrict
+-- A long prompt pasted into a reply (user, 2026-11-25: "simul won't let me
+-- paste a large prompt"): the paste key folds it into a token, and the send
+-- carries the whole text past the outbox's 8 KiB in a file beside it
+-- (lib/spill.luau), where it used to stop at "Too long to send".
+local H = require("./focus_runtime")
+local C = require("../../lib/contracts")
+local Pastes = require("../../lib/pastes")
+local Spill = require("../../lib/spill")
+local TextEdit = require("../../lib/textedit")
+local sample = require("../samples/model")
+local Cases = {}
+
+local function check(name, ok, detail)
+	assert(ok, name .. (if detail then ": " .. detail else ""))
+	print("ok paste send: " .. name)
+end
+
+local function copy(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = copy(v) end
+	return out
+end
+
+function Cases.run(R)
+	local roster = R.init(H.cx, nil)
+	local list = copy(sample.list)
+	list.at = os.time()
+	R.adopt(roster, list, os.time())
+	local pane = 101
+	roster.ui.view, roster.ui.open, roster.ui.editing = "agents", pane, pane
+
+	local lines = {}
+	for i = 1, 114 do
+		table.insert(lines, "Step " .. i .. ": a line of the plan that the agent should follow closely; check the result before the next step.")
+	end
+	local prompt = table.concat(lines, "\n")
+	check("the prompt passes the outbox's limit", #prompt > C.LIMIT.out_bytes, tostring(#prompt))
+
+	H.block.key(roster, { name = "paste", text = prompt }, H.cx)
+	local draft = roster.ui.drafts[tostring(pane)]
+	check("the paste is a token in the field", draft ~= nil and draft.buf.text == Pastes.ICON .. "#1 ", if draft then draft.buf.text else "no draft")
+	local entry = draft.buf.pastes[1]
+	check("the paste's file holds it", H.files[entry.path] == prompt and entry.lines == 114)
+
+	H.block.event(roster, { ev = "action", act = "paste-mode", value = "r" .. pane .. "|p1:wrapped" }, H.cx)
+	check("a tap on Wrapped sets its way", entry.mode == "wrapped")
+
+	R.send(roster, pane, nil, nil)
+	local record = roster.outbox[#roster.outbox]
+	check("the send is in the outbox", record ~= nil and record.act == "send" and draft.state == "sending", if record then record.act else tostring(draft.state))
+	local note = record.payload.spill
+	check("its text is beside the outbox", note ~= nil and record.payload.text == nil and note.field == "text")
+	local full = H.files[note.path]
+	check("the file holds the whole message", full == "<attachment>\n" .. prompt .. "\n</attachment>", string.sub(full or "", 1, 40))
+	check("the stored outbox stays small", #H.tern.json.encode(H.values[C.out_key(H.cx.pane)]) <= C.LIMIT.out_bytes)
+	local loaded = Spill.load(record, function(path, max) return H.tern.fs.read(path, max) end, H.tern.plugin.data)
+	check("the window reads it back", loaded ~= nil and loaded.payload.text == full)
+
+	-- The same paste sent again asks once more, as the same typed text does.
+	R.absorb(roster, record.id, { status = "sent", gen = "window", at = os.time(), dispatch = { draft = record.id } })
+	check("the field empties once omp has it", draft.buf.text == "" and draft.last_digest ~= nil, draft.buf.text)
+	roster.ui.open, roster.ui.editing = pane, pane
+	H.block.key(roster, { name = "paste", text = prompt }, H.cx)
+	H.block.event(roster, { ev = "action", act = "paste-mode", value = "r" .. pane .. "|p1:wrapped" }, H.cx)
+	local count = #roster.outbox
+	R.send(roster, pane, nil, nil)
+	check("the same paste again asks for a second send", #roster.outbox == count and draft.armed ~= nil)
+
+	-- A paste that omp would run as a shell command asks for a second send,
+	-- as the same text typed does: the gate reads the paste, not its token.
+	local other = 103
+	roster.ui.open, roster.ui.editing = other, other
+	local command = "!" .. string.rep("echo hello; ", 100)
+	H.block.key(roster, { name = "paste", text = command }, H.cx)
+	local before = #roster.outbox
+	R.send(roster, other, nil, nil)
+	local gated = roster.ui.drafts[tostring(other)]
+	check("a pasted shell command waits for a second send", #roster.outbox == before and gated.armed ~= nil, tostring(#roster.outbox))
+	R.send(roster, other, nil, nil)
+	check("the second send sends it", #roster.outbox == before + 1 and roster.outbox[#roster.outbox].payload.text == command)
+
+	-- A paste inside a command: a change of its way is a new command to confirm.
+	local third = 104
+	roster.ui.open, roster.ui.editing = third, third
+	H.block.key(roster, { name = "c", text = "c" }, H.cx)
+	local quoted = roster.ui.drafts[tostring(third)]
+	TextEdit.set(quoted.buf, "!cat ")
+	H.block.key(roster, { name = "paste", text = string.rep("word ", 300) }, H.cx)
+	local at = #roster.outbox
+	R.send(roster, third, nil, nil)
+	check("a command with a paste waits", #roster.outbox == at and quoted.armed ~= nil, quoted.buf.text)
+	H.block.event(roster, { ev = "action", act = "paste-mode", value = "r" .. third .. "|p1:file" }, H.cx)
+	R.send(roster, third, nil, nil)
+	check("after a change of its way it waits again", #roster.outbox == at, tostring(#roster.outbox - at))
+	R.send(roster, third, nil, nil)
+	check("and the next send sends the command as it is now", #roster.outbox == at + 1 and string.match(roster.outbox[#roster.outbox].payload.text, "^!cat /tmp/simul/paste%-") ~= nil)
+end
+
+return Cases

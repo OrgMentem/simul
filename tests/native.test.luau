@@ -5,6 +5,7 @@
 -- takes the text, in characters, and run what a typed change runs.
 local Native = require("../lib/native")
 local Images = require("../lib/images")
+local Pastes = require("../lib/pastes")
 local Reply = require("../lib/reply")
 local Search = require("../lib/search")
 local TextEdit = require("../lib/textedit")
@@ -108,12 +109,16 @@ local function hooks(log)
 		refilter = function() table.insert(log, "refilter") end,
 		reveal_reply = function() table.insert(log, "reveal") end,
 		queue_frame = function(_, reveals, focus) table.insert(log, "frame:" .. table.concat(reveals or {}, ",") .. ":" .. tostring(focus)) end,
-		-- What roster.luau does: `attach_image` takes the buffer and draft it is given;
+		-- What roster.luau does: `attach` takes the buffer and draft it is given;
 		-- `paste_image` (a paste key) finds the draft again through Reply.draft, as roster.luau does.
-		attach_image = function(r, buf, draft, path)
+		attach = function(r, buf, draft, path)
 			table.insert(log, "paste:" .. path)
-			local text = Images.attach(buf, TextEdit.before(buf), path)
-			if draft ~= nil then Reply.insert(draft, text) else TextEdit.insert(buf, text) end
+			local token = Images.attach(buf, TextEdit.before(buf), path)
+			if draft ~= nil then Reply.insert(draft, token) else TextEdit.insert(buf, token) end
+		end,
+		paste_token = function(r, buf, text)
+			table.insert(log, "paste:text:" .. #text)
+			return Pastes.attach(buf, text, 0, 1, "t")
 		end,
 		paste_image = function(r, key)
 			table.insert(log, "paste:" .. key.text)

@@ -317,8 +317,14 @@ local function deletion_range(buf, chars, kind)
 	return cursor, if finish == cursor then math.min(total, cursor + 1) else finish
 end
 
+-- Tern's Sanitize and Paste (its "Allow paste?" dialog, Tern 0.9.34) gives
+-- each line break as NEL, `ESC E`: it is a line break here too.
+function TextEdit.line_breaks(text)
+	return (string.gsub(string.gsub(string.gsub(string.gsub(text, "\r\n", "\n"), "\r", "\n"), "\27E", "\n"), "\u{85}", "\n"))
+end
+
 local function clean(text, multiline)
-	text = string.gsub(string.gsub(text, "\r\n", "\n"), "\r", "\n")
+	text = TextEdit.line_breaks(text)
 	text = string.gsub(text, "[%c]", function(char)
 		if char == "\n" then return if multiline then "\n" else " " end
 		if char == "\t" then return if multiline then "\t" else " " end

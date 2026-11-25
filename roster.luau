@@ -81,7 +81,7 @@ local FINAL: { [string]: boolean } = {
 -- Acts that keep a focused editor: a click on anything else leaves it first.
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
-	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
+	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
@@ -1578,6 +1578,7 @@ function remove_record(roster: Roster, id: string)
 	for i, record in roster.outbox do
 		if record.id == id then
 			table.remove(roster.outbox, i)
+			require("./lib/spill").drop(record, tern.fs, tern.plugin.data)
 			flush_outbox(roster)
 			return
 		end
@@ -1596,7 +1597,8 @@ local function window_of(roster: Roster, pane: number): string?
 end
 
 -- Appends a record within LIMIT.out_records and out_bytes. A full outbox
--- refuses (the notice says so); it never drops a record.
+-- refuses (the notice says so); it never drops a record. A long text goes
+-- beside the outbox (lib/spill.luau).
 local function append(roster: Roster, record: C.Action): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
 		notice(roster, "Busy, try again")
@@ -1609,15 +1611,26 @@ local function append(roster: Roster, record: C.Action): boolean
 		record.window = window_of(roster, record.pane)
 	end
 	table.insert(roster.outbox, record)
-	if #tern.json.encode(outbox_value(roster)) > C.LIMIT.out_bytes then
+	local Spill = require("./lib/spill")
+	local function over(): boolean
+		return #tern.json.encode(outbox_value(roster)) > C.LIMIT.out_bytes
+	end
+	if over() and (not Spill.out(record, tern.fs, tern.plugin.data, os.time()) or over()) then
 		table.remove(roster.outbox)
-		notice(roster, if #roster.outbox == 0 then "Too long to send" else "Busy, try again")
+		Spill.drop(record, tern.fs, tern.plugin.data)
+		local long = false
+		for _, field in { "text", "prompt" } do
+			local value = if record.payload ~= nil then record.payload[field] else nil
+			long = long or (type(value) == "string" and #value > Spill.MAX_BYTES)
+		end
+		notice(roster, if long or #roster.outbox == 0 then "Too long to send" else "Busy, try again")
 		return false
 	end
 	if not write_outbox(roster) then
 		-- Not on disk: the record leaves memory too, so the draft does not sit
 		-- in `sending` for an action no window will ever see.
 		table.remove(roster.outbox)
+		Spill.drop(record, tern.fs, tern.plugin.data)
 		notice(roster, "Could not store the action, try again")
 		return false
 	end
@@ -3691,6 +3704,18 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		end
 		return
 	end
+	-- A new agent's first message holds each long paste of its field
+	-- (lib/pastes.luau); a paste whose file is gone keeps the sheet open.
+	local payload = if outcome.act == "start" then outcome.payload else nil
+	local form = if payload ~= nil then Route.extra(sheet).form else nil
+	if payload ~= nil and form ~= nil then
+		local prompt, missing = require("./lib/pastes").expand(payload.prompt, form.prompt.pastes)
+		if prompt == nil then
+			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
+			return
+		end
+		payload.prompt = prompt
+	end
 	local record = if hold then nil else make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
 	if record == nil and not hold then
 		-- Busy or not updating: the sheet stays, so nothing is lost. A held
@@ -3832,14 +3857,21 @@ local function form_text(roster: Roster, agent: C.Agent): boolean
 	local note = tonumber(string.match(key, "^note(%d+)$"))
 	local group = Model.answer_input_group(ui, agent)
 	local draft = Reply.draft(ui, agent, os.time())
-	local change = if field ~= nil then { field = field, text = draft.buf.text }
-		elseif note ~= nil and group ~= nil then { field = group, note = note, text = draft.buf.text }
+	-- A long paste goes into the answer as its text (lib/pastes.luau).
+	local full, missing = require("./lib/pastes").expand(draft.buf.text, draft.buf.pastes)
+	if full == nil then
+		notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
+		return true
+	end
+	local change = if field ~= nil then { field = field, text = full }
+		elseif note ~= nil and group ~= nil then { field = group, note = note, text = full }
 		else nil
 	if change == nil then
 		return false
 	end
 	if form_change(roster, agent, change) ~= nil then
 		TextEdit.set(draft.buf, "")
+		draft.buf.pastes = nil
 		ui.answer_input = nil
 		leave_editor(roster)
 	end
@@ -3906,11 +3938,16 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local text = submitted or prompt or Reply.text(draft)
 	local composer = answer == nil and not literal
 	local wanted = if composer then C.reply_text(agent.program, text) else text
-	local code = if composer then C.runs_code(wanted) else nil
+	-- The gates look at what omp gets: a long paste's text, not its token
+	-- (a change of its way, Inline to File, is another text to confirm).
+	local Pastes = require("./lib/pastes")
+	local pasted = if prompt == nil and composer and #Pastes.tokens(text) > 0 then Pastes.expand(text, draft.buf.pastes) else nil
+	local gate = if pasted ~= nil then C.reply_text(agent.program, pasted) else wanted
+	local code = if composer then C.runs_code(gate) else nil
 	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
 	local said = if code == "shell" then (if quoted ~= nil then quoted .. " runs as a shell command: send it again to run it" else "This runs as a shell command: send again to run it")
 		else "omp runs " .. (quoted or "this") .. " as Python: send " .. (if quoted ~= nil then "it " else "") .. "again to run it"
-	if code ~= nil and Reply.arm(draft, wanted, said) then
+	if code ~= nil and Reply.arm(draft, gate, said) then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, said)
 		end
@@ -3984,8 +4021,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	-- A slash command often repeats (/compact again): only a plain text asks
 	-- once more for a resend, as code does.
-	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(wanted) and draft.last_sent == text))
-	if again and Reply.arm(draft, text, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm") then
+	local same = if pasted ~= nil then draft.last_digest == Pastes.digest(pasted) else draft.last_sent == text
+	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(wanted) and same))
+	if again and Reply.arm(draft, if pasted ~= nil then pasted else text, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm") then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
 		end
@@ -4628,37 +4666,56 @@ local function paste_target(roster: Roster): (any?, C.Draft?)
 	return draft.buf, draft
 end
 
--- Puts an image's token at the field's cursor (lib/images.luau).
-local function attach_image(roster: Roster, buf: any, draft: C.Draft?, path: string)
-	roster.attached_at[path] = tern.now() :: number
-	local text = Images.attach(buf, TextEdit.before(buf), path)
-	if draft ~= nil then
-		Reply.insert(draft, text)
+-- Puts an image's token (`path`), or a long pasted text's (`text`;
+-- lib/pastes.luau), at the field's cursor. A paste whose file cannot be
+-- written goes in as text.
+local function attach_token(roster: Roster, buf: any, draft: C.Draft?, path: string?, text: string?)
+	local token: string? = nil
+	if text ~= nil then
+		roster.pastes += 1
+		token = require("./lib/pastes").attach(buf, text, os.time(), roster.pastes, roster.ui.gen)
+		if token == nil then
+			notice(roster, "Could not keep the pasted text in a file: it is in the field")
+			token = require("./lib/pastes").clean(text)
+		end
+	elseif path ~= nil then
+		roster.attached_at[path] = tern.now() :: number
+		token = Images.attach(buf, TextEdit.before(buf), path)
+	end
+	if token == nil then
+		return
+	elseif draft ~= nil then
+		Reply.insert(draft, token)
 	else
-		TextEdit.insert(buf, text)
+		TextEdit.insert(buf, token)
 	end
 end
 
--- A paste of an image into a text field: Tern gives the block no image, only
+-- A paste into a text field. An image: Tern gives the block no image, only
 -- a paste with no text (or a copied file's path), so the Mac's clipboard
 -- image is saved to a file (tools/clip-image.sh) and the field mentions it.
--- False for a paste of text, or when no field takes it: the paste goes on as
--- a key.
-local function paste_image(roster: Roster, key: any): boolean
+-- A long text (lib/pastes.luau `Pastes.big`) goes to a file and the field
+-- holds its token. False for a short text, or when no field takes it: the
+-- paste goes on as a key.
+local function paste_into(roster: Roster, key: any): boolean
 	if key.name ~= "paste" then
 		return false
 	end
 	local text = if type(key.text) == "string" then key.text else ""
 	local path = Images.pasted_path(text)
-	if text ~= "" and path == nil then
+	local long = text ~= "" and path == nil and require("./lib/pastes").big(text)
+	if text ~= "" and path == nil and not long then
 		return false
 	end
 	local buf, draft = paste_target(roster)
 	if buf == nil then
 		return false
 	end
-	if path ~= nil then
-		attach_image(roster, buf, draft, path)
+	if long then
+		attach_token(roster, buf, draft, nil, text)
+		return true
+	elseif path ~= nil then
+		attach_token(roster, buf, draft, path)
 		return true
 	end
 	roster.pastes += 1
@@ -4675,7 +4732,7 @@ local function paste_image(roster: Roster, key: any): boolean
 		settled()
 		local saved = string.match(result.stdout, "^(/[^\n]+)")
 		if result.status == 0 and saved ~= nil then
-			attach_image(roster, buf, draft, saved)
+			attach_token(roster, buf, draft, saved)
 		elseif result.status == 2 then
 			-- From the iPhone this means Universal Clipboard brought nothing: the
 			-- phone's own clipboard can still hold the image (Tern gives the
@@ -4698,10 +4755,11 @@ local function paste_image(roster: Roster, key: any): boolean
 	return true
 end
 
--- The × on an image removes its token or mention. The field is `r<pane>`
--- (a reply) or `f` (the new-agent prompt).
+-- The × on an image or a long paste removes its token or mention; a way on
+-- a paste's tile (`|p<n>:<mode>`, act `paste-mode`) sets how it goes. The
+-- field is `r<pane>` (a reply) or `f` (the new-agent prompt).
 local function unattach(roster: Roster, value: string?)
-	local field, n_text = string.match(value or "", "^(.*)|([tm]%d+)$")
+	local field, n_text = string.match(value or "", "^(.*)|([tmp]%d+[:%a]*)$")
 	if field == nil then
 		return
 	end
@@ -4721,9 +4779,14 @@ local function unattach(roster: Roster, value: string?)
 	if buf == nil then
 		return
 	end
-	local kind_n, n = string.match(n_text, "^([tm])(%d+)$")
+	local kind_n, n, mode = string.match(n_text, "^([tmp])(%d+):?(%a*)$")
 	local text: string? = nil
-	if kind_n == "t" then
+	if kind_n == "p" and mode ~= "" then
+		require("./lib/pastes").set_mode(buf, tonumber(n) :: number, mode :: string)
+		return
+	elseif kind_n == "p" then
+		text = require("./lib/pastes").without_token(buf.text, tonumber(n) :: number)
+	elseif kind_n == "t" then
 		text = Images.without_token(buf.text, tonumber(n) :: number)
 	elseif kind_n == "m" then
 		local path = Images.mentioned(buf.text)[tonumber(n) :: number]
@@ -5858,7 +5921,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "unchoose" then
 		-- Back to the text: the modes give way to the send button.
 		ui.choosing = nil
-	elseif act == "unattach" then
+	elseif act == "unattach" or act == "paste-mode" then
 		unattach(roster, value)
 	elseif act == "stream-toggle" then
 		require("./lib/v_stream").toggle(ui, value)
@@ -5887,7 +5950,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				end
 			elseif held ~= nil and held.id == fid then
 				if draft.recalling ~= fid then
-					local record = make_action(roster, "recall", pane, draft.identity, { draft = fid, text = Images.expand(held.text, held.images) })
+					-- The text omp holds: the images as mentions, each long paste put in.
+					local shown = Images.expand(held.text, held.images)
+					local record = make_action(roster, "recall", pane, draft.identity, { draft = fid, text = require("./lib/pastes").expand(shown, held.pastes) or shown })
 					if record ~= nil then
 						draft.recalling, held.refusal = fid, nil
 					end
@@ -6813,7 +6878,7 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		if paste_image(roster, key) then
+		if paste_into(roster, key) then
 			return true
 		end
 		if require("./lib/v_cold").key(roster, key, function(pane) do_reply(roster, pane) end) then return true end
@@ -6929,7 +6994,13 @@ tern.block.define("roster", {
 				refilter = refilter,
 				reveal_reply = reveal_reply,
 				queue_frame = queue_frame,
-				attach_image = attach_image,
+				attach = attach_token,
+				-- A long paste over a selection: its token, to go in with the
+				-- selection's deletion as one edit (nil: the file failed).
+				paste_token = function(r: Roster, buf: any, text: string): string?
+					r.pastes += 1
+					return require("./lib/pastes").attach(buf, text, os.time(), r.pastes, r.ui.gen)
+				end,
 			}
 		end
 		if ev.ev == "select" and require("./lib/v_cold").select(roster, ev) then

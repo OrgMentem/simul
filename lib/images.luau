@@ -12,6 +12,7 @@
 -- tile with an ×.
 
 local C = require("./contracts")
+local Pastes = require("./pastes")
 local U = require("./ui")
 
 local Images = {}
@@ -185,7 +186,8 @@ local function utf16(text: string): number
 end
 
 -- The editor decorations that draw each token in the accent colour (UTF-16
--- offsets, as the editor's `decor` takes them).
+-- offsets, as the editor's `decor` takes them), a long paste's too
+-- (lib/pastes.luau).
 function Images.decor(text: string): { any }?
 	local out: { any }? = nil
 	local at = 1
@@ -200,7 +202,7 @@ function Images.decor(text: string): { any }?
 		out = list
 		at = (last :: number) + 1
 	end
-	return out
+	return Pastes.decor(text, out)
 end
 
 -- A PNG's size from its header ("721x1568"), or nil.
@@ -234,11 +236,12 @@ end
 -- thumbnail, the image's number and its size. Its tokens' images first
 -- (`unattach=<field>|t<n>` drops one), then the image files its text names
 -- with `@` (`|m<n>`, the n-th mention), then a spinning tile for each paste
--- still being saved from the clipboard (`ctx.pasting`). `field` names the
--- field; nil when there are none.
+-- still being saved from the clipboard (`ctx.pasting`), then its long pastes
+-- (lib/pastes.luau). `field` names the field; nil when there are none.
 function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
 	local pending = if ctx.pasting ~= nil then ctx.pasting[buf] or 0 else 0
-	if ctx.images == nil and pending == 0 then
+	local texts = Pastes.tiles(buf, field)
+	if ctx.images == nil and pending == 0 and #texts == 0 then
 		return nil
 	end
 	local text: string = buf.text
@@ -263,6 +266,9 @@ function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
 			class = "ar-attach is-loading",
 			attrs = { role = "status", ["aria-label"] = "Getting the image from the clipboard" },
 		}, { U.div("ar-attach-wait", { U.node("spinner", { style = "braille", tone = "accent" }) }, "wait") }))
+	end
+	for _, node in texts do
+		table.insert(tiles, node)
 	end
 	if #tiles == 0 then
 		return nil

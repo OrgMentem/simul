@@ -8,6 +8,7 @@
 
 local C = require("./contracts")
 local Images = require("./images")
+local Pastes = require("./pastes")
 local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
 
@@ -103,7 +104,7 @@ end
 function Reply.clear(draft: C.Draft)
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 	TextEdit.set(draft.buf, "")
-	draft.buf.images = nil
+	draft.buf.images, draft.buf.pastes = nil, nil
 	touched(draft)
 end
 
@@ -225,14 +226,37 @@ end
 -- the field does not fill it again.
 -- `submitted` freezes a delayed field send and keeps its normal image handling.
 function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?, submitted: string?): C.Action?
-	-- `sent_text` is the field's own text (its image tokens), which `sent`
-	-- clears; the payload names the images as omp's mentions (Images.expand).
+	-- `sent_text` is the field's own text (its image and paste tokens), which
+	-- `sent` clears; the payload names the images as omp's mentions
+	-- (Images.expand) and holds each long paste (Pastes.expand). A paste
+	-- whose file is gone fails the send, with the text kept.
 	local sent = submitted or text or draft.buf.text
 	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
-	local wire = if text == nil then Images.expand(sent, draft.buf.images) else sent
+	local wire: string = sent
+	local digest: string? = nil
+	local pastes: { C.Paste }? = nil
+	if text == nil then
+		local pasted, missing = Pastes.expand(sent, draft.buf.pastes)
+		if pasted == nil then
+			draft.state, draft.failed_at = "failed", now
+			draft.detail = string.format("Pasted text #%d is gone: paste it again", missing or 0)
+			return nil
+		end
+		wire = Images.expand(pasted, draft.buf.images)
+		-- What the send holds, as it is now: a queued send keeps its pastes
+		-- as sent (`pin`), and a resend of the same text asks again.
+		if #Pastes.tokens(sent) > 0 then
+			digest = Pastes.digest(pasted)
+			for i, entry in draft.buf.pastes or {} do
+				pastes = pastes or {}
+				(pastes :: { C.Paste })[i] = table.clone(entry)
+			end
+		end
+	end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
+	draft.sent_digest, draft.sent_pastes = digest, pastes
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
@@ -273,19 +297,24 @@ end
 local function pin(draft: C.Draft, status: C.Status)
 	local sent = draft.sent_text or draft.buf.text
 	local images: { string }? = nil
+	-- The send's pastes, as they were when it went, go with it, also when the
+	-- field keeps text typed on after it (a recall needs them to know the
+	-- text omp holds).
+	local pastes = draft.sent_pastes
 	if draft.buf.text == sent then
 		images = draft.buf.images
 		TextEdit.set(draft.buf, "")
-		draft.buf.images = nil
+		draft.buf.images, draft.buf.pastes = nil, nil
 	elseif string.sub(draft.buf.text, 1, #sent) == sent then
 		-- Typed on after the send: only the new text stays.
 		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
 		TextEdit.set(draft.buf, rest)
 	end
 	local flights = draft.flights or {}
-	table.insert(flights, { id = draft.id :: string, text = sent, images = images, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
+	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, digest = draft.sent_digest, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
+	draft.sent_pastes, draft.sent_digest = nil, nil
 end
 
 -- An ack for a queued send: its state, gone once the transcript shows it.
@@ -298,7 +327,7 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 		flight.state, flight.detail = status, nil
 	elseif status == "sent" or status == "done" then
 		table.remove(draft.flights :: { C.Flight }, index)
-		draft.last_sent = flight.text
+		draft.last_sent, draft.last_digest = flight.text, flight.digest
 	elseif status == "not_delivered" then
 		flight.state, flight.failed_at = status, os.time()
 		flight.detail = if ack.detail then "Not delivered: " .. ack.detail else "Not delivered"
@@ -337,10 +366,11 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		draft.state, draft.detail = status, if command then ack.detail else nil
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
+		draft.last_digest, draft.sent_digest, draft.sent_pastes = draft.sent_digest, nil, nil
 		-- Text typed while the send was in flight stays.
 		if draft.buf.text == sent then
 			TextEdit.set(draft.buf, "")
-			draft.buf.images = nil
+			draft.buf.images, draft.buf.pastes = nil, nil
 		end
 		-- The arrow's or chip's flourish plays only while the send is new
 		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
@@ -416,21 +446,30 @@ function Reply.take(draft: C.Draft, id: string): boolean
 		draft.flights = nil
 	end
 	local own = draft.buf.images or {}
+	local own_pastes = draft.buf.pastes or {}
 	local text = flight.text
 	local images: { string } = table.clone(own)
+	local pastes: { C.Paste } = table.clone(own_pastes)
 	if flight.images ~= nil and #own > 0 then
 		text = string.gsub(text, Images.ICON .. "#(%d+)", function(n: string): string
 			return Images.ICON .. "#" .. tostring((tonumber(n) :: number) + #own)
 		end)
 	end
+	if flight.pastes ~= nil then
+		text = Pastes.shift(text, #own_pastes)
+	end
 	for _, path in flight.images or {} do
 		table.insert(images, path)
+	end
+	for _, entry in flight.pastes or {} do
+		table.insert(pastes, entry)
 	end
 	local rest = draft.buf.text
 	local joined = if blank(rest) then text else text .. "\n" .. rest
 	TextEdit.set(draft.buf, joined)
 	draft.buf.cursor = utf8.len(text) or #text
 	draft.buf.images = if #images > 0 then images else nil
+	draft.buf.pastes = if #pastes > 0 then pastes else nil
 	touched(draft)
 	return true
 end
@@ -447,8 +486,9 @@ function Reply.drop(draft: C.Draft, id: string)
 end
 
 -- True when the draft's text is the text of its last send: a resend warns.
+-- Not for a text with a long paste: its token says nothing of the text.
 function Reply.duplicate(draft: C.Draft): boolean
-	return draft.last_sent ~= nil and draft.buf.text == draft.last_sent
+	return draft.last_sent ~= nil and draft.buf.text == draft.last_sent and #Pastes.tokens(draft.buf.text) == 0
 end
 
 -- A send gate (code that runs, a resend, a send that may have arrived): the
@@ -471,12 +511,16 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		text = draft.buf.text,
 		cursor = draft.buf.cursor,
 		images = draft.buf.images,
+		pastes = draft.buf.pastes,
 		identity = { pane = id.pane, cwd = id.cwd, session = id.session, state = id.state, since = id.since },
 		id = draft.id,
 		state = draft.state,
 		detail = draft.detail,
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
+		sent_pastes = draft.sent_pastes,
+		sent_digest = draft.sent_digest,
+		last_digest = draft.last_digest,
 		predicted = draft.predicted,
 		dropped = draft.dropped,
 		mode = draft.mode,
@@ -508,6 +552,8 @@ local function read_flights(raw: any): { C.Flight }?
 				id = f.id,
 				text = f.text,
 				images = read_images(f.images),
+				pastes = Pastes.read(f.pastes),
+				digest = if type(f.digest) == "string" then f.digest else nil,
 				mode = if type(f.mode) == "string" and MODES[f.mode] then f.mode else nil,
 				state = f.state,
 				detail = if type(f.detail) == "string" then f.detail else nil,
@@ -534,13 +580,16 @@ function Reply.restore(raw: any): C.Draft?
 	local restored: C.Draft = {
 		pane = raw.pane,
 		identity = { pane = id.pane, cwd = id.cwd, session = if type(id.session) == "number" then id.session else nil, state = id.state, since = id.since },
-		buf = { text = raw.text, cursor = cursor, images = read_images(raw.images) },
+		buf = { text = raw.text, cursor = cursor, images = read_images(raw.images), pastes = Pastes.read(raw.pastes) },
 		id = raw.id,
 		state = raw.state,
 		detail = if type(raw.detail) == "string" then raw.detail else nil,
 		at = if type(raw.at) == "number" then raw.at else 0,
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
+		sent_pastes = Pastes.read(raw.sent_pastes),
+		sent_digest = if type(raw.sent_digest) == "string" then raw.sent_digest else nil,
+		last_digest = if type(raw.last_digest) == "string" then raw.last_digest else nil,
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,

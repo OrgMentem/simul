@@ -31,8 +31,9 @@ and it never changes your Focus. Until a program writes the file,
 2. In **Settings → Focus**, choose which areas to show for each Focus.
 3. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
    Look for the Focus name and badge. With no Focus on, **Follow Focus** is
-   dimmed. You can still choose it, and every agent shows until a Focus
-   comes on.
+   dimmed, and the menu says why in place of the area rows. You can still
+   choose it, and every agent shows until a Focus comes on. Choose **All**
+   or **Choose** to see the area rows.
 
 A Focus with no selected areas shows everything. Agents with no area stay
 visible when you follow a Focus.

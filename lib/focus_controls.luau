@@ -85,11 +85,19 @@ local function control(key: string, class: string, label: string, act: string, k
 	return if plain then node else U.keep_tap(node, act)
 end
 
+-- Why "Follow Focus" is dimmed, or nil. While it is the choice this stands
+-- in place of the area rows, so the reason is seen at once (user,
+-- 2026-11-25: "the hint text should be in place of the area list so users
+-- know immediately why it's greyed").
+local function dim_reason(view: any): string?
+	if follow_present(view) then return nil end
+	if view.file.source ~= true then return "No program reports your Focus yet, so every agent shows. Settings › Focus says how to add one." end
+	return "No Focus is on, so every agent shows until one comes on."
+end
+
 local function info(view: any): { string }
 	local reason = if view.how == "unmapped" then (view.file.mode or "Focus") .. " is mapped to no area, so every agent shows."
 		elseif F.unresolved(view) then "The focus file names no known area. Every agent shows."
-		elseif view.file.source ~= true then "No program reports your Focus yet, so \"Follow Focus\" (dimmed) shows every agent. Settings › Focus says how to add one."
-		elseif not follow_present(view) then "No Focus is on. \"Follow Focus\" (dimmed) shows every agent until one comes on."
 		else nil
 	return {
 		(if reason then reason .. " " else "") .. "Agents in no area always show.",
@@ -140,8 +148,13 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 				U.text("ar-fc-count", if data.once_need > 0 then tostring(data.once_need) else "", "count"),
 			}, data.in_view, plain))
 	end
-	for i, data in counts.areas do row(data, i, false) end
-	if F.no_area(counts) then row(counts.no_area, #rows + 1, true) end
+	local hint = if view.kind == "follow" then dim_reason(view) else nil
+	if hint ~= nil then
+		table.insert(rows, U.div("ar-fc-hint", { U.text("", hint, "t") }, "hint"))
+	else
+		for i, data in counts.areas do row(data, i, false) end
+		if F.no_area(counts) then row(counts.no_area, #rows + 1, true) end
+	end
 	-- One quiet line atop the rows (user, 2026-11-25: "a simple text line
 	-- at the top of the area list"): a focus file whose areas are all
 	-- unknown, else what is out of view. It lies over the gap under the tabs
@@ -156,7 +169,7 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		U.div("ar-fc-lens", lens, "lens"),
 		-- ⓘ's text hangs from it (lib/info.luau), over the rows however far they scroll.
 		require("./info").mark(ui, "areas", "About shown areas", info(view), { keep = not plain }),
-		control("map", "ar-fc-info ar-vm-map" .. (if cur == #rows + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
+		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Focus)", "fc-map", { U.icon("sliders") }, nil, plain),
 	}
 	if note then table.insert(top_kids, U.text("ar-fc-note", note, "note")) end
 	local top = U.div("ar-fc-top", top_kids, "top")
@@ -191,7 +204,8 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	end
 	if not F.open(ctx) then return true end
 	local counts = ctx.focus_counts
-	local last = #counts.areas + (if F.no_area(counts) then 1 else 0) + 1
+	local hinted = ctx.focus_view.kind == "follow" and dim_reason(ctx.focus_view) ~= nil
+	local last = (if hinted then 0 else #counts.areas + (if F.no_area(counts) then 1 else 0)) + 1
 	local cur = math.clamp(ui.focus_cursor or 0, 0, last)
 	local function close()
 		ui.focus_panel, ui.focus_cursor, ui.layers_open = nil, nil, nil

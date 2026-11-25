@@ -94,6 +94,8 @@ check("no areas file has no area rows",#r.focus_counts.areas==0)
 local segs=Fake.by_class(VM.panel(ctx),"ar-fc-seg")
 check("no Focus on: Follow Focus stays, dimmed, beside All and Choose",#segs==3 and Fake.has_class(segs[1],"is-dim") and not Fake.has_class(segs[2],"is-dim"))
 check("no Focus on: Follow Focus is the lit choice until you pick All",r.focus_view.kind=="follow" and Fake.has_class(segs[1],"is-on") and not Fake.has_class(segs[2],"is-on"))
+local hint=Fake.by_class(VM.panel(ctx),"ar-fc-hint")
+check("dimmed Follow Focus: its reason stands in place of the area rows",#hint==1 and string.find(Fake.text(hint[1]),"No program reports your Focus yet",1,true)~=nil and #Fake.by_class(VM.panel(ctx),"ar-fc-row")==0)
 for _,block in {"sheet","page","closed"} do
 	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
 	if block=="sheet" then r.ui.sheet={kind="keys"} elseif block=="page" then r.ui.page={} else r.ui.search_open=false end

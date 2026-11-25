@@ -25,12 +25,12 @@
 /* Matrix: plain area names stay fixed while the mode columns scroll.
    The 44px cell is the hit target; only its 20px rounded square is filled. */
 .ar-focus-settings { font-family: var(--sans); color: var(--t1); }
-.ar-fmap-status { display: block; font: 400 12px/1.4 var(--sans); color: var(--t3); }
+.ar-fmap-status { display: block; font: 12px/1.4 var(--sans); color: var(--t3); }
 .ar-fmap-corner { display: flex; box-sizing: border-box; align-items: flex-start; padding-top: 0; }
 .ar-fmap { --fm-head: 112px; display: flex; flex-flow: row nowrap; align-items: flex-start; padding: 4px 0 8px; }
 .ar-fmap-names { display: flex; flex: none; flex-direction: column; padding-right: 12px; max-width: 40%; }
 .ar-fmap-corner, .ar-fmap-head { height: var(--fm-head); }
-.ar-fmap-name { display: flex; align-items: center; height: 44px; color: var(--t1); font: 400 14px/1 var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ar-fmap-name { display: flex; align-items: center; height: 44px; color: var(--t1); font: 14px/1 var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-fmap-scroll { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
 .ar-fmap-cols { display: flex; flex-flow: row nowrap; gap: 0; width: max-content; }
 .ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 76px; border-radius: var(--ar-ri); }
@@ -48,7 +48,7 @@
 .ar-fmap-cell.is-pending { pointer-events: none; }
 .ar-fmap-cell.is-pending .ar-fmap-check { animation: ar-fmap-wait 900ms ease-in-out infinite alternate; }
 .ar-fmap-cell.is-failed .ar-fmap-check { color: var(--bad); background: none; box-shadow: none; }
-.ar-fmap-error { display: block; margin-top: 8px; color: var(--bad); font: 400 13px/1.4 var(--sans); }
+.ar-fmap-error { display: block; margin-top: 8px; color: var(--bad); font: 13px/1.4 var(--sans); }
 @keyframes ar-fmap-wait { to { opacity: 0.55; transform: translateY(-3px); } }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
@@ -87,7 +87,7 @@
 .ar-app .ar-fc-need .sf-icon { width: 12px; height: 12px; }
 /* Atop the area rows, over the gap under the tabs (view-menu.css places it):
    no height of its own (user, 2026-11-25: "no new row of height"). */
-.ar-fc-note { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; padding: 0 10px; background: rgb(from var(--pop-bg) r g b / 100%); color: var(--t3); font: 400 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.ar-fc-note { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; padding: 0 10px; background: rgb(from var(--pop-bg) r g b / 100%); color: var(--t3); font: 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .ar-info.is-open ~ .ar-fc-note { display: none; }
 .ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
 .ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
@@ -119,7 +119,8 @@
 .ar-vm .is-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ar-fc-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--t3) transparent; }
 .ar-fc-list > .ar-keep-inner { min-height: 12px; }
-.ar-app .ar-fc-row.ar-fc-row { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--ar-ri); color: var(--t1); font: 400 14px/1 var(--sans); text-align: left; }
+.ar-fc-hint { margin: 1em; line-height: 1.45; }
+.ar-app .ar-fc-row.ar-fc-row { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--ar-ri); color: var(--t1); font: 14px/1 var(--sans); text-align: left; }
 .ar-fc-row + .ar-fc-row { border-top: 1px solid var(--l1); }
 .ar-fc-area { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-fc-check { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--accent); }
@@ -128,7 +129,7 @@
 .ar-fc-stack { display: flex; flex: none; align-items: center; padding-left: 5px; }
 .ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--ar-rt); box-shadow: 0 0 0 1px rgb(from var(--pop-bg) r g b / 100%); }
 .ar-fc-tile .ar-ptile { width: 22px; height: 22px; font: 600 11px/1 var(--sans); }
-.ar-fc-more { margin-left: 5px; color: var(--t3); font: 400 12px/1 var(--sans); }
+.ar-fc-more { margin-left: 5px; color: var(--t3); font: 12px/1 var(--sans); }
 .ar-fc-count { flex: none; min-width: 16px; color: var(--sf-c-warning); font: 600 12px/1 var(--sans); text-align: right; }
 .ar-fc-tile.is-c1 { --fc-tile: var(--ar-c1); }
 .ar-fc-tile.is-c2 { --fc-tile: var(--ar-c2); }

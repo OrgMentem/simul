@@ -92,7 +92,7 @@
 /* With few area rows (none yet: a new user's first look) the text would
    have a line or two of room, so an open ⓘ gives the rows that much height;
    a list taller than that keeps its size (0.229.0). */
-.ar-vm-sec.is-areas:has(.ar-fc-top .ar-info.is-open) > .ar-fc-list { min-height: 200px; }
+.is-areas:has(.ar-info.is-open) > .ar-fc-list { min-height: 200px; }
 /* A layer's sheet takes the menu's place in the menu's own box. */
 .ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
 .ar-vm.is-sheet > .ar-ledit { flex: none; }

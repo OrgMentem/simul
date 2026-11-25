@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.231.3
+
+- **A dimmed "Follow Focus" says why in place of the area rows.** While
+  it is the choice, the Areas menu shows "No program reports your Focus
+  yet, so every agent shows. Settings › Focus says how to add one." (or
+  "No Focus is on…") where the rows were, so the reason needs no ⓘ.
+  "All" and "Choose" bring the rows back. The ⓘ no longer repeats it.
+
 ## Changes in 0.231.2
 
 - **The ⓘ in a layer card's "Sort lines by" says what drags:** "To move

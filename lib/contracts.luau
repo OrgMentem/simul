@@ -1066,7 +1066,7 @@ export type Facts = {
 	-- idle count agents, each by its own lane.
 	counts: { needs: number, working: number, idle: number },
 	-- The members whose own lane is not their crew card's lane, by own lane
-	-- (Links.project): the working ones fill an empty working lane's text.
+	-- (Links.project): the working ones show as `+N in crews` in the roster.
 	in_crews: { needs: number, working: number, idle: number }?,
 	next_cold_s: number?, -- until the queue head's cache goes cold
 	context_warm: number, -- agents from their own omp warning step to their error step

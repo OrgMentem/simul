@@ -48,29 +48,11 @@ function Top.counts(list: C.List?, background: { C.Background }?): { [string]: n
 end
 
 -- The agents that work inside a crew card of another lane (a crew in needs
--- you): an empty working lane names them, since no card there stands for
--- them (user, 2026-11-23).
+-- you): the working lane shows them as `+N in crews`, since no card there
+-- stands for them (user, 2026-11-23).
 function Top.spill(list: C.List?): number
 	local in_crews = if list ~= nil then list.facts.in_crews else nil
 	return if in_crews ~= nil then in_crews.working else 0
-end
-
--- The working agents: every agent whose own lane is working, crew members
--- inside a crew card included, plus the closed windows' working rows. The
--- working count reads `4(8)`: 4 cards, 8 agents (user, 2026-11-26).
-function Top.working_agents(ctx: C.ViewCtx, list: C.List?): number
-	local n = if list ~= nil then list.facts.counts.working else 0
-	for _, row in Top.background(ctx, list) do
-		if Top.background_lane(row) == "working" then n += 1 end
-	end
-	return n
-end
-
--- A lane count: the cards, and for the working lane the agents too when
--- they differ (`4(8)`).
-function Top.count_text(ctx: C.ViewCtx, list: C.List?, lane: string, cards: number): string
-	local agents = if lane == "working" then Top.working_agents(ctx, list) else cards
-	return if agents ~= cards then tostring(cards) .. "(" .. tostring(agents) .. ")" else tostring(cards)
 end
 
 export type Layer = { name: string, label: string, icon: string, title: string, on: boolean }

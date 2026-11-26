@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.260.1
+
+- **The working count is back to `5` and `+11 in crews`** (user,
+  2026-11-26: "it actually looks visually heavier, maybe the old way was
+  better"). The `5(16)` of 0.260.0 put a second large number in the
+  header. The lane header and the phone's lane toggle are as in 0.259.2.
+
 ## Changes in 0.260.0
 
 - **The working count reads cards, then agents** (user, 2026-11-26:

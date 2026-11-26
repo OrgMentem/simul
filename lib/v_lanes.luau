@@ -93,23 +93,26 @@ function Lanes.root_class(ctx: C.ViewCtx, class: string): string
 	return class .. (if all_clear(ctx) then " is-all-clear" else "")
 end
 
--- A lane header: the count (working: cards and agents, `4(8)`,
--- Top.count_text), the name and the open
+-- A lane header: the count, the name, the agents that work inside a crew
+-- card of another lane (working only: `+1 in crews`, Top.spill) and the open
 -- card's place in the lane (`2 of 6`, the carousel). A click moves the cursor
 -- to the lane (the phone shows that lane).
 local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
-	local agents = if lane == "working" then Top.working_agents(ctx, list) else count
+	local spill = if lane == "working" then Top.spill(list) else 0
 	local class = "ar-lhead is-" .. lane
 	if ctx.ui.lane == lane then
 		class ..= " is-active"
 	end
-	if count == 0 and agents == 0 then
+	if count == 0 and spill == 0 then
 		class ..= " is-zero"
 	elseif lane == "needs" then
 		class ..= " is-hot"
 	end
 	class ..= Snooze.lane_class(ctx, lane)
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
+	if spill > 0 then
+		table.insert(text, U.text("ar-lhead-spill", "+" .. tostring(spill) .. " in crews", "spill"))
+	end
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
 		-- The idle lane adds the open card's tier: `2 of 6 · idle` (0.83.0).
@@ -118,7 +121,7 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(Model.settled_place(ctx, list, lane, at)) .. " of " .. tostring(#Model.settled(ctx, list, lane)) .. (if tag ~= nil then " · " .. tag else ""), "pos"))
 	end
 	local node = U.el("button", { key = "head", class = class, actions = { click = "lane=" .. lane } }, {
-		U.text("ar-lhead-n", Top.count_text(ctx, list, lane, count), "n"),
+		U.text("ar-lhead-n", tostring(count), "n"),
 		U.div("ar-lhead-t", text, "t"),
 	})
 	return if ctx.ui.search_open then U.keep_tap(node, "lane=" .. lane) else node

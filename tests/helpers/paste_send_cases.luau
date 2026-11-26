@@ -25,6 +25,7 @@ end
 
 function Cases.run(R)
 	local roster = R.init(H.cx, nil)
+	Pastes.set_dir("/tmp/simul") -- the private folder, as tools/private-dir.sh names it
 	local list = copy(sample.list)
 	list.at = os.time()
 	R.adopt(roster, list, os.time())

@@ -229,7 +229,7 @@ From the phone, see [Phone](phone.md).
 
 ## Paste a long text
 
-A paste of more than 10 lines or 1,000 characters folds into a numbered token, as in omp's own field. Simul saves the text to a file in `/tmp/simul`.
+A paste of more than 10 lines or 1,000 characters folds into a numbered token, as in omp's own field. Simul saves the text to a file in your own private temporary folder. If that folder cannot be used, the text stays in the field and the dock says why.
 
 1. Copy the text.
 2. Click the reply field, a dialog answer, or the message for a new agent.

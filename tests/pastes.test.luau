@@ -52,6 +52,55 @@ check("CRLF counts as one break", not Pastes.big(string.rep("a\r\n", 9) .. "a"))
 -- Tern's Sanitize and Paste gives each line break as NEL (`ESC E`).
 check("NEL counts as a line break", Pastes.big(string.rep("a\27E", 10) .. "a") and Pastes.clean("a\27Eb\u{85}c") == "a\nb\nc")
 
+-- A paste goes to a file in this user's own folder (tools/private-dir.sh), whose
+-- path one process names (Pastes.start); until it has, or when the script
+-- refused the folder, nothing is saved to a shared or guessed path.
+local early = { text = "", cursor = 0 }
+check("no private folder yet: a paste is not saved", Pastes.attach(early, "a long text", 0, 1, "g1") == nil and next(files) == nil)
+local ran = 0
+local function script(result: any): (any, string, any)
+	return function(argv: any, opts: any, cb: any)
+		ran += 1
+		assert(argv[1] == "/bin/sh" and argv[2] == "/p/tools/private-dir.sh" and argv[3] == "simul")
+		cb(result, nil)
+	end, "/p/tools/private-dir.sh", nil
+end
+local run, path = script({ status = 1, stdout = "", stderr = "/var/T/simul is not this user's own folder (a folder of uid 501, mode 700)\n" })
+Pastes.start(run, path)
+check("a refused folder is named and saves nothing", Pastes.dir() == nil and string.find(Pastes.why() or "", "is not this user's own folder", 1, true) ~= nil and Pastes.attach(early, "a long text", 0, 1, "g1") == nil)
+run, path = script({ status = 0, stdout = "/var/T/simul\n", stderr = "" })
+Pastes.start(run, path)
+check("the script's path is the folder, once", Pastes.dir() == "/var/T/simul" and Pastes.why() == nil and ran == 2)
+Pastes.start(run, path)
+check("a known folder starts no second process", ran == 2)
+local private = Pastes.attach(early, "a long text", 0, 1, "g1")
+check("a paste is saved in that folder, not in /tmp/simul", private ~= nil and string.match(early.pastes[1].path, "^/var/T/simul/paste%-%d+%-%d+%-g1%x+%-1%.md$") ~= nil, early.pastes and early.pastes[1].path)
+-- A saved draft's paste keeps its place, so its token is never sent as text,
+-- but only a file in the verified folder is read or named: any other path (the
+-- old shared /tmp/simul, another folder, a `..`) fails the send like a gone file.
+local function entry_at(path: string): { any }
+	return { { path = path, lines = 20, chars = 200, head = "a", mode = "inline" } }
+end
+local own_path = early.pastes[1].path
+files["/tmp/simul/paste-1124-101010-g1ab-1.md"] = "planted"
+files["/var/T/other/paste-1124-101010-g1ab-1.md"] = "planted"
+for _, foreign in { "/tmp/simul/paste-1124-101010-g1ab-1.md", "/var/T/other/paste-1124-101010-g1ab-1.md", "/var/T/simul/../x/paste-1124-101010-g1ab-1.md", "/var/T/simul/sub/paste-1124-101010-g1ab-1.md" } do
+	local kept = Pastes.read(entry_at(foreign))
+	local text, missing = Pastes.expand(Pastes.ICON .. "#1 ", kept)
+	check("a saved paste of " .. foreign .. " is kept but never read or sent", kept ~= nil and text == nil and missing == 1)
+end
+check("a saved paste of a file in the folder reads", Pastes.expand(Pastes.ICON .. "#1 ", Pastes.read(entry_at(own_path))) == "a long text")
+-- Before the folder is verified no path is read or accepted, however it looks.
+Pastes.set_dir(nil)
+local early_text, early_missing = Pastes.expand(Pastes.ICON .. "#1 ", Pastes.read(entry_at(own_path)))
+check("before the folder is known even a path of its shape is refused, not sent as a bare token", early_text == nil and early_missing == 1)
+local file_mode = entry_at(own_path)
+file_mode[1].mode = "file"
+check("and so is a file-mode paste: its path is not named", Pastes.expand(Pastes.ICON .. "#1 ", Pastes.read(file_mode)) == nil)
+Pastes.set_dir("/var/T/simul")
+files = {}
+Pastes.set_dir("/tmp/simul") -- the tests below name their files here
+
 -- A paste goes to a file; the field holds its token, Inline until picked.
 local prompt = "  Review this plan\r\n" .. lines(113)
 local buf = { text = "", cursor = 0 }
@@ -105,8 +154,18 @@ do
 	check("a saved draft keeps its pastes", back ~= nil and back.buf.pastes ~= nil and back.buf.pastes[1].path == path)
 	check("a bad saved paste is dropped", Pastes.read({ { path = path, lines = 1, chars = 1, head = "", mode = "nope" } }) == nil)
 	files["/etc/hosts.md"] = "secret"
-	check("a saved paste of another file is dropped", Pastes.read({ { path = "/etc/hosts.md", lines = 1, chars = 1, head = "", mode = "inline" } }) == nil)
-	check("and never sent", Pastes.expand(Pastes.ICON .. "#1", { { path = "/etc/hosts.md", lines = 1, chars = 1, head = "", mode = "inline" } }) == nil)
+	check("a saved paste of another file is never sent", Pastes.expand(Pastes.ICON .. "#1", Pastes.read({ { path = "/etc/hosts.md", lines = 1, chars = 1, head = "", mode = "inline" } })) == nil)
+	-- The old shared folder's file, restored after an upgrade: the draft keeps its paste, and its send is blocked with a notice, never the bare token.
+	Pastes.set_dir("/var/T/simul")
+	local old = Reply.draft(ui, agent, 100)
+	old.buf.pastes = { { path = "/tmp/simul/paste-1124-101010-g1ab-1.md", lines = 40, chars = 900, head = "x", mode = "inline" } }
+	TextEdit.set(old.buf, "see " .. Pastes.ICON .. "#1 ")
+	files["/tmp/simul/paste-1124-101010-g1ab-1.md"] = "planted"
+	local restored = Reply.restore(Reply.dump(old)) :: any
+	check("a restored draft keeps its paste and its token", restored ~= nil and restored.buf.pastes ~= nil and restored.buf.pastes[1].path == "/tmp/simul/paste-1124-101010-g1ab-1.md" and string.find(restored.buf.text, Pastes.ICON .. "#1", 1, true) ~= nil)
+	local sent = Reply.action(ui, restored, 900, 102, nil, nil, nil, nil)
+	check("its send is blocked with a notice, and sends neither the file nor the bare token", sent == nil and restored.state == "failed" and restored.detail == "Pasted text #1 is gone: paste it again" and restored.buf.text == "see " .. Pastes.ICON .. "#1 ", tostring(restored.detail))
+	Pastes.set_dir("/tmp/simul")
 end
 
 -- A queued send's pastes come back after the field's own (Reply.take).

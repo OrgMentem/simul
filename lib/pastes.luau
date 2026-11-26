@@ -8,8 +8,9 @@
 -- `<attachment>` tags), "Attach as local file" (the text in a file the
 -- message names, for the agent to read) or "Paste inline" (the text itself).
 --
--- Simul does the same without a modal: such a paste goes to a file in
--- /tmp/simul (macOS clears old files there by itself),
+-- Simul does the same without a modal: such a paste goes to a file in this
+-- user's own folder (tools/private-dir.sh: mode 700, of this user, no link;
+-- macOS clears old files in the temporary folder by itself),
 -- the field holds a token in its place (the file glyph omp's chip shows and
 -- `#<n>`, numbered apart from the images) and `buf.pastes[n]` holds the
 -- file, its size and how it goes. The tile under the field shows the first
@@ -26,8 +27,52 @@ local simul = require("../simul")
 
 local Pastes = {}
 
--- Where pasted texts go.
-Pastes.DIR = "/tmp/simul"
+-- Where pasted texts go: this user's own folder, which tools/private-dir.sh
+-- makes (or refuses) and names. One process learns its path (`Pastes.start`);
+-- until it has, or when it refused the folder, a paste is not saved to a file.
+-- Nothing else can put a file in that folder, so a new name is a new file.
+local folder: string? = nil
+local started = false
+local refused: string? = nil
+
+-- The folder's path, or nil while it is not known.
+function Pastes.dir(): string?
+	return folder
+end
+
+-- Sets the folder (tests, and `start` once the script has named it).
+function Pastes.set_dir(path: string?)
+	folder = path
+end
+
+-- Why the folder could not be used (the script's first stderr line), or nil.
+function Pastes.why(): string?
+	return refused
+end
+
+-- Starts the process that names the folder, once; `run` is `tern.process.run`
+-- and `script` the path of tools/private-dir.sh. A failed try may be started
+-- again by calling this again.
+function Pastes.start(run: any, script: string)
+	if folder ~= nil or started then
+		return
+	end
+	started = true
+	local ok = pcall(run, { "/bin/sh", script, "simul" }, { timeout_ms = 5000 }, function(result: any, _cx: any)
+		started = false
+		local path = string.match(result.stdout or "", "^(/[^\n]+)\n?$")
+		if result.status == 0 and path ~= nil then
+			folder, refused = path, nil
+		else
+			local why = string.match(result.stderr or "", "^%s*(%S[^\n]*)")
+			refused = string.sub(why or "the private folder could not be made", 1, 200)
+		end
+	end)
+	if not ok then
+		started = false
+		refused = "cannot run /bin/sh"
+	end
+end
 
 -- omp's marker size (tui editor.ts `isMarkerSized`).
 Pastes.LINES = 10
@@ -81,8 +126,16 @@ local function token(n: number): string
 	return Pastes.ICON .. "#" .. tostring(n)
 end
 
--- The files Simul writes for pastes: a saved draft names no other file.
-local FILE = "^" .. string.gsub(Pastes.DIR, "%p", "%%%0") .. "/paste%-%d%d%d%d%-%d%d%d%d%d%d%-%w+%-%d+%.md$"
+-- The files Simul writes for pastes: a saved draft names no other file. A
+-- path counts only once the private folder is verified (`start` has its
+-- path) and only inside it: before that no path is read, written or sent.
+-- A saved draft's paste (`read`) keeps its place in the draft either way, so
+-- its token never goes out as text; the send refuses what is not own.
+local NAME = "paste%-%d%d%d%d%-%d%d%d%d%d%d%-%w+%-%d+%.md$"
+local function is_own(path: string): boolean
+	local at = folder
+	return at ~= nil and string.sub(path, 1, #at + 1) == at .. "/" and string.match(string.sub(path, #at + 2), "^" .. NAME) ~= nil
+end
 
 -- Saves a paste to its own file and adds it to `buf`. Returns its token and
 -- the one space that is part of it (so a digit typed after it stays a
@@ -92,14 +145,17 @@ local FILE = "^" .. string.gsub(Pastes.DIR, "%p", "%%%0") .. "/paste%-%d%d%d%d%-
 -- and starts its count at `n` (the roster's paste count), the first count
 -- no file has.
 function Pastes.attach(buf: any, text: string, now: number, n: number, tag: string): string?
+	local dir = folder
+	if dir == nil then
+		return nil
+	end
 	local clean = Pastes.clean(text)
 	local stamp = os.date("%m%d-%H%M%S", now)
 	local path: string? = nil
 	local ok = pcall(function()
-		fs().mkdir(Pastes.DIR)
 		for k = n, n + 99 do
-			local candidate = string.format("%s/paste-%s-%s%s-%d.md", Pastes.DIR, stamp, tag, Spill.NONCE, k)
-			if string.match(candidate, FILE) ~= nil and not fs().exists(candidate) then
+			local candidate = string.format("%s/paste-%s-%s%s-%d.md", dir, stamp, tag, Spill.NONCE, k)
+			if is_own(candidate) and not fs().exists(candidate) then
 				path = candidate
 				break
 			end
@@ -166,7 +222,7 @@ end
 -- What a paste puts in the message; nil for a file it cannot read, or one
 -- Simul did not write (a saved draft is data, not a list of files to send).
 local function body(entry: C.Paste): string?
-	if string.match(entry.path, FILE) == nil then
+	if not is_own(entry.path) then
 		return nil
 	elseif entry.mode == "file" then
 		return entry.path
@@ -302,15 +358,18 @@ function Pastes.tiles(buf: any, field: string): { any }
 	return out
 end
 
--- The pastes of a saved buffer or queued send, or nil (also when one names
--- a file Simul did not write).
+-- The pastes of a saved buffer or queued send, or nil (also when one is
+-- malformed). A path is data until the send: `expand` reads or names a file
+-- only when it is in the verified private folder (`is_own`), so a paste that
+-- names another file, or any file before the folder is verified, fails the
+-- send as a gone file does, and its token is never sent as text.
 function Pastes.read(raw: any): { C.Paste }?
 	if type(raw) ~= "table" then
 		return nil
 	end
 	local out: { C.Paste } = {}
 	for i, p in raw do
-		if type(i) ~= "number" or type(p) ~= "table" or type(p.path) ~= "string" or string.match(p.path, FILE) == nil
+		if type(i) ~= "number" or type(p) ~= "table" or type(p.path) ~= "string" or #p.path > 1024
 			or type(p.lines) ~= "number" or type(p.chars) ~= "number" or type(p.head) ~= "string" or not MODE_SET[p.mode] then
 			return nil
 		end

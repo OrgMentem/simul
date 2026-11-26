@@ -4745,8 +4745,12 @@ local function attach_token(roster: Roster, buf: any, draft: C.Draft?, path: str
 		roster.pastes += 1
 		token = require("./lib/pastes").attach(buf, text, os.time(), roster.pastes, roster.ui.gen)
 		if token == nil then
-			notice(roster, "Could not keep the pasted text in a file: it is in the field")
-			token = require("./lib/pastes").clean(text)
+			local Pastes = require("./lib/pastes")
+			-- The folder is not known yet, or was refused: ask again for the next paste.
+			Pastes.start(tern.process.run, tern.plugin.dir .. "/tools/private-dir.sh")
+			local why = Pastes.why()
+			notice(roster, "Could not keep the pasted text in a file: it is in the field" .. (if why ~= nil then ". " .. why .. ". Check that folder's owner and mode" else ""))
+			token = Pastes.clean(text)
 		end
 	elseif path ~= nil then
 		roster.attached_at[path] = tern.now() :: number
@@ -6684,6 +6688,10 @@ tern.block.define("roster", {
 			fixture = function() return if fixture.enabled then fixture.models else nil end,
 		}
 		rosters[cx.pane] = roster
+		-- Long pasted texts go to files in this user's own folder: learn its path now.
+		pcall(function()
+			require("./lib/pastes").start(tern.process.run, tern.plugin.dir .. "/tools/private-dir.sh")
+		end)
 		local ok, err = pcall(publish_blocks)
 		if not ok then
 			warn_once("publish", "cannot list the rosters", tostring(err))

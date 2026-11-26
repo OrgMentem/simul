@@ -94,6 +94,14 @@ for _, mode in { "auto", "send", "newline" } do
 	end
 end
 
+-- The pane-size guess for "auto": narrower than 65 cells or shorter than 25 rows is touch.
+do
+	local RK = require("../lib/return_key")
+	check("touch: narrower than 65 cells", RK.touch(64, 40) and RK.touch(64, 25) and not RK.touch(65, 40))
+	check("touch: shorter than 25 rows", RK.touch(120, 24) and RK.touch(65, 24) and not RK.touch(120, 25))
+	check("touch: a roomy pane is not touch", not RK.touch(65, 25) and not RK.touch(200, 60))
+end
+
 -- ⌃1..⌃4 ask the block to send that quick reply at once; the typed text stays.
 do
 	local ui = new_ui()

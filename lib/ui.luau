@@ -338,9 +338,10 @@ end
 
 -- The cache line, a needs-you card's top edge (user, 2026-10-31 and
 -- 2026-11-01): the context line's look for the prompt cache, its rail in place
--- of the card's top border. It fills to the share of the lifetime left, with
--- the time left under the end of the fill and the lifetime at the right
--- ("46m", "1h"), red in the last quarter, dimmer once the agent was seen (the
+-- of the card's top border. It fills to the share of the lifetime left. The
+-- meter holds the time left under the end of the fill and the lifetime at the
+-- right ("46m", "1h"), but lanes.css hides both on a card, so the line shows
+-- no time; its title says it. Red in the last quarter, dimmer once the agent was seen (the
 -- bar's rule). Tern's `meter` node draws it, in a wrapper that carries the
 -- state (cards.css); from FULL_LINE on, the time left sits where the lifetime
 -- would, so the lifetime gives way (`is-full`), as the context line's window

@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.268.1
+
+- **The questions keep the newest reply's numbers, also when an earlier
+  reply asked one of them.** 0.267.2 placed each request at the first
+  reply of the turn that holds its quote. LEDG's turn had an earlier reply
+  that asked the route question in the same words and the issue question
+  in other words, so the route still came first and took "1." on the card
+  and in the field. A request now takes its place in the last reply that
+  holds its quote, the one the card marks.
+
 ## Changes in 0.268.0
 
 - **Spotlight: the active card's neighbours are brighter** (user,

@@ -239,8 +239,10 @@ do
 	check("main request: decide before tell whatever the order", tell_first ~= nil and tell_first.need == "Which database should we use?")
 	local two_tell = ask({ { quote = "Or keep SQLite?", category = 2 }, { quote = "The build is done.", category = 2 } })
 	check("main request: the first of a group in the agent's order", two_tell ~= nil and two_tell.need == "The build is done.")
-	-- 2026-11-26: the agent numbered its decisions, the classifier listed
-	-- the second one first, and the card's numbers swapped them.
+	-- 2026-11-26 (LEDG): the agent numbered its decisions, the classifier
+	-- listed the second one first, and the card's numbers swapped them. An
+	-- earlier reply of the turn had asked the route in the same words and
+	-- the issue in other words: the newest reply's order counts.
 	local numbered = Reasons.classify_reason({ requests = {
 		{ quote = "do you want kata through Traefik?", category = 1 },
 		{ quote = "Invented and not in the text.", category = 2 },
@@ -248,7 +250,8 @@ do
 		{ quote = "may I install it now?", category = 1 },
 	} }, input_of({
 		{ after = C.CLASSIFY.AFTER.opening, text = "Phase 3 is done." },
-		{ after = "a", text = "## Decisions\n\n1. **Issue:** may I draft one kata issue?\n2. **Route:** do you want kata through Traefik?\n3. **Install:** may I install it now?" },
+		{ after = "a", text = "## Decisions\n\n1. **Issue:** may I draft it?\n2. **Route:** do you want kata through Traefik?" },
+		{ after = "b", text = "## Decisions\n\n1. **Issue:** may I draft one kata issue?\n2. **Route:** do you want kata through Traefik?\n3. **Install:** may I install it now?" },
 	}))
 	local nq: { string } = {}
 	for _, r in if numbered ~= nil then numbered.requests :: { C.Request } else {} do

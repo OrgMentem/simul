@@ -339,6 +339,10 @@ end
 -- list, which can differ (2026-11-26: a reply numbered "1. Upstream issue",
 -- "2. Kata route", the classifier listed the route first, and the card's
 -- marks and the field's "1." and "2." lines named them the other way round).
+-- A quote's place is in the LAST block that holds it, the newest reply, which
+-- the card marks: in that turn an earlier reply had asked the route question
+-- in the same words and the issue in other words, so by first places the
+-- route still came first (0.267.2).
 -- A request whose quote is not copied stays after the one the classifier
 -- listed before it (first when none).
 -- A quote that is not in one block of the text the classifier read (white
@@ -367,9 +371,9 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 		return nil
 	end
 	-- Each block is checked on its own: a quote that runs over two blocks is
-	-- not text the agent wrote in one piece. Where `quote` first is from
-	-- block `first` on: its block and byte (white space collapsed), or nil
-	-- when it is not copied text.
+	-- not text the agent wrote in one piece. The last block from `first` on
+	-- that holds `quote` and the byte it starts at there (white space
+	-- collapsed), or nil when it is not copied text.
 	local collapsed: { string }? = nil
 	local function place(quote: string, first: number): (number?, number?)
 		if collapsed == nil then
@@ -381,7 +385,7 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 		end
 		local wanted = collapse(quote)
 		local list = collapsed :: { string }
-		for i = first, #list do
+		for i = #list, first, -1 do
 			local at = string.find(list[i], wanted, 1, true)
 			if at ~= nil then
 				return i, at

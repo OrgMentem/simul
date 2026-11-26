@@ -3,8 +3,10 @@
 # (pasted images, the classifier's marker, temp agents' folders). A new folder
 # is made mode 700 in the user's own temporary folder; an existing one is used
 # only when it is a folder of this user (not a link) with mode 700. Another
-# user's folder is shown with a stub `id` that names another uid. Exits
-# non-zero when a check fails.
+# user's folder is shown with a stub `id` that names another uid. Then a temp
+# agent's folder (lib/new_folder.luau `temp_argv`): a new one for each start,
+# in that own folder, never one that was there. Exits non-zero when a check
+# fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/private-dir-test.XXXXXX") || exit 1
@@ -106,6 +108,23 @@ check "a link to a writable parent is refused" "$([ $rc -eq 1 ] && [ -z "$out" ]
 
 out=$(pd "$T/own" "a/b"); rc=$?
 check "a name with a slash is refused" "$([ $rc -eq 2 ] && [ -z "$out" ] && echo ok || echo bad)" "$rc"
+
+# A temp agent's folder, made by the window half's script.
+temp_script=$(luau tests/helpers/temp_script.luau) || { echo "FAIL cannot print the temp script"; exit 1; }
+mkdir -m 700 "$T/tmpdir"
+stamp=1109-142507-p7-1
+a=$(TMPDIR="$T/tmpdir" /bin/sh -c "$temp_script" sh "$SCRIPT" "$stamp" 2>/dev/null)
+b=$(TMPDIR="$T/tmpdir" /bin/sh -c "$temp_script" sh "$SCRIPT" "$stamp" 2>/dev/null)
+case $a in "$T/tmpdir/omp-scratch/$stamp."?*) under=ok ;; *) under=bad ;; esac
+check "temp: a new folder for the stamp in the user's own omp-scratch" "$under" "$a"
+check "temp: mode 700, of this user, omp-scratch too" "$([ -d "$a" ] && [ "$(mode "$a")" = 700 ] && [ "$(owner "$a")" = "$uid" ] && [ "$(mode "$T/tmpdir/omp-scratch")" = 700 ] && echo ok || echo bad)"
+check "temp: the same stamp again is another new folder, never the first" "$([ -n "$b" ] && [ "$a" != "$b" ] && [ -d "$b" ] && echo ok || echo bad)" "$a $b"
+chmod 755 "$T/tmpdir/omp-scratch"
+c=$(TMPDIR="$T/tmpdir" /bin/sh -c "$temp_script" sh "$SCRIPT" "$stamp" 2>"$T/err"); rc=$?
+check "temp: an omp-scratch others may read is refused, no folder made" "$([ $rc -ne 0 ] && [ -z "$c" ] && [ "$(ls "$T/tmpdir/omp-scratch" | wc -l | tr -d ' ')" = 2 ] && echo ok || echo bad)" "$rc $c"
+chmod 700 "$T/tmpdir/omp-scratch"
+c=$(PATH="$T/bin:$PATH" TMPDIR="$T/tmpdir" /bin/sh -c "$temp_script" sh "$SCRIPT" "$stamp" 2>/dev/null); rc=$?
+check "temp: another user's omp-scratch is refused" "$([ $rc -ne 0 ] && [ -z "$c" ] && echo ok || echo bad)" "$rc $c"
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures failed"

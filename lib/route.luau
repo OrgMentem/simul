@@ -18,6 +18,7 @@ local ReturnKey = require("./return_key")
 local Reply = require("./reply")
 local OmpKeys = require("./omp_keys")
 local New = require("./new_agent")
+local NewFolder = require("./new_folder")
 local Crew = require("./v_crew")
 local Page = require("./v_page")
 
@@ -1196,7 +1197,8 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 				prompt = Images.expand(prompt, form.prompt.images),
 				options = New.options(sheet),
 				-- A new folder: the window makes it (and runs `git init` when asked) before omp opens there.
-				make = if fresh ~= nil then { git = fresh.git } else nil,
+				-- A temp start's folder is the window's own new one; `temp` is its stamp.
+				make = if fresh ~= nil then { git = fresh.git, temp = if fresh.kind == "temp" then NewFolder.temp_stamp_of(cwd) or "" else nil } else nil,
 			},
 		}
 	end

@@ -77,10 +77,15 @@ export type Verbs = {
 	-- resumes that session (`omp --resume <file>`). Fails when `cwd` is not a
 	-- folder. Fresh starts pass their options; resumes leave them unset.
 	open: (cx: any, cwd: string, file: string?, options: StartOptions.Options?) -> (number?, string?),
-	-- A new project's or a temp agent's folder (`cwd`, a full path), made
-	-- before `open`: false and why when it exists and holds something, or
-	-- cannot be made.
+	-- A new project's folder (`cwd`, a full path), made before `open`: false
+	-- and why when it exists and holds something, or cannot be made.
 	make_folder: (cx: any, cwd: string) -> (boolean, string?),
+	-- A temp start's folder: starts a process that makes a new folder for
+	-- `stamp` in this user's own temporary folder (lib/new_folder.luau
+	-- `temp_argv`) and returns at once; `done` gets the outcome as
+	-- `init_repo`'s does, and the folder's full path. False and why when it
+	-- did not start.
+	make_temp: (cx: any, stamp: string, done: (ok: boolean, why: string?, cx: any?, cwd: string?) -> ()) -> (boolean, string?),
 	-- Optional, a sandbox's: starts a check of `cwd` (its real place, links
 	-- followed, must be one the sandbox may make) and returns at once; `done`
 	-- gets the outcome as `init_repo`'s does. False and why when it did not start.
@@ -224,7 +229,9 @@ local memo: { [string]: C.Ack } = {}
 -- failure). An entry whose record left the outbox is dropped (`handle`).
 type Making = {
 	owner: number, cwd: string, prompt: string, options: any, git: boolean, session: number?,
-	stage: string, result: { ok: boolean, why: string? }?, final: C.Ack?,
+	-- A temp start's stamp; `cwd` is the folder `make_temp` made, once it ended.
+	temp: string?,
+	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
 }
 local making: { [string]: Making } = {}
 -- When (`ctx.now`) each answer's text that waits for omp's field first waited.
@@ -726,15 +733,17 @@ local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: a
 end
 
 -- A start in a new folder, step by step; `wait.stage` is the step that just
--- ended (`start`, a sandbox's `guard`, or `git`). A sandbox's `guard_folder`
--- runs first; then the folder is made; then, for a new project with git,
--- `git init`; omp opens when nothing is left to wait for. Returns the ack:
--- `making` while a process runs, else the start's end.
+-- ended (`start`, a sandbox's `guard`, `temp` or `git`). A temp start's
+-- folder is made new by a process (`make_temp`), and omp opens in the folder
+-- it names. Otherwise a sandbox's `guard_folder` runs first; then the folder
+-- is made; then, for a new project with git, `git init`; omp opens when
+-- nothing is left to wait for. Returns the ack: `making` while a process
+-- runs, else the start's end.
 local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
-	local function process(start: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?), stage: string, fallback: string): C.Ack
+	local function process(start: (cx: any, arg: string, done: (ok: boolean, why: string?, cx: any?, cwd: string?) -> ()) -> (boolean, string?), arg: string, stage: string, fallback: string): C.Ack
 		wait.stage, wait.result = stage, nil
-		local started, err = start(cx, wait.cwd, function(ok: boolean, reason: string?, done_cx: any?)
-			wait.result = { ok = ok, why = reason }
+		local started, err = start(cx, arg, function(ok: boolean, reason: string?, done_cx: any?, made: string?)
+			wait.result = { ok = ok, why = reason, cwd = made }
 			if done_cx ~= nil and ctx.wake ~= nil then
 				ctx.wake(done_cx)
 			end
@@ -745,8 +754,14 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		return make_ack(ctx, "making", nil)
 	end
 	local ended = wait.stage
+	if wait.temp ~= nil then
+		if ended == "start" then
+			return process(ctx.verbs.make_temp, wait.temp, "temp", "the temp folder was not started")
+		end
+		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
+	end
 	if ended == "start" and ctx.verbs.guard_folder ~= nil then
-		return process(ctx.verbs.guard_folder :: any, "guard", "the folder check did not start")
+		return process(ctx.verbs.guard_folder :: any, wait.cwd, "guard", "the folder check did not start")
 	end
 	if ended ~= "git" then
 		local made, why = ctx.verbs.make_folder(cx, wait.cwd)
@@ -754,7 +769,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 			return start_failed(ctx, why or "could not make the folder")
 		end
 		if wait.git then
-			return process(ctx.verbs.init_repo, "git", "git init did not start")
+			return process(ctx.verbs.init_repo, wait.cwd, "git", "git init did not start")
 		end
 	end
 	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
@@ -777,7 +792,9 @@ end
 -- the start refused when that fails (it exists and holds something, or cannot
 -- be made). With `make.git`, `git init` runs in it before omp opens, which
 -- takes a process: the ack is `making`, and `Actions.dispatch` ends the start
--- when the process has ended.
+-- when the process has ended. With `make.temp` (the stamp), `payload.cwd` is
+-- only what the form shows: a process makes a new folder in this user's own
+-- temporary folder and omp opens there.
 local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local typed = if payload ~= nil then payload.cwd else nil
@@ -785,15 +802,19 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if type(typed) ~= "string" or typed == "" or type(prompt) ~= "string" or trim(prompt) == "" then
 		return make_ack(ctx, "failed", "needs a directory and a prompt")
 	end
-	local cwd = full_directory(typed, ctx.home)
+	local options = if payload ~= nil then payload.options else nil
+	local make = if payload ~= nil and type(payload.make) == "table" then payload.make else nil
+	local temp = if make ~= nil then (make :: any).temp else nil
+	if temp ~= nil and (type(temp) ~= "string" or string.match(temp, "^[%w%-]+$") == nil or #temp > 64) then
+		return start_failed(ctx, "not a temp folder name: " .. tostring(temp))
+	end
+	local cwd = if temp ~= nil then "" else full_directory(typed, ctx.home)
 	if cwd == nil then
 		return start_failed(ctx, "not a full path: " .. typed)
 	end
-	local options = if payload ~= nil then payload.options else nil
-	local make = if payload ~= nil and type(payload.make) == "table" then payload.make else nil
 	if make ~= nil then
 		local wait: Making = {
-			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = (make :: any).git == true, stage = "start", result = nil,
+			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
 			session = if ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
 		}
 		making[record.id] = wait
@@ -1564,7 +1585,12 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			wait.result = nil
 			if not result.ok then
 				final = start_failed(ctx, result.why or "git init failed")
+			elseif wait.stage == "temp" and (type(result.cwd) ~= "string" or string.sub(result.cwd, 1, 1) ~= "/") then
+				final = start_failed(ctx, "the temp folder was not made")
 			else
+				if wait.stage == "temp" then
+					wait.cwd = result.cwd :: string
+				end
 				local next_ack = proceed(cx, ctx, id, wait)
 				if next_ack.status ~= "making" then
 					final = next_ack

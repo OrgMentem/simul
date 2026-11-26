@@ -83,8 +83,10 @@ Choose `←` on the message screen to change the name. In the name field, `←` 
 ### New agent without a project
 
 Choose **Temp, no project** or press `Ctrl+Option+T`. This opens the message
-screen with a **No project** tag. The agent works in a separate folder under
-`/tmp/omp-scratch` for its outputs. Simul does not initialize a Git repository there.
+screen with a **No project** tag. The agent works in a new folder of its own in your private
+temporary folder (`$TMPDIR/omp-scratch`) for its outputs. Simul never reuses a folder that was there,
+and it does not initialize a Git repository there. If the private folder cannot be used, the form
+keeps your message and says why.
 
 ## Step 2: Enter the first message
 

@@ -89,7 +89,24 @@ check("~user is not a path the window can expand", resolved("~user/x") == "nil|n
 check("a path's last part must name a folder", resolved("/tmp/..") == "nil|nil" and resolved("/tmp/.") == "nil|nil")
 check("is_path knows / and ~ only", NewFolder.is_path("/a") and NewFolder.is_path("~/a") and not NewFolder.is_path("a/b") and not NewFolder.is_path(""))
 
-check("a temp agent's folder", NewFolder.temp("1109-142507-p7-1") == "/tmp/omp-scratch/1109-142507-p7-1")
+check("a temp agent's folder as the form shows it", NewFolder.temp("1109-142507-p7-1") == "$TMPDIR/omp-scratch/1109-142507-p7-1")
+check("the stamp of the form's folder; none for another name", NewFolder.temp_stamp_of(NewFolder.temp("1109-142507-p7-1")) == "1109-142507-p7-1" and NewFolder.temp_stamp_of("/x/a.b") == nil and NewFolder.temp_stamp_of("/x/" .. string.rep("a", 65)) == nil)
+-- The temp folder's process: what it printed is the folder only when it is one
+-- full path whose name is the stamp and the random part.
+do
+	local S = "1109-142507-p7-1"
+	local made = NewFolder.temp_result(0, false, "/var/folders/xy/T/omp-scratch/" .. S .. ".Ab12Cd\n", "", S)
+	check("temp_result: the folder the process made", made == "/var/folders/xy/T/omp-scratch/" .. S .. ".Ab12Cd")
+	local none, why = NewFolder.temp_result(1, false, "", "/tmp/omp-scratch-501 is not this user's own folder (a folder of uid 501, mode 700)\n", S)
+	check("temp_result: a refused folder, with the script's reason", none == nil and why ~= nil and string.find(why, "not this user's own folder", 1, true) ~= nil, why)
+	check("temp_result: another stamp's folder, two lines, a dotted path or a timeout is no folder",
+		NewFolder.temp_result(0, false, "/t/omp-scratch/other.Ab12Cd\n", "", S) == nil
+			and NewFolder.temp_result(0, false, "/t/" .. S .. ".a\n/t/x\n", "", S) == nil
+			and NewFolder.temp_result(0, false, "/t/../" .. S .. ".a\n", "", S) == nil
+			and NewFolder.temp_result(-1, true, "", "", S) == nil)
+	local argv = NewFolder.temp_argv("/p/tools/private-dir.sh", S)
+	check("temp_argv: sh -c, the script, then private-dir.sh and the stamp", argv[1] == "/bin/sh" and argv[2] == "-c" and argv[5] == "/p/tools/private-dir.sh" and argv[6] == S)
+end
 -- Two temp starts in the same second never share a folder: the whole pane id and the roster's tap count.
 do
 	local a = NewFolder.temp_stamp("1109-142507", 7, 1)

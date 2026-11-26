@@ -105,7 +105,8 @@ read session folders, or write the export. Layer chips use canned facts;
 set `SIMUL_LAYERS=real` with `SIMUL_FIXTURE=1` to read real repositories.
 
 New projects and temporary agents create real folders. The fixture allows
-resolved paths only under `/tmp/simul-fixture-projects` and `/tmp/omp-scratch`.
+resolved new-project paths only under `/tmp/simul-fixture-projects`. A temporary agent's
+folder is a new one in `$TMPDIR/omp-scratch`, as outside the fixture.
 Set `SIMUL_FIXTURE_NEW_ROOT` to replace the project root. Remove any project
 folders (including their `.git`) and scratch folders you created after a run.
 

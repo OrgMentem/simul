@@ -213,6 +213,12 @@ local function make_verbs(world)
 			world.init_done = done
 			return true, nil
 		end,
+		-- A temp start's folder is made by a process: the test calls `world.temp_done`.
+		make_temp = function(_cx, stamp, done)
+			log("temp", nil, { stamp = stamp })
+			world.temp_done = done
+			return true, nil
+		end,
 		-- A sandbox's check of the real place, ended by the test (`world.guard_done`).
 		guard_folder = if world.guarded then function(_cx, cwd, done)
 			log("guard", nil, { cwd = cwd })
@@ -2141,6 +2147,56 @@ do
 	world.calls = {}
 	acks = cycle(box({ rec("900.b1.9", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
 	check("make: a start with no `make` makes nothing", count(world, "make") == 0 and count(world, "init") == 0 and ack_of(acks, "900.b1.9").status == "done")
+end
+
+-- A temp start: the window makes a new folder with a process (the payload's
+-- cwd is only what the form shows) and omp opens in the folder it names; a
+-- sandbox's guard and `make_folder` never run for it.
+do
+	Actions.reset()
+	local world = new_world()
+	world.guarded = true
+	local ctx = make_ctx(world)
+	ctx.home = "/Users/e"
+	local toasts = {}
+	ctx.toast = function(_cx, text, detail)
+		table.insert(toasts, detail)
+	end
+	ctx.wake = function() end
+	local function order(): string
+		local names = {}
+		for _, call in world.calls do
+			table.insert(names, call.verb)
+		end
+		return table.concat(names, ",")
+	end
+	local function temp_record(id: string, stamp: any)
+		return rec(id, "start", { payload = { cwd = "$TMPDIR/omp-scratch/" .. tostring(stamp), prompt = "go", make = { git = false, temp = stamp } } })
+	end
+	local MADE = "/var/folders/xy/T/omp-scratch/1109-142507-p7-1.Ab12Cd"
+	local acks = cycle(box({ temp_record("900.b1.1", "1109-142507-p7-1") }), nil, ctx)
+	check("temp: the window starts the folder's process with the stamp, nothing else yet", ack_of(acks, "900.b1.1").status == "making" and order() == "temp" and last_call(world, "temp").stamp == "1109-142507-p7-1", order())
+	world.temp_done(true, nil, nil, MADE)
+	acks = cycle(box({ temp_record("900.b1.1", "1109-142507-p7-1") }), acks, ctx)
+	check("temp: omp opens in the folder the process made, never the form's", ack_of(acks, "900.b1.1").status == "done" and order() == "temp,open,ask" and last_call(world, "open").cwd == MADE, order() .. " " .. show(ack_of(acks, "900.b1.1")))
+	check("temp: no guard and no make_folder", count(world, "guard") == 0 and count(world, "make") == 0)
+
+	-- The process refuses (a folder that is not the user's own): nothing opens.
+	world.calls = {}
+	acks = cycle(box({ temp_record("900.b1.2", "1109-142508-p7-2") }), acks, ctx)
+	world.temp_done(false, "temp folder: /tmp/omp-scratch-501 is not this user's own folder", nil, nil)
+	acks = cycle(box({ temp_record("900.b1.2", "1109-142508-p7-2") }), acks, ctx)
+	check("temp: a refused folder fails the start with its reason and opens nothing", ack_of(acks, "900.b1.2").status == "failed" and string.find(ack_of(acks, "900.b1.2").detail, "not this user's own", 1, true) ~= nil and count(world, "open") == 0, show(ack_of(acks, "900.b1.2")))
+	-- A process that says it worked but names no full path: nothing opens.
+	world.calls = {}
+	acks = cycle(box({ temp_record("900.b1.3", "1109-142509-p7-3") }), acks, ctx)
+	world.temp_done(true, nil, nil, "relative/x")
+	acks = cycle(box({ temp_record("900.b1.3", "1109-142509-p7-3") }), acks, ctx)
+	check("temp: no full path, no start", ack_of(acks, "900.b1.3").status == "failed" and count(world, "open") == 0)
+	-- A stamp that is no plain name never reaches the process.
+	world.calls = {}
+	acks = cycle(box({ temp_record("900.b1.4", "../../etc") }), acks, ctx)
+	check("temp: a stamp with a slash or dots is refused before any process", ack_of(acks, "900.b1.4").status == "failed" and #world.calls == 0, order())
 end
 
 -- A start that waits for git init stays tied to its record, its ack and its session.

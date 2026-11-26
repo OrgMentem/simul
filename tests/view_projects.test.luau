@@ -1020,7 +1020,7 @@ do
 	New.begin_temp(ctx.ui.sheet :: any, ctx, "1109-142507")
 	local temp_head = Fake.path(form_tree(), "main.app.new.body.context.inner.proj") :: Fake.Node
 	check("new form: temp's bar has no worktree pill", Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.worktree") == nil)
-	check("new form: temp's step two is headed temp, tagged no project, with its folder and no git init", string.find(Fake.text(temp_head), "Temp", 1, true) ~= nil and string.find(Fake.text(temp_head), "No project", 1, true) ~= nil and string.find(Fake.text(temp_head), "/tmp/omp-scratch/1109-142507", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") == nil)
+	check("new form: temp's step two is headed temp, tagged no project, with its folder and no git init", string.find(Fake.text(temp_head), "Temp", 1, true) ~= nil and string.find(Fake.text(temp_head), "No project", 1, true) ~= nil and string.find(Fake.text(temp_head), "$TMPDIR/omp-scratch/1109-142507", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") == nil)
 	New.back(ctx.ui.sheet :: any, ctx)
 	local new_sheet = New.create(ctx, "/work/ledger-app", true)
 	ctx.ui.sheet = new_sheet

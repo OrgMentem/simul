@@ -297,19 +297,19 @@ do
 	TextEdit.set(extra.filter, "sketch the importer")
 	NewAgent.begin_temp(sheet, ctx, "1109-142507")
 	local fresh = extra.form.fresh
-	check("temp: step two in /tmp/omp-scratch/<stamp>", extra.step == 2 and extra.form.cwd == "/tmp/omp-scratch/1109-142507" and fresh.kind == "temp" and fresh.git == false)
+	check("temp: step two in $TMPDIR/omp-scratch/<stamp>", extra.step == 2 and extra.form.cwd == "$TMPDIR/omp-scratch/1109-142507" and fresh.kind == "temp" and fresh.git == false)
 	check("temp: the carried text is the message", extra.form.prompt.text == "sketch the importer" and extra.filter.text == "")
 	NewAgent.option(sheet, "git")
 	check("temp: the git pill does nothing", extra.form.fresh.git == false)
 	local outcome = Route.outcome(sheet, ctx.list)
-	check("temp: the start makes the folder without git", outcome ~= nil and outcome.payload.make ~= nil and outcome.payload.make.git == false)
+	check("temp: the start asks the window for a new folder for the stamp, without git", outcome ~= nil and outcome.payload.make ~= nil and outcome.payload.make.git == false and outcome.payload.make.temp == "1109-142507")
 	local first_folder = extra.form.cwd
 	for _ = 1, 3 do
 		check("temp: a retry of the same start keeps the folder", Route.outcome(sheet, ctx.list).payload.cwd == first_folder)
 	end
 	NewAgent.back(sheet, ctx)
 	NewAgent.begin_temp(sheet, ctx, "1109-142507-0abc02")
-	check("temp: a new tap is a new folder", extra.form.cwd ~= first_folder and extra.form.cwd == "/tmp/omp-scratch/1109-142507-0abc02")
+	check("temp: a new tap is a new folder", extra.form.cwd ~= first_folder and extra.form.cwd == "$TMPDIR/omp-scratch/1109-142507-0abc02" and Route.outcome(sheet, ctx.list).payload.make.temp == "1109-142507-0abc02")
 	NewAgent.back(sheet, ctx)
 	check("temp: back is the list, the message kept", extra.step == 1 and extra.naming == nil and extra.form.fresh == nil and extra.form.prompt.text == "sketch the importer")
 	NewAgent.select(sheet, ctx, "/work/beta")

@@ -3810,14 +3810,32 @@ local real_verbs = {
 		end)
 		return if ok and type(id) == "number" then id else nil
 	end,
-	-- A new project's or a temp agent's folder, made before `open_omp` (it
-	-- refuses a missing folder): lib/new_folder.luau. Never on the phone,
-	-- which runs no window half; its start reaches the Mac's.
+	-- A new project's folder, made before `open_omp` (it refuses a missing
+	-- folder): lib/new_folder.luau. Never on the phone, which runs no window
+	-- half; its start reaches the Mac's.
 	make_folder = function(_cx: any, cwd: string): (boolean, string?)
 		if tern.runtime.os == "ios" then
 			return false, "a folder is made on the Mac"
 		end
 		return require("./lib/new_folder").prepare(tern.fs, cwd)
+	end,
+	-- A temp agent's folder: a new one in this user's own temporary folder,
+	-- made by a shell (lib/new_folder.luau `temp_argv`, tools/private-dir.sh);
+	-- `done` gets its full path.
+	make_temp = function(_cx: any, stamp: string, done: (ok: boolean, why: string?, cx: any?, cwd: string?) -> ()): (boolean, string?)
+		if tern.runtime.os == "ios" then
+			return false, "a folder is made on the Mac"
+		end
+		local Folder = require("./lib/new_folder")
+		local argv = Folder.temp_argv(tern.plugin.dir .. "/tools/private-dir.sh", stamp)
+		local started, err = pcall(tern.process.run, argv, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
+			local made, why = Folder.temp_result(result.status, result.timed_out, result.stdout, result.stderr, stamp)
+			done(made ~= nil, why, now_cx, made)
+		end)
+		if not started then
+			return false, "cannot run /bin/sh: " .. plain_error(err)
+		end
+		return true, nil
 	end,
 	-- `git init` in it, started here; `done` gets how it ended, with the
 	-- callback's fresh `cx` (lib/actions.luau `Actions.dispatch` then opens omp).
@@ -4127,20 +4145,25 @@ local fixture_verbs = {
 		end
 		return pane, nil
 	end,
-	-- A sandbox makes folders under /tmp only (lib/new_folder.luau): the form's
-	-- root is the fixture's own folder there, a temp agent's is /tmp already.
+	-- A sandbox makes a new project's folder under /tmp only
+	-- (lib/new_folder.luau): the form's root is the fixture's own folder there.
 	make_folder = function(_cx: any, cwd: string): (boolean, string?)
 		if string.sub(cwd, 1, 5) ~= "/tmp/" or string.find(cwd, "..", 1, true) ~= nil then
 			return false, "the fixture makes folders under /tmp only: " .. cwd
 		end
 		return require("./lib/new_folder").prepare(tern.fs, cwd)
 	end,
-	-- Before that, the real place of the folder (links followed, by a shell)
-	-- must lie under the sandbox's new-project root or /tmp/omp-scratch: a
-	-- link in /tmp to a real folder passes a check of the typed path.
+	-- A temp agent's folder: a new one in the user's own temporary folder, as
+	-- outside a sandbox (a throwaway folder that belongs to no project).
+	make_temp = function(cx: any, stamp: string, done: (ok: boolean, why: string?, cx: any?, cwd: string?) -> ()): (boolean, string?)
+		return real_verbs.make_temp(cx, stamp, done)
+	end,
+	-- Before a new project's folder is made, its real place (links followed,
+	-- by a shell) must lie under the sandbox's new-project root: a link in
+	-- /tmp to a real folder passes a check of the typed path.
 	guard_folder = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		local Folder = require("./lib/new_folder")
-		local roots = { tern.getenv("SIMUL_FIXTURE_NEW_ROOT") or Folder.FIXTURE_ROOT, Folder.TEMP }
+		local roots = { tern.getenv("SIMUL_FIXTURE_NEW_ROOT") or Folder.FIXTURE_ROOT }
 		local started, err = pcall(tern.process.run, Folder.canon_argv(cwd, roots), { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
 			local ok, why = Folder.guard_result(result.status, result.stdout, cwd)
 			done(ok, why, now_cx)

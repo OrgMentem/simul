@@ -11,9 +11,12 @@ local NewFolder = {}
 -- Where a new project goes unless SIMUL_ROOTS says otherwise (its first
 -- entry); the form shows it as typed, and the window half expands the `~`.
 NewFolder.DEFAULT_ROOT = "~"
--- Where a temp agent runs: a folder per start, named by the time. The session
--- is not saved there, only what the agent writes.
-NewFolder.TEMP = "/tmp/omp-scratch"
+-- Where a temp agent runs: a new folder per start in omp-scratch, this user's
+-- own folder (tools/private-dir.sh) in the user's temporary folder, so no
+-- other user can make, see or swap it. The window half makes it (`temp_argv`)
+-- and learns its full path then; the form shows this, the folder as a shell
+-- would name it. The session is not saved there, only what the agent writes.
+NewFolder.TEMP = "$TMPDIR/omp-scratch"
 
 export type Fs = {
 	exists: (path: string) -> boolean,
@@ -145,18 +148,61 @@ function NewFolder.resolve(text: string, root: string): (string?, string?)
 	return root .. "/" .. name, name
 end
 
--- A temp agent's folder; `stamp` is NewFolder.temp_stamp.
+-- A temp agent's folder as the form shows it; `stamp` is NewFolder.temp_stamp.
 function NewFolder.temp(stamp: string): string
 	return NewFolder.TEMP .. "/" .. stamp
 end
 
--- The folder name of one temp start: the time as MMDD-HHMMSS, the roster's
--- whole pane id and that roster's count of temp taps, so two rosters (or two
--- taps) in the same second never share a folder. The name is made when temp
--- is tapped and kept in the form, so a retry of the same start has the same
--- folder.
+-- The first part of a temp start's folder name: the time as MMDD-HHMMSS, the
+-- roster's whole pane id and that roster's count of temp taps. The name is
+-- made when temp is tapped and kept in the form; the window half adds a
+-- random part when it makes the folder (`temp_argv`), so every start, a retry
+-- of the same one too, gets a folder nobody had before.
 function NewFolder.temp_stamp(date: string, pane: number, seq: number): string
 	return string.format("%s-p%.0f-%.0f", date, pane, seq)
+end
+
+-- The stamp of a temp start from the folder the form shows, or nil when it
+-- names none (only letters, digits and dashes, at most 64).
+function NewFolder.temp_stamp_of(cwd: string): string?
+	local stamp = string.match(cwd, "([^/]+)$")
+	if stamp == nil or #stamp > 64 or string.match(stamp, "^[%w%-]+$") == nil then
+		return nil
+	end
+	return stamp
+end
+
+-- The window half's process that makes a temp start's folder: omp-scratch in
+-- this user's own folder (`private` is tools/private-dir.sh: mode 700, of this
+-- user, no link, else it fails), then a folder in it that `mktemp -d` makes
+-- new (mode 700, the stamp and a random part), checked once more as a folder
+-- of this user with mode 700. Prints its full path.
+local TEMP_SCRIPT = [[set -u
+umask 077
+base=$(/bin/sh "$1" omp-scratch) || exit 1
+dir=$(mktemp -d "$base/$2.XXXXXX") || { echo "cannot make a folder in $base" >&2; exit 1; }
+[ -n "$(find "$dir" -prune -type d -user "$(id -u)" -perm 700)" ] || { echo "$dir is not this user's own folder" >&2; exit 1; }
+printf '%s\n' "$dir"]]
+
+function NewFolder.temp_argv(private: string, stamp: string): { string }
+	return { "/bin/sh", "-c", TEMP_SCRIPT, "sh", private, stamp }
+end
+
+-- The folder the process made: one full path on its line whose name starts
+-- with the stamp and a dot. Returns it, or nil and why.
+function NewFolder.temp_result(status: number, timed_out: boolean, stdout: string, stderr: string, stamp: string): (string?, string?)
+	if timed_out then
+		return nil, "making the temp folder took longer than 5 s"
+	end
+	local path = string.match(stdout, "^(/[^\n]+)\n?$")
+	if status == 0 and path ~= nil and string.find(path, "..", 1, true) == nil then
+		local name = string.match(path, "([^/]+)$")
+		if name ~= nil and string.sub(name, 1, #stamp + 1) == stamp .. "." then
+			return path, nil
+		end
+	end
+	local words = string.match(stderr, "^%s*(.-)%s*$") :: string
+	return nil, if words ~= "" then "temp folder: " .. string.sub(words, 1, 160) else string.format("making the temp folder exited %d", status)
 end
 
 -- A sandbox's: the folder new projects go in, and the folders its starts may
@@ -169,10 +215,11 @@ local function plain(err: any): string
 	return clean or text
 end
 
--- Window half: makes `cwd` (a full path) and its parents, unless it exists
--- and holds something. A folder that holds nothing, or only the `.git` an
--- earlier start of this form left behind when omp did not open, is used as it
--- is. Returns true, or false and why.
+-- Window half, a new project's folder (a temp start's is `temp_argv`'s):
+-- makes `cwd` (a full path) and its parents, unless it exists and holds
+-- something. A folder that holds nothing, or only the `.git` an earlier start
+-- of this form left behind when omp did not open, is used as it is: the user
+-- named it. Returns true, or false and why.
 function NewFolder.prepare(fs: Fs, cwd: string): (boolean, string?)
 	if string.sub(cwd, 1, 1) ~= "/" then
 		return false, "not a full path: " .. cwd

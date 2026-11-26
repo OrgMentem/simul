@@ -187,6 +187,22 @@ function Transcript.reader(state: ReadState): { string }
 	}
 end
 
+-- A read that failed (Tern's timeout, a killed reader) is tried again while
+-- the file stays the same: omp writes nothing while an ask waits, so a read
+-- that failed after the ask call was the last one, and the card never had
+-- the form ("Answer this form in its pane"; 2026-11-26, KEYS: the reader took
+-- 2.7 to 4.4 s over its 4.9 MB file on a loaded Mac, against a 2 s cap).
+-- `fails`: the reads of the link that failed in a row. `read_timeout_ms`:
+-- the next read's cap, longer after each failure (2, 4, then 8 s);
+-- `retry_s`: how long after a failure the same file is read again.
+function Transcript.read_timeout_ms(fails: number): number
+	return C.TIME.progress_process_s * 1000 * 2 ^ math.min(fails, 2)
+end
+
+function Transcript.retry_s(fails: number): number
+	return math.min(60, 2 ^ fails)
+end
+
 -- The stub that replaces a candidate line the reader cut at the line cap. What
 -- it was decides what the stub tells `parse`: a lost todo result (progress is
 -- unavailable), a lost prompt (a new turn began), a lost ask answer (the

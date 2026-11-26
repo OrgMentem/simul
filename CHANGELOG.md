@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.253.3
+
+- **A form card gets its form after a slow transcript read** (user,
+  2026-11-26: "ask tool is failing on the KEYS session card"; a tap said
+  "Answer this form in its pane"). The card takes the form from the ask
+  call in the transcript. The host read that file once after the call,
+  under a 2 s cap, and a read that failed was not tried again until the
+  file changed. omp writes nothing while an ask waits, so after one
+  timeout the card never had the form. KEYS's file was 4.9 MB, and the
+  reader took 2.7 to 4.4 s over it on a loaded Mac (load average 144).
+  A failed read is now tried again while the file stays the same, after
+  2, 4, 8 … seconds (at most 60), and each retry gets more time (4 s,
+  then 8 s). A good read resets both. A retry queues from the time it
+  falls due, so it neither jumps ahead of a file that changed before then
+  nor waits forever behind new changes. A read from a kept offset that a
+  new feed binding started over while it ran is now dropped even when the
+  file's size and time look the same again (its offset was the old one).
+
 ## Changes in 0.253.2
 
 - **A hand from work that an eval cell left running stays out of later

@@ -168,6 +168,10 @@ type Link = {
 	read: Transcript.ReadState?,
 	xseen: string?,
 	xat: number?,
+	-- Reads that failed in a row, and when the file they failed on is read
+	-- again (Transcript.read_timeout_ms, Transcript.retry_s).
+	xfails: number?,
+	xretry: number?,
 	facts: Contracts.TurnFacts?,
 	feed_fresh: boolean?,
 	feed_detail: boolean?,
@@ -1441,13 +1445,22 @@ local function extract_key(link: Link): string?
 	end
 	return stat_key(link)
 end
-local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, result: ProcessResult, done: () -> ())
+-- `started_gen`: the link's read_gen when the read started. A read from a
+-- kept offset that a new feed binding started over meanwhile is dropped,
+-- even when a stat has brought back the same key: its offset belongs to the
+-- old read. A read from the file's start stays good.
+local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, started_gen: number?, result: ProcessResult, done: () -> ())
 	local now = os.time()
-	if sources()[pane] ~= link or extract_key(link) ~= key or (link.feed_fresh and not link.feed_detail and link.want_blocks == nil) then
+	if sources()[pane] ~= link or extract_key(link) ~= key or (link.read_gen ~= started_gen and state.offset >= 0) or (link.feed_fresh and not link.feed_detail and link.want_blocks == nil) then
+		-- A file that changed under its read waits behind the others again,
+		-- so a file that changes during every read cannot keep the reader.
+		if sources()[pane] == link then link.xat = now end
 		return done()
 	end
 	if result.status ~= 0 or result.timed_out then
 		link.xseen, link.xat = key, now
+		link.xfails = (link.xfails or 0) + 1
+		link.xretry = now + Transcript.retry_s(link.xfails :: number)
 		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
 		return done()
 	end
@@ -1520,6 +1533,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		link.read = after
 		Transcript.release(pane)
 		link.xseen, link.xat = key, now
+		link.xfails, link.xretry = nil, nil
 		carried_turns[pane] = nil
 		settle(pane, link.facts or facts)
 		turns_dirty = true
@@ -1528,17 +1542,24 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	slice()
 end
 
--- The link whose transcript changed since its last read, the one read longest
--- ago first.
+-- The link that waited longest for a read: a changed file since its last
+-- read, a file whose last read failed since its retry fell due. A retry so
+-- never jumps ahead of a file that changed before it fell due, and a stream
+-- of changes elsewhere never starves it.
 local function next_extract(): (number?, Link?, string?)
 	local best_pane: number? = nil
 	local best: Link? = nil
 	local best_key: string? = nil
+	local best_since = 0
+	local now = os.time()
 	for pane, link in sources() do
 		local key = extract_key(link)
-		if link.path ~= nil and (not link.feed_fresh or link.feed_detail or link.want_blocks ~= nil) and link.via ~= "ambiguous" and key ~= nil and key ~= link.xseen then
-			if best == nil or best_pane == nil or (link.xat or 0) < (best.xat or 0) or ((link.xat or 0) == (best.xat or 0) and pane < best_pane) then
-				best_pane, best, best_key = pane, link, key
+		local retry = key == link.xseen
+		local due = not retry or (link.xretry ~= nil and now >= link.xretry)
+		if link.path ~= nil and (not link.feed_fresh or link.feed_detail or link.want_blocks ~= nil) and link.via ~= "ambiguous" and key ~= nil and due then
+			local since = if retry then link.xretry :: number else link.xat or 0
+			if best == nil or best_pane == nil or since < best_since or (since == best_since and pane < best_pane) then
+				best_pane, best, best_key, best_since = pane, link, key, since
 			end
 		end
 	end
@@ -1557,11 +1578,12 @@ kick_extract = function()
 	end
 	local pane, link, key = found_pane, found_link, found_key
 	local state = link.read or Transcript.start(found_link.path)
+	local gen = link.read_gen
 	local wanted = link.want_blocks
 	local began = tern.now()
 	extracting = true
 	local started, err = pcall(function()
-		tern.process.run(Transcript.reader(state), { timeout_ms = Contracts.TIME.progress_process_s * 1000 }, function(result: ProcessResult, _cx: any)
+		tern.process.run(Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
 			local function done()
 				extracting = false
 				if wanted ~= nil and link.want_blocks == wanted then
@@ -1577,7 +1599,7 @@ kick_extract = function()
 				kick_extract()
 				kick_classify()
 			end
-			local ok, failure = pcall(finish_extract, pane, link, state, key, result, done)
+			local ok, failure = pcall(finish_extract, pane, link, state, key, gen, result, done)
 			if not ok then
 				warn_once("extract-apply", "cannot apply a transcript read", tostring(failure))
 				done()

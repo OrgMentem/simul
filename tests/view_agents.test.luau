@@ -1393,6 +1393,27 @@ do
 	check("a snoozed card whose cache went cold wakes (a snooze shows only warm cards)", #woke == 1 and woke[1] == 109)
 	o_agent.snoozed = nil
 	check("a cold card marked done stays (the setting at stay)", #Snooze.to_wake(open, {}) == 0)
+	-- The normal wake: the cache reaches the card's wake time, once per spell.
+	o_agent.cache = { tone = "warm", deadline = open.now + 4 * 60, ttl = 3600, seen = false }
+	o_agent.snoozed = true
+	local due_now = Snooze.to_wake(open, {})
+	check("a snoozed card whose cache reaches the setting's wake time wakes", #due_now == 1 and due_now[1] == 109)
+	check("a spell wakes once: the same since in woken keeps it", #Snooze.to_wake(open, { [109] = o_agent.since }) == 0)
+	check("a later spell (another since) wakes again", #Snooze.to_wake(open, { [109] = o_agent.since - 1 }) == 1)
+	o_agent.snooze_alert = "2"
+	check("a card's own wake time beats the setting: 4 minutes left, wake at 2", #Snooze.to_wake(open, {}) == 0)
+	o_agent.snooze_alert = "10"
+	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
+	check("and the other way: 8 minutes left, wake at 10", #Snooze.to_wake(open, {}) == 1)
+	o_agent.snooze_alert = nil
+	o_agent.cache = { tone = "warm", deadline = open.now + 4 * 60, ttl = 3600, seen = false }
+	o_agent.snoozed = nil
+	check("a done card does not wake at its wake time (the setting at stay)", #Snooze.to_wake(open, {}) == 0)
+	open.settings.snooze_return = "back"
+	local back_woke = Snooze.to_wake(open, {})
+	check("a done card wakes at its wake time with the setting at back", #back_woke == 1 and back_woke[1] == 109)
+	check("and once per spell", #Snooze.to_wake(open, { [109] = o_agent.since }) == 0)
+	open.settings.snooze_return = nil
 	o_agent.snoozed = true
 	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
 	local function after_main(card: Fake.Node): boolean

@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.259.2
+
+- **The × on a pasted image or text follows the theme** (user,
+  2026-11-26: "do the black x"). The remove button on a paste tile was a
+  70% black disc with a white × in every theme, the one control of the
+  roster that ignored Tern's colours. It is now a disc of the card's
+  surface with a thin line ring and the icon buttons' grey ×
+  (`cards.css`). The styles grow 17 bytes (253 944 as loaded, 8 bytes
+  inside the 8 KiB margin). Checked in a sandbox on a text paste: Mac
+  dark and light, phone dark; not on an image tile.
+
 ## Changes in 0.259.1
 
 - **A reload no longer hides a roster update from other panes.** When

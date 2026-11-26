@@ -151,7 +151,7 @@ leave_reply() {
 needs_lane() {
 	if [ "$phone" = on ]; then
 		if ! t ctl tree '.ar-app' | jq -e '.nodes[0].class | contains("is-lane-needs")' >/dev/null; then
-			t click '.ar-row-lane'
+			t click '.ar-row-lt:not(.ar-row-pt)'
 			wait_for '.ar-app' '.nodes[0].class | contains("is-lane-needs")'
 		fi
 	fi
@@ -255,7 +255,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	wait_for ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys)' '.count == 0'
 
 	if [ "$phone" = on ]; then
-		t click '.ar-row-lane'
+		t click '.ar-row-lt:not(.ar-row-pt)'
 		wait_for '.ar-app' '.nodes[0].class | contains("is-lane-working")'
 	fi
 	# The phone's lane toggle opens its remembered card itself.
@@ -307,7 +307,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	dump crew-open
 
 	if [ "$phone" = on ]; then
-		phone_hold '.ar-row-lane' Idle
+		phone_hold '.ar-row-lt:not(.ar-row-pt)' Idle
 		wait_for '.ar-app' '.nodes[0].class | contains("is-lane-idle")'
 	fi
 	if ! t ctl tree '.ar-card.is-idle.is-open' | jq -e '.count > 0' >/dev/null; then

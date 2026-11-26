@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.261.1
+
+- **The icon and word in each send cell are centred** (user, 2026-11-26:
+  "the icons at the top look off. can we centre them?"). 0.261.0 dropped
+  the vertical centring to fit the styles margin, so a one-line cell
+  (`steer`) drew its icon at the top beside two-line cells. The cells
+  centre their content again (`justify-content: center`).
+- **Room for it: two dead cache-line declarations go.** The cache meter's
+  `height: 17px` was always beaten by the later `height: 4px` of the same
+  selector, and its track's first `top: 0` repeated the later one. With
+  the centring the styles shrink by 63 bytes as loaded.
+- **Checks.** `tools/layout-diff.sh` shows no change between main and this
+  build on the five landscape phone screens it records (cache meters
+  included); its next step, `.ar-row-views`, is gone since the pivot, so
+  it stops there. Its lane taps now name the lane toggle
+  (`.ar-row-lt:not(.ar-row-pt)`): the first `.ar-row-lane` is now the
+  projects toggle.
+
 ## Changes in 0.261.0
 
 - **The ways to send to a working agent fit one row** (user, 2026-11-26:

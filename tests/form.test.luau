@@ -7,15 +7,8 @@
 -- title -> lone option -> name, and sections without fields join a tab.
 local Form = require("../lib/form")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function parse(html: string): Form.Spec
 	local spec = Form.parse(html)
@@ -566,6 +559,4 @@ do
 	check("its labels are not tab lines", tab_texts(spec) == "", tab_texts(spec))
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
+T.done()

@@ -6,15 +6,8 @@
 -- third value is another writer's and stays; a guard ends after GUARD_S.
 local Kv = require("../lib/kv")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function fake(): (any, { [string]: any }, { string })
 	local store: { [string]: any } = {}
@@ -287,7 +280,4 @@ do
 	check("and at most TRIES times", n == 1 + Kv.TRIES and store.lease.w == "b", tostring(n))
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

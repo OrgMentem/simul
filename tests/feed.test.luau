@@ -2,10 +2,8 @@
 -- Synthetic feeds and injected IO only; no filesystem or process access.
 local Feed = require("../lib/feed")
 
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = 1000
 local PATH = "/sessions/2026-11-05_alpha.jsonl"
@@ -753,5 +751,6 @@ do
 	check("ask: a file of another session gives none", reader:ask(PATH, "c1") == nil)
 end
 
-if failures > 0 then error(tostring(failures) .. " feed test(s) failed") end
 print("feed tests passed")
+
+T.done()

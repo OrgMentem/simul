@@ -7,15 +7,8 @@ Actions.sha256 = require("./helpers/fake_sha256")
 local json = require("./helpers/json")
 local surfaces = require("./samples/surfaces")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function show(value): string
 	if type(value) == "table" then
@@ -2900,7 +2893,4 @@ do
 	check("identity_ok: another directory", ok == false and reason ~= nil)
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

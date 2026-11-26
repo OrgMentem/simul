@@ -7,7 +7,8 @@ local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
-local function check(name, ok) assert(ok,name); print("ok controls: "..name) end
+local T = require("./helpers/check")
+local check = T.check
 local function copy(v) if type(v)~="table" then return v end; local out={}; for k,x in v do out[k]=copy(x) end; return out end
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"},how="mode"}
@@ -122,3 +123,5 @@ check("the note names the Focus that came on",#ended==1 and string.find(Fake.tex
 check("its button stops following",Fake.by_key(ended[1],"stop")~=nil and action(Fake.by_key(ended[1],"stop"))=="focus-stop")
 Search.Focus.change(r,"focus-follow"); ctx=refresh()
 check("any pick drops the note",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
+
+T.done()

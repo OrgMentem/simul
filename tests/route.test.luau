@@ -7,15 +7,8 @@ local NewAgent = require("../lib/new_agent")
 local TextEdit = require("../lib/textedit")
 local sample = require("./samples/model")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function act_of(command): string
 	return if command == nil then "nil" else command.act
@@ -951,7 +944,4 @@ do
 	check("project selection remains independent", Route.selected(ctx).pane == 106)
 end
 
-if failures > 0 then
-	error(string.format("%d route check(s) failed", failures))
-end
-print("all checks passed")
+T.done()

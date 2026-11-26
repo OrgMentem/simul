@@ -6,10 +6,8 @@ local Snooze = require("../lib/snooze")
 local Cold = require("../lib/cold")
 local Model = require("../lib/model")
 local cache = require("../cache")
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- The feed's `idle_compaction`, as the writer reads it from omp's settings.
 local s = Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }) :: Idle.Settings
@@ -140,4 +138,4 @@ check("compacted, the full context still cached: a grey note with the summary an
 local paid = note({ tone = "cold", ttl = 3600, seen = false }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 
-if failures > 0 then error(failures .. " failure(s)") end
+T.done()

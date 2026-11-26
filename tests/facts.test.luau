@@ -7,15 +7,8 @@ local C = require("../lib/contracts")
 local Facts = require("../lib/facts")
 local Sources = require("../lib/layer_sources")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function layers(): C.Layers
 	return {
@@ -215,8 +208,4 @@ do
 	check("values: an age counts back from now", t({ id = "a", label = "A", kind = "age" }, 10000 - 240) == "4m ago")
 end
 
-if failures > 0 then
-	print(tostring(failures) .. " failed")
-	error("facts tests failed")
-end
-print("all facts tests passed")
+T.done()

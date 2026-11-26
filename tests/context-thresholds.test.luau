@@ -9,10 +9,8 @@ local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 
-local function check(name, ok)
-	assert(ok, name)
-	print("ok   " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 local function clone(raw)
 	if type(raw) ~= "table" then return raw end
 	local out = {}
@@ -87,3 +85,5 @@ check("cold-return line receives the resolved shares", cold_line.thresholds.warn
 local legacy_line = VCold.line(cold_ctx, list.agents[3]).p
 check("cold-return legacy line stays neutral at 100%", legacy_line.thresholds.warn == 1 and legacy_line.thresholds.bad == 1
 	and legacy_line.value == 1 and legacy_line.label == "100%" and string.sub(legacy_line.role, -8) == ".neutral")
+
+T.done()

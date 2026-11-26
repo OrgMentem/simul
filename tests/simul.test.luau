@@ -2,15 +2,8 @@
 local simul = require("../simul")
 local cache = require("../cache")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function agent(pane: number, state: string, since: number, extra: { [string]: any }?): simul.Agent
 	local a: simul.Agent = {
@@ -1808,7 +1801,4 @@ do
 	check("a stale file names no window", mark.window == nil)
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
-print("all checks passed")
+T.done()

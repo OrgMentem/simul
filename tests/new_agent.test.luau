@@ -3,10 +3,8 @@ local NewAgent = require("../lib/new_agent")
 local Route = require("../lib/route")
 local TextEdit = require("../lib/textedit")
 local sample = require("./samples/model")
-local failures = 0
-local function check(name, ok)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local ctx = { list = { agents = {}, places = {
 	{ name = "Alpha", cwd = "/work/alpha" },
@@ -344,4 +342,5 @@ do
 		end)())
 	end
 end
-if failures > 0 then error(tostring(failures) .. " new-agent checks failed") end
+
+T.done()

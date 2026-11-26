@@ -15,15 +15,8 @@ local TextEdit = require("../lib/textedit")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local HOME = "/Users/u"
 local REG = "/tmp/xdg/simul/areas.json"
@@ -312,6 +305,4 @@ B.act(ctx, nil, "bx-del", "1", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
 check("owner hand: its areas are still areas for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)
 
-if failures > 0 then
-	print(failures .. " failed")
-end
+T.done()

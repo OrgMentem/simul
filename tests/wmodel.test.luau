@@ -4,15 +4,8 @@ local C = require("../lib/contracts")
 local WModel = require("../lib/wmodel")
 local simul = require("../simul")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = 200000
 
@@ -777,7 +770,4 @@ do
 	check("after a manual compaction the card is cold, with no undo window", manual.tone == "cold" and manual.undo_until == nil and manual.compacted_at == nil)
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
-print("all checks passed")
+T.done()

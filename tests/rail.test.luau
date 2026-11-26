@@ -15,15 +15,8 @@ local U = require("../lib/ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function clone(value)
 	if type(value) ~= "table" then
@@ -291,6 +284,4 @@ do
 		and #Fake.by_class(lanes_root, "ar-crew-dot") == 3 and #Fake.by_class(lanes_root, "ar-rail") == 1)
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
+T.done()

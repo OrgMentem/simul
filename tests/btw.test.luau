@@ -2,15 +2,8 @@
 -- Run with: luau tests/btw.test.luau
 local Btw = require("../lib/btw")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- Where omp keeps a session's side questions.
 check("dir: beside the session file", Btw.dir("/s/a/2026-11-04T09-43-28Z_01a1.jsonl") == "/s/a/2026-11-04T09-43-28Z_01a1/btw-history")
@@ -55,7 +48,4 @@ check("from: an empty follow-up list leaves the first turn", plain ~= nil and pl
 check("empty: complete with no text", Btw.empty(Btw.from({ id = "e", question = "q", answer = " \n", status = "complete" })))
 check("empty: an answer, a running turn or an error is not", not Btw.empty(new) and not Btw.empty(stuck) and not Btw.empty(Btw.from({ id = "x", question = "q", answer = "", status = "complete", error = "boom" })))
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

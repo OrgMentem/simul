@@ -9,15 +9,8 @@ local C = require("../lib/contracts")
 local Past = require("../lib/past")
 local json = require("./helpers/json")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local decode = json.decode
 local q = json.quote
@@ -341,7 +334,4 @@ do
 	Past.reset()
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

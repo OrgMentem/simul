@@ -1,10 +1,8 @@
 --!nonstrict
 -- Run with: luau tests/view-state.test.luau
 local V = require("../lib/view_state")
-local failures = 0
-local function check(name, ok)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function ui()
 	return { view = "agents", lane = "needs", cursor = { needs = 7 }, drafts = {} }
 end
@@ -242,4 +240,4 @@ do
 	check("new input wins even after the restore enters the frame queue", V.frame_focus(frame) == "main.user-choice")
 end
 
-if failures > 0 then error(tostring(failures) .. " checks failed") end
+T.done()

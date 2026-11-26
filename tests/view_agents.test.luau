@@ -20,15 +20,8 @@ local sample = require("./samples/model")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = sample.now
 
@@ -2470,7 +2463,4 @@ do
 		origin ~= nil and Fake.text(origin) == "SHIP")
 end
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

@@ -8,15 +8,8 @@ local C = require("../lib/contracts")
 local json = require("./helpers/json")
 local samples = require("./samples/surfaces")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function read(name: string): Ask.Read?
 	return Ask.read(json.decode((samples :: any)[name]))
@@ -566,8 +559,4 @@ do
 	check("a 19-question form keeps every question", #(live.fields :: { any }) == 19 and live.more == nil, tostring(#(live.fields or {})))
 end
 
-
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
-print("all checks passed")
+T.done()

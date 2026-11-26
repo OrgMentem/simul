@@ -10,10 +10,8 @@ local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
-local failures = 0
-local function check(name, ok)
-	if ok then print("ok " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function matches(query, title, project, cwd)
 	return Search.matches(Search.words(query), title, project, cwd)
 end
@@ -156,4 +154,5 @@ r = Search.derive(sample.list, {}, ui, sample.now, nil, function(cwd) return cwd
 check("closed: a folder out of view is left out", #r.closed.all == 1)
 ui.closed_on = nil
 Archive.reset()
-if failures > 0 then error(tostring(failures) .. " failures") end
+
+T.done()

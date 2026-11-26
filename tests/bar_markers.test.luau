@@ -23,15 +23,8 @@ T.tern = {
 	},
 }
 
-local failures = 0
-local function check(name, ok, detail)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local H = require("./helpers/check")
+local check = H.check
 
 local MARKERS = "/state/" .. R.BAR_MARKERS_FILE
 function T.run(api)
@@ -98,8 +91,6 @@ function T.run(api)
 	press(1, "not a line")
 	check("a file that is not a marker line says so and guesses nothing", #T.revealed == 0 and #T.crossed == 0 and #T.toasts == 1 and string.find(T.toasts[1], "not known", 1, true) ~= nil, tostring(T.toasts[1]))
 
-	if failures > 0 then
-		error(string.format("%d check(s) failed", failures))
-	end
+	H.done()
 end
 return T

@@ -7,15 +7,8 @@ local Keys = require("../lib/keys")
 local Route = require("../lib/route")
 local sample = require("./samples/model")
 
-local failures = 0
-local function check(name, ok, detail)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function copy(value)
 	if type(value) ~= "table" then return value end
@@ -310,5 +303,5 @@ end
 for _, entry in ALLOW do
 	check("allow-list entry still needed: " .. entry.surface .. "/" .. entry.act, entry.used == true, entry.reason)
 end
-if failures > 0 then error(tostring(failures) .. " keys-route checks failed") end
-print(string.format("keys-route checks passed (%d states, %d key events, %d commands)", #cases, #cases * #keys, total))
+
+T.done()

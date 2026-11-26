@@ -5,15 +5,8 @@
 -- stale event (keys in flight) and malformed events must all come out right.
 local NE = require("../lib/native_edit")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function edit(from: number, to: number, text: string, cursor: number?, len: number?): any
 	return { ev = "edit", id = "main.f", from = from, to = to, text = text, cursor = cursor, len = len }
@@ -76,6 +69,4 @@ do
 	check("an invalid byte can be deleted", t == "ab", tostring(t))
 end
 
-if failures > 0 then
-	error(failures .. " native_edit check(s) failed")
-end
+T.done()

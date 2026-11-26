@@ -17,10 +17,8 @@ B.use({
  now=function() return 0 end, run=function() error("must not write") end, plugin_dir=".",
 })
 Store.reset()
-local failures = 0
-local function check(name, ok)
- if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function ctx(view)
  return {ui={}, settings={actions={}}, now=0,
   list={agents={}, places={}, background={}, focus={view=view}}, focus_view={kind="follow",areas=view}}
@@ -70,4 +68,5 @@ check("Areas projects retains hidden project", hidden)
 check("Areas held retains hidden project", table.find(B.held(c, "~/@pim"), "notes") ~= nil)
 local result = B.check(c, "^~/@dev$", {folders={{path="/Users/fixture/@dev",depth=1,repo=false}},cut=false})
 check("pattern check reports hidden project outside pattern", result.ok and table.find(result.outside, "notes") ~= nil)
-assert(failures == 0, tostring(failures) .. " focus default failures")
+
+T.done()

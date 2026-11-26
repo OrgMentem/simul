@@ -9,10 +9,8 @@ local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 U.use(Fake.ui)
 
-local function check(name, ok)
-	assert(ok, name)
-	print("ok   histories: " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 
 Archive.reset()
 Past.reset()
@@ -47,4 +45,5 @@ check("show more adds a page", Fake.by_key(Sessions.render(ctx, sheet), "row-100
 sheet.sel = 118
 local last = Sessions.render(ctx, sheet)
 check("the cursor past the shown rows shows its page, no more row at the end", Fake.by_key(last, "row-118") ~= nil and Fake.by_key(last, "more") == nil)
-print("all checks passed")
+
+T.done()

@@ -13,15 +13,8 @@ local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local files = {}
 Pastes.use_fs({
@@ -218,7 +211,4 @@ do
 	check("a short text over a selection is text", Native.event(r, { ev = "edit", id = path, from = 6, to = 11, text = "there", cursor = 11, len = 11 }, hooks) and draft.buf.text == "hello there" and #log == 1, draft.buf.text)
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

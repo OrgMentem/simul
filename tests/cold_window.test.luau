@@ -1,9 +1,7 @@
 -- Run with: luau tests/cold_window.test.luau
 local Window = require("../lib/cold_window")
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local NOW = os.time()
 local c = { id = "summary", method = "remote", reason = "idle", at = NOW - 4000, before = 369000, after = 37000, goals = {}, cover = 0.8, user_since = 0, undo = "ok" }
 local jev = { ok = true, unrecoverable = 0.7, missing = 0.9, worse = 0.8, ms = 140 }
@@ -65,4 +63,5 @@ do
 	timers[1].fn()
 	check("fixture answer follows the same rule", store[Window.result_key(105)].decision.rule == "snap")
 end
-if failures > 0 then error(tostring(failures) .. " failures") end
+
+T.done()

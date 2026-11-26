@@ -10,15 +10,8 @@ local Prompt = require("../lib/v_prompt")
 local U = require("../lib/ui")
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = 1000
 local MID = string.rep("word ", 80) -- about nine lines: opens at its end
@@ -148,7 +141,4 @@ local gone = prompt_with("@" .. IMG .. " why is this cut?", nil)
 check("an image that no longer reads keeps its path",
 	Fake.find(gone, function(n) return n.k == "image" end) == nil and string.find(Fake.text(Fake.by_key(gone, "b")), IMG, 1, true) ~= nil)
 
-if failures > 0 then
-	print(string.format("%d failed", failures))
-	os.exit(1)
-end
+T.done()

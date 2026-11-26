@@ -66,15 +66,8 @@ if args[1] == "dump" then
 	return
 end
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = 1793260000
 
@@ -109,7 +102,4 @@ do
 	check("clock: the same cache is cold at its deadline", later_tone == "cold" and later == 0)
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

@@ -8,15 +8,8 @@ local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
 local F = require("./fixtures/agent-areas/fixtures")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function plain(v: any): any
 	if type(v) ~= "table" or v == J.null then
@@ -274,6 +267,4 @@ check("no owner is hand", not Areas.writable('{"version":1,"areas":[]}'))
 check("another version is never written", not Areas.writable('{"version":2,"owner":"tools","areas":[]}'))
 check("text that is not JSON is never written", not Areas.writable("{ nope"))
 
-if failures > 0 then
-	print(failures .. " failed")
-end
+T.done()

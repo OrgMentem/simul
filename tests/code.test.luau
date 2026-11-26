@@ -8,15 +8,8 @@ local U = require("../lib/ui")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 check("project runs require an absolute folder without control characters or backslashes",
 	Code.folder("/repo") and not Code.folder(nil) and not Code.folder("repo")
@@ -51,7 +44,4 @@ check("no folder keeps the native copy head but disables Run",
 local cut = U.md(text, nil, "/repo", true).c[1].p
 check("a cut keeps the native copy head but disables Run", cut.run == false and cut.cwd == nil and cut.icons == true and cut.head == "always")
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

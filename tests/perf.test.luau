@@ -5,15 +5,8 @@
 -- for a slow poll at most once a minute.
 local Perf = require("../lib/perf")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- Clocks the test moves by hand: `ms` for the wall, `cpu` in seconds.
 local ms, cpu = 0, 0
@@ -89,7 +82,4 @@ do
 	check("timed: records the call's wall time under its name", Perf.summary(timed) == "set.summary 7.0/7.0/7.0 n1", Perf.summary(timed))
 end
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

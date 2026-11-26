@@ -11,15 +11,8 @@ local FormAnswers = require("../lib/form_answers")
 local json = require("./helpers/json")
 local forms = require("./samples/forms")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function truth(name: string): C.Dialog
 	local read = Ask.read(json.decode((forms :: any)[name]))
@@ -260,7 +253,4 @@ do
 	end
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

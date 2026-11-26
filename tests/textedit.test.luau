@@ -2,15 +2,8 @@
 -- Run with: luau tests/textedit.test.luau
 local TextEdit = require("../lib/textedit")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function buf(text: string, cursor: number?)
 	return { text = text, cursor = cursor or utf8.len(text) }
@@ -200,7 +193,4 @@ do
 	is("set drops the undo history", b, "héllo", 5)
 end
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

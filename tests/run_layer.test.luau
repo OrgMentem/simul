@@ -8,15 +8,8 @@ require("../lib/layer_act").sha256 = require("./helpers/fake_sha256")
 local RunLayer = require("../lib/run_layer")
 local Runs = require("../lib/runs")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function labels(cmds: { any }): string
 	local out = {}
@@ -171,6 +164,4 @@ do
 	check("a command with a tab is refused", Runs.parse("make\tx") == nil)
 end
 
-if failures > 0 then
-	error(tostring(failures) .. " checks failed")
-end
+T.done()

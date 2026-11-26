@@ -2,12 +2,8 @@
 -- Run with: luau tests/primary.test.luau
 local Primary = require("../lib/primary")
 local Kv = require("../lib/kv")
-local checks = 0
-local function check(name: string, ok: boolean)
-	assert(ok, name)
-	checks += 1
-	print("ok   " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 local NOW = os.time()
 
 local function process_output(pid: number, daemon: boolean): string
@@ -223,4 +219,4 @@ do
 	check("identity reaches the lease before the next heartbeat", net.value().pid == 42 and net.value().daemon == true and net.value().at == NOW + 5)
 end
 
-print(checks .. " checks passed")
+T.done()

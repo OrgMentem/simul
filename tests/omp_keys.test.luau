@@ -2,15 +2,8 @@
 -- Run with: luau tests/omp_keys.test.luau
 local OmpKeys = require("../lib/omp_keys")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function key(name: string, mods: { [string]: boolean }?, text: string?): any
 	local m = mods or {}
@@ -54,7 +47,4 @@ do
 	check("alt+p", alt[1] == "⌥" and alt[2] == "p")
 end
 
-if failures > 0 then
-	print(failures .. " failed")
-	os.exit(1)
-end
+T.done()

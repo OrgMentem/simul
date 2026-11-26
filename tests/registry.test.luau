@@ -6,15 +6,8 @@
 local C = require("../lib/contracts")
 local Registry = require("../lib/registry")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local OPENED = 1000
 
@@ -102,7 +95,4 @@ do
 	check("report gives up when kv cannot be read", not Registry.report({ kv = failing }, "", 11, 4003))
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

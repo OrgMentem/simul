@@ -6,12 +6,8 @@ local WModel = require("../lib/wmodel")
 local Reasons = require("../lib/reasons")
 local simul = require("../simul")
 local Primary = require("../lib/primary")
-local checks = 0
-local function check(name, ok)
-	assert(ok, name)
-	checks += 1
-	print("ok   " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 local function agent(pane, state, started, name, hands, reason)
 	return { pane = pane, state = state, turn_started = started, since = started,
 		title = name .. ": task", project = "release", cwd = "/release", hands = hands or {},
@@ -755,4 +751,4 @@ do
 	check("with no known task such a reply is classified", not L.answered_lead(answer, nil))
 end
 
-print("ok   links: " .. checks .. " checks")
+T.done()

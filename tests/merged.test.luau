@@ -5,15 +5,8 @@ local WModel = require("../lib/wmodel")
 local simul = require("../simul")
 local C = require("../lib/contracts")
 
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name)
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function own(window: string, pane: number, state: string): C.List
 	return WModel.build({
@@ -76,5 +69,4 @@ check("malformed snapshot falls back", M.select({ owner = "holder", rev = 1, win
 local read = simul.lease(lease)
 check("lease parsing preserves merged publication fields", read ~= nil and read.rev == lease.rev and read.merged_at == lease.merged_at and read.merged_until == lease.merged_until)
 
-if failures > 0 then error(tostring(failures) .. " failures") end
-print("all merged tests passed")
+T.done()

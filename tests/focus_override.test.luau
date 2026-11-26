@@ -3,7 +3,8 @@
 local Search = require("../lib/search")
 local C = require("../lib/contracts")
 local sample = require("./samples/model")
-local function check(name, ok) assert(ok, name); print("ok override: " .. name) end
+local T = require("./helpers/check")
+local check = T.check
 local function copy(v)
 	if type(v) ~= "table" then return v end
 	local out = {}; for k, x in v do out[k] = copy(x) end; return out
@@ -158,3 +159,5 @@ check("and the next Focus change keeps it",r.focus_view.kind=="choose" and table
 r.settings.follow_focus=true; refresh()
 r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
 check("a Focus change with nothing picked records nothing",r.focus_ended==nil)
+
+T.done()

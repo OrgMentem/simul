@@ -6,15 +6,8 @@ local Commands = require("../lib/commands")
 local json = require("./helpers/json")
 local samples = require("./samples/commands")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function tree(name: string): any
 	return json.decode((samples :: any)[name])
@@ -258,6 +251,4 @@ check("continue: nothing yet waits", Commands.outcome("continue", ".", look({}))
 check("continue: a lone c as your message went to the model", Commands.outcome("continue", "c", look({ user_row("u", "c") })).detail == "omp sent it to the model as a message")
 check("continue: another message with a c in it is not it", Commands.outcome("continue", "c", look({ user_row("u", "check the cache") })).state == "pending")
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
+T.done()

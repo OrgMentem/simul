@@ -3,15 +3,8 @@
 local Subagents = require("../lib/subagents")
 local C = require("../lib/contracts")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function names(rows: { any }): string
 	local out = {}
@@ -207,7 +200,4 @@ do
 	check("a failed read of a file with no entry makes none", cache.entries["/s/a/Nothing.jsonl"] == nil and cache.count == 1)
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

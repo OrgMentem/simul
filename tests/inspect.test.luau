@@ -7,15 +7,8 @@
 -- no look ran again until the plugin reloaded.
 local Inspect = require("../lib/inspect")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- A fake `tern`. `kv_error`: how many kv reads still raise; `answer`: what the
 -- process callback gets (nil: the callback never runs).
@@ -120,6 +113,4 @@ do
 	check("a look that has no answer yet has not called back", pending.calls == 0 and pending.raised == nil)
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
+T.done()

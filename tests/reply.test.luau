@@ -2,15 +2,8 @@
 -- Run with: luau tests/reply.test.luau
 local Reply = require("../lib/reply")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function agent(pane: number, state: string?, since: number?)
 	return { pane = pane, state = state or "idle", since = since or 100, cwd = "/work/ledger-app", session = pane * 10 }
@@ -603,7 +596,4 @@ do
 	check("images: the tokens are numbered after the field's", Reply.text(draft) == "see " .. I .. "#2\nand " .. I .. "#1" and draft.buf.images[1] == "/tmp/b.png" and draft.buf.images[2] == "/tmp/a.png", Reply.text(draft))
 end
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

@@ -6,10 +6,8 @@ local Bridge = require("../lib/cold_window")
 local Cold = require("../lib/cold")
 local Fake = require("./helpers/fake_ui")
 require("../lib/ui").use(Fake.ui)
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local OPUS, SONNET = "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"
 local UNCOMPACT = "simul-uncompact"
 local function make()
@@ -350,4 +348,5 @@ do
 	check("a frozen field send does not read the current field text", record ~= nil and record.payload.text == "See @/fixture/image.png")
 	check("a frozen field send keeps normal image expansion", draft.sent_text == submitted)
 end
-if failures > 0 then error(tostring(failures) .. " failures") end
+
+T.done()

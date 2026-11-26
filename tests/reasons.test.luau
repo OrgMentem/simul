@@ -4,15 +4,8 @@ local Reasons = require("../lib/reasons")
 local C = require("../lib/contracts")
 local labelled = require("./samples/reasons/labelled")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function same(a: { string }, b: { string }): boolean
 	if #a ~= #b then
@@ -520,7 +513,4 @@ do
 	check("read_classifier keeps pause_until, and drops a bad one", read ~= nil and read.pause_until == 5 and (C.read_classifier({ kind = "transport", why = "x", at = 1, pause_until = "soon" }) :: any).pause_until == nil)
 end
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
-print("all checks passed")
+T.done()

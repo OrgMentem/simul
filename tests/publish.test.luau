@@ -5,15 +5,8 @@
 -- newer write alone) and publish.dir (the same order as the SketchyBar item
 -- and the hotkey) on a fake `tern`. The fake spawn keeps the callback; the
 -- test calls it when the shell would have ended.
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local clock = 1000
 local kv: { [string]: any } = {}
@@ -176,6 +169,4 @@ check("sketchybar: Apple silicon first", publish.sketchybar() == "/opt/homebrew/
 kv.sketchybar = "/x/sketchybar"
 check("sketchybar: kv beats both", publish.sketchybar() == "/x/sketchybar")
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
+T.done()

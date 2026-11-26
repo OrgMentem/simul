@@ -11,10 +11,8 @@ local U = require("../lib/ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 
-local function check(name, ok)
-	assert(ok, name)
-	print("ok   sessions: " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local cwd = "/work/ledger-app"
 local sheet = Sessions.open({ ui = {} }, cwd)
@@ -72,4 +70,5 @@ local Sheets = require("../lib/v_sheets")
 local layer = Sheets.render(ctx)
 check("sheet dispatch keeps the scrim and backdrop", Fake.has_class(Fake.by_key(layer, "scrim"), "is-sessions")
 	and Fake.act(Fake.by_key(layer, "backdrop")) == "sheet-cancel")
-print("all checks passed")
+
+T.done()

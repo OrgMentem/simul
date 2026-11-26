@@ -12,10 +12,8 @@ local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name, ok)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function context()
 	return {
 		list = sample.list, raw_list = sample.list, now = sample.now, stale = false,
@@ -119,5 +117,4 @@ check("Projects choice hint shows", Route.holds(Route.state(ctx), "sheet:setting
 Route.extra(ctx.ui.sheet).field = "quick"
 check("engaged quick editor keeps digit 4", key(ctx, "4").act == "field-key")
 
-if failures > 0 then error(tostring(failures) .. " focus page checks failed") end
-print("focus page checks passed")
+T.done()

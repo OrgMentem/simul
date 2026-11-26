@@ -7,15 +7,8 @@ local C = require("../lib/contracts")
 local Layers = require("../lib/layers")
 require("../lib/layer_act").sha256 = require("./helpers/fake_sha256")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local ALL: C.LayersAsk = { git = true, forge = true, repos = true }
 local OFF: C.LayersAsk = { git = false, forge = false, repos = false }
@@ -832,7 +825,5 @@ do
 end
 
 Layers.reset()
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+
+T.done()

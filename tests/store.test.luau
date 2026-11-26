@@ -2,10 +2,8 @@
 -- Pure injected filesystem/kv tests. No real files or runtime are used.
 local Store = require("../lib/store")
 local C = require("../lib/contracts")
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function copy(value: any): any
 	if type(value) ~= "table" then return value end
 	local out = {}
@@ -297,4 +295,4 @@ do
 	check("a key that is not a roster list removes no slot on delete", removed == 0 and h.kv[C.store_key(C.TURNS_KEY)] ~= nil)
 end
 
-if failures > 0 then error(tostring(failures) .. " store tests failed") end
+T.done()

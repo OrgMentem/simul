@@ -6,15 +6,8 @@
 local W = require("../lib/widget")
 local simul = require("../simul")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = 100000
 local COMMANDS = { head = "plugin.simul.attention-head", open = "plugin.simul.open" }
@@ -178,7 +171,4 @@ do
 	check("short name drops an icon without losing the title", W.short(agent(1, "\u{2605} " .. title)) == "note: fix the…")
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
-print("all checks passed")
+T.done()

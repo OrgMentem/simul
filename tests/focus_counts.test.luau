@@ -2,7 +2,8 @@
 local Search=require("../lib/search")
 local W=require("../lib/wmodel")
 local sample=require("./samples/model")
-local function check(name,ok) assert(ok,name); print("ok counts: "..name) end
+local T = require("./helpers/check")
+local check = T.check
 local function copy(v) if type(v)~="table" then return v end local o={} for k,x in v do o[k]=copy(x) end return o end
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"}}
@@ -56,3 +57,5 @@ Areas.which=function(...) which+=1; return original(...) end
 r.list=copy(list); r.list.focus=nil; r.focus_override={all=true}; refresh()
 check("a list with no focus does no counting or area computation",builds==0 and which==0 and r.focus_counts==nil and r.focus_override==nil)
 Search.Counts.build=build; Areas.which=original
+
+T.done()

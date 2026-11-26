@@ -14,15 +14,8 @@ local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function edit(id: string, from: number, to: number, text: string, cursor: number, len: number): any
 	return { ev = "edit", id = id, from = from, to = to, text = text, cursor = cursor, len = len }
@@ -265,6 +258,4 @@ end
 check("nothing that is not an edit goes in", not Native.event(roster(), { ev = "focus", id = "x" }, hooks({})))
 check("a malformed event is ignored", not Native.event(roster(), { ev = "edit" }, hooks({})))
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
+T.done()

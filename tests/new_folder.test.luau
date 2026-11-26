@@ -3,15 +3,8 @@
 -- Where a new project or a temp agent starts, and the folder the window makes for it.
 local NewFolder = require("../lib/new_folder")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- The folder name of a typed name.
 for _, case in {
@@ -210,6 +203,4 @@ do
 	check("a long message is cut", #NewFolder.init_failure(1, false, string.rep("x", 500)) == #"git init: " + 160)
 end
 
-if failures > 0 then
-	error(tostring(failures) .. " new-folder checks failed")
-end
+T.done()

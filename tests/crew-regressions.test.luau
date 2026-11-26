@@ -4,10 +4,8 @@ local L = require("../lib/links")
 local M = require("../lib/merged")
 local Model = require("../lib/model")
 local Search = require("../lib/search")
-local failures = 0
-local function check(name, ok)
-	if ok then print("ok " .. name) else print("FAIL " .. name); failures += 1 end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function agent(pane, title, started, state)
 	return { pane = pane, title = title, turn_started = started, state = state, since = started,
 		project = "release", cwd = "/release", lane = if state == "working" then "working" else "needs",
@@ -118,4 +116,5 @@ do
 	check("5 crew needs use the existing agent queue order", source.crews[1].needs[1] == 3)
 	check("5 root inherits the expiring member's cache and queue position", root.cache == warm.cache and root.queue == 1)
 end
-assert(failures == 0, tostring(failures) .. " crew regression checks failed")
+
+T.done()

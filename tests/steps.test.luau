@@ -2,15 +2,8 @@
 -- Run with: luau tests/steps.test.luau
 local Steps = require("../lib/steps")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function words(command: string): string
 	return Steps.words({ name = "bash", target = command })
@@ -63,7 +56,4 @@ check("signal: a helper call is never long", Steps.signal(long, { name = "task" 
 check("outcome: files and tests", Steps.outcome({ files = 2, tests = "pass" }) == "2 files changed · tests pass")
 check("outcome: nothing to say", Steps.outcome({ lead = "x" }) == nil)
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

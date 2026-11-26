@@ -4,15 +4,8 @@ local C = require("../lib/contracts")
 local Model = require("../lib/model")
 local sample = require("./samples/model")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW: number = sample.now
 -- What a kv value holds for JSON null: a truthy value that is not nil.
@@ -1095,7 +1088,4 @@ do
 	end
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

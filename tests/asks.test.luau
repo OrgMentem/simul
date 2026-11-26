@@ -13,15 +13,8 @@ local VAsks = require("../lib/v_asks")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local RESTART = "Restart the mail daemon on the Mac."
 local ACCOUNT = "Tell me the account name the rules should use."
@@ -501,7 +494,5 @@ check("request_recommended: one of the options word for word, or yes / no for a 
 check("request_options: markdown marks go, so a bold label reads and sends as its words; the recommendation matches them",
 	table.concat(C.request_options({ "**A. Plain files**", "`B` SQLite", "[C](http://x) Automerge" }, "choice") :: { string }, "|") == "A. Plain files|B SQLite|C Automerge"
 		and C.request_recommended("**A. Plain files**", { "A. Plain files", "B SQLite" }, "choice") == "A. Plain files" and Asks.tag("A. Plain files") == "A")
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+
+T.done()

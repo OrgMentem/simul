@@ -1,10 +1,8 @@
 --!strict
 -- Run with: luau tests/background.test.luau
 local Background = require("../lib/background")
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 Background.reset()
 local seen, needs = Background.note(7, 100, false, 90, "2")
@@ -69,4 +67,5 @@ check("done before seen is spent", not Background.done_since(done, 3, 1050))
 check("no done store means not done", not Background.done_since(nil, 5, 1050))
 check("the done key names the shared store", Background.DONE_KEY == "background_done")
 Background.reset()
-if failures > 0 then error(tostring(failures) .. " checks failed") end
+
+T.done()

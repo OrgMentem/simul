@@ -9,15 +9,8 @@ local Probe = require("../lib/probe")
 local Json = require("./helpers/json")
 local sample = require("./samples/probe/get_state")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- The test's `tern.json.encode`: keys sorted, arrays for tables with keys 1..n.
 local function encode(value: any): string
@@ -426,7 +419,4 @@ do
 		not Probe.config_here("/p", function(path: string): boolean return path == "/p/.agents/bin" or path == "/p/.omp/AGENTS.md" end))
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

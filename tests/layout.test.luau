@@ -4,15 +4,8 @@
 -- the last good settings, no file puts the defaults back.
 local Layout = require("../lib/layout")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function order(): string
 	return table.concat(Layout.header_order() or {}, ",")
@@ -35,7 +28,5 @@ Layout.take(true, { header_order = { "forge" } })
 check("the file going puts the defaults back", Layout.take(false, nil) == nil and Layout.header_order() == nil and Layout.rev() == 5)
 
 Layout.reset()
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+
+T.done()

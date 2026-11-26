@@ -3,12 +3,8 @@
 local Catalog = require("../lib/cold_catalog")
 local Kv = require("../lib/kv")
 local Primary = require("../lib/primary")
-local checks = 0
-local function check(name: string, ok: boolean)
-	assert(ok, name)
-	checks += 1
-	print("ok   " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 local NOW = os.time()
 
 -- A deterministic JSON encoder for the publication's object-only shape.
@@ -240,4 +236,4 @@ do
 	check("primary protection fences catalogue repairs after demotion", #h.writes == writes and h.value() == nil)
 end
 
-print(checks .. " checks passed")
+T.done()

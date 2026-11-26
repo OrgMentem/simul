@@ -4,15 +4,8 @@
 -- what it refuses, and that a nested repeat cannot stall a draw.
 local Rx = require("../lib/rx")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function matches(pattern: string, s: string): boolean
 	local m, why = Rx.compile(pattern)
@@ -199,8 +192,4 @@ do
 	check("30 nested repeats compile", plus("/") and plus(string.rep("a", 30)) and not plus("aaa"))
 end
 
-if failures > 0 then
-	print(failures .. " failed")
-	error("rx tests failed")
-end
-print("all passed")
+T.done()

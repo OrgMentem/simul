@@ -2,10 +2,8 @@
 local RoleSwitch = require("../lib/role_switch")
 local ModelRole = require("../lib/model_role")
 local OmpKeys = require("../lib/omp_keys")
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name .. (if detail ~= nil then " (" .. detail .. ")" else "")) end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 check("a terminal types ctrl+letter as its control byte, alt as ESC first",
 	OmpKeys.bytes("ctrl+p") == "\16" and OmpKeys.bytes("alt+p") == "\27p" and OmpKeys.bytes("alt+ctrl+p") == "\27\16")
@@ -76,5 +74,4 @@ do
 	check("an unconfirmed press stops with a notice", #sent == before and #notes == 1, table.concat(notes, "; "))
 end
 
-if failures > 0 then error(failures .. " role switch check(s) failed") end
-print("all checks passed")
+T.done()

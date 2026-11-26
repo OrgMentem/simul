@@ -12,7 +12,8 @@ local U = require("../lib/ui")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 local NOW = sample.now
-local function check(name, ok) assert(ok, name); print("ok groups: " .. name) end
+local T = require("./helpers/check")
+local check = T.check
 local function copy(value)
 	if type(value) ~= "table" then return value end
 	local out = {}
@@ -376,4 +377,4 @@ local layer_grid = tree(flat_ctx)
 check("layer cards keep only their own line sort chips", not Fake.by_key(layer_grid, "grid-sort")
 	and Fake.act(Fake.by_key(Fake.by_key(layer_grid, "l-agents"), "order")) == "vm-lines=agents:open")
 
-print("all focus group checks passed")
+T.done()

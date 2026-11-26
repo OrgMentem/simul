@@ -11,15 +11,8 @@ local U = require("../lib/ui")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local tracker = { id = "tracker", place = "row", own_rows = false, view = { shape = "table", facts = { "open", "p0" } } }
 local git = { id = "git", place = "row", own_rows = false, view = { shape = "list", facts = { "branch", "changed", "push" } } }
@@ -278,7 +271,4 @@ do
 	check("a provider's explicit numeric zero is still a valid example", example() == "0")
 end
 
-if failures > 0 then
-	error(tostring(failures) .. " check(s) failed")
-end
-print("all layer views tests passed")
+T.done()

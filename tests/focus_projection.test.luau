@@ -6,7 +6,8 @@ local Search=require("../lib/search")
 local Model=require("../lib/model")
 local sample=require("./samples/model")
 local Sessions=require("../lib/v_sessions")
-local function check(name,ok) assert(ok,name); print("ok projection: "..name) end
+local T = require("./helpers/check")
+local check = T.check
 local function copy(v) if type(v)~="table" then return v end local t={} for k,x in v do t[k]=copy(x) end return t end
 check("nil matches unknown",C.in_view(nil,nil))
 check("no areas match an empty focus",C.in_view(nil,{}) and C.in_view({},{}))
@@ -78,3 +79,5 @@ local restored
 for _,repo in roster.repo_projects do if repo.c=="/work/empty-pim" then restored=repo.n end end
 check("returning to all areas keeps the same repository name",restored=="empty-pim (work)")
 print("ok Areas.which counts: first=4 repeated=0 render=0 new-folder=1 areas file-change=5")
+
+T.done()

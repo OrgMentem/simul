@@ -5,15 +5,8 @@ local Images = require("../lib/images")
 local U = require("../lib/ui")
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function list(t: { string }): string
 	return "[" .. table.concat(t, ", ") .. "]"
@@ -95,6 +88,4 @@ check("each paste being saved shows a spinning tile, with no image yet", wait_st
 	and Fake.has_class(Fake.by_key(wait_strip, "p1"), "is-loading"))
 check("another field's paste gives this field no tile", Images.strip({ pasting = { [waiting] = 1 } }, other, "f") == nil)
 
-if failures > 0 then
-	print(string.format("%d failure(s)", failures))
-end
+T.done()

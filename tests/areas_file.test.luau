@@ -9,15 +9,8 @@ local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
 local Store = require("../lib/areas_file")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local HOME = "/Users/u"
 local REG = "/tmp/xdg/simul/areas.json"
@@ -515,6 +508,4 @@ do
 	check("retained: matching clears false metadata", Areas.editor_value(tree, "pattern-kept:d") == nil)
 end
 
-if failures > 0 then
-	print(failures .. " failed")
-end
+T.done()

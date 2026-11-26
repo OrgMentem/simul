@@ -1,9 +1,7 @@
 -- Run with: luau tests/cold.test.luau
 local Cold = require("../lib/cold")
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function near(a: number?, b: number): boolean return a ~= nil and math.abs(a - b) < 0.000001 end
 local model = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } }
 local summary = { id = "c1", method = "remote", reason = "idle", at = 1000, before = 369000, after = 37000,
@@ -129,4 +127,5 @@ local function judged(p: number?): Cold.Decision
 end
 check("unsure: no verdict, or a verdict in the grey band", Cold.unsure(judged(nil)) and Cold.unsure(judged(0.35)) and Cold.unsure(judged(0.44))
 	and not Cold.unsure(judged(0.45)) and not Cold.unsure(judged(0.3)) and not Cold.unsure(judged(0.1)) and not Cold.unsure(judged(0.65)))
-if failures > 0 then error(tostring(failures) .. " failures") end
+
+T.done()

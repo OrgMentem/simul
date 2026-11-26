@@ -15,15 +15,8 @@ local api = {
 }
 local CloseUndo = require("../lib/close_undo")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- Runs the timers due by `t` (ms), in order.
 local function advance(t: number)
@@ -195,6 +188,4 @@ do
 	check("the clock still sends the rest, not the claimed card", #sent == 1 and sent[1] == 2, table.concat(sent, ","))
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
+T.done()

@@ -6,15 +6,8 @@
 local Checks = require("../lib/checks")
 local Probe = require("../lib/probe")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local CWD = "/work/ledger"
 local MINE = CWD .. "/.omp/AGENTS.md"
@@ -222,7 +215,4 @@ do
 	check("the same probe gives the same checks", ids(Checks.of(probe(), CWD)) == ids(Checks.of(probe(), CWD)))
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

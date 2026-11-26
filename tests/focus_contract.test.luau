@@ -3,12 +3,8 @@
 local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
 local Fixtures = require("./fixtures/agent-areas/fixtures")
-local count = 0
-local function check(name, ok)
-	assert(ok, name)
-	count += 1
-	print("ok   " .. name)
-end
+local T = require("./helpers/check")
+local check = T.check
 local function text(raw)
 	return if raw == nil or raw == J.null then nil else J.encode(raw)
 end
@@ -63,4 +59,4 @@ for _, case in J.get(doc, "matches").items do
 end
 check("invalid JSON means everything", Areas.focus("{", reg).view == nil)
 check("invalid JSON has no known modes or looks", #Areas.known("{") == 0 and next(Areas.looks("{")) == nil)
-print("focus contract: " .. count .. " cases (69 fixture cases + 2 malformed JSON checks)")
+T.done()

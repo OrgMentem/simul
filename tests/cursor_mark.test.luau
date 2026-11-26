@@ -2,15 +2,8 @@
 -- Run with: luau tests/cursor_mark.test.luau
 local Mark = require("../lib/cursor_mark")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function ui(extra: { [string]: any }?): any
 	local u: any = { view = "projects", cursor = {}, cursor_file = "layer:health:/w/a" }
@@ -33,6 +26,4 @@ check("a sheet or a page takes its own keys", Mark.key(ui({ sheet = {} }), "jump
 Mark.hide(hidden)
 check("a tap hides the line again", hidden.cursor_keys == nil and Mark.key(hidden, "step-card") == true)
 
-if failures > 0 then
-	error(tostring(failures) .. " checks failed")
-end
+T.done()

@@ -5,15 +5,8 @@
 local Pick = require("../lib/model_pick")
 local C = require("../lib/contracts")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- A JSON decoder for the one shape `omp models --json` prints in these tests.
 local function decode(text: string): any
@@ -150,6 +143,4 @@ check("back from off: the model before", saved[#saved] == "@review")
 check("Contracts.read_model: a role, a model or off; else the default",
 	C.read_model("@task") == "@task" and C.read_model("off") == "off" and C.read_model("a/b:high") == "a/b:high" and C.read_model("a b") == C.CLASSIFY.model and C.read_model(nil) == C.CLASSIFY.model)
 
-if failures > 0 then
-	print(string.format("%d check(s) failed", failures))
-end
+T.done()

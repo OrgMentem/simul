@@ -22,15 +22,8 @@ local stub = {
 }
 getfenv(Arrival.view).tern = stub
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function clone(value: any): any
 	if type(value) ~= "table" then
@@ -453,7 +446,4 @@ do
 		after_typing("fallback") == 0 and after_typing("hide") == 1, tostring(after_typing("fallback")) .. "/" .. tostring(after_typing("hide")))
 end
 
-print(if failures == 0 then "all checks passed" else failures .. " check(s) failed")
-if failures > 0 then
-	error("arrival tests failed")
-end
+T.done()

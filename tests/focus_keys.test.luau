@@ -7,10 +7,8 @@ local Fake = require("./helpers/fake_ui")
 local sample = require("./samples/model")
 require("../lib/ui").use(Fake.ui)
 
-local failures = 0
-local function check(name, ok)
-	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
-end
+local T = require("./helpers/check")
+local check = T.check
 local function make(view, text)
 	return {
 		list = sample.list, now = sample.now, stale = false,
@@ -114,5 +112,5 @@ for _, view in { "agents", "projects" } do
 		end
 	end
 end
-if failures > 0 then error(tostring(failures) .. " focus key checks failed") end
-print("focus key checks passed")
+
+T.done()

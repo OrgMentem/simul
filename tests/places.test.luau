@@ -7,15 +7,8 @@ local C = require("../lib/contracts")
 local Places = require("../lib/places")
 local simul = require("../simul")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local HOME = "/Users/me"
 local DEV = HOME .. "/dev"
@@ -224,7 +217,4 @@ do
 	check("stored: the signature changes when a memo does", Places.signature(moved) ~= Places.signature(memory))
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
-print("all checks passed")
+T.done()

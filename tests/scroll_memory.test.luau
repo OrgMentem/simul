@@ -13,15 +13,8 @@ local sample = require("./samples/model")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name)
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- The memory alone ----------------------------------------------------------------
 
@@ -368,6 +361,4 @@ local back104 = Fake.path(back_tree, crew_card .. ".body-104")
 check("crew: the reopened crew card shows its tab at the kept node", back_replaced == false and back104 ~= nil and not back104.p.hidden
 	and #Fake.all(back_tree, function(n) return n.p.key == "body-104" end) == 1)
 
-if failures > 0 then
-	error(failures .. " checks failed")
-end
+T.done()

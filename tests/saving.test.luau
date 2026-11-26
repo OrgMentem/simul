@@ -6,15 +6,8 @@
 local C = require("../lib/contracts")
 local Saving = require("../lib/saving")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function ask(step: C.AskStep, note: { n: number, text: string }?): C.Dialog
 	return { question = "Ship?", options = { "Now", "Later" }, live = { step = step, multi = false, picked = { false, false }, other = false, note = note } }
@@ -106,7 +99,4 @@ check("an answer after it keeps the note shown, for its own flow", agent.dialog 
 
 check("an option the dialog lacks gives nothing", Saving.with_note(base, 5, "x") == nil)
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

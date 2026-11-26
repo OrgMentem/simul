@@ -10,15 +10,8 @@ local LayerAct = require("../lib/layer_act")
 local Page = require("../lib/v_page")
 local Probe = require("../lib/probe")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- A kv in memory: Page.ask writes the host's `probe_requests` there.
 local store: { [string]: any } = {}
@@ -327,6 +320,4 @@ do
 	check("act: a replaced line tap cannot deliver, even when its old key survives on a button", #opened == 2)
 end
 
-if failures > 0 then
-	error(tostring(failures) .. " check(s) failed")
-end
+T.done()

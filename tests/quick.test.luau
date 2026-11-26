@@ -11,15 +11,8 @@ local VQuick = require("../lib/v_quick")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function agent(over: { [string]: any }): C.Agent
 	local a: any = { pane = 7, lane = "needs", state = "idle", since = 0, title = "t", project = "p", cwd = "/p", text = "done." }
@@ -227,7 +220,4 @@ do
 	check("after a removal the first line offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and string.find(Fake.text(Fake.by_key(undo, "note") :: Fake.Node), "Removed “no”", 1, true) ~= nil)
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

@@ -10,15 +10,8 @@ local U = require("../lib/ui")
 
 U.use(Fake.ui)
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local NOW = 1000000000
 local ctx = { settings = {}, logos = {}, ui = {} } :: any
@@ -327,8 +320,4 @@ do
 	check("Project order turned round", order({ key = "project", rev = true }) == "page-open=a,page-open=b", order({ key = "project", rev = true }))
 end
 
-if failures > 0 then
-	print(tostring(failures) .. " failed")
-	error("layer cards tests failed")
-end
-print("all layer cards tests passed")
+T.done()

@@ -2,15 +2,8 @@
 local C = require("../lib/contracts")
 local Progress = require("../lib/progress")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local function task(content: string, status: string, blocker: string?): any
 	return { content = content, status = status, blocker = blocker }
@@ -214,7 +207,4 @@ do
 	check("line collapses whitespace and trims", Progress.line("  a \n\t b  ", 10) == "a b")
 end
 
-if failures > 0 then
-	error(failures .. " check(s) failed")
-end
-print("all checks passed")
+T.done()

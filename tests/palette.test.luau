@@ -6,15 +6,8 @@
 local C = require("../lib/contracts")
 local Palette = require("../lib/palette")
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 -- The setting -----------------------------------------------------------------------------------
 do
@@ -143,6 +136,4 @@ do
 	check("each group has an icon of its own, none a kind's", distinct)
 end
 
-if failures > 0 then
-	error(string.format("%d check(s) failed", failures))
-end
+T.done()

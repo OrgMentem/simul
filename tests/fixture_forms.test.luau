@@ -39,15 +39,8 @@ local fixture = require("../prototype/fixture")
 getfenv(fixture.set).tern = globals.tern
 fixture.enabled = true
 
-local failures = 0
-local function check(name: string, ok: boolean, detail: string?)
-	if ok then
-		print("ok   " .. name)
-	else
-		failures += 1
-		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
-	end
-end
+local T = require("./helpers/check")
+local check = T.check
 
 local PANE = 9230
 
@@ -186,8 +179,4 @@ do
 	check("Show brings the form back on its tab", again.active == 1 and again.step == "question")
 end
 
-if failures > 0 then
-	print(string.format("%d failed", failures))
-	error("fixture forms test failed")
-end
-print("all checks passed")
+T.done()

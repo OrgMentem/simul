@@ -33,8 +33,11 @@
 --           done/total`. Open: the whole to-do list and the last tool calls,
 --           the context line, then the reply editor with stop in its send
 --           slot while it is empty; its send asks how omp takes the text.
---   idle    one line: the project dot, the title, the age. Open: close, where
---           it runs, its last message, the context line, the reply area.
+--   idle    one line: in the agents view the project's mark, the title, the
+--           window tag and the draft and dismissed marks, with no lamp and no
+--           age; the projects view adds the lamp and the age. Open: close, its
+--           last message, the context line, the reply area (the projects
+--           view adds where it runs).
 --   parked  a parked agent (its pane in no tab), in the lane of its
 --           activity: a row with the bring back icon; open: what it is,
 --           where it runs, bring back and close (0.133.0: the fleet lane

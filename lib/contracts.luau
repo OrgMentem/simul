@@ -859,13 +859,15 @@ export type FormField = {
 	folded: boolean?,
 }
 
--- The prompt cache clock, with the bar's colour rule; `seen` fades it.
+-- The prompt cache clock, with the bar's colour rule. Whether you have seen
+-- the agent never changes how it draws (0.265.0: a seen card's line was
+-- faded, though a reply costs the same).
 -- `compacts_at`: when omp's idle compaction is expected, before the deadline
 -- (lib/idle.luau). `undo_until`: after omp's idle summary (Cold.summary), when
 -- the context from before it stops being cached (cache.State), and
 -- `compacted_at` when that summary was written; both nil after any other
 -- compaction, whose full context Simul never restores (lib/wmodel.luau).
-export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean, compacts_at: number?, undo_until: number?, compacted_at: number? }
+export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, compacts_at: number?, undo_until: number?, compacted_at: number? }
 
 -- Normalized to-do progress (never raw `details`).
 export type Progress = {

@@ -85,13 +85,12 @@ A dialog shows its question and options; see [Answer a dialog](dialogs.md).
 
 ### Cache line: how much time remains
 
-Read the top edge of a Needs you card, crew card, or warm idle card.
+Read the top edge of a Needs you card, crew card, or warm idle card. A warm idle card that you open in the Projects view shows the same line.
 
 | Top edge | Meaning |
 | --- | --- |
 | Partly filled line | The length shows the share of the prompt cache's lifetime left. |
 | Red line | The cache is in its last quarter. |
-| Dim line | You have seen the agent. |
 | No line | The cache is cold, or Simul does not know its lifetime. |
 
 See [The prompt cache](../concepts/prompt-cache.md) for when the clock starts.

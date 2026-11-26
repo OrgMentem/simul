@@ -151,11 +151,11 @@ do
 	check("reply turn retains W2 and W3 and the original root", #list.crews[1].members == 4 and list.crews[1].root == 1)
 	agents[4].state, agents[4].lane = "waiting_input", "needs"
 	agents[4].reason = { kind = "dialog", source = "signal" }
-	agents[4].cache = { tone = "expiring", deadline = 240, ttl = 3600, seen = false }
+	agents[4].cache = { tone = "expiring", deadline = 240, ttl = 3600 }
 	saved, placed, list = step(agents, saved, 46)
 	check("W3 asks raises the one crew card", list.crews[1].lane == "needs" and list.crews[1].needs[1] == 4)
 	agents[3].state, agents[3].lane = "idle", "needs"
-	agents[3].cache = { tone = "warm", deadline = 720, ttl = 3600, seen = false }
+	agents[3].cache = { tone = "warm", deadline = 720, ttl = 3600 }
 	saved, placed, list = step(agents, saved, 47)
 	check("W2 silent stays visible beside W3", placed[3].kind == "unanswered" and #list.crews[1].needs == 2)
 	check("needs members sort by earliest deadline", list.crews[1].needs[1] == 4 and list.crews[1].needs[2] == 3)

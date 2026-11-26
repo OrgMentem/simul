@@ -1935,8 +1935,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	-- card's is (needs_card), and only this function draws it: the lane
 	-- (Snooze.idle_lane) adds none, and a crew card (Crew.render) replaces
 	-- these parts with its own line. A parked row in the idle lane gets it
-	-- too; the projects view and a crew member's tab do not.
-	if agent.lane == "idle" and not agent.snoozed and not in_crew and ctx.ui.view ~= "projects" then
+	-- too, and so does the card opened in place in the projects view (0.265.0);
+	-- a crew member's tab does not.
+	if agent.lane == "idle" and not agent.snoozed and not in_crew then
 		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 		if deadline ~= nil and deadline > ctx.now then
 			local line, line_class = Card.cache_edge(agent, ctx.now)

@@ -603,9 +603,6 @@
 	flex: none;
 	background: var(--ar-head);
 }
-.ar-card-cache.is-seen > .sf-meter {
-	opacity: 0.6;
-}
 /* Bar meets the band (user, 2026-11-06: "remove the gap"). */
 [data-surface^='plugin.simul.'] .ar-card-cache {
 	position: relative;

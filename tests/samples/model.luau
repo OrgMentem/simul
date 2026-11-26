@@ -21,7 +21,7 @@ local list: C.List = {
 			session = 7, model = "Opus 5.5", text = "Push tag v2.4.0 to origin?",
 			reason = { kind = "dialog", source = "signal" },
 			dialog = { question = "Push tag v2.4.0 to origin?", options = { "yes", "no" } },
-			cache = { tone = "expiring", left_s = 60, deadline = now + 60, ttl = 300, seen = false },
+			cache = { tone = "expiring", left_s = 60, deadline = now + 60, ttl = 300 },
 			context = 0.41, queue = 1, seen = false, dismissed = false, alert = true,
 		},
 		{
@@ -30,7 +30,7 @@ local list: C.List = {
 			session = 3, model = "Opus 5.5",
 			text = "The ledger has 412 rows in the old schema. I can migrate them now (about 2 min), or keep both readers for a week and migrate later. Which do you want: migrate now, or keep both readers for a week?",
 			reason = { kind = "asks", source = "classifier", need = "Which do you want: migrate now, or keep both readers for a week?", confidence = 0.97 },
-			cache = { tone = "warm", left_s = 240, deadline = now + 240, ttl = 300, seen = true },
+			cache = { tone = "warm", left_s = 240, deadline = now + 240, ttl = 300 },
 			context = 0.24, queue = 2, seen = true, dismissed = false, alert = false,
 		},
 		{
@@ -39,7 +39,7 @@ local list: C.List = {
 			session = 5, model = "Sonnet 5.5",
 			text = "The store review is still pending, so I cannot test the phone layout yet. Everything else is done.",
 			reason = { kind = "blocked", source = "classifier", need = "The store review is still pending, so I cannot test the phone layout yet.", confidence = 0.88, open_todos = 2 },
-			cache = { tone = "unknown", seen = false },
+			cache = { tone = "unknown" },
 			context = 0.33, queue = 3, seen = false, dismissed = false, alert = true,
 		},
 		{
@@ -47,7 +47,7 @@ local list: C.List = {
 			title = "Rebuild the search index", project = "ledger-app", cwd = "/work/ledger-app",
 			session = 3, model = "Sonnet 5.5", text = "The index build failed: the disk is full.",
 			reason = { kind = "failed", source = "signal" },
-			cache = { tone = "cold", left_s = 0, deadline = now - 600, ttl = 300, seen = false },
+			cache = { tone = "cold", left_s = 0, deadline = now - 600, ttl = 300 },
 			context = 0.52, queue = 4, seen = false, dismissed = false, alert = true,
 		},
 		{

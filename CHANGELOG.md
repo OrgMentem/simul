@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.265.0
+
+- **The cache line no longer fades once you have seen the agent** (user,
+  2026-11-26, of the 60 % fade: "that seems wrong"). The line says how long
+  until the prompt cache goes cold, and a reply costs the same whether or not
+  you looked at the pane; the fade, carried from the bar's queue marker in
+  0.18.0, made the line of the card you work with hardest to read. The bar
+  keeps its own seen marker. `C.Cache` loses `seen` (`is-seen` and its CSS
+  are gone).
+- **A warm idle card opened in the projects view has its cache line**, as in
+  the idle lane and as a needs-you card opened there already had. Before
+  0.263.1 only the idle lane's code drew it, so the projects view never did;
+  that was where the code sat, not a choice (user, 2026-11-26: "why do
+  project cards not get the cache line?").
+
 ## Changes in 0.264.0
 
 - **The tour on the phone too** (user, 2026-11-26: "the phone should also

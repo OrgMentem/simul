@@ -324,7 +324,7 @@ function WModel.auto_dismissals(agents: { simul.Agent }, turns: C.Turns?, enable
 	return out
 end
 
-local function cache_of(agent: simul.Agent, now: number, seen: boolean): C.Cache
+local function cache_of(agent: simul.Agent, now: number): C.Cache
 	local state = cache.state(agent.cache, now)
 	local tone: C.Tone = "unknown"
 	if state.state == "warm" then
@@ -338,7 +338,7 @@ local function cache_of(agent: simul.Agent, now: number, seen: boolean): C.Cache
 	if left ~= nil then
 		left = if tone == "cold" then 0 else math.max(0, left)
 	end
-	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, seen = seen, undo_until = state.undo_until }
+	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, undo_until = state.undo_until }
 end
 
 
@@ -421,7 +421,7 @@ function WModel.build(input: Input): C.List
 			program = agent.program,
 			model = agent.model,
 			text = d.text,
-			cache = cache_of(agent, now, seen),
+			cache = cache_of(agent, now),
 			progress = d.progress,
 			tool = d.tool,
 			step = d.step,
@@ -687,7 +687,7 @@ function WModel.key(list: C.List): string
 		end
 		local cached = agent.cache
 		if cached ~= nil then
-			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.seen), field(cached.compacts_at), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.compacts_at), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
 		else
 			table.insert(parts, "")
 		end

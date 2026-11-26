@@ -38,19 +38,19 @@ check("a change before the agent went idle moves nothing", Idle.at(rearmed, hour
 
 -- The cache line and the snooze.
 local now = 2000
-local warm = { tone = "warm" :: any, deadline = 4600, ttl = 3600, seen = false, compacts_at = 4235 }
+local warm = { tone = "warm" :: any, deadline = 4600, ttl = 3600, compacts_at = 4235 }
 local line = Model.cache_line(warm, now) :: Model.CacheLine
 check("the line marks the compaction at its time left", line ~= nil and line.compacts_left == "6m" and math.abs((line.compacts :: number) - 365 / 3600) < 1e-9)
-check("no compaction, no mark", (Model.cache_line({ tone = "warm" :: any, deadline = 4600, ttl = 3600, seen = false }, now) :: Model.CacheLine).compacts == nil)
+check("no compaction, no mark", (Model.cache_line({ tone = "warm" :: any, deadline = 4600, ttl = 3600 }, now) :: Model.CacheLine).compacts == nil)
 local agent = { pane = 1, lane = "needs", cache = warm } :: any
 local ctx = { settings = { snooze_alert = "5" }, now = now } :: any
 check("the wake floor is the whole minute before the compaction", Snooze.floor_s(agent) == 420)
 check("a 5 min wake moves before the compaction", Snooze.alert_s(ctx, agent) == 420)
 check("a 10 min wake stays", Snooze.alert_s({ settings = { snooze_alert = "10" }, now = now } :: any, agent) == 600)
-check("without a compaction the wake is the chip's", Snooze.alert_s(ctx, { pane = 1, lane = "needs", cache = { tone = "warm", deadline = 4600, ttl = 3600, seen = false } } :: any) == 300)
+check("without a compaction the wake is the chip's", Snooze.alert_s(ctx, { pane = 1, lane = "needs", cache = { tone = "warm", deadline = 4600, ttl = 3600 } } :: any) == 300)
 check("a snooze that would wake at once is not offered", not Snooze.can(agent, 4600 - 400) and Snooze.can(agent, 4600 - 500))
 check("a compacted card is cold, so a snoozed one wakes", #Snooze.to_wake({ settings = { snooze_alert = "5" }, now = now, list = { agents = {
-	{ pane = 2, lane = "idle", dismissed = true, snoozed = true, since = 1, cache = { tone = "cold", ttl = 3600, seen = false, undo_until = 4600 } },
+	{ pane = 2, lane = "idle", dismissed = true, snoozed = true, since = 1, cache = { tone = "cold", ttl = 3600, undo_until = 4600 } },
 } } } :: any, {}) == 1)
 
 -- The cold return while the full context is still cached.
@@ -58,7 +58,7 @@ local model = { name = "Opus", window = 1000000, cost = { input = 4, output = 20
 local summary = { id = "c1", method = "remote", reason = "idle", at = 1000, before = 369000, after = 37000, goals = {}, cover = 0.22, user_since = 0, undo = "ok" }
 local function facts(undo_until: number?): Cold.Facts
 	return Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = summary,
-		cache = { tone = "cold", ttl = 3600, seen = false, undo_until = undo_until } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts
+		cache = { tone = "cold", ttl = 3600, undo_until = undo_until } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts
 end
 local open = facts(now + 300)
 local full = nil
@@ -74,11 +74,11 @@ check("after a short last turn, the cached full context is", (Cold.decide_warm(o
 	and Cold.offer(open, { omp_session = "s", pane = 3 }, Cold.decide_warm(open, "Go on", 2) :: Cold.Decision).offer_shown == false)
 local near = table.clone(summary); near.before = 780000
 check("near the window the summary is recommended for its room", (Cold.decide_warm(Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = near,
-	cache = { tone = "cold", ttl = 3600, seen = false, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts, "Go on", 2) :: Cold.Decision).rule == "keep")
+	cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts, "Go on", 2) :: Cold.Decision).rule == "keep")
 check("too close to the deadline it is not cached for the send", facts(now + Cold.UNDO_MARGIN - 1).undo == nil and Cold.decide_warm(facts(now + Cold.UNDO_MARGIN - 1), "Go on", nil) == nil)
 check("a crew lead goes by its own cache, not its worker's", Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = summary,
-	own_lane = "needs", own_cache = { tone = "warm", deadline = now + 900, ttl = 3600, seen = false },
-	cache = { tone = "cold", ttl = 3600, seen = false, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) == nil)
+	own_lane = "needs", own_cache = { tone = "warm", deadline = now + 900, ttl = 3600 },
+	cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) == nil)
 check("after the deadline the full context is priced cold again", (function()
 	for _, way in facts(nil).here.ways do if way.id == "full" then return way.cached == nil and math.abs((way.price :: number) - 369000 * 8 / 1e6) < 1e-9 end end
 	return false
@@ -103,18 +103,18 @@ check("the stretch from the compaction point to cold is the meter's hatched firs
 	ahead.parts[1].hatch == true and math.abs(ahead.parts[1].value - 365 / 3600) < 1e-9
 	and ahead.parts[2].hatch == nil and math.abs(ahead.parts[1].value + ahead.parts[2].value - ahead.value) < 1e-9
 	and math.abs(ahead.marks[1].at - 365 / 3600) < 1e-9)
-local plain = meter(U.cache_line({ tone = "warm" :: any, deadline = 4600, ttl = 3600, seen = false }, now) :: any)
+local plain = meter(U.cache_line({ tone = "warm" :: any, deadline = 4600, ttl = 3600 }, now) :: any)
 check("no compaction: one fill, no mark", plain.parts == nil and plain.marks == nil)
-local kept = U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 300, compacted_at = now - 65 }, now, nil, "c1") :: any
+local kept = U.cache_line({ tone = "cold" :: any, ttl = 3600, undo_until = now + 300, compacted_at = now - 65 }, now, nil, "c1") :: any
 local kept_meter = meter(kept)
 check("after the compaction the line runs on hatched to cold, the mark where it fell, the moment's icon once",
 	#kept_meter.parts == 1 and kept_meter.parts[1].hatch == true and math.abs(kept_meter.value - 300 / 3600) < 1e-9
 	and math.abs(kept_meter.marks[1].at - 365 / 3600) < 1e-9 and kept.c[2] ~= nil and kept.c[2].p.key == "spark-c1")
-local early = meter(U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 770, compacted_at = now - 1470 }, now) :: any)
+local early = meter(U.cache_line({ tone = "cold" :: any, ttl = 3600, undo_until = now + 770, compacted_at = now - 1470 }, now) :: any)
 check("a summary written 37 min before cold: the mark where it fell, the dashes short of it",
 	math.abs(early.marks[1].at - 2240 / 3600) < 1e-9 and early.value < early.marks[1].at)
-check("without the summary's time there is no line", U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false, undo_until = now + 300 }, now) == nil)
-check("a cold cache with nothing cached has no line", U.cache_line({ tone = "cold" :: any, ttl = 3600, seen = false }, now) == nil)
+check("without the summary's time there is no line", U.cache_line({ tone = "cold" :: any, ttl = 3600, undo_until = now + 300 }, now) == nil)
+check("a cold cache with nothing cached has no line", U.cache_line({ tone = "cold" :: any, ttl = 3600 }, now) == nil)
 check("the moment lasts Idle.MOMENT_S, for idle compactions only", Idle.moment(summary, summary.at + 1) == "c1"
 	and Idle.moment(summary, summary.at + Idle.MOMENT_S) == nil and Idle.moment({ id = "m", reason = "manual", at = 1000 }, 1001) == nil)
 
@@ -126,16 +126,16 @@ local function note(c: any, extra: any?): any
 	for k, v in extra or {} do a[k] = v end
 	return VCold.line({ now = now, cold = { settings = Cold.settings(nil), catalog = { models = { ["anthropic/claude-opus-5-5"] = model } } } }, a).p
 end
-local far = note({ tone = "warm", deadline = now + 2400, ttl = 3600, seen = false, compacts_at = now + 2035 })
+local far = note({ tone = "warm", deadline = now + 2400, ttl = 3600, compacts_at = now + 2035 })
 check("far from omp's compaction the note is the model's", string.find(far.total, "1M", 1, true) ~= nil and string.find(far.total, "compact", 1, true) == nil)
-local soon = note({ tone = "expiring", deadline = now + 900, ttl = 3600, seen = false, compacts_at = now + 535 })
+local soon = note({ tone = "expiring", deadline = now + 900, ttl = 3600, compacts_at = now + 535 })
 check("in the cache's last quarter the note says when omp compacts it, grey in the model's place",
 	string.find(soon.total, "compacts in 8m", 1, true) ~= nil and string.sub(soon.role, 1, 16) == "ar.context.model")
-local cached = note({ tone = "cold", ttl = 3600, seen = false, undo_until = now + 300 }, { context = 0.037, context_tokens = 37000, compaction = summary })
+local cached = note({ tone = "cold", ttl = 3600, undo_until = now + 300 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("compacted, the full context still cached: a grey note with the summary and the time left, a tap opens the choices",
 	string.find(cached.total, "compacted 369K→37K · full context 5m", 1, true) ~= nil and string.sub(cached.role, 1, 16) == "ar.context.model"
 	and cached.actions.click == "cold-pop=3")
-local paid = note({ tone = "cold", ttl = 3600, seen = false }, { context = 0.037, context_tokens = 37000, compaction = summary })
+local paid = note({ tone = "cold", ttl = 3600 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 
 T.done()

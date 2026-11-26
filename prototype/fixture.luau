@@ -3262,14 +3262,14 @@ function fixture.window_lists(now: number): { C.List }
 		agent(9302, "needs", "idle", 400, "\u{f0453} LEDGER-2: Review the diff", "ledger-app", {
 			text = "The diff touches the migration and two readers. I checked both; say go-ahead and I merge it.",
 			reason = { kind = "offers", source = "classifier", need = "Say go-ahead and I merge it.", confidence = 0.9 },
-			cache = { tone = "expiring", left_s = 200, deadline = now + 200, ttl = 3600, seen = false },
+			cache = { tone = "expiring", left_s = 200, deadline = now + 200, ttl = 3600 },
 			queue = 1,
 			alert = true,
 		}),
 		agent(9301, "needs", "idle", 900, "\u{f0453} DOCS: Publish the guide", "docs-site", {
 			text = "The guide is drafted and the build passes; the publish step waits for your go-ahead.",
 			reason = { kind = "done", source = "classifier", confidence = 0.8 },
-			cache = { tone = "warm", left_s = 1500, deadline = now + 1500, ttl = 3600, seen = false },
+			cache = { tone = "warm", left_s = 1500, deadline = now + 1500, ttl = 3600 },
 			queue = 2,
 		}),
 		agent(9303, "working", "working", 600, "\u{f0237} SEARCH: Rebuild the index", "search-svc", {

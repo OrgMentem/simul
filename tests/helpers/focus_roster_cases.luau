@@ -609,7 +609,7 @@ function Cases.side_question(R)
 		local a = list.agents[2]
 		a.program, a.state = program, state
 		if state == "working" then a.lane = "working" end
-		a.cache = { tone = "cold", seen = true }
+		a.cache = { tone = "cold" }
 		a.omp_session, a.session_file = "session", "/work/session.jsonl"
 		a.compaction = { id = "c1", method = "remote", reason = "idle", at = os.time()-600,
 			before = 60000, after = 9000, goals = {}, user_since = 0, undo = "ok" }

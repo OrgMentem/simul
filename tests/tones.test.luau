@@ -77,7 +77,6 @@ for _, vec in VECTORS do
 		left_s = nil,
 		deadline = if vec.left ~= nil then NOW + vec.left else nil,
 		ttl = vec.ttl,
-		seen = vec.seen,
 	}
 	local fill, tone = Model.clock(cache, NOW)
 	check(
@@ -95,7 +94,7 @@ end
 
 -- The time left comes from the deadline, never from the list's `left_s`.
 do
-	local cache: C.Cache = { tone = "warm", left_s = 240, deadline = NOW + 20, ttl = 300, seen = false }
+	local cache: C.Cache = { tone = "warm", left_s = 240, deadline = NOW + 20, ttl = 300 }
 	local fill, tone = Model.clock(cache, NOW)
 	check("clock: left_s is a snapshot, the deadline decides", tone == "expiring" and math.abs(fill - 0.05) < 1e-9, string.format("%s %g", tone, fill))
 	local later, later_tone = Model.clock(cache, NOW + 20)

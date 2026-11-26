@@ -965,7 +965,7 @@ do
 	local meter = Fake.by_key(cache, "line")
 	check("a needs card has its cache line as its top edge: the time left on the line, the lifetime at its end", card.c[1] == cache and Fake.has_class(card, "has-cache") and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
 	local cold = card_of(app_of(ctx), by_pane(ctx.list, 104))
-	check("an unknown or a cold cache has no line and the card keeps its top border, and a seen one is marked", Fake.by_key(cold, "cache") == nil and not Fake.has_class(cold, "has-cache") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and Fake.has_class(cache, "is-seen") and not Fake.has_class(cache, "is-expiring"))
+	check("an unknown or a cold cache has no line and the card keeps its top border", Fake.by_key(cold, "cache") == nil and not Fake.has_class(cold, "has-cache") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and not Fake.has_class(cache, "is-expiring"))
 	local expiring = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 102)), "cache")
 	check("the last quarter is marked expiring", Fake.has_class(expiring, "is-expiring") and Fake.by_key(expiring, "line").p.label == "1m")
 	local fresh = ctx_of()
@@ -1286,7 +1286,7 @@ do
 
 	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })
 	-- A cold cache on an older omp still has no omp pill.
-	by_pane(open.list, 108).cache = { tone = "cold", left_s = 0, deadline = NOW - 600, ttl = 300, seen = true }
+	by_pane(open.list, 108).cache = { tone = "cold", left_s = 0, deadline = NOW - 600, ttl = 300 }
 	local open_card = card_of(app_of(open), by_pane(open.list, 108))
 	local open_body = Fake.by_key(open_card, "body")
 	local open_md = Fake.find(open_body, function(n)
@@ -1381,20 +1381,20 @@ do
 	local open = ctx_of({ open = 109, cursor = { idle = 109 } })
 	local o_agent = by_pane(open.list, 109)
 	o_agent.snoozed, o_agent.dismissed, o_agent.reason = true, true, { kind = "asks", source = "classifier" }
-	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
+	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600 }
 	local o_card = Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node
 	local row = Fake.by_key(o_card, "wake") :: Fake.Node
 	check("an open snoozed card's wake row offers the times still ahead, its own on", row ~= nil and Fake.by_key(row, "n2") ~= nil and Fake.has_class(Fake.by_key(row, "n5") :: Fake.Node, "is-on") and Fake.by_key(row, "n10") == nil and Fake.by_key(row, "n15") == nil)
 	check("a wake time is a tap that sets the card's own", Fake.act(Fake.by_key(row, "n2")) == "snooze-alert=109:2")
 	local Snooze = require("../lib/snooze")
 	check("a snoozed card with its wake time ahead does not wake", #Snooze.to_wake(open, {}) == 0)
-	o_agent.cache = { tone = "cold", deadline = open.now - 60, ttl = 3600, seen = true }
+	o_agent.cache = { tone = "cold", deadline = open.now - 60, ttl = 3600 }
 	local woke = Snooze.to_wake(open, {})
 	check("a snoozed card whose cache went cold wakes (a snooze shows only warm cards)", #woke == 1 and woke[1] == 109)
 	o_agent.snoozed = nil
 	check("a cold card marked done stays (the setting at stay)", #Snooze.to_wake(open, {}) == 0)
 	-- The normal wake: the cache reaches the card's wake time, once per spell.
-	o_agent.cache = { tone = "warm", deadline = open.now + 4 * 60, ttl = 3600, seen = false }
+	o_agent.cache = { tone = "warm", deadline = open.now + 4 * 60, ttl = 3600 }
 	o_agent.snoozed = true
 	local due_now = Snooze.to_wake(open, {})
 	check("a snoozed card whose cache reaches the setting's wake time wakes", #due_now == 1 and due_now[1] == 109)
@@ -1403,10 +1403,10 @@ do
 	o_agent.snooze_alert = "2"
 	check("a card's own wake time beats the setting: 4 minutes left, wake at 2", #Snooze.to_wake(open, {}) == 0)
 	o_agent.snooze_alert = "10"
-	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
+	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600 }
 	check("and the other way: 8 minutes left, wake at 10", #Snooze.to_wake(open, {}) == 1)
 	o_agent.snooze_alert = nil
-	o_agent.cache = { tone = "warm", deadline = open.now + 4 * 60, ttl = 3600, seen = false }
+	o_agent.cache = { tone = "warm", deadline = open.now + 4 * 60, ttl = 3600 }
 	o_agent.snoozed = nil
 	check("a done card does not wake at its wake time (the setting at stay)", #Snooze.to_wake(open, {}) == 0)
 	open.settings.snooze_return = "back"
@@ -1415,7 +1415,7 @@ do
 	check("and once per spell", #Snooze.to_wake(open, { [109] = o_agent.since }) == 0)
 	open.settings.snooze_return = nil
 	o_agent.snoozed = true
-	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
+	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600 }
 	local function after_main(card: Fake.Node): boolean
 		for i, child in card.c do
 			if child.p.key == "main" then
@@ -2329,7 +2329,7 @@ do
 	for _, open in { false, true } do
 		local ctx = ctx_of(if open then { open = 108, lane = "idle", cursor = { idle = 108 } } else { lane = "idle" })
 		local root, member = by_pane(ctx.list, 108), by_pane(ctx.list, 109)
-		local warm = { tone = "warm", left_s = 1800, deadline = NOW + 1800, ttl = 3600, seen = false }
+		local warm = { tone = "warm", left_s = 1800, deadline = NOW + 1800, ttl = 3600 }
 		root.cache, root.crew = table.clone(warm), 108
 		member.cache, member.crew, member.hidden_in_crew = table.clone(warm), 108, true
 		ctx.list.crews = { { root = 108, members = { 108, 109 }, needs = {}, lane = "idle", edges = {} } }

@@ -59,7 +59,7 @@ do
 		check(
 			"read: reason, cache and ids survive",
 			first.pane == 101 and first.reason ~= nil and first.reason.need == "Which do you want: migrate now, or keep both readers for a week?"
-				and first.cache ~= nil and first.cache.deadline == NOW + 240 and first.cache.seen == true and first.queue == 2
+				and first.cache ~= nil and first.cache.deadline == NOW + 240 and first.queue == 2
 		)
 		local tagged: any = clone(sample.list)
 		tagged.agents[1].window = "2"
@@ -284,7 +284,7 @@ do
 		{
 			pane = 21, lane = "needs", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w",
 			reason = { kind = "asks", source = "classifier", need = 5, confidence = "high", open_todos = 2 },
-			cache = { tone = "warm", left_s = NULL, deadline = NOW + 5, ttl = NULL, seen = NULL },
+			cache = { tone = "warm", left_s = NULL, deadline = NOW + 5, ttl = NULL },
 			progress = { done = 2, total = 4, tasks = { { text = "a", status = "done" }, { text = 5, status = "x" }, "b" } },
 		},
 	}
@@ -297,7 +297,7 @@ do
 	check(
 		"read: a valid reason, cache and progress keep their valid parts",
 		reason ~= nil and reason.need == nil and reason.confidence == nil and reason.open_todos == 2
-			and cache ~= nil and cache.left_s == nil and cache.ttl == nil and cache.seen == false
+			and cache ~= nil and cache.left_s == nil and cache.ttl == nil
 			and tasks ~= nil and #tasks == 1
 	)
 end
@@ -577,7 +577,7 @@ end
 do
 	-- cache_line: the time left on the line and the lifetime at its end.
 	local function line(left: number?, ttl: number?, extra: { [string]: any }?): Model.CacheLine?
-		local cache: any = { tone = "warm", deadline = if left ~= nil then NOW + left else nil, ttl = ttl, seen = false }
+		local cache: any = { tone = "warm", deadline = if left ~= nil then NOW + left else nil, ttl = ttl }
 		for key, value in extra or {} do
 			cache[key] = value
 		end
@@ -644,8 +644,8 @@ do
 		agent(3, "idle", "idle", NOW, { project = "delta" }),
 		agent(4, "idle", "idle", NOW, { project = "delta" }),
 		agent(5, "idle", "idle", NOW, { project = "delta" }),
-		agent(6, "needs", "idle", NOW, { project = "beta", cache = { tone = "warm", deadline = NOW + 500, ttl = 600, seen = false } }),
-		agent(7, "needs", "idle", NOW, { project = "gamma", cache = { tone = "warm", deadline = NOW + 100, ttl = 600, seen = false } }),
+		agent(6, "needs", "idle", NOW, { project = "beta", cache = { tone = "warm", deadline = NOW + 500, ttl = 600 } }),
+		agent(7, "needs", "idle", NOW, { project = "gamma", cache = { tone = "warm", deadline = NOW + 100, ttl = 600 } }),
 		agent(8, "needs", "idle", NOW, { project = "omega" }),
 		agent(9, "idle", "idle", NOW, { project = "" }),
 		agent(10, "idle", "idle", NOW, { project = "" }),
@@ -653,7 +653,7 @@ do
 		agent(12, "needs", "idle", NOW, { project = "" }),
 		agent(13, "idle", "idle", NOW, { project = "zeta" }),
 		agent(14, "idle", "idle", NOW, { project = "Epsilon" }),
-		agent(15, "working", "working", NOW, { project = "gamma", cache = { tone = "warm", deadline = NOW + 5, ttl = 600, seen = false } }),
+		agent(15, "working", "working", NOW, { project = "gamma", cache = { tone = "warm", deadline = NOW + 5, ttl = 600 } }),
 	})
 	check("projects: deadline order, no deadline after those with one, counts, names, the unknown last whatever it holds", names(Model.projects(list, NOW)) == "gamma,beta,omega,delta,alpha,Epsilon,zeta,(unknown)", names(Model.projects(list, NOW)))
 	local gamma = Model.projects(list, NOW)[1]

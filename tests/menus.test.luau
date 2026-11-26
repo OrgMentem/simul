@@ -119,7 +119,7 @@ local function agent_menu(a: C.Agent, view: string): { any }
 	return Menus.agent(a, view, NOW) or {}
 end
 
-local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600, seen = false } })
+local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600 } })
 local menu = agent_menu(needs, "agents")
 check(
 	"needs-you card: snooze and mark as done first, then new agent, terminal, git block, Files pane, then copy path, copy message and the card's text (its x closes it; no jump or reply: a click reaches them)",
@@ -147,7 +147,7 @@ check("a parked agent keeps close (its row has only bring back) and has no bring
 check("an idle agent has no close entry (its open card has the x)", not has(agent_menu(agent(16, "idle", "idle"), "agents"), "sheet-close=16"))
 local omp = { version = "0.69.0", latest = "0.70.0", outdated = true }
 local function cache(tone: C.Tone): C.Cache
-	return { tone = tone, seen = true, deadline = if tone == "cold" then NOW - 5 else NOW + 1800, ttl = 3600 }
+	return { tone = tone, deadline = if tone == "cold" then NOW - 5 else NOW + 1800, ttl = 3600 }
 end
 check("an idle agent on an older omp with a warm cache: the restart review (no pill shows)", has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("warm") }), "agents"), "sheet-restart=10"))
 check("an unknown cache: the restart review too", has(agent_menu(agent(10, "idle", "idle", { omp = omp }), "agents"), "sheet-restart=10"))

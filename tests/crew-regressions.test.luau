@@ -104,8 +104,8 @@ end
 -- 5. Queue rank beats absolute deadline: expired caches never beat expiring ones.
 do
 	local root, cold, warm = agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Cold", 21, "waiting_input"), agent(3, "W2: Expiring", 21, "waiting_input")
-	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300, seen = false }, 2
-	warm.cache, warm.queue = { tone = "expiring", deadline = 70, ttl = 300, seen = false }, 1
+	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300 }, 2
+	warm.cache, warm.queue = { tone = "expiring", deadline = 70, ttl = 300 }, 1
 	root.omp_session = "lead"
 	local source = list({ root, cold, warm })
 	for _, member in { cold, warm } do

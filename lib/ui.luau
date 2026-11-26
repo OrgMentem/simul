@@ -378,9 +378,6 @@ function U.cache_line(cache: C.Cache?, now: number, act: string?, moment: string
 	if line.value >= FULL_LINE then
 		class ..= " is-full"
 	end
-	if cache ~= nil and cache.seen then
-		class ..= " is-seen"
-	end
 	local title = if line.lifetime ~= nil
 		then string.format("Prompt cache: %s left of %s", line.left, line.lifetime)
 		else string.format("Prompt cache: %s left", line.left)
@@ -419,7 +416,7 @@ function U.undo_line(cache: C.Cache?, now: number, act: string?, moment: string?
 	if moment ~= nil then
 		table.insert(kids, spark(at, moment))
 	end
-	local class = "ar-card-cache is-undo" .. (if left <= (ttl :: number) / 4 then " is-expiring" else "") .. (if cache.seen then " is-seen" else "")
+	local class = "ar-card-cache is-undo" .. (if left <= (ttl :: number) / 4 then " is-expiring" else "")
 	return U.el("div", { class = class, key = "cache", actions = if act ~= nil then { click = act } else nil }, kids)
 end
 

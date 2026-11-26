@@ -77,7 +77,7 @@ local function needs(pane: number, project: string, queue: number, left: number)
 	return agent(pane, "needs", project, {
 		queue = queue,
 		reason = { kind = "asks", source = "classifier" },
-		cache = { tone = "warm", left_s = left, deadline = NOW + left, ttl = 300, seen = false },
+		cache = { tone = "warm", left_s = left, deadline = NOW + left, ttl = 300 },
 	})
 end
 
@@ -364,7 +364,7 @@ do
 		agent(1, "needs", "alpha", {
 			queue = 1,
 			reason = { kind = "unanswered", source = "signal" },
-			cache = { tone = "warm", left_s = 100, deadline = NOW + 100, ttl = 300, seen = false },
+			cache = { tone = "warm", left_s = 100, deadline = NOW + 100, ttl = 300 },
 		}),
 	})
 	local stopped_root = tree(ctx_of(stopped_list))
@@ -809,16 +809,17 @@ do
 	check("place: its reply field is at the card's path, for the focus and the send", Fake.path(needs_root, C.path_project_agent(col_of(needs_root, i_ledger), i_ledger, 101) .. ".reply.editor") ~= nil)
 	check("place: the cursor is the open card", Fake.has_class(needs_card, "is-cursor") and #Fake.by_class(needs_root, "is-cursor") == 1)
 
-	-- A warm idle agent opens with no cache line here: the line is the idle
-	-- lane's (Card.member), and the projects view never drew one.
+	-- A warm idle agent opened here has its cache line as its top edge, as in
+	-- the idle lane (0.265.0; before, only the lane drew it).
 	local warm_idle = ctx_of(list_of({ agent(301, "idle", "sample", {
-		cache = { tone = "warm", left_s = 1800, deadline = NOW + 1800, ttl = 3600, seen = false },
+		cache = { tone = "warm", left_s = 1800, deadline = NOW + 1800, ttl = 3600 },
 	}) }), nil, 301)
 	warm_idle.ui.open, warm_idle.ui.open_in_projects = 301, true
 	local idle_root = tree(warm_idle)
 	local idle_card = row_at(idle_root, 1, 301)
-	check("place: a warm idle card opened here has no cache line", idle_card ~= nil and Fake.has_class(idle_card, "is-open")
-		and Fake.by_key(idle_card, "cache") == nil and not Fake.has_class(idle_card, "has-cache"))
+	check("place: a warm idle card opened here has its cache line first", idle_card ~= nil and Fake.has_class(idle_card, "is-open")
+		and (idle_card.c :: { Fake.Node })[1].p.key == "cache" and Fake.has_class(idle_card, "has-cache")
+		and Fake.by_key((idle_card.c :: { Fake.Node })[1], "line").p.label == "30m")
 
 	-- A card the agents view opened is not open here.
 	local from_agents = tree(open_ctx(101, nil))

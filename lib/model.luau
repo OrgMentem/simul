@@ -291,7 +291,6 @@ local function read_cache(v: any): C.Cache?
 		left_s = num(t.left_s),
 		deadline = num(t.deadline),
 		ttl = num(t.ttl),
-		seen = bool(t.seen) == true,
 		compacts_at = num(t.compacts_at),
 		undo_until = num(t.undo_until),
 		compacted_at = num(t.compacted_at),

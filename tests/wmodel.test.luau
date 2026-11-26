@@ -476,14 +476,14 @@ do
 	local list = build(agents)
 	local warm, expiring, cold, unknown = find(list, 1), find(list, 2), find(list, 3), find(list, 4)
 	local c1 = warm.cache :: C.Cache
-	check("a warm cache", c1.tone == "warm" and c1.left_s == 200 and c1.deadline == NOW + 200 and c1.ttl == 300 and c1.seen == false)
+	check("a warm cache", c1.tone == "warm" and c1.left_s == 200 and c1.deadline == NOW + 200 and c1.ttl == 300)
 	local c2 = expiring.cache :: C.Cache
 	check("an expiring cache", c2.tone == "expiring" and c2.left_s == 30 and c2.deadline == NOW + 30)
 	local c3 = cold.cache :: C.Cache
 	check("a cold cache has nothing left", c3.tone == "cold" and c3.left_s == 0 and c3.deadline == NOW - 700)
 	local c4 = unknown.cache :: C.Cache
 	check("an unknown cache has no clock", c4.tone == "unknown" and c4.left_s == nil and c4.deadline == nil and c4.ttl == nil)
-	check("seen follows the agent and its cache", expiring.seen == true and c2.seen == true and warm.seen == false and cold.seen == false)
+	check("seen follows the agent", expiring.seen == true and warm.seen == false and cold.seen == false)
 	check("the alert is copied", cold.alert == true and warm.alert == false and warm.dismissed == false)
 	check("context is a fraction from 0 to 1", warm.context == 0.5 and find(list, 5).context == 1 and unknown.context == nil)
 	local cut_total = find(list, 5).context_total

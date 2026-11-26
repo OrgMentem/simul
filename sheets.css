@@ -521,7 +521,7 @@
 :where(.pw-1100) .ar-hints {
 	gap: 12px;
 }
-:where(.pw-1100) .ar-hint.is-low {
+:where(.pw-1100) .ar-hint.is-low, .ar-dock.is-low-only:where(.pw-1100) {
 	display: none;
 }
 /* end pane copy */

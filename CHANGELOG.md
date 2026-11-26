@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.254.0
+
+- **A form card no longer waits on a transcript read** (follow-up to
+  0.253.3). The omp feed now writes an open ask's whole form beside its
+  status file (`<session>.ask`, `omp/FEED.md` §4.10) and names it in the
+  feed (`ask_file`). The host reads that small file when the ask starts
+  and gives its form to the card before the transcript's. The transcript
+  is still read for the text before the form. This needs an omp started
+  after the release; an older omp, and an ask from an `eval` cell, keep
+  the transcript path.
+- **A transcript read is about 4 times faster.** `head` over the 4 MiB
+  window was most of a full read's time: the copy through `head -c` (70 to
+  130 ms) and `head -n | wc -c` for the next offset (40 to 120 ms). The
+  window now comes straight from `tail -c`, the offset from the file's
+  size less its unfinished last line, and `awk` reads the file itself.
+  Over KEYS's 4.9 MB file (load average about 40): 125 to 307 ms before,
+  34 to 94 ms after. The output is byte for byte the same (checked on
+  that file from five offsets, on a file with an unfinished last line, a
+  file with no newline, and a file that grew after the stat).
+
 ## Changes in 0.253.3
 
 - **A form card gets its form after a slow transcript read** (user,

@@ -36,7 +36,9 @@ send agent conversations. See [Layers](../guide/projects-view.md#layers).
 ## Local files
 
 - The optional [omp feed](../install.md#add-the-omp-feed) writes status files
-  to `~/.omp/run/simul/` by default.
+  to `~/.omp/run/simul/` by default. While an `ask` waits, it also writes the
+  ask's whole form there (`<session>.ask`, readable only by you) and removes
+  it when the ask ends.
 - Find for closed sessions reads local omp session files. See
   [Find and resume sessions](../guide/find-sessions.md) for what it matches
   and [Feature limits](limits.md#find-and-project-history) for index details.

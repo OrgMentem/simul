@@ -94,10 +94,26 @@ elif [ $((size - start)) -gt "$first" ]; then
 fi
 from=$start
 if [ "$skip" = 1 ]; then from=$((start - 1)); fi
-tail -c +$((from + 1)) -- "$path" 2>/dev/null | head -c $((size - from)) > "$dir/raw"
-n=$(wc -l < "$dir/raw" | tr -d ' ')
+# `head` over 4 MiB was most of a read's time (2026-11-26: 70-130 ms for
+# `head -c` on a pipe, 40-120 ms for `head -n | wc -c`; `tail -c` alone,
+# 9 ms). The window comes straight from `tail`. Its complete lines' bytes
+# are its size less the text after its last newline (`tail` reads that from
+# the end). Only a file that grew after the stat goes through `head`, in
+# pipes, to keep to the stat's size. (`awk`'s `length` counts characters,
+# not bytes, even under LC_ALL=C: it cannot count them.)
+tail -c +$((from + 1)) -- "$path" 2>/dev/null > "$dir/raw"
+budget=$((size - from))
+if [ "$(wc -c < "$dir/raw" | tr -d ' ')" -gt "$budget" ]; then
+  n=$(head -c "$budget" "$dir/raw" | wc -l | tr -d ' ')
+  took=$(head -c "$budget" "$dir/raw" | head -n "$n" | wc -c | tr -d ' ')
+else
+  n=$(wc -l < "$dir/raw" | tr -d ' ')
+  part=0
+  if [ -n "$(tail -c 1 "$dir/raw")" ]; then part=$(tail -n 1 "$dir/raw" | wc -c | tr -d ' '); fi
+  took=$(( $(wc -c < "$dir/raw" | tr -d ' ') - part ))
+fi
 if [ "$n" -gt 0 ]; then
-  next=$((from + $(head -n "$n" "$dir/raw" | wc -c | tr -d ' ')))
+  next=$((from + took))
 elif [ "$skip" = 1 ]; then
   next=-1
 else
@@ -105,7 +121,9 @@ else
 fi
 first_line=1
 if [ "$skip" = 1 ]; then first_line=2; fi
-head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" -v ask_cap="$out_cap" '
+awk -v cap="$line_cap" -v ask_cap="$out_cap" -v first_line="$first_line" -v last_line="$n" '
+NR > last_line { exit }
+NR < first_line { next }
 index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 && index($0, "\"toolName\":\"ask\"") && match($0, /"toolCallId":"[^"]*"/) {
   print "{\"type\":\"tool_start\",\"toolName\":\"ask\"," substr($0, RSTART, RLENGTH) "}"
   next
@@ -141,7 +159,7 @@ index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
   ts = match($0, /^\{[^{]*"timestamp":"[^"]*"/) ? substr($0, RSTART, RLENGTH) : ""
   if (ts != "" && match(ts, /"timestamp":"[^"]*"/)) ts = substr(ts, RSTART, RLENGTH) ","; else ts = ""
   print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err id "}}"
-}' > "$dir/cand"
+}' "$dir/raw" > "$dir/cand"
 cp "$dir/cand" "$dir/out"
 if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
   gap=1
@@ -753,6 +771,15 @@ type Asked = {
 }
 local asked: { [number]: Asked } = {}
 
+-- The open ask's form from the feed's form file (FEED.md §4.10), by pane: its
+-- call, its html (nil while the file did not read; `at`, the last try) and
+-- its parse. It comes before the transcript's (`asked`): a transcript read
+-- can time out on a large session file (2026-11-26, KEYS).
+local fed_asks: { [number]: { call: string, html: string?, at: number, form: any? } } = {}
+-- The last ask call whose result the transcript holds, by pane: the feed can
+-- still name it until its next write, and its form is not the next ask's.
+local ended_asks: { [number]: string } = {}
+
 -- The arguments of an `ask` an agent made from an `eval` cell
 -- (`tool.ask({ html = … })` in JS or Python), whose call the transcript
 -- holds only as the cell's code (2026-11-25, ARENA built its 19-question form
@@ -1226,6 +1253,7 @@ function Transcript.clear_feed(pane: number)
 	if memo ~= nil then
 		memo.feed = nil
 	end
+	fed_asks[pane] = nil
 end
 
 -- The judge may use the tail. The open card must never call it full text.
@@ -1243,13 +1271,40 @@ function Transcript.tasks(pane: number): { C.Task }?
 	return if memo ~= nil then memo.tasks else nil
 end
 
--- The whole form of `pane`'s newest ask call that has no answer yet (its
--- `html`, lib/form.luau, or for an `eval` cell's ask the file it read the
--- form from), parsed once; nil when there is none or it does not parse. The
--- roster's cards keep their own answers to the form from it
--- (lib/form_answers.luau, which checks it against the form the pane shows).
+-- Whether the host should read `pane`'s form file for open ask `call` (nil:
+-- the feed shows none): a new call, or one whose file did not read 5 s ago.
+function Transcript.feed_ask_due(pane: number, call: string?, now: number): boolean
+	local held = fed_asks[pane]
+	if call == nil then return held ~= nil end
+	return held == nil or held.call ~= call or (held.html == nil and now - held.at >= 5)
+end
+
+-- What the feed says of `pane`'s open ask: `call` (nil for none) and the
+-- html its form file gave (nil when it did not read).
+function Transcript.feed_ask(pane: number, call: string?, html: string?, now: number)
+	fed_asks[pane] = if call ~= nil then { call = call, html = html, at = now } else nil
+end
+
+-- The whole form of `pane`'s newest ask call that has no answer yet, parsed
+-- once; nil when there is none or it does not parse: the feed's form file's
+-- (`Transcript.feed_ask`) unless the transcript already holds a newer open
+-- call (the feed names the last one until its next write), else the call's
+-- `html` in the transcript (lib/form.luau), or for an `eval` cell's ask the
+-- file it read the form from. The roster's cards keep their own answers to
+-- the form from it (lib/form_answers.luau, which checks it against the form
+-- the pane shows).
 function Transcript.ask_form(pane: number): any?
+	local fed = fed_asks[pane]
 	local seen = asked[pane]
+	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= fed.call and (seen == nil or seen.call == nil or seen.call == fed.call) then
+		if fed.form == nil then
+			local ok, form = pcall(require("./form").parse, fed.html)
+			fed.form = if ok and form ~= nil then form else false
+		end
+		if fed.form ~= false then
+			return fed.form
+		end
+	end
 	if seen ~= nil and seen.call ~= nil and seen.html == nil and seen.file ~= nil then
 		-- omp keeps a session's `local://` files beside its file, in `local/`.
 		local name = string.match(seen.file, "^local://(.+)$")
@@ -1611,6 +1666,8 @@ function Transcript.forget(pane: number)
 	folds[pane] = nil
 	reads[pane] = nil
 	asked[pane] = nil
+	fed_asks[pane] = nil
+	ended_asks[pane] = nil
 	posts[pane] = nil
 	adopted[pane] = nil
 	Transcript.release(pane)
@@ -1763,6 +1820,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- with its form and its dialog. A start of a call that still waits,
 			-- or of another call, changes nothing.
 			local seen = asked[pane]
+			if entry.toolName == "ask" and ended_asks[pane] == entry.toolCallId then
+				ended_asks[pane] = nil
+			end
 			local last = if seen ~= nil then seen.last else nil
 			if entry.toolName == "ask" and seen ~= nil and last ~= nil and seen.call == nil and entry.toolCallId == last.call then
 				seen.call, seen.html, seen.file, seen.form = last.call, last.html, last.file, nil
@@ -2068,6 +2128,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local seen = asked[pane]
 				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil
 				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
+				if type(message.toolCallId) == "string" then
+					ended_asks[pane] = message.toolCallId
+				end
 				if seen ~= nil and seen.call ~= nil and message.toolCallId == seen.call then
 					seen.call, seen.html, seen.file, seen.form = nil, nil, nil, nil
 				end

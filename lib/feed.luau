@@ -207,6 +207,17 @@ function Feed.session_id(path: string): string?
 	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
 end
 
+-- The open ask's form file (FEED.md §4.10): at most this many bytes.
+Feed.ASK_BYTES = 262144
+
+-- The feed's `ask_file` ({ call, bytes }), or nil when it is absent or bad.
+function Feed.ask_file(raw: any): { call: string, bytes: number }?
+	if type(raw) ~= "table" or type(raw.call) ~= "string" or #raw.call == 0 or #raw.call > 200
+		or string.find(raw.call, "%c") ~= nil
+		or not integer(raw.bytes) or raw.bytes <= 0 or raw.bytes > Feed.ASK_BYTES then return nil end
+	return { call = raw.call, bytes = raw.bytes }
+end
+
 -- Reject the entire payload rather than letting malformed nested values reach consumers.
 function Feed.validate(value: any, path: string): Value?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" then return nil end
@@ -268,6 +279,8 @@ function Feed.validate(value: any, path: string): Value?
 	local dialog = value.dialog
 	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
 		or not array(dialog.options, 8, text)) then return nil end
+	-- The open ask's form file is additive detail: a bad value reads as absent.
+	value.ask_file = Feed.ask_file(value.ask_file)
 	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not optional(value.tools_full_omitted, boolean) then return nil end
 	local todo = value.todo
 	if todo ~= nil then
@@ -546,6 +559,20 @@ function Feed.new(io: IO)
 		local entry = entries[path]
 		if not entry or not entry.active or entry.alive_at == nil or now - entry.alive_at >= Feed.LIVE_S then return nil end
 		return entry.live
+	end
+
+	-- The html of ask call `call` of the session whose transcript is `path`,
+	-- from its form file (FEED.md §4.10); nil when the file is missing, holds
+	-- another call, or does not read.
+	function reader:ask(path: string, call: string): string?
+		local id = Feed.session_id(path)
+		if id == nil then return nil end
+		local ok, raw = pcall(io.read, io.dir .. "/" .. id .. ".ask", Feed.ASK_BYTES)
+		if not ok or type(raw) ~= "string" then return nil end
+		local decoded, value = pcall(io.decode, raw)
+		if not decoded or type(value) ~= "table" or value.schema ~= 1 or value.session_id ~= id
+			or value.call ~= call or type(value.html) ~= "string" then return nil end
+		return value.html
 	end
 
 	function reader:read(path: string, now: number): (Value?, string?)

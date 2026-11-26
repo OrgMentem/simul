@@ -398,6 +398,29 @@ try {
 	message("toolResult", [], { toolCallId: "q2", toolName: "ask", isError: true, details: {} });
 	emit("tool_execution_end", { toolCallId: "unseen", toolName: "ask", result: { details: { answers: [{ name: "to", question: "Q", answer: "A" }] } } });
 	assert.equal(flush().turn.answers?.length, 2);
+	// The open ask's form file (FEED.md §4.10): written at the ask's start,
+	// named in the feed, kept past another call's end, gone at its own.
+	const askPath = path.join(dir, "fixture.ask");
+	const feedDoc = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+	const formHtml = `<form><p>${"x".repeat(5000)}</p></form>`;
+	emit("tool_execution_start", { toolCallId: "form-1", toolName: "ask", args: { html: formHtml } });
+	flush();
+	assert.deepEqual({ ...record(JSON.parse(fs.readFileSync(askPath, "utf8"))) }, { schema: 1, session_id: "fixture", pid: process.pid, call: "form-1", html: formHtml });
+	assert.equal(fs.statSync(askPath).mode & 0o777, 0o600);
+	assert.deepEqual(feedDoc().ask_file, { call: "form-1", bytes: fs.statSync(askPath).size });
+	emit("tool_execution_end", { toolCallId: "form-0", toolName: "ask", result: { details: {} } });
+	assert.ok(fs.existsSync(askPath), "another call's end keeps the form file");
+	emit("tool_execution_end", { toolCallId: "form-1", toolName: "ask", result: { details: {} } });
+	flush();
+	assert.equal(fs.existsSync(askPath), false);
+	assert.equal(feedDoc().ask_file, null);
+	emit("tool_execution_start", { toolCallId: "form-2", toolName: "ask", args: { html: "x".repeat(262144) } });
+	flush();
+	assert.equal(fs.existsSync(askPath), false, "a form over the cap gets no file");
+	assert.equal(feedDoc().ask_file, null);
+	emit("tool_execution_end", { toolCallId: "form-2", toolName: "ask", result: { details: {} } });
+	assert.equal(flush().turn.answers?.length, 2);
+	console.log("ok   writer: an ask's form file comes at its start and goes at its end");
 	assert.equal(value.turn.items[1].title, "Find the caller");
 	assert.equal(value.turn.items[3].title, "First words without a heading");
 	assert.equal(value.turn.items[4].text, undefined);

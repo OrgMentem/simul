@@ -703,5 +703,39 @@ local bad_ok = Feed.validate(bad_cycle, PATH)
 check("a malformed role order reads as absent, the feed stays", bad_ok ~= nil and bad_ok.cycle == nil
 	and Feed.cycle({}) == nil and Feed.cycle("smol") == nil)
 
+-- The open ask's form file (FEED.md §4.10): the feed's key, and the file's
+-- checks before its html counts.
+do
+	local with = sample()
+	with.ask_file = { call = "call_1|fc_2", bytes = 120 }
+	local ok = Feed.validate(with, PATH)
+	check("ask_file: a call id and a size validate", ok ~= nil and ok.ask_file ~= nil and ok.ask_file.call == "call_1|fc_2")
+	local bad = sample()
+	bad.ask_file = { call = "c1", bytes = Feed.ASK_BYTES + 1 }
+	local kept = Feed.validate(bad, PATH)
+	check("ask_file: a bad one reads as absent, the feed stays", kept ~= nil and kept.ask_file == nil)
+	local files: { [string]: string } = {}
+	local values: { [string]: any } = {}
+	local bound = 0
+	local reader = Feed.new({
+		dir = "/feeds",
+		read = function(path, max)
+			bound = max
+			local raw = files[path]
+			if raw == nil then error("missing") end
+			return raw
+		end,
+		decode = function(raw) return values[raw] end,
+		run = function() end,
+	})
+	check("ask: a missing file gives none", reader:ask(PATH, "c1") == nil)
+	files["/feeds/alpha.ask"] = "file"
+	values.file = { schema = 1, session_id = "alpha", call = "c1", html = "<form></form>" }
+	check("ask: the call's form, read within the cap", reader:ask(PATH, "c1") == "<form></form>" and bound == Feed.ASK_BYTES)
+	check("ask: a file of another call gives none", reader:ask(PATH, "c2") == nil)
+	values.file.session_id = "beta"
+	check("ask: a file of another session gives none", reader:ask(PATH, "c1") == nil)
+end
+
 if failures > 0 then error(tostring(failures) .. " feed test(s) failed") end
 print("feed tests passed")

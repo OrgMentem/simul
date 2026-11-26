@@ -2133,6 +2133,44 @@ do
 	Transcript.forget(pane)
 end
 
+-- The feed's form file (FEED.md §4.10) gives the open ask's form before the
+-- transcript does, and its call alone decides when the host reads it again
+-- (2026-11-26, KEYS: the transcript read timed out and the card had no form).
+do
+	local pane = 80
+	local form = '<form><fieldset><legend>Send it?</legend><label><input type="radio" name="send" value="yes"> Yes</label></fieldset></form>'
+	check("feed ask: a new call is due", Transcript.feed_ask_due(pane, "c1", 100))
+	Transcript.feed_ask(pane, "c1", nil, 100)
+	check("feed ask: a file that did not read is read again after 5 s",
+		not Transcript.feed_ask_due(pane, "c1", 104) and Transcript.feed_ask_due(pane, "c1", 105))
+	check("feed ask: no form while the file did not read", Transcript.ask_form(pane) == nil)
+	Transcript.feed_ask(pane, "c1", form, 105)
+	local spec = Transcript.ask_form(pane)
+	check("feed ask: the file's form, with no transcript read",
+		spec ~= nil and #spec.fields == 1 and spec.fields[1].section == "Send it?", show(spec and spec.fields[1]))
+	check("feed ask: a form that read is not read again", not Transcript.feed_ask_due(pane, "c1", 200) and Transcript.ask_form(pane) == spec)
+	-- The transcript holds c1's result while the feed still names c1: its
+	-- form is no longer the open ask's. omp's restore runs it again: it is.
+	local ended = Transcript.parse(pane, { { type = "message", message = { role = "toolResult", toolName = "ask", toolCallId = "c1" } } }, nil, 200)
+	check("feed ask: no form for a call the transcript saw end", Transcript.ask_form(pane) == nil)
+	Transcript.parse(pane, { { type = "tool_start", toolName = "ask", toolCallId = "c1" } }, ended, 200)
+	check("feed ask: the form again once omp runs that call again", Transcript.ask_form(pane) == spec)
+	check("feed ask: the next call and the ask's end are due",
+		Transcript.feed_ask_due(pane, "c2", 200) and Transcript.feed_ask_due(pane, nil, 200))
+	-- The transcript already holds the next ask while the feed still names
+	-- the last one: the transcript's form.
+	local newer = '<form><fieldset><legend>Hold it?</legend><label><input type="radio" name="hold" value="yes"> Yes</label></fieldset></form>'
+	Transcript.parse(pane, { { type = "message", message = { role = "assistant", stopReason = "toolUse", content = {
+		{ type = "toolCall", id = "c2", name = "ask", arguments = { html = newer } } } } } }, nil, 201)
+	local next_spec = Transcript.ask_form(pane)
+	check("feed ask: a newer open call in the transcript wins over the feed's last one",
+		next_spec ~= nil and next_spec.fields[1].section == "Hold it?", show(next_spec and next_spec.fields[1]))
+	Transcript.feed_ask(pane, nil, nil, 202)
+	check("feed ask: once the feed shows no ask, the transcript's form stays",
+		Transcript.ask_form(pane) == next_spec and not Transcript.feed_ask_due(pane, nil, 203))
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

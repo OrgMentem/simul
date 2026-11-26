@@ -33,6 +33,9 @@ const INBOX_VERSION = 2; // the feed's `inbox`: this writer takes handoffs from 
 const SPAWN_INBOX = path.join(INBOX_DIR, ".spawn"); // a spawned omp's first prompt waits here, named by its spawn id
 const INBOX_POLL_MS = 250;
 const INBOX_MAX_BYTES = 1 << 20;
+// The open ask's form file beside the feed file (FEED.md §4.10), at most this
+// many bytes (the host reads no more).
+const ASK_FILE_BYTES = 262144;
 const INBOX_KEEP_S = 24 * 3600; // an inbox of a session with no feed stays this long after its last change
 const FAILED_SETTLE_MS = 1000; // a failed worker turn reports only after this, when omp did not start a retry
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
@@ -1368,6 +1371,8 @@ class Feed {
 	retryCancelled = false;
 	dialog: Dialog | null = null;
 	askId: string | null = null;
+	// The open ask's form file (FEED.md §4.10): its call, size and path.
+	askFile: { call: string; bytes: number; path: string } | null = null;
 	tool: { name: string; target: string | null } | null = null;
 	tools: ToolRow[] = [];
 	work: Work | null = null; // omitted until a prompt proves the whole turn is known
@@ -1552,6 +1557,35 @@ class Feed {
 	dropWaits(kind: Wait["kind"]): void {
 		for (const [key, wait] of this.waits) if (wait.kind === kind) this.waits.delete(key);
 		this.setState();
+	}
+
+	// Writes the ask's form beside the feed file (FEED.md §4.10). The card
+	// takes the form from there, not from a transcript read, which can time
+	// out on a large session file and is not tried again while omp waits
+	// (2026-11-26, KEYS: a 4.9 MB file read in 2.7 to 4.4 s against 2 s).
+	writeAsk(callId: unknown, args: unknown): void {
+		this.dropAsk();
+		const call = str(callId);
+		const html = str(obj(args)?.html);
+		const sessionId = str(this.ctx.sessionManager?.getSessionId?.());
+		if (call === null || html === null || sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
+		const bytes = Buffer.byteLength(text);
+		if (bytes > ASK_FILE_BYTES) return;
+		const file = path.join(FEED_DIR, `${sessionId}.ask`);
+		try {
+			writeAtomic(file, text);
+			this.askFile = { call, bytes, path: file };
+		} catch (err) {
+			report(this.pi, "ask", err);
+		}
+	}
+
+	// Removes the ask's form file: any, or only call `callId`'s.
+	dropAsk(callId?: unknown): void {
+		if (this.askFile === null || (callId !== undefined && this.askFile.call !== str(callId))) return;
+		removeQuietly(this.askFile.path);
+		this.askFile = null;
 	}
 
 	// Fold (Transcript.parse, one message at a time) ---------------------------
@@ -2332,6 +2366,7 @@ class Feed {
 		this.#inboxTimer = undefined;
 		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
 		this.#writtenPath = undefined;
+		this.dropAsk();
 	}
 
 	// The prices of this session's model and of each role's model, as omp's
@@ -2664,6 +2699,9 @@ class Feed {
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
 			},
 			dialog: this.dialog,
+			ask_file: this.askFile !== null && this.askFile.path === path.join(FEED_DIR, `${sessionId}.ask`)
+				? { call: this.askFile.call, bytes: this.askFile.bytes }
+				: null,
 			tool: this.tool
 				? {
 						name: this.tool.name,
@@ -2856,6 +2894,18 @@ async function sweep(): Promise<void> {
 				else if (name.endsWith(".json")) pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid);
 				if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(file, { force: true });
 			} catch {}
+		}
+	} catch {}
+	// An ask's form file (FEED.md §4.10) goes with its writer, and with its
+	// session's feed file.
+	try {
+		for (const name of await fs.promises.readdir(FEED_DIR)) {
+			if (!name.endsWith(".ask") || name.startsWith(".")) continue;
+			const file = path.join(FEED_DIR, name);
+			let pid: number | null = null;
+			try { pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid); } catch {}
+			const orphan = !fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -4)}.json`));
+			if (orphan || (pid !== null && pid !== process.pid && !pidAlive(pid))) await fs.promises.rm(file, { force: true }).catch(() => {});
 		}
 	} catch {}
 	// An inbox folder goes when its session has no feed file and nothing
@@ -3676,6 +3726,7 @@ export default function simulFeed(pi: FeedApi) {
 			feed.streamCall(event.toolCallId, item => { item.started = at; });
 			feed.pollJobs();
 			if (event.toolName === "ask") {
+				feed.writeAsk(event.toolCallId, event.args);
 				feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {
 					kind: "ask",
 					label: dialogOf(event.args)?.question ?? "waiting for user input",
@@ -3722,6 +3773,7 @@ export default function simulFeed(pi: FeedApi) {
 			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
 			f.dialog = null;
 			f.askId = null;
+			f.dropAsk(event.toolCallId);
 		}
 		f.dirty();
 	});

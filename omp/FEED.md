@@ -13,7 +13,7 @@ a reader needs nothing from the TypeScript.
 | --- | --- |
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
-| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds handoffs (§9). |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds handoffs (§9); `<session_id>.ask` holds the open ask's form (§4.10). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`), before the first assistant message. omp itself writes no transcript until then, so this closes the "fresh omp has no file" gap (O10). |
@@ -514,6 +514,29 @@ takes the cold-return prices from `models` (kv `cold_catalog_v1`). The writer
 reads `roles` and `cycle` again on every rebuild of omp's settings' layers
 (`onLayersChange`), since a runtime override can hide a global change from
 a handle's `listen`.
+
+### 4.10 The open ask's form file
+
+omp's `ask` takes an HTML form (`args.html`), and the card needs all of it,
+which the 600-code-point `dialog` cannot hold. At the ask's
+`tool_execution_start` the writer puts it beside the feed file, so the
+card does not depend on a transcript read (a read can time out on a large
+session file, and omp writes nothing to the session while it waits; 2026-11-26,
+KEYS: 4.9 MB, 2.7 to 4.4 s against the host's 2 s cap).
+
+| Item | Value |
+| --- | --- |
+| File | `<session_id>.ask` (mode 0600, temp file and `rename` as §1), JSON `{ schema: 1, session_id: S, pid: N, call: S, html: S }`. At most 262 144 bytes: a larger form gets no file. |
+| Feed key | `ask_file`: `{ call: S, bytes: N }` while the file holds that call's form, else `null`. `call` is the ask's tool call id (at most 200 bytes, no control characters). A bad value reads as absent. |
+| Removed | At the ask's `tool_execution_end`, at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
+| Not written | An `ask` made from an `eval` cell (`tool.ask`): the extension sees only the cell. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
+
+The host reads the file when `ask_file.call` changes, and again every 5 s
+while it does not read (`tern.fs.read(path, 262144)` in `pcall`, then the
+checks: `schema`, `session_id`, `call`). Its form comes before the
+transcript's (lib/transcript.luau `Transcript.ask_form`). The transcript is
+still read while an ask is open: the text the agent wrote before the form
+and the masked answers come only from there.
 
 
 ## 5. Mapping to Simul, by consumer

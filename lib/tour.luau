@@ -1,8 +1,9 @@
 --!strict
 -- The first-run tour (0.262.0; user, 2026-11-26: design A of
 -- prototype/hints "with the tour"; its engine is the Spotlight design he
--- chose on 2026-11-16, prototype/onboarding). Five steps over the real
--- roster: the three lanes, the open card, find, a new agent, and on the Mac
+-- chose on 2026-11-16, prototype/onboarding). Six steps over the real
+-- roster: the three lanes, the open card, its cache line (0.265.0), find,
+-- a new agent, and on the Mac
 -- where the keys live (so the dock need not show the base keys for good,
 -- lib/hints.luau), on a touch layout the projects toggle and its hold
 -- (0.264.0; the user: "the tour isn't meant to be just about keys"). The Mac
@@ -39,19 +40,31 @@ local VERSION = 1
 -- A body is a list of words and `{ cap }` keys.
 type Step = { title: string, body: { any } }
 
+-- The cache line, the same words on every device.
+local CACHE: Step = { title = "The cache clock", body = {
+	"The line along the open card's top drains as the agent's prompt cache ages, and turns red in its last quarter. Once the cache is cold, the next reply makes the model read the whole context again, so Needs you puts the soonest deadline first.",
+} }
+
+-- A phone's open card: a tap on it jumps to the agent on the Mac, not on
+-- the phone (user, 2026-11-26: "doesn't work on mobile"), so no jump here.
 local TOUCH: { Step } = {
 	{ title = "Three lanes", body = {
 		"Needs you holds the agents that wait for you, Working the turns in progress, Idle the rest. Tap the lane toggle to switch lanes; touch and hold it for idle and the agents you left.",
 	} },
 	{ title = "The open card", body = {
-		"It shows the agent's last turn and what it asks. Tap the card to jump to its pane, its header to fold it; touch and hold it for more.",
+		"It shows the agent's last turn and what it asks. Tap its header to fold it, the header above or below for the card before or after; touch and hold it for more.",
 	} },
+	CACHE,
 	{ title = "Find", body = { "Find narrows the cards to an agent or a project as you type." } },
 	{ title = "Start an agent", body = { "＋ starts a new agent in a project you choose." } },
 	{ title = "Projects and settings", body = {
 		"This shows your projects. Touch and hold it for Settings, the side of these controls and this tour.",
 	} },
 }
+
+-- Where each step's card sits (tour.css `ar-tour-s1` … `-s5`): the cache
+-- step's beside the lane, as the open card's.
+local PLACE = { 1, 2, 2, 3, 4, 5 }
 
 local function steps(mode: string?, touch: boolean): { Step }
 	if touch then
@@ -77,6 +90,7 @@ local function steps(mode: string?, touch: boolean): { Step }
 			"It shows the agent's last turn and what it asks. ", { "⏎" }, " jumps to its pane, ",
 			{ "esc" }, " closes the card, ", { "x" }, " closes the agent.",
 		} },
+		CACHE,
 		{ title = "Find and what you see", body = {
 			{ "/" }, " finds an agent or a project as you type. The eye chooses the areas you see.",
 		} },
@@ -136,7 +150,7 @@ local function finish(s: State)
 end
 
 local function go(s: State, n: number)
-	if n > 5 then
+	if n > #PLACE then
 		finish(s)
 		return
 	end
@@ -202,7 +216,7 @@ end
 -- which points at it.
 function Tour.dims(ui: any): boolean
 	local s = state(ui)
-	return s.drawn and live(ui, s) and s.step < 5
+	return s.drawn and live(ui, s) and s.step < #PLACE
 end
 
 local function has(node: any, class: string): boolean
@@ -265,7 +279,7 @@ local function card(s: State, mode: string?, inside: boolean, touch: boolean): a
 	for i = 1, #all do
 		table.insert(dots, U.el("span", { key = "d" .. i, class = if i == s.step then "is-on" else nil }))
 	end
-	return U.div("ar-tour-card ar-tour-s" .. s.step .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
+	return U.div("ar-tour-card ar-tour-s" .. PLACE[s.step] .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
 		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end") }, "top"),
 		body(step.body),
 		U.div("ar-tour-foot", {
@@ -306,13 +320,16 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 		-- A phone's open card sits in the lane's carousel, which a lifted
 		-- card cannot leave: the lane is the target there.
 		if touch then needs or lanes else open or needs or lanes,
+		(if open ~= nil then find(open, "ar-card-cache") else nil) or open or needs or lanes,
 		find(row, "ar-row-find") or row,
 		find(row, "ar-row-plus") or row,
 		if touch then control(row, "ar-row-pt") or row else row,
 	}
 	-- Find and ＋ hold their own cards, so the arrow meets them at any width.
-	-- A touch layout's card sits in the app, above the row, for every step.
-	local anchors: { any } = if touch then targets else { lanes, needs or lanes, targets[3], targets[4], row }
+	-- A touch layout's card sits in the app, above the row, for every step;
+	-- the cache line lifts with its lane (the carousel holds it there).
+	local anchors: { any } = if touch then { targets[1], targets[2], needs or lanes, targets[4], targets[5], targets[6] }
+		else { lanes, needs or lanes, needs or lanes, targets[4], targets[5], row }
 	local target, anchor = targets[s.step], anchors[s.step]
 	add(app, "ar-tour")
 	add(target, "ar-tour-t")
@@ -322,7 +339,7 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	table.insert(app.c, U.div("ar-tour-scrim", {}, "tour-scrim"))
 	local holder = if touch then app else anchor
 	holder.c = holder.c or {}
-	table.insert(holder.c, card(s, mode, not touch and s.step == 2 and (needs == nil or has(lanes, "n-1")), touch))
+	table.insert(holder.c, card(s, mode, not touch and (s.step == 2 or s.step == 3) and (needs == nil or has(lanes, "n-1")), touch))
 	s.drawn = true
 end
 

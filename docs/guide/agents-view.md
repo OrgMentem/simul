@@ -12,8 +12,8 @@ Click a shortcut to use it, or press `?` for the [keyboard reference](../referen
 A hint goes once you have used its key a few times, and the dock folds away when
 no hint is left. See [Key hints](settings.md#keys).
 
-The first time Simul opens, a short tour shows the lanes, the open card,
-**Find** and **New agent**; on the Mac it ends with the keys, on the phone
+The first time Simul opens, a short tour shows the lanes, the open card and
+its [cache line](../concepts/prompt-cache.md), **Find** and **New agent**; on the Mac it ends with the keys, on the phone
 with the projects toggle. On the Mac `→` or `⏎` goes on, `←` goes back and
 `esc` ends it; on the phone tap **Next**, **Back** or **Skip tour**. To see
 it again, press `?` on the Mac and choose **Show the tour**, or on the

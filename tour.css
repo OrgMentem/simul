@@ -10,9 +10,11 @@
 .ar-tour-at:not(.ar-tour-t) > :not(.ar-tour-card, .ar-tour-p, .ar-tour-t) { opacity: 0.22; }
 .ar-tour-t { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--ar-rc); }
 .ar-lanes.ar-tour-t { outline-offset: -2px; border-radius: var(--ar-rl); }
+/* The cache line (4 px) inside the open card's accent ring: a light ring. */
+.ar-card-cache.ar-tour-t { outline-color: var(--t1); }
 .ar-lane.ar-tour-at { overflow: visible; }
 
-.ar-tour-card { --f: rgb(from var(--pop-bg) r g b / 100%); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--ar-rc); background: var(--f); color: var(--t2); box-shadow: 0 12px 44px rgb(from var(--page) r g b / 45%); font: 13px/1.5 var(--sans); }
+.ar-tour-card { --f: rgb(from var(--pop-bg) r g b / 100%); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--ar-rc); background: var(--f); color: var(--t2); font: 13px/1.5 var(--sans); }
 .ar-tour-card::before { content: ''; position: absolute; width: 14px; height: 14px; background: var(--f); transform: rotate(45deg); }
 .ar-tour-top, .ar-tour-foot { display: flex; align-items: center; gap: 8px; }
 .ar-tour-title { flex: 1; color: var(--t1); font-size: 16px; font-weight: 650; }

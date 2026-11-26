@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.266.0
+
+- **The tour explains the cache line** (user, 2026-11-26: "we should also
+  explain the cache ttl line in the tour"). A new third step, The cache
+  clock, rings the line along the open card's top: it drains as the
+  agent's prompt cache ages, turns red in its last quarter, and once the
+  cache is cold the next reply makes the model read the whole context
+  again, which is why Needs you puts the soonest deadline first. Same
+  words on the Mac and the phone; six steps now.
+- **The phone's open-card step no longer says a tap jumps** (the user: "tap
+  the card to jump to its pane - doesn't work on mobile"). It says what
+  the phone does: tap its header to fold it, the header above or below for
+  the card before or after, touch and hold for more.
+- **Checks.** Seen in a sandbox at 1280 × 860 and in the phone shell at
+  402 × 874: the cache step rings the line in a light outline (the open
+  card keeps its accent ring), and the six steps end on Done. The card
+  lost its shadow to fit the ring: the styles total 253 885 bytes as
+  loaded, 67 bytes inside the 8 KiB margin.
+
 ## Changes in 0.265.0
 
 - **The cache line no longer fades once you have seen the agent** (user,

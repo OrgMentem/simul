@@ -36,11 +36,18 @@ const INBOX_MAX_BYTES = 1 << 20;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
+const ASK_CALL_BYTES = 200; // the reader's cap on the call id named in `ask_file`
+const RESTORE_FROM_BYTES = 256; // the reader's cap on `restore.from`
 const INBOX_KEEP_S = 24 * 3600; // an inbox of a session with no feed stays this long after its last change
 const FAILED_SETTLE_MS = 1000; // a failed worker turn reports only after this, when omp did not start a retry
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
-// with max_bytes 65536.
+// with max_bytes 65536. #finish sheds fields to hold it, and throws (the file
+// stays as it was) when a document is still larger.
 const MAX_BYTES = 61440;
+// The size guard cuts `turn.prompt` to PROMPT_SHED code points early, and to PROMPT_LAST after the answers and
+// the catalog are gone; it never removes it.
+const PROMPT_SHED = 400;
+const PROMPT_LAST = 80;
 // Slash commands one file lists at most, and the name shape Simul's
 // reader and window keep (FEED.md §4.8): a letter or digit, then letters,
 // digits, `-`, `_`, `:` or `.`, at most 64 bytes.
@@ -518,6 +525,16 @@ function clip(text: string, limit: number): string {
 		if (count < limit) keep = full;
 	}
 	return text;
+}
+
+// A prompt cut for the size guard: at most `limit` code points, but a handoff prompt's
+// envelope line (FEED.md §4.3) stays whole, because the reader finds the sender in it.
+// Only the text after that line is cut; a line as long as the limit leaves nothing after it.
+function clipPrompt(text: string, limit: number): string {
+	const head = ENVELOPE.exec(text)?.[0];
+	if (head === undefined || clip(text, limit) === text) return clip(text, limit);
+	const room = limit - Array.from(head).length;
+	return room < 2 ? head.replace(/\r?\n$/, "") : head + clip(text.slice(head.length), room);
 }
 
 // What the file shows of an ended turn's text: its head (turn.last.text),
@@ -1235,10 +1252,10 @@ function watchSettings(pi: FeedApi): void {
 			const raw = obj(global?.modelRoles);
 			const out: Record<string, string> = {};
 			for (const [role, model] of Object.entries(raw ?? {}).slice(0, 16)) {
-				if (typeof model === "string" && /\S/.test(model) && model.length <= 200) out[role] = model;
+				if (typeof model === "string" && /\S/.test(model) && model.length <= 200 && role.length <= 64) out[role] = model;
 			}
 			const order = Array.isArray(global?.cycleOrder) ? global.cycleOrder : cycleOrder?.get(scope);
-			const cycle = Array.isArray(order) && order.every(name => typeof name === "string" && /^[\w-]+$/.test(name))
+			const cycle = Array.isArray(order) && order.every(name => typeof name === "string" && name.length <= 64 && /^[\w-]+$/.test(name))
 				? (order as string[]).slice(0, 16)
 				: null;
 			if (JSON.stringify(out) === JSON.stringify(ROLES) && JSON.stringify(cycle) === JSON.stringify(CYCLE)) return;
@@ -1258,12 +1275,36 @@ function watchSettings(pi: FeedApi): void {
 		const keys = {} as Keys;
 		for (const [name, id] of Object.entries(KEY_IDS) as Array<[keyof Keys, string]>) {
 			const list = live.keysFor(id);
-			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string").slice(0, 8) : [];
+			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string" && Buffer.byteLength(k) <= 64).slice(0, 8) : [];
 		}
 		// An omp without the TUI's bindings (rpc) has none of the three.
 		KEYS = keys.model_next.length + keys.model_prev.length + keys.thinking.length > 0 ? keys : null;
 		changed();
 	}).catch(err => report(pi, "keybindings", err));
+}
+
+// A name that omp, a provider or a session gives, copied into the document: model ids, roles,
+// ids, agent names. The reader keeps them to these bounds (a model selector is 160 bytes in
+// lib/contracts.luau, a catalog name 256 in lib/cold_catalog.luau); a longer one is unknown
+// (null, no row), never cut, because a cut one would name something else.
+const NAME_BYTES = 160;
+const PATH_BYTES = 1024;
+const MODEL_NAME_BYTES = 256;
+function bounded(value: string | null | undefined, bytes = NAME_BYTES): string | null {
+	return typeof value === "string" && Buffer.byteLength(value) <= bytes ? value : null;
+}
+const PRICE_KEYS = ["input", "output", "cacheRead", "cacheWrite", "inputThreshold"] as const;
+function priceNumbers(raw: Obj): Obj {
+	const out: Obj = {};
+	for (const key of PRICE_KEYS) if (typeof raw[key] === "number" && Number.isFinite(raw[key])) out[key] = raw[key];
+	return out;
+}
+// `cost` as omp gives it, only its price fields: the four prices and the long-context tier's.
+function catalogCost(raw: Obj): Obj {
+	const out = priceNumbers(raw);
+	const tier = obj(raw.longContext);
+	if (tier !== undefined) out.longContext = priceNumbers(tier);
+	return out;
 }
 
 // A catalog row as `omp models --json` gives it, for the prices of a cold
@@ -1273,7 +1314,9 @@ function catalogRow(value: unknown): [string, CatalogModel] | undefined {
 	const model = obj(value);
 	const provider = str(model?.provider), id = str(model?.id), window = num(model?.contextWindow), cost = obj(model?.cost);
 	if (provider === null || id === null || window === null || cost === undefined) return undefined;
-	return [`${provider}/${id}`, { name: str(model?.name) ?? id, window, cost }];
+	const key = bounded(`${provider}/${id}`);
+	if (key === null) return undefined;
+	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost) }];
 }
 
 class Feed {
@@ -1569,6 +1612,8 @@ class Feed {
 		const html = str(obj(args)?.html);
 		const sessionId = str(this.ctx.sessionManager?.getSessionId?.());
 		if (call === null || html === null || sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		// The reader keeps no call id it cannot compare whole: no form file, so the card reads the transcript.
+		if (Buffer.byteLength(call) > ASK_CALL_BYTES || /[\u0000-\u001f\u007f]/.test(call)) return;
 		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
 		const bytes = Buffer.byteLength(text);
 		if (bytes > ASK_FILE_BYTES) return;
@@ -1732,11 +1777,11 @@ class Feed {
 				for (const value of list) {
 					if (jobs.length >= LIMIT.jobs) break;
 					const row = obj(value);
-					const id = str(row?.id);
+					const id = bounded(str(row?.id));
 					if (!row || !id) continue;
 					const status = list === snapshot.running ? "running" : str(row.status);
 					if (!status || !["running", "completed", "failed", "cancelled"].includes(status)) continue;
-					jobs.push({ id, kind: str(row.type) ?? undefined,
+					jobs.push({ id, kind: bounded(str(row.type), 32) ?? undefined,
 						label: line(str(row.label) ?? str(row.intent) ?? id, LIMIT.tool), status,
 						command: typeof row.command === "string" ? clip(row.command, LIMIT.tool_full) : undefined,
 						caption: typeof row.caption === "string" ? clip(row.caption, LIMIT.call_out) : undefined,
@@ -2605,13 +2650,13 @@ class Feed {
 			const name = rel !== null ? path.basename(rel).replace(/\.jsonl$/, "") : row.agent;
 			const nested = rel !== null && rel.includes("/");
 			return {
-				id: row.id,
-				name,
-				path: rel,
-				file: row.file,
-				agent: row.agent,
-				invocation: row.invocation,
-				parent_id: row.parent_id,
+				id: bounded(row.id),
+				name: bounded(name),
+				path: bounded(rel, PATH_BYTES),
+				file: bounded(row.file, PATH_BYTES),
+				agent: bounded(row.agent),
+				invocation: bounded(row.invocation, 32),
+				parent_id: bounded(row.parent_id),
 				depth: row.depth,
 				state: row.state,
 				task: !nested && name !== null ? (this.taskLines.get(name) ?? null) : null,
@@ -2642,7 +2687,7 @@ class Feed {
 			cwd: str(this.ctx.cwd),
 			lineage: this.lineage,
 			pid: process.pid,
-			omp_version: this.version,
+			omp_version: bounded(this.version, 64),
 			bound_at: round3(this.boundAt),
 			// Senders write handoffs to this session's inbox only when this is set (FEED.md §9):
 			// omp 19.1 is the first whose sendUserMessage takes an aside from an agent. An older
@@ -2731,16 +2776,17 @@ class Feed {
 						blocked: this.todo.blocked,
 					}
 				: null,
-			usage: this.usage,
-			model: this.#modelKey ?? null,
-			model_role: this.#role.role,
+			usage: this.usage === null ? null
+				: { ...this.usage, provider: bounded(this.usage.provider), model: bounded(this.usage.model), stop: bounded(this.usage.stop, 32) },
+			model: bounded(this.#modelKey ?? null),
+			model_role: bounded(this.#role.role),
 			cycle_role: this.#role.cycleRole,
-			effort: this.#effort,
+			effort: bounded(this.#effort, 32),
 			cache: cache
 				? {
 						at: round3(cache.at),
-						provider: cache.provider,
-						model: cache.model,
+						provider: bounded(cache.provider),
+						model: bounded(cache.model),
 						ttl_measured: this.ttls.get(cache.provider ?? "") ?? null,
 						ttl_requested: cache.ttl_requested,
 						reset: cache.reset,
@@ -2754,7 +2800,7 @@ class Feed {
 			cycle: CYCLE,
 			keys: KEYS,
 			models: this.#catalog(),
-			restore: this.restore,
+			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
 			commands: this.commands,
@@ -2814,12 +2860,25 @@ class Feed {
 				if (doc.dialog) doc.dialog = { question: clip(doc.dialog.question, LIMIT.tool), options: [] };
 			},
 			() => { delete doc.turn.hands; }, // unknown, never a truncated fan-out; transcript fallback supplies it
+			() => { for (const job of doc.jobs ?? []) delete job.command; },
+			// Cut before any drop: the prompt's head (its handoff envelope, its first lines) is what the card shows.
+			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = clipPrompt(doc.turn.prompt, PROMPT_SHED); },
+			// A missing field is what an older writer sends: the reader takes the answers from the transcript.
+			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; },
+			() => { doc.commands = null; }, // unknown: the reader treats null as no catalog
+			() => { doc.models = null; }, // no prices: the cold-return catalog takes another feed's, or its own read
+			// The prompt is never dropped: its head still names the turn when nothing else fits.
+			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = clipPrompt(doc.turn.prompt, PROMPT_LAST); },
 		];
 		for (const step of steps) {
 			if (Buffer.byteLength(text) <= MAX_BYTES) break;
 			step();
 			text = JSON.stringify(doc);
 		}
+		// Last resort: every field that can grow is shed, so a document still over the bound holds a
+		// field outside the shed list (an enormous cwd). The throw leaves the previous file in place
+		// and the caller logs it, where a write would break the contract.
+		if (Buffer.byteLength(text) > MAX_BYTES) throw new Error(`document is ${Buffer.byteLength(text)} bytes after every shed step`);
 		return text;
 	}
 }
@@ -2839,11 +2898,17 @@ type FeedDoc = {
 		items: StreamItem[];
 		items_omitted: number;
 		hands?: Array<{ to: number; at: number }>;
+		prompt?: unknown;
+		answers?: unknown;
+		answers_at?: unknown;
+		answers_timed_out?: unknown;
 	};
 	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
 	subagents: unknown[];
 	dialog: Dialog | null;
+	commands: unknown;
+	models: unknown;
 };
 
 // IO ---------------------------------------------------------------------

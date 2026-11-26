@@ -185,7 +185,7 @@ part of the work, not a kind.
 | `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.prompt_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. Always sent, `[]` when there are none; writers before 0.195.1 omit it, and their `turn.prompt_env` began the turn. Resets with `turn.hands`. | `TurnFacts.steers` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
-| `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points. | `Transcript.stream(pane).prompt` |
+| `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points; the size guard can cut it to 400 and then 80 (§6), and never removes it. | `Transcript.stream(pane).prompt` |
 | `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). Sent only when this turn showed the `ask` call (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. `[]` until one is answered. Writers before 0.81.1 omit the field: the reader then requests transcript detail and takes the answers the transcript read after `turn.started_at`. | `Stream.answers` |
 | `turn.answers_at` | T? | When `turn.answers` arrived. | `Stream.answers_at` |
 | `turn.answers_timed_out` | B? | True when omp's timeout submitted the form's preselected values, not the user. | `Stream.answers_timed_out` |
@@ -377,7 +377,7 @@ for the summary it asked to replace.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `restore.from` | S | The id of the compaction that the command undid. |
+| `restore.from` | S | The id of the compaction that the command undid, at most 256 bytes (a longer one writes `restore` as `null`). |
 | `restore.outcome` | S | `running` while snapcompact runs after the rewind; `done` after `full`, a finished snapcompact or any other new compaction; `refused` when snapcompact left no new compaction, so the full context stays. Simul then sends `/shake` (no model call), which drops tool results and large blocks; extensions cannot run `/shake`, and `ctx.compact` has no shake mode. |
 | `restore.at` | T | When the outcome was written. |
 
@@ -502,7 +502,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
 | `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`) and `thinking` (`app.thinking.cycle`): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
-| `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve("@role")`): `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`), at most 8 rows. Resolved again when the model or the roles change. |
+| `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve("@role")`): `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
 
 `idle_compaction` is the main session's view: the global file, the project
 file of omp's folder and runtime overrides. Simul marks omp's idle
@@ -527,7 +527,7 @@ KEYS: 4.9 MB, 2.7 to 4.4 s against the host's 2 s cap).
 | Item | Value |
 | --- | --- |
 | File | `<session_id>.ask` (mode 0600, temp file and `rename` as §1), JSON `{ schema: 1, session_id: S, pid: N, call: S, html: S }`. At most 262 144 bytes: a larger form gets no file. |
-| Feed key | `ask_file`: `{ call: S, bytes: N }` while the file holds that call's form, else `null`. `call` is the ask's tool call id (at most 200 bytes, no control characters). A bad value reads as absent. |
+| Feed key | `ask_file`: `{ call: S, bytes: N }` while the file holds that call's form, else `null`. `call` is the ask's tool call id (at most 200 bytes, no control characters). A bad value reads as absent. A call id over that limit gets no file. |
 | Removed | At the ask's `tool_execution_end`, at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
 | Not written | An `ask` made from an `eval` cell (`tool.ask`): the extension sees only the cell. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
 
@@ -583,12 +583,34 @@ is larger, it sheds these fields in order and stops when the document fits:
 10. `todo.phases` (`null`, with `phases_omitted = true`).
 11. `subagents` beyond the first eight.
 12. `tools` (`[]`) and the dialog's options (question cut to 120).
+13. `turn.hands` (removed; the reader then takes the fan-out from transcript facts, never a truncated array).
+14. Every job's `command` (removed).
+15. `turn.prompt` cut to 400 code points (a cut ends in `…`; a handoff prompt's envelope line, §4.3, stays whole and only the text after it is cut).
+16. `turn.answers`, `turn.answers_at` and `turn.answers_timed_out` (removed, as an older writer omits them; the reader takes the answers from the transcript).
+17. `commands` (`null`: the catalog is unknown, as when omp has no catalog API).
+18. `models` (`null`: no prices; a reader takes the catalog from another feed or reads it itself).
+19. `turn.prompt` cut to 80 code points (ending in `…`; a handoff prompt's envelope line stays whole, and nothing else follows it when it is longer than that).
 
 A reader treats each dropped value as unknown. The size guard never drops
-`turn.work`, even when it removes all stream items. It never drops `commands`
-either: it holds at most 200 short rows (one name, one source), and a warning
-about a slash command needs the whole catalog; it is not a stream of detail
-like the items.
+`turn.work`, even when it removes all stream items, and never removes
+`turn.prompt`: a prompt is at worst a head of 80 code points, or its envelope
+line. It drops `commands` late: it holds at most 200 short rows (one name, one
+source), and a warning about a slash command needs the whole catalog, so it is
+never cut to part of one.
+
+Each field above has a bound. The writer also bounds every name it takes from omp
+or a provider, which the guard does not shed: a model id or provider (`model`,
+`usage`, `cache`, `models`), a role, an effort, a stop reason, an omp version, a
+job or subagent id, a kind, an agent name, a call id (`ask_file.call`, 200 bytes) and a
+compaction id (`restore.from`). A name over its limit (160 bytes; 256 for a
+catalog name or a compaction id, 1 024 for a path, 64 for a version, and 32 for a kind, effort or
+stop reason) is `null` in the file (a job with such an id is left out, a
+`models` row with such a key is no row), never cut, because a cut name would
+name something else. So the document fits after step 19 unless a field outside
+the list is unbounded (an enormous `cwd` or session path). Then the writer does
+not write it: the previous file stays, its `updated_at` stops moving, the reader
+rejects it after 90 s (§3), and the transcript path takes over. The writer logs
+the refusal once.
 
 Schema 1 has no truncation marker for `subagents` or `dialog.options`.
 Empty arrays therefore do not prove that the writer observed no items. The

@@ -90,7 +90,7 @@ const document = (raw: string) => {
 		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
-			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
+			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			task: turn.task as string | null,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
@@ -1501,6 +1501,187 @@ try {
 		assert.equal(rows.filter(row => row.state === "starting").length, 0, "no phantom starting row");
 		assert.equal(rows.find(row => row.id === "paired")?.invocation, "task");
 		assert.equal(typeof rows.find(row => row.id === "paired")?.spawned_at, "number");
+	});
+	await regression("the size guard holds 61 440 bytes for wide prompts, answers, job commands and the catalog", async () => {
+		const wide = (n: number) => "界".repeat(n);
+		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		message("user", wide(2000));
+		message("assistant", [{ type: "toolCall", id: "big-ask", name: "ask", arguments: { html: "<form></form>" } }], { stopReason: "toolUse" });
+		emit("tool_execution_end", { toolCallId: "big-ask", toolName: "ask", result: { details: {
+			answers: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, question: wide(600), answer: wide(600) })) } } });
+		snapshot = { running: Array.from({ length: 12 }, (_, i) => ({ id: `big${i}`, type: "bash", label: "L", command: wide(600), startTime: Date.now() })),
+			recent: [], delivery: {} };
+		emit("tool_execution_end");
+		flush();
+		const raw = read();
+		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);
+		const body = record(JSON.parse(raw));
+		assert.equal((body.jobs as unknown[]).length, 12, "the job rows stay");
+		// Whatever the guard shed, a reader sees the field absent (older writer), never a cut one.
+		const turn = record(body.turn);
+		if (turn.answers !== undefined) assert.equal((turn.answers as unknown[]).length, 8);
+		assert.ok(typeof turn.prompt === "string" && Array.from(turn.prompt).length <= 2000, "the prompt is never removed");
+		// A document no shed step can fit (an enormous cwd) is not written: the file stays as it was.
+		snapshot = { running: [], recent: [], delivery: {} };
+		const before = read();
+		const logged = warnings.length;
+		ctx.cwd = "x".repeat(70000);
+		emit("tool_execution_end");
+		flush();
+		assert.equal(read(), before);
+		assert.equal(warnings.length, logged + 1);
+		warnings.length = logged;
+		ctx.cwd = "/fixture";
+		message("user", "Reset after the size test");
+		flush();
+		assert.ok(Buffer.byteLength(read()) <= 61440);
+	});
+	await regression("a turn a little over the bound keeps its answers and a prompt cut to 400 code points", async () => {
+		const wide = (n: number) => "界".repeat(n);
+		// Control characters take six bytes each in JSON: the document is about 64 000 bytes before the guard.
+		message("user", wide(2000));
+		message("assistant", [{ type: "toolCall", id: "cut-ask", name: "ask", arguments: { html: "<form></form>" } }], { stopReason: "toolUse" });
+		emit("tool_execution_end", { toolCallId: "cut-ask", toolName: "ask", result: { details: {
+			answers: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, question: "\u001b".repeat(600), answer: "\u001b".repeat(200) + wide(400) })) } } });
+		flush();
+		const raw = fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);
+		assert.ok(Buffer.byteLength(raw) + 1600 * 3 > 61440, "without the cut the document is over the bound");
+		const turn = record(record(JSON.parse(raw)).turn);
+		assert.equal(turn.prompt, `${wide(399)}…`, "the prompt is cut, not dropped");
+		assert.equal((turn.answers as unknown[]).length, 8, "the answers stay");
+	});
+	await regression("a document that fits only with a short prompt keeps the prompt's head", async () => {
+		const wide = (n: number) => "界".repeat(n);
+		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		message("user", wide(2000));
+		flush();
+		const base = record(JSON.parse(read()));
+		const commandBytes = Buffer.byteLength(JSON.stringify(base.commands)) - 4;
+		// A long cwd (outside the shed list) that stays over the bound after the 400-code-point cut (-4 800 bytes)
+		// and the catalog's removal, by less than the last cut (-960 bytes) frees.
+		ctx.cwd = "x".repeat(61440 - Buffer.byteLength(read()) + 4800 + commandBytes + 500);
+		emit("tool_execution_end");
+		flush();
+		const raw = read();
+		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);
+		const body = record(JSON.parse(raw));
+		assert.equal(body.commands, null, "the catalog went first");
+		assert.equal(record(body.turn).prompt, `${wide(79)}…`, "the prompt is cut to its head, never removed");
+		ctx.cwd = "/fixture";
+		message("user", "Reset after the prompt test");
+		flush();
+	});
+	await regression("the size guard never cuts a handoff prompt's envelope line", async () => {
+		const wide = (n: number) => "界".repeat(n);
+		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		const envelope = `[handoff id: cut1; from: 9; title: ${wide(150)}; reply: no; re: -]`;
+		message("user", `${envelope}\n${wide(1800)}`);
+		flush();
+		const commandBytes = Buffer.byteLength(JSON.stringify(record(JSON.parse(read())).commands)) - 4;
+		const size = Buffer.byteLength(read());
+		// Over the bound by 1 000 bytes: the 400-code-point cut frees 4 800 and is enough.
+		ctx.cwd = "x".repeat(61440 - size + 1000);
+		emit("tool_execution_end");
+		flush();
+		let body = record(JSON.parse(read()));
+		let prompt = String(record(body.turn).prompt);
+		assert.ok(prompt.startsWith(`${envelope}\n`), "the envelope line stays whole");
+		assert.ok(prompt.endsWith("…") && Array.from(prompt).length === 400, "the text after it is cut");
+		assert.notEqual(body.commands, null);
+		// Over by less than the last cut frees (591 bytes) after the catalog goes: the prompt is the envelope line alone.
+		ctx.cwd = "x".repeat(61440 - size + 4800 + commandBytes + 300);
+		emit("tool_execution_end");
+		flush();
+		const raw = read();
+		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);
+		body = record(JSON.parse(raw));
+		prompt = String(record(body.turn).prompt);
+		assert.equal(body.commands, null);
+		assert.equal(prompt, envelope, "the last cut leaves the whole envelope line");
+		ctx.cwd = "/fixture";
+		message("user", "Reset after the envelope test");
+		flush();
+	});
+	await regression("the writer bounds the model catalog and the ids the reader caps", async () => {
+		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		const watch = () => { for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback(); };
+		const row = (id: string, name: string, cost: Record<string, unknown>) => ({ provider: "anthropic", id, name, contextWindow: 200000, cost });
+		const prices = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+		let current: unknown = row("x".repeat(61500), "N".repeat(61500), prices);
+		Object.assign(ctx, { models: { current: () => current, resolve: () => undefined } });
+		try {
+			// One model with a 61 500-character id: no row (the reader's key cap is 160 bytes), and the write goes on.
+			message("user", "Models prompt one");
+			watch();
+			flush();
+			let body = record(JSON.parse(read()));
+			assert.equal(record(body.turn).prompt, "Models prompt one", "the write is not refused");
+			assert.ok(Buffer.byteLength(read()) <= 61440);
+			assert.equal(body.models, null);
+			// A 61 500-character name reads as the id, and fields outside the prices are not written.
+			current = row("small", "N".repeat(61500), { ...prices, junk: "y".repeat(20000),
+				longContext: { inputThreshold: 200000, input: 6, output: 22, junk: "z".repeat(20000) } });
+			ctx.model = { provider: "anthropic", id: "small" };
+			message("user", "Models prompt two");
+			watch();
+			flush();
+			body = record(JSON.parse(read()));
+			assert.equal(record(body.turn).prompt, "Models prompt two");
+			assert.deepEqual(body.models, { "anthropic/small": { name: "small", window: 200000,
+				cost: { ...prices, longContext: { input: 6, output: 22, inputThreshold: 200000 } } } });
+			// The catalog goes before the last prompt cut when the document is over by less than it holds.
+			current = row("third", "N".repeat(200), prices);
+			ctx.model = { provider: "anthropic", id: "third" };
+			message("user", "Models prompt three");
+			watch();
+			flush();
+			const commandBytes = Buffer.byteLength(JSON.stringify(record(JSON.parse(read())).commands)) - 4;
+			assert.notEqual(record(JSON.parse(read())).models, null);
+			ctx.cwd = "x".repeat(61440 - Buffer.byteLength(read()) + commandBytes + 100);
+			emit("tool_execution_end");
+			flush();
+			body = record(JSON.parse(read()));
+			assert.ok(Buffer.byteLength(read()) <= 61440);
+			assert.deepEqual([body.commands, body.models, record(body.turn).prompt], [null, null, "Models prompt three"]);
+			// A call id the reader cannot keep (over 200 bytes, or a control character) gets no form file.
+			ctx.cwd = "/fixture";
+			for (const call of ["c".repeat(201), "bad\nid"]) {
+				emit("tool_execution_start", { toolCallId: call, toolName: "ask", args: { html: "<form></form>" } });
+				flush();
+				assert.equal(fs.existsSync(askPath), false, "no form file");
+				assert.equal(feedDoc().ask_file, null);
+				emit("tool_execution_end", { toolCallId: call, toolName: "ask", result: { details: {} } });
+			}
+		} finally {
+			delete (ctx as Record<string, unknown>).models;
+			ctx.cwd = "/fixture";
+			ctx.model = undefined;
+			watch();
+			message("user", "Reset after the model test");
+			flush();
+		}
+	});
+	await regression("a model id, provider or job id from omp cannot make the writer refuse an update", async () => {
+		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		const huge = "m".repeat(61500);
+		message("user", "Names prompt");
+		message("assistant", [{ type: "text", text: "Reply" }], { stopReason: "stop", provider: "anthropic", model: huge,
+			usage: { input: 1, output: 2, cacheRead: 10, cacheWrite: 10, totalTokens: 23 } });
+		snapshot = { running: [{ id: huge, type: "bash", label: "Long id", startTime: Date.now() },
+			{ id: "short", type: huge, label: "Long kind", startTime: Date.now() }], recent: [], delivery: {} };
+		emit("tool_execution_end");
+		flush();
+		const raw = read();
+		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);
+		const body = record(JSON.parse(raw));
+		assert.equal(record(body.turn).prompt, "Names prompt", "the write is not refused");
+		assert.deepEqual([record(body.usage).provider, record(body.usage).model, record(body.usage).total], ["anthropic", null, 23]);
+		assert.deepEqual([record(body.cache).provider, record(body.cache).model], ["anthropic", null]);
+		assert.deepEqual((body.jobs as unknown[]).map(item => [record(item).id, record(item).kind]), [["short", undefined]]);
+		snapshot = { running: [], recent: [], delivery: {} };
+		emit("tool_execution_end");
+		flush();
 	});
 	await regression("parsed envelope titles stay bounded", async () => {
 		message("user", `[handoff id: huge; from: 9; title: ${"界".repeat(100000)}; reply: no; re: -]\nTask`);

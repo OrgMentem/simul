@@ -1521,6 +1521,32 @@ do
 	check("stream: forget removes stream", Transcript.stream(pane) == nil)
 end
 
+-- The feed's size guard can drop `turn.prompt`: once the transcript read the
+-- turn, the open card's stream takes the prompt from it again. Only the same
+-- turn start restores it: a transcript slice that ends at the previous prompt
+-- (a moment before this turn) must not put that prompt on this turn's card.
+do
+	local pane = 932
+	local function read(pane: number)
+		Transcript.parse(pane, { { type = "message", message = { role = "user", content = "Shed prompt" } } }, nil, 100)
+	end
+	local function shed(started: number): any
+		return { pid = 1, bound_at = 1, rev = 1, turn = { working = true, started_at = started, items = {},
+			hands = {} }, tools = {}, subagents = {} }
+	end
+	read(pane)
+	check("stream: a feed with no prompt asks for the transcript", Transcript.feed_needs_detail(shed(100)))
+	Transcript.adopt_feed(pane, shed(100), true)
+	check("stream: a prompt the size guard dropped comes from the transcript that read the turn",
+		(Transcript.stream(pane) :: C.Stream).prompt == "Shed prompt")
+	Transcript.forget(pane)
+	read(933)
+	Transcript.adopt_feed(933, shed(102.4), true)
+	check("stream: a slice that ends at the previous prompt does not put it on the next turn",
+		(Transcript.stream(933) :: C.Stream).prompt == nil)
+	Transcript.forget(933)
+end
+
 -- An omp from before 0.63.0 sends no stream items: each new revision of its
 -- feed drops the stream and the host reads the transcript again from the
 -- start (host.luau poll_feeds, finish_extract). The open card keeps the stream

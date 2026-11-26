@@ -1124,8 +1124,13 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	elseif dropped then
 		memo.missing = true
 	end
-	if memo.prompt == nil and detail ~= nil and old ~= nil and old.started == turn.started_at then
-		memo.prompt = old.prompt
+	-- The feed carries no identity of its prompt that the transcript shares, so only the same
+	-- turn start restores it: a time within a few seconds can be the previous prompt, which a
+	-- transcript slice ending there has not yet followed to this one. No prompt beats a wrong one.
+	if memo.prompt == nil and detail ~= nil and detail.started == turn.started_at then
+		memo.prompt = detail.prompt
+		-- The stream the card shows carries it too (the feed's size guard drops `turn.prompt`).
+		if memo.stream ~= nil and memo.stream.prompt == nil then memo.stream.prompt = detail.prompt end
 	end
 	-- The transcript fold's blocks stand in for the feed's replies while the
 	-- fold has read up to this same message.

@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.267.2
+
+- **A turn's questions keep the agent's numbers** (user, 2026-11-26:
+  "1 and 2 get switched when they are placed in the composer"). LEDG's
+  reply asked "1. Upstream issue", "2. Kata route", "3. Install"; the
+  classifier listed the route first, so the route's mark showed 1 and the
+  field's "1." line answered the route. Simul kept the classifier's list
+  order, which is not always the reply's. The requests now take the order
+  of their quotes in the text, so the marks' numbers, the field's lines
+  and the card's headline (the first ask of the highest group) follow the
+  reply, as ← n of N → already did. A request whose quote is not in the
+  text stays after the one the classifier listed before it. A turn already
+  classified keeps its order until the agent's next turn.
+
 ## Changes in 0.267.1
 
 - **15 KB more room for styles, and nothing on screen changes** (user,

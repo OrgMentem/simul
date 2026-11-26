@@ -334,7 +334,13 @@ end
 -- The reason from the classifier's answer (the JSON object the model wrote),
 -- or nil when it is not shaped like one (the caller then uses Reasons.rules).
 -- A request is valid with a non-empty `quote` and an integer `category` from 1
--- to #REQUEST_KINDS; at most LIMIT.requests are kept, in the agent's order.
+-- to #REQUEST_KINDS; at most LIMIT.requests are kept, in the agent's order:
+-- the order of their quotes in the text, not the order of the classifier's
+-- list, which can differ (2026-11-26: a reply numbered "1. Upstream issue",
+-- "2. Kata route", the classifier listed the route first, and the card's
+-- marks and the field's "1." and "2." lines named them the other way round).
+-- A request whose quote is not copied stays after the one the classifier
+-- listed before it (first when none).
 -- A quote that is not in one block of the text the classifier read (white
 -- space collapsed) is not copied text: the request keeps its kind with `quote = ""`, and its
 -- quote is never a `need`. Entries that are not valid requests are dropped;
@@ -361,9 +367,11 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 		return nil
 	end
 	-- Each block is checked on its own: a quote that runs over two blocks is
-	-- not text the agent wrote in one piece.
+	-- not text the agent wrote in one piece. Where `quote` first is from
+	-- block `first` on: its block and byte (white space collapsed), or nil
+	-- when it is not copied text.
 	local collapsed: { string }? = nil
-	local function copied(quote: string, first: number): boolean
+	local function place(quote: string, first: number): (number?, number?)
 		if collapsed == nil then
 			local list: { string } = {}
 			for _, block in input.blocks do
@@ -374,14 +382,19 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 		local wanted = collapse(quote)
 		local list = collapsed :: { string }
 		for i = first, #list do
-			if string.find(list[i], wanted, 1, true) ~= nil then
-				return true
+			local at = string.find(list[i], wanted, 1, true)
+			if at ~= nil then
+				return i, at
 			end
 		end
-		return false
+		return nil, nil
 	end
 	local raw = answer.requests :: { any }
 	local requests: { C.Request } = {}
+	-- Each request's place in the text: its quote's block and byte, then
+	-- its place in the classifier's list.
+	local spots: { [C.Request]: { number } } = {}
+	local last_block, last_at = 0, 0
 	for _, item in raw do
 		if #requests >= C.LIMIT.requests then
 			break
@@ -392,8 +405,9 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 			local quote = trim(item.quote)
 			local answer = C.request_answer(item.answer)
 			local options = C.request_options(item.options, answer)
-			table.insert(requests, {
-				quote = if copied(quote, 1) then head(quote, C.LIMIT.need) else "",
+			local block, at = place(quote, 1)
+			local request: C.Request = {
+				quote = if block ~= nil then head(quote, C.LIMIT.need) else "",
 				kind = C.REQUEST_KINDS[item.category].id :: C.RequestKind,
 				-- The classifier's own words and flags (lib/asks.luau).
 				need = if type(item.need) == "string" and string.match(item.need, "%S") ~= nil then head(trim(item.need), C.LIMIT.need) else nil,
@@ -403,9 +417,23 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 				-- What a pick offers and what the agent recommends (0.128.0).
 				options = options,
 				recommended = C.request_recommended(item.recommended, options, answer),
-			})
+			}
+			if block ~= nil and at ~= nil then
+				last_block, last_at = block, at
+			end
+			table.insert(requests, request)
+			spots[request] = { last_block, last_at, #requests }
 		end
 	end
+	table.sort(requests, function(a: C.Request, b: C.Request): boolean
+		local sa, sb = spots[a], spots[b]
+		for i = 1, 3 do
+			if sa[i] ~= sb[i] then
+				return sa[i] < sb[i]
+			end
+		end
+		return false
+	end)
 	local acts = false
 	for _, request in requests do
 		if request.kind ~= "wait" then
@@ -430,7 +458,7 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 	for _, wait in if type(answer.waits) == "table" then answer.waits else {} do
 		if type(wait) == "table" and type(wait.quote) == "string" and string.match(wait.quote, "%S") ~= nil then
 			local quote = trim(wait.quote)
-			if copied(quote, open_from) then
+			if place(quote, open_from) ~= nil then
 				return { kind = "awaits", source = "classifier", need = head(quote, C.LIMIT.need) }
 			elseif open_from == 1 then
 				return { kind = "awaits", source = "classifier" }

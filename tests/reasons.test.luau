@@ -228,9 +228,9 @@ do
 		{ quote = "Which database should we use?", category = 1 }, -- decide
 		{ quote = "Or keep SQLite?", category = 2 }, -- inform: tell
 	})
-	check("main request: a decision beats a step that came first, and the requests keep the agent's order",
+	check("main request: a decision beats a step; the requests take their quotes' order in the text, not the classifier's",
 		mixed ~= nil and mixed.need == "Which database should we use?" and #(mixed.requests :: { C.Request }) == 3
-		and (mixed.requests :: { C.Request })[1].kind == "run" and (mixed.requests :: { C.Request })[2].kind == "decide" and (mixed.requests :: { C.Request })[3].kind == "inform")
+		and (mixed.requests :: { C.Request })[1].kind == "decide" and (mixed.requests :: { C.Request })[2].kind == "inform" and (mixed.requests :: { C.Request })[3].kind == "run")
 	local tell_first = ask({
 		{ quote = "Or keep SQLite?", category = 2 },
 		{ quote = "Run `make ship` when you are ready.", category = 5 },
@@ -238,7 +238,24 @@ do
 	})
 	check("main request: decide before tell whatever the order", tell_first ~= nil and tell_first.need == "Which database should we use?")
 	local two_tell = ask({ { quote = "Or keep SQLite?", category = 2 }, { quote = "The build is done.", category = 2 } })
-	check("main request: the first of a group in the agent's order", two_tell ~= nil and two_tell.need == "Or keep SQLite?")
+	check("main request: the first of a group in the agent's order", two_tell ~= nil and two_tell.need == "The build is done.")
+	-- 2026-11-26: the agent numbered its decisions, the classifier listed
+	-- the second one first, and the card's numbers swapped them.
+	local numbered = Reasons.classify_reason({ requests = {
+		{ quote = "do you want kata through Traefik?", category = 1 },
+		{ quote = "Invented and not in the text.", category = 2 },
+		{ quote = "may I draft one kata issue?", category = 1 },
+		{ quote = "may I install it now?", category = 1 },
+	} }, input_of({
+		{ after = C.CLASSIFY.AFTER.opening, text = "Phase 3 is done." },
+		{ after = "a", text = "## Decisions\n\n1. **Issue:** may I draft one kata issue?\n2. **Route:** do you want kata through Traefik?\n3. **Install:** may I install it now?" },
+	}))
+	local nq: { string } = {}
+	for _, r in if numbered ~= nil then numbered.requests :: { C.Request } else {} do
+		table.insert(nq, r.quote)
+	end
+	check("requests follow the reply's numbering; one not in the text stays after the one listed before it",
+		table.concat(nq, "|") == "may I draft one kata issue?|do you want kata through Traefik?||may I install it now?")
 	local sign = ask({ { quote = "Run `make ship` when you are ready.", category = 5 }, { quote = "Or keep SQLite?", category = 4 } })
 	check("main request: sign in comes before do", sign ~= nil and sign.need == "Or keep SQLite?")
 	local step_wait = ask({ { quote = "I am waiting for the ledger agent to reply.", category = 9 }, { quote = "Run `make ship` when you are ready.", category = 5 } })

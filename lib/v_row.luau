@@ -264,8 +264,9 @@ end
 -- The view switch --------------------------------------------------------------------
 
 -- Its hold: what the header and its settings icon offer and the row has no
--- room for: the note's windows (a closed one's row finds its agents),
--- settings and the thumb side.
+-- room for: the note's windows (a closed one's row finds its agents), the
+-- first-run tour again (0.264.0, lib/tour.luau; the Mac starts it from the
+-- keys sheet), settings and the thumb side.
 function Row.view_rows(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	for _, w in Top.note_windows(ctx) do
@@ -275,6 +276,7 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 			table.insert(rows, { id = "row-note", label = "Window " .. tostring(w.window) .. ": " .. need_words(w.needs), icon = "bell" })
 		end
 	end
+	table.insert(rows, { id = "show-tour", label = "Show the tour", icon = "play" })
 	table.insert(rows, { id = "sheet-settings", label = "Settings", icon = "sliders" })
 	local other = if ctx.settings.thumb == "left" then "right" else "left"
 	table.insert(rows, { id = "row-thumb=" .. other, label = (if other == "right" then "Right" else "Left") .. " thumb", icon = "arrow-" .. other })
@@ -294,7 +296,7 @@ local function projects_toggle(ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "views",
 		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil then " has-dot" else ""),
-		title = title .. " · touch and hold for settings and the thumb side",
+		title = title .. " · touch and hold for settings, the thumb side and the tour",
 		attrs = { ["aria-label"] = title },
 		actions = { click = act, hold = Row.view_rows(ctx) },
 	}, kids)

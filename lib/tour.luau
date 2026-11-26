@@ -1,10 +1,13 @@
 --!strict
 -- The first-run tour (0.262.0; user, 2026-11-26: design A of
 -- prototype/hints "with the tour"; its engine is the Spotlight design he
--- chose on 2026-11-16, prototype/onboarding). Five steps teach the base keys
--- once, so the dock need not show them for good (lib/hints.luau): the three
--- lanes, the open card, find, a new agent, and where the keys live. The Mac
--- only (`ui.return_touch` off): a phone has no keys to teach.
+-- chose on 2026-11-16, prototype/onboarding). Five steps over the real
+-- roster: the three lanes, the open card, find, a new agent, and on the Mac
+-- where the keys live (so the dock need not show the base keys for good,
+-- lib/hints.luau), on a touch layout the projects toggle and its hold
+-- (0.264.0; the user: "the tour isn't meant to be just about keys"). The Mac
+-- steps name keys, the touch steps taps and holds on the foot row's
+-- controls; there the card sits above the row (`ar-tour-ph`).
 --
 -- It decorates the finished view tree (tern.ui nodes are mutable `{ k, p, c }`
 -- tables; skill ui-engine.md, "Anchored callouts"): the target gets a ring,
@@ -16,8 +19,9 @@
 --
 -- → and ⏎ go on, ← goes back; esc, Skip tour and Done end it and set kv
 -- `tour_seen` (Kv.shared: the block can run in the daemon and the app), so
--- it never starts by itself again, in any window. Show the tour in the
--- keys sheet (`?`) starts it again (Tour.restart). The tour waits, drawing nothing
+-- it never starts by itself again, in any window. Show the tour (the keys
+-- sheet on the Mac, the projects toggle's hold on a touch layout) starts it
+-- again (Tour.restart). The tour waits, drawing nothing
 -- and taking no key, while a sheet, form, field, find, page or popover
 -- holds the roster or another view is up; while its card shows, every
 -- other plain key waits.
@@ -35,7 +39,24 @@ local VERSION = 1
 -- A body is a list of words and `{ cap }` keys.
 type Step = { title: string, body: { any } }
 
-local function steps(mode: string?): { Step }
+local TOUCH: { Step } = {
+	{ title = "Three lanes", body = {
+		"Needs you holds the agents that wait for you, Working the turns in progress, Idle the rest. Tap the lane toggle to switch lanes; touch and hold it for idle and the agents you left.",
+	} },
+	{ title = "The open card", body = {
+		"It shows the agent's last turn and what it asks. Tap the card to jump to its pane, its header to fold it; touch and hold it for more.",
+	} },
+	{ title = "Find", body = { "Find narrows the cards to an agent or a project as you type." } },
+	{ title = "Start an agent", body = { "＋ starts a new agent in a project you choose." } },
+	{ title = "Projects and settings", body = {
+		"This shows your projects. Touch and hold it for Settings, the side of these controls and this tour.",
+	} },
+}
+
+local function steps(mode: string?, touch: boolean): { Step }
+	if touch then
+		return TOUCH
+	end
 	local last: Step = if mode == "off"
 		then { title = "Every key is one press away", body = {
 			"Buttons name their key in their tooltip. ", { "?" }, " shows every key for what you do now, at any time.",
@@ -86,10 +107,10 @@ local function state(ui: any): State
 	return s
 end
 
--- Whether the tour still runs here: not ended, not ended in another window
--- (kv, read each time), and on the Mac.
-local function live(ui: any, s: State): boolean
-	return s.on and (s.forced or not seen()) and ui.return_touch ~= true
+-- Whether the tour still runs here: not ended, nor ended in another window
+-- (kv, read each time).
+local function live(_ui: any, s: State): boolean
+	return s.on and (s.forced or not seen())
 end
 
 -- Whether nothing else holds the roster: the tour waits while a sheet, a
@@ -235,15 +256,16 @@ local function path(node: any, target: any): boolean
 end
 
 -- `inside`: no room beside the open card (Needs you alone fills the lanes,
--- or there is no such lane): the card sits low inside its anchor.
-local function card(s: State, mode: string?, inside: boolean): any
-	local all = steps(mode)
+-- or there is no such lane): the card sits low inside its anchor. `touch`:
+-- the touch steps, the card above the foot row.
+local function card(s: State, mode: string?, inside: boolean, touch: boolean): any
+	local all = steps(mode, touch)
 	local step = all[s.step]
 	local dots: { any } = {}
 	for i = 1, #all do
 		table.insert(dots, U.el("span", { key = "d" .. i, class = if i == s.step then "is-on" else nil }))
 	end
-	return U.div("ar-tour-card ar-tour-s" .. s.step .. (if inside then " ar-tour-in" else ""), {
+	return U.div("ar-tour-card ar-tour-s" .. s.step .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
 		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end") }, "top"),
 		body(step.body),
 		U.div("ar-tour-foot", {
@@ -252,6 +274,17 @@ local function card(s: State, mode: string?, inside: boolean): any
 			U.button("next", if s.step == #all then "Done" else "Next", "tour-next", { class = "is-primary" }),
 		}, "foot"),
 	}, "tour")
+end
+
+-- The foot row's control with `class` and without `but` (a touch layout
+-- shows the row's phone set: the projects toggle, find, ＋, the lane toggle).
+local function control(row: any, class: string, but: string?): any
+	for _, child in row.c or {} do
+		if has(child, class) and (but == nil or not has(child, but)) then
+			return child
+		end
+	end
+	return nil
 end
 
 -- Marks `app` (the `.ar-app` node) for the step and adds the scrim and the card.
@@ -267,15 +300,19 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	end
 	local needs = find(lanes, "ar-lane", "is-needs")
 	local open = if needs ~= nil then find(needs, "ar-card", "is-open") else nil
+	local touch = ui.return_touch == true
 	local targets: { any } = {
-		lanes,
-		open or needs or lanes,
+		if touch then control(row, "ar-row-lt", "ar-row-pt") or lanes else lanes,
+		-- A phone's open card sits in the lane's carousel, which a lifted
+		-- card cannot leave: the lane is the target there.
+		if touch then needs or lanes else open or needs or lanes,
 		find(row, "ar-row-find") or row,
 		find(row, "ar-row-plus") or row,
-		row,
+		if touch then control(row, "ar-row-pt") or row else row,
 	}
 	-- Find and ＋ hold their own cards, so the arrow meets them at any width.
-	local anchors: { any } = { lanes, needs or lanes, targets[3], targets[4], row }
+	-- A touch layout's card sits in the app, above the row, for every step.
+	local anchors: { any } = if touch then targets else { lanes, needs or lanes, targets[3], targets[4], row }
 	local target, anchor = targets[s.step], anchors[s.step]
 	add(app, "ar-tour")
 	add(target, "ar-tour-t")
@@ -283,8 +320,9 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	path(app, target)
 	app.c = app.c or {}
 	table.insert(app.c, U.div("ar-tour-scrim", {}, "tour-scrim"))
-	anchor.c = anchor.c or {}
-	table.insert(anchor.c, card(s, mode, s.step == 2 and (needs == nil or has(lanes, "n-1"))))
+	local holder = if touch then app else anchor
+	holder.c = holder.c or {}
+	table.insert(holder.c, card(s, mode, not touch and s.step == 2 and (needs == nil or has(lanes, "n-1")), touch))
 	s.drawn = true
 end
 

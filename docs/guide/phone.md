@@ -17,7 +17,7 @@ for their order from left to right.
 
 | Control | Tap | Touch and hold |
 | --- | --- | --- |
-| Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, open Settings, or switch thumbs. |
+| Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, show the tour again, open Settings, or switch thumbs. |
 | Find | Open the keyboard and type to find a card. Tap **‹** or press Return to keep the query and open the first match. Tap **×** to clear it. | Opens the pane menu. |
 | **＋** | Choose a project for a new agent. | Focuses the field. |
 | Lane toggle | Switch between Needs you and Working, or return from Idle to Needs you. From Projects, return to Agents. The lit lane shows its name and count. The rail shows the open card's position. The other lane shows its count. The working icon spins while agents work. | Review **Restart older omp**, open a recent agent, or go to the first Idle, warm, or cold card. |

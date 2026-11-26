@@ -111,7 +111,7 @@ end
 -- thumb, and the layers in the projects view.
 do
 	local ctx = ctx_of()
-	check("the agents view: another window's need, settings, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,row-thumb=left", ids(Row.view_rows(ctx)))
+	check("the agents view: another window's need, the tour, settings, the left thumb", ids(Row.view_rows(ctx)) == "row-note,show-tour,sheet-settings,row-thumb=left", ids(Row.view_rows(ctx)))
 	local restart = Row.restart_row(ctx)
 	check("the older omp row gives the count", restart ~= nil and restart.id == "sheet-restart" and restart.label == "Restart older omp" and restart.icon == "download" and restart.detail == tostring(ctx.list.facts.outdated))
 	check("the other window's row names it", Row.view_rows(ctx)[1].label == "Window 2: 1 needs you")
@@ -119,7 +119,7 @@ do
 	check("with the left thumb it offers the right", string.find(ids(Row.view_rows(left)), "row-thumb=right", 1, true) ~= nil)
 	local calm = ctx_of()
 	calm.list.facts.others = { { window = "2", needs = 0, working = 1, idle = 0, bar = false } }
-	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
+	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "show-tour,sheet-settings,row-thumb=left")
 	calm.list.facts.outdated = 0
 	check("no older omp means no restart row", Row.restart_row(calm) == nil)
 	local projects = ctx_of({ view = "projects", layers = { git = true } })

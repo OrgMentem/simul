@@ -2,8 +2,8 @@
    prototype/onboarding). The target and the card's anchor lift over the
    scrim on .ar-app; the anchor's branches that do not hold the target dim;
    the target gets the accent ring. The card is a child of its anchor, placed
-   per step (`ar-tour-s1` … `-s5`), its arrow a turned square. The Mac only:
-   lib/tour.luau never starts on a touch layout. */
+   per step (`ar-tour-s1` … `-s5`), its arrow a turned square; on a touch
+   layout (`ar-tour-ph`) a child of .ar-app, over the foot row, no arrow. */
 .ar-app.ar-tour { position: relative; }
 .ar-tour-scrim { position: absolute; inset: 0; z-index: 50; background: rgb(from var(--page) r g b / 78%); pointer-events: none; }
 .ar-tour :is(.ar-tour-t, .ar-tour-at) { position: relative; z-index: 51; }
@@ -23,12 +23,9 @@
 .ar-tour-dots > .is-on { width: 16px; background: var(--accent); }
 
 .ar-tour-s1 { right: 22px; bottom: 22px; }
-.ar-tour-s1::before { display: none; }
+.ar-tour-s1::before, .ar-tour-in::before, .ar-tour-ph::before { display: none; }
 .ar-tour-s2 { top: 56px; left: calc(100% + 16px); }
 .ar-tour-s2::before { top: 22px; left: -7px; }
-/* No room beside the open card (lib/tour.luau `inside`): low inside it. */
-.ar-tour-card.ar-tour-in { top: auto; left: auto; bottom: 22px; right: 22px; }
-.ar-tour-in::before { display: none; }
 .ar-tour-s3, .ar-tour-s4, .ar-tour-s5 { bottom: calc(100% + 14px); }
 .ar-tour-s3::before, .ar-tour-s4::before, .ar-tour-s5::before { bottom: -7px; }
 .ar-tour-s3 { left: 0; }
@@ -37,3 +34,7 @@
 .ar-tour-s4::before { right: 60px; }
 .ar-tour-s5 { right: 14px; }
 .ar-tour-s5::before { right: 40px; }
+/* No room beside the open card (lib/tour.luau `inside`): low inside it. A
+   touch layout: over the foot row. Last, over the step rules. */
+.ar-tour-in { top: auto; left: auto; bottom: 22px; right: 22px; }
+.ar-tour-ph { top: auto; left: 8px; right: 8px; bottom: 64px; width: auto; }

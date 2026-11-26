@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.264.0
+
+- **The tour on the phone too** (user, 2026-11-26: "the phone should also
+  get a tour button?", then "the tour isn't meant to be just about keys").
+  On a touch layout the tour runs with tap words: the lane toggle (tap to
+  switch lanes, hold for idle and the agents you left), the open card (tap
+  to jump, its header to fold, hold for more), Find, ＋, and the projects
+  toggle with its hold. The card sits over the foot row, the full width,
+  and rings each control; for the open card the lane is lit, as the card
+  lives in the lane's carousel. The projects toggle's hold has **Show the
+  tour**, above Settings. The tour ends once for every device: if you saw
+  it on the Mac it does not start by itself on the phone.
+- **Checks.** `tests/row.test.luau` checks the hold's rows. Seen in a
+  sandbox in Tern's phone shell at 402 × 874 and on its side (874 × 402):
+  the five steps by taps on Next, Skip tour, the hold's Show the tour, and
+  the Mac layout unchanged after the phone. The phone shell is a Mac window:
+  a real iPhone's touch was not tested. The styles total 253 940 bytes as
+  loaded, 12 bytes inside the 8 KiB margin.
+
 ## Changes in 0.263.1
 
 - **One owner for an idle card's cache line.** 0.262.1 stopped the idle

@@ -10,9 +10,10 @@
 -- hotkeys are yours to change or drop. Simul reads the Mac's Focus itself
 -- since 0.232.0 (lib/mac_focus.luau); this module no longer writes it.
 --
--- Hyper+A outside Tern: read attention.json -> (queue empty or stale: do
--- nothing) -> activate Tern -> wait until it is frontmost -> post the head
--- chord, which the plugin binds to its `attention-head` command.
+-- Hyper+A outside Tern: read attention.json -> (queue empty: do nothing; stale
+-- or missing: carry on) -> activate Tern -> wait until it is frontmost -> post
+-- the head chord, which the plugin binds to its `attention-head` command. When
+-- Tern is not running, or does not come forward, an alert says so.
 -- Hyper+A inside Tern: post the plugin's own `next-attention` chord, which
 -- cycles to the next agent that needs you. The hotkey never has to reach Tern
 -- itself, so it stays bound in every app.
@@ -145,14 +146,16 @@ local function read_state()
   return data
 end
 
--- True when the file says there is nothing to jump to: not live, queue empty,
--- or not rewritten for a while (the window that writes it stopped).
+-- True when the file says there is nothing to jump to: live and its queue
+-- empty, or not live. A file not rewritten for a while (the window that writes
+-- it stopped, or sleeps hidden) says nothing about the queue: it counts as
+-- unknown, like no file, and Tern's own state decides.
 local function nothing_to_do(state)
   if not state then
     return false
   end
   if type(state.at) == "number" and os.time() - state.at > M.config.stale_after then
-    return true
+    return false
   end
   return state.live == false or type(state.queue) ~= "table" or state.queue[1] == nil
 end
@@ -169,6 +172,14 @@ local function stop_poll()
   end
 end
 
+-- Something the operator must know: Tern is not there to take the jump. Not
+-- the same as an empty queue, which is quiet. `source` names the trigger in
+-- the log.
+local function failed(source, text)
+  M.log.w(string.format("%s: %s", tostring(source), text))
+  hs.alert.show("Simul: " .. text)
+end
+
 -- The action behind both the hotkey and the URL. `source` is for the log only.
 function M.go(source)
   if tern_is_frontmost() then
@@ -178,27 +189,12 @@ function M.go(source)
   end
   local state = read_state()
   if nothing_to_do(state) then
-    dbg("%s: queue empty or stale, nothing to do", tostring(source))
+    dbg("%s: queue empty, nothing to do", tostring(source))
     return false
   end
-  local app = tern_app()
-  if not app then
-    dbg("%s: Tern is not running", tostring(source))
-    return false
-  end
-  stop_poll()
-  app:activate()
-  local deadline = hs.timer.secondsSinceEpoch() + M.config.poll_timeout
-  M.poll = hs.timer.doEvery(M.config.poll_interval, function()
-    if tern_is_frontmost() then
-      stop_poll()
-      post(M.config.head)
-    elseif hs.timer.secondsSinceEpoch() >= deadline then
-      stop_poll()
-      dbg("%s: Tern did not become frontmost in time", tostring(source))
-    end
-  end)
-  return true
+  -- A stale or missing file is unknown, not empty: Tern is brought forward and
+  -- its live state decides what the head chord does.
+  return M.send(M.config.head, source)
 end
 
 -- Posts `chord` to Tern, bringing Tern forward first when another app is in
@@ -210,7 +206,7 @@ function M.send(chord, source)
   end
   local app = tern_app()
   if not app then
-    dbg("%s: Tern is not running", tostring(source))
+    failed(source, "Tern is not running")
     return false
   end
   stop_poll()
@@ -222,7 +218,7 @@ function M.send(chord, source)
       post(chord)
     elseif hs.timer.secondsSinceEpoch() >= deadline then
       stop_poll()
-      dbg("%s: Tern did not become frontmost in time", tostring(source))
+      failed(source, "Tern did not come to the front")
     end
   end)
   return true

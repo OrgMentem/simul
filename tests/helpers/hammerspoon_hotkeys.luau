@@ -1,6 +1,7 @@
 -- The module is the hotkeys only (0.232.0): it binds Hyper+A, the URL and
 -- the kanata link, stops them all, and never reads the Mac's Focus files.
 local F = require("./hammerspoon_fake")
+local cases = require("./hammerspoon_cases")
 return function(source)
 	local eq = F.eq
 	local live = '{"schema":2,"live":true,"at":1000}'
@@ -27,4 +28,5 @@ return function(source)
 	eq(f.urls["simul"], nil, "stop unbinds the URL")
 	for _, t in f.timers do eq(t.active, false, "stop ends every timer") end
 	eq(f.M.focus_start, nil, "no Focus writer is left")
+	cases(source)
 end

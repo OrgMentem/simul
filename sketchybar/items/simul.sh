@@ -35,6 +35,8 @@ AR_CLICK='/usr/bin/open -g "hammerspoon://simul"'
 # The plugin keeps a flag while the item is drawn, so it can tell
 # showy-quota about a hidden<->shown change. A fresh item is hidden.
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-shown"
+# And the plugin's note of the last problem it said, so a restart says it again.
+rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-diagnosed"
 
 sketchybar --add event simul_changed
 

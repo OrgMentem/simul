@@ -1,7 +1,11 @@
 #!/bin/bash
 # The bar script (sketchybar/plugins/simul.sh) with a stub `sketchybar`:
-# the pill-shape flag is a private file (mode 600) in a private folder,
-# whatever the umask. Exits non-zero when a check fails.
+# the pill-shape flag and the problem note are private files (mode 600) in a
+# private folder, whatever the umask; a file the bar cannot use (not JSON, not
+# schema 2, not readable) or a missing jq hides the pill and says why once on
+# stderr, with the file's path and how to align export_dir with
+# SIMUL_STATE; a missing file, which export off also leaves, is quiet; a
+# healthy file clears the note. Exits non-zero when a check fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 SCRIPT=sketchybar/plugins/simul.sh
@@ -68,5 +72,105 @@ check "a healthy file says nothing" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$t
 chmod 644 "$SHOWN"; printf 'old|1|0|false' >"$SHOWN"
 bar
 check "a rewritten shown flag is mode 600 again" "$(yes_no '[ "$(mode "$SHOWN")" = 600 ]')" "$(mode "$SHOWN")"
+
+# Not JSON: hidden, said once, with the path and the alignment.
+printf 'not json' >"$state/attention.json"
+bar
+check "not JSON: the pill is hidden" "$(yes_no 'grep -qx "drawing=off" "$tmp/log"')"
+check "not JSON: the flag is gone" "$(yes_no '[ ! -e "$SHOWN" ]')"
+check "not JSON: stderr names the file" "$(yes_no 'grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
+check "not JSON: stderr names SIMUL_STATE and export_dir" "$(yes_no 'grep -q SIMUL_STATE "$tmp/err" && grep -q export_dir "$tmp/err"')"
+check "not JSON: the note is mode 600" "$(yes_no '[ "$(mode "$DIAG")" = 600 ]')" "$(mode "$DIAG" 2>&1)"
+bar
+check "not JSON: the same problem is not said again" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
+
+# A healthy file clears the note, so the problem is said again when it returns.
+good
+bar
+check "a healthy file clears the note" "$(yes_no '[ ! -e "$DIAG" ]')"
+printf 'not json' >"$state/attention.json"
+bar
+check "the problem is said again after a healthy run" "$(yes_no '[ -s "$tmp/err" ]')"
+
+# Another schema.
+printf '{"schema":1,"live":true,"at":%s,"queue":[]}' "$(date +%s)" >"$state/attention.json"
+bar
+check "schema 1: said, with the file" "$(yes_no 'grep -q "schema 2" "$tmp/err" && grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
+printf '[]' >"$state/attention.json"
+rm -f "$DIAG"
+bar
+check "not an object: said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')"
+: >"$state/attention.json"
+rm -f "$DIAG"
+bar
+check "an empty file: said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')"
+
+# The two real shapes of a file that stops exporting: a window writes
+# `queue: null` and `active: null`, the host half omits both. Both are quiet.
+rm -f "$DIAG"
+now=$(date +%s)
+printf '{"schema":2,"live":false,"at":%s,"window":"main","queue":null,"active":null}' "$now" >"$state/attention.json"
+bar
+check "live false with queue null (a window's stop) is quiet" "$(yes_no '[ ! -s "$tmp/err" ] && [ ! -e "$DIAG" ]')" "$(cat "$tmp/err")"
+printf '{"schema":2,"live":false,"at":%s}' "$now" >"$state/attention.json"
+bar
+check "live false with no queue (the host's mark) is quiet" "$(yes_no '[ ! -s "$tmp/err" ] && [ ! -e "$DIAG" ]')" "$(cat "$tmp/err")"
+printf '{"schema":2,"live":true,"at":%s,"queue":null}' "$now" >"$state/attention.json"
+bar
+check "live true with no queue is still a bad file" "$(yes_no 'grep -q "schema 2" "$tmp/err"')"
+# Only `live: false` hides quietly: a missing or non-boolean `live` is a bad file.
+rm -f "$DIAG"
+printf '{"schema":2,"at":%s,"queue":[{"pane":1,"project":"p"}]}' "$now" >"$state/attention.json"
+bar
+check "a file with no live field is a bad file, said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')" "$(cat "$tmp/err")"
+check "a file with no live field hides the pill" "$(yes_no 'grep -qx "drawing=off" "$tmp/log" || [ ! -s "$tmp/log" ]')"
+rm -f "$DIAG"
+printf '{"schema":2,"live":"false","at":%s,"queue":[]}' "$now" >"$state/attention.json"
+bar
+check "a live that is not a boolean is a bad file, said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')" "$(cat "$tmp/err")"
+rm -f "$DIAG"
+printf '{"schema":2,"live":null,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
+bar
+check "a null live is a bad file, said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')" "$(cat "$tmp/err")"
+
+# Healthy empty queue, a file that says live false and a stale file are quiet.
+rm -f "$DIAG"
+now=$(date +%s)
+printf '{"schema":2,"live":true,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
+bar
+check "an empty queue is quiet" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
+printf '{"schema":2,"live":false,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
+bar
+check "live false is quiet" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
+printf '{"schema":2,"live":true,"at":%s,"queue":[{"pane":1,"project":"p"}]}' "$((now - 1000))" >"$state/attention.json"
+bar
+check "a stale file is quiet" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
+
+# No file at all is what export off looks like: quiet.
+rm -f "$state/attention.json" "$DIAG"
+bar
+check "no file is quiet" "$(yes_no '[ ! -s "$tmp/err" ] && [ ! -e "$DIAG" ]')" "$(cat "$tmp/err")"
+
+# A file this user cannot read.
+if [ "$(id -u)" = 0 ]; then
+	echo "skip an unreadable file (root reads everything)"
+else
+	good
+	bar # draws the pill
+	chmod 000 "$state/attention.json"
+	bar
+	check "unreadable: the pill is hidden" "$(yes_no 'grep -qx "drawing=off" "$tmp/log"')"
+	check "unreadable: said with the file" "$(yes_no 'grep -q "cannot read" "$tmp/err" && grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
+	chmod 600 "$state/attention.json"
+fi
+
+# jq in neither place: the pill is hidden, not left as it was, and it is said.
+good
+bar # draws the pill
+TEST_JQ="$tmp/no-jq" TEST_JQ2="$tmp/no-jq-either" bar
+check "no jq: the pill is hidden" "$(yes_no 'grep -qx "drawing=off" "$tmp/log"')"
+check "no jq: said, with the file and the install step" "$(yes_no 'grep -q "jq is not" "$tmp/err" && grep -q "brew install jq" "$tmp/err" && grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
+TEST_JQ="$tmp/no-jq" TEST_JQ2="$tmp/no-jq-either" bar
+check "no jq: said once" "$(yes_no '[ ! -s "$tmp/err" ]')"
 
 [ "$failures" -eq 0 ]

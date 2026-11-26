@@ -45,6 +45,12 @@
 #          STALE_AFTER: the plugin rewrites the file at least every minute, so
 #          an old file means its window stopped. It stays while Tern is the
 #          front app: the pill does not hide while you work in Tern.
+# Broken:  the pill is hidden as for no file, and a line on stderr (SketchyBar's
+#          log) says why, once per problem: jq missing, the file there but not
+#          readable, not JSON, or not schema 2. It names the file and how to
+#          align export_dir with SIMUL_STATE. A missing file is quiet: Simul
+#          may not have written one yet, and a writer in another folder looks
+#          the same.
 #
 # The script triggers `showy_quota_layout` only when the pill appears,
 # disappears or changes width (showy-quota plans its notch split around the
@@ -75,12 +81,14 @@ SB=/opt/homebrew/bin/sketchybar
 [[ -x "$SB" ]] || SB=$(command -v sketchybar) || exit 0
 JQ=/opt/homebrew/bin/jq
 [[ -x "$JQ" ]] || JQ=/usr/bin/jq
-[[ -x "$JQ" ]] || exit 0
 
 FILE="${SIMUL_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul}/attention.json"
 # Holds the pill's shape while it is drawn; the item script clears it when it
 # declares the items.
 SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-shown"
+# Holds the key of the last problem said (see `diagnose`); the item script
+# clears it too, so a restart says a standing problem again.
+DIAG_FLAG="${SHOWN_FLAG%/*}/simul-diagnosed"
 # The app whose name means "Tern is in front": what front_app_switched puts in
 # $INFO and what lsappinfo prints first.
 TERN_APP=Tern
@@ -119,8 +127,15 @@ def until_drop($left; $ttl):
   | if $h <= $line_min then $left
     else $left - ($h - 0.5 - $line_min) * $ttl / ($line_max - $line_min) end;
 (now | floor) as $now
-| if (type != "object") or .schema != 2 or .live != true or ((.at | type) != "number")
-     or ($now - .at > $stale_after) or ((.queue | type) != "array")
+| if (type != "object") or .schema != 2
+  then "invalid"
+  elif (.live | type) != "boolean"
+  then "invalid"
+  elif .live == false
+  then "off"   # a window that stops exporting writes `queue: null`, the host half no queue
+  elif ((.at | type) != "number") or ((.queue | type) != "array")
+  then "invalid"
+  elif $now - .at > $stale_after
   then "off"
   else
     .at as $at | (.active | num) as $active |
@@ -184,17 +199,56 @@ def until_drop($left; $ttl):
   end
 JQ
 
+# Says `text` on stderr (SketchyBar's log) once per `key`; a problem that
+# stands is not said again on every run. `diagnose ok` clears the memory, so a
+# later problem is said again. The pill is hidden meanwhile, as for no file.
+diagnose() {
+    local key=$1 text=${2:-} last=""
+    [[ -e "$DIAG_FLAG" ]] && last=$(<"$DIAG_FLAG")
+    if [[ "$key" == ok ]]; then
+        [[ -z "$last" ]] || rm -f "$DIAG_FLAG"
+        return 0
+    fi
+    [[ "$last" == "$key" ]] && return 0
+    printf 'simul: %s\n' "$text" >&2
+    (umask 077; mkdir -p "${DIAG_FLAG%/*}" && rm -f "$DIAG_FLAG" && printf '%s' "$key" > "$DIAG_FLAG")
+    return 0
+}
+# What to do about a file the bar cannot use: the writer (the Tern plugin) puts
+# it in its `export_dir` setting, else $XDG_STATE_HOME/simul; this script reads
+# $SIMUL_STATE, else the same default.
+ALIGN="the Tern plugin writes it to its export_dir setting (default \${XDG_STATE_HOME:-~/.local/state}/simul) and this script reads \$SIMUL_STATE (default the same): make them name one folder"
+
 out=off
-if [[ -r "$FILE" ]]; then
+if [[ ! -x "$JQ" ]]; then
+    diagnose nojq "jq is not at /opt/homebrew/bin/jq or /usr/bin/jq, so the bar cannot read $FILE: install it (brew install jq)"
+elif [[ -e "$FILE" && ! -r "$FILE" ]]; then
+    diagnose "unreadable:$FILE" "cannot read $FILE (not readable by this user); $ALIGN"
+elif [[ -r "$FILE" ]]; then
     tern_front=false
     [[ "$(front_app)" == "$TERN_APP" ]] && tern_front=true
-    out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
+    if out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
         --arg amber_seen "$AMBER_SEEN" --arg red_seen "$RED_SEEN" --arg dot_seen "$DOT_SEEN" \
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
         --argjson tern_front "$tern_front" \
-        "$PROGRAM" "$FILE" 2>/dev/null) || out=off
+        "$PROGRAM" "$FILE" 2>&1); then
+        case "${out%%$'\n'*}" in
+        on | off) diagnose ok ;;
+        *)
+            # "invalid" (not an object, schema other than 2, no `at` or `queue`)
+            # or nothing at all (an empty file).
+            diagnose "invalid:$FILE" "$FILE is not an attention.json of schema 2 (update the Tern plugin or this script, or $ALIGN)"
+            out=off
+            ;;
+        esac
+    else
+        diagnose "parse:$FILE" "jq cannot read $FILE: $(printf '%s' "$out" | head -n 1); $ALIGN"
+        out=off
+    fi
+else
+    diagnose ok
 fi
 
 mode=off shape="" args=()

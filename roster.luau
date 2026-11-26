@@ -6970,11 +6970,6 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
-		-- While the first-run tour runs it has the keys (lib/tour.luau).
-		if require("./lib/tour").key(roster.ui, key) then
-			cx:render()
-			return true
-		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
 		if type(key) == "table" and key.name == "escape"
 			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
@@ -7023,6 +7018,13 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
+		-- While its card shows, the first-run tour has the plain keys the
+		-- popovers, the cold choices and a marked request's pop-out above did
+		-- not take (lib/tour.luau).
+		if require("./lib/tour").key(roster.ui, key) then
+			cx:render()
+			return true
+		end
 		-- ⌘Z takes the newest held close back too, while no field has the keys
 		-- (a field's ⌘Z stays its own undo); `u` goes through Route.key.
 		if type(key) == "table" and key.name == "z" and key.meta == true and key.shift ~= true and key.ctrl ~= true and key.alt ~= true
@@ -7040,7 +7042,7 @@ tern.block.define("roster", {
 			return false
 		end
 		-- Each dock hint in sight for this key counts a use (lib/hints.luau).
-		if roster.settings.key_hints == "learn" then
+		if roster.settings.key_hints == "learn" and not roster.ui.return_touch then
 			require("./lib/hints").learn(tern, Dock.shown(key_ctx), key, "learn")
 		end
 		-- The projects view's hidden cursor line shows, in sight, before a key

@@ -93,17 +93,19 @@ local function live(ui: any, s: State): boolean
 end
 
 -- Whether nothing else holds the roster: the tour waits while a sheet, a
--- form, find, a field, a project's page, the view menu or a popover is up,
--- and outside the agents view. It never closes them: a form restored after
--- a reload keeps its text (review of 0.262.0).
+-- form, find, a field, a project's page, the view menu, a popover or a
+-- marked request's pop-out is up, and outside the agents view. It never
+-- closes them: a form restored after a reload keeps its text (review of
+-- 0.262.0). The cold choices take their keys before it (roster.luau).
 local function free(ui: any): boolean
 	return ui.view == "agents" and ui.sheet == nil and ui.search_open ~= true and ui.editing == nil
-		and ui.page == nil and ui.layers_open ~= true and ui.leaving == nil and Pop.open_kind(ui) == nil
+		and ui.page == nil and ui.layers_open ~= true and ui.leaving == nil and ui.ask_pop == nil
+		and Pop.open_kind(ui) == nil
 end
 
--- Start over: from the first step, whatever kv says.
+-- Start over: from the first step in this roster, whatever kv says; other
+-- windows that saw it keep it ended.
 function Tour.restart(ui: any)
-	pcall(Kv.shared, tern, Tour.KEY, nil)
 	states[ui] = { step = 1, on = true, placed = 0, forced = true, drawn = false }
 end
 
@@ -232,14 +234,16 @@ local function path(node: any, target: any): boolean
 	return false
 end
 
-local function card(s: State, mode: string?): any
+-- `inside`: no room beside the open card (Needs you alone fills the lanes,
+-- or there is no such lane): the card sits low inside its anchor.
+local function card(s: State, mode: string?, inside: boolean): any
 	local all = steps(mode)
 	local step = all[s.step]
 	local dots: { any } = {}
 	for i = 1, #all do
 		table.insert(dots, U.el("span", { key = "d" .. i, class = if i == s.step then "is-on" else nil }))
 	end
-	return U.div("ar-tour-card ar-tour-s" .. s.step, {
+	return U.div("ar-tour-card ar-tour-s" .. s.step .. (if inside then " ar-tour-in" else ""), {
 		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end") }, "top"),
 		body(step.body),
 		U.div("ar-tour-foot", {
@@ -280,7 +284,7 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	app.c = app.c or {}
 	table.insert(app.c, U.div("ar-tour-scrim", {}, "tour-scrim"))
 	anchor.c = anchor.c or {}
-	table.insert(anchor.c, card(s, mode))
+	table.insert(anchor.c, card(s, mode, s.step == 2 and (needs == nil or has(lanes, "n-1"))))
 	s.drawn = true
 end
 

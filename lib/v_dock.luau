@@ -85,7 +85,9 @@ local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean):
 	return U.el("div", { class = "ar-hint" .. low, key = "h" .. index }, children)
 end
 
-type Entry = { row: Keys.Key, index: number, click_only: boolean }
+-- `caps`: the hint shows its key (not the send button outside the editor,
+-- where ⌘⏎ does not work, nor `?` from the areas panel, where it types).
+type Entry = { row: Keys.Key, index: number, caps: boolean }
 
 -- The hints the dock draws for `ctx`, in order.
 local function entries(ctx: C.ViewCtx, state: any): { Entry }
@@ -103,7 +105,7 @@ local function entries(ctx: C.ViewCtx, state: any): { Entry }
 			if row.act == "sheet-confirm" and (sheet.kind ~= "restart" or #(Route.extra(sheet).targets or {}) > 0) then continue end
 		end
 		if Hints.keep(row, mode, counts) then
-			table.insert(out, { row = row, index = index, click_only = false })
+			table.insert(out, { row = row, index = index, caps = not (row.act == "send" and not state.editing) })
 		end
 	end
 	if Route.holds(state, "focus-panel") then
@@ -112,7 +114,7 @@ local function entries(ctx: C.ViewCtx, state: any): { Entry }
 		for index, row in Keys do
 			if row.act == "sheet-keys" then
 				if Hints.keep(row, mode, counts) then
-					table.insert(out, { row = row, index = index, click_only = true })
+					table.insert(out, { row = row, index = index, caps = false })
 				end
 				break
 			end
@@ -121,18 +123,14 @@ local function entries(ctx: C.ViewCtx, state: any): { Entry }
 	return out
 end
 
-local function narrow(ctx: C.ViewCtx): boolean
-	return string.find(C.pane_class((C.desk(ctx.ui))), "pw-1100", 1, true) ~= nil
-end
-
--- The KEYS rows whose hint the dock shows now, with a key cap and in sight
+-- The KEYS rows whose hint the dock shows now with its key cap, in sight
 -- (not `is-low` in a pane of 1100 px or less): the ones a key press teaches
 -- (lib/hints.luau `learn`).
 function Dock.shown(ctx: C.ViewCtx): { Keys.Key }
 	local out: { Keys.Key } = {}
-	local small = narrow(ctx)
+	local small = string.find(C.pane_class((C.desk(ctx.ui))), "pw-1100", 1, true) ~= nil
 	for _, e in entries(ctx, Route.state(ctx)) do
-		if not e.click_only and not (small and is_low(e.row)) then
+		if e.caps and not (small and is_low(e.row)) then
 			table.insert(out, e.row)
 		end
 	end
@@ -143,16 +141,12 @@ end
 function Dock.render(ctx: C.ViewCtx): any
 	local state = Route.state(ctx)
 	local hints: { any } = {}
-	local seen = 0
-	local small = narrow(ctx)
+	local high = false
 	for _, e in entries(ctx, state) do
 		local row = e.row
-		local caps = not e.click_only and not (row.act == "send" and not state.editing)
 		local save = row.act == "sheet-change" and state.field == "quick"
-		table.insert(hints, hint(row, e.index, caps, save))
-		if not (small and is_low(row)) then
-			seen += 1
-		end
+		table.insert(hints, hint(row, e.index, e.caps, save))
+		high = high or not is_low(row)
 	end
 	local notice = live_notice(ctx)
 	local children: { any } = {}
@@ -161,9 +155,10 @@ function Dock.render(ctx: C.ViewCtx): any
 	end
 	table.insert(children, U.div("ar-fill", nil, "fill"))
 	table.insert(children, U.div("ar-hints", hints, "hints"))
-	-- No hint in sight and no notice: the dock folds away.
+	-- No hint and no notice: the dock folds away; with only `is-low` hints
+	-- (`is-low-only`) it folds where CSS hides them (sheets.css, 1100 px).
 	local class = (if notice ~= nil then "ar-dock has-notice" else "ar-dock") .. C.pane_class((C.desk(ctx.ui)))
-		.. (if seen == 0 and notice == nil then " is-folded" else "")
+		.. (if notice ~= nil then "" elseif #hints == 0 then " is-folded" elseif not high then " is-low-only" else "")
 		.. (if require("./tour").dims(ctx.ui) then " is-toured" else "")
 	local bar = U.div(class, children, "bar")
 	return U.node("col", nil, { bar })

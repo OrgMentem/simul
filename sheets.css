@@ -508,7 +508,8 @@
 	.ar-hints {
 		gap: 12px;
 	}
-	.ar-hint.is-low {
+	.ar-hint.is-low,
+	.ar-dock.is-low-only {
 		display: none;
 	}
 }

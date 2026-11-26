@@ -26,9 +26,9 @@
 .ar-tour-s1::before { display: none; }
 .ar-tour-s2 { top: 56px; left: calc(100% + 16px); }
 .ar-tour-s2::before { top: 22px; left: -7px; }
-/* Needs you alone fills the lanes: the card sits inside it, low. */
-.n-1 .ar-tour-s2 { top: auto; left: auto; bottom: 22px; right: 22px; }
-.n-1 .ar-tour-s2::before { display: none; }
+/* No room beside the open card (lib/tour.luau `inside`): low inside it. */
+.ar-tour-card.ar-tour-in { top: auto; left: auto; bottom: 22px; right: 22px; }
+.ar-tour-in::before { display: none; }
 .ar-tour-s3, .ar-tour-s4, .ar-tour-s5 { bottom: calc(100% + 14px); }
 .ar-tour-s3::before, .ar-tour-s4::before, .ar-tour-s5::before { bottom: -7px; }
 .ar-tour-s3 { left: 0; }

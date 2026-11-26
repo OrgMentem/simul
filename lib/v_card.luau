@@ -1387,15 +1387,15 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- "when the input field is active, hide the quick response buttons");
 	-- ⌃1–⌃4 still send them.
 	-- What the turn asks, over the bar and the field (lib/v_asks.luau). The
-	-- quick row ends with an ask button that counts the open requests; a
-	-- phone shows it in place of the folded tray's row (quick.css).
-	local asks = VAsks.open_count(ctx, agent)
+	-- quick row ends with the ask button, the row's one control that opens a
+	-- picker: the tray, or one marked "which of these"'s pop-out (quick.css).
+	local ask = VAsks.ask_button(ctx, agent)
 	local quick: any? = nil
 	if ctx.ui.editing ~= agent.pane then
 		-- The quick actions whose states hold (lib/v_quick.luau).
 		local draft = ctx.ui.drafts[tostring(agent.pane)]
 		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
-		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, asks)
+		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, ask)
 	end
 	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then

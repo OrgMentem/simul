@@ -271,19 +271,31 @@ check("tray: none for one request marked in the reply, the bar's yes answers it"
 local beside = table.clone(agent)
 beside.reason = table.clone(agent.reason)
 beside.reason.requests = { agent.reason.requests[1], agent.reason.requests[3], agent.reason.requests[4] }
-check("tray: none for one ask beside steps, and no ask button: the bar answers it", VAsks.tray(ctx, beside) == nil and VAsks.open_count(ctx, beside) == nil)
-check("open_count: the asks not answered, never the steps", VAsks.open_count(ctx, agent) == 1)
+check("tray: none for one ask beside steps, and no ask button: the bar answers it", VAsks.tray(ctx, beside) == nil and VAsks.ask_button(ctx, beside) == nil)
+check("ask button: counts the asks not answered, never the steps, and folds the tray", (function()
+	local b = VAsks.ask_button(ctx, agent)
+	return b ~= nil and b.open == 1 and b.act == "ask-tray=7" and b.label == "1 question open"
+end)())
 do
-	-- One "which of these" the reply does not mark: its Pick some… opens the
+	-- One "which of these" the reply does not mark: the ask button opens the
 	-- tray, its only home.
 	local unmarked = table.clone(agent)
 	unmarked.reason = { kind = "asks", source = "classifier", requests = {
 		{ quote = "Not in the reply.", kind = "decide", need = "choose the items", only_user = true, answer = "several", options = { "A", "B" } },
 	} }
-	Asks.act(ctx.ui, unmarked, "ask-show", "7", "", TEXT)
+	local b = VAsks.ask_button(ctx, unmarked)
+	Asks.act(ctx.ui, unmarked, "ask-tray", "7", "", TEXT)
 	local shown = VAsks.tray(ctx, unmarked)
-	check("tray: one ask the reply does not mark keeps the tray, with its toggles", shown ~= nil and not Fake.has_class(shown, "is-folded")
-		and Fake.by_key(shown, "o1") ~= nil and VAsks.open_count(ctx, unmarked) == 1)
+	check("tray: one ask the reply does not mark keeps the tray, with its toggles, and the ask button opens it", shown ~= nil and not Fake.has_class(shown, "is-folded")
+		and Fake.by_key(shown, "o1") ~= nil and b ~= nil and b.open == 1 and b.act == "ask-tray=7" and b.label == "Pick the items")
+	-- The same ask marked in the reply: no tray, the ask button opens its pop-out.
+	local marked = table.clone(agent)
+	marked.reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = REPLACE, kind = "decide", need = "choose the items", only_user = true, answer = "several", options = { "A", "B" } },
+	} }
+	local mb = VAsks.ask_button(ctx, marked)
+	check("ask button: one marked which of these has no tray, and the button opens its pop-out", VAsks.tray(ctx, marked) == nil
+		and mb ~= nil and mb.open == 1 and mb.act == "ask-open=7:1" and mb.label == "Pick the items")
 end
 ctx.ui.ask_pop = { pane = 7, n = 2, turn = "an older turn" }
 check("popover: none for another turn's request", VAsks.popover(ctx, agent, "main.app.a7") == nil)

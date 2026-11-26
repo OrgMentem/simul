@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.257.0
+
+- **The ask button is the row's one picker; "Pick some…" is gone**
+  (user, 2026-11-26). A turn whose one ask was "which of these" put
+  "Pick some…" at the left of the quick row; any other turn with a tray
+  put the round ask button at its right end. Which one you got hung on
+  whether the reply marked the ask, which the card does not show, and an
+  unmarked "which of these" got both, opening the same tray. Now every
+  button left of the ask button sends, and the ask button alone opens
+  something: the tray, or, for one marked "which of these" (which has no
+  tray), its mark's pop-out. Its face counts the open asks; for one
+  "which of these" its title reads "Pick the items" (`VAsks.ask_button`,
+  which replaces `VAsks.open_count`). The `ask-show` act went with it.
+
 ## Changes in 0.256.0
 
 - **A crew member's reply to its lead is not classified** (user,

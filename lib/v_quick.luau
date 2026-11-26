@@ -43,12 +43,12 @@ end
 -- send is on its way or just went, `state` its draft's state (lib/v_card.luau
 -- quiet_send): its button pulses on the way, holds a clock while omp queues
 -- it, and flashes once when the agent has it, as the field's arrow does.
--- `asks`: the open requests of a card with an ask tray; a round button with
--- that count as its face (a check once all are answered) sits over the
--- row's right end, and the replies scroll under it. A tap folds the tray
--- open or shut. Only a phone shows it, in place of the folded tray's row
--- (quick.css; user, 2026-11-14, prototype askpin A/5).
-function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?, asks: number?): any?
+-- `ask`: the ask button (lib/v_asks.luau ask_button), the row's one control
+-- that opens a picker: a round button with the open asks' count as its face
+-- (a check once all are answered) sits over the row's right end, and the
+-- replies scroll under it. Every button left of it sends (quick.css; user,
+-- 2026-11-14, prototype askpin A/5, and 2026-11-26).
+function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?, ask: { open: number, act: string, label: string }?): any?
 	local actions = ctx.settings.actions or {}
 	local working = agent.state == "working"
 	local items = Quick.items(actions, agent, Quick.no_plain(agent))
@@ -58,17 +58,18 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 	-- user, 2026-11-15, design A): its options lead the row, each sends its
 	-- own words; a phone shows only the agent's label of each ("★ 1", "2")
 	-- when every option has one (cards.css), since the reply's list says what
-	-- each is. "which of these" gets "pick some…", which opens its toggles.
+	-- each is. "which of these" takes more than one tap, so the ask button
+	-- answers it (lib/v_asks.luau ask_button), not the bar.
 	-- Quick.items leaves "you decide" and "advise me" out when the agent
 	-- recommends an option: the starred option says the same, by name. The
 	-- bar answers the turn's one ask, whatever steps stand beside it
 	-- (0.186.0, lib/asks.luau Asks.asks).
 	local asked = Asks.asks(Asks.items(agent))
-	local one = if #asked == 1 and not working and asked[1].options ~= nil and (asked[1].answer == "choice" or asked[1].answer == "several") then asked[1] else nil
+	local one = if #asked == 1 and not working and asked[1].options ~= nil and asked[1].answer == "choice" then asked[1] else nil
 	if one ~= nil then
 		local it = one :: Asks.Item
-		-- The star, its edge and "Pick some…" take the request's palette
-		-- tone (quick.css, cards.css), as its mark does.
+		-- The star and its edge take the request's palette tone (quick.css,
+		-- cards.css), as its mark does.
 		local tone = " is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group)
 		local tagged = true
 		for _, o in it.options :: { string } do
@@ -76,7 +77,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 				tagged = false
 			end
 		end
-		local function opt_button(k: number, o: string): any
+		for k, o in it.options :: { string } do
 			local kids: { any } = {}
 			if it.rec == k then
 				table.insert(kids, U.rec_star())
@@ -90,28 +91,14 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			else
 				table.insert(kids, U.text("ar-quick-l ar-ao-l", o, "l"))
 			end
-			return U.el("button", {
+			table.insert(buttons, U.el("button", {
 				key = "o" .. k,
 				class = "ar-quick ar-ao-q" .. (if it.rec == k then " is-rec" .. tone else "") .. (if tagged then " is-tagged" else ""),
 				title = "Sends: " .. o .. (if it.rec == k then " · the agent recommends it" else ""),
 				-- The pick it was drawn for: a tap that comes after the card
 				-- asks another sends nothing (roster.luau `quick-opt`).
 				actions = { click = string.format("quick-opt=%d:%d:%s", agent.pane, k, Asks.pick_key(it, k) or "") },
-			}, kids)
-		end
-		if it.answer == "choice" then
-			for k, o in it.options :: { string } do
-				table.insert(buttons, opt_button(k, o))
-			end
-		elseif Asks.on(ctx.settings) then
-			-- Marked in the reply: its pop-out; else the tray, which lists it.
-			local act = if require("./v_asks").has_mark(ctx, agent, it.n) then string.format("ask-open=%d:%d", agent.pane, it.n) else "ask-show=" .. agent.pane
-			table.insert(buttons, U.el("button", {
-				key = "choose",
-				class = "ar-quick ar-ao-choose" .. tone,
-				title = "Show the items to pick",
-				actions = { click = act },
-			}, { U.text("ar-quick-l", "Pick some…", "l") }))
+			}, kids))
 		end
 	end
 	-- One sign-in: "done" says you signed in, sent at once, only while the
@@ -152,24 +139,23 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			actions = { click = string.format("quick=%d:%d", agent.pane, it.n) },
 		}, kids))
 	end
-	if #buttons == 0 and asks == nil then
+	if #buttons == 0 and ask == nil then
 		return nil
 	end
 	local kids: { any } = { U.div("ar-qa-scroll", buttons, "s") }
-	if asks ~= nil then
-		local label = if asks == 1 then "1 question open" else asks .. " questions open"
+	if ask ~= nil then
 		table.insert(kids, U.el("button", {
 			key = "asks",
 			-- The asks' palette tone, as their marks (lib/v_asks.luau).
 			class = "ar-quick ar-qa-asks is-t-" .. Palette.tone(ctx.settings.palette, "asks", "decide"),
-			title = label,
-			attrs = { ["aria-label"] = label },
-			actions = { click = "ask-tray=" .. agent.pane },
+			title = ask.label,
+			attrs = { ["aria-label"] = ask.label },
+			actions = { click = ask.act },
 		}, {
-			if asks > 0 then U.text("ar-qa-asks-c", tostring(asks), "c") else U.icon("check"),
+			if ask.open > 0 then U.text("ar-qa-asks-c", tostring(ask.open), "c") else U.icon("check"),
 		}))
 	end
-	local class = "ar-quicks ar-qa-row" .. (if working then " is-steers" else "") .. (if asks ~= nil then " has-asks" else "") .. (if #buttons == 0 then " is-asks-only" else "")
+	local class = "ar-quicks ar-qa-row" .. (if working then " is-steers" else "") .. (if ask ~= nil then " has-asks" else "") .. (if #buttons == 0 then " is-asks-only" else "")
 	return U.div(class, kids, "quick")
 end
 

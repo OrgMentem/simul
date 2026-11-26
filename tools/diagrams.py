@@ -331,7 +331,7 @@ def quick() -> Diagram:
     d = Diagram("quick", 736, 524, "Which quick replies appear?",
                 "On a classified turn, count only the asks. Steps and waits do not count.",
                 "With no asks, use keep going. With several asks, use the ask tray. A single ask gets replies that fit the request. "
-                "A single choice sends immediately. Pick some lets you review several choices before sending. "
+                "A single choice sends immediately. For several choices, the round ask button opens the toggles; review them before sending. "
                 "Phrase rules, failures and working agents have their own quick replies.")
     d.box(32, 92, 212, 62, "card", "No asks", ["Use keep going."])
     d.box(32, 166, 212, 62, "ask", "One ask", ["Find the request at right."])
@@ -342,7 +342,7 @@ def quick() -> Diagram:
         "",
         "!Pick one: choose an item to send its words now.",
         "No recommendation? Try you decide or advise me.",
-        "!Pick several: open Pick some… and select items.",
+        "!Pick several: the round ask button opens the toggles.",
         "Review your draft before sending.",
         "",
         "!Open question: type in the reply field.",

@@ -1038,11 +1038,6 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		st.folded, st.auto = not hidden, nil
 	elseif act == "ask-quote" then
 		st.quote = if st.quote == n then nil else n
-	elseif act == "ask-show" then
-		-- Shows the tray on every screen (a phone hides it while it is
-		-- folded or a mark unfolded it): the quick row's "pick some…" for a
-		-- request the reply does not mark.
-		st.folded, st.auto = false, nil
 	elseif act == "ask-pick" and n ~= nil then
 		local id = string.match(value or "", "^%d+:%d+:(%w+)$")
 		local it = items[n]

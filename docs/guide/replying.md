@@ -185,13 +185,14 @@ The card says `omp continues` when work resumes. **After the turn** queues it in
 
 On a classified turn, one ask gets the buttons below, even if the reply also contains steps.
 With only steps or waits, the bar offers **keep going**. With multiple asks, use the ask tray instead of **yes** or **no**.
+Every button on the bar sends. The round ask button at its right end is the only one that opens a picker: the ask tray, or the pop-out of a marked request. Its face counts the open asks.
 
 | One ask | What the bar offers |
 | --- | --- |
 | Yes or no | **yes**, **no**. |
 | Pick one option | Each option sends its own words immediately. A star marks the recommendation. With no recommendation, the bar also offers **you decide** and **advise me**. |
 | Pick one, no options listed | **you decide**, **advise me**. |
-| Pick several | **Pick some…** opens the toggles; review the draft before sending. |
+| Pick several | The round ask button opens the toggles; review the draft before sending. |
 | Open question | Type in the field. Its hint tells you what the agent asks. |
 | Sign-in | **done** sends “Done, I signed in.” immediately. |
 

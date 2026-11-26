@@ -402,9 +402,9 @@ end
 
 -- The asks a card's tray lists and how many are answered; no items when
 -- the card has no tray: the turn asks nothing, its one ask is marked in the
--- reply (the bar answers it, lib/v_quick.luau; a step never counts), or the
--- marks are off. One ask the reply does not mark keeps the tray, the home
--- of its answers (its "Pick some…").
+-- reply (the bar or the mark's pop-out answers it; a step never counts), or
+-- the marks are off. One ask the reply does not mark keeps the tray, the
+-- home of its answers.
 local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item }, number, { [number]: boolean }, { [number]: string }, { [number]: string })
 	if not VAsks.active(ctx, agent) then
 		return nil, {}, 0, {}, {}, {}
@@ -427,12 +427,34 @@ local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item },
 	return layout, items, done, answered, picks, typed
 end
 
--- The asks not answered yet, for the quick row's ask button (on every
--- screen the button opens and folds the tray; user, 2026-11-17); nil when
--- the card has no tray.
-function VAsks.open_count(ctx: C.ViewCtx, agent: C.Agent): number?
+-- The quick row's ask button (lib/v_quick.luau): the one control on the row
+-- that opens a picker, so every button left of it sends (user, 2026-11-26:
+-- the bar's "Pick some…" went into it). With a tray it counts the asks not
+-- answered yet and opens or folds the tray (on every screen; user,
+-- 2026-11-17). With none, one "which of these" the reply marks gets it too,
+-- and a tap opens that mark's pop-out. Nil otherwise: the bar answers the
+-- turn. `label` names it for the title and screen readers.
+export type AskButton = { open: number, act: string, label: string }
+function VAsks.ask_button(ctx: C.ViewCtx, agent: C.Agent): AskButton?
 	local _, items, done = tray_items(ctx, agent)
-	return if #items > 0 then #items - done else nil
+	local act = "ask-tray=" .. agent.pane
+	if #items == 0 then
+		local layout, all = layout_of(ctx, agent)
+		local asked = Asks.asks(all)
+		local it = asked[1]
+		if layout == nil or #asked ~= 1 or it.answer ~= "several" or it.options == nil or layout.paths[it.n] == nil then
+			return nil
+		end
+		local picks, typed = Asks.read(all, field_of(ctx, agent))
+		items, done = asked, if Asks.answered(picks, typed)[it.n] then 1 else 0
+		act = string.format("ask-open=%d:%d", agent.pane, it.n)
+	end
+	local open = #items - done
+	local pick = #items == 1 and items[1].answer == "several" and items[1].options ~= nil
+	local label: string = if pick then (if open > 0 then "Pick the items" else "Items picked")
+		elseif open == 1 then "1 question open"
+		else open .. " questions open"
+	return { open = open, act = act, label = label }
 end
 
 -- The tray: a speech bubble over the quick row whose tail points at the ask

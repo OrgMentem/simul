@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.258.3
+
+- **"Desktop", not "Mac", where a setting means any computer** (user,
+  2026-11-26: "uses 'Mac' but i dont see why simul isnt cross-platform").
+  The active card's first line is **Desktop**: it applies wherever Tern
+  is not its phone client (`html.tn-phone`), not only on macOS. The Return
+  key's Auto hint says what it reads, the pane's size ("sends in a large
+  pane, adds a line on the phone or in a small pane"). Text that names a
+  macOS feature still says Mac: the Focus, Universal Clipboard.
+
 ## Changes in 0.258.2
 
 - **A tap on an open crew card's header closes it** (user, 2026-11-26:

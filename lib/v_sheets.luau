@@ -37,7 +37,7 @@ local Sheets = {}
 -- drawn over the row; `of`: the device a choice is for, named beside its
 -- segments; `joined`: the row is the next device's line of the setting
 -- above (label and hint drawn once, on that row; user, 2026-11-26: the
--- active card's Mac and phone rows "reunited under one").
+-- active card's desktop and phone rows "reunited under one").
 export type Setting = { name: string, label: string, hint: string, default: boolean | string, page: number, head: string?, of: string?, joined: boolean? }
 
 -- The tabs (0.244.0; user, 2026-11-25, on the settings refactor: "should
@@ -64,7 +64,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a dismissed card's rail pip and the idle count turn red", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards at the alert", hint = "A dismissed card whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay", page = 1 },
 	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal", page = 3 },
-	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades. A narrow Mac window uses the Mac's", default = "ring", page = 3, of = "Mac" },
+	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades. A narrow desktop window uses the desktop's", default = "ring", page = 3, of = "Desktop" },
 	{ name = "active_card_phone", label = "Active card on the phone", hint = "How the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
 	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false, page = 3 },
 	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false, page = 3 },
@@ -74,7 +74,7 @@ Sheets.SETTINGS = {
 	{ name = "classify_model", label = "Classifier model", hint = "The model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model, page = 2 },
 	{ name = "ask_marks", label = "Mark what the agent asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true, page = 2 },
 	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you; needs the classifier", default = false, page = 2 },
-	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto", page = 2 },
+	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends in a large pane, adds a line on the phone or in a small pane", default = "auto", page = 2 },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {

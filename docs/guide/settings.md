@@ -33,7 +33,7 @@ With this choice, Simul in the unfocused pane of a split shows no banner of its 
 | Classifier model | `@smol` | Chooses an omp role or model to read finished turns. Choose **off** for phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
 | Mark what the agent asks | On | Marks requests on the open card. Tap a mark to answer it. Marks need the classifier. See [Reply to an agent](replying.md). |
 | Dismiss reports by themselves (experimental) | Off | Moves a finished turn to idle if the classifier finds no request. It can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
-| Return key | Auto | **Auto** sends in a large Mac pane and adds a line on the phone or in a small Mac pane. Choose **Send** or **New line** to use the same action everywhere. |
+| Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. Choose **Send** or **New line** to use the same action everywhere. |
 
 ### Cold cache
 
@@ -68,7 +68,7 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
-| Active card | Mac: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the Mac and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. A Mac window, even a narrow one, uses the Mac line. See [The Agents view](agents-view.md). |
+| Active card | Desktop: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the desktop and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. A desktop window, even a narrow one, uses the desktop line. See [The Agents view](agents-view.md). |
 | Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
 | List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
 

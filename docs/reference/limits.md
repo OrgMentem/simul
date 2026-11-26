@@ -132,4 +132,4 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 - Use only one Simul pane per window.
 - Hiding the phone's top bar needs Tern 0.9.14 or newer. A Tern update can bring it back, leave a gap or cover Simul.
-- The phone line of **Active card** follows the device, not the window size. A narrow Mac window uses the phone layout but keeps the Mac line. It was checked in Tern's phone client on the Mac, not yet on an iPhone.
+- The phone line of **Active card** follows the device, not the window size. A narrow desktop window uses the phone layout but keeps the desktop line. It was checked in Tern's phone client on a Mac, not yet on an iPhone.

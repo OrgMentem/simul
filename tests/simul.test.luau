@@ -1158,6 +1158,13 @@ do
 	check("an unlinked agent is ambiguous when the newest transcript is another agent's", taken[1] == nil and taken[2].via == "ambiguous")
 	local older = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/older.jsonl" }, newest)
 	check("an unlinked agent whose directory's newest transcript is free gets it", older[2].via == "cwd" and older[2].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
+	-- A parked omp that no window reports (`window.luau` report_omp leaves it out) and that Tern
+	-- still links exactly: its transcript is not the unlinked agent's.
+	local parked = cache.fallback({ { pane = 1, cwd = "/a" } }, { [9] = "/s/a/2026-10-15T00-00-00-000Z_x.jsonl" }, newest)
+	check("an unlinked agent is ambiguous when the newest transcript is a pane's the windows did not report", parked[1].via == "ambiguous" and parked[1].path == nil)
+	local parked_older = cache.fallback({ { pane = 1, cwd = "/a" } }, { [9] = "/s/a/older.jsonl" }, newest)
+	check("an exact link of a pane not reported, to another transcript, leaves the match alone", parked_older[1].via == "cwd" and parked_older[1].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
+	check("an exact link of a pane not reported does not count as an unlinked agent", parked_older[9] == nil)
 	check("a directory with no transcript gives no entry", next(cache.fallback({ { pane = 1, cwd = "/nowhere" } }, {}, newest)) == nil)
 	-- What the window does with such a match: unknown, so amber and never red.
 	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }

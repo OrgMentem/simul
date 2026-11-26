@@ -667,7 +667,8 @@ function cache.slugs(cwd: string, home: string?): { string }
 end
 
 -- The transcript of each omp pane that Tern names none for (`exact`: pane to
--- path). `panes` lists every omp pane with its directory; `newest(cwd)` is the
+-- path, for every pane Tern names one for, `panes` or not). `panes` lists every
+-- omp pane the windows reported with its directory; `newest(cwd)` is the
 -- newest transcript path of that directory, or nil. An unlinked pane gets
 -- that path ("cwd") only when it is the one unlinked pane of its directory and
 -- the path is not another pane's exact transcript; otherwise the match is
@@ -679,13 +680,15 @@ function cache.fallback(
 	newest: (cwd: string) -> string?
 ): { [number]: { via: string, path: string? } }
 	local unlinked: { [string]: number } = {}
+	-- Every exact path is some pane's: also one of a pane `panes` leaves out (a
+	-- parked omp, which no window reports, that Tern still links exactly).
 	local taken: { [string]: boolean } = {}
+	for _, path in exact do
+		taken[path] = true
+	end
 	for _, row in panes do
-		local path = exact[row.pane]
-		if path == nil then
+		if exact[row.pane] == nil then
 			unlinked[row.cwd] = (unlinked[row.cwd] or 0) + 1
-		else
-			taken[path] = true
 		end
 	end
 	local out: { [number]: { via: string, path: string? } } = {}

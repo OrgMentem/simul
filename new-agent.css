@@ -429,8 +429,8 @@
 	color: var(--t3);
 }
 & .ar-naf-next.is-on {
-	background: var(--accent);
-	color: var(--ar-surface);
+	background: var(--accent-fill);
+	color: var(--on-accent, white);
 }
 }
 .ar-app .ar-naf-next > .sf-icon { width: 16px; height: 16px; }
@@ -646,7 +646,7 @@
 }
 & .ar-naf-opt.is-on {
 	border-color: transparent;
-	background: var(--ar-primary);
+	background: var(--ar-tint);
 	color: var(--sf-c-accent);
 }
 }
@@ -737,12 +737,12 @@
 	height: 34px;
 	padding: 0;
 	border-radius: 17px;
-	background: var(--accent);
+	background: var(--accent-fill);
 }
 & .ar-naf-send .sf-icon {
 	width: 16px;
 	height: 16px;
-	color: var(--ar-surface);
+	color: var(--on-accent, white);
 }
 & .ar-naf-send.is-off {
 	background: color-mix(in srgb, var(--t1) 12%, transparent);

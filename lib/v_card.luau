@@ -660,7 +660,9 @@ end
 -- Own answers stay visible. A note editor covers its pencil while closed;
 -- ask.<key>.target.editor keeps the tap focus while omp changes its step.
 -- The open field's outcome sits above it, as the reply field's does.
-local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?): any
+-- `quiet`: a form's field, whose Next or Submit is the card's one primary
+-- (kit C6), so its own send is a plain button.
+local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?, quiet: boolean?): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local editing = active and ctx.ui.editing == agent.pane
 	local note = string.match(key, "^note%d+$") ~= nil
@@ -674,7 +676,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
-			class = if busy then "is-primary is-off" else "is-primary",
+			class = (if quiet then "" else "is-primary") .. (if busy then " is-off" else ""),
 			caps = Card.key("send", "editor", ctx),
 		}))
 	end
@@ -787,14 +789,14 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			-- Each option's pencil opens its note, as a plain ask's row does
 			-- (the phone has no `n`: user, 2026-11-13); the card keeps it.
 			local noting = open_key == "note" .. n and Model.answer_input_group(ctx.ui, agent) == fi
-			table.insert(group, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", noting, note, row))
+			table.insert(group, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", noting, note, row, true))
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then
-			local node = dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "Your answer") .. "…", open_key == key, field.value)
+			local node = dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "Your answer") .. "…", open_key == key, field.value, nil, true)
 			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
 		elseif field.other then
-			local node = dialog_field(ctx, agent, key, "Your own answer…", open_key == key, field.own)
+			local node = dialog_field(ctx, agent, key, "Your own answer…", open_key == key, field.own, nil, true)
 			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
 		end
 		-- What omp found wrong with the field at Submit ("Enter a number"),
@@ -1117,7 +1119,7 @@ local function mode_row(agent: C.Agent): any
 	for _, choice in MODES do
 		local row: Keys.Key = { scope = "editor", keys = { "⌃", tostring(choice.n) }, label = choice.label }
 		table.insert(kids, U.button(choice.mode, choice.label, string.format("send=%d:%s", agent.pane, choice.mode), {
-			class = if choice.mode == "steer" then "is-primary" elseif choice.mode == "interrupt" then "is-danger" else nil,
+			class = if choice.mode == "steer" then "is-on" elseif choice.mode == "interrupt" then "is-danger" else nil,
 			caps = row,
 			title = choice.title,
 		}))

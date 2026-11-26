@@ -242,7 +242,7 @@ local function state_choices(n: number, set: { [string]: boolean }, ruled: boole
 		local by_rules = ruled and Quick.RULED[w.key] == true
 		table.insert(opts, U.el("button", {
 			key = w.key,
-			class = "ar-btn ar-choice ar-qa-when" .. (if set[w.key] then " is-primary" else ""),
+			class = "ar-btn ar-choice ar-qa-when" .. (if set[w.key] then " is-on" else ""),
 			title = (if set[w.key] then "Shows " else "Does not show ") .. "when " .. w.long .. (if by_rules then " (the classifier is off: the phrase rules decide it, and miss some)" else ""),
 			actions = { click = string.format("qa-when=%d:%s", n, w.key) },
 		}, {
@@ -266,7 +266,7 @@ local function mode_choices(n: number, mode: string): any
 	} do
 		table.insert(opts, U.el("button", {
 			key = o.key,
-			class = "ar-btn ar-choice ar-qa-when" .. (if o.key == mode then " is-primary" else ""),
+			class = "ar-btn ar-choice ar-qa-when" .. (if o.key == mode then " is-on" else ""),
 			title = o.title,
 			actions = { click = string.format("qa-mode=%d:%s", n, o.key) },
 		}, { U.text("ar-btn-l", o.label, "l") }))

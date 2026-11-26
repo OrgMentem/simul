@@ -310,7 +310,7 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		local segments: { any } = {}
 		for _, option in options do
 			local button = U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
-				class = "ar-choice" .. (if current == option[1] then " is-primary" else ""),
+				class = "ar-choice" .. (if current == option[1] then " is-on" else ""),
 			})
 			-- "(default)" sits under the chosen button itself, only when the
 			-- chosen one is the default: under the group it read as naming

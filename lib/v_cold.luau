@@ -996,7 +996,7 @@ end
 
 local function segments(name: string, current: any, options: { { any } }): any
 	local kids = {}
-	for _, option in options do table.insert(kids, U.button(tostring(option[1]), option[2], "cold-set=" .. name .. ":" .. tostring(option[1]), { class = "ar-choice" .. (if current == option[1] then " is-primary" else "") })) end
+	for _, option in options do table.insert(kids, U.button(tostring(option[1]), option[2], "cold-set=" .. name .. ":" .. tostring(option[1]), { class = "ar-choice" .. (if current == option[1] then " is-on" else "") })) end
 	return U.div("ar-choice-segments", kids, "segments")
 end
 

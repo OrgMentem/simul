@@ -70,7 +70,9 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 	--ar-body-h: 260px;
 	--ar-scroll-h: 440px;
 	--ar-tall-h: calc(100vh - 300px);
-	--ar-primary: rgb(from var(--accent) r g b / 18%);
+	/* The chosen segment, chip or toggle: the accent at 18%, with accent text.
+	   Not the primary action, which is opaque (`.ar-btn.is-primary`). */
+	--ar-tint: rgb(from var(--accent) r g b / 18%);
 	/* Terminal colours minus red/yellow (states). Never a dot (user, 2026-11-01: "mixes semantics with agent status"). */
 	--ar-c1: var(--ansi4);
 	--ar-c2: var(--ansi6);
@@ -289,8 +291,17 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
+/* Primary (kit C6; user, 2026-11-26: "opaque fill for primary"): the one
+   commit of a sheet, form or card (Save, Resume, Next, Submit, Restart) in
+   the accent fill, as page.css's title Save and the send and start arrows.
+   A chosen segment or chip is `.is-on` (the tint); an off primary has no fill. */
 & .ar-btn.is-primary {
-	background: var(--ar-primary);
+	background: var(--accent-fill);
+	border-color: transparent;
+	color: var(--on-accent, white);
+}
+& .ar-btn.is-on {
+	background: var(--ar-tint);
 	border-color: transparent;
 	color: var(--sf-c-accent);
 }
@@ -314,6 +325,22 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 & .ar-btn:hover {
 	background: var(--sf-shade);
+}
+& .ar-btn.is-primary:hover {
+	background: rgb(from var(--accent-fill) r g b / 85%);
+}
+& .ar-btn.is-primary.is-off {
+	background: var(--chip-bg);
+	color: inherit;
+}
+/* Key caps on the fill: the fill's text colour, not Tern's accent cap. */
+& .ar-btn.is-primary .kbds {
+	color: inherit;
+}
+& .ar-btn.is-primary .kbd {
+	border-color: rgb(from var(--on-accent, white) r g b / 45%);
+	background: rgb(from var(--on-accent, white) r g b / 16%);
+	color: inherit;
 }
 & button:focus-visible {
 	outline: 2px solid var(--accent);

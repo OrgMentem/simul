@@ -1242,7 +1242,8 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 			U.text("ar-set-l", "Set up with an agent", "l"),
 			U.text("ar-set-h", "omp looks at your folders and writes the areas with you; it can tidy folders too, if you agree", "h"),
 		}, "b"),
-		U.el("button", { key = "go", class = "ar-btn" .. (if view.path then " is-primary" else " is-off"), actions = if view.path then { click = "bx-start" } else nil }, {
+		-- Plain while a field is open: the foot's Save is then the one primary (kit C6).
+		U.el("button", { key = "go", class = "ar-btn" .. (if not view.path then " is-off" elseif S.field ~= nil then "" else " is-primary"), actions = if view.path then { click = "bx-start" } else nil }, {
 			U.icon("sparkle"), U.text("ar-btn-l", "New agent", "l"),
 		}),
 	}))
@@ -1264,8 +1265,8 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 					{ "Saved in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change makes it.") }, { align = "start" }),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
-				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-primary" else ""), title = "Type the folders" }),
-				U.button("pattern", "A regex", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-primary" else ""), title = "A regular expression over folder paths (Simul's subset: . [a-z] [^/] \\w \\d * + ? ( | ))" }),
+				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-on" else ""), title = "Type the folders" }),
+				U.button("pattern", "A regex", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-on" else ""), title = "A regular expression over folder paths (Simul's subset: . [a-z] [^/] \\w \\d * + ? ( | ))" }),
 			}, "seg") }, "r"),
 		}))
 		local err = error_line(ROW.mode)

@@ -418,7 +418,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	local right: { any } = {
 		U.div("ar-mp-combo", {
 			U.div("ar-field ar-pref-field ar-mp-f" .. (if e ~= nil then " is-active" else "") .. (if e ~= nil and e.bad then " is-bad" else ""), field_kids, "mpf"),
-			U.button("off", "Off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-primary" else ""), title = if current == "off" then "Turn the classifier on again" else "The phrase rules only" }),
+			U.button("off", "Off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-on" else ""), title = if current == "off" then "Turn the classifier on again" else "The phrase rules only" }),
 		}, "combo"),
 	}
 	if e ~= nil and e.bad then

@@ -215,14 +215,14 @@ do
 	local line = Fake.by_key(edited, "row-21") :: Fake.Node
 	local on = {}
 	for _, n in Fake.by_class(line, "ar-qa-when") do
-		if Fake.has_class(n, "is-primary") then table.insert(on, n.p.key) end
+		if Fake.has_class(n, "is-on") then table.insert(on, n.p.key) end
 	end
 	check("the edited line ticks its states", table.concat(on, ",") == "working,turn", table.concat(on, ","))
 	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Line 6 has the same button text", 1, true) ~= nil and string.find(Fake.text(line), "No omp here lists /hanfoff", 1, true) ~= nil)
 	check("a command has no choice of how it goes to a working agent", Fake.by_key(line, "mode") == nil)
 	local plain = page(ctx_of(), 21, { field = "quick", edit = { label = { text = "x", cursor = 0 }, prompt = { text = "Go on.", cursor = 0 }, when = {}, mode = "after" }, part = "label" })
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node
-	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-primary") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "nothing ticked, so it never shows", 1, true) ~= nil)
+	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-on") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "nothing ticked, so it never shows", 1, true) ~= nil)
 	local undo = page(ctx_of(), nil, { removed = { a = C.ACTIONS[2], n = 2 } })
 	check("after a removal the first line offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and string.find(Fake.text(Fake.by_key(undo, "note") :: Fake.Node), "Removed “no”", 1, true) ~= nil)
 end

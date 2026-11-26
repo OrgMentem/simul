@@ -64,7 +64,7 @@
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); color: var(--t1); }
 	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
-	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-primary); color: var(--sf-c-accent); }
+	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-tint); color: var(--sf-c-accent); }
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 9 1 0; align-items: center; min-width: 0; max-width: 420px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); }
 	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
@@ -233,7 +233,7 @@
 	color: var(--t3); font: 500 12px/1 var(--sans); white-space: nowrap;
 }
 & .ar-app .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
-& .ar-app .ar-row-closed.is-lit { border-color: transparent; background: var(--ar-primary); color: var(--sf-c-accent); }
+& .ar-app .ar-row-closed.is-lit { border-color: transparent; background: var(--ar-tint); color: var(--sf-c-accent); }
 }
 .ar-app .ar-row .ar-row-closed .sf-icon, .ar-app .ar-row .ar-row-hist .sf-icon { width: 13px; height: 13px; }
 .ar-row-closed-n { font-variant-numeric: tabular-nums; font-weight: 600; }

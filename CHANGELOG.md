@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.255.0
+
+- **The primary action is an opaque fill** (kit C6; user, 2026-11-26:
+  "opaque fill for primary"). `.ar-btn.is-primary` was the accent at 18%
+  with accent text; it is now `--accent-fill` with `--on-accent` (white
+  where the theme has none) text and key caps, at 85% on hover, as the
+  project page's title Save already was. The reply field's send arrow,
+  the new-agent form's start arrow and its new-project next arrow take the
+  same fill (they were `--accent`). An off primary (Resume with no
+  session, an answer on its way) has no fill.
+- **One primary per surface.** Opaque: a sheet's confirm, Save and
+  Resume; a dialog card's Next, Submit or Show; a field step's Answer or
+  Add note; Restart on a card Tern no longer draws; Bring back on a parked
+  card; Stop following Focus after a Focus change; the Projects page's New
+  agent. A form's field keeps a plain Answer (the form's Next or Submit is
+  its primary), and New agent is plain while the page's Save shows.
+- **Chosen segments and chips keep the tint**, now as `.is-on`: the
+  settings and cold-card segments, the areas' list or regex, the
+  classifier's Off, the quick action editor's state and mode chips, and
+  the steer mode of a working agent's send. The tint token
+  `--ar-primary` is now `--ar-tint`, and the Focus notice's tint reads
+  `--ar-sel` (the same 14%).
+
 ## Changes in 0.254.1
 
 - **A failed layer step no longer writes a stray global.** 0.206.0 moved the

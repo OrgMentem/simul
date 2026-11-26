@@ -1672,13 +1672,10 @@
 }
 /* The ways after a send: three equal cells, the icon over omp's word. */
 & .ar-modes > .ar-btn {
-	flex: 1 1 0;
+	flex: 1;
 	flex-direction: column;
-	justify-content: center;
-	min-width: 0;
-	min-height: 54px;
+	padding: 6px;
 	border-radius: var(--ar-ri);
-	font-size: 12px;
 	white-space: normal;
 	text-align: center;
 }
@@ -1792,9 +1789,7 @@
 /* A working agent's send: how omp takes the text, in place of send. */
 .ar-modes {
 	display: flex;
-	align-self: stretch;
 	gap: 6px;
-	min-width: 0;
 }
 
 /* Agent Tern no longer draws: why, then restart. */

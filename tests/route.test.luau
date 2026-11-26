@@ -818,7 +818,7 @@ do
 			table.insert(labels, row.label)
 		end
 		local joined = table.concat(labels, "|")
-		return string.find(joined, "after the turn", 1, true) ~= nil and string.find(joined, "Leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
+		return string.find(joined, "After the turn", 1, true) ~= nil and string.find(joined, "Leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
 	end)())
 	local plain = editing_of(105, "working")
 	check("⌃1 in a working agent's field is no quick reply", act_of(route(plain, { name = "1", ctrl = true })) == "edit")

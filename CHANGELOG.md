@@ -20,8 +20,8 @@
 - **Checks.** `tests/view_agents.test.luau` checks the new badge words.
   Seen in a sandbox on the fixture at phone size (402 × 874) and on the
   Mac; the phone preset is a Mac window in Tern's phone shell, so the
-  iPhone keyboard is not proven. The styles total 253 938 bytes as
-  loaded, 14 bytes inside the 8 KiB margin.
+  iPhone keyboard is not proven. The styles total 253 947 bytes as
+  loaded, 5 bytes inside the 8 KiB margin.
 
 ## Changes in 0.260.2
 

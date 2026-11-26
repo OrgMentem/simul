@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.253.2
+
+- **A hand from work that an eval cell left running stays out of later
+  turns** (review of 0.253.1). 0.253.1 recorded a `handoff` or `spawn`
+  hand whenever the tool delivered. A cell's unawaited work can deliver
+  in a later turn, and its reply to the lead then passed for that turn's
+  reply, so the turn's own report to the lead did not go. The tools now
+  record a hand only while the current turn still runs an `eval` or
+  hand call, and only on the main feed (a subagent's hands keep omp's
+  tool-end path, as before 0.253.1).
+
 ## Changes in 0.253.1
 
 - **A lead that spawns its workers from an eval cell waits under them**

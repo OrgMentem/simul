@@ -889,11 +889,21 @@ try {
 	assert.equal(record(untaken.details).delivered, false);
 	assert.match(JSON.stringify(untaken.content), /has not taken its first prompt/);
 	fs.rmSync(path.join(dir, "inbox", ".spawn", `${record(untaken.details).id}.json`));
-	// A spawn from an eval cell (`tool.spawn`) has no tool end of its own: the call itself records the hand.
-	const fromCell = flush().turn.hands.filter(hand => hand.id === spawnDetails.id);
-	assert.ok(fromCell.length === 1 && fromCell[0].to === 21 && fromCell[0].expects_reply === true);
 	message("toolResult", [], { toolName: "spawn", details: spawnDetails });
-	assert.equal(flush().turn.hands.filter(hand => hand.id === spawnDetails.id).length, 1, "a direct call's tool end adds no second hand");
+	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
+	// A spawn from an eval cell (`tool.spawn`) has no tool end of its own: the call records its hand while the cell runs.
+	message("user", "spawn from a cell");
+	message("assistant", [call("cell1", "eval")], { stopReason: "toolUse" });
+	emit("tool_execution_start", { toolCallId: "cell1", toolName: "eval" });
+	const inCell = record(record(await spawn.execute("s9", { prompt: "From a cell", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
+	const fromCell = flush().turn.hands.filter(hand => hand.id === inCell.id);
+	assert.ok(fromCell.length === 1 && fromCell[0].expects_reply === true);
+	message("toolResult", [], { toolName: "spawn", details: inCell });
+	assert.equal(flush().turn.hands.filter(hand => hand.id === inCell.id).length, 1, "a direct call's tool end adds no second hand");
+	emit("tool_execution_end", { toolCallId: "cell1", toolName: "eval", result: {} });
+	// Work that the cell left running delivers after the cell ended: no hand, as before.
+	const late = record(record(await spawn.execute("s10", { prompt: "After the cell", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
+	assert.ok(!flush().turn.hands.some(hand => hand.id === late.id), "a delivery outside a running cell records no hand");
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
 	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
 	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");

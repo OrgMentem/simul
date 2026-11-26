@@ -3109,15 +3109,17 @@ export default function simulFeed(pi: FeedApi) {
 	// ends inside the `eval` call, and omp reports only that call. Without its
 	// hands, Simul has no edge to the workers, and the waiting lead lands in
 	// needs you. `recordHand` keeps one hand per id, so the later tool end of a
-	// direct call adds nothing.
+	// direct call adds nothing. Only while this turn still runs an `eval` or
+	// hand call: work that a cell left running can deliver in a later turn,
+	// where its hand would pass for that turn's own (a reply to its lead
+	// that stops the turn's report). `tools` restarts with each turn. The main
+	// feed only: a subagent's turn is not visible here, so its hands keep the
+	// tool-end path.
 	function handed<T>(result: T): T {
-		const details = obj(result)?.details;
-		if (role === "main" && feed !== undefined && !feed.closed) {
-			feed.recordHand(details, nowS());
-			feed.dirty();
-		} else if (role === "sub") {
-			sub((_row, at) => MAIN?.recordHand(details, at));
-		}
+		if (role !== "main" || feed === undefined || feed.closed) return result;
+		if (!feed.tools.some(t => t.ended_at === null && (t.name === "eval" || HAND_TOOLS.has(t.name)))) return result;
+		feed.recordHand(obj(result)?.details, nowS());
+		feed.dirty();
 		return result;
 	}
 

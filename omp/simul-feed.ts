@@ -124,6 +124,10 @@ interface FeedCtx {
 	setTimeout?(callback: () => void, ms: number): unknown;
 	setInterval?(callback: () => void, ms: number): unknown;
 	clearTimer?(timer: unknown): void;
+	// Set by omp's eval bridge when an eval cell calls the tool (`tool.spawn(…)`):
+	// the id of that `eval` call.
+	programmatic?: unknown;
+	parentToolCallId?: unknown;
 }
 
 interface ParameterSchema {
@@ -3012,7 +3016,8 @@ export default function simulFeed(pi: FeedApi) {
 				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			execute: async (_id: string, params: HandoffArgs, signal?: AbortSignal) => handed(await deliver(params, undefined, signal)),
+			execute: async (_id: string, params: HandoffArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) =>
+				handed(await deliver(params, undefined, signal), ctx),
 		});
 		sendHandoff = (params: HandoffArgs, ready: (session: string) => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
@@ -3080,7 +3085,7 @@ export default function simulFeed(pi: FeedApi) {
 				return handed({ content: [{ type: "text", text: taken ? `${whom}It took its first prompt, handoff ${id}.`
 						: `${whom}It has not taken its first prompt, handoff ${id}, within ${SPAWN_TAKE_MS / 1000} s: it may not load Simul's extension. `
 							+ `Check the pane (tern capture ${pane}) before you spawn again.` }],
-					details: { id, to: pane, expects_reply: toParent, spawn: true, reports_to: lineage.reports_to, delivered: taken } });
+					details: { id, to: pane, expects_reply: toParent, spawn: true, reports_to: lineage.reports_to, delivered: taken } }, ctx);
 			},
 		});
 	}
@@ -3104,20 +3109,19 @@ export default function simulFeed(pi: FeedApi) {
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
 	let subId: string | undefined;
-	// A hand counts when the tool delivers it, not only when omp reports the
-	// tool's end: a `handoff` or `spawn` called from an eval cell (`tool.spawn`)
-	// ends inside the `eval` call, and omp reports only that call. Without its
-	// hands, Simul has no edge to the workers, and the waiting lead lands in
-	// needs you. `recordHand` keeps one hand per id, so the later tool end of a
-	// direct call adds nothing. Only while this turn still runs an `eval` or
-	// hand call: work that a cell left running can deliver in a later turn,
-	// where its hand would pass for that turn's own (a reply to its lead
-	// that stops the turn's report). `tools` restarts with each turn. The main
-	// feed only: a subagent's turn is not visible here, so its hands keep the
-	// tool-end path.
-	function handed<T>(result: T): T {
-		if (role !== "main" || feed === undefined || feed.closed) return result;
-		if (!feed.tools.some(t => t.ended_at === null && (t.name === "eval" || HAND_TOOLS.has(t.name)))) return result;
+	// A hand from an eval cell (`tool.spawn(…)`): omp reports only the `eval`
+	// call's end, not the nested tool's, so the tool records the hand itself.
+	// Without it, Simul has no edge to the workers, and the waiting lead lands
+	// in needs you. Only while that same `eval` call still runs in this turn
+	// (`tools` restarts with each turn; omp's bridge names the call in
+	// `parentToolCallId`): work a cell left running can deliver later, where
+	// its hand would pass for a later turn's own (a reply to its lead that
+	// stops that turn's report). A direct call keeps the tool-end path. The
+	// main feed only: a subagent's turn is not visible here.
+	function handed<T>(result: T, ctx: FeedCtx | undefined): T {
+		const cell = ctx?.programmatic === true ? str(ctx.parentToolCallId) : null;
+		if (cell === null || role !== "main" || feed === undefined || feed.closed) return result;
+		if (!feed.tools.some(t => t.id === cell && t.ended_at === null)) return result;
 		feed.recordHand(obj(result)?.details, nowS());
 		feed.dirty();
 		return result;

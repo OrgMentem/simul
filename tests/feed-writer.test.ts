@@ -891,19 +891,31 @@ try {
 	fs.rmSync(path.join(dir, "inbox", ".spawn", `${record(untaken.details).id}.json`));
 	message("toolResult", [], { toolName: "spawn", details: spawnDetails });
 	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
-	// A spawn from an eval cell (`tool.spawn`) has no tool end of its own: the call records its hand while the cell runs.
+	// A spawn from an eval cell (`tool.spawn`) has no tool end of its own: the call records its hand while
+	// that cell runs. omp's eval bridge passes the cell's call id (`programmatic`, `parentToolCallId`).
+	const cellCtx = (cell: string) => ({ ...spawnCtx, programmatic: true, parentToolCallId: cell });
 	message("user", "spawn from a cell");
 	message("assistant", [call("cell1", "eval")], { stopReason: "toolUse" });
 	emit("tool_execution_start", { toolCallId: "cell1", toolName: "eval" });
-	const inCell = record(record(await spawn.execute("s9", { prompt: "From a cell", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
+	const inCell = record(record(await spawn.execute("js-spawn-1", { prompt: "From a cell", reports_to: "me" }, undefined, undefined, cellCtx("cell1"))).details);
 	const fromCell = flush().turn.hands.filter(hand => hand.id === inCell.id);
 	assert.ok(fromCell.length === 1 && fromCell[0].expects_reply === true);
-	message("toolResult", [], { toolName: "spawn", details: inCell });
-	assert.equal(flush().turn.hands.filter(hand => hand.id === inCell.id).length, 1, "a direct call's tool end adds no second hand");
+	// A direct call records nothing at delivery; its tool end records it once.
+	const direct = record(record(await spawn.execute("s9", { prompt: "Direct", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
+	assert.ok(!document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")).turn.hands.some(hand => hand.id === direct.id));
+	message("toolResult", [], { toolName: "spawn", details: direct });
+	assert.equal(flush().turn.hands.filter(hand => hand.id === direct.id).length, 1);
 	emit("tool_execution_end", { toolCallId: "cell1", toolName: "eval", result: {} });
 	// Work that the cell left running delivers after the cell ended: no hand, as before.
-	const late = record(record(await spawn.execute("s10", { prompt: "After the cell", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
-	assert.ok(!flush().turn.hands.some(hand => hand.id === late.id), "a delivery outside a running cell records no hand");
+	const late = record(record(await spawn.execute("js-spawn-2", { prompt: "After the cell", reports_to: "me" }, undefined, undefined, cellCtx("cell1"))).details);
+	assert.ok(!flush().turn.hands.some(hand => hand.id === late.id), "a delivery after its cell ended records no hand");
+	// Nor in a later turn that runs a cell of its own.
+	message("user", "a later task");
+	message("assistant", [call("cell2", "eval")], { stopReason: "toolUse" });
+	emit("tool_execution_start", { toolCallId: "cell2", toolName: "eval" });
+	const later = record(record(await spawn.execute("js-spawn-3", { prompt: "Old cell again", reports_to: "me" }, undefined, undefined, cellCtx("cell1"))).details);
+	assert.ok(!flush().turn.hands.some(hand => hand.id === later.id), "an old cell's delivery is not a later turn's hand");
+	emit("tool_execution_end", { toolCallId: "cell2", toolName: "eval", result: {} });
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
 	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
 	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");

@@ -68,7 +68,7 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
-| Active card | Desktop: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the desktop and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. A desktop window, even a narrow one, uses the desktop line. See [The Agents view](agents-view.md). |
+| Active card | Desktop: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the desktop and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. The cards just above and below the active card fade less, and less again while the active card is folded. A desktop window, even a narrow one, uses the desktop line. See [The Agents view](agents-view.md). |
 | Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
 | List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
 

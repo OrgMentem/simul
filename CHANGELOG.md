@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.268.0
+
+- **Spotlight: the active card's neighbours are brighter** (user,
+  2026-11-26: "the before/after card headers slightly brighter either side
+  of the active card. even moreso when the user collapses the card"). The
+  nearest card above and below the active card in its lane (a card on its
+  way out does not count) fades to 0.68 instead of 0.5 while the active
+  card is open, and to 0.8 while it is folded; hover still brings any card
+  to 0.85. `lib/v_lanes.luau` marks them (`is-by`, `is-by-shut`), not
+  `:has()`, which the user's iPhone misses. The card that holds arrival
+  banners in the carousel keeps its own fade (arrival.css).
+
 ## Changes in 0.267.2
 
 - **A turn's questions keep the agent's numbers** (user, 2026-11-26:

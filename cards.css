@@ -708,13 +708,18 @@
    holds the banners (`ar-ld-host`) only the banners do (arrival.css).
    `--ar-so` is the fade, set on every card so both fades share the hover;
    only the rules that read it skip the active card. The device's class
-   picks it (the cache line above). */
+   picks it (the cache line above). The active card's neighbours above and
+   below (`is-by`, lib/v_lanes.luau) fade less, and less again while it is
+   folded (`is-by-shut`): a folded card says the lane's other headers are
+   wanted (user, 2026-11-26). */
 :where(html:not(.tn-phone)) .ar-app.is-spot, :where(html.tn-phone) .ar-app.is-spot-ph {
 & .ar-card.is-needs.has-cache { border-top-width: 0; }
 & .ar-card.is-cursor::after { content: none; }
 & .ar-card.is-cursor { border-color: color-mix(in srgb, var(--t1) 22%, transparent); }
 & .ar-card.is-cursor:is(.is-idle, .is-row) { border-color: transparent; background: var(--ar-head); }
 & .ar-card { --ar-so: 0.5; }
+& .ar-card.is-by { --ar-so: 0.68; }
+& .ar-card.is-by-shut { --ar-so: 0.8; }
 & .ar-card:hover { --ar-so: 0.85; }
 & .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--ar-so); }
 }

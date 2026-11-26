@@ -1897,7 +1897,10 @@ end
 -- card's marks (lib/v_marks.luau) and a snoozed card's wake tick and row
 -- (lib/snooze.luau). `tier_start`: the first card of an idle tier after
 -- another (Snooze.tier_starts).
-export type Place = { first: boolean?, last: boolean?, d: number?, quiet: boolean?, lane: boolean?, tier_start: boolean? }
+-- `by`: the card is the active card's neighbour above or below in its lane
+-- (Spotlight lifts its fade): "open" while that card is open, "shut" while
+-- it is folded.
+export type Place = { first: boolean?, last: boolean?, d: number?, quiet: boolean?, lane: boolean?, tier_start: boolean?, by: string? }
 
 -- The check a copy from a card's or row's menu pops on it (C11), or nil.
 function Card.copied(ctx: C.ViewCtx, key: string): any?
@@ -1943,6 +1946,9 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 		class ..= " is-cursor"
 	elseif remembered then
 		class ..= " is-remembered"
+	end
+	if place.by ~= nil then
+		class ..= if place.by == "shut" then " is-by is-by-shut" else " is-by"
 	end
 	if open then
 		class ..= " is-open"

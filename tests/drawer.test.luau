@@ -286,6 +286,52 @@ do
 	check("not to the copy the member drew with", list_m ~= nil and VDrawer.target(member_ctx.ui, list_m.path) == nil)
 end
 
+-- A form tab omp drew while you were on another tab of the crew stays at
+-- hand: back on the lead's tab the card draws it, not omp's other tab dimmed
+-- and inert (VDrawer.remember from Crew.card; until 0.266 the lead's thrown
+-- away card did this).
+do
+	local Crew = require("../lib/v_crew")
+	local function on_tab(dialog: any, n: number): any
+		local moved = clone(dialog)
+		local function go(node: any): boolean
+			if type(node) ~= "table" then return false end
+			if node.k == "tabs" and type(node.p) == "table" and node.p.role == "omp.ask.questions" then
+				node.p.active = node.p.items[n].id
+				return true
+			end
+			for _, kid in node.c or {} do
+				if go(kid) then return true end
+			end
+			return false
+		end
+		assert(go(moved.tree), "no question tabs in the drawer")
+		return moved
+	end
+	local function crew_of(): (C.List, C.Agent)
+		local crew_list = list_with(FORM, mine)
+		local lead = Model.by_pane(crew_list.agents, FORM) :: C.Agent
+		local worker = Model.by_pane(crew_list.agents, 101) :: C.Agent
+		lead.crew, worker.crew, worker.hidden_in_crew = FORM, FORM, true
+		crew_list.crews = { { root = FORM, members = { FORM, 101 }, needs = { 101 }, lane = "needs", edges = {} } }
+		return crew_list, lead
+	end
+	local function stale_after(first_on_worker: boolean): number
+		local crew_list, lead = crew_of()
+		local crew_ctx = ctx_of(crew_list, FORM)
+		crew_ctx.ui_root = crew_ctx.ui
+		if first_on_worker then
+			Crew.card(crew_ctx, lead, (crew_list.crews :: any)[1], {})
+		end
+		lead.dialog = on_tab(lead.dialog, 2)
+		crew_ctx.ui.crew_pick = { [FORM] = FORM }
+		local back = Crew.card(crew_ctx, lead, (crew_list.crews :: any)[1], {})
+		return #Fake.by_class(back, "ar-dw-stale")
+	end
+	check("omp on another tab, with no copy of the card's tab, the drawer draws dimmed", stale_after(false) > 0)
+	check("a tab omp drew while you were on the worker's tab is still there", stale_after(true) == 0)
+end
+
 -- No drawer nodes: the card draws its own rows.
 do
 	local bare = clone(mine)

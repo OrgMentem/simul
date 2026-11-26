@@ -28,6 +28,15 @@
   so `Snooze.idle_lane` and the searches for `main` and `head` are gone.
   The history rows use `Card.head_row`; one `Card.copied` gives every copy
   check.
+- **A crew's tabs you are not on keep their form tabs** (review of this
+  release). The lead's thrown-away card used to feed its drawer's tab cache;
+  now `Crew.card` asks `VDrawer.remember` for every tab you are not on (the
+  lead, and now the workers too), so coming back to a form tab omp drew
+  meanwhile shows it, not omp's other tab dimmed and inert.
+- **Context choices open in a crew tab.** `VCold` read its state from the
+  copy of `ui` a crew tab draws with, so a tap on **Context choices** in a
+  crew tab opened nothing (already so for needs-you and idle members). It now
+  reads the roster's own `ui` (`ctx.ui_root`), as `VDrawer` does.
 - New fixture scenario `idle-compact-done`: idle-compact with the compacted
   agent marked done, so the idle lane shows its dashed line.
 

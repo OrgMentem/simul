@@ -215,14 +215,20 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		-- its own place (lib/scroll_memory.luau).
 		local marked: any = member_ctx
 		marked.crew_member = root.pane
+		-- Its parts carry no top edge: the crew's line stands for it (Card.member).
 		local body = Card.render(member_ctx, picked)
 		for _, child in body.c or {} do
 			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
-			-- The member's own top-edge cache line: the crew's line stands for it.
-			if key == "cache" then continue end
 			-- The member's header must not share the crew header's key.
 			if key == "main" then child.p.key = "member-main" end
 			table.insert(kids, child)
+		end
+		-- The tabs you are not on keep the form tabs omp draws for them
+		-- (lib/v_drawer.luau V.remember).
+		local VDrawer = require("./v_drawer")
+		for _, pane in crew.members do
+			local member = if pane ~= picked.pane then Crew.agent(ctx.list, pane) else nil
+			if member ~= nil then VDrawer.remember(ctx, member) end
 		end
 	end
 	-- The tabs you left keep their text boxes, hidden, at their paths, while

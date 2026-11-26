@@ -138,4 +138,27 @@ check("compacted, the full context still cached: a grey note with the summary an
 local paid = note({ tone = "cold", ttl = 3600 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 
+-- A crew tab draws its member with a copy of the roster's `ui` (Crew.card):
+-- the context choices a tap opened (the roster's own state, VCold.act) still
+-- show there (0.267.0).
+do
+	local U = require("../lib/ui")
+	local lead: any = { pane = 3, lane = "needs", state = "idle", model_key = "anthropic/claude-opus-5-5", current_model = "anthropic/claude-opus-5-5",
+		context = 0.037, context_total = "1M", context_tokens = 37000, compaction = summary,
+		cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }
+	local function drawn(shared: boolean): number
+		local roster_ui = { drafts = {} }
+		local base = { now = now, ui = roster_ui, ui_root = if shared then roster_ui else nil,
+			cold = { settings = Cold.settings(nil), catalog = { models = { ["anthropic/claude-opus-5-5"] = model } } } }
+		VCold.act({ ui = roster_ui }, "cold-pop", "3", function() end)
+		local tab = table.clone(base)
+		tab.ui = table.clone(roster_ui)
+		local out = { U.div("ctx-stub", nil, "ctx"), U.div("reply-stub", nil, "reply") }
+		VCold.decorate(tab, lead, out)
+		return #out
+	end
+	check("a copy of ui with no roster ui of its own finds no open choices", drawn(false) == 3)
+	check("a crew tab draws the choices a tap opened", drawn(true) == 4)
+end
+
 T.done()

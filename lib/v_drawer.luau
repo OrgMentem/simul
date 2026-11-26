@@ -1030,18 +1030,13 @@ local function hidden(dialog: C.Dialog, live: C.Live, tree: any, pane: number, b
 	})
 end
 
--- The open card's drawer: the `ask` node in the place of the card's question
--- and rows, or nil when the list has no drawer for the agent's dialog (the
--- card then draws its own). Its paths start at the card's own path, as the
--- roster finds the card (`ctx.card_path`, roster.luau `card_path`); its state
--- goes by the roster's own `ui` (a crew member draws with a copy of it).
-function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
+-- The dialog an agent's drawer draws, and its live state. The card's own
+-- answers (roster.forms) draw over omp's whenever they exist, not only when
+-- the agent this render holds carries them (lib/form_answers.luau `show`):
+-- on the user's iPhone (2026-11-20, 0.186.4 probe) the store held Beta, omp got
+-- Beta on Submit, and the rows drew omp's Stable.
+local function current(ctx: C.ViewCtx, agent: C.Agent): (C.Dialog?, C.Live?)
 	local dialog, live = Model.live(agent)
-	-- The card's own answers (roster.forms) draw over omp's whenever they
-	-- exist, not only when the agent this render holds carries them
-	-- (lib/form_answers.luau `show`): on the user's iPhone (2026-11-20, 0.186.4
-	-- probe) the store held Beta, omp got Beta on Submit, and the rows drew
-	-- omp's Stable.
 	local store = if ctx.forms ~= nil then ctx.forms[agent.pane] else nil
 	if store ~= nil and dialog ~= nil and live ~= nil then
 		local FormAnswers = require("./form_answers")
@@ -1050,6 +1045,28 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 			live = dialog.live
 		end
 	end
+	return dialog, live
+end
+
+-- An agent whose card is not drawn now keeps the tab omp draws in its
+-- drawer's cache (pick_tree): a crew's tabs you are not on (Crew.card), so a
+-- form tab omp drew while you were on another tab is still there when you
+-- come back.
+function V.remember(ctx: C.ViewCtx, agent: C.Agent)
+	local dialog, live = current(ctx, agent)
+	local tree = if dialog ~= nil then dialog.tree else nil
+	if dialog ~= nil and live ~= nil and type(tree) == "table" then
+		pick_tree(pane_state(ctx.ui_root or ctx.ui, agent.pane), tree, live)
+	end
+end
+
+-- The open card's drawer: the `ask` node in the place of the card's question
+-- and rows, or nil when the list has no drawer for the agent's dialog (the
+-- card then draws its own). Its paths start at the card's own path, as the
+-- roster finds the card (`ctx.card_path`, roster.luau `card_path`); its state
+-- goes by the roster's own `ui` (a crew member draws with a copy of it).
+function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
+	local dialog, live = current(ctx, agent)
 	local tree = if dialog ~= nil then dialog.tree else nil
 	local owner = ctx.ui_root or ctx.ui
 	if dialog == nil or live == nil or type(tree) ~= "table" then

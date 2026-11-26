@@ -31,6 +31,13 @@ local function state(ui: any): any
 	return states[ui]
 end
 
+-- The state a view reads: the roster's own `ui` (`ctx.ui_root`), so a crew
+-- tab, which draws its member with a copy of `ui` (Crew.card), reads the
+-- state the roster's acts (V.act) write, as lib/v_drawer.luau does.
+local function view_state(ctx: any): any
+	return state(ctx.ui_root or ctx.ui)
+end
+
 local function get(key: string): any
 	if tern == nil then return nil end
 	local ok, value = pcall(tern.kv.get, key)
@@ -463,7 +470,7 @@ function V.line(ctx: any, agent: any): any
 		end
 		-- The plan picked in the drawer takes the note's words (the side and
 		-- colour stay): "on send: snapcompact · smol".
-		local plan = if ctx.ui ~= nil then plan_of(state(ctx.ui), agent.pane, f) else nil
+		local plan = if ctx.ui ~= nil then plan_of(view_state(ctx), agent.pane, f) else nil
 		if plan ~= nil then
 			node.p.total = "on send: " .. (if plan.way == "keep" then "keep summary" elseif plan.way == "snap" then "snapcompact" elseif plan.way == "full" then "full context" else plan.way)
 				.. (if plan.role ~= nil then " · " .. plan.role else "")
@@ -516,7 +523,7 @@ end
 -- The recommendation for `text`: the judge's verdict when it judged this
 -- text on this summary, else the rule without it.
 local function decision_of(ctx: any, agent: any, f: Cold.Facts, text: string): Cold.Decision?
-	local s, pane = state(ctx.ui), agent.pane
+	local s, pane = view_state(ctx), agent.pane
 	if s.last ~= nil and s.last.pane == pane and s.last.compaction == (if f.summary ~= nil then f.summary.id else "") and s.last.text == text then return s.last.decision end
 	return if f.summary ~= nil then Cold.decide(f.summary, text, nil) else nil
 end
@@ -524,7 +531,7 @@ end
 -- The overlay's choices (a cold card with no summary): the role tabs, then
 -- the steps; a tap runs one at once.
 local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
-	local s, pane = state(ctx.ui), agent.pane
+	local s, pane = view_state(ctx), agent.pane
 	local move = s.alt[pane] == true and f.cheaper ~= nil
 	local p = if move and f.cheaper ~= nil then f.cheaper else f.here
 	local out: { any } = { U.div("ar-cold-head", { U.text("ar-cold-title", "Cold cache: choose the context", "t"),
@@ -663,7 +670,7 @@ local function ask_ready(f: Cold.Facts, st: any, move: boolean): string?
 end
 
 local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
-	local s, pane = state(ctx.ui), agent.pane
+	local s, pane = view_state(ctx), agent.pane
 	local held = s.held[pane] ~= nil and s.held[pane].stage == "offer"
 	-- A held send's own message, else the field's.
 	local text = if held then s.held[pane].text else draft_text(ctx.ui, pane)
@@ -949,7 +956,7 @@ local function find(nodes: { any }, key: string): (any, number?)
 end
 
 function V.decorate(ctx: any, agent: any, out: { any })
-	local s, pane = state(ctx.ui), agent.pane
+	local s, pane = view_state(ctx), agent.pane
 	local pending = s.held[pane]
 	if pending ~= nil then
 		local reply = find(out, "reply")
@@ -1160,7 +1167,7 @@ end
 -- opening above it, as the ask pop-out. `path`: the open card's node path.
 -- Nil when they do not show (with the summary they are in the card).
 function V.popover(ctx: any, agent: any, path: string?): any?
-	if agent == nil or path == nil or not state(ctx.ui).pop[agent.pane] then return nil end
+	if agent == nil or path == nil or not view_state(ctx).pop[agent.pane] then return nil end
 	local f = facts(ctx, agent)
 	if f == nil or f.summary ~= nil or not warns(ctx, agent, f) then return nil end
 	local pane = agent.pane

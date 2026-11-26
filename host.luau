@@ -1338,10 +1338,23 @@ kick_classify = function()
 	end
 end
 
+-- Whether a crew member's finished turn answered its lead (Links.answered_lead),
+-- with your leave or join choice for its session.
+local function answered_lead(facts: Contracts.TurnFacts): boolean
+	local choice: Contracts.Report? = nil
+	if facts.omp_session ~= nil then
+		local ok, raw = pcall(tern.kv.get, Contracts.report_key(facts.omp_session :: string))
+		if ok then choice = Contracts.read_report(raw) end
+	end
+	return Links.answered_lead(facts, choice)
+end
+
 -- Decides how a finished turn gets its reason, including an explicit await.
 -- Open questions, errors, aborts and replaced turns need no classifier.
 -- A blocked to-do supplies its own reason.
 -- todo statuses include `blocked`, with a `blocker` text).
+-- A crew member's turn that answered its lead gets the phrase rules: the lead
+-- reads the reply, and the member's card goes idle (Links.answered_lead).
 local function settle(pane: number, facts: Contracts.TurnFacts)
 	if not primary.owns() then return end
 	local turn = facts.turn
@@ -1358,8 +1371,8 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 			attempted[pane] = turn
 			-- A stored phrase-rules reason may be a turn the classifier missed
 			-- before the reload: it is read again (retry_missed drops it while
-			-- the classifier is off).
-			if seed.reason.source == "rules" then
+			-- the classifier is off). A reply to a lead was never meant for it.
+			if seed.reason.source == "rules" and not answered_lead(facts) then
 				missed_turns[pane] = { turn = turn, tries = 0, due = tern.now() }
 			end
 		end
@@ -1390,7 +1403,7 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		return
 	end
 	attempted[pane] = turn
-	if CLASSIFY then
+	if CLASSIFY and not answered_lead(facts) then
 		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
 		kick_classify()
 	else

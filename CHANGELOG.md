@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.256.0
+
+- **A crew member's reply to its lead is not classified** (user,
+  2026-11-26: the classifier should not run on "crew cards (while under
+  lead) unless it does something needed there"). It ran on every finished
+  turn of every omp pane in a tab: two thirds of the live calls were crew
+  members. A turn now gets the phrase rules instead when the member reports
+  to its lead (your leave crew counts), the lead's message began the turn,
+  and the turn handed a reply to that message back to the lead
+  (`Links.answered_lead`). The lead reads that reply and the member's card
+  goes idle, so the classifier's requests showed only on the member's own
+  tab. A member that finishes without replying is still classified: it
+  needs you, and the crew card shows its question. Turns that began with
+  your own prompt, top-level agents and leads are unchanged. Rumen missions
+  and agents in closed windows were never classified.
+
 ## Changes in 0.255.0
 
 - **The primary action is an opaque fill** (kit C6; user, 2026-11-26:

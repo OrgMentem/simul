@@ -409,6 +409,21 @@ function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [
 	return true
 end
 
+-- Whether a crew member's finished turn answered its lead: it reports to its
+-- parent (`choice`: your leave or join, Contracts.reports_to), another agent's
+-- message began the turn, and the turn handed a reply to that message back to
+-- its sender. That reply is the member's report: place_all idles the member,
+-- or marks the reply `not_taken`. The host gives such a turn the phrase rules,
+-- not the classifier, whose reading only the member's own tab would show.
+function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): boolean
+	local env = facts.prompt_env
+	if env == nil or C.reports_to(facts.lineage, choice) ~= "parent" then return false end
+	for _, hand in facts.handoffs or {} do
+		if hand.to == env.from_pane and hand.reply_to == env.id then return true end
+	end
+	return false
+end
+
 -- An edge's key in a leave's list of cancelled messages: its handoff id, else
 -- (a legacy handoff) its time.
 function L.edge_key(e: { id: string?, at: number }): string

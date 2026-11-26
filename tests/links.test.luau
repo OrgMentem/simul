@@ -720,4 +720,28 @@ do
 		rt1 == "user" and c1[1] == "id:a" and rt2 == "parent" and c2[1] == "id:a" and rt3 == "parent" and c3 == nil and C.reports_to(nil, nil) == nil)
 end
 
+do
+	-- A crew member's turn that answered its lead skips the classifier.
+	local function member(hands, lineage)
+		return { at = 50, turn = "t1", turn_started = 20, omp_session = "s2", handoffs = hands,
+			prompt_env = { id = "ask", from_pane = 7, from_title = "LEAD: task", expects_reply = true },
+			lineage = if lineage == false then nil else { parent_session = "s7", parent_pane = 7, reports_to = "parent", spawn_id = "sp2", at = 5 } }
+	end
+	local reply = { to = 7, at = 40, id = "r1", expects_reply = false, reply_to = "ask" }
+	check("a member's reply to the lead message that began its turn answered the lead",
+		L.answered_lead(member({ reply }), nil))
+	check("a member that finished without replying, or sent the lead a new message, did not",
+		not L.answered_lead(member({}), nil)
+			and not L.answered_lead(member({ { to = 7, at = 40, id = "m1", expects_reply = true } }), nil))
+	check("a reply to another message or another pane does not count",
+		not L.answered_lead(member({ { to = 7, at = 40, id = "r2", reply_to = "older" } }), nil)
+			and not L.answered_lead(member({ { to = 9, at = 40, id = "r3", reply_to = "ask" } }), nil))
+	check("after you take the member out of the crew its reply is classified again",
+		not L.answered_lead(member({ reply }), { reports_to = "user", at = 30 })
+			and L.answered_lead(member({ reply }), { reports_to = "user", at = 2 }))
+	local own = member({ reply }); own.prompt_env = nil
+	check("an agent nobody spawned, or a turn you prompted, is classified",
+		not L.answered_lead(member({ reply }, false), nil) and not L.answered_lead(own, nil))
+end
+
 print("ok   links: " .. checks .. " checks")

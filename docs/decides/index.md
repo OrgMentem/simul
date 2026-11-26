@@ -33,6 +33,11 @@ Choose an omp role or a model under
 Choose **off** to use only the phrase rules. omp supplies the model
 credentials. See [Privacy](../reference/privacy.md) for what leaves your machine.
 
+The classifier does not read a turn in which a crew member replied to
+the lead message that began it. The lead reads that reply, so the phrase
+rules supply the reason. A crew member that finishes without a reply is
+classified as usual.
+
 <div class="simul-diagram-wrap">
 --8<-- "docs/assets/diagrams/classifier.svg"
 </div>

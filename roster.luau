@@ -5367,9 +5367,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "settings-close" then
 		close_sheet(roster)
 	elseif act == "hints-reset" then
-		-- Settings › Display › Start over (lib/hints.luau, lib/tour.luau): every
-		-- key hint shows again, and the tour starts over the roster.
+		-- Settings › Display › Start over (lib/hints.luau): every key hint
+		-- shows again.
 		require("./lib/hints").reset(tern)
+		close_sheet(roster)
+	elseif act == "show-tour" then
+		-- The keys sheet's Show the tour (lib/tour.luau): from its first step,
+		-- in this roster.
 		require("./lib/tour").restart(ui)
 		close_sheet(roster)
 	elseif act == "settings-page" or string.match(act, "^settings%-page%-%d$") ~= nil then

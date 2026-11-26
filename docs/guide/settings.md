@@ -76,7 +76,7 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Key hints | Learning | Sets the line of keys under the foot row on the Mac. **Learning** removes a key's hint after you use the key three times (`?` after one use). When you know `h` `l`, `j` `k` and `?`, the card's other keys go too; `?` and the card's menu still show them. A sheet or a field shows its own hints until you learn them. With no hints left, the line folds away. **Always** shows every key that works now. **Off** shows none; the line appears only for a short notice. **Start over** shows every hint and the tour again. |
+| Key hints | Learning | Sets the line of keys under the foot row on the Mac. **Learning** removes a key's hint after you use the key three times (`?` after one use). When you know `h` `l`, `j` `k` and `?`, the card's other keys go too; `?` and the card's menu still show them. A sheet or a field shows its own hints until you learn them. With no hints left, the line folds away. **Always** shows every key that works now. **Off** shows none; the line appears only for a short notice. **Start over** shows every hint again. To see the tour again, press `?` and choose **Show the tour**. |
 
 ### Phone
 

@@ -20,7 +20,7 @@
 -- The counts live in kv `hints_learned` (`{ ["scope|label"] = uses }`),
 -- written with Kv.shared: a roster's block can run in the daemon and in the
 -- app at once (skill runtime.md, kv). Settings › Display › Start over
--- forgets them (and shows the tour again, lib/tour.luau).
+-- forgets them.
 local Kv = require("./kv")
 
 local Hints = {}

@@ -16,8 +16,8 @@
 --
 -- → and ⏎ go on, ← goes back; esc, Skip tour and Done end it and set kv
 -- `tour_seen` (Kv.shared: the block can run in the daemon and the app), so
--- it never starts by itself again, in any window. Settings › Display ›
--- Start over shows it again (Tour.restart). The tour waits, drawing nothing
+-- it never starts by itself again, in any window. Show the tour in the
+-- keys sheet (`?`) starts it again (Tour.restart). The tour waits, drawing nothing
 -- and taking no key, while a sheet, form, field, find, page or popover
 -- holds the roster or another view is up; while its card shows, every
 -- other plain key waits.

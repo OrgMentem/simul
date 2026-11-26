@@ -14,7 +14,7 @@ no hint is left. See [Key hints](settings.md#keys).
 
 The first time Simul opens on the Mac, a short tour shows the lanes, the open card,
 **Find**, **New agent** and the keys. `→` or `⏎` goes on, `←` goes back and `esc` ends it.
-**Settings → Display → Start over** shows it again.
+To see it again, press `?` and choose **Show the tour**.
 
 ![The tour's first step](../assets/screenshots/tour-lanes-wide-dark.png)
 ![The tour's open-card step](../assets/screenshots/tour-card-wide-light.png)

@@ -68,7 +68,7 @@ Sheets.SETTINGS = {
 	{ name = "active_card_phone", label = "Active card on the phone", hint = "How the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
 	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false, page = 3 },
 	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false, page = 3 },
-	{ name = "key_hints", label = "Key hints", hint = "The keys line under the foot row on the Mac: Learning drops a hint once you have used its key three times, and the card verbs once you move with h l and j k; ? lists every key; Start over brings back every hint and the tour", default = "learn", page = 3, head = "Keys" },
+	{ name = "key_hints", label = "Key hints", hint = "The keys line under the foot row on the Mac: Learning drops a hint once you have used its key three times, and the card verbs once you move with h l and j k; ? lists every key and shows the tour again; Start over brings back every hint", default = "learn", page = 3, head = "Keys" },
 	{ name = "thumb", label = "Phone controls side", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000", page = 4 },
@@ -329,8 +329,8 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		end
 		table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 		if field.name == "key_hints" then
-			-- Every hint and the tour again (roster.luau `hints-reset`).
-			table.insert(right, U.button("over", "Start over", "hints-reset", { title = "Show every key hint and the tour again" }))
+			-- Every hint again (roster.luau `hints-reset`).
+			table.insert(right, U.button("over", "Start over", "hints-reset", { title = "Show every key hint again" }))
 		end
 	else
 		-- The switch sits at the right edge; at its default a quiet marker
@@ -461,9 +461,16 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		local children = { U.keycap(Route.binding(row, state.return_sends ~= false)), U.text("ar-key-l", row.label) }
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
+	-- The first-run tour again (lib/tour.luau), where the keys are explained:
+	-- the Mac only, as the tour.
+	local buttons: { any } = {}
+	if ctx.ui.return_touch ~= true then
+		table.insert(buttons, U.button("tour", "Show the tour", "show-tour", { title = "The five-step tour of the lanes, the open card, find and the keys" }))
+	end
+	table.insert(buttons, U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }))
 	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",
 		U.div("ar-sheet-b", body, "body"),
-		Sheets.foot({ U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil))
+		Sheets.foot(buttons, nil))
 end
 
 -- Confirmations ----------------------------------------------------------------------------

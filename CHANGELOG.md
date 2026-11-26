@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.263.0
+
+- **Start the tour yourself** (user, 2026-11-26: "should be able to start
+  the tour manually"). The keys sheet (`?`) has **Show the tour** beside
+  Close on the Mac: it closes the sheet and starts the tour at its first
+  step in this window, whether or not you saw it before. Settings ›
+  Display › Key hints › **Start over** now brings back the key hints only.
+- **Checks.** Seen in a sandbox on the fixture at 1280 × 860: `?`, Show
+  the tour, the five steps; Start over brought the folded dock back with
+  no tour.
+
 ## Changes in 0.262.1
 
 - **A warm crew card in the idle lane draws again.** `Snooze.idle_lane`

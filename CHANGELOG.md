@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.266.1
+
+- **Plainer, shorter tour and Key hints copy** (user, 2026-11-26: "i
+  dislike your copywriting"). Titles shrink to Three lanes, Open card,
+  Cache line, Find, New agent, Key hints (Hints off with hints off) and
+  Projects and settings; the lanes read "Needs you: agents waiting for
+  you. Working: turns in progress. Idle: the rest."; key lists use `;`;
+  the Key hints row's hint, Start over's and Show the tour's titles are
+  shorter. No fact changed. Seen in a sandbox at 1280 × 860 and in the
+  phone shell at 402 × 874: every card fits.
+
 ## Changes in 0.266.0
 
 - **The tour explains the cache line** (user, 2026-11-26: "we should also

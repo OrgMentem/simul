@@ -41,24 +41,24 @@ local VERSION = 1
 type Step = { title: string, body: { any } }
 
 -- The cache line, the same words on every device.
-local CACHE: Step = { title = "The cache clock", body = {
-	"The line along the open card's top drains as the agent's prompt cache ages, and turns red in its last quarter. Once the cache is cold, the next reply makes the model read the whole context again, so Needs you puts the soonest deadline first.",
+local CACHE: Step = { title = "Cache line", body = {
+	"The line along the open card's top drains as the prompt cache ages and turns red in its last quarter. Once it is cold, the next reply makes the model reread the whole context. Needs you puts the soonest deadline first.",
 } }
 
 -- A phone's open card: a tap on it jumps to the agent on the Mac, not on
 -- the phone (user, 2026-11-26: "doesn't work on mobile"), so no jump here.
 local TOUCH: { Step } = {
 	{ title = "Three lanes", body = {
-		"Needs you holds the agents that wait for you, Working the turns in progress, Idle the rest. Tap the lane toggle to switch lanes; touch and hold it for idle and the agents you left.",
+		"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. Tap the lane toggle to switch lanes; touch and hold for Idle and agents you recently left.",
 	} },
-	{ title = "The open card", body = {
-		"It shows the agent's last turn and what it asks. Tap its header to fold it, the header above or below for the card before or after; touch and hold it for more.",
+	{ title = "Open card", body = {
+		"It shows the agent's last turn and what it asks. Tap its header to fold it, or the header above or below to switch cards. Touch and hold the card for more actions.",
 	} },
 	CACHE,
-	{ title = "Find", body = { "Find narrows the cards to an agent or a project as you type." } },
-	{ title = "Start an agent", body = { "＋ starts a new agent in a project you choose." } },
+	{ title = "Find", body = { "Find filters cards by agent or project as you type." } },
+	{ title = "New agent", body = { "Tap ＋ to start an agent in a project you choose." } },
 	{ title = "Projects and settings", body = {
-		"This shows your projects. Touch and hold it for Settings, the side of these controls and this tour.",
+		"The projects toggle shows projects. Touch and hold it for Settings, the side the controls sit on, and this tour.",
 	} },
 }
 
@@ -71,31 +71,31 @@ local function steps(mode: string?, touch: boolean): { Step }
 		return TOUCH
 	end
 	local last: Step = if mode == "off"
-		then { title = "Every key is one press away", body = {
-			"Buttons name their key in their tooltip. ", { "?" }, " shows every key for what you do now, at any time.",
+		then { title = "Hints off", body = {
+			"Button tooltips show their keys. ", { "?" }, " lists every key.",
 		} }
-		elseif mode == "always" then { title = "Keys when you need them", body = {
-			"The line under this row shows the keys for what you do now. ", { "?" }, " shows every key.",
+		elseif mode == "always" then { title = "Key hints", body = {
+			"The line under this row shows the keys for what you are doing. ", { "?" }, " lists every key.",
 		} }
-		else { title = "Keys when you need them", body = {
-			"The line under this row shows the keys for what you do now. A hint goes once you have used its key three times; a new sheet or field brings its own. ",
-			{ "?" }, " shows every key.",
+		else { title = "Key hints", body = {
+			"The line under this row shows the keys for what you are doing. Each hint goes after three uses of its key; new sheets and fields show their own. ",
+			{ "?" }, " lists every key.",
 		} }
 	return {
 		{ title = "Three lanes", body = {
-			"Needs you holds the agents that wait for you, Working the turns in progress, Idle the rest. ",
-			{ "h" }, { "l" }, " move between lanes, ", { "j" }, { "k" }, " between cards.",
+			"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. ",
+			{ "h" }, { "l" }, " switch lanes; ", { "j" }, { "k" }, " move between cards.",
 		} },
-		{ title = "The open card", body = {
-			"It shows the agent's last turn and what it asks. ", { "⏎" }, " jumps to its pane, ",
-			{ "esc" }, " closes the card, ", { "x" }, " closes the agent.",
+		{ title = "Open card", body = {
+			"It shows the agent's last turn and what it asks. ", { "⏎" }, " jumps to the agent's pane; ",
+			{ "esc" }, " closes the card; ", { "x" }, " closes the agent.",
 		} },
 		CACHE,
-		{ title = "Find and what you see", body = {
-			{ "/" }, " finds an agent or a project as you type. The eye chooses the areas you see.",
+		{ title = "Find", body = {
+			{ "/" }, " finds agents or projects as you type. Use the eye to choose which areas appear.",
 		} },
-		{ title = "Start an agent", body = {
-			{ "n" }, " starts a new agent in a project you choose.",
+		{ title = "New agent", body = {
+			{ "n" }, " starts an agent in a project you choose.",
 		} },
 		last,
 	}

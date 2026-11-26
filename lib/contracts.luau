@@ -1580,8 +1580,13 @@ export type Settings = {
 	arrival_banner: boolean?,
 	tern_banners: string?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
-	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
+	-- ring) or `spot` (every other card fades; cards.css). One value for the
+	-- Mac and one for the phone (0.257.0; user, 2026-11-26: Spotlight dims
+	-- well on the phone, the Mac reads the other cards). The view is shared,
+	-- so both ride the root (`is-spot`, `is-spot-ph`) and the CSS picks by
+	-- `html.tn-phone`, which only the phone shell sets.
 	active_card: string?,
+	active_card_phone: string?,
 	-- The start budget (0.198.0; user, 2026-11-21: one global number, on
 	-- with a sensible default): the tokens a new agent should start with at
 	-- most, `32000` (default; omp's own start is about 20k, so a project
@@ -1621,6 +1626,7 @@ Contracts.CHOICES = {
 	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
+	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
 	tern_banners = { { "hide", "Hide" }, { "fallback", "When Simul's can't" }, { "show", "Show" } },
 	start_budget = { { "32000", "32k" }, { "16000", "16k" }, { "24000", "24k" }, { "48000", "48k" }, { "off", "Off" } },
 } :: { [string]: { { string } } }

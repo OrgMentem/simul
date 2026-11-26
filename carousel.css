@@ -1042,9 +1042,8 @@
 		content: none;
 	}
 	/* The border is the ring and covers none of the bar: no offset, or 2px of card show between them. */
-	.ar-app:not(.is-spot) .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache,
-	.ar-app:not(.is-spot) .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * {
-		margin-top: 0;
+	:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache, & .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * { margin-top: 0; }
 	}
 }
 
@@ -1099,10 +1098,8 @@
 	.ar-card.cs-n0.is-open.is-cursor::after {
 		content: '';
 	}
-	.ar-app:not(.is-spot) .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache {
-		margin-top: 2px;
-	}
-	.ar-app:not(.is-spot) .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * {
-		margin-top: -2px;
+	:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache { margin-top: 2px; }
+		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * { margin-top: -2px; }
 	}
 }

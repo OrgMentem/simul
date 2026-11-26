@@ -31,14 +31,26 @@
 .ar-card.is-cursor .ar-card-title {
 	font-weight: 650;
 }
-/* The cache line is a needs-you card's top edge: no top border (0.86.0). */
-.ar-app .ar-card.is-needs.has-cache:not(.is-cursor), .ar-app.is-spot .ar-card.is-needs.has-cache { border-top-width: 0; }
-/* The ring covers the bar's top 2px; offset so nothing shifts. */
-.ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache { margin-top: 2px; background: var(--ar-surface); }
-.ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache + * { margin-top: -2px; }
-/* The bar reaches 1px up under the ring, so no card shows between them. The user's iPhone drew the ring
-   at y 192.08pt and the bar at 195pt, 0.92pt below it, a dark line (2026-11-18); the Mac rounds both alike. */
-.ar-app:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache .sf-mt-track { top: -1px; height: 5px; }
+/* The cache line is a needs-you card's top edge: no top border (0.86.0);
+   in Spotlight, the active card's too (below).
+   Spotlight is a root class per device (0.257.0): `is-spot` on the Mac,
+   `is-spot-ph` on the phone, picked by `html.tn-phone` (only the phone
+   shell sets it; base.css). One view serves both, so Luau cannot pick.
+   `:where()` keeps each rule's weight what it was with `.is-spot` alone. */
+.ar-app .ar-card.is-needs.has-cache:not(.is-cursor) { border-top-width: 0; }
+/* Ring (no Spotlight on this device). */
+:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+/* The ring covers the bar's top 2px; offset so nothing shifts. The bar
+   reaches 1px up under the ring, so no card shows between them. The user's
+   iPhone drew the ring at y 192.08pt and the bar at 195pt, 0.92pt below it,
+   a dark line (2026-11-18); the Mac rounds both alike. */
+& .ar-card.is-needs.is-cursor > .ar-card-cache {
+	margin-top: 2px;
+	background: var(--ar-surface);
+	& + * { margin-top: -2px; }
+	& .sf-mt-track { top: -1px; height: 5px; }
+}
+}
 
 .sf-region[data-surface='plugin.simul.roster'] {
 & .ar-card-main {
@@ -517,47 +529,50 @@
 	color: var(--warn);
 	opacity: 1;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+/* The labels: one nest for their shared prefix (Tern counts the styles' bytes). */
+[data-surface^='plugin.simul.'] {
+& .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
+& .sf-meter[data-role^='ar.context'] .sf-mt-total,
+& .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+& .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	position: absolute;
 	top: 0;
 	font: 500 10px/11px var(--mono);
 	color: var(--t1);
 	opacity: 0.45;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+& .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+& .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	top: 6px;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+& .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
+& .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
 	left: calc(12px + var(--sf-meter) * (100% - 56px));
 	width: 32px;
 	text-align: center;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+& .sf-meter[data-role^='ar.context'] .sf-mt-total,
+& .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	right: 12px;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-lbl,
-[data-surface^='plugin.simul.'] .ar-card-cache.is-expiring .sf-mt-lbl {
+& .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-lbl,
+& .ar-card-cache.is-expiring .sf-mt-lbl {
 	color: var(--bad);
 	opacity: 1;
 }
 /* An old omp supplies no colour policy. Ignore the renderer's 100% level. */
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-fill {
+& .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-fill {
 	border-bottom-color: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-lbl {
+& .sf-meter[data-role^='ar.context'][data-role$='.neutral'] .sf-mt-lbl {
 	color: var(--t1);
 	opacity: 0.45;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter.unknown[data-role^='ar.context'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .ar-card-cache.is-full .sf-mt-total {
+& .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-total,
+& .sf-meter.unknown[data-role^='ar.context'] .sf-mt-total,
+& .ar-card-cache.is-full .sf-mt-total {
 	display: none;
+}
 }
 /* Prefer the right until the rendered text cannot clear the percent.
    A zero-height spacer reserves the percent and its 8px gap. Flex wrapping
@@ -689,8 +704,7 @@
 	border-color: var(--accent);
 }
 .ar-card.is-idle.is-cursor:not(.is-open)::after,
-.ar-card.is-row.is-cursor:not(.is-open)::after,
-.ar-app.is-spot .ar-card.is-cursor::after {
+.ar-card.is-row.is-cursor:not(.is-open)::after {
 	content: none;
 }
 .ar-card.is-idle.is-open {
@@ -700,22 +714,16 @@
    (arrival.css, lib/arrival.luau) keeps full strength; on the card that
    holds the banners (`ar-ld-host`) only the banners do (arrival.css).
    `--ar-so` is the fade, set on every card so both fades share the hover;
-   only the rules that read it skip the active card. */
-.ar-app.is-spot .ar-card.is-cursor {
-	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
-}
-.ar-app.is-spot .ar-card.is-cursor:is(.is-idle, .is-row) {
-	border-color: transparent;
-	background: var(--ar-head);
-}
-.is-spot .ar-card {
-	--ar-so: 0.5;
-}
-.is-spot .ar-card:hover {
-	--ar-so: 0.85;
-}
-.ar-app.is-spot .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * {
-	opacity: var(--ar-so);
+   only the rules that read it skip the active card. The device's class
+   picks it (the cache line above). */
+:where(html:not(.tn-phone)) .ar-app.is-spot, :where(html.tn-phone) .ar-app.is-spot-ph {
+& .ar-card.is-needs.has-cache { border-top-width: 0; }
+& .ar-card.is-cursor::after { content: none; }
+& .ar-card.is-cursor { border-color: color-mix(in srgb, var(--t1) 22%, transparent); }
+& .ar-card.is-cursor:is(.is-idle, .is-row) { border-color: transparent; background: var(--ar-head); }
+& .ar-card { --ar-so: 0.5; }
+& .ar-card:hover { --ar-so: 0.85; }
+& .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--ar-so); }
 }
 .sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {
 	flex-direction: row;

@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.258.0
+
+- **Active card: one setting for the Mac, one for the phone** (user,
+  2026-11-26: Spotlight "looks nice" on the phone, but on the Mac "it can
+  be beneficial to have them more visible"). Settings → Display has
+  **Active card on the Mac** (Ring by default, as before) and, under
+  Phone, **Active card on the phone** (Spotlight by default). A stored
+  Spotlight choice stays the Mac's. One view serves the Mac and the phone,
+  so both choices ride the root (`is-spot`, `is-spot-ph`) and the styles
+  pick by `html.tn-phone`, which only the phone shell sets (the top-bar
+  setting already relies on it on the iPhone). A Mac window keeps the Mac
+  choice even when it is narrow enough for the phone layout: Tern's
+  `@media` takes only `max-width`/`max-height`, so following the layout
+  would have needed every Mac rule undone in the phone blocks. The device
+  rules nest under one selector list each, and the context and cache
+  lines' label rules nest under their shared prefix (`cards.css`), so the
+  styles stay under the 8 KiB margin (253 634 bytes as loaded). Checked in
+  a sandbox on the Mac and in Tern's phone client
+  (all four Mac/phone combinations, the landing banners, the ring's cache
+  line on its side); not yet on an iPhone.
+
 ## Changes in 0.257.2
 
 Three faults in 0.256.0's skip, from a review of it:

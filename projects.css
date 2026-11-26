@@ -276,7 +276,8 @@
 .ar-app .ar-prow.ar-prow.is-cursor {
 	background: var(--ar-sel);
 }
-.ar-app.ar-app.ar-app.is-spot .ar-prow.is-cursor {
+:where(html:not(.tn-phone)) .ar-app.ar-app.ar-app.is-spot .ar-prow.is-cursor,
+:where(html.tn-phone) .ar-app.ar-app.ar-app.is-spot-ph .ar-prow.is-cursor {
 	background: var(--ar-head);
 }
 .ar-prow.is-cursor .ar-ptitle {

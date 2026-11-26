@@ -381,6 +381,7 @@ local function read_settings(raw: any): C.Settings
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
 		active_card = base.active_card,
+		active_card_phone = base.active_card_phone,
 		start_budget = base.start_budget,
 		project_root = base.project_root,
 		actions = C.read_actions(raw),
@@ -417,7 +418,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
-		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
+		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card), tostring(s.active_card_phone),
 		tostring(s.start_budget),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
@@ -6605,9 +6606,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `active_card` at `spot` fades every card but the active one
-	-- (cards.css); `bar_hide` hides Tern's phone top bar (base.css); the
-	-- banner settings give the classes of Arrival.root_class.
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	-- on the Mac, `active_card_phone` on the phone (cards.css: both classes
+	-- ride the shared view, `html.tn-phone` picks); `bar_hide` hides Tern's
+	-- phone top bar (base.css); the banner settings give the classes of
+	-- Arrival.root_class.
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	class = Lanes.root_class(ctx, class)
 	-- A layer whose sheet opened or changed: its card scrolls into view in
 	-- cards by layer, once this render has given it its place.

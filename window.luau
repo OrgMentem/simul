@@ -3485,6 +3485,10 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 	if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 		return nil, "no such directory: " .. cwd
 	end
+	local blocked = if file ~= nil then simul.resume_blocker(file) else nil
+	if blocked ~= nil then
+		return nil, blocked
+	end
 	local command, failure
 	if file ~= nil then
 		command = "omp --resume " .. simul.shell_quote(file)
@@ -3654,6 +3658,11 @@ local real_verbs = {
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 			return false, "no such directory: " .. cwd
+		end
+		-- Before the pane closes: a file that cannot be resumed must not stop the agent.
+		local blocked = simul.resume_blocker(file)
+		if blocked ~= nil then
+			return false, blocked
 		end
 		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane) }
 		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)

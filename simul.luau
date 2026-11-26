@@ -2294,12 +2294,35 @@ function simul.restart_argv(args: { string }): { string }
 end
 
 -- `word` as one shell word: as it is when it holds only safe characters, else
--- in single quotes. Both POSIX shells and fish read the result the same way.
+-- in single quotes, with each `'` and `\` written outside them as `\'` and
+-- `\\`. Inside single quotes POSIX shells read every character as it is but
+-- fish reads `\'` and `\\` as escapes; outside them both read a backslash the
+-- same way, so no word can end a quote early or add a command in either.
 function simul.shell_quote(word: string): string
 	if word ~= "" and string.match(word, "^[%w%-%._/=:@,+%%]+$") then
 		return word
 	end
-	return "'" .. string.gsub(word, "'", "'\\''") .. "'"
+	local quoted = string.gsub(word, "[\\']", function(char: string): string
+		return "'\\" .. char .. "'"
+	end)
+	return "'" .. quoted .. "'"
+end
+
+-- Whether `word` holds a control character (a byte under space, or DEL). Typed
+-- into a pane, such a character is a key (Enter, Ctrl-C) that ends or changes
+-- the line whatever the quoting, so a line with one is never typed.
+function simul.has_control(word: string): boolean
+	return string.find(word, "[\0-\31\127]") ~= nil
+end
+
+-- Why a session file cannot be resumed by a typed `omp --resume <file>`, or nil
+-- when it can: a control character in its name is a key (Enter, Ctrl-C) when
+-- typed. Checked before anything is stopped or closed for the resume.
+function simul.resume_blocker(file: string): string?
+	if simul.has_control(file) then
+		return "its session file name has a control character, which cannot be typed into a shell"
+	end
+	return nil
 end
 
 -- The command line that starts `launch` again on the newest omp and resumes
@@ -2326,6 +2349,9 @@ function simul.restart_line(launch: Launch, bin: string?): string?
 	local line = table.concat(words, " ")
 	if launch.cwd ~= "" and launch.shell_cwd ~= nil and launch.cwd ~= launch.shell_cwd then
 		line = "cd -- " .. simul.shell_quote(launch.cwd) .. " && " .. line
+	end
+	if simul.has_control(line) then
+		return nil
 	end
 	return line
 end
@@ -2377,6 +2403,9 @@ function simul.restart_blocker(agent: Agent): string?
 		return agent.state
 	elseif launch.file == nil then
 		return "Tern names no session file for it"
+	elseif launch.shell ~= nil and simul.restart_line(launch, nil) == nil then
+		-- Under a shell the line is typed; a control character in it is a key.
+		return "its folder or session file name has a control character, which cannot be typed into a shell"
 	end
 	return nil
 end

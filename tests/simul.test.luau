@@ -1297,6 +1297,8 @@ end
 -- restart_line: the command typed at the shell's prompt.
 do
 	check("safe words stay bare; others are single-quoted", simul.shell_quote("omp") == "omp" and simul.shell_quote("/a b") == "'/a b'" and simul.shell_quote("it's") == "'it'\\''s'" and simul.shell_quote("") == "''")
+	check("a backslash and a quote are written outside the single quotes, where fish and POSIX shells agree", simul.shell_quote("a\\b") == "'a'\\\\'b'" and simul.shell_quote("x\\'y") == "'x'\\\\''\\''y'", simul.shell_quote("x\\'y"))
+	check("control characters are found", simul.has_control("a\rb") and simul.has_control("a\3b") and simul.has_control("a\nb") and simul.has_control("a\127") and not simul.has_control("a b/é\\'"))
 	local launch: simul.Launch = { pid = 1, argv = { "omp", "--auto-approve", "Do X" }, cwd = "/p", shell = 2, shell_cwd = "/p", file = "/s/a b.jsonl" }
 	check("a bare program is typed as launched, with the session to resume", simul.restart_line(launch, "/bin/new/omp") == "omp --auto-approve --resume '/s/a b.jsonl'", simul.restart_line(launch, nil))
 	local by_path = table.clone(launch)
@@ -1310,6 +1312,15 @@ do
 	local no_file = table.clone(launch)
 	no_file.file = nil
 	check("no line without a shell or a session file", simul.restart_line(no_shell, nil) == nil and simul.restart_line(no_file, nil) == nil)
+	check("a session file with a control character cannot be resumed; Bring Here asks this before it closes the pane", simul.resume_blocker("/s/a\rb.jsonl") ~= nil and simul.resume_blocker("/s/a\3b.jsonl") ~= nil and simul.resume_blocker("/s/a b.jsonl") == nil)
+	local enter = table.clone(launch)
+	enter.cwd = "/p\r"
+	enter.shell_cwd = "/q"
+	local ctrl_c = table.clone(launch)
+	ctrl_c.file = "/s/a\3b.jsonl"
+	local plan_out, plan_ready = simul.restart_plan({ { pane = 1, name = "a", state = "idle", launch = ctrl_c, latest = "99.0.0" } :: any })
+	check("restart_blocker names a control character under a shell, so the plan skips it", simul.restart_blocker({ pane = 1, name = "a", state = "idle", launch = ctrl_c } :: any) ~= nil and #plan_ready == 0 and #plan_out <= 1)
+	check("no line to type when a name holds a control character", simul.restart_line(enter, nil) == nil and simul.restart_line(ctrl_c, nil) == nil)
 end
 
 -- restart_plan: older omp agents; idle ones with a session file restart,

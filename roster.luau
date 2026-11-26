@@ -5598,9 +5598,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local origin, file = Fx.origin(value or "")
 		local session, cwd = past_session(file)
 		if session ~= nil and cwd ~= nil then
-			copy_text(roster, "cd -- " .. simul.shell_quote(cwd) .. " && omp --resume " .. simul.shell_quote(session.file))
-			if origin ~= nil then
-				Fx.copied(roster, origin)
+			if simul.has_control(cwd) or simul.has_control(session.file) then
+				notice(roster, "no resume command: a name has a control character")
+			else
+				copy_text(roster, "cd -- " .. simul.shell_quote(cwd) .. " && omp --resume " .. simul.shell_quote(session.file))
+				if origin ~= nil then
+					Fx.copied(roster, origin)
+				end
 			end
 		end
 	elseif act == "omp-screen" then

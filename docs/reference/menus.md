@@ -52,7 +52,7 @@ The first entry, **Edit quick actions**, opens [**Settings → Replies**](../gui
 | **Copy path** | The folder path, when known. |
 | **Copy last message** | The agent's last message. If only the preview is available, the dock says `Message copied (shortened)` and the copy has at most 600 characters. |
 | **Copy session file path** | The past session's file path. |
-| **Copy resume command** | The command for a past session: `cd -- <folder> && omp --resume <file>`, quoted for a POSIX shell. Live agents do not offer this entry. |
+| **Copy resume command** | The command for a past session: `cd -- <folder> && omp --resume <file>`, quoted for POSIX shells and fish. A name with a control character gets no command. Live agents do not offer this entry. |
 | **Copy card text** | The whole closed card, including its header and preview or steps. Also applies to a card opened inside a project when it holds no field. |
 | **Copy header text** | The header you held on an open card, a crew, a member or a project. |
 | **Copy cache line text** | The open card's cache line. |

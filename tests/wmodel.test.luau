@@ -547,6 +547,10 @@ do
 		and find(neutral, 1).context_thresholds == nil and find(neutral, 2).context_thresholds == nil)
 	check("the oldest idle agent's age", facts.oldest_idle_s == 5000, tostring(facts.oldest_idle_s))
 	check("older omp and restartable", facts.outdated == 2 and facts.restartable == 1, string.format("%d %d", facts.outdated, facts.restartable))
+	local typed = launch("18.1.0")
+	typed.argv, typed.shell, typed.shell_cwd, typed.file = { "omp" }, 2, "/w", "/s/a\rb.jsonl"
+	local blocked = build({ mk(1, "idle", NOW - 100, { project = "ledger", launch = typed, latest = "18.2.0" }) }, {}, { latest = "18.2.0" })
+	check("an agent whose session name cannot be typed is outdated but not restartable", blocked.facts.outdated == 1 and blocked.facts.restartable == 0, string.format("%d %d", blocked.facts.outdated, blocked.facts.restartable))
 	check("the newest omp", facts.latest == "18.2.0")
 	check("distinct projects count the unknown project once", facts.projects == 3, tostring(facts.projects))
 	check("the other window passes through", facts.others == others)

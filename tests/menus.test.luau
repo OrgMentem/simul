@@ -570,6 +570,15 @@ do
 			and off ~= nil and Fake.act(off) == "mp-off" and string.find(off.p.class or "", "is-on", 1, true) == nil
 			and Fake.by_key(classify_node :: Fake.Node, "d") ~= nil and Fake.by_key(classify_node :: Fake.Node, "list") == nil
 	)
+	-- What the classifier sends and whose quota it uses is said on the row (simul-a9d0dbcc2cbd6144).
+	local classify_text = Fake.text(classify_node :: Fake.Node)
+	check(
+		"the classifier row says which turns are sent through omp as requests on the user's quota, what they hold, and that off sends nothing",
+		string.find(classify_text, "finished turn that ended by itself", 1, true) ~= nil and string.find(classify_text, "through omp as a request", 1, true) ~= nil
+			and string.find(classify_text, "omp account's quota", 1, true) ~= nil and string.find(classify_text, "up to 20,000", 1, true) ~= nil
+			and string.find(classify_text, "up to 2,000", 1, true) ~= nil and string.find(classify_text, "Off sends nothing", 1, true) ~= nil,
+		classify_text
+	)
 	local overlay = Fake.by_key(layer, "sheet")
 	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "Settings" and overlay.p.icon == "sliders")
 	check("settings rows use their page body", C.path_sheet_row(1, "settings") == "layer.scrim.sheet.content.body.inner.row-1")

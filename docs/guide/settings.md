@@ -30,7 +30,7 @@ With this choice, Simul in the unfocused pane of a split shows no banner of its 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Classifier model | `@smol` | Chooses an omp role or model to read finished turns. Choose **off** for phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
+| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. Choose **off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
 | Mark what the agent asks | On | Marks requests on the open card. Tap a mark to answer it. Marks need the classifier. See [Reply to an agent](replying.md). |
 | Dismiss reports by themselves (experimental) | Off | Moves a finished turn to idle if the classifier finds no request. It can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
 | Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. Choose **Send** or **New line** to use the same action everywhere. |

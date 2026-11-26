@@ -52,7 +52,7 @@ local TOUCH: { Step } = {
 		"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. Tap the lane toggle to switch lanes; touch and hold for Idle and agents you recently left.",
 	} },
 	{ title = "Open card", body = {
-		"It shows the agent's last turn and what it asks. Tap its header to fold it, or the header above or below to switch cards. Touch and hold the card for more actions.",
+		"It shows the last turn. Tap its header to fold it, or the header above or below to switch cards. Touch and hold the card for more actions.",
 	} },
 	CACHE,
 	{ title = "Find", body = { "Find filters cards by agent or project as you type." } },
@@ -87,7 +87,7 @@ local function steps(mode: string?, touch: boolean): { Step }
 			{ "h" }, { "l" }, " switch lanes; ", { "j" }, { "k" }, " move between cards.",
 		} },
 		{ title = "Open card", body = {
-			"It shows the agent's last turn and what it asks. ", { "⏎" }, " jumps to the agent's pane; ",
+			"It shows the last turn. ", { "⏎" }, " jumps to the agent's pane; ",
 			{ "esc" }, " closes the card; ", { "x" }, " closes the agent.",
 		} },
 		CACHE,

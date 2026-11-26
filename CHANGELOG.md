@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.266.2
+
+- **The tour's open-card step starts "It shows the last turn."** (user,
+  2026-11-26), on the Mac and the phone.
+
 ## Changes in 0.266.1
 
 - **Plainer, shorter tour and Key hints copy** (user, 2026-11-26: "i

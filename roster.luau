@@ -2615,14 +2615,16 @@ local btw_cached = 0
 -- whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
-local sub_tools: { [string]: C.Tool } = {}
-local sub_ended: { [string]: boolean } = {}
 local sub_files: { dir: string, files: { [string]: number } }? = nil
 local sub_listing, sub_reading = false, false
 local sub_turn = 0
--- The folder last listed and when (`tern.now()`); per file, its mtime at its
--- last tail and when (`os.time()`) that tail began.
-local sub_look: { dir: string, at: number, tailed: { [string]: { mtime: number, at: number } } } = { dir = "", at = -math.huge, tailed = {} }
+-- The folder last listed and when (`tern.now()`).
+local sub_look: { dir: string, at: number } = { dir = "", at = -math.huge }
+-- What the tails read, by the file's full path: its last tool call, whether its
+-- turn ended, and the record of its last tail (its mtime then, and when
+-- (`os.time()`) it began). One map, bounded, the least recently used out first
+-- (lib/subagents.luau): the daemon lives for days.
+local sub_cache = Subagents.cache()
 local function look_subs(roster: Roster): boolean
 	local pane = C.open_pane(roster.ui)
 	local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
@@ -2641,7 +2643,7 @@ local function look_subs(roster: Roster): boolean
 	local here = dir :: string
 	local ms = tern.now()
 	if sub_look.dir ~= here then
-		sub_look.tailed = {}
+		Subagents.forget_reads(sub_cache)
 	end
 	if not sub_listing and (agent.state == "working" or sub_look.dir ~= here or ms - sub_look.at >= SUB_LIST_IDLE_MS) then
 		sub_listing = true
@@ -2668,9 +2670,11 @@ local function look_subs(roster: Roster): boolean
 	local ended: { [string]: boolean } = {}
 	local tools: { [string]: C.Tool } = {}
 	for path in listed do
-		local full = here .. "/" .. path
-		ended[path] = sub_ended[full]
-		tools[path] = sub_tools[full]
+		local held = Subagents.lookup(sub_cache, here .. "/" .. path)
+		if held ~= nil then
+			ended[path] = held.ended
+			tools[path] = held.tool
+		end
 	end
 	local rows = Subagents.rows({
 		files = listed,
@@ -2699,7 +2703,8 @@ local function look_subs(roster: Roster): boolean
 		local mtime = if row.path ~= nil then listed[row.path] else nil
 		if row.state == "running" and row.path ~= nil and mtime ~= nil and not fed[row.path] then
 			local full = here .. "/" .. row.path
-			local last = sub_look.tailed[full]
+			local held = Subagents.lookup(sub_cache, full)
+			local last = if held ~= nil then held.tailed else nil
 			if last == nil or last.mtime ~= mtime or last.at <= mtime + 1 then
 				table.insert(running, { path = full, mtime = mtime })
 			end
@@ -2710,11 +2715,11 @@ local function look_subs(roster: Roster): boolean
 		local pick = running[(sub_turn - 1) % #running + 1]
 		local path = pick.path
 		sub_reading = true
-		sub_look.tailed[path] = { mtime = pick.mtime, at = os.time() }
+		Subagents.entry(sub_cache, path).tailed = { mtime = pick.mtime, at = os.time() }
 		local started = pcall(tern.process.run, { "/usr/bin/tail", "-c", tostring(SUB_TAIL_BYTES), path }, { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
 			sub_reading = false
 			if result.status ~= 0 then
-				sub_look.tailed[path] = nil
+				Subagents.read_failed(sub_cache, path)
 				return
 			end
 			local entries: { any } = {}
@@ -2727,14 +2732,15 @@ local function look_subs(roster: Roster): boolean
 				end
 			end
 			local tool, done = Transcript.last_tool(entries)
+			local held = Subagents.entry(sub_cache, path)
 			if tool ~= nil then
-				sub_tools[path] = tool
+				held.tool = tool
 			end
-			sub_ended[path] = done or nil
+			held.ended = done or nil
 		end)
 		if not started then
 			sub_reading = false
-			sub_look.tailed[path] = nil
+			Subagents.read_failed(sub_cache, path)
 		end
 	end
 	return tern.json.encode(roster.subs or {}) ~= before

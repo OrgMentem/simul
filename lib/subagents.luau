@@ -143,6 +143,91 @@ function Subagents.merge_feed(value: any, rows: { C.Subagent }, files: { [string
 	return out
 end
 
+-- What the tails of subagent files read, by the file's full path: its last tool
+-- call, whether its turn ended, and the record of its last tail (the file's
+-- mtime then, and when the read began). The daemon lives for days, and every
+-- subagent file of every card ever opened used to leave an entry for good, so
+-- the map is bounded: past CACHE_CAP entries the least recently used go first.
+-- Storing an entry and looking one up both count as using it. The cap is far
+-- above any listing (the files of a card that changed in the last minutes), so
+-- a card's own entries are used at every look and never pushed out by it.
+export type Entry = {
+	tool: C.Tool?,
+	ended: boolean?,
+	tailed: { mtime: number, at: number }?,
+	used: number,
+}
+export type Cache = { entries: { [string]: Entry }, count: number, clock: number, cap: number }
+
+Subagents.CACHE_CAP = 2000
+
+function Subagents.cache(cap: number?): Cache
+	return { entries = {}, count = 0, clock = 0, cap = math.max(1, cap or Subagents.CACHE_CAP) }
+end
+
+-- The entry of `path`, or nil. A lookup counts as use.
+function Subagents.lookup(cache: Cache, path: string): Entry?
+	local entry = cache.entries[path]
+	if entry ~= nil then
+		cache.clock += 1
+		entry.used = cache.clock
+	end
+	return entry
+end
+
+-- The entry of `path`, made when there is none, and counted as used. A new one
+-- over the cap pushes out the least recently used entries.
+function Subagents.entry(cache: Cache, path: string): Entry
+	local found = Subagents.lookup(cache, path)
+	if found ~= nil then
+		return found
+	end
+	cache.clock += 1
+	local made: Entry = { used = cache.clock }
+	cache.entries[path] = made
+	cache.count += 1
+	while cache.count > cache.cap do
+		local oldest: string? = nil
+		local oldest_used = math.huge
+		for key, held in cache.entries do
+			if held.used < oldest_used then
+				oldest, oldest_used = key, held.used
+			end
+		end
+		if oldest == nil then
+			break
+		end
+		cache.entries[oldest] = nil
+		cache.count -= 1
+	end
+	return made
+end
+
+-- Drops the record of the tails (the card went to another folder: every file is
+-- read again) and keeps what they read. An entry that held only a record goes.
+function Subagents.forget_reads(cache: Cache)
+	for key, held in cache.entries do
+		held.tailed = nil
+		if held.tool == nil and held.ended == nil then
+			cache.entries[key] = nil
+			cache.count -= 1
+		end
+	end
+end
+
+-- The read of `path` failed: its record goes, so it is read again at the next
+-- look. An entry that held only that record goes.
+function Subagents.read_failed(cache: Cache, path: string)
+	local held = cache.entries[path]
+	if held ~= nil then
+		held.tailed = nil
+		if held.tool == nil and held.ended == nil then
+			cache.entries[path] = nil
+			cache.count -= 1
+		end
+	end
+end
+
 export type Look = {
 	files: { [string]: number }, -- path -> mtime (parse_stat)
 	now: number,

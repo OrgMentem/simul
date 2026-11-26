@@ -127,6 +127,86 @@ do
 	check("feed history: merged rows keep the card limit", #capped == C.LIMIT.subagents)
 end
 
+-- What the tails read: one map by the file's full path, bounded, the least
+-- recently used out first. The daemon lives for days, and every subagent file
+-- of every card ever opened used to leave an entry for good.
+local function tool(name: string)
+	return { name = name, target = name, full = name }
+end
+local function held_count(cache: Subagents.Cache): number
+	local n = 0
+	for _ in cache.entries do
+		n += 1
+	end
+	return n
+end
+
+do
+	local cache = Subagents.cache()
+	check("the cap is far above any listing", cache.cap == Subagents.CACHE_CAP and Subagents.CACHE_CAP == 2000)
+	check("a lookup of a file nobody stored makes no entry", Subagents.lookup(cache, "/s/a/One.jsonl") == nil and cache.count == 0 and held_count(cache) == 0)
+	local held = Subagents.entry(cache, "/s/a/One.jsonl")
+	held.tool, held.ended, held.tailed = tool("bash"), true, { mtime = 1000, at = 1005 }
+	local again = Subagents.lookup(cache, "/s/a/One.jsonl")
+	check("an entry holds the last tool, the end and the record of the tail", again == held and again.tool ~= nil and again.tool.name == "bash" and again.ended == true and again.tailed ~= nil and again.tailed.mtime == 1000)
+	check("storing a file again finds its entry", Subagents.entry(cache, "/s/a/One.jsonl") == held and cache.count == 1)
+end
+
+-- The cap holds after many distinct files, and the newest stay.
+do
+	local cache = Subagents.cache(50)
+	for i = 1, 5000 do
+		Subagents.entry(cache, "/s/f/Run" .. i .. ".jsonl").ended = true
+	end
+	check("the cap holds after many distinct files", cache.count == 50 and held_count(cache) == 50, cache.count .. "/" .. held_count(cache))
+	check("the files that stay are the newest, the oldest went first", cache.entries["/s/f/Run5000.jsonl"] ~= nil and cache.entries["/s/f/Run4951.jsonl"] ~= nil and cache.entries["/s/f/Run4950.jsonl"] == nil and cache.entries["/s/f/Run1.jsonl"] == nil)
+end
+
+-- A file used since the others survives the eviction, whether it was looked up
+-- or stored again; an unused one goes in the order it was last used.
+do
+	local cache = Subagents.cache(3)
+	for _, name in { "A", "B", "C" } do
+		Subagents.entry(cache, name).ended = true
+	end
+	Subagents.lookup(cache, "A")
+	Subagents.entry(cache, "D")
+	check("a looked-up entry survives, the least recently used goes first", cache.entries["A"] ~= nil and cache.entries["B"] == nil and cache.entries["C"] ~= nil and cache.entries["D"] ~= nil and cache.count == 3)
+	Subagents.entry(cache, "E")
+	check("and then the next one", cache.entries["A"] ~= nil and cache.entries["C"] == nil and cache.entries["D"] ~= nil and cache.entries["E"] ~= nil)
+	Subagents.entry(cache, "A")
+	Subagents.entry(cache, "F")
+	check("an entry stored again survives as well", cache.entries["A"] ~= nil and cache.entries["D"] == nil and cache.entries["E"] ~= nil and cache.entries["F"] ~= nil)
+	Subagents.entry(cache, "G")
+	Subagents.entry(cache, "H")
+	check("one nobody uses goes in the end", cache.entries["A"] == nil and cache.count == 3 and held_count(cache) == 3)
+	-- A lookup of a file that has no entry makes none, so listing many files uses up nothing.
+	for i = 1, 100 do
+		Subagents.lookup(cache, "/s/never/" .. i)
+	end
+	check("a lookup of a file nobody stored makes no entry, so no listing fills the map", cache.count == 3 and held_count(cache) == 3 and cache.entries["H"] ~= nil)
+end
+
+-- The record of the tails goes with a folder change or a failed read; what the
+-- tails read stays, and an entry that held only a record goes.
+do
+	local cache = Subagents.cache(10)
+	local done = Subagents.entry(cache, "/s/a/Done.jsonl")
+	done.ended, done.tool, done.tailed = true, tool("x"), { mtime = 1000, at = 1005 }
+	Subagents.entry(cache, "/s/a/Only.jsonl").tailed = { mtime = 1000, at = 1005 }
+	Subagents.forget_reads(cache)
+	check("forget_reads drops the records and keeps what the tails read", done.tailed == nil and done.ended == true and done.tool ~= nil and cache.entries["/s/a/Done.jsonl"] == done)
+	check("and an entry that held only a record", cache.entries["/s/a/Only.jsonl"] == nil and cache.count == 1 and held_count(cache) == 1)
+	done.tailed = { mtime = 1010, at = 1011 }
+	Subagents.read_failed(cache, "/s/a/Done.jsonl")
+	check("a failed read drops its record and keeps the result", done.tailed == nil and done.ended == true and cache.count == 1)
+	Subagents.entry(cache, "/s/a/Fresh.jsonl").tailed = { mtime = 1000, at = 1005 }
+	Subagents.read_failed(cache, "/s/a/Fresh.jsonl")
+	check("and an entry that held only that record", cache.entries["/s/a/Fresh.jsonl"] == nil and cache.count == 1 and held_count(cache) == 1)
+	Subagents.read_failed(cache, "/s/a/Nothing.jsonl")
+	check("a failed read of a file with no entry makes none", cache.entries["/s/a/Nothing.jsonl"] == nil and cache.count == 1)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

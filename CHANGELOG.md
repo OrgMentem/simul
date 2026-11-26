@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.263.1
+
+- **One owner for an idle card's cache line.** 0.262.1 stopped the idle
+  lane from adding a second cache line to a crew card, but the lane still
+  added the line to cards that were already drawn, guessing what the card
+  had drawn. Now `Card.member` draws the line for a warm idle-lane card
+  (as `needs_card` does for a needs-you card), and `Snooze.idle_lane` keeps
+  only the tier start, the wake tick and the wake row. A crew card keeps its
+  own line (`Crew.render`), a crew member's tab and the projects view draw
+  none, as before. The drawn tree is the same for the plain, open, parked,
+  seen and snoozed idle cards (compared against 0.263.0), less the
+  `is-warm` class that nothing read. The line now also carries the card's
+  menu, as a needs-you card's line does.
+- **Tests refuse what Tern refuses.** The view tests (`view_agents`,
+  `view_projects`) fail any drawn tree where a node has two children with
+  one key (`Fake.duplicate_key`), with Tern's own message; a warm idle crew
+  card, closed and open, is drawn there. On 0.262.0 this test fails with
+  the error the live log showed.
+
 ## Changes in 0.263.0
 
 - **Start the tour yourself** (user, 2026-11-26: "should be able to start

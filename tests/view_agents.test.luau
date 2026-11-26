@@ -71,6 +71,8 @@ local function ctx_of(over)
 end
 
 -- The tree roster.luau builds around the lanes, with the keys the paths use.
+-- Every tree must be one Tern would draw: no node with two children of one
+-- key (Tern refuses the whole view; Simul 0.262.0, a warm idle crew card).
 local function app_of(ctx)
 	local kids = {}
 	local note = Top.note(ctx)
@@ -79,7 +81,12 @@ local function app_of(ctx)
 	end
 	table.insert(kids, U.div("ar-body", { Lanes.render(ctx) }, "body"))
 	table.insert(kids, Row.render(ctx))
-	return U.div("", { U.div(C.root_class(ctx.ui, ctx.list), kids, "app") }, "main")
+	local root = U.div("", { U.div(C.root_class(ctx.ui, ctx.list), kids, "app") }, "main")
+	local duplicate = Fake.duplicate_key(root)
+	if duplicate ~= nil then
+		error("a view Tern would refuse: " .. duplicate, 2)
+	end
+	return root
 end
 
 local function card_of(root, agent)
@@ -1350,14 +1357,14 @@ do
 	local warm_agent = by_pane(warm_ctx.list, 109)
 	warm_agent.cache = { deadline = NOW + 600, ttl = 3600 }
 	local warm_card = card_of(app_of(warm_ctx), warm_agent)
-	check("a warm idle card keeps the cache edge first and its class order",
+	check("a warm idle card has the cache edge first and the has-cache class",
 		warm_card.c[1].p.key == "cache" and Fake.act(warm_card.c[1]) == "head=109"
-			and string.sub(warm_card.p.class, -#" is-warm has-cache") == " is-warm has-cache"
+			and Fake.has_class(warm_card, "has-cache") and #Fake.by_class(warm_card, "ar-card-cache") == 1
 			and Fake.by_key(warm_card.c[1], "line").p.label == "10m")
 	warm_agent.cache.deadline = NOW
 	local cold_card = card_of(app_of(warm_ctx), warm_agent)
-	check("a cold idle card has neither the edge nor its classes", Fake.by_key(cold_card, "cache") == nil
-		and not Fake.has_class(cold_card, "is-warm") and not Fake.has_class(cold_card, "has-cache"))
+	check("a cold idle card has neither the edge nor its class", Fake.by_key(cold_card, "cache") == nil
+		and not Fake.has_class(cold_card, "has-cache"))
 
 	-- A snoozed card: its full needs-you card at the top of the warm tier, its
 	-- header with the reason pill and wake (0.79.0).
@@ -2313,6 +2320,26 @@ do
 	check("a closed window's agent that needs you ends all clear", string.find(Lanes.root_class(ctx, "ar-app is-all-clear"), "is-all-clear", 1, true) == nil)
 	ctx.settings.all_windows = false
 	check("with all windows off the lanes it is not in are all clear", string.find(Lanes.root_class(ctx, "ar-app"), "is-all-clear", 1, true) ~= nil)
+end
+
+-- A crew whose card sits in the idle lane with a warm cache (2026-11-26:
+-- Simul 0.262.0 gave it a second cache line there, and Tern refused the whole
+-- view). Closed and open, its card has one cache line, its own.
+do
+	for _, open in { false, true } do
+		local ctx = ctx_of(if open then { open = 108, lane = "idle", cursor = { idle = 108 } } else { lane = "idle" })
+		local root, member = by_pane(ctx.list, 108), by_pane(ctx.list, 109)
+		local warm = { tone = "warm", left_s = 1800, deadline = NOW + 1800, ttl = 3600, seen = false }
+		root.cache, root.crew = table.clone(warm), 108
+		member.cache, member.crew, member.hidden_in_crew = table.clone(warm), 108, true
+		ctx.list.crews = { { root = 108, members = { 108, 109 }, needs = {}, lane = "idle", edges = {} } }
+		local ok, tree = pcall(app_of, ctx)
+		local card = if ok then card_of(tree, root) else nil
+		local lines = if card ~= nil then Fake.all(card, function(n) return Fake.has_class(n, "ar-card-cache") end) else {}
+		check("a warm idle crew card " .. (if open then "open" else "closed") .. " draws, with its one cache line first",
+			ok and card ~= nil and Fake.has_class(card, "ar-crew") and #lines == 1 and card.c[1] == lines[1],
+			if ok then nil else tostring(tree))
+	end
 end
 
 do

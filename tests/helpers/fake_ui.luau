@@ -162,4 +162,35 @@ function Fake.act(node: Node): string?
 	return if type(actions) == "table" then actions.click else nil
 end
 
+-- Tern refuses a whole view when one node has two children with the same
+-- key ("<path>: duplicate child key \"cache\""); the first such place in the
+-- tree, in that form, or nil.
+function Fake.duplicate_key(root: any): string?
+	local function go(node: any, path: string): string?
+		if type(node) ~= "table" or type(node.c) ~= "table" then
+			return nil
+		end
+		local seen: { [string]: boolean } = {}
+		for _, child in node.c do
+			local key = if type(child) == "table" and type(child.p) == "table" then child.p.key else nil
+			if type(key) == "string" then
+				if seen[key] then
+					return path .. ": duplicate child key \"" .. key .. "\""
+				end
+				seen[key] = true
+			end
+		end
+		for i, child in node.c do
+			local key = if type(child) == "table" and type(child.p) == "table" then child.p.key else nil
+			local found = go(child, path .. "." .. (if type(key) == "string" then key else tostring(i - 1)))
+			if found ~= nil then
+				return found
+			end
+		end
+		return nil
+	end
+	local key = if type(root) == "table" and type(root.p) == "table" then root.p.key else nil
+	return go(root, if type(key) == "string" then key else "")
+end
+
 return Fake

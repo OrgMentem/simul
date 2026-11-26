@@ -1931,6 +1931,21 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	else
 		kids = idle_card(ctx, agent, open)
 	end
+	-- A warm idle-lane card's top edge is its cache line, as a needs-you
+	-- card's is (needs_card), and only this function draws it: the lane
+	-- (Snooze.idle_lane) adds none, and a crew card (Crew.render) replaces
+	-- these parts with its own line. A parked row in the idle lane gets it
+	-- too; the projects view and a crew member's tab do not.
+	if agent.lane == "idle" and not agent.snoozed and not in_crew and ctx.ui.view ~= "projects" then
+		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+		if deadline ~= nil and deadline > ctx.now then
+			local line, line_class = Card.cache_edge(agent, ctx.now)
+			if line ~= nil then
+				table.insert(kids, 1, line)
+				cache_class = line_class
+			end
+		end
+	end
 	-- The kept box: the open card's text box, from the response you last
 	-- read, hidden at the same path, so Tern keeps its offset.
 	local kept_box = if kept ~= nil then Card.kept_box(ctx, agent, kept, Card.box_key(agent, false)) else nil

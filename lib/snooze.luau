@@ -278,18 +278,16 @@ end
 
 -- The idle lane's nodes: each tier's first card and the open card lead their
 -- header with the tier's tag (a tier's first card after another tier also
--- draws a firmer top edge); a warm idle card gets the cache line as its top
--- edge, as every card does; a snoozed card its wake tick, and
--- open, its wake row.
+-- draws a firmer top edge); a snoozed card gets its wake tick, and open, its
+-- wake row. The card draws its own cache line (Card.member).
 function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 	local now = ctx.now
-	local tier_of: { [string]: number } = {}
 	local agent_of: { [string]: C.Agent } = {}
 	local first_of: { [string]: number } = {}
 	for ti, tier in Snooze.tiers(list, now) do
 		for i, agent in tier.agents do
 			local key = "a" .. agent.pane
-			tier_of[key], agent_of[key] = tier.n, agent
+			agent_of[key] = agent
 			if i == 1 then
 				first_of[key] = ti
 			end
@@ -299,35 +297,12 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 	for _, node in kids do
 		local key = if type(node) == "table" and node.p ~= nil then node.p.key else nil
 		local agent = if key ~= nil then agent_of[key] else nil
-		-- A close waiting for its undo time is its undo line alone
-		-- (lib/close_undo.luau): no cache line or wake tick.
-		local held = ctx.held ~= nil and agent ~= nil and ctx.held[agent.pane] ~= nil
-		if agent ~= nil and key ~= nil and not held then
-			local tier = tier_of[key]
+		-- A close waiting for its undo time is out of the lane (Lanes'
+		-- lane_body), so every node here is a drawn card.
+		if agent ~= nil and key ~= nil then
 			local open = agent.pane == ctx.ui.open
 			if first_of[key] ~= nil and (first_of[key] :: number) > 1 then
 				node.p.class = (node.p.class or "") .. " is-tier-start"
-			end
-			local left = Snooze.left(agent, now)
-			-- A snoozed card is a needs-you card and draws its own line; so
-			-- does a crew card (Crew.render), and a second child keyed
-			-- `cache` makes Tern refuse the whole view ("duplicate child key").
-			if tier == 0 and left ~= nil and not agent.snoozed then
-				local line, cache_class = require("./v_card").cache_edge(agent, now)
-				if line ~= nil then
-					node.c = node.c or {}
-					local has_line = false
-					for _, child in node.c do
-						if type(child) == "table" and child.p ~= nil and child.p.key == "cache" then
-							has_line = true
-							break
-						end
-					end
-					if not has_line then
-						table.insert(node.c, 1, line)
-					end
-					node.p.class = (node.p.class or "") .. " is-warm" .. cache_class
-				end
 			end
 			if agent.snoozed then
 				wake_tick(ctx, agent, node)

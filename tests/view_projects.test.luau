@@ -42,10 +42,16 @@ local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 	return { list = list, ui = ui, settings = SETTINGS, now = NOW, detail = nil }
 end
 
--- The roster's tree around the view, so DOT paths resolve from `main`.
+-- The roster's tree around the view, so DOT paths resolve from `main`. Every
+-- tree must be one Tern would draw: no node with two children of one key.
 local function tree(ctx: C.ViewCtx): Fake.Node
 	local body = U.div("ar-body", { Projects.render(ctx) }, "body")
-	return U.div("ar-app", { U.div("ar-app", { body }, "app") }, "main")
+	local root = U.div("ar-app", { U.div("ar-app", { body }, "app") }, "main")
+	local duplicate = Fake.duplicate_key(root)
+	if duplicate ~= nil then
+		error("a view Tern would refuse: " .. duplicate, 2)
+	end
+	return root
 end
 
 local function agent(pane: number, lane: C.Lane, project: string, extra: { [string]: any }?): C.Agent
@@ -802,6 +808,17 @@ do
 	check("place: a needs-you line opens as the full needs-you card", Fake.has_class(needs_card, "is-needs") and Fake.has_class(needs_card, "is-open") and Fake.by_key(needs_card, "cache") ~= nil and Fake.by_key(needs_card, "quick") ~= nil and Fake.by_key(needs_card, "reply") ~= nil)
 	check("place: its reply field is at the card's path, for the focus and the send", Fake.path(needs_root, C.path_project_agent(col_of(needs_root, i_ledger), i_ledger, 101) .. ".reply.editor") ~= nil)
 	check("place: the cursor is the open card", Fake.has_class(needs_card, "is-cursor") and #Fake.by_class(needs_root, "is-cursor") == 1)
+
+	-- A warm idle agent opens with no cache line here: the line is the idle
+	-- lane's (Card.member), and the projects view never drew one.
+	local warm_idle = ctx_of(list_of({ agent(301, "idle", "sample", {
+		cache = { tone = "warm", left_s = 1800, deadline = NOW + 1800, ttl = 3600, seen = false },
+	}) }), nil, 301)
+	warm_idle.ui.open, warm_idle.ui.open_in_projects = 301, true
+	local idle_root = tree(warm_idle)
+	local idle_card = row_at(idle_root, 1, 301)
+	check("place: a warm idle card opened here has no cache line", idle_card ~= nil and Fake.has_class(idle_card, "is-open")
+		and Fake.by_key(idle_card, "cache") == nil and not Fake.has_class(idle_card, "has-cache"))
 
 	-- A card the agents view opened is not open here.
 	local from_agents = tree(open_ctx(101, nil))

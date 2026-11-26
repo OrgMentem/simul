@@ -4806,7 +4806,7 @@ local function paste_into(roster: Roster, key: any): boolean
 			-- block no image of a paste), so name the Mac's clipboard.
 			notice(roster, "The Mac's clipboard holds no image")
 		else
-			notice(roster, "Could not save the clipboard's image")
+			notice(roster, Images.save_failure(result.stderr))
 			tern.log.warn("simul roster: clip-image.sh failed", result.status, result.stderr)
 		end
 		pcall(function()

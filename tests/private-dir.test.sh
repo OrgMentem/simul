@@ -109,6 +109,13 @@ check "a link to a writable parent is refused" "$([ $rc -eq 1 ] && [ -z "$out" ]
 out=$(pd "$T/own" "a/b"); rc=$?
 check "a name with a slash is refused" "$([ $rc -eq 2 ] && [ -z "$out" ] && echo ok || echo bad)" "$rc"
 
+# The paste script passes the refusal on: its stderr names the folder and why
+# (the roster shows that line, lib/images.luau `save_failure`).
+chmod 755 "$T/shared/simul-$uid"
+out=$(TMPDIR="$T/shared" /bin/bash tools/clip-image.sh 2>"$T/err"); rc=$?
+check "clip-image.sh: a private folder that fails is named on stderr, exit 1" "$([ $rc -eq 1 ] && [ -z "$out" ] && grep -q "^$T/shared/simul-$uid is not this user's own folder" "$T/err" && echo ok || echo bad)" "$rc $(cat "$T/err")"
+chmod 700 "$T/shared/simul-$uid"
+
 # A temp agent's folder, made by the window half's script.
 temp_script=$(luau tests/helpers/temp_script.luau) || { echo "FAIL cannot print the temp script"; exit 1; }
 mkdir -m 700 "$T/tmpdir"

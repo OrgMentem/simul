@@ -46,6 +46,18 @@ function Images.pasted_path(text: string): string?
 	return path
 end
 
+-- The notice for a paste that tools/clip-image.sh could not save. The script
+-- says why on stderr when its private folder fails (tools/private-dir.sh names
+-- the folder and what is wrong with it): that line is shown, with what to do.
+-- A failure that says nothing gets the plain notice.
+function Images.save_failure(stderr: string): string
+	local why = string.match(stderr, "^%s*(%S[^\n]*)")
+	if why == nil then
+		return "Could not save the clipboard's image"
+	end
+	return "Could not save the clipboard's image: " .. string.sub(why, 1, 200) .. ". Check that folder's owner and mode, or paste the image file instead."
+end
+
 -- Each image mention in a text: its path and where the mention starts and
 -- ends (bytes, the end with the one space that follows it), in order. A
 -- mention starts a word; punctuation that ends a sentence is not part of an

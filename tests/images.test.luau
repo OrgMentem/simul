@@ -26,6 +26,12 @@ check("a path that is no image is text", Images.pasted_path("/tmp/notes.txt") ==
 check("two paths are text", Images.pasted_path("/tmp/a.png\n/tmp/b.png") == nil)
 check("a sentence with a path is text", Images.pasted_path("see /tmp/a.png") == nil)
 
+-- A paste that could not be saved says why when the script did (its private folder).
+check("a save failure with nothing on stderr gets the plain notice", Images.save_failure("") == "Could not save the clipboard's image" and Images.save_failure("  \n") == "Could not save the clipboard's image")
+local refused = Images.save_failure("/var/folders/x/T/simul-501 is not this user's own folder (a folder of uid 501, mode 700)\nmore\n")
+check("a save failure shows the folder and why", string.find(refused, "/var/folders/x/T/simul-501 is not this user's own folder", 1, true) ~= nil and string.find(refused, "more", 1, true) == nil, refused)
+check("a save failure says what to do", string.find(refused, "owner and mode", 1, true) ~= nil and string.find(refused, "paste the image file", 1, true) ~= nil, refused)
+
 -- A pasted image is a token in the field: the glyph and its number.
 local I = Images.ICON
 local buf: any = { text = "", cursor = 0 }

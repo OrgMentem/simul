@@ -223,6 +223,8 @@ The phone hides the git controls. Its menu command still opens the block on the 
 
 A broken token sends plain text, not an image. You can also type `@` followed by the image path to attach it.
 If the dock says **the Mac's clipboard holds no image**, copy the image again on the Mac.
+If the dock says it could not save the image and names a folder, that folder is not your own private one.
+Check its owner and permissions (only you may use it), or attach an image file instead.
 From the phone, see [Phone](phone.md).
 
 ## Paste a long text

@@ -247,6 +247,46 @@ do
 	check("host fences do not block the roster's own request repair", #Kv.check(block, NOW) == 1 and store.requests.wanted)
 end
 
+do
+	-- Two VMs keep putting back each other's copy: the guard gives up after TRIES.
+	local api, store, sets = fake()
+	local other = { kv = api.kv }
+	Kv.shared(other, "since", { a = 1 })
+	local old_value, old_stamp = store.since, store["since~w"]
+	Kv.shared(api, "since", { a = 2 })
+	for _ = 1, Kv.TRIES + 2 do
+		store.since, store["since~w"] = old_value, old_stamp
+		Kv.check(api, NOW)
+	end
+	local n = 0
+	for _, key in sets do
+		if key == "since" then
+			n += 1
+		end
+	end
+	check("a shared key is written again at most TRIES times", n == 2 + Kv.TRIES, tostring(n))
+end
+
+do
+	-- The file holds this VM's stamp with another value: write the value again, bounded.
+	local api, store, sets = fake()
+	Kv.shared(api, "lease", { w = "a" })
+	store.lease = { w = "b" }
+	local wrote = Kv.check(api, NOW)
+	check("this VM's stamp over another value is written again", #wrote == 1 and store.lease.w == "a")
+	for _ = 1, Kv.TRIES + 1 do
+		store.lease = { w = "b" }
+		Kv.check(api, NOW)
+	end
+	local n = 0
+	for _, key in sets do
+		if key == "lease" then
+			n += 1
+		end
+	end
+	check("and at most TRIES times", n == 1 + Kv.TRIES and store.lease.w == "b", tostring(n))
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

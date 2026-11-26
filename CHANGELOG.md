@@ -39,9 +39,9 @@
   members). It now reads the roster's own `ui` (`ctx.ui_root`), as `VDrawer`
   does. Its rows' paths follow the card as the roster finds it
   (`ctx.card_path`: the crew's card, or the project card in the projects
-  view, where they named the lane's path before), and a tap on one goes to
-  the agent the open card draws (`C.open_pane`: the crew's picked tab), not
-  the pane in the card's key (the lead).
+  view, where they named the lane's path before), and a tap on one in an
+  open crew card goes to its picked tab (`ui.crew_active`), not the lead
+  the card's key names.
 - New fixture scenario `idle-compact-done`: idle-compact with the compacted
   agent marked done, so the idle lane shows its dashed line.
 

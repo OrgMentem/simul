@@ -898,13 +898,16 @@ local function ask_pick(s: any, pane: number, st: any, item: string, f: Cold.Fac
 end
 
 -- A `select` on the drawer: a step's tab or a row. False when it is not the
--- drawer's. The drawer is the open card's (V.decorate draws it there only):
--- its path names the card on screen, and the agent is the one that card
--- draws (C.open_pane: a crew card's picked tab).
+-- drawer's. Its path names the card it sits in; an open crew card in the
+-- agents view draws its picked tab's parts (Crew.card), so there the agent
+-- is that tab's (`ui.crew_active`), not the lead the card's key names.
 function V.select(roster: any, ev: any): boolean
 	if type(ev.id) ~= "string" then return false end
-	local card = tonumber(string.match(ev.id, "%.a(%d+)%.quick%.drawer%."))
-	local pane = if card ~= nil and card == roster.ui.open then C.open_pane(roster.ui) else nil
+	local pane = tonumber(string.match(ev.id, "%.a(%d+)%.quick%.drawer%."))
+	local ui = roster.ui
+	if pane ~= nil and ui.view == "agents" and pane == ui.open and ui.crew_active ~= nil then
+		pane = ui.crew_active
+	end
 	local list = string.match(ev.id, "([^%.]+)$")
 	local s = state(roster.ui)
 	local st = if pane ~= nil then s.ask[pane] else nil

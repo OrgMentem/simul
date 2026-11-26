@@ -151,6 +151,55 @@ do
 end
 
 do
+	-- The same lost update, then a writer that starts fresh (a reload) before
+	-- Kv.check repairs the pointer: its first revision must pass every slot's,
+	-- or it reuses the revision and slot the reader already holds.
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	local old = copy(f.kv[C.store_key(C.TURNS_KEY)])
+	writer.set(C.TURNS_KEY, turns(2))
+	check("reader holds revision 2", reader.get(C.TURNS_KEY).at == 2)
+	f.kv[C.store_key(C.TURNS_KEY)] = old
+	Store.new(f.api).set(C.TURNS_KEY, turns(3))
+	check("a fresh writer after the lost update writes above the slot's revision", f.kv[C.store_key(C.TURNS_KEY)].rev == 3, tostring(f.kv[C.store_key(C.TURNS_KEY)].rev))
+	check("and the reader takes the fresh writer's value", reader.get(C.TURNS_KEY).at == 3)
+	local fresh = Store.new(f.api)
+	fresh.set(C.TURNS_KEY, turns(4))
+	local count = #f.reads
+	fresh.set(C.TURNS_KEY, turns(5))
+	check("a writer reads the slots only at its first write of a key", #f.reads == count and f.kv[C.store_key(C.TURNS_KEY)].rev == 5)
+	-- The same, with the slot the reader holds unreadable to the fresh writer.
+	local g = fixture()
+	local w2, r2 = Store.new(g.api), Store.new(g.api)
+	w2.set(C.TURNS_KEY, turns(1))
+	local first = copy(g.kv[C.store_key(C.TURNS_KEY)])
+	w2.set(C.TURNS_KEY, turns(2))
+	check("second reader holds revision 2", r2.get(C.TURNS_KEY).at == 2)
+	local held_path = selected(g)
+	g.kv[C.store_key(C.TURNS_KEY)] = first
+	local fresh2 = Store.new(g.api)
+	g.before_read = function(path)
+		if path == held_path then error("read failure") end
+	end
+	fresh2.set(C.TURNS_KEY, turns(3))
+	g.before_read = nil
+	check("a fresh writer that cannot read a slot writes far above any counted revision", g.kv[C.store_key(C.TURNS_KEY)].rev > 1000, tostring(g.kv[C.store_key(C.TURNS_KEY)].rev))
+	check("and the reader takes that value", r2.get(C.TURNS_KEY).at == 3)
+	-- A slot envelope a reader would reject (no schema) gives the scan no
+	-- revision, so its huge `rev` cannot exhaust the writer's count.
+	local h = fixture()
+	Store.new(h.api).set(C.TURNS_KEY, turns(1))
+	local other = "/data/" .. string.gsub(h.kv[C.store_key(C.TURNS_KEY)].file, "%-A%.json$", "-B.json")
+	h.encoded["json:forged"] = { key = C.TURNS_KEY, rev = 9007199254740990, file = string.match(other, "[^/]+$") }
+	h.files[other] = "json:forged"
+	check("a slot a reader would reject cannot exhaust a fresh writer's revision", pcall(Store.new(h.api).set, C.TURNS_KEY, turns(2)))
+	h.encoded["json:forged"] = { schema = C.STORE_SCHEMA, key = C.TURNS_KEY, rev = 9007199254740990, file = string.match(other, "[^/]+$") }
+	h.files[other] = "json:forged"
+	check("nor can one with the schema but no valid value", pcall(Store.new(h.api).set, C.TURNS_KEY, turns(3)))
+end
+
+do
 	local f = fixture()
 	local writer, reader = Store.new(f.api), Store.new(f.api)
 	writer.set(C.TURNS_KEY, turns(1))
@@ -234,7 +283,7 @@ do
 	-- The caller can rebuild after its independent data sources settle.
 	cold.set(C.TURNS_KEY, turns(2))
 	check("complete new data repairs an unreadable committed file", cold.get(C.TURNS_KEY).at == 2)
-	check("repair preserves pointer revision monotonicity", f.kv[C.store_key(C.TURNS_KEY)].rev == first_revision + 1)
+	check("repair preserves pointer revision monotonicity", f.kv[C.store_key(C.TURNS_KEY)].rev > first_revision)
 end
 
 -- simul-0183c4ebdeacaa16: deleting a roster list (window wind_down) publishes

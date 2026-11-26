@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.259.1
+
+- **A reload no longer hides a roster update from other panes.** When
+  Tern's kv lost an update and put a stored list's pointer back to an
+  older revision, a window that reloaded before the pointer was repaired
+  could write its next list under the same revision and file that other
+  panes already held, and they kept showing the older list. A writer's
+  first write of a key now starts above the revision in both of the key's
+  files.
+
 ## Changes in 0.259.0
 
 Fixes from the 2026-11-26 audits. Each fix was checked against this

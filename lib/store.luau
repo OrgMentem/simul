@@ -102,6 +102,15 @@ function Store.new(api: any): any
 		end)
 		if ok then cleaned[key] = true end
 	end
+	-- Whether a reader takes `envelope` from `file` for `key`: its schema, key,
+	-- file and revision, and a valid value or a bare tombstone.
+	local function accepted(key: string, file: string, envelope: any): boolean
+		if type(envelope) ~= "table" or envelope.schema ~= C.STORE_SCHEMA or envelope.key ~= key
+			or envelope.file ~= file or not integer(envelope.rev) then return false end
+		if envelope.deleted == true then return envelope.value == nil end
+		local valid, ok = pcall(shape, key, envelope.value)
+		return valid and ok
+	end
 	function self.get(key: string): any
 		local held = state(key)
 		local ok, raw = pcall(api.kv.get, C.store_key(key))
@@ -112,16 +121,33 @@ function Store.new(api: any): any
 		local read_ok, text = pcall(api.fs.read, api.plugin.data .. "/" .. raw.file, C.LIMIT.store_bytes)
 		if not read_ok or type(text) ~= "string" or #text > C.LIMIT.store_bytes then return held.value end
 		local decode_ok, envelope = pcall(api.json.decode, text)
-		if not decode_ok or type(envelope) ~= "table" or envelope.schema ~= C.STORE_SCHEMA
-			or envelope.key ~= key or envelope.rev ~= raw.rev or envelope.file ~= raw.file then return held.value end
-		if envelope.deleted ~= true then
-			local valid, accepted = pcall(shape, key, envelope.value)
-			if not valid or not accepted then return held.value end
-		elseif envelope.value ~= nil then
-			return held.value
-		end
+		if not decode_ok or not accepted(key, raw.file, envelope) or envelope.rev ~= raw.rev then return held.value end
 		held.rev, held.file, held.value = raw.rev, raw.file, envelope.value
 		return held.value
+	end
+	-- The highest revision either slot file holds for `key` (0 when neither
+	-- has one). A writer reads it once per key, at its first write: its own
+	-- count starts at 0, and a pointer that kv's lost update put back names an
+	-- older revision than a slot file (and a reader) may already hold. Only an
+	-- envelope a reader would take counts. Returns nil when a slot file exists
+	-- but holds no such envelope.
+	local function slot_high(key: string): number?
+		local high = 0
+		for _, slot in { "A", "B" } do
+			local ok, rev = pcall(function(): number
+				local file = filename(key, slot)
+				local path = api.plugin.data .. "/" .. file
+				if not api.fs.exists(path) then return 0 end
+				local text = api.fs.read(path, C.LIMIT.store_bytes)
+				assert(type(text) == "string" and #text <= C.LIMIT.store_bytes, "unreadable slot")
+				local envelope = api.json.decode(text)
+				assert(accepted(key, file, envelope), "invalid slot")
+				return envelope.rev
+			end)
+			if not ok then return nil end
+			high = math.max(high, rev)
+		end
+		return high
 	end
 	-- Writes raise on failure. Callers commit their semantic signature only on
 	-- success. A failed pointer write leaves the old slot selected and reusable.
@@ -130,6 +156,16 @@ function Store.new(api: any): any
 		local held = state(key)
 		local raw = api.kv.get(C.store_key(key))
 		assert(raw == nil or pointer(key, raw), "invalid store pointer: " .. key)
+		if not held.seeded then
+			-- A slot whose revision cannot be read may hold one a reader has:
+			-- jump to a time stamp, far above any counted revision, rather
+			-- than risk reusing it. Not refused: a corrupt committed file must
+			-- stay repairable by a new write. Left open: a second lost update
+			-- and a second unreadable slot in the same second can still give
+			-- the same stamp twice.
+			held.high = math.max(held.high, slot_high(key) or os.time() * 1000)
+			held.seeded = true
+		end
 		local rev = math.max(held.high, if raw ~= nil then raw.rev else 0) + 1
 		assert(integer(rev), "store revision exhausted")
 		local slot = if raw ~= nil and raw.file == filename(key, "A") then "B" else "A"

@@ -30,8 +30,20 @@ OMP_LIMIT_S=14
 # marker and the next calls skip omp until the marker is OMP_SKIP_S old; the
 # phrase rules answer meanwhile. An answer that is no JSON (kind `output`) is
 # the model's fault, not a reason to stop asking: it leaves no marker.
-STATE_DIR="${SIMUL_CLASSIFY_STATE:-${TMPDIR:-/tmp}/simul-classify}"
-OMP_MARKER="$STATE_DIR/omp-failed"
+# The marker's folder is this user's own (tools/private-dir.sh: mode 700, of
+# this user, no link), or the tests' SIMUL_CLASSIFY_STATE when it is such a
+# folder; without one there is no marker, and no skip.
+state_dir() {
+	local dir=${SIMUL_CLASSIFY_STATE:-}
+	if [ -z "$dir" ]; then
+		/bin/sh "$(dirname "$0")/private-dir.sh" simul-classify 2>/dev/null
+		return
+	fi
+	mkdir -p -m 700 "$dir" 2>/dev/null
+	[ -n "$(find "$dir" -prune -type d -user "$(id -u)" -perm 700 2>/dev/null)" ] && printf '%s\n' "$dir"
+}
+STATE_DIR=$(state_dir) || STATE_DIR=
+OMP_MARKER=${STATE_DIR:+$STATE_DIR/omp-failed}
 OMP_SKIP_S=600
 # Every classifier call carries one prompt-cache key, so a provider that
 # routes its cache by key (openai-codex through omp's gateway) can read the
@@ -86,16 +98,24 @@ await() {
 # True while the marker holds an epoch less than OMP_SKIP_S seconds old.
 omp_recently_failed() {
 	local stamp now
+	[ -n "$OMP_MARKER" ] || return 1
 	stamp=$(cat "$OMP_MARKER" 2>/dev/null) || return 1
 	case "$stamp" in '' | *[!0-9]*) return 1 ;; esac
 	now=$(date +%s)
 	[ "$stamp" -le "$now" ] && [ $((now - stamp)) -lt "$OMP_SKIP_S" ]
 }
 
-# Records the failure; a state folder that cannot be written only costs the skip.
+# Records the failure in a new file renamed over the marker, never through
+# the marker's path; a state folder that cannot be written only costs the skip.
 omp_failed() {
-	mkdir -p "$STATE_DIR" 2>/dev/null && chmod 700 "$STATE_DIR" 2>/dev/null
-	date +%s >"$OMP_MARKER" 2>/dev/null
+	local tmp
+	[ -n "$OMP_MARKER" ] || return 0
+	tmp=$(mktemp "$STATE_DIR/.omp-failed.XXXXXX" 2>/dev/null) || return 0
+	if date +%s >"$tmp" 2>/dev/null; then
+		mv -f "$tmp" "$OMP_MARKER" 2>/dev/null || rm -f "$tmp"
+	else
+		rm -f "$tmp"
+	fi
 	return 0
 }
 

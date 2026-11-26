@@ -4,7 +4,8 @@
 -- including iOS"). Tern hands a block no image: a paste of one arrives as a
 -- `paste` key with empty text, and a copied file as its path (Tern 0.9.11,
 -- probed in a sandbox). So the roster saves the Mac's clipboard image to a
--- file (tools/clip-image.sh), the field gets a token, and the text sent
+-- file (tools/clip-image.sh: a new file under a unique name in this user's
+-- own folder, tools/private-dir.sh), the field gets a token, and the text sent
 -- names the file with an `@<path>` mention: omp
 -- attaches an image file that a prompt names after an `@` (its file
 -- mentions), and an agent that gets the text another way can still read the
@@ -17,8 +18,6 @@ local U = require("./ui")
 
 local Images = {}
 
--- Where pasted images go; macOS clears old files in /tmp by itself.
-Images.DIR = "/tmp/simul"
 
 -- Thumbnails read at most this much of a file.
 Images.MAX_BYTES = 8 * 1024 * 1024
@@ -45,13 +44,6 @@ function Images.pasted_path(text: string): string?
 		return nil
 	end
 	return path
-end
-
--- Where a new paste goes, without its extension (tools/clip-image.sh adds
--- the one of the type it saves): its day and time and a counter, so two
--- pastes in a second do not meet, short enough for a phone's field.
-function Images.base_for(now: number, n: number): string
-	return string.format("%s/%s-%d", Images.DIR, os.date("%m%d-%H%M%S", now), n)
 end
 
 -- Each image mention in a text: its path and where the mention starts and

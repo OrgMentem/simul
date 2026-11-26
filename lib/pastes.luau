@@ -9,7 +9,7 @@
 -- message names, for the agent to read) or "Paste inline" (the text itself).
 --
 -- Simul does the same without a modal: such a paste goes to a file in
--- /tmp/simul (macOS clears old files there by itself, as for pasted images),
+-- /tmp/simul (macOS clears old files there by itself),
 -- the field holds a token in its place (the file glyph omp's chip shows and
 -- `#<n>`, numbered apart from the images) and `buf.pastes[n]` holds the
 -- file, its size and how it goes. The tile under the field shows the first
@@ -26,7 +26,7 @@ local simul = require("../simul")
 
 local Pastes = {}
 
--- Where pasted texts go (lib/images.luau `Images.DIR`).
+-- Where pasted texts go.
 Pastes.DIR = "/tmp/simul"
 
 -- omp's marker size (tui editor.ts `isMarkerSized`).

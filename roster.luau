@@ -173,7 +173,7 @@ type Roster = {
 	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
-	pastes: number, -- images pasted in this run, for their file names
+	pastes: number, -- long texts pasted in this run, for their file names
 	pasting: { [any]: number }, -- field buffer -> clipboard images still being saved for it (each a spinning tile)
 	past_rev: number, -- the Past revision last rendered
 	layers_rev: number, -- the Layers revision last rendered
@@ -4785,9 +4785,9 @@ local function paste_into(roster: Roster, key: any): boolean
 		attach_token(roster, buf, draft, path)
 		return true
 	end
-	roster.pastes += 1
-	local base = Images.base_for(os.time(), roster.pastes)
-	local argv = { "/bin/bash", tern.plugin.dir .. "/tools/clip-image.sh", base }
+	-- The script picks the file: a new one under a unique name in this
+	-- user's own folder (tools/private-dir.sh).
+	local argv = { "/bin/bash", tern.plugin.dir .. "/tools/clip-image.sh" }
 	-- A tile spins under the field until the file is saved: from the iPhone,
 	-- the Mac's clipboard waits for Universal Clipboard to bring the image.
 	roster.pasting[buf] = (roster.pasting[buf] or 0) + 1

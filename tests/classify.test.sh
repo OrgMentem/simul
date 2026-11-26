@@ -185,6 +185,23 @@ check "401: a transport error with the status only" "$(error_is transport '.erro
 check "401: the marker is written" "$(marker_fresh && echo ok || echo bad)" "$(cat "$MARKER" 2>/dev/null)"
 check "401: the state folder is mode 700" "$([ "$(stat -f %Lp "$STATE")" = "700" ] && echo ok || echo bad)"
 
+# 6b. the marker never goes through a link, nor into a folder others may write;
+# without a test folder it is in this user's own (tools/private-dir.sh).
+set_mode unauthorized
+mkdir -p "$STATE" && chmod 700 "$STATE"
+printf 'keep\n' >"$T/victim"
+ln -s "$T/victim" "$MARKER"
+run_classify
+check "401: a marker that is a link is replaced, its target untouched" "$([ ! -L "$MARKER" ] && marker_fresh && [ "$(cat "$T/victim")" = keep ] && echo ok || echo bad)"
+set_mode unauthorized
+mkdir -p "$STATE" && chmod 755 "$STATE"
+run_classify
+check "401: a state folder open to others gets no marker" "$([ ! -e "$MARKER" ] && echo ok || echo bad)"
+set_mode unauthorized
+mkdir -m 700 "$T/own"
+printf '%s' "$REQUEST" | SIMUL_CLASSIFY_STATE= PATH="$T/bin:$PATH" TMPDIR="$T/own" bash "$CLASSIFY" >/dev/null 2>&1
+check "401 without a test folder: the marker is in this user's own folder, mode 700" "$([ -s "$T/own/simul-classify/omp-failed" ] && [ "$(stat -f %Lp "$T/own/simul-classify")" = 700 ] && echo ok || echo bad)" "$(ls -la "$T/own" 2>&1)"
+
 # 7. a model omp cannot route: the reason names it.
 set_mode missing
 run_classify

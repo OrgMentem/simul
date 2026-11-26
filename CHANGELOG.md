@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.254.1
+
+- **A failed layer step no longer writes a stray global.** 0.206.0 moved the
+  layers' busy flag into each poll (`layer_polls`, `have_poll`, set and
+  cleared by `spawn_layers`) but left `layers_busy = false` in the two
+  error branches around `run_layers`. That wrote an undeclared global
+  (`luau-analyze`: `Unknown global 'layers_busy'`) and reset nothing. The
+  two lines are gone; `spawn_layers` already clears each poll's flag when
+  its process ends or fails to start.
+
 ## Changes in 0.254.0
 
 - **A form card no longer waits on a transcript read** (follow-up to

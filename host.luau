@@ -3792,7 +3792,6 @@ local function step()
 	end
 	local ok_layers, failure_layers = pcall(run_layers, now)
 	if not ok_layers then
-		layers_busy = false
 		warn_once("layers-step", "cannot read the layers", tostring(failure_layers))
 	end
 	local ok_probe, failure_probe = pcall(Probing.poll)
@@ -3872,7 +3871,6 @@ if fixture.enabled then
 		if LAYERS_REAL then
 			local ok_layers, err_layers = pcall(run_layers, os.time())
 			if not ok_layers then
-				layers_busy = false
 				warn_once("fixture-layers", "cannot read the layers", tostring(err_layers))
 			end
 		end

@@ -1,5 +1,35 @@
 # Simul changelog
 
+## Changes in 0.257.2
+
+Three faults in 0.256.0's skip, from a review of it:
+
+- **Only a reply to the turn's request counts.** A turn that the lead's
+  answer to a question began still works on the lead's first message (the
+  writer's `task`); a reply to the answer alone skipped the classifier,
+  and a member that still needed you could get `done` from the phrase
+  rules. `Links.answered_lead` now wants the request placement keeps a
+  report for: the prompt's own when it expects a reply, else `task`, else
+  no skip.
+- **A turn is skipped only once the lead took the reply.** 0.256.0 skipped
+  at once, and a member whose lead then parked, exited or closed before it
+  took the reply (placement then leaves the member to you) kept the phrase
+  rules. Now the host waits: the turn gets the phrase rules once the
+  reply's receipt says the lead's turn took it (`delivered`, which the
+  member's own feed keeps), and goes to the classifier when no receipt
+  comes within `Links.GRACE` (60 s by this machine's clock; a reply time
+  in the future does not wait), or the lead is not listed, or is not an
+  omp pane in a tab the windows report (`report_omp`: a parked or exited
+  lead does not count). Meanwhile the phrase rules stand in, so the card
+  has a reason if placement shows it to you. A taken reply idles the
+  member for good, so nothing later needs the classifier. After a reload a
+  stored phrase-rules reason is read again unless its lead took the reply.
+- **An older classifier answer no longer wipes the new turn's reason.**
+  Turn A still with the classifier when turn B was skipped: A's answer
+  replaced B's phrase-rules reason, and B, attempted already, got none
+  again. An answer for a turn older than the pane's settled newest attempt
+  is now dropped.
+
 ## Changes in 0.257.1
 
 - **The arrival banner on a crew card fills its header** (user,

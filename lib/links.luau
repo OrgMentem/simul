@@ -409,19 +409,25 @@ function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [
 	return true
 end
 
--- Whether a crew member's finished turn answered its lead: it reports to its
--- parent (`choice`: your leave or join, Contracts.reports_to), another agent's
--- message began the turn, and the turn handed a reply to that message back to
--- its sender. That reply is the member's report: place_all idles the member,
--- or marks the reply `not_taken`. The host gives such a turn the phrase rules,
--- not the classifier, whose reading only the member's own tab would show.
-function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): boolean
+-- The reply with which a crew member's finished turn answered its lead, or
+-- nil: it reports to its parent (`choice`: your leave or join,
+-- Contracts.reports_to), another agent's message began the turn, and the turn
+-- handed a reply to the turn's request back to that message's sender. The
+-- request is the one placement keeps a report for (`request`, Links.prepare's
+-- `reported`): the prompt's own when it expects a reply, else the writer's
+-- `task`; a reply to a mere answer of the lead does not count. Once the lead
+-- took it, place_all idles the member for good, so the host gives the turn
+-- the phrase rules, not the classifier, whose reading only the member's own
+-- tab would show.
+function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
 	local env = facts.prompt_env
-	if env == nil or C.reports_to(facts.lineage, choice) ~= "parent" then return false end
+	if env == nil or C.reports_to(facts.lineage, choice) ~= "parent" then return nil end
+	local want = if env.expects_reply then env.id else facts.task
+	if want == nil then return nil end
 	for _, hand in facts.handoffs or {} do
-		if hand.to == env.from_pane and hand.reply_to == env.id then return true end
+		if hand.id ~= nil and hand.to == env.from_pane and hand.reply_to == want then return hand end
 	end
-	return false
+	return nil
 end
 
 -- An edge's key in a leave's list of cancelled messages: its handoff id, else

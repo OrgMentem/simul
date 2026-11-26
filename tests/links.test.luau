@@ -742,6 +742,17 @@ do
 	local own = member({ reply }); own.prompt_env = nil
 	check("an agent nobody spawned, or a turn you prompted, is classified",
 		not L.answered_lead(member({ reply }, false), nil) and not L.answered_lead(own, nil))
+	-- The lead answered the member's question: that answer began this turn,
+	-- and the member still works on the task of the lead's first message.
+	local answer = member({})
+	answer.prompt_env = { id = "ans", from_pane = 7, from_title = "LEAD: task", expects_reply = false, reply_to = "q1" }
+	answer.task = "ask"
+	answer.handoffs = { { to = 7, at = 40, id = "r4", reply_to = "ans" } }
+	check("a reply to the lead's answer, not to the task, did not answer the lead", not L.answered_lead(answer, nil))
+	answer.handoffs = { { to = 7, at = 40, id = "r5", reply_to = "ask" } }
+	check("a reply to the task in a turn the lead's answer began answered the lead", L.answered_lead(answer, nil))
+	answer.task = nil
+	check("with no known task such a reply is classified", not L.answered_lead(answer, nil))
 end
 
 print("ok   links: " .. checks .. " checks")

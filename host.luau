@@ -1174,6 +1174,13 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
 	local function answer(reason: Contracts.Reason?, via: string)
 		if not primary.owns() then return end
+		-- A newer turn of the pane is settled already (it answered its lead
+		-- and got the phrase rules while this read ran): this answer must not
+		-- replace that reason, which settle() would never set again.
+		local newer = settled[pane]
+		if attempted[pane] ~= turn and newer ~= nil and newer.turn == attempted[pane] then
+			return
+		end
 		-- No usable answer (nil): the phrase rules decide, until a later read.
 		local final: Contracts.Reason = reason or Reasons.rules(replies, reasons_facts)
 		if reason == nil then
@@ -1338,23 +1345,45 @@ kick_classify = function()
 	end
 end
 
--- Whether a crew member's finished turn answered its lead (Links.answered_lead),
--- with your leave or join choice for its session.
-local function answered_lead(facts: Contracts.TurnFacts): boolean
+-- How a finished turn that may have answered a crew lead gets its reason
+-- (Links.answered_lead, with your leave or join choice for its session):
+--   * "skip", the phrase rules: the reply's receipt says the lead's turn took
+--     it (`delivered`, omp/FEED.md `turn.hands`; the member's own feed keeps
+--     it, unlike the lead's envelope, which its next turn replaces). The
+--     member's card then idles for good (place_all, `reported`).
+--   * "wait": the lead may still take it, for at most Links.GRACE after the
+--     reply by this machine's clock (a reply time in the future does not
+--     wait), while the lead is listed (`sources`, Tern's panes) and the
+--     windows report it as an omp pane in a tab (report_omp): placement
+--     closes the edges of a parked or exited lead.
+--   * "classify": anything else; a lead that took no reply in time, went, or
+--     is another window's leaves the member to you, as before 0.256.0.
+local function lead_reply(facts: Contracts.TurnFacts): string
 	local choice: Contracts.Report? = nil
 	if facts.omp_session ~= nil then
 		local ok, raw = pcall(tern.kv.get, Contracts.report_key(facts.omp_session :: string))
 		if ok then choice = Contracts.read_report(raw) end
 	end
-	return Links.answered_lead(facts, choice)
+	local hand = Links.answered_lead(facts, choice)
+	if hand == nil then return "classify" end
+	local link = sources()[hand.to]
+	local reported = false
+	for _, row in omp_panes() do
+		if row.pane == hand.to then reported = true end
+	end
+	if link == nil or not reported then return "classify" end
+	if hand.delivered == true then return "skip" end
+	local age = os.time() - hand.at
+	return if age >= 0 and age < Links.GRACE then "wait" else "classify"
 end
 
 -- Decides how a finished turn gets its reason, including an explicit await.
 -- Open questions, errors, aborts and replaced turns need no classifier.
 -- A blocked to-do supplies its own reason.
 -- todo statuses include `blocked`, with a `blocker` text).
--- A crew member's turn that answered its lead gets the phrase rules: the lead
--- reads the reply, and the member's card goes idle (Links.answered_lead).
+-- A crew member's turn that answered its lead gets the phrase rules once the
+-- lead took the reply (lead_reply): the member's card idles, and only its own
+-- tab would show the classifier's reading.
 local function settle(pane: number, facts: Contracts.TurnFacts)
 	if not primary.owns() then return end
 	local turn = facts.turn
@@ -1371,8 +1400,8 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 			attempted[pane] = turn
 			-- A stored phrase-rules reason may be a turn the classifier missed
 			-- before the reload: it is read again (retry_missed drops it while
-			-- the classifier is off). A reply to a lead was never meant for it.
-			if seed.reason.source == "rules" and not answered_lead(facts) then
+			-- the classifier is off). A reply its lead took was never meant for it.
+			if seed.reason.source == "rules" and lead_reply(facts) ~= "skip" then
 				missed_turns[pane] = { turn = turn, tries = 0, due = tern.now() }
 			end
 		end
@@ -1402,8 +1431,16 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 	if replies == nil then
 		return
 	end
+	local how = if CLASSIFY then lead_reply(facts) else "classify"
+	if how == "wait" then
+		-- The phrase rules stand in while the lead may still take the reply,
+		-- so the card has a reason if placement shows it to you meanwhile (a
+		-- dismissed lead closes its edges); the turn is decided later.
+		facts.reason = Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} })
+		return
+	end
 	attempted[pane] = turn
-	if CLASSIFY and not answered_lead(facts) then
+	if CLASSIFY and how == "classify" then
 		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
 		kick_classify()
 	else
